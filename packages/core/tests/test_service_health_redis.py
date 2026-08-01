@@ -1,4 +1,4 @@
-"""CU-455 runtime-fenced service registration and Redis wire contracts."""
+"""Runtime-fenced service registration and Redis wire contracts."""
 
 from __future__ import annotations
 

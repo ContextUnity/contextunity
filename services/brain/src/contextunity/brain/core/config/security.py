@@ -13,7 +13,7 @@ class SecurityPoliciesConfig(BaseModel):
     Uses canonical Permissions.* constants from contextunity.core.
     """
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     read_permission: str = Permissions.BRAIN_READ
     write_permission: str = Permissions.BRAIN_WRITE
@@ -27,6 +27,6 @@ class SecurityConfig(SharedSecurityConfig):
     (auto-detected: HmacBackend or SessionTokenBackend).
     """
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     policies: SecurityPoliciesConfig = Field(default_factory=SecurityPoliciesConfig)

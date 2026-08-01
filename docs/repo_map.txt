@@ -1,7 +1,7 @@
 # ContextUnity Repo Map
 
 Generated for agent orientation. Use as an index, not as architectural proof.
-Generated: 2026-07-25T04:47:15Z
+Generated: 2026-07-30T23:34:05Z
 Engine: griffe + curated component anchors
 Canonical detailed API docs: docs/reference/api/index.md
 Canonical API JSON: ../planner/.config/index/api.json
@@ -19,8 +19,8 @@ Excluded: extensions, migrations, egg-info, generated protobuf stubs, static/ven
 - Package: `contextunity.core`
 - Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 - API: `docs/reference/api/packages-core.md`
-- Modules indexed: 240
-- Public symbols indexed: 878
+- Modules indexed: 250
+- Public symbols indexed: 925
 
 Key anchors:
 - `packages/core/README.md`
@@ -45,10 +45,10 @@ Test anchors:
 Symbol-dense modules:
 - `contextunity.core.manifest.models` (35 symbols)
 - `contextunity.core.sdk.types` (28 symbols)
-- `contextunity.core.sdk.responses` (25 symbols)
 - `contextunity.core.manifest.router` (24 symbols)
+- `contextunity.core.sdk.responses` (24 symbols)
+- `contextunity.core._cell_edge_models` (20 symbols)
 - `contextunity.core.sdk.payload` (20 symbols)
-- `contextunity.core.types` (17 symbols)
 
 ### ContextUnity CLI
 
@@ -56,8 +56,8 @@ Symbol-dense modules:
 - Package: `contextunity.cli`
 - Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 - API: `docs/reference/api/packages-cli.md`
-- Modules indexed: 59
-- Public symbols indexed: 187
+- Modules indexed: 61
+- Public symbols indexed: 190
 
 Key anchors:
 - `packages/cli/README.md`
@@ -74,9 +74,9 @@ Test anchors:
 - `packages/cli/tests/test_auth.py`
 - `packages/cli/tests/test_auth_stage_b_e2e.py`
 - `packages/cli/tests/test_blackboard_smoke_command.py`
+- `packages/cli/tests/test_cell_edges_commands.py`
 - `packages/cli/tests/test_cli_config.py`
 - `packages/cli/tests/test_docs_commands.py`
-- `packages/cli/tests/test_fault_spool_cli.py`
 
 Symbol-dense modules:
 - `contextunity.cli.main` (13 symbols)
@@ -92,8 +92,8 @@ Symbol-dense modules:
 - Package: `contextunity.brain`
 - Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 - API: `docs/reference/api/services-brain.md`
-- Modules indexed: 308
-- Public symbols indexed: 875
+- Modules indexed: 306
+- Public symbols indexed: 855
 
 Key anchors:
 - `services/brain/README.md`
@@ -105,23 +105,23 @@ Key anchors:
 - `services/brain/src/contextunity/brain/storage/postgres/schema.py`
 - `services/brain/src/contextunity/brain/storage/sqlite/schema.py`
 - `services/brain/src/contextunity/brain/core/config/models.py`
-- `services/brain/src/contextunity/brain/core/models.py`
+- `services/brain/src/contextunity/brain/storage/postgres/models.py`
 
 Test anchors:
+- `services/brain/benchmarks/test_cell_edge_traversal_performance.py`
 - `services/brain/benchmarks/test_scope_path_performance.py`
 - `services/brain/benchmarks/test_synapse_performance.py`
 - `services/brain/tests/admin_parity_helpers.py`
+- `services/brain/tests/backend_contract_cell_support.py`
 - `services/brain/tests/conftest.py`
-- `services/brain/tests/integration/test_braincell_api.py`
-- `services/brain/tests/integration/test_braincell_canonical_surface.py`
 
 Symbol-dense modules:
 - `contextunity.brain.payloads.memory` (29 symbols)
-- `contextunity.brain.ingestion.rag.settings` (21 symbols)
-- `contextunity.brain.ingestion.rag.protocols` (20 symbols)
 - `contextunity.brain.search_cells` (19 symbols)
-- `contextunity.brain.core.exceptions` (14 symbols)
-- `contextunity.brain.ingestion.rag.core.utils` (14 symbols)
+- `contextunity.brain.ingestion.protocols` (17 symbols)
+- `contextunity.brain.ingestion.settings` (17 symbols)
+- `contextunity.brain.core.exceptions` (16 symbols)
+- `contextunity.brain.ingestion.core.utils` (14 symbols)
 
 ### ContextRouter
 
@@ -129,8 +129,8 @@ Symbol-dense modules:
 - Package: `contextunity.router`
 - Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 - API: `docs/reference/api/services-router.md`
-- Modules indexed: 547
-- Public symbols indexed: 1593
+- Modules indexed: 530
+- Public symbols indexed: 1553
 
 Key anchors:
 - `services/router/README.md`
@@ -157,7 +157,7 @@ Symbol-dense modules:
 - `contextunity.router.modules.observability.run_evidence` (19 symbols)
 - `contextunity.router.service.introspection_contract` (19 symbols)
 - `contextunity.router.modules.models.boundary_common` (18 symbols)
-- `contextunity.router.modules.tools.schemas` (18 symbols)
+- `contextunity.router.modules.tools.schemas` (17 symbols)
 - `contextunity.router.core.config.providers` (15 symbols)
 
 ### ContextShield
@@ -203,8 +203,8 @@ Symbol-dense modules:
 - Package: `contextunity.forge`
 - Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 - API: `docs/reference/api/services-forge.md`
-- Modules indexed: 131
-- Public symbols indexed: 389
+- Modules indexed: 135
+- Public symbols indexed: 408
 
 Key anchors:
 - `services/forge/README.md`
@@ -228,11 +228,11 @@ Test anchors:
 
 Symbol-dense modules:
 - `contextunity.forge.workspace.code_map.index_queries` (14 symbols)
-- `contextunity.forge.workspace.contracts` (12 symbols)
+- `contextunity.forge.workspace.contracts` (14 symbols)
 - `contextunity.forge.lab.mcp.tools.docs` (11 symbols)
 - `contextunity.forge.workspace.code_map.index_model` (11 symbols)
 - `contextunity.forge.dashboard.context_types` (10 symbols)
-- `contextunity.forge.dashboard.routes` (10 symbols)
+- `contextunity.forge.dashboard.filters` (10 symbols)
 
 ### ContextWorker
 

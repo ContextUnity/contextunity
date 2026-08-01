@@ -9,12 +9,11 @@ from __future__ import annotations
 from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.types import is_object_dict, is_object_list
+from contextunity.core.types import is_object_dict
 from langchain_core.messages import AIMessage
 from pydantic import BaseModel, ConfigDict
 
 from contextunity.router.cortex.compiler.platform_tools.prompts import RAG_SYSTEM_PROMPT
-from contextunity.router.cortex.services import get_graph_service
 from contextunity.router.cortex.types import GraphState, StateUpdate, extract_message_content
 from contextunity.router.cortex.utils.messages import format_conversation_history
 from contextunity.router.modules.providers.storage.vertex_grounding import generate_with_grounding
@@ -76,7 +75,6 @@ async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
     system_prompt = system_prompt_template.format(
         query=intent_text or user_query,
         context="",  # Grounding retrieves automatically, so no explicit context
-        graph_facts="",  # Will be added separately
     )
 
     logger.debug(
@@ -84,52 +82,6 @@ async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
         len(system_prompt),
         system_prompt[:300] if len(system_prompt) > 300 else system_prompt,
     )
-
-    # Get graph facts from taxonomy_concepts (same logic as RetrievalPipeline._get_graph_facts)
-    # NOTE: detect_intent node runs BEFORE routing, so taxonomy_concepts should be in state
-    # But we check anyway and fetch graph_facts if taxonomy_concepts exist
-    taxonomy_raw: object = state.get("taxonomy_concepts") or []
-    taxonomy_concepts = (
-        [concept for concept in taxonomy_raw if isinstance(concept, str)]
-        if is_object_list(taxonomy_raw)
-        else []
-    )
-    graph_facts_raw: object = state.get("graph_facts") or []
-    graph_facts = (
-        [fact for fact in graph_facts_raw if isinstance(fact, str)]
-        if is_object_list(graph_facts_raw)
-        else []
-    )
-
-    logger.debug(
-        "Grounding: taxonomy_concepts in state: count=%d concepts=%s",
-        len(taxonomy_concepts),
-        taxonomy_concepts[:5] if taxonomy_concepts else [],
-    )
-
-    # If graph_facts are not in state yet, fetch them from GraphService using taxonomy_concepts
-    # This is the same logic as RetrievalPipeline._get_graph_facts()
-    if not graph_facts and taxonomy_concepts:
-        logger.info(
-            "Grounding: fetching graph facts for concepts=%d concepts_list=%s",
-            len(taxonomy_concepts),
-            taxonomy_concepts[:5] if taxonomy_concepts else [],
-        )
-        try:
-            service = get_graph_service()
-            graph_facts = service.get_facts(taxonomy_concepts)[:50]
-            logger.info(
-                "Grounding: graph facts fetched: concepts=%d facts=%d",
-                len(taxonomy_concepts),
-                len(graph_facts),
-            )
-        except Exception:  # graceful-degrade: tool failure returns empty result
-            logger.exception(
-                "Grounding: graph facts lookup failed: concepts=%s", taxonomy_concepts[:5]
-            )
-            graph_facts = []
-    elif not taxonomy_concepts:
-        logger.debug("Grounding: no taxonomy_concepts in state - graph facts will be empty")
 
     # Get style prompt
     style_prompt = str(state.get("style_prompt") or "")
@@ -139,9 +91,8 @@ async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
     rag_filter = str(state.get("rag_filter") or "").strip() or None
 
     logger.info(
-        "Grounding: generating with native LLM grounding for query=%r graph_facts=%d filter=%s",
+        "Grounding: generating with native LLM grounding for query=%r filter=%s",
         user_query[:80],
-        len(graph_facts),
         rag_filter or "none",
     )
 
@@ -150,7 +101,6 @@ async def generate_with_native_grounding(state: GraphState) -> StateUpdate:
             query=user_query,
             messages=[message for message in messages],
             system_prompt=system_prompt,
-            graph_facts=graph_facts,
             style_prompt=style_prompt,
             filter=rag_filter,
         )

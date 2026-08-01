@@ -23,8 +23,9 @@ if TYPE_CHECKING:
 RPC_PERMISSION_MAP: dict[str, str] = {
     # Knowledge
     "SearchCells": Permissions.BRAIN_READ,
-    "GraphSearch": Permissions.BRAIN_READ,
-    "CreateKGRelation": Permissions.BRAIN_WRITE,
+    "CreateCellEdges": Permissions.BRAIN_WRITE,
+    "ReviseCellEdges": Permissions.BRAIN_WRITE,
+    "TraverseCellGraph": Permissions.BRAIN_READ,
     "IngestDocument": Permissions.BRAIN_WRITE,
     "UpsertCell": Permissions.BRAIN_WRITE,
     "QueryCells": Permissions.BRAIN_READ,

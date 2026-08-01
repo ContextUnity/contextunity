@@ -1,8 +1,8 @@
-"""Taxonomy and ontology JSON schemas."""
+"""Taxonomy JSON schemas."""
 
 from typing_extensions import TypedDict
 
-# -- Taxonomy / Ontology JSON schemas ------------------------------------------
+# -- Taxonomy JSON schemas ------------------------------------------------------
 
 
 class TaxonomyCategoryData(TypedDict, total=False):
@@ -16,18 +16,6 @@ class TaxonomyData(TypedDict, total=False):
 
     categories: dict[str, TaxonomyCategoryData]
     canonical_map: dict[str, str]
-
-
-class OntologyRelations(TypedDict, total=False):
-    """Relations section of ontology.json."""
-
-    runtime_fact_labels: list[str]
-
-
-class OntologyData(TypedDict, total=False):
-    """Schema of ontology.json."""
-
-    relations: OntologyRelations
 
 
 class TokenInfoDict(TypedDict, total=False):

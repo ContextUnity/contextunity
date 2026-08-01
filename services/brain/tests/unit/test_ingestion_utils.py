@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import pytest
 
-from contextunity.brain.ingestion.rag.core.utils import (
+from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.ingestion.core.utils import (
     build_enriched_input_text,
     clean_markdown_headers,
     clean_str_list,
     filter_testimonial_signatures,
-    get_graph_enrichment,
+    get_taxonomy_enrichment,
     normalize_ambiguous_unicode,
     normalize_clean_text,
     parallel_map,
@@ -284,34 +285,32 @@ class TestBuildEnrichedInputText:
 
 
 # ═══════════════════════════════════════════════════════════════════
-# get_graph_enrichment
+# get_taxonomy_enrichment
 # ═══════════════════════════════════════════════════════════════════
 
 
-class TestGetGraphEnrichment:
-    """Normalize GraphEnricher output."""
+class TestGetTaxonomyEnrichment:
+    """Normalize taxonomy-enrichment output."""
 
     def test_normal_enrichment(self):
         def enrich(text):
             return {"keywords": ["k1", "k2"], "summary": "Sum", "parent_categories": ["cat1"]}
 
-        kw, summ, cats = get_graph_enrichment(text="X", enrichment_func=enrich)
+        kw, summ, cats = get_taxonomy_enrichment(text="X", enrichment_func=enrich)
         assert kw == ["k1", "k2"]
         assert summ == "Sum"
         assert cats == ["cat1"]
 
-    def test_exception_returns_defaults(self):
+    def test_exception_propagates(self):
         def boom(text):
             raise RuntimeError("fail")
 
-        kw, summ, cats = get_graph_enrichment(text="X", enrichment_func=boom)
-        assert kw == []
-        assert summ == ""
-        assert cats == []
+        with pytest.raises(RuntimeError, match="fail"):
+            get_taxonomy_enrichment(text="X", enrichment_func=boom)
 
-    def test_non_dict_returns_defaults(self):
-        kw, summ, cats = get_graph_enrichment(text="X", enrichment_func=lambda x: "not a dict")
-        assert kw == []
+    def test_non_dict_rejects(self):
+        with pytest.raises(BrainValidationError, match="non-object"):
+            get_taxonomy_enrichment(text="X", enrichment_func=lambda x: "not a dict")
 
     def test_keywords_capped_at_50(self):
         def enrich(text):
@@ -321,7 +320,7 @@ class TestGetGraphEnrichment:
                 "parent_categories": [],
             }
 
-        kw, _, _ = get_graph_enrichment(text="X", enrichment_func=enrich)
+        kw, _, _ = get_taxonomy_enrichment(text="X", enrichment_func=enrich)
         assert len(kw) == 50
 
     def test_empty_strings_filtered(self):
@@ -332,7 +331,7 @@ class TestGetGraphEnrichment:
                 "parent_categories": ["", "cat"],
             }
 
-        kw, summ, cats = get_graph_enrichment(text="X", enrichment_func=enrich)
+        kw, summ, cats = get_taxonomy_enrichment(text="X", enrichment_func=enrich)
         assert kw == ["valid"]
         assert summ == ""
         assert cats == ["cat"]

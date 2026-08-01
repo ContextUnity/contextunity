@@ -1,4 +1,4 @@
-"""CU-309 observer -> Brain Trace/UDB through the real in-process gRPC boundary."""
+"""Observer -> Brain Trace/UDB through the real in-process gRPC boundary."""
 
 from __future__ import annotations
 

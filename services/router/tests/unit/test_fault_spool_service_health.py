@@ -1,4 +1,4 @@
-"""CU-455 Router typed FaultSpool degradation adapter."""
+"""Router typed FaultSpool degradation adapter."""
 
 import asyncio
 from types import SimpleNamespace

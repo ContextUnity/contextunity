@@ -1,9 +1,9 @@
 """Forge MCP HTTP bearer / ContextToken gate (WS-3).
 
-When the MCP server runs in ``streamable-http`` or ``sse`` mode, inbound
-tool calls MUST carry a valid ContextToken with at least ``admin:read``.
-The metadata-only ``enqueue_doc_refresh`` tool additionally requires
-``admin:write`` over HTTP.
+When the MCP server runs in ``streamable-http`` or ``sse`` mode, every inbound
+tool call MUST carry a valid ContextToken. The closed registry below assigns
+``admin:read`` or ``admin:write`` to documentation tools and ``brain:read`` to
+CellEdge traversal.
 
 stdio transport trusts the OS user and does NOT call this gate.
 """
@@ -40,6 +40,7 @@ HTTP_TOOL_PERMISSIONS = MappingProxyType(
         "enqueue_doc_delete": Permissions.ADMIN_WRITE,
         "enqueue_doc_refresh": Permissions.ADMIN_WRITE,
         "enqueue_doc_rename": Permissions.ADMIN_WRITE,
+        "traverse_cell_graph": Permissions.BRAIN_READ,
     }
 )
 
@@ -78,7 +79,10 @@ def check_mcp_tool_access(
 
     token = verify_mcp_bearer(bearer)
     if token is None:
-        return False, "Authentication required — provide a ContextToken with admin:read"
+        return (
+            False,
+            f"Authentication required — provide a ContextToken with {required_permission}",
+        )
 
     # Use has_permission (not raw membership) so the permission hierarchy is
     # honoured: admin:all implies both admin:read and admin:write.

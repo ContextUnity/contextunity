@@ -3,6 +3,59 @@
 isort:skip_file
 """
 
+import builtins as _builtins
+import sys
+import typing as _typing
+
 from google.protobuf import descriptor as _descriptor
+from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
+
+if sys.version_info >= (3, 10):
+    from typing import TypeAlias as _TypeAlias
+else:
+    from typing_extensions import TypeAlias as _TypeAlias
 
 DESCRIPTOR: _descriptor.FileDescriptor
+
+class _CellRelation:
+    ValueType = _typing.NewType("ValueType", _builtins.int)
+    V: _TypeAlias = ValueType  # noqa: Y015
+
+class _CellRelationEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_CellRelation.ValueType], _builtins.type):
+    DESCRIPTOR: _descriptor.EnumDescriptor
+    CELL_RELATION_UNSPECIFIED: _CellRelation.ValueType  # 0
+    CAUSES: _CellRelation.ValueType  # 1
+    LEADS_TO: _CellRelation.ValueType  # 2
+    ENABLES: _CellRelation.ValueType  # 3
+    REQUIRES: _CellRelation.ValueType  # 4
+    SUPPORTS: _CellRelation.ValueType  # 5
+    OPPOSES: _CellRelation.ValueType  # 6
+    PREVENTS: _CellRelation.ValueType  # 7
+    RESULTS_IN: _CellRelation.ValueType  # 8
+    IS_A: _CellRelation.ValueType  # 9
+    IS_PART_OF: _CellRelation.ValueType  # 10
+    INCLUDES: _CellRelation.ValueType  # 11
+    EXAMPLE_OF: _CellRelation.ValueType  # 12
+    APPLIES_TO: _CellRelation.ValueType  # 13
+    IS_ABOUT: _CellRelation.ValueType  # 14
+    RELATED_TO: _CellRelation.ValueType  # 15
+
+class CellRelation(_CellRelation, metaclass=_CellRelationEnumTypeWrapper): ...
+
+CELL_RELATION_UNSPECIFIED: CellRelation.ValueType  # 0
+CAUSES: CellRelation.ValueType  # 1
+LEADS_TO: CellRelation.ValueType  # 2
+ENABLES: CellRelation.ValueType  # 3
+REQUIRES: CellRelation.ValueType  # 4
+SUPPORTS: CellRelation.ValueType  # 5
+OPPOSES: CellRelation.ValueType  # 6
+PREVENTS: CellRelation.ValueType  # 7
+RESULTS_IN: CellRelation.ValueType  # 8
+IS_A: CellRelation.ValueType  # 9
+IS_PART_OF: CellRelation.ValueType  # 10
+INCLUDES: CellRelation.ValueType  # 11
+EXAMPLE_OF: CellRelation.ValueType  # 12
+APPLIES_TO: CellRelation.ValueType  # 13
+IS_ABOUT: CellRelation.ValueType  # 14
+RELATED_TO: CellRelation.ValueType  # 15
+Global___CellRelation: _TypeAlias = CellRelation  # noqa: Y015

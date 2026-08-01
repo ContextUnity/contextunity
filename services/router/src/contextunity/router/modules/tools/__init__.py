@@ -155,7 +155,7 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
             item_id = await brain.ingest_document(
                 tenant_id=brain_tenant,
                 content=content,
-                source_type="procedural",
+                source_type="auto_extract",
                 metadata=metadata,
             )
             logger.debug(

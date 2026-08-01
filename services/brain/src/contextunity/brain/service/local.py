@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from importlib.util import find_spec
+from typing import Protocol
 
 import grpc
 from contextunity.core import brain_pb2_grpc, get_contextunit_logger
@@ -16,6 +17,18 @@ from .brain_service import BrainService
 from .embeddings import get_embedder
 
 logger = get_contextunit_logger(__name__)
+
+
+class _GrpcServer(Protocol):
+    async def start(self) -> None: ...
+
+    async def stop(self, grace: float | None) -> None: ...
+
+    async def wait_for_termination(self, timeout: float | None = None) -> bool: ...
+
+
+class _LocalStorageMaintenance(Protocol):
+    async def prune_expired_blackboard(self, *, tenant_id: str | None = None) -> int: ...
 
 
 def validate_local_vector_support(
@@ -43,13 +56,13 @@ def validate_local_vector_support(
 
 
 class LocalBrainServer:
-    """gRPC server wrapper with local Blackboard maintenance lifecycle."""
+    """gRPC server wrapper with local bounded maintenance lifecycle."""
 
     def __init__(
         self,
         *,
-        grpc_server: grpc.aio.Server,
-        storage: SqliteBrainStore,
+        grpc_server: _GrpcServer,
+        storage: _LocalStorageMaintenance,
         prune_interval_seconds: float,
     ) -> None:
         self.grpc_server = grpc_server

@@ -8,8 +8,9 @@ operations so an MCP request never owns a long-running task.
 Transport:
     stdio:            Default, for Cursor / Claude Desktop (trust OS user).
     streamable-http:  On ``ForgeConfig.mcp_port`` (default 8301). Requires
-                      ``CU_FORGE_MCP_BEARER`` or verified ContextToken with
-                      ``admin:read``. Bind 127.0.0.1 by default.
+                      ``CU_FORGE_MCP_BEARER`` resolving to a verified ContextToken
+                      with the tool-specific ``HTTP_TOOL_PERMISSIONS`` capability.
+                      Bind 127.0.0.1 by default.
 
 Security:
     - Refresh enqueue requires the write bearer over HTTP.
@@ -28,10 +29,31 @@ from contextlib import asynccontextmanager
 from contextunity.core.logging import get_contextunit_logger
 from fastmcp import FastMCP
 
+from contextunity.forge.auth.mcp import HTTP_TOOL_PERMISSIONS
 from contextunity.forge.config import get_config as _get_forge_config
-from contextunity.forge.lab.mcp.tools import doc_job_tools, docs
+from contextunity.forge.lab.mcp.tools import cell_edges, doc_job_tools, docs
 
 logger = get_contextunit_logger(__name__)
+
+_REMOTE_TOOL_DESCRIPTIONS = {
+    "search_docs": "Semantic search across indexed documentation",
+    "get_doc": "Read indexed chunks by source path",
+    "get_doc_job_status": "Poll bounded durable job metadata",
+    "enqueue_doc_delete": "Queue exact documentation deletion metadata",
+    "enqueue_doc_refresh": "Queue refresh/cleanup metadata and return a job id",
+    "enqueue_doc_rename": "Queue exact documentation rename metadata",
+    "traverse_cell_graph": "Read authorized CellEdge topology",
+}
+
+
+def _render_remote_tool_instructions() -> str:
+    """Render the remote registry and its canonical permissions from one owner."""
+    if set(_REMOTE_TOOL_DESCRIPTIONS) != set(HTTP_TOOL_PERMISSIONS):
+        raise RuntimeError("Forge MCP tool descriptions do not match the HTTP permission registry")
+    return "".join(
+        f"- `{tool_name}` — {_REMOTE_TOOL_DESCRIPTIONS[tool_name]}; requires `{permission}`\n"
+        for tool_name, permission in HTTP_TOOL_PERMISSIONS.items()
+    )
 
 
 async def _monitor_brain_loop() -> None:
@@ -96,17 +118,12 @@ async def _server_lifespan(_server: FastMCP) -> AsyncGenerator[None, None]:
 def _create_mcp(*, include_workspace_tools: bool) -> FastMCP:
     """Create one transport-specific Forge MCP registration set.
 
-    HTTP/SSE receives only Brain-backed documentation tools. The stdio-only
-    instance additionally receives local checkout tools, so they are absent from
-    remote discovery rather than merely denied after registration.
+    HTTP/SSE receives Brain-backed documentation tools and read-only CellEdge
+    traversal. The stdio-only instance additionally receives local checkout tools,
+    so they are absent from remote discovery rather than merely denied after registration.
     """
     instructions = (
-        "contextunity.forge — bounded `_doc` tenant tools.\n\n"
-        "- `search_docs` — Semantic search across indexed documentation\n"
-        "- `get_doc` — Read indexed chunks by source path\n"
-        "- `enqueue_doc_refresh` — Queue refresh/cleanup metadata and return a job id\n"
-        "- `enqueue_doc_delete` / `enqueue_doc_rename` — Queue exact docs cleanup metadata\n"
-        "- `get_doc_job_status` — Poll bounded durable job metadata\n"
+        "contextunity.forge — bounded `_doc` tenant tools.\n\n" + _render_remote_tool_instructions()
     )
     if include_workspace_tools:
         instructions += (
@@ -128,6 +145,7 @@ def _create_mcp(*, include_workspace_tools: bool) -> FastMCP:
     server.add_middleware(ContextUnityMcpErrorMiddleware())
     docs.register(server)
     doc_job_tools.register(server)
+    cell_edges.register(server)
     if include_workspace_tools:
         from contextunity.forge.lab.mcp.tools.workspace import register as register_workspace_tools
 

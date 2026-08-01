@@ -6,12 +6,14 @@ import sqlite3
 from collections import Counter, deque
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
-from typing import TypedDict, cast
+from typing import TypedDict
+
+from contextunity.core.types import is_object_dict, is_object_list
 
 from ..exceptions import LocalEvidenceInvalidArgumentError, LocalEvidenceInvariantError
 from .index_builder import counts
 from .index_model import metadata, row_dict
-from .index_types import JsonObject, parse_json_object
+from .index_types import JsonObject, normalize_json, parse_json_object
 
 MAX_GRAPH_NODES = 500
 MAX_SELECTOR_CANDIDATES = 16
@@ -59,6 +61,33 @@ _IMPACT_BOUNDARY_EDGE_KINDS = (
 class _ImpactLevel(TypedDict):
     depth: int
     nodes: list[JsonObject]
+
+
+def _require_json_object(value: object, *, field: str) -> JsonObject:
+    """Narrow one internal graph value before composing a public response."""
+    if not is_object_dict(value):
+        raise LocalEvidenceInvariantError(f"Code Map {field} must be an object")
+    result: JsonObject = {}
+    for key, item in value.items():
+        try:
+            result[key] = normalize_json(item)
+        except TypeError as error:
+            raise LocalEvidenceInvariantError(f"Code Map {field} is not JSON-compatible") from error
+    return result
+
+
+def _require_json_objects(value: object, *, field: str) -> list[JsonObject]:
+    """Narrow one internal graph list before composing a public response."""
+    if not is_object_list(value):
+        raise LocalEvidenceInvariantError(f"Code Map {field} must be a list")
+    return [_require_json_object(item, field=field) for item in value]
+
+
+def _require_strings(value: object, *, field: str) -> list[str]:
+    """Narrow a bounded response field that is contractually a string list."""
+    if not is_object_list(value) or any(not isinstance(item, str) for item in value):
+        raise LocalEvidenceInvariantError(f"Code Map {field} must be a string list")
+    return [item for item in value if isinstance(item, str)]
 
 
 def _marks(values: Iterable[object]) -> tuple[str, tuple[object, ...]]:
@@ -729,7 +758,7 @@ def impact(
         "limit": limit,
         "node_count": len(visited),
         "edge_count": len(edge_rows),
-        "truncated": truncated,
+        "truncated": truncated or boundary_truncated,
         "analysis": _impact_analysis(
             profile=profile,
             levels=levels,
@@ -809,9 +838,12 @@ def explain(
     neighbor_result = neighbors(connection, selector, "both", 1, limit)
     impact_result = impact(connection, selector, depth, limit, "summary", profile)
     slice_result = slice_evidence(connection, selector, limit=limit)
-    neighbor_nodes = cast(list[JsonObject], neighbor_result["nodes"])
-    neighbor_edges = cast(list[JsonObject], neighbor_result["edges"])
-    slice_groups = cast(JsonObject, slice_result["groups"])
+    neighbor_nodes = _require_json_objects(neighbor_result.get("nodes"), field="neighbors.nodes")
+    neighbor_edges = _require_json_objects(neighbor_result.get("edges"), field="neighbors.edges")
+    suppressed_hubs = _require_json_objects(
+        neighbor_result.get("suppressed_hubs"), field="neighbors.suppressed_hubs"
+    )
+    slice_groups = _require_json_object(slice_result.get("groups"), field="slice.groups")
     return {
         "selector": selector,
         "resolution": resolution,
@@ -824,12 +856,12 @@ def explain(
                 sorted(Counter(str(edge["kind"]) for edge in neighbor_edges).items())
             ),
             "paths": _source_paths(neighbor_nodes),
-            "suppressed_hub_count": len(cast(list[JsonObject], neighbor_result["suppressed_hubs"])),
+            "suppressed_hub_count": len(suppressed_hubs),
         },
         "impact": impact_result,
         "slice": {
             "group_counts": {
-                key: len(cast(list[JsonObject], value))
+                key: len(_require_json_objects(value, field=f"slice.groups.{key}"))
                 for key, value in sorted(slice_groups.items())
             },
             "missing": slice_result["missing"],
@@ -878,20 +910,26 @@ def diff_impact(
             "summary",
             profile,
         )
-        analysis = cast(JsonObject, result["analysis"])
-        resolution = cast(JsonObject, result["resolution"])
+        analysis = _require_json_object(result.get("analysis"), field="impact.analysis")
+        resolution = _require_json_object(result.get("resolution"), field="impact.resolution")
         candidate_ids = {
             str(candidate["id"])
-            for candidate in cast(list[JsonObject], resolution.get("candidates", []))
+            for candidate in _require_json_objects(
+                resolution.get("candidates", []), field="impact.resolution.candidates"
+            )
         }
         owners = _exact_ownership(connection, candidate_ids, limit=limit)
         if resolution.get("status") == "resolved":
             resolved_count += 1
-        categories.update(cast(list[str], analysis["affected_categories"]))
-        gates.update(cast(list[str], analysis["recommended_gates"]))
-        reasons.update(cast(list[str], analysis["reasons"]))
-        evidence.extend(cast(list[JsonObject], analysis["evidence"]))
-        candidate_risk = str(analysis["risk_level"])
+        categories.update(
+            _require_strings(analysis.get("affected_categories"), field="impact.categories")
+        )
+        gates.update(_require_strings(analysis.get("recommended_gates"), field="impact.gates"))
+        reasons.update(_require_strings(analysis.get("reasons"), field="impact.reasons"))
+        evidence.extend(_require_json_objects(analysis.get("evidence"), field="impact.evidence"))
+        candidate_risk = analysis.get("risk_level")
+        if not isinstance(candidate_risk, str):
+            raise LocalEvidenceInvariantError("Code Map impact risk level must be a string")
         if risk_rank[candidate_risk] > risk_rank[risk_level]:
             risk_level = candidate_risk
         truncated = truncated or bool(result["truncated"])

@@ -17,7 +17,6 @@ async def test_delete_documentation_cells_is_atomic_and_hash_guarded(tmp_path: P
         cell_id="doc-cell-1",
         cell_kind="documentation",
         content="first chunk",
-        content_hash="hash-1",
         source_type="documentation",
         metadata={"source_path": "docs/old.md"},
     )
@@ -26,14 +25,16 @@ async def test_delete_documentation_cells_is_atomic_and_hash_guarded(tmp_path: P
         cell_id="doc-cell-2",
         cell_kind="documentation",
         content="second chunk",
-        content_hash="hash-2",
         source_type="documentation",
         metadata={"source_path": "docs/old.md"},
     )
 
     conflict = await store.delete_documentation_cells(
         tenant_id="_doc",
-        targets=[("doc-cell-1", "hash-1"), ("doc-cell-2", "stale-hash")],
+        targets=[
+            ("doc-cell-1", str(first["content_hash"])),
+            ("doc-cell-2", "stale-hash"),
+        ],
     )
 
     assert conflict == {"status": "conflict", "deleted_count": 0, "expected_count": 2}
@@ -42,7 +43,10 @@ async def test_delete_documentation_cells_is_atomic_and_hash_guarded(tmp_path: P
 
     deleted = await store.delete_documentation_cells(
         tenant_id="_doc",
-        targets=[("doc-cell-1", "hash-1"), ("doc-cell-2", "hash-2")],
+        targets=[
+            ("doc-cell-1", str(first["content_hash"])),
+            ("doc-cell-2", str(second["content_hash"])),
+        ],
     )
 
     assert deleted == {"status": "deleted", "deleted_count": 2, "expected_count": 2}
@@ -60,13 +64,12 @@ async def test_delete_documentation_cells_cannot_remove_non_documentation_cell(
         cell_id="fact-cell",
         cell_kind="fact",
         content="must remain",
-        content_hash="fact-hash",
         source_type="manual",
     )
 
     result = await store.delete_documentation_cells(
         tenant_id="_doc",
-        targets=[("fact-cell", "fact-hash")],
+        targets=[("fact-cell", str(cell["content_hash"]))],
     )
 
     assert result == {"status": "conflict", "deleted_count": 0, "expected_count": 1}

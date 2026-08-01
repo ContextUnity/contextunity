@@ -2,20 +2,25 @@
 
 Contract-compatible with ``postgres/store/search.py``.
 Uses sqlite-vec for vector distance and LIKE for text fallback.
-Returns ``SearchResult`` models in the same shape as Postgres.
+Returns ``CellSearchResult`` models in the same shape as Postgres.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from typing import cast
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.narrowing import as_float, as_str
-from contextunity.core.search_cells import CellVisibility
+from contextunity.core.search_cells import validate_cell_visibility
 from contextunity.core.types import is_json_dict
 
-from contextunity.brain.storage.postgres.models import GraphNode, PathMatch, ScopePath, SearchResult
+from contextunity.brain.core.exceptions import BrainCellDataContractError
+from contextunity.brain.storage.postgres.models import (
+    CellSearchResult,
+    PathMatch,
+    ScopePath,
+    StoredCell,
+)
 
 from .codecs import json_loads, sqlite_cell, vec_to_bytes
 from .connection import SqliteConnectionMixin
@@ -42,6 +47,15 @@ def _scope_filter(
     return clause, params
 
 
+def _visibility_filter(user_id: str | None) -> tuple[str, list[object]]:
+    if user_id is None:
+        return " AND visibility <> 'private'", []
+    return (
+        " AND (visibility IN ('tenant', 'public') OR (visibility = 'private' AND user_id = ?))",
+        [user_id],
+    )
+
+
 class SearchMixin(SqliteConnectionMixin):
     """SQLite hybrid search matching Postgres contract."""
 
@@ -65,7 +79,7 @@ class SearchMixin(SqliteConnectionMixin):
         vector_weight: float = 0.8,
         text_weight: float = 0.2,
         **_: object,
-    ) -> list[SearchResult]:
+    ) -> list[CellSearchResult]:
         """Hybrid vector + text search with configurable fusion.
 
         Local approximation:
@@ -114,13 +128,9 @@ class SearchMixin(SqliteConnectionMixin):
                     """
                     filter_params: list[object] = [tenant_id, *candidate_hits.keys()]
 
-                    if user_id:
-                        filter_q += (
-                            " AND (user_id = ? OR (user_id IS NULL AND visibility <> 'private'))"
-                        )
-                        filter_params.append(user_id)
-                    else:
-                        filter_q += " AND visibility <> 'private'"
+                    visibility_q, visibility_params = _visibility_filter(user_id)
+                    filter_q += visibility_q
+                    filter_params.extend(visibility_params)
                     if cell_kinds:
                         kind_placeholders = ", ".join("?" for _ in cell_kinds)
                         filter_q += f" AND cell_kind IN ({kind_placeholders})"
@@ -164,11 +174,9 @@ class SearchMixin(SqliteConnectionMixin):
                 like_pat = f"%{query_text.strip()}%"
                 text_params: list[object] = [tenant_id, like_pat, like_pat, like_pat]
 
-                if user_id:
-                    text_q += " AND (user_id = ? OR (user_id IS NULL AND visibility <> 'private'))"
-                    text_params.append(user_id)
-                else:
-                    text_q += " AND visibility <> 'private'"
+                visibility_q, visibility_params = _visibility_filter(user_id)
+                text_q += visibility_q
+                text_params.extend(visibility_params)
                 if cell_kinds:
                     kind_placeholders = ", ".join("?" for _ in cell_kinds)
                     text_q += f" AND cell_kind IN ({kind_placeholders})"
@@ -232,42 +240,47 @@ class SearchMixin(SqliteConnectionMixin):
             # Fetch node data
             ranked_ids = [r[0] for r in ranked]
             node_placeholders = ", ".join("?" for _ in ranked_ids)
+            projection_visibility_q, projection_visibility_params = _visibility_filter(user_id)
             cursor = db.execute(
                 f"""
-                SELECT id, cell_kind, source_type, source_id, source_ref, title,
+                SELECT id, cell_kind, source_type, source_ref, title,
                        content, struct_data, scope_path, content_hash, confidence,
                        visibility, tenant_id, user_id
                 FROM cells
                 WHERE tenant_id = ? AND id IN ({node_placeholders})
+                {projection_visibility_q}
                 """,
-                [tenant_id, *ranked_ids],
+                [tenant_id, *ranked_ids, *projection_visibility_params],
             )
 
-            node_map: dict[str, GraphNode] = {}
+            node_map: dict[str, StoredCell] = {}
             node_rows: list[sqlite3.Row] = list(cursor.fetchall())
             for row in node_rows:
                 struct_cell = sqlite_cell(row, "struct_data")
                 meta = json_loads(struct_cell if isinstance(struct_cell, str) else None)
                 node_id = as_str(sqlite_cell(row, "id"))
-                node_map[node_id] = GraphNode(
+                try:
+                    visibility = validate_cell_visibility(as_str(sqlite_cell(row, "visibility")))
+                except ValueError as error:
+                    raise BrainCellDataContractError("stored Cell visibility is invalid") from error
+                node_map[node_id] = StoredCell(
                     id=node_id,
                     cell_kind=as_str(sqlite_cell(row, "cell_kind")),
                     content=as_str(sqlite_cell(row, "content")),
                     source_type=as_str(sqlite_cell(row, "source_type")) or None,
-                    source_id=as_str(sqlite_cell(row, "source_id")) or None,
                     source_ref=as_str(sqlite_cell(row, "source_ref")) or None,
                     title=as_str(sqlite_cell(row, "title")) or None,
                     metadata=meta if is_json_dict(meta) else {},
                     scope_path=as_str(sqlite_cell(row, "scope_path")) or None,
                     content_hash=as_str(sqlite_cell(row, "content_hash")) or None,
                     confidence=as_float(sqlite_cell(row, "confidence"), default=0.5),
-                    visibility=cast(CellVisibility, as_str(sqlite_cell(row, "visibility"))),
+                    visibility=visibility,
                     tenant_id=as_str(sqlite_cell(row, "tenant_id")) or None,
                     user_id=as_str(sqlite_cell(row, "user_id")) or None,
                 )
 
         return [
-            SearchResult(
+            CellSearchResult(
                 node=node_map[rid],
                 score=score,
                 vector_score=vec_hits.get(rid),

@@ -68,6 +68,7 @@ class FakeBrainAdminClient:
         )
         self._traces_total = traces_total or len(self._traces)
         self._trace_detail = trace_detail
+        self.trace_detail_tenant_ids: list[str | None] = []
         self._raise_on = raise_on
 
     def _maybe_raise(self, method: str) -> None:
@@ -86,8 +87,11 @@ class FakeBrainAdminClient:
         self._maybe_raise("admin_search_traces")
         return {"traces": self._traces, "total": self._traces_total}
 
-    async def admin_get_trace_details(self, trace_id: str) -> dict | None:
+    async def admin_get_trace_details(
+        self, trace_id: str, *, tenant_id: str | None = None
+    ) -> dict | None:
         self._maybe_raise("admin_get_trace_details")
+        self.trace_detail_tenant_ids.append(tenant_id)
         return self._trace_detail
 
     async def get_analytics_summary(self, **_: object) -> dict:
@@ -197,6 +201,39 @@ async def test_index_omits_tenant_filter_when_none_requested(tmp_path: Path) -> 
     store.close()
 
 
+async def test_index_agent_counts_scope_to_tenant(tmp_path: Path) -> None:
+    store = _make_store(tmp_path)
+    store.upsert(AgentRecord(agent_id="t1-a", agent_name="A", agent_type="w", tenant_id="t1"))
+    store.upsert(
+        AgentRecord(
+            agent_id="t1-b",
+            agent_name="B",
+            agent_type="w",
+            status="paused",
+            tenant_id="t1",
+        )
+    )
+    store.upsert(AgentRecord(agent_id="t2-a", agent_name="C", agent_type="w", tenant_id="t2"))
+
+    ctx = await index_context(tenant_id="t1", client=FakeBrainAdminClient(), store=store)
+
+    assert ctx["total_agents"] == 2
+    assert ctx["active_agents"] == 1
+    store.close()
+
+
+async def test_agents_list_scopes_store_to_tenant(tmp_path: Path) -> None:
+    store = _make_store(tmp_path)
+    store.upsert(AgentRecord(agent_id="b1", agent_name="B1", agent_type="w", tenant_id="t1"))
+    store.upsert(AgentRecord(agent_id="b2", agent_name="B2", agent_type="w", tenant_id="t2"))
+
+    ctx = await agents_list_context(tenant_id="t1", store=store)
+
+    assert [agent.tenant_id for agent in ctx["agents"]] == ["t1"]
+    assert ctx["tenants"] == ["t1"]
+    store.close()
+
+
 async def test_agents_list_uses_store(tmp_path: Path) -> None:
     store = _make_store(tmp_path)
     store.upsert(AgentRecord(agent_id="b1", agent_name="B1", agent_type="w", tenant_id="t1"))
@@ -229,6 +266,15 @@ async def test_trace_detail_maps_client() -> None:
     # builder enriches the trace dict in-place, so compare by identity/id
     assert ctx["trace"] is not None
     assert ctx["trace"]["id"] == "tr99"
+
+
+async def test_trace_detail_passes_tenant_scope_to_client() -> None:
+    fake = FakeBrainAdminClient(trace_detail={"id": "tr99", "tenant_id": "acme", "token_usage": {}})
+
+    ctx = await trace_detail_context("tr99", tenant_id="acme", client=fake)
+
+    assert ctx["trace"] is not None
+    assert fake.trace_detail_tenant_ids == ["acme"]
 
 
 async def test_trace_detail_none_when_not_found() -> None:
@@ -323,6 +369,34 @@ async def test_chart_data_maps_analytics() -> None:
     assert payload["labels"] == ["10:00", "11:00"]
     assert payload["completed"] == [3, 5]
     assert payload["failed"] == [0, 0]
+
+
+async def test_memory_and_chart_data_scope_admin_calls_to_tenant() -> None:
+    class _SpyBrainAdminClient(FakeBrainAdminClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.seen_tenant_ids: list[object] = []
+
+        async def admin_get_memory_layer_stats(self, **kwargs: object) -> dict:
+            self.seen_tenant_ids.append(kwargs.get("tenant_id"))
+            return await super().admin_get_memory_layer_stats(**kwargs)
+
+        async def get_cells(self, **kwargs: object) -> list[dict]:
+            self.seen_tenant_ids.append(kwargs.get("tenant_id"))
+            return await super().get_cells(**kwargs)
+
+        async def get_analytics_summary(self, **kwargs: object) -> dict:
+            self.seen_tenant_ids.append(kwargs.get("tenant_id"))
+            return await super().get_analytics_summary(**kwargs)
+
+    memory_client = _SpyBrainAdminClient()
+    memory = await memory_stats_context(tenant_id="acme", client=memory_client)
+    assert memory["tenant_id"] == "acme"
+    assert memory_client.seen_tenant_ids == ["acme", "acme"]
+
+    chart_client = _SpyBrainAdminClient()
+    _ = await chart_data_payload(tenant_id="acme", client=chart_client)
+    assert chart_client.seen_tenant_ids == ["acme"]
 
 
 async def test_builder_falls_back_on_client_error() -> None:

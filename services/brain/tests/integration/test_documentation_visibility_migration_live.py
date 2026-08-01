@@ -1,4 +1,4 @@
-"""Live PostgreSQL proof for CU-485 migration 0024."""
+"""Live PostgreSQL proof for documentation visibility migration 0024."""
 
 from __future__ import annotations
 

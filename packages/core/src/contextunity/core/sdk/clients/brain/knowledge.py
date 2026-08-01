@@ -7,16 +7,28 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
-from uuid import UUID, uuid4
 
 import grpc
+from contextunity.core.cell_edges import (
+    CellEdgeBatchResult,
+    CellGraphTraversal,
+    CreateCellEdgesInput,
+    ReviseCellEdgesInput,
+    TraverseCellGraphInput,
+    decode_create_cell_edges_result,
+    decode_revise_cell_edges_result,
+    decode_traverse_cell_graph_result,
+    encode_create_cell_edges,
+    encode_revise_cell_edges,
+    encode_traverse_cell_graph,
+)
 from contextunity.core.grpc_client_errors import wrap_client_error
 from contextunity.core.parsing import json_dumps
 from contextunity.core.sdk.clients.brain.search_cells import (
     decode_search_cells,
     encode_search_cells_request,
 )
-from contextunity.core.sdk.payload import copy_wire_payload, get_bool, get_str
+from contextunity.core.sdk.payload import copy_wire_payload, get_str
 from contextunity.core.search_cells import (
     CellKind,
     CellVisibility,
@@ -101,91 +113,44 @@ class KnowledgeMixin(_MixinBase):
         result = ContextUnit.from_protobuf(response_pb)
         return get_str(result.payload, "id")
 
-    async def create_kg_relation(
-        self,
-        tenant_id: str,
-        source_type: str,
-        source_id: str,
-        relation: str,
-        target_type: str,
-        target_id: str,
-        trace_id: str | None = None,
-        parent_provenance: list[str] | None = None,
-    ) -> bool:
-        """Create a Knowledge Graph relation.
-
-        Args:
-            tenant_id: Tenant identifier.
-            source_type: Type of source node (e.g., 'product').
-            source_id: Source node ID.
-            relation: Relation type (e.g., 'MADE_BY', 'BELONGS_TO').
-            target_type: Type of target node (e.g., 'brand', 'category').
-            target_id: Target node ID.
-            trace_id: Optional trace ID for distributed tracing.
-            parent_provenance: Optional provenance chain from parent.
-
-        Returns:
-            True if successful.
-        """
-        provenance = list(parent_provenance) if parent_provenance else []
-        provenance.append("sdk:brain_client:create_kg")
-
+    async def create_cell_edges(self, request: CreateCellEdgesInput) -> CellEdgeBatchResult:
+        """Create a complete atomic batch of new logical CellEdges."""
         unit = ContextUnit(
-            payload={
-                "tenant_id": tenant_id,
-                "source_type": source_type,
-                "source_id": source_id,
-                "relation": relation,
-                "target_type": target_type,
-                "target_id": target_id,
-            },
-            provenance=provenance,
-            trace_id=UUID(trace_id) if trace_id else uuid4(),
+            payload=encode_create_cell_edges(request),
+            provenance=["sdk:brain_client:create_cell_edges"],
         )
+        with wrap_client_error("Brain", "CreateCellEdges"):
+            response = await self._stub.CreateCellEdges(
+                unit.to_protobuf(self._cu_pb2),
+                metadata=self._get_metadata(),
+            )
+        return decode_create_cell_edges_result(ContextUnit.from_protobuf(response).payload)
 
-        req = unit.to_protobuf(self._cu_pb2)
-        grpc_metadata = self._get_metadata()
-        with wrap_client_error("Brain", "CreateKGRelation"):
-            response_pb = await self._stub.CreateKGRelation(req, metadata=grpc_metadata)
-        result = ContextUnit.from_protobuf(response_pb)
-        return get_bool(result.payload, "success")
-
-    async def graph_search(
-        self,
-        tenant_id: str,
-        entrypoint_ids: list[str],
-        max_hops: int = 2,
-        allowed_relations: list[str] | None = None,
-        max_results: int = 200,
-        trace_id: str | None = None,
-        parent_provenance: list[str] | None = None,
-    ) -> ContextUnitPayload:
-        """Structural graph traversal.
-
-        Walks knowledge graph edges starting from entrypoint_ids up to max_hops.
-        Returns discovered nodes with attributes and traversed edges with weights.
-        """
-        provenance = list(parent_provenance) if parent_provenance else []
-        provenance.append("sdk:brain_client:graph_search")
-
+    async def revise_cell_edges(self, request: ReviseCellEdgesInput) -> CellEdgeBatchResult:
+        """Append complete immutable CellEdge revisions by expected head."""
         unit = ContextUnit(
-            payload={
-                "tenant_id": tenant_id,
-                "entrypoint_ids": entrypoint_ids,
-                "max_hops": max_hops,
-                "allowed_relations": allowed_relations or [],
-                "max_results": max_results,
-            },
-            provenance=provenance,
-            trace_id=UUID(trace_id) if trace_id else uuid4(),
+            payload=encode_revise_cell_edges(request),
+            provenance=["sdk:brain_client:revise_cell_edges"],
         )
+        with wrap_client_error("Brain", "ReviseCellEdges"):
+            response = await self._stub.ReviseCellEdges(
+                unit.to_protobuf(self._cu_pb2),
+                metadata=self._get_metadata(),
+            )
+        return decode_revise_cell_edges_result(ContextUnit.from_protobuf(response).payload)
 
-        req = unit.to_protobuf(self._cu_pb2)
-        grpc_metadata = self._get_metadata()
-        with wrap_client_error("Brain", "GraphSearch"):
-            response_pb = await self._stub.GraphSearch(req, metadata=grpc_metadata)
-        result = ContextUnit.from_protobuf(response_pb)
-        return copy_wire_payload(result.payload)
+    async def traverse_cell_graph(self, request: TraverseCellGraphInput) -> CellGraphTraversal:
+        """Read authorized CellEdge topology without Cell content projection."""
+        unit = ContextUnit(
+            payload=encode_traverse_cell_graph(request),
+            provenance=["sdk:brain_client:traverse_cell_graph"],
+        )
+        with wrap_client_error("Brain", "TraverseCellGraph"):
+            response = await self._stub.TraverseCellGraph(
+                unit.to_protobuf(self._cu_pb2),
+                metadata=self._get_metadata(),
+            )
+        return decode_traverse_cell_graph_result(ContextUnit.from_protobuf(response).payload)
 
     async def upsert_cell(
         self,
@@ -198,7 +163,7 @@ class KnowledgeMixin(_MixinBase):
         metadata: JsonDict | None = None,
         scope_path: str | None = None,
         content_hash: str | None = None,
-        source_type: str = "manual",
+        source_type: str | None = None,
         source_ref: str | None = None,
         confidence: float = 0.5,
         visibility: CellVisibility = "tenant",
@@ -208,7 +173,6 @@ class KnowledgeMixin(_MixinBase):
             "cell_kind": cell_kind,
             "content": content,
             "metadata": metadata or {},
-            "source_type": source_type,
             "confidence": confidence,
             "visibility": visibility,
         }
@@ -222,6 +186,8 @@ class KnowledgeMixin(_MixinBase):
             payload["scope_path"] = scope_path
         if content_hash is not None:
             payload["content_hash"] = content_hash
+        if source_type is not None:
+            payload["source_type"] = source_type
         if source_ref is not None:
             payload["source_ref"] = source_ref
         unit = ContextUnit(payload=payload, provenance=["sdk:brain_client:upsert_cell"])

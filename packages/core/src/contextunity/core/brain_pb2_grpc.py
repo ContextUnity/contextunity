@@ -56,14 +56,20 @@ class BrainServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
-        self.GraphSearch = channel.unary_unary(
-            "/contextunity.brain.BrainService/GraphSearch",
+        self.CreateCellEdges = channel.unary_unary(
+            "/contextunity.brain.BrainService/CreateCellEdges",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
-        self.CreateKGRelation = channel.unary_unary(
-            "/contextunity.brain.BrainService/CreateKGRelation",
+        self.ReviseCellEdges = channel.unary_unary(
+            "/contextunity.brain.BrainService/ReviseCellEdges",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
+        self.TraverseCellGraph = channel.unary_unary(
+            "/contextunity.brain.BrainService/TraverseCellGraph",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
@@ -391,20 +397,26 @@ class BrainServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
-    def GraphSearch(self, request, context):
-        """Graph Traversal
-        Request payload: {tenant_id, entrypoint_ids, max_hops?, allowed_relations?}
-        Response payload: {nodes: [...], edges: [...]}
+    def CreateCellEdges(self, request, context):
+        """Canonical revisioned CellEdge API. Every request and response uses the
+        Universal ContextUnit envelope. Its payload is one strict
+        ``contextunity.celledge/v1`` object:
+        {format_version, canonical_payload_bytes}, where canonical_payload_bytes
+        is tagged RFC 4648 base64. Alternate envelopes and compatibility
+        decoders are deliberately absent.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
-    def CreateKGRelation(self, request, context):
-        """Create Knowledge Graph relation
-        Request payload: {tenant_id, source_type, source_id, relation, target_type, target_id}
-        Response payload: {success}
-        """
+    def ReviseCellEdges(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
+    def TraverseCellGraph(self, request, context):
+        """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
@@ -864,13 +876,18 @@ def add_BrainServiceServicer_to_server(servicer, server):
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
-        "GraphSearch": grpc.unary_unary_rpc_method_handler(
-            servicer.GraphSearch,
+        "CreateCellEdges": grpc.unary_unary_rpc_method_handler(
+            servicer.CreateCellEdges,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
-        "CreateKGRelation": grpc.unary_unary_rpc_method_handler(
-            servicer.CreateKGRelation,
+        "ReviseCellEdges": grpc.unary_unary_rpc_method_handler(
+            servicer.ReviseCellEdges,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "TraverseCellGraph": grpc.unary_unary_rpc_method_handler(
+            servicer.TraverseCellGraph,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -1175,7 +1192,7 @@ class BrainService(object):
         )
 
     @staticmethod
-    def GraphSearch(
+    def CreateCellEdges(
         request,
         target,
         options=(),
@@ -1190,7 +1207,7 @@ class BrainService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            "/contextunity.brain.BrainService/GraphSearch",
+            "/contextunity.brain.BrainService/CreateCellEdges",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,
@@ -1205,7 +1222,7 @@ class BrainService(object):
         )
 
     @staticmethod
-    def CreateKGRelation(
+    def ReviseCellEdges(
         request,
         target,
         options=(),
@@ -1220,7 +1237,37 @@ class BrainService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            "/contextunity.brain.BrainService/CreateKGRelation",
+            "/contextunity.brain.BrainService/ReviseCellEdges",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def TraverseCellGraph(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.brain.BrainService/TraverseCellGraph",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,

@@ -6,7 +6,7 @@ snippet extraction used in taxonomy sampling pipeline.
 
 from __future__ import annotations
 
-from contextunity.brain.ingestion.rag.processors.taxonomy.common import (
+from contextunity.brain.ingestion.processors.taxonomy.common import (
     clean_for_taxonomy_sample,
     stable_hash_u64,
     windowed_snippets,

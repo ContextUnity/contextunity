@@ -8,7 +8,12 @@ from __future__ import annotations
 
 import sqlite3
 
-from contextunity.brain.storage.sqlite.schema import apply_preflight_renames, build_core_ddl
+import pytest
+
+from contextunity.brain.storage.sqlite.schema import (
+    apply_preflight_renames,
+    build_core_ddl,
+)
 
 
 class TestExecutionTraceMigration:
@@ -24,6 +29,45 @@ class TestExecutionTraceMigration:
         "steps",
         "control_evidence",
     }
+
+    def test_source_ref_cutover_backfills_and_drops_legacy_column(self):
+        db = sqlite3.connect(":memory:")
+        db.execute(
+            "CREATE TABLE cells (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, "
+            "content TEXT NOT NULL, source_id TEXT, source_ref TEXT)"
+        )
+        db.execute("INSERT INTO cells VALUES ('cell-1', 'tenant-a', 'content', 'legacy-ref', NULL)")
+        db.execute("CREATE INDEX cells_source_id_idx ON cells(source_id)")
+        db.execute(
+            "CREATE INDEX cells_source_id_partial_idx ON cells(content) WHERE source_id IS NOT NULL"
+        )
+        db.execute("CREATE INDEX cells_source_id_expression_idx ON cells(lower(source_id))")
+        db.execute("CREATE INDEX cells_content_idx ON cells(content)")
+
+        apply_preflight_renames(db)
+
+        columns = {row[1] for row in db.execute("PRAGMA table_info(cells)").fetchall()}
+        assert "source_id" not in columns
+        assert "source_ref" in columns
+        assert db.execute("SELECT source_ref FROM cells").fetchone() == ("legacy-ref",)
+        indexes = {row[1] for row in db.execute("PRAGMA index_list(cells)").fetchall()}
+        assert "cells_source_id_idx" not in indexes
+        assert "cells_source_id_partial_idx" not in indexes
+        assert "cells_source_id_expression_idx" not in indexes
+        assert "cells_content_idx" in indexes
+
+    def test_source_ref_cutover_rejects_conflicting_values(self):
+        db = sqlite3.connect(":memory:")
+        db.execute(
+            "CREATE TABLE cells (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, "
+            "content TEXT NOT NULL, source_id TEXT, source_ref TEXT)"
+        )
+        db.execute(
+            "INSERT INTO cells VALUES ('cell-1', 'tenant-a', 'content', 'legacy', 'canonical')"
+        )
+
+        with pytest.raises(sqlite3.IntegrityError, match="conflicting source provenance"):
+            apply_preflight_renames(db)
 
     def test_fresh_schema_has_terminal_columns(self):
         db = sqlite3.connect(":memory:")
@@ -58,6 +102,56 @@ class TestExecutionTraceMigration:
         apply_preflight_renames(db)
         columns = {row[1] for row in db.execute("PRAGMA table_info(execution_traces)").fetchall()}
         assert self._TERMINAL_COLUMNS <= columns
+
+    def test_legacy_cell_edges_are_rejected_for_offline_migration(self):
+        db = sqlite3.connect(":memory:")
+        db.execute(
+            "CREATE TABLE cell_edges (tenant_id TEXT, source_id TEXT, target_id TEXT, relation TEXT)"
+        )
+
+        with pytest.raises(sqlite3.IntegrityError, match="offline CellEdge migration"):
+            apply_preflight_renames(db)
+
+        tables = {
+            row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        assert "cell_edges" in tables
+        assert "cell_edges_legacy_backup" not in tables
+
+    def test_parallel_legacy_and_canonical_cell_edge_tables_fail_closed(self):
+        db = sqlite3.connect(":memory:")
+        for stmt in build_core_ddl():
+            db.execute(stmt)
+        db.execute(
+            "CREATE TABLE knowledge_edges "
+            "(tenant_id TEXT, source_id TEXT, target_id TEXT, relation TEXT)"
+        )
+
+        with pytest.raises(sqlite3.IntegrityError, match="parallel legacy"):
+            apply_preflight_renames(db)
+
+    @pytest.mark.parametrize(
+        ("legacy", "canonical"),
+        [
+            ("blackboard_records", "blackboard"),
+            ("knowledge_nodes", "cells"),
+            ("knowledge_edges", "cell_edges"),
+            ("agent_traces", "event_journal"),
+            ("vec_knowledge_nodes", "vec_cells"),
+        ],
+    )
+    def test_every_parallel_legacy_and_canonical_table_pair_fails_closed(
+        self, legacy: str, canonical: str
+    ) -> None:
+        db = sqlite3.connect(":memory:")
+        db.execute(f"CREATE TABLE {legacy} (id TEXT)")
+        db.execute(f"CREATE TABLE {canonical} (id TEXT)")
+
+        with pytest.raises(
+            sqlite3.IntegrityError,
+            match=rf"parallel legacy {legacy} and canonical {canonical}",
+        ):
+            apply_preflight_renames(db)
 
     def test_fresh_and_migrated_schema_signatures_match(self):
         fresh = sqlite3.connect(":memory:")

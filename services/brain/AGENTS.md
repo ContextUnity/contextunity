@@ -28,8 +28,8 @@ Import types from `contextunity.core.types` / `contextunity.core.sdk.types` — 
 | Trigger | Skill |
 |---------|-------|
 | New feature / flow (storage RPC, enqueue, admin surface, product path) | **`contextunity-acdd`** → then `tdd` |
-| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | **`contextunity-acdd`** (primary) → **`type-validation`** |
-| Core types / parsing / SDK | **`core-contract-change`** + **`contextunity-acdd`** |
+| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | **`contextunity-acdd`** → contract-boundaries + testing references |
+| Core types / parsing / SDK | Core invariants + **`contextunity-acdd`** contract boundaries |
 | Bug / regression | `diagnose` |
 | Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
 | Full suite / pre-push / Postgres lanes | `contextunity-acdd` |
@@ -50,7 +50,7 @@ Follow `packages/core/AGENTS.md` for proto, config, exception, and token rules. 
    ```
 3. **No Raw SQL in Handlers**: All SQL queries must live in the `storage/` abstraction layer, never inside gRPC handler classes.
 4. **Strict Payload Configuration**: Brain payload models use Pydantic `extra="forbid"`. Any client payload MUST provide `tenant_id` for validation.
-5. **No Model Orchestration**: Brain does not execute agent loops or make routing calls. It only performs data processing (RAG parsing, embedding generation, graph traversal, and storage).
+5. **No Model Orchestration**: Brain does not execute agent loops or make routing calls. It only performs data processing (private ingestion normalization, embedding generation, graph traversal, and storage).
 
 ## Database & Migration Invariants
 - **Schema Authority**: `storage/postgres/schema.py` is the single source of truth for DDL.

@@ -15,7 +15,7 @@ from contextunity.core.types import JsonDict, is_json_dict
 logger = get_contextunit_logger(__name__)
 
 # Current schema version — bump when adding tables/columns.
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 # CP-1 breaking preflight rename map (legacy -> canonical), mirrors the
 # Postgres preflight in `postgres/schema.py`. A developer's persistent
@@ -160,6 +160,14 @@ def apply_preflight_renames(db: sqlite3.Connection) -> None:
             existing.discard(old)
             existing.add(new)
 
+    if "cell_edges" in existing:
+        edge_columns = {row[1] for row in db.execute("PRAGMA table_info(cell_edges)").fetchall()}
+        if "edge_id" not in edge_columns:
+            raise sqlite3.IntegrityError(
+                "legacy cell_edges requires the offline CellEdge migration; "
+                "runtime bootstrap does not retain or rename legacy graph data"
+            )
+
     if "event_journal" in existing:
         if "execution_traces" in existing:
             raise sqlite3.IntegrityError("both legacy and canonical trace tables exist")
@@ -265,7 +273,7 @@ def ensure_source_type_guards(db: sqlite3.Connection) -> None:
 
 
 def apply_documentation_visibility_migration(db: sqlite3.Connection) -> JsonDict:
-    """Reconcile CU-485 once and preserve its immutable first-apply receipt."""
+    """Reconcile legacy documentation visibility once and retain its immutable receipt."""
     receipt_key = "migration_0013_documentation_visibility"
     existing = db.execute("SELECT value FROM schema_meta WHERE key = ?", (receipt_key,)).fetchone()
     if existing is not None:
@@ -616,6 +624,7 @@ def build_core_ddl() -> list[str]:
         )
         """,
         "CREATE INDEX IF NOT EXISTS idx_cells_tenant ON cells (tenant_id)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_cells_tenant_id ON cells (tenant_id, id)",
         "CREATE INDEX IF NOT EXISTS idx_cells_tenant_scope ON cells (tenant_id, scope_path)",
         """
         CREATE TABLE IF NOT EXISTS cell_embedding_jobs (
@@ -636,16 +645,85 @@ def build_core_ddl() -> list[str]:
         )
         """,
         "CREATE INDEX IF NOT EXISTS idx_embedding_jobs_claim ON cell_embedding_jobs (tenant_id, status, lease_until)",
-        # CellEdges
+        # Immutable CellEdge revisions are created before logical heads so the
+        # head's composite current-revision FK can name one exact revision.
+        """
+        CREATE TABLE IF NOT EXISTS cell_edge_revisions (
+            tenant_id          TEXT NOT NULL,
+            edge_id            TEXT NOT NULL,
+            revision_id        TEXT NOT NULL,
+            revision_number    INTEGER NOT NULL CHECK (revision_number >= 1),
+            source_cell_id     TEXT NOT NULL,
+            target_cell_id     TEXT NOT NULL,
+            relation           TEXT NOT NULL,
+            weight             REAL NOT NULL CHECK (weight >= 0.0 AND weight <= 1.0),
+            evidence_refs      TEXT NOT NULL,
+            review             TEXT NOT NULL,
+        origin             TEXT NOT NULL CHECK (origin IN ('api','ingestion','migration')),
+            content_hash       TEXT NOT NULL,
+            created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (tenant_id, edge_id, revision_id),
+            UNIQUE (tenant_id, edge_id, revision_number),
+            FOREIGN KEY (tenant_id, source_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT,
+            FOREIGN KEY (tenant_id, target_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT
+        )
+        """,
         """
         CREATE TABLE IF NOT EXISTS cell_edges (
+            tenant_id           TEXT NOT NULL,
+            edge_id             TEXT NOT NULL,
+            source_cell_id      TEXT NOT NULL,
+            target_cell_id      TEXT NOT NULL,
+            relation            TEXT NOT NULL,
+            current_revision_id TEXT NOT NULL,
+            created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at          TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (tenant_id, edge_id),
+            UNIQUE (tenant_id, source_cell_id, target_cell_id, relation),
+            FOREIGN KEY (tenant_id, edge_id, current_revision_id)
+                REFERENCES cell_edge_revisions(tenant_id, edge_id, revision_id)
+                DEFERRABLE INITIALLY DEFERRED,
+            FOREIGN KEY (tenant_id, source_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT,
+            FOREIGN KEY (tenant_id, target_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_cell_edges_source ON cell_edges (tenant_id, source_cell_id)",
+        "CREATE INDEX IF NOT EXISTS idx_cell_edges_target ON cell_edges (tenant_id, target_cell_id)",
+        """
+        CREATE TABLE IF NOT EXISTS cell_edge_commands (
+            tenant_id               TEXT NOT NULL,
+            command_id              TEXT NOT NULL,
+            semantic_digest         TEXT NOT NULL,
+            format_version          TEXT NOT NULL,
+            canonical_payload_bytes BLOB NOT NULL,
+            decision                TEXT NOT NULL CHECK (decision IN ('applied','rejected')),
+            result_payload          TEXT NOT NULL,
+            created_at              TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (tenant_id, command_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS cell_aliases (
             tenant_id   TEXT NOT NULL,
-            source_id   TEXT NOT NULL,
-            target_id   TEXT NOT NULL,
-            relation    TEXT NOT NULL,
-            weight      REAL DEFAULT 1.0,
-            metadata    TEXT,
-            PRIMARY KEY (tenant_id, source_id, target_id, relation)
+            alias       TEXT NOT NULL,
+            node_id     TEXT NOT NULL,
+            source      TEXT NOT NULL,
+            created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (tenant_id, alias),
+            FOREIGN KEY (tenant_id, node_id) REFERENCES cells(tenant_id, id) ON DELETE CASCADE
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_cell_aliases_node_id ON cell_aliases (tenant_id, node_id)",
+        """
+        CREATE TABLE IF NOT EXISTS cell_edge_ingestions (
+            tenant_id       TEXT NOT NULL,
+            ingestion_id    TEXT NOT NULL,
+            manifest_digest TEXT NOT NULL,
+        batch_kind      TEXT NOT NULL CHECK (batch_kind IN ('cell_edge_batch','portable')),
+            decision        TEXT NOT NULL CHECK (decision IN ('applied','no_change')),
+            result_payload  TEXT NOT NULL,
+            created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (tenant_id, ingestion_id)
         )
         """,
         # Execution Traces
@@ -760,7 +838,7 @@ def build_core_ddl() -> list[str]:
             fingerprint_version TEXT NOT NULL CHECK (fingerprint_version = 'contextunity.udb-fingerprint/v1'),
             fingerprint         TEXT NOT NULL CHECK (length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
             fault_class         TEXT NOT NULL CHECK (fault_class IN ('agent_fault','infra_fault','upstream_fault','policy_fault','reference_fault')),
-            operation_kind      TEXT NOT NULL CHECK (operation_kind IN ('brain_search','auto_extract','secure_node','synapse_record','memory_synthesis','embedding_enrichment')),
+            operation_kind      TEXT NOT NULL CHECK (operation_kind IN ('brain_search','brain_read','auto_extract','secure_node','synapse_record','memory_synthesis','embedding_enrichment','model_invocation','tool_invocation','cell_edge_mutation')),
             policy_version      TEXT NOT NULL CHECK (policy_version = 'contextunity.error-evidence/v1'),
             comparison_key      TEXT NOT NULL,
             state               TEXT NOT NULL CHECK (state IN ('open','resolved')),

@@ -198,18 +198,24 @@ class AgentStore:
             assert row is not None
             return self._row_to_record(row)
 
-    def get(self, agent_id: str) -> AgentRecord | None:
-        """Retrieve an agent by ID.
+    def get(self, agent_id: str, *, tenant_id: str | None = None) -> AgentRecord | None:
+        """Retrieve an agent by ID, optionally constrained to one tenant.
 
         Args:
             agent_id: The agent's unique ID.
+            tenant_id: Restrict the lookup to this tenant when provided.
 
         Returns:
-            The agent record, or None if not found.
+            The agent record, or None if not found or outside the tenant.
         """
         with self._lock:
             cursor = self._conn.cursor()
-            cursor.execute("SELECT * FROM agents WHERE agent_id = ?", (agent_id,))
+            query = "SELECT * FROM agents WHERE agent_id = ?"
+            params: list[str] = [agent_id]
+            if tenant_id is not None:
+                query += " AND tenant_id = ?"
+                params.append(tenant_id)
+            cursor.execute(query, params)
             row = cursor.fetchone()
             if row is None:
                 return None
@@ -301,18 +307,17 @@ class AgentStore:
             self._conn.commit()
             return cursor.rowcount > 0
 
-    def tenants(self) -> list[str]:
-        """Get all distinct non-null tenant IDs, sorted.
-
-        Returns:
-            Sorted list of distinct tenant IDs.
-        """
+    def tenants(self, *, tenant_id: str | None = None) -> list[str]:
+        """Get distinct non-null tenant IDs, optionally constrained to one tenant."""
         with self._lock:
             cursor = self._conn.cursor()
-            cursor.execute(
-                "SELECT DISTINCT tenant_id FROM agents "
-                "WHERE tenant_id IS NOT NULL ORDER BY tenant_id"
-            )
+            query = "SELECT DISTINCT tenant_id FROM agents WHERE tenant_id IS NOT NULL"
+            params: list[str] = []
+            if tenant_id is not None:
+                query += " AND tenant_id = ?"
+                params.append(tenant_id)
+            query += " ORDER BY tenant_id"
+            cursor.execute(query, params)
             rows = cursor.fetchall()
             return [str(row["tenant_id"]) for row in rows]
 

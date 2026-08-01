@@ -15,13 +15,13 @@ import json
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import PurePosixPath
-from typing import Annotated, NoReturn, TypedDict, cast
+from typing import Annotated, NoReturn, TypedDict
 
 from contextunity.core import BrainClient, get_contextunit_logger
 from contextunity.core.sdk.payload import get_int, get_json_dict, get_str
 from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
 from contextunity.core.tenant_policy import DOC_TENANT_ID
-from contextunity.core.types import ContextUnitPayload, JsonDict
+from contextunity.core.types import ContextUnitPayload, JsonDict, is_object_mapping
 from fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -130,9 +130,7 @@ class DocumentResponse(BaseModel):
 def _raise_brain_failure(exc: Exception, fallback: type[ContextForgeLabError]) -> NoReturn:
     details: object = getattr(exc, "details", None)
     upstream_code: object = (
-        cast(dict[object, object], details).get("upstream_error_code")
-        if isinstance(details, dict)
-        else None
+        details.get("upstream_error_code") if is_object_mapping(details) else None
     )
     if upstream_code == "BRAIN_CELL_DATA_CONTRACT_ERROR":
         raise ForgeBrainDataContractError(upstream_service="Brain") from exc

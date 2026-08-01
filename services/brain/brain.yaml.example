@@ -64,15 +64,23 @@ log_level: INFO
 #   enabled: true
 #   max_descendant_depth: 8
 
+# Revisioned CellEdges are default-off until the full dual-backend cutover is
+# enabled. Operators may narrow relations and bounds; no compatibility mode.
+# cell_edges:
+#   enabled: false
+#   allowed_relations: [CAUSES, LEADS_TO, ENABLES, REQUIRES, SUPPORTS, OPPOSES, PREVENTS, RESULTS_IN, IS_A, IS_PART_OF, INCLUDES, EXAMPLE_OF, APPLIES_TO, IS_ABOUT, RELATED_TO]
+#   max_batch_size: 100
+#   max_hops: 5
+#   max_entrypoints: 1000
+#   max_results: 1000
+#   max_evidence_refs: 64
+
 # models:
-#   default_llm: openai/gpt-5-mini
-#   rag:
-#     intent:
+#   ingestion:
+#     taxonomy:
+#       model: vertex/gemini-2.5-flash
+#     preprocess:
 #       model: vertex/gemini-2.5-flash-lite
-#     suggestions:
-#       model: vertex/gemini-2.5-flash
-#     generation:
-#       model: vertex/gemini-2.5-flash
 
 # -- Observability ------------------------------------------------------------
 # BrainSynapse rollout gates. Defaults are false in code; enable only after

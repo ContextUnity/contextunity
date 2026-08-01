@@ -48,19 +48,6 @@ def _dynamic_str(dyn: dict[str, object], key: str, *, default: str = "") -> str:
     return as_str(dyn.get(key, default), default=default)
 
 
-def _graph_facts_from_dynamic(dyn: dict[str, object]) -> list[str]:
-    raw: object = dyn.get("graph_facts", [])
-    if isinstance(raw, str):
-        return [raw] if raw else []
-    if is_object_list(raw):
-        graph_facts: list[str] = []
-        for raw_item in raw:
-            if isinstance(raw_item, str):
-                graph_facts.append(raw_item)
-        return graph_facts
-    return []
-
-
 def _format_context(docs: Sequence[RetrievedDoc]) -> str:
     """Join retrieved document contents into a ``---``-delimited context block.
 
@@ -92,7 +79,6 @@ def _build_rag_prompt(
     style_prompt: str = "",
     no_results_message: str = "",
     rag_system_prompt_override: str = "",
-    graph_facts: Sequence[str] | str = "",
 ) -> list[BaseMessage]:
     """Build the prompt for RAG generation.
 
@@ -104,29 +90,11 @@ def _build_rag_prompt(
         style_prompt: Optional persona/style instructions
         no_results_message: Custom no-results message
         rag_system_prompt_override: Custom RAG system prompt
-        graph_facts: Knowledge graph facts
 
     Returns:
         List of messages to send to the LLM
     """
     context = _format_context(retrieved_docs)
-
-    # Add graph facts into the context payload under a dedicated section.
-    graph_facts_text = ""
-    if isinstance(graph_facts, str):
-        graph_facts_text = graph_facts.strip()
-    else:
-        parts = [graph_fact.strip() for graph_fact in graph_facts if graph_fact.strip()]
-        graph_facts_text = "\n".join(parts).strip()
-
-    if context and graph_facts_text:
-        context = (
-            context.rstrip()
-            + "\n\n=== GRAPH FACTS (Use for Logic/Reasoning) ===\n"
-            + graph_facts_text
-        )
-    elif not context and graph_facts_text:
-        context = "=== GRAPH FACTS (Use for Logic/Reasoning) ===\n" + graph_facts_text
 
     if not context:
         override = no_results_message.strip()
@@ -136,7 +104,6 @@ def _build_rag_prompt(
         system_content = tmpl.format(
             query=user_query,
             context=context,
-            graph_facts=graph_facts_text,
         )
 
     if logger.isEnabledFor(logging.DEBUG):
@@ -337,7 +304,6 @@ class RAGStrategy(IntentStrategy):
             platform=platform,
             style_prompt=str(dyn.get("style_prompt") or "").strip(),
             rag_system_prompt_override=str(dyn.get("rag_system_prompt_override") or "").strip(),
-            graph_facts=_graph_facts_from_dynamic(dyn),
         )
 
         node_config = get_node_manifest_config(state, "generate")

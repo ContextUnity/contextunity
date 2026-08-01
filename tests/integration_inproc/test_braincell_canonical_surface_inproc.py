@@ -66,19 +66,18 @@ async def test_canonical_ingest_and_ranked_search_roundtrip(
     document_id = await client.ingest_document(
         tenant_id=tenant_id,
         content="Canonical document ingestion keeps enrichment semantics.",
-        source_type="documentation",
+        source_type="manual",
         metadata={"source_ref": "docs/canonical.md"},
     )
     document = await client.get_cell(tenant_id=tenant_id, cell_id=document_id)
     assert document is not None
     assert document["cell_kind"] == "document"
-    assert document["source_type"] == "documentation"
+    assert document["source_type"] == "manual"
 
     cell = await client.upsert_cell(
         tenant_id=tenant_id,
         cell_kind="chunk",
         content="Canonical semantic search marker",
-        source_type="documentation",
         source_ref="docs/canonical.md",
         confidence=0.8,
     )
@@ -86,7 +85,7 @@ async def test_canonical_ingest_and_ranked_search_roundtrip(
         tenant_id=tenant_id,
         query_text="semantic search marker",
         scope=SearchScope(mode="tenant"),
-        source_types=("documentation",),
+        source_types=("manual",),
         limit=5,
     )
     results = search_result.require_applied()
@@ -94,6 +93,7 @@ async def test_canonical_ingest_and_ranked_search_roundtrip(
     assert [result.id for result in results] == [cell["id"]]
     assert results[0].tenant_id == tenant_id
     assert results[0].cell_kind == "chunk"
+    assert results[0].source_type == "manual"
     assert results[0].source_ref == "docs/canonical.md"
     assert results[0].confidence == cell["confidence"]
 
@@ -111,7 +111,7 @@ async def test_ingest_document_rejects_payload_tenant_spoofing(
         await client.ingest_document(
             tenant_id="tenant-a",
             content="must not persist",
-            source_type="documentation",
+            source_type="manual",
         )
 
     await client.channel.close()

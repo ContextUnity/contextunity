@@ -104,6 +104,9 @@ async def test_sqlite_source_type_stats(tmp_path: Path) -> None:
                 cell_kind="documentation",
                 content=f"source stats {index}",
                 source_type=source_type,
+                metadata={"fact_key": f"sqlite-source-stats-{index}"}
+                if source_type == "synthesis"
+                else None,
             )
         stats = await AsyncSqliteAdminOps(store).get_memory_layer_stats(tenant_id=TENANT)
         assert stats["cells"]["by_source_type"] == {
@@ -179,6 +182,9 @@ async def test_postgres_source_type_stats(brain_test_dsn: str) -> None:
                 cell_kind="documentation",
                 content=f"source stats {index}",
                 source_type=source_type,
+                metadata={"fact_key": f"postgres-source-stats-{index}"}
+                if source_type == "synthesis"
+                else None,
             )
         stats = await PostgresAdminOps(store).get_memory_layer_stats(tenant_id=tenant)
         assert stats["cells"]["by_source_type"] == {

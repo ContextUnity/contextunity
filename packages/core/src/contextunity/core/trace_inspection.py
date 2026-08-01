@@ -3,21 +3,26 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal, cast
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 type TraceTerminalStatus = Literal["succeeded", "failed", "cancelled"]
 
-_TRACE_TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
+_TRACE_TERMINAL_STATUSES: dict[str, TraceTerminalStatus] = {
+    "succeeded": "succeeded",
+    "failed": "failed",
+    "cancelled": "cancelled",
+}
 
 
 def validate_trace_terminal_status(value: str) -> TraceTerminalStatus:
     """Validate one canonical terminal Trace status at a public boundary."""
-    if value not in _TRACE_TERMINAL_STATUSES:
+    status = _TRACE_TERMINAL_STATUSES.get(value)
+    if status is None:
         raise ValueError("terminal Trace status must be succeeded, failed, or cancelled")
-    return cast("TraceTerminalStatus", value)
+    return status
 
 
 class TraceInspection(BaseModel):

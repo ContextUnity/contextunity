@@ -6,13 +6,17 @@ from types import SimpleNamespace
 
 import pytest
 from contextunity.core import ContextToken, ContextUnit, contextunit_pb2
+from contextunity.core.braincell_identity import (
+    BrainCellIdentityInput,
+    canonical_braincell_content_hash,
+)
 from contextunity.core.permissions import Permissions
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.core.config import reset_core_config
 from contextunity.brain.service.handlers.cell_search import CellSearchHandlersMixin
 from contextunity.brain.service.handlers.cell_write import CellWriteHandlersMixin
-from contextunity.brain.storage.postgres.models import GraphNode, SearchResult
+from contextunity.brain.storage.postgres.models import CellSearchResult, StoredCell
 
 
 @pytest.fixture(autouse=True)
@@ -23,17 +27,20 @@ def _reset_brain_config():
 
 
 class _CellStorage:
+    def __init__(self) -> None:
+        self.last_upsert: dict[str, object] | None = None
+
     def vector_backend_available(self) -> bool:
         return False
 
-    async def hybrid_search(self, **kwargs: object) -> list[SearchResult]:
+    async def hybrid_search(self, **kwargs: object) -> list[CellSearchResult]:
         assert kwargs["tenant_id"] == "tenant-a"
         assert kwargs["cell_kinds"] is None
         assert kwargs["source_types"] == ["documentation"]
         assert kwargs["metadata_filter"] == {"service": "contextunity.docs"}
         return [
-            SearchResult(
-                node=GraphNode(
+            CellSearchResult(
+                node=StoredCell(
                     id="cell-search-1",
                     tenant_id="tenant-a",
                     cell_kind="chunk",
@@ -57,14 +64,15 @@ class _CellStorage:
         assert kwargs["targets"] == [("doc-1", "hash-1")]
         return {"status": "deleted", "deleted_count": 1, "expected_count": 1}
 
-    async def upsert_cell(self, **_kwargs: object) -> JsonDict:
+    async def upsert_cell(self, **kwargs: object) -> JsonDict:
+        self.last_upsert = dict(kwargs)
         return {
             "id": "cell-1",
             "tenant_id": "tenant-a",
             "cell_kind": "fact",
-            "source_type": "synthesis",
+            "source_type": kwargs.get("source_type") or "manual",
             "scope_path": "tenant_a.memory",
-            "content_hash": "sha256:test",
+            "content_hash": kwargs["content_hash"],
             "confidence": 0.75,
             "visibility": "tenant",
             "created_at": "2026-07-13T00:00:00Z",
@@ -73,8 +81,8 @@ class _CellStorage:
 
 
 class _CorruptUpsertStorage(_CellStorage):
-    async def upsert_cell(self, **_kwargs: object) -> JsonDict:
-        result = await super().upsert_cell()
+    async def upsert_cell(self, **kwargs: object) -> JsonDict:
+        result = await super().upsert_cell(**kwargs)
         result["visibility"] = "internal"
         return result
 
@@ -243,7 +251,7 @@ async def test_empty_search_still_returns_one_applied_summary(
     from contextunity.brain.service.handlers import cell_search
 
     class _EmptyStorage(_CellStorage):
-        async def hybrid_search(self, **_kwargs: object) -> list[SearchResult]:
+        async def hybrid_search(self, **_kwargs: object) -> list[CellSearchResult]:
             return []
 
     service = _CellService(_EmptyStorage())
@@ -292,7 +300,7 @@ async def test_gate_off_returns_only_one_typed_summary_after_authorization(
     from contextunity.brain.service.handlers import cell_search
 
     class _ForbiddenStorage(_CellStorage):
-        async def hybrid_search(self, **_kwargs: object) -> list[SearchResult]:
+        async def hybrid_search(self, **_kwargs: object) -> list[CellSearchResult]:
             raise AssertionError("gate-off must precede storage")
 
     set_core_config(BrainConfig(search_cells={"enabled": False, "max_descendant_depth": 4}))
@@ -362,7 +370,7 @@ async def test_search_cells_rejects_tenant_spoof_before_storage(
     from contextunity.brain.service.handlers import cell_search
 
     class _ForbiddenStorage(_CellStorage):
-        async def hybrid_search(self, **_kwargs: object) -> list[SearchResult]:
+        async def hybrid_search(self, **_kwargs: object) -> list[CellSearchResult]:
             raise AssertionError("storage must not be called for denied tenant")
 
     service = _CellService(_ForbiddenStorage())
@@ -392,7 +400,7 @@ async def test_ingest_document_resolves_token_tenant_and_preserves_pipeline(
     from contextunity.brain.service.handlers import cell_write
 
     token = ContextToken(
-        token_id="ingest-test",
+        token_id="document-brain-service",
         permissions=(Permissions.BRAIN_WRITE,),
         allowed_tenants=("tenant-a",),
     )
@@ -412,7 +420,7 @@ async def test_ingest_document_resolves_token_tenant_and_preserves_pipeline(
         payload={
             "tenant_id": "tenant-a",
             "content": "bounded document",
-            "source_type": "documentation",
+            "source_type": "document",
             "metadata": {"source_path": "docs/test.md"},
         }
     ).to_protobuf(contextunit_pb2)
@@ -422,7 +430,43 @@ async def test_ingest_document_resolves_token_tenant_and_preserves_pipeline(
     assert ContextUnit.from_protobuf(response).payload == {"id": "document-1", "success": True}
     assert captured["tenant_id"] == "tenant-a"
     assert captured["content"] == "bounded document"
-    assert captured["source_type"] == "documentation"
+    assert captured["source_type"] == "document"
+
+
+@pytest.mark.asyncio
+async def test_public_ingest_cannot_forge_synthesis_source_mode_before_pipeline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import grpc
+
+    from contextunity.brain import ingest
+    from contextunity.brain.service.handlers import cell_write
+
+    class _ForbiddenIngestionService:
+        def __init__(self, _storage: object) -> None:
+            raise AssertionError("source mismatch must reject before ingestion")
+
+    token = ContextToken(
+        token_id="public-client",
+        permissions=(Permissions.BRAIN_WRITE,),
+        allowed_tenants=("tenant-a",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    monkeypatch.setattr(ingest, "IngestionService", _ForbiddenIngestionService)
+    request = ContextUnit(
+        payload={
+            "tenant_id": "tenant-a",
+            "content": "A forged synthesized document",
+            "source_type": "synthesis",
+            "metadata": {"fact_key": "preference"},
+        }
+    ).to_protobuf(contextunit_pb2)
+
+    with pytest.raises(_AbortCalled) as error:
+        await _CellService().IngestDocument(request, _GrpcContext())
+
+    assert error.value.code is grpc.StatusCode.PERMISSION_DENIED
+    assert "producer authority" in error.value.details
 
 
 @pytest.mark.asyncio
@@ -481,11 +525,16 @@ async def test_upsert_cell_returns_canonical_storage_fields(
             "tenant_id": "tenant-a",
             "cell_kind": "fact",
             "content": "A bounded fact",
-            "source_type": "synthesis",
             "scope_path": "tenant_a.memory",
-            "content_hash": "sha256:test",
             "confidence": 1.0,
         }
+    )
+    expected_hash = canonical_braincell_content_hash(
+        identity=BrainCellIdentityInput(),
+        tenant_id="tenant-a",
+        user_id=None,
+        cell_kind="fact",
+        content="A bounded fact",
     )
 
     response = await _CellService().UpsertCell(
@@ -498,9 +547,9 @@ async def test_upsert_cell_returns_canonical_storage_fields(
         "id": "cell-1",
         "tenant_id": "tenant-a",
         "cell_kind": "fact",
-        "source_type": "synthesis",
+        "source_type": "manual",
         "scope_path": "tenant_a.memory",
-        "content_hash": "sha256:test",
+        "content_hash": expected_hash,
         "confidence": 0.75,
         "visibility": "tenant",
         "created_at": "2026-07-13T00:00:00Z",
@@ -525,7 +574,6 @@ async def test_upsert_cell_rejects_corrupt_storage_projection(
             "tenant_id": "tenant-a",
             "cell_kind": "fact",
             "content": "A bounded fact",
-            "source_type": "synthesis",
         }
     ).to_protobuf(contextunit_pb2)
 
@@ -533,6 +581,114 @@ async def test_upsert_cell_rejects_corrupt_storage_projection(
         await _CellService(_CorruptUpsertStorage()).UpsertCell(request, _GrpcContext())
 
     assert "BRAIN_CELL_DATA_CONTRACT_ERROR" in exc_info.value.details
+
+
+@pytest.mark.asyncio
+async def test_public_upsert_cannot_assert_arbitrary_content_hash_before_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import grpc
+
+    from contextunity.brain.service.handlers import cell_write
+
+    class _ForbiddenStorage(_CellStorage):
+        async def upsert_cell(self, **_kwargs: object) -> JsonDict:
+            raise AssertionError("hash mismatch must reject before storage")
+
+    token = ContextToken(
+        token_id="public-client",
+        permissions=(Permissions.BRAIN_WRITE,),
+        allowed_tenants=("tenant-a",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    request = ContextUnit(
+        payload={
+            "tenant_id": "tenant-a",
+            "cell_kind": "fact",
+            "content": "A bounded fact",
+            "content_hash": "sha256:" + "0" * 64,
+        }
+    ).to_protobuf(contextunit_pb2)
+
+    with pytest.raises(_AbortCalled) as error:
+        await _CellService(_ForbiddenStorage()).UpsertCell(request, _GrpcContext())
+
+    assert error.value.code is grpc.StatusCode.INVALID_ARGUMENT
+    assert "content_hash assertion" in error.value.details
+
+
+@pytest.mark.asyncio
+async def test_public_upsert_cannot_forge_synthesis_source_mode_before_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import grpc
+
+    from contextunity.brain.service.handlers import cell_write
+
+    class _ForbiddenStorage(_CellStorage):
+        async def upsert_cell(self, **_kwargs: object) -> JsonDict:
+            raise AssertionError("source mismatch must reject before storage")
+
+    token = ContextToken(
+        token_id="public-client",
+        permissions=(Permissions.BRAIN_WRITE,),
+        allowed_tenants=("tenant-a",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    request = ContextUnit(
+        payload={
+            "tenant_id": "tenant-a",
+            "cell_kind": "fact",
+            "content": "A bounded fact",
+            "source_type": "synthesis",
+            "metadata": {"fact_key": "preference"},
+        }
+    ).to_protobuf(contextunit_pb2)
+
+    with pytest.raises(_AbortCalled) as error:
+        await _CellService(_ForbiddenStorage()).UpsertCell(request, _GrpcContext())
+
+    assert error.value.code is grpc.StatusCode.PERMISSION_DENIED
+    assert "producer authority" in error.value.details
+
+
+@pytest.mark.asyncio
+async def test_worker_upsert_owns_synthesis_hash_with_required_fact_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.brain.service.handlers import cell_write
+
+    storage = _CellStorage()
+    token = ContextToken(
+        token_id="worker-brain-service",
+        permissions=(Permissions.BRAIN_WRITE,),
+        allowed_tenants=("tenant-a",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    request = ContextUnit(
+        payload={
+            "tenant_id": "tenant-a",
+            "cell_kind": "fact",
+            "content": "A bounded fact",
+            "source_type": "synthesis",
+            "metadata": {"fact_key": "preference"},
+        }
+    ).to_protobuf(contextunit_pb2)
+
+    await _CellService(storage).UpsertCell(request, _GrpcContext())
+
+    assert storage.last_upsert is not None
+    assert storage.last_upsert["source_type"] == "synthesis"
+    assert storage.last_upsert["content_hash"] == canonical_braincell_content_hash(
+        identity=BrainCellIdentityInput(
+            source_type="synthesis",
+            fact_key="preference",
+        ),
+        tenant_id="tenant-a",
+        user_id=None,
+        cell_kind="fact",
+        content="A bounded fact",
+    )
 
 
 @pytest.mark.asyncio

@@ -1,4 +1,4 @@
-"""Canonical CU-461 SearchCells contract tests."""
+"""Canonical SearchCells contract tests."""
 
 import pytest
 from pydantic import ValidationError

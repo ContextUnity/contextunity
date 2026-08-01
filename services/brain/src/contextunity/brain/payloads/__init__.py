@@ -20,11 +20,9 @@ from .embedding import (
     GetEmbeddingCapabilityPayload,
 )
 from .knowledge import (
-    CreateKGRelationPayload,
     DeleteDocumentationCellsPayload,
     DocumentationDeleteTarget,
     GetCellPayload,
-    GraphSearchPayload,
     IngestDocumentPayload,
     QueryCellsPayload,
     UpsertCellPayload,
@@ -74,7 +72,6 @@ __all__ = [
     "AdminGetTraceDetailsPayload",
     "AdminSearchTracesPayload",
     "ClaimCellEmbeddingJobsPayload",
-    "CreateKGRelationPayload",
     "DeleteDocumentationCellsPayload",
     "DocumentationDeleteTarget",
     "EmbedClaimedCellPayload",
@@ -88,7 +85,6 @@ __all__ = [
     "GetExecutionTraceArtifactPayload",
     "GetEmbeddingCapabilityPayload",
     "GetTracesPayload",
-    "GraphSearchPayload",
     "IngestDocumentPayload",
     "ListTenantsPayload",
     "LogTracePayload",

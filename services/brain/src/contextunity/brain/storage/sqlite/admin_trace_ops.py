@@ -142,20 +142,26 @@ class _SqliteTraceAdminOpsMixin:
         traces = [_trace_payload(_parse_trace_row(row)) for row in rows]
         return traces, total
 
-    def get_trace_details(self, trace_id: str) -> JsonDict | None:
+    def get_trace_details(self, trace_id: str, *, tenant_id: str | None = None) -> JsonDict | None:
+        conditions = ["id = ?"]
+        params: list[object] = [trace_id]
+        if tenant_id:
+            conditions.append("tenant_id = ?")
+            params.append(tenant_id)
+        where = " AND ".join(conditions)
         with self._storage.get_sqlite_connection() as db:
             row = db.execute(
-                """
+                f"""
                 SELECT id, tenant_id, agent_id, session_id, user_id,
                        graph_name, tool_calls, token_usage, timing_ms,
                        security_flags, metadata, provenance, created_at,
                        graph_run_id, payload_digest, terminal_status, terminal_reason,
                        trace_schema_version, prompt_evidence, steps
                 FROM execution_traces
-                WHERE id = ?
+                WHERE {where}
                 LIMIT 1
                 """,
-                (trace_id,),
+                params,
             ).fetchone()
         if row is None:
             return None

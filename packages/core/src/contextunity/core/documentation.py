@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import hashlib
 import re
 import textwrap
 import uuid
@@ -11,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Literal, Protocol
 
+from .braincell_identity import BrainCellIdentityInput, canonical_braincell_content_hash
 from .exceptions import ContextUnityError, register_error
 from .search_cells import CellVisibility
 from .types import JsonDict
@@ -89,7 +89,13 @@ class _DocumentationExtractor(Protocol):
 
 def content_hash_of(content: str) -> str:
     """Return the stable SHA-256 identity of documentation content."""
-    return f"sha256:{hashlib.sha256(content.encode('utf-8')).hexdigest()}"
+    return canonical_braincell_content_hash(
+        identity=BrainCellIdentityInput(source_type="documentation"),
+        tenant_id="_doc",
+        user_id=None,
+        cell_kind=DOCUMENTATION_CELL_KIND,
+        content=content,
+    )
 
 
 def validate_documentation_type(doc_type: str) -> str:

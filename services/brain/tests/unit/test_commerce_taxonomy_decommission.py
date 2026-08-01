@@ -1,4 +1,4 @@
-"""Regression coverage for CU-460 Brain surface decommission."""
+"""Regression coverage for Brain surface decommission."""
 
 from __future__ import annotations
 

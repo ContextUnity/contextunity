@@ -20,7 +20,11 @@ from contextunity.forge.documentation.contracts import (
     DocJobStatus,
 )
 from contextunity.forge.documentation.refresh import refresh_discovered_docs
-from contextunity.forge.documentation.sources import SERVICES, read_document_source_bytes
+from contextunity.forge.documentation.sources import (
+    SERVICES,
+    read_document_source_bytes,
+    validate_document_source_path,
+)
 from contextunity.forge.jobs.contracts import (
     DOCS_DELETE_KIND,
     DOCS_REFRESH_KIND,
@@ -71,6 +75,12 @@ def _normalize_paths(paths: list[str] | None) -> list[str] | None:
             or "\x00" in raw
         ):
             raise ForgeLabInvalidArgumentError("Invalid workspace-relative documentation path")
+        try:
+            validate_document_source_path(path.as_posix())
+        except ValueError as error:
+            raise ForgeLabInvalidArgumentError(
+                "Invalid workspace-relative documentation path"
+            ) from error
         normalized.add(path.as_posix())
     return sorted(normalized)
 
@@ -91,10 +101,15 @@ def _normalize_deleted(source_paths: list[str] | None) -> list[str]:
             or path.is_absolute()
             or ".." in path.parts
             or "\x00" in raw
-            or not raw.startswith("docs/")
             or path.suffix.lower() != ".md"
         ):
             raise ForgeLabInvalidArgumentError("Invalid documentation source path for deletion")
+        try:
+            validate_document_source_path(path.as_posix())
+        except ValueError as error:
+            raise ForgeLabInvalidArgumentError(
+                "Invalid documentation source path for deletion"
+            ) from error
         normalized.add(path.as_posix())
     return sorted(normalized)
 

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from contextunity.core.braincell_identity import source_owned_content_hash
+from contextunity.core.braincell_identity import (
+    BrainCellIdentityInput,
+    canonical_braincell_content_hash,
+)
 from contextunity.core.narrowing import as_float, as_str
 from contextunity.core.pii import contains_pii
 from contextunity.core.types import JsonDict, is_json_dict, is_object_list
@@ -20,13 +23,12 @@ _HEURISTIC_CONFIDENCE = {
 
 def candidate_hash(*, tenant_id: str, user_id: str, fact_key: str, content: str) -> str:
     """Build the synthesis-owned identity for one logical fact slot."""
-    return source_owned_content_hash(
-        producer="synthesis",
+    return canonical_braincell_content_hash(
+        identity=BrainCellIdentityInput(source_type="synthesis", fact_key=fact_key),
         tenant_id=tenant_id,
         user_id=user_id,
         cell_kind="fact",
         content=content,
-        producer_key=fact_key,
     )
 
 

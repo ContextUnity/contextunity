@@ -1,4 +1,4 @@
-"""CU-455 full-state reconciliation keeps liveness independent from degradation."""
+"""Full-state reconciliation keeps liveness independent from degradation."""
 
 from __future__ import annotations
 

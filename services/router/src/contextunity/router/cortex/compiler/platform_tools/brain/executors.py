@@ -1,11 +1,15 @@
 """Executor functions for Brain platform tools."""
 
+from uuid import UUID
+
+from contextunity.core.cell_edges import CELL_EDGE_MAX_ENTRYPOINTS, TraverseCellGraphInput
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from contextunity.core.types import (
     ContextUnitPayload,
     JsonDict,
     is_json_dict,
     is_json_value,
+    is_object_sequence,
 )
 
 from contextunity.router.core.conversation_history import append_router_conversation_record
@@ -15,17 +19,17 @@ from contextunity.router.cortex.types import GraphState
 from ..helpers.base import resolve_tenant_and_token
 from ..helpers.contracts import PlatformResult
 from ..helpers.state import get_last_message_text
-from .client import BrainKnowledgeGraphClient, get_brain_client
+from .client import get_brain_client
 from .read_memory import brain_memory_read_executor
 from .read_search import brain_search_executor
 from .read_synapse import brain_synapse_query_executor
 from .schemas import (
     BrainBlackboardReadConfig,
     BrainBlackboardWriteConfig,
-    BrainKGQueryConfig,
     BrainMemoryWriteConfig,
     BrainSynapseRecordConfig,
     BrainSynapseUpdateQConfig,
+    BrainTraverseCellGraphConfig,
     BrainUpsertConfig,
 )
 
@@ -131,31 +135,57 @@ async def brain_blackboard_read_executor(
     return dict(payload)
 
 
-async def brain_kg_query_executor(state: GraphState, config: BrainKGQueryConfig) -> PlatformResult:
-    """Query the knowledge graph.
-
-    NOTE: Requires BrainClient.query_kg() — planned SDK extension.
-    """
-    tenant_id, access_token = resolve_tenant_and_token(state, binding="brain_kg_query")
-
-    entity_val = read_state_input(state, "entity")
-    entity = entity_val if isinstance(entity_val, str) else (config.entity or "")
-
-    client = _get_brain_client(tenant_id, access_token)
-    if not isinstance(client, BrainKnowledgeGraphClient):
+async def brain_traverse_cell_graph_executor(
+    state: GraphState, config: BrainTraverseCellGraphConfig
+) -> PlatformResult:
+    """Traverse authorized CellEdge topology through the canonical Brain SDK."""
+    tenant_id, access_token = resolve_tenant_and_token(state, binding="brain_traverse_cell_graph")
+    raw_entrypoints = read_state_input(state, config.entrypoint_state_key)
+    if not is_object_sequence(raw_entrypoints):
         raise PlatformServiceError(
-            message="BrainClient does not yet support query_kg",
+            message=(
+                "brain_traverse_cell_graph requires a sequence of Cell UUIDs at "
+                f"state key {config.entrypoint_state_key!r}"
+            ),
             service_name="brain",
         )
+    if len(raw_entrypoints) > CELL_EDGE_MAX_ENTRYPOINTS:
+        raise PlatformServiceError(
+            message="brain_traverse_cell_graph entrypoints exceed the canonical bound",
+            service_name="brain",
+        )
+    entrypoint_ids: list[UUID] = []
+    for raw_entrypoint in raw_entrypoints:
+        if not isinstance(raw_entrypoint, str):
+            raise PlatformServiceError(
+                message="brain_traverse_cell_graph entrypoints must be UUID strings",
+                service_name="brain",
+            )
+        try:
+            entrypoint_ids.append(UUID(raw_entrypoint))
+        except ValueError as error:
+            raise PlatformServiceError(
+                message="brain_traverse_cell_graph entrypoints must be valid UUIDs",
+                service_name="brain",
+            ) from error
 
-    results = await client.query_kg(
-        tenant_id=tenant_id,
-        entity=entity,
-        direction=config.direction,
-        depth=config.depth,
-    )
+    try:
+        request = TraverseCellGraphInput(
+            tenant_id=tenant_id,
+            entrypoint_ids=tuple(entrypoint_ids),
+            relations=config.relations,
+            scope=config.to_search_scope(),
+            max_hops=config.max_hops,
+            limit=config.limit,
+        )
+    except ValueError as error:
+        raise PlatformServiceError(
+            message="brain_traverse_cell_graph input is invalid",
+            service_name="brain",
+        ) from error
 
-    return {"results": results, "entity": entity}
+    traversal = await _get_brain_client(tenant_id, access_token).traverse_cell_graph(request)
+    return traversal.model_dump(mode="json")
 
 
 async def brain_upsert_executor(state: GraphState, config: BrainUpsertConfig) -> PlatformResult:
@@ -174,7 +204,7 @@ async def brain_upsert_executor(state: GraphState, config: BrainUpsertConfig) ->
     result = await client.ingest_document(
         tenant_id=tenant_id,
         content=content,
-        source_type=config.collection,
+        source_type="manual",
         metadata=upsert_metadata,
     )
 
@@ -281,7 +311,7 @@ async def brain_synapse_update_q_executor(
 __all__ = [
     "brain_blackboard_read_executor",
     "brain_blackboard_write_executor",
-    "brain_kg_query_executor",
+    "brain_traverse_cell_graph_executor",
     "brain_memory_read_executor",
     "brain_memory_write_executor",
     "brain_search_executor",

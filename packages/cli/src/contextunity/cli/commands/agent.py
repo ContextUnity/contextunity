@@ -128,24 +128,26 @@ async def _agent_traces_impl(
 def agent_trace(
     trace_id: Annotated[UUID, typer.Argument()],
     profile: Annotated[str, typer.Option("--profile")] = "default",
+    tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Read one terminal Execution Trace through Brain admin authority."""
-    asyncio.run(_agent_trace_impl(trace_id, profile, url, token, as_json))
+    asyncio.run(_agent_trace_impl(trace_id, profile, tenant, url, token, as_json))
 
 
 async def _agent_trace_impl(
     trace_id: UUID,
     profile: str,
+    tenant: str | None,
     url: str | None,
     token: str | None,
     as_json: bool,
 ) -> None:
-    brain = _client(profile=profile, tenant=None, url=url, token=token).brain()
+    brain = _client(profile=profile, tenant=tenant, url=url, token=token).brain()
     try:
-        trace = await brain.get_trace_inspection(str(trace_id))
+        trace = await brain.get_trace_inspection(str(trace_id), tenant_id=tenant)
     finally:
         await brain.close()
     if trace is None:

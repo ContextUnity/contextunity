@@ -13,11 +13,15 @@ from unittest.mock import MagicMock
 import grpc
 import pytest
 import pytest_asyncio
+from contextunity.core.braincell_identity import (
+    braincell_identity_input,
+    canonical_braincell_content_hash,
+)
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.faults import classify_exception
 from contextunity.core.types import JsonDict
 
-from contextunity.brain.core.exceptions import BrainCellNotFoundError
+from contextunity.brain.core.exceptions import BrainCellDataContractError, BrainCellNotFoundError
 from contextunity.brain.service.helpers import resolve_tenant_id, validate_tenant_access
 from contextunity.brain.storage.sqlite.store import SqliteBrainStore
 
@@ -63,6 +67,51 @@ async def test_upsert_cell_idempotent_by_content_hash(store: SqliteBrainStore):
 
 
 @pytest.mark.asyncio
+async def test_upsert_cell_rejects_cross_authority_identity_collision(
+    store: SqliteBrainStore,
+) -> None:
+    cell_id = "11111111-1111-4111-8111-111111111111"
+    await _upsert(
+        store,
+        tenant_id="tenant-a",
+        user_id="owner-a",
+        cell_id=cell_id,
+        cell_kind="chunk",
+        content="original private cell",
+        visibility="private",
+    )
+
+    with pytest.raises(BrainCellDataContractError):
+        await _upsert(
+            store,
+            tenant_id="tenant-b",
+            user_id="owner-b",
+            cell_id=cell_id,
+            cell_kind="chunk",
+            content="cross-boundary overwrite",
+            visibility="private",
+        )
+
+    original = await _get(
+        store,
+        tenant_id="tenant-a",
+        user_id="owner-a",
+        cell_id=cell_id,
+    )
+    assert original is not None
+    assert original["content"] == "original private cell"
+    assert (
+        await _get(
+            store,
+            tenant_id="tenant-b",
+            user_id="owner-b",
+            cell_id=cell_id,
+        )
+        is None
+    )
+
+
+@pytest.mark.asyncio
 async def test_query_cells_filters_user_id_kind_and_text(store: SqliteBrainStore):
     """QueryCells honors tenant + user_id + cell_kind + query_text contains + metadata."""
     await _upsert(
@@ -96,6 +145,37 @@ async def test_query_cells_filters_user_id_kind_and_text(store: SqliteBrainStore
     res2 = await _query(store, tenant_id="t1", metadata_filter={"lang": "rs"}, limit=5)
     assert len(res2) == 1
     assert res2[0]["cell_kind"] == "concept"
+
+
+@pytest.mark.asyncio
+async def test_named_user_reads_other_owner_tenant_and_public_cells(
+    store: SqliteBrainStore,
+) -> None:
+    cells = [
+        await _upsert(
+            store,
+            tenant_id="t1",
+            user_id="owner-a",
+            cell_id=f"22222222-2222-4222-8222-22222222222{index}",
+            cell_kind="concept",
+            content=f"{visibility} shared cell",
+            visibility=visibility,
+        )
+        for index, visibility in enumerate(("tenant", "public"))
+    ]
+
+    visible = await _query(store, tenant_id="t1", user_id="owner-b", limit=10)
+    assert {row["id"] for row in visible} == {row["id"] for row in cells}
+    for cell in cells:
+        assert (
+            await _get(
+                store,
+                tenant_id="t1",
+                user_id="owner-b",
+                cell_id=cell["id"],
+            )
+            is not None
+        )
 
 
 @pytest.mark.asyncio
@@ -240,6 +320,17 @@ async def test_seed_fixture_braincell_roundtrip(store: SqliteBrainStore):
     """M00 braincells_seed_43 loads and upserts deterministically."""
     braincells = json.loads((_FIXTURE_DIR / "braincells_seed_43.json").read_text())
     sample = braincells["acme_backend"][0]
+    expected_hash = canonical_braincell_content_hash(
+        identity=braincell_identity_input(
+            source_type=sample.get("source_type"),
+            metadata=sample.get("metadata", {}),
+        ),
+        tenant_id=sample["tenant_id"],
+        user_id=sample.get("user_id"),
+        cell_kind=sample["cell_kind"],
+        content=sample["content"],
+    )
+    assert sample["content_hash"] == expected_hash
     result = await _upsert(
         store,
         tenant_id=sample["tenant_id"],

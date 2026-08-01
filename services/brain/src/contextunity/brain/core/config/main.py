@@ -2,6 +2,11 @@
 
 from typing import ClassVar
 
+from contextunity.core.cell_edges import (
+    CELL_EDGE_MAX_ENTRYPOINTS,
+    CELL_EDGE_MAX_TRAVERSAL_RESULTS,
+    CellRelation,
+)
 from contextunity.core.config import ServiceConfig, ServiceConfigRegistry
 from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSettings
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -79,6 +84,34 @@ class SearchCellsConfig(BaseModel):
     max_descendant_depth: int = Field(default=8, ge=1, le=64)
 
 
+class CellEdgesConfig(BaseModel):
+    """Operator-owned gate and bounded policy for revisioned CellEdges."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    allowed_relations: tuple[CellRelation, ...] = tuple(CellRelation)
+    max_batch_size: int = Field(default=100, ge=1, le=1_000)
+    max_hops: int = Field(default=5, ge=1, le=5)
+    max_entrypoints: int = Field(
+        default=CELL_EDGE_MAX_ENTRYPOINTS,
+        ge=1,
+        le=CELL_EDGE_MAX_ENTRYPOINTS,
+    )
+    max_results: int = Field(
+        default=CELL_EDGE_MAX_TRAVERSAL_RESULTS,
+        ge=1,
+        le=CELL_EDGE_MAX_TRAVERSAL_RESULTS,
+    )
+    max_evidence_refs: int = Field(default=64, ge=1, le=64)
+
+    @model_validator(mode="after")
+    def validate_relation_allowlist(self) -> "CellEdgesConfig":
+        if len(set(self.allowed_relations)) != len(self.allowed_relations):
+            raise ValueError("cell_edges.allowed_relations must not contain duplicates")
+        return self
+
+
 class BrainConfig(ServiceConfig):
     """Main configuration class for contextunity.brain."""
 
@@ -111,6 +144,7 @@ class BrainConfig(ServiceConfig):
     trace_artifacts: ProtectedModelIOSettings = Field(default_factory=ProtectedModelIOSettings)
     read_bulkhead: BrainReadBulkheadConfig = Field(default_factory=BrainReadBulkheadConfig)
     search_cells: SearchCellsConfig = Field(default_factory=SearchCellsConfig)
+    cell_edges: CellEdgesConfig = Field(default_factory=CellEdgesConfig)
 
     @model_validator(mode="after")
     def validate_embedding_dimension(self) -> "BrainConfig":
@@ -177,6 +211,8 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "CU_BRAIN_READ_BULKHEAD_PER_TENANT_QUEUE_LIMIT": ("read_bulkhead.per_tenant_queue_limit"),
         "CU_BRAIN_SEARCH_CELLS_ENABLED": "search_cells.enabled",
         "CU_BRAIN_SEARCH_CELLS_MAX_DESCENDANT_DEPTH": "search_cells.max_descendant_depth",
+        "BRAIN_CELL_EDGES_ENABLED": "cell_edges.enabled",
+        "CU_BRAIN_CELL_EDGES_MAX_ENTRYPOINTS": "cell_edges.max_entrypoints",
     }
 
     return load_service_config(

@@ -1,4 +1,4 @@
-"""CU-455 process-local runtime handle ownership and cleanup."""
+"""Process-local runtime handle ownership and cleanup."""
 
 from __future__ import annotations
 

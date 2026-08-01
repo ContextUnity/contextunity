@@ -1,4 +1,4 @@
-"""CU-455 Forge status consumes the shared typed Core reader."""
+"""Forge status consumes the shared typed Core reader."""
 
 from __future__ import annotations
 

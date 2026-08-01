@@ -82,7 +82,7 @@ def enqueue_doc_refresh(
     ] = None,
     deleted_source_paths: Annotated[
         list[str] | None,
-        Field(description="Exact indexed source paths to clean up."),
+        Field(description="Exact deleted admissible Markdown source paths to clean up."),
     ] = None,
     service: Annotated[
         str | None,
@@ -109,10 +109,10 @@ def enqueue_doc_refresh(
 
 def enqueue_doc_delete(
     source_paths: Annotated[
-        list[str], Field(description="Exact deleted docs/*.md source paths to remove.")
+        list[str], Field(description="Exact deleted admissible Markdown source paths to remove.")
     ],
 ) -> DocJobResult:
-    """Enqueue exact deleted docs/*.md source cleanup without running a worker."""
+    """Enqueue exact deleted admissible Markdown source cleanup without running a worker."""
     require_local_mcp_write_contract()
     return enqueue_doc_delete_job(source_paths)
 
@@ -204,8 +204,9 @@ def register(mcp: FastMCP) -> None:
         name="enqueue_doc_delete",
         title="Queue Documentation Deletion",
         description=(
-            "Queue cleanup for exact deleted docs/*.md source paths and return a durable job "
-            "ID immediately. It does not run a worker; use only after source deletion."
+            "Queue cleanup for exact deleted admissible Markdown source paths and return "
+            "a durable job ID immediately. It does not run a worker; use only after "
+            "source deletion."
         ),
         tags={"docs", "ingestion"},
         annotations={**queue_write, "title": "Queue Documentation Deletion"},

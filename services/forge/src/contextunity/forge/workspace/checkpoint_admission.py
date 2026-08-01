@@ -11,6 +11,7 @@ from typing import Literal
 from contextunity.core.types import is_object_dict
 
 from contextunity.forge.documentation.jobs import enqueue_doc_refresh_job as enqueue_doc_refresh
+from contextunity.forge.documentation.sources import validate_document_source_path
 from contextunity.forge.jobs.contracts import CODE_MAP_REFRESH_KIND
 
 from .checkpoint_support import (
@@ -56,6 +57,16 @@ class DocumentationPlan:
     paths: list[str]
     deleted_source_paths: list[str]
     operations: list[_DocumentationQueueOperation]
+
+
+def _is_indexable_document_path(path: str, selected: set[str]) -> bool:
+    if path not in selected or Path(path).suffix.lower() != ".md":
+        return False
+    try:
+        validate_document_source_path(path)
+    except ValueError:
+        return False
+    return True
 
 
 def validate_expected_paths(expected_paths: list[str] | None) -> set[str]:
@@ -157,16 +168,12 @@ def _plan_changed_document(
     selected: set[str],
 ) -> tuple[str | None, tuple[str, ...], _DocumentationQueueOperation | None]:
     path = change.path
-    is_current_doc = (
-        path in selected and path.startswith("docs/") and Path(path).suffix.lower() == ".md"
-    )
+    is_current_doc = _is_indexable_document_path(path, selected)
     original_path = change.original_path
     is_renamed_doc = (
         "R" in change.status
         and original_path is not None
-        and original_path in selected
-        and original_path.startswith("docs/")
-        and Path(original_path).suffix.lower() == ".md"
+        and _is_indexable_document_path(original_path, selected)
     )
     current_path: str | None = None
     current_deleted = False

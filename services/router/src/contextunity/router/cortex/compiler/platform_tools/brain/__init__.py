@@ -1,7 +1,7 @@
 """Brain Platform Tools — executors for compiled graph nodes.
 
 Registers brain_search, brain_memory_read/write, brain_blackboard_read/write,
-brain_kg_query, brain_upsert, brain_synapse_query/record/update_q into
+brain_traverse_cell_graph, brain_upsert, brain_synapse_query/record/update_q into
 PlatformToolRegistry.
 
 Each tool wraps BrainClient SDK calls with proper tenant isolation.
@@ -11,25 +11,25 @@ from ..helpers.registration import PlatformRegistry, ToolRegistrationSpec, regis
 from .executors import (
     brain_blackboard_read_executor,
     brain_blackboard_write_executor,
-    brain_kg_query_executor,
     brain_memory_read_executor,
     brain_memory_write_executor,
     brain_search_executor,
     brain_synapse_query_executor,
     brain_synapse_record_executor,
     brain_synapse_update_q_executor,
+    brain_traverse_cell_graph_executor,
     brain_upsert_executor,
 )
 from .schemas import (
     BrainBlackboardReadConfig,
     BrainBlackboardWriteConfig,
-    BrainKGQueryConfig,
     BrainMemoryReadConfig,
     BrainMemoryWriteConfig,
     BrainSearchConfig,
     BrainSynapseQueryConfig,
     BrainSynapseRecordConfig,
     BrainSynapseUpdateQConfig,
+    BrainTraverseCellGraphConfig,
     BrainUpsertConfig,
 )
 
@@ -75,9 +75,9 @@ def register_brain_tools(registry: PlatformRegistry) -> None:
                 required_scopes=["memory:read"],
             ),
             ToolRegistrationSpec(
-                binding="brain_kg_query",
-                executor=brain_kg_query_executor,
-                config_schema=BrainKGQueryConfig,
+                binding="brain_traverse_cell_graph",
+                executor=brain_traverse_cell_graph_executor,
+                config_schema=BrainTraverseCellGraphConfig,
                 required_scopes=["brain:read"],
             ),
             ToolRegistrationSpec(
@@ -119,7 +119,7 @@ __all__ = [
     "BrainMemoryWriteConfig",
     "BrainBlackboardWriteConfig",
     "BrainBlackboardReadConfig",
-    "BrainKGQueryConfig",
+    "BrainTraverseCellGraphConfig",
     "BrainSynapseQueryConfig",
     "BrainSynapseRecordConfig",
     "BrainSynapseUpdateQConfig",

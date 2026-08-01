@@ -1,4 +1,4 @@
-"""Fakeredis proof for CU-455 runtime fencing, TTL, delete, and hint."""
+"""Fakeredis proof for runtime fencing, TTL, delete, and hint."""
 
 from __future__ import annotations
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from contextunity.core.narrowing import as_int
 
-from contextunity.brain.ingestion.rag.processors.taxonomy_builder import (
+from contextunity.brain.ingestion.processors.taxonomy_builder import (
     _build_taxonomy_structure,
     _finalize_taxonomy,
     _load_predefined_categories,

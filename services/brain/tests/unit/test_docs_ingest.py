@@ -373,7 +373,7 @@ class TestIngestDocumentationCellPostgresParity:
     async def test_reingesting_changed_content_updates_same_row(self, postgres_store):
         # Unique per-run marker in both source_path AND content: content_hash
         # is now a real column under the same (cell_kind='chunk', content_hash)
-        # unique index the RAG chunk-upload path already relies on, so two
+        # unique index the documentation chunk-upload path already relies on, so two
         # runs re-inserting the literal same content text (even under
         # different deterministic ids) would collide on that constraint.
         marker = uuid.uuid4().hex

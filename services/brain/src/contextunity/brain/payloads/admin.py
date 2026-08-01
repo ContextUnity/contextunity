@@ -39,9 +39,13 @@ class AdminSearchTracesPayload(StrictPayloadModel):
 
 
 class AdminGetTraceDetailsPayload(StrictPayloadModel):
-    """Payload for AdminGetTraceDetails admin RPC."""
+    """Payload for AdminGetTraceDetails admin RPC.
+
+    tenant_id is required unless the token has admin:all.
+    """
 
     trace_id: str
+    tenant_id: str | None = None
 
 
 class AdminGetSystemAnalyticsPayload(StrictPayloadModel):

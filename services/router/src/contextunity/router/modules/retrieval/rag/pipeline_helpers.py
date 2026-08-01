@@ -8,7 +8,6 @@ from typing import Protocol, runtime_checkable
 from contextunity.core import get_contextunit_logger
 from contextunity.core.types import ContextUnitPayload, is_object_dict, is_object_list
 
-from contextunity.router.cortex.services import get_graph_service
 from contextunity.router.cortex.types import GraphState
 
 from .models import RetrievedDoc
@@ -80,41 +79,6 @@ def get_type_limits(cfg: RagRetrievalSettings) -> dict[str, int]:
     return {k: v for k, v in out.items() if v > 0}
 
 
-def get_graph_facts(state: GraphState) -> list[str]:
-    """Get graph facts from taxonomy concepts in state."""
-    concepts_raw: object = state.get("taxonomy_concepts") or []
-    concepts = (
-        [concept for concept in concepts_raw if isinstance(concept, str)]
-        if is_object_list(concepts_raw)
-        else []
-    )
-    if not concepts:
-        logger.debug(
-            "Graph facts SKIPPED: taxonomy_concepts is empty or missing in state. Available state keys: %s",
-            list(state.keys()),
-        )
-        return []
-
-    logger.debug(
-        "Graph facts lookup START: concepts=%d concepts_list=%s",
-        len(concepts),
-        concepts[:5] if concepts else [],
-    )
-
-    service = get_graph_service()
-    try:
-        facts = service.get_facts(concepts)[:50]
-        logger.debug(
-            "Graph facts lookup COMPLETE: concepts=%d facts=%d",
-            len(concepts),
-            len(facts),
-        )
-        return facts
-    except Exception:
-        logger.exception("Graph facts lookup failed: concepts=%s", concepts[:5])
-        return []
-
-
 @runtime_checkable
 class ContentEnvelope(Protocol):
     @property
@@ -167,6 +131,5 @@ __all__ = [
     "select_top_per_type",
     "normalize_queries",
     "get_type_limits",
-    "get_graph_facts",
     "coerce_doc_from_envelope",
 ]

@@ -8,7 +8,10 @@ from dataclasses import dataclass, field
 from typing import Literal, NotRequired, Protocol, TypedDict
 from uuid import UUID
 
-from contextunity.core.braincell_identity import source_owned_content_hash
+from contextunity.core.braincell_identity import (
+    BrainCellIdentityInput,
+    canonical_braincell_content_hash,
+)
 from contextunity.core.sdk.conversation import ConversationRecordRef
 from contextunity.core.search_cells import CellKind
 
@@ -108,8 +111,8 @@ def compute_conversation_hash(messages: list[ConversationMessage]) -> str:
 
 def compute_content_hash(*, tenant_id: str, user_id: str, cell_kind: str, content: str) -> str:
     """Build the auto-extract-owned idempotency hash for one candidate."""
-    return source_owned_content_hash(
-        producer="auto_extract",
+    return canonical_braincell_content_hash(
+        identity=BrainCellIdentityInput(source_type="auto_extract"),
         tenant_id=tenant_id,
         user_id=user_id,
         cell_kind=cell_kind,

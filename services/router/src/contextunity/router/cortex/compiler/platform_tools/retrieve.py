@@ -33,7 +33,6 @@ async def retrieve_documents(state: GraphState) -> StateUpdate:
                 "retrieved_docs": [],
                 "citations": [],
                 "should_retrieve": False,
-                "graph_facts": [],
             }
         }
 
@@ -47,16 +46,14 @@ async def retrieve_documents(state: GraphState) -> StateUpdate:
     try:
         res = await RagPipeline().execute(state)
         logger.debug(
-            "Retrieve complete: docs=%d citations=%d facts=%d",
+            "Retrieve complete: docs=%d citations=%d",
             len(res.retrieved_docs),
             len(res.citations),
-            len(res.graph_facts),
         )
         return {
             "dynamic": {
                 "retrieved_docs": res.retrieved_docs,
                 "citations": res.citations,
-                "graph_facts": res.graph_facts,
                 "should_retrieve": False,
             }
         }
@@ -67,7 +64,6 @@ async def retrieve_documents(state: GraphState) -> StateUpdate:
                 "retrieved_docs": [],
                 "citations": [],
                 "should_retrieve": False,
-                "graph_facts": [],
             }
         }
 

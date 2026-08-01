@@ -129,7 +129,6 @@ async def test_documentation_scope_deletes_only_exact_hash_matched_cell(
         cell_id="docs-delete-inproc",
         cell_kind="documentation",
         content="to be deleted",
-        content_hash="docs-delete-hash",
         source_type="documentation",
     )
 

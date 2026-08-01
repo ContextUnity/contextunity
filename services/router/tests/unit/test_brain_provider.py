@@ -1,4 +1,4 @@
-"""Canonical BrainProvider boundary tests for CU-447."""
+"""Canonical BrainProvider boundary tests."""
 
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ async def test_upsert_and_sink_use_ingest_document() -> None:
     cell_id = await provider.upsert(
         "document body",
         tenant_id="tenant-a",
-        source_type="documentation",
+        source_type="auto_extract",
         metadata={"source": "docs"},
     )
     await provider.sink(
@@ -114,7 +114,7 @@ async def test_upsert_and_sink_use_ingest_document() -> None:
             payload={
                 "tenant_id": "tenant-a",
                 "content": "second body",
-                "source_type": "runbook",
+                "source_type": "auto_extract",
                 "metadata": {"source": "ops"},
             }
         )
@@ -125,13 +125,13 @@ async def test_upsert_and_sink_use_ingest_document() -> None:
     client.ingest_document.assert_any_await(
         tenant_id="tenant-a",
         content="document body",
-        source_type="documentation",
+        source_type="auto_extract",
         metadata={"source": "docs"},
     )
     client.ingest_document.assert_any_await(
         tenant_id="tenant-a",
         content="second body",
-        source_type="runbook",
+        source_type="auto_extract",
         metadata={"source": "ops"},
     )
 

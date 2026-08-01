@@ -208,8 +208,8 @@ async def index_context(
         from contextunity.forge.store.agents import default_store
 
         _store = store or default_store()
-        ctx["total_agents"] = _store.count()
-        ctx["active_agents"] = _store.count(status="active")
+        ctx["total_agents"] = _store.count(tenant_id=tenant_id or None)
+        ctx["active_agents"] = _store.count(tenant_id=tenant_id or None, status="active")
     except Exception as exc:
         _log_builder_fallback("index_context:store", exc)
 
@@ -258,21 +258,25 @@ async def index_context(
 # ---------------------------------------------------------------------------
 
 
-async def agents_list_context(*, store: "AgentStore | None" = None) -> AgentsListContext:
-    """Agents list page context."""
+async def agents_list_context(
+    *,
+    tenant_id: str = "",
+    store: "AgentStore | None" = None,
+) -> AgentsListContext:
+    """Agents list page context scoped to the resolved tenant."""
     ctx: AgentsListContext = {
         "active_nav": "agents",
         "agents": [],
         "tenants": [],
-        "tenant_filter": "",
+        "tenant_filter": tenant_id,
         "status_filter": "",
     }
     try:
         from contextunity.forge.store.agents import default_store
 
         _store = store or default_store()
-        ctx["agents"] = _store.list()
-        ctx["tenants"] = _store.tenants()
+        ctx["agents"] = _store.list(tenant_id=tenant_id or None)
+        ctx["tenants"] = _store.tenants(tenant_id=tenant_id or None)
     except Exception as exc:
         _log_builder_fallback("agents_list_context:store", exc)
     return ctx
@@ -286,10 +290,11 @@ async def agents_list_context(*, store: "AgentStore | None" = None) -> AgentsLis
 async def agent_detail_context(
     pk: int,
     *,
+    tenant_id: str = "",
     store: "AgentStore | None" = None,  # noqa: F821
     client: "BrainAdminClient | None" = None,  # noqa: F821
 ) -> AgentDetailContext:
-    """Agent detail page context."""
+    """Agent detail page context scoped to the resolved tenant."""
     ctx: AgentDetailContext = {
         "active_nav": "agents",
         "agent_id": pk,
@@ -313,7 +318,7 @@ async def agent_detail_context(
         from contextunity.forge.store.agents import default_store
 
         _store = store or default_store()
-        agent = _store.get(str(pk))
+        agent = _store.get(str(pk), tenant_id=tenant_id or None)
         ctx["agent"] = agent
         if agent is None:
             return ctx
@@ -321,7 +326,7 @@ async def agent_detail_context(
         owns = client is None
         c: BrainAdminClient = client or BrainAdminClient()
         try:
-            res = await c.admin_search_traces(limit=200)
+            res = await c.admin_search_traces(tenant_id=tenant_id or None, limit=200)
             raw_traces: list[JsonDict] = as_json_dict_list(res.get("traces"))
             agent_traces = filter_traces_for_agent(agent.agent_id, raw_traces)
             ctx["executions"] = build_agent_executions(agent_traces)
@@ -342,9 +347,10 @@ async def agent_detail_context(
 async def agent_hierarchy_context(
     trace_id: str | None = None,
     *,
+    tenant_id: str = "",
     client: "BrainAdminClient | None" = None,  # noqa: F821
 ) -> AgentHierarchyContext:
-    """Agent hierarchy visualization page context."""
+    """Agent hierarchy visualization page context scoped to the resolved tenant."""
     empty_hierarchy: JsonDict = {"tree": [], "nodes": [], "edges": []}
     ctx: AgentHierarchyContext = {
         "active_nav": "agents",
@@ -365,7 +371,7 @@ async def agent_hierarchy_context(
         owns = client is None
         c: BrainAdminClient = client or BrainAdminClient()
         try:
-            res = await c.admin_search_traces(limit=500)
+            res = await c.admin_search_traces(tenant_id=tenant_id or None, limit=500)
             raw_traces: list[JsonDict] = as_json_dict_list(res.get("traces"))
             events = filter_traces_for_hierarchy(resolved, raw_traces)
             hierarchy_raw = build_agent_hierarchy(events)
@@ -504,10 +510,11 @@ async def _resolve_trace_prompt_lookups(
 async def trace_detail_context(
     trace_id: str,
     *,
+    tenant_id: str = "",
     client: "BrainAdminClient | None" = None,  # noqa: F821
     prompt_owner: "PromptOwnerLookup | None" = None,
 ) -> TraceDetailContext:
-    """Trace detail page context."""
+    """Trace detail page context scoped to the resolved tenant."""
     ctx: TraceDetailContext = {
         "active_nav": "traces",
         "trace_id": trace_id,
@@ -528,7 +535,7 @@ async def trace_detail_context(
         owns = client is None
         c: BrainAdminClient = client or BrainAdminClient()
         try:
-            trace = await c.admin_get_trace_details(trace_id)
+            trace = await c.admin_get_trace_details(trace_id, tenant_id=tenant_id or None)
 
             related_conversation_records: list[JsonDict] = []
             related_cells: list[JsonDict] = []
@@ -536,19 +543,21 @@ async def trace_detail_context(
             artifact_details: dict[str, JsonDict] = {}
 
             if trace is not None:
-                tenant_id = as_str(trace.get("tenant_id")) or None
+                trace_tenant_id = as_str(trace.get("tenant_id")) or None
                 graph_run_id = as_str(trace.get("graph_run_id")) or None
-                if tenant_id and graph_run_id:
+                if trace_tenant_id and graph_run_id:
                     related_conversation_records = await c.query_conversation_history(
-                        tenant_id=tenant_id,
+                        tenant_id=trace_tenant_id,
                         projection="trace_related",
                         graph_run_id=graph_run_id,
                         limit=100,
                     )
-                related_cells = await c.get_cells(limit=10, tenant_id=tenant_id)
+                related_cells = await c.get_cells(limit=10, tenant_id=trace_tenant_id)
                 session_id = as_str(trace.get("session_id")) or None
                 if session_id:
-                    session_traces = await c.get_session_traces(session_id, tenant_id=tenant_id)
+                    session_traces = await c.get_session_traces(
+                        session_id, tenant_id=trace_tenant_id
+                    )
                 trace_project_id = (
                     as_str(trace.get("project_id"))
                     or as_str(as_json_dict(trace.get("metadata")).get("project_id"))
@@ -563,9 +572,10 @@ async def trace_detail_context(
                     ref_tenant_id = as_str(ref_identity.get("tenant_id"))
                     ref_project_id = as_str(ref_identity.get("project_id"))
                     if (
-                        not ref_tenant_id
+                        not trace_tenant_id
+                        or not ref_tenant_id
                         or not ref_project_id
-                        or (tenant_id is not None and ref_tenant_id != tenant_id)
+                        or ref_tenant_id != trace_tenant_id
                         or (trace_project_id is not None and ref_project_id != trace_project_id)
                     ):
                         artifact_details[artifact_id] = {
@@ -624,12 +634,13 @@ async def trace_detail_context(
 
 async def memory_stats_context(
     *,
+    tenant_id: str = "",
     client: "BrainAdminClient | None" = None,  # noqa: F821
 ) -> MemoryStatsContext:
     """Memory stats page context."""
     ctx: MemoryStatsContext = {
         "active_nav": "memory",
-        "tenant_id": "",
+        "tenant_id": tenant_id,
         "layer": "",
         "time_range": "24h",
         "layer_stats": {},
@@ -642,8 +653,8 @@ async def memory_stats_context(
         owns = client is None
         c: BrainAdminClient = client or BrainAdminClient()
         try:
-            mem = await c.admin_get_memory_layer_stats()
-            nodes = await c.get_cells(limit=50)
+            mem = await c.admin_get_memory_layer_stats(tenant_id=tenant_id or None)
+            nodes = await c.get_cells(tenant_id=tenant_id or None, limit=50)
             cells_stats = as_json_dict(mem.get("cells"))
             ctx["layer_stats"] = {
                 "conversation_history": {
@@ -673,6 +684,7 @@ async def memory_stats_context(
 
 async def chart_data_payload(
     *,
+    tenant_id: str = "",
     client: "BrainAdminClient | None" = None,  # noqa: F821
 ) -> ChartDataPayload:
     """Chart data API payload from analytics traces_per_hour."""
@@ -688,7 +700,7 @@ async def chart_data_payload(
         owns = client is None
         c: BrainAdminClient = client or BrainAdminClient()
         try:
-            analytics = await c.get_analytics_summary()
+            analytics = await c.get_analytics_summary(tenant_id=tenant_id or None)
             for item in as_json_dict_list(analytics.get("traces_per_hour")):
                 payload["labels"].append(as_str(item.get("hour")))
                 count = as_int(item.get("count"))

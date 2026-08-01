@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from backend_contract_cell_support import assert_cell_contract
 from contextunity.core.udb import (
     DebugCaseQuery,
     FaultOccurrence,
@@ -51,136 +52,6 @@ async def postgres_store(brain_test_dsn: str) -> PostgresBrainStore:
                 )
             finally:
                 await admin.close()
-
-
-async def _assert_cell_contract(store: BrainStorageProtocol, *, tenant_id: str) -> None:
-    upserted = await store.upsert_cell(
-        tenant_id=tenant_id,
-        user_id="user-a",
-        cell_kind="fact",
-        content="A stable backend contract",
-        metadata={"domain": "parity"},
-        scope_path=f"{tenant_id}.memory",
-        content_hash=f"sha256:{uuid4().hex}",
-        source_type="auto_extract",
-        source_ref="conversation-1",
-        confidence=0.99,
-        visibility="tenant",
-    )
-    assert set(upserted) == {
-        "id",
-        "tenant_id",
-        "cell_kind",
-        "source_type",
-        "scope_path",
-        "content_hash",
-        "confidence",
-        "visibility",
-        "created_at",
-        "updated_at",
-    }
-    assert upserted["confidence"] == 0.75
-
-    rows = await store.query_cells(
-        tenant_id=tenant_id,
-        user_id="user-a",
-        cell_kind="fact",
-        source_type="auto_extract",
-        scope_path=f"{tenant_id}.memory",
-        limit=10,
-    )
-    assert len(rows) == 1
-    assert set(rows[0]) == {
-        "id",
-        "tenant_id",
-        "cell_kind",
-        "content",
-        "metadata",
-        "content_hash",
-        "scope_path",
-        "source_type",
-        "source_ref",
-        "confidence",
-        "visibility",
-    }
-    assert rows[0]["id"] == upserted["id"]
-
-    cell = await store.get_cell(
-        tenant_id=tenant_id,
-        cell_id=str(upserted["id"]),
-        user_id="user-a",
-    )
-    assert cell is not None
-    assert set(cell) == {
-        "id",
-        "tenant_id",
-        "cell_kind",
-        "content",
-        "metadata",
-        "content_hash",
-        "source_type",
-        "source_ref",
-        "scope_path",
-        "confidence",
-        "visibility",
-        "created_at",
-        "updated_at",
-    }
-    assert (
-        await store.get_cell(
-            tenant_id=tenant_id,
-            cell_id=str(upserted["id"]),
-            user_id="user-b",
-        )
-        is None
-    )
-
-    source_owned = await store.upsert_cell(
-        tenant_id=tenant_id,
-        user_id="user-a",
-        cell_kind="fact",
-        content="Source owned identity",
-        source_type="auto_extract",
-    )
-    normalized_repeat = await store.upsert_cell(
-        tenant_id=tenant_id,
-        user_id="user-a",
-        cell_kind="fact",
-        content=" Source   owned\nidentity ",
-        source_type="auto_extract",
-    )
-    other_producer = await store.upsert_cell(
-        tenant_id=tenant_id,
-        user_id="user-a",
-        cell_kind="fact",
-        content="Source owned identity",
-        source_type="synthesis",
-    )
-    assert normalized_repeat["id"] == source_owned["id"]
-    assert normalized_repeat["content_hash"] == source_owned["content_hash"]
-    assert other_producer["id"] != source_owned["id"]
-    assert other_producer["content_hash"] != source_owned["content_hash"]
-
-    documentation = await store.upsert_cell(
-        tenant_id=tenant_id,
-        cell_id=f"documentation-{uuid4().hex}",
-        cell_kind="documentation",
-        content="Exact documentation cleanup contract",
-        content_hash=f"sha256:{uuid4().hex}",
-        source_type="documentation",
-        metadata={"source_path": "docs/cleanup.md"},
-    )
-    conflict = await store.delete_documentation_cells(
-        tenant_id=tenant_id,
-        targets=[(str(documentation["id"]), "stale")],
-    )
-    assert conflict == {"status": "conflict", "deleted_count": 0, "expected_count": 1}
-    deleted = await store.delete_documentation_cells(
-        tenant_id=tenant_id,
-        targets=[(str(documentation["id"]), str(documentation["content_hash"]))],
-    )
-    assert deleted == {"status": "deleted", "deleted_count": 1, "expected_count": 1}
-    assert await store.get_cell(tenant_id=tenant_id, cell_id=str(documentation["id"])) is None
 
 
 async def _assert_udb_mutation_idempotency(
@@ -302,14 +173,13 @@ async def _assert_embedding_transition_contract(
     *,
     tenant_id: str,
 ) -> None:
-    content_hash = f"sha256:{uuid4().hex}"
     cell = await store.upsert_cell(
         tenant_id=tenant_id,
         cell_kind="document",
         content="Embedding transition contract",
-        content_hash=content_hash,
         source_type="manual",
     )
+    content_hash = str(cell["content_hash"])
     accepted = await store.enqueue_embedding_job(
         tenant_id=tenant_id,
         cell_id=str(cell["id"]),
@@ -349,7 +219,7 @@ async def _assert_embedding_transition_contract(
 @pytest.mark.asyncio
 async def test_sqlite_business_contract(sqlite_store: SqliteBrainStore) -> None:
     tenant_id = f"sqlite-parity-{uuid4().hex}"
-    await _assert_cell_contract(sqlite_store, tenant_id=tenant_id)
+    await assert_cell_contract(sqlite_store, tenant_id=tenant_id)
     await _assert_embedding_transition_contract(sqlite_store, tenant_id=tenant_id)
     await _assert_udb_mutation_idempotency(sqlite_store, tenant_id=tenant_id)
 
@@ -385,7 +255,6 @@ async def test_sqlite_cell_operations_close_each_connection(
         cell_id="documentation-connection-lifecycle",
         cell_kind="documentation",
         content="documentation connection lifecycle",
-        content_hash="sha256:connection-lifecycle",
         source_type="documentation",
     )
     assert await store.delete_documentation_cells(
@@ -402,6 +271,6 @@ async def test_sqlite_cell_operations_close_each_connection(
 @pytest.mark.asyncio
 async def test_postgres_business_contract(postgres_store: PostgresBrainStore) -> None:
     tenant_id = f"postgres-parity-{uuid4().hex}"
-    await _assert_cell_contract(postgres_store, tenant_id=tenant_id)
+    await assert_cell_contract(postgres_store, tenant_id=tenant_id)
     await _assert_embedding_transition_contract(postgres_store, tenant_id=tenant_id)
     await _assert_udb_mutation_idempotency(postgres_store, tenant_id=tenant_id)

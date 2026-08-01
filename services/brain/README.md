@@ -3,13 +3,13 @@
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
 
-ContextBrain is the **Knowledge Storage & RAG Service** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It owns vector search, knowledge graphs, and typed Conversation History on PostgreSQL or SQLite.
+ContextBrain is the **knowledge storage and private ingestion service** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It owns vector search, canonical CellEdges, and typed Conversation History on PostgreSQL or SQLite.
 
 ---
 
 ## What is it for?
 
-- **RAG backends** — store and retrieve knowledge for LLM applications
+- **Knowledge backends** — store and retrieve tenant-scoped knowledge for applications
 - **Product catalogs** — taxonomy, enrichment, and semantic search
 - **Memory systems** — typed Conversation History and BrainCell memory for AI agents
 - **News aggregation** — fact storage and deduplication
@@ -54,7 +54,7 @@ src/contextunity/brain/
 ├── storage/postgres/           # PostgreSQL + pgvector (primary store)
 │   ├── store/                  # Modular mixins (search, graph, conversation history)
 │   └── schema.py               # DDL definitions
-├── ingestion/rag/              # RAG pipeline & NLP processors
+├── ingestion/                  # Private source normalization and CellEdge staging
 ├── payloads.py                 # Pydantic validation models
 └── core/                       # Config, registry, interfaces
 ```

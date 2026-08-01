@@ -29,17 +29,17 @@ from contextunity.core.search_cells import (
 from contextunity.core.tokens import ContextToken
 
 from contextunity.router.cortex.compiler.platform_tools.brain.executors import (
-    brain_kg_query_executor,
     brain_memory_read_executor,
     brain_memory_write_executor,
     brain_search_executor,
+    brain_traverse_cell_graph_executor,
     brain_upsert_executor,
 )
 from contextunity.router.cortex.compiler.platform_tools.brain.schemas import (
-    BrainKGQueryConfig,
     BrainMemoryReadConfig,
     BrainMemoryWriteConfig,
     BrainSearchConfig,
+    BrainTraverseCellGraphConfig,
     BrainUpsertConfig,
 )
 
@@ -55,6 +55,7 @@ class FakeBrainClient:
         self.append_conversation_record_calls: list[dict] = []
         self.query_conversation_history_calls: list[dict] = []
         self.query_cells_calls: list[dict] = []
+        self.traverse_calls: list[object] = []
         self._docs: list[SearchCell] = []
         self._conversation_records: list[ConversationRecord] = []
         self._fact_cells: list[dict] = []
@@ -175,6 +176,12 @@ class FakeBrainClient:
             }
         )
         return self._fact_cells
+
+    async def traverse_cell_graph(self, request):
+        from contextunity.core.cell_edges import CellGraphTraversal
+
+        self.traverse_calls.append(request)
+        return CellGraphTraversal(nodes=(), edges=(), truncated=False)
 
 
 def _conversation_record() -> ConversationRecord:
@@ -482,40 +489,60 @@ class TestBrainUpsertExecutor:
         assert "key" in fake_brain.upsert_calls[0]["content"]
 
     @pytest.mark.asyncio
-    async def test_collection_propagated(self, fake_brain):
+    async def test_public_caller_uses_manual_source_identity(self, fake_brain):
         state = _state_with_token(final_output="doc")
         await brain_upsert_executor(state, BrainUpsertConfig(collection="my_collection"))
-        assert fake_brain.upsert_calls[0]["source_type"] == "my_collection"
+        assert fake_brain.upsert_calls[0]["source_type"] == "manual"
 
 
-# ── Tests: brain_kg_query (requires getattr guard) ───────────────────────
+# ── Tests: brain_traverse_cell_graph ─────────────────────────────────────
 
 
 @pytest.mark.usefixtures("_patch_brain_client")
-class TestBrainKGQueryExecutor:
+class TestBrainTraverseCellGraphExecutor:
     @pytest.mark.asyncio
-    async def test_raises_when_query_kg_not_available(self, fake_brain):
-        """query_kg is a planned SDK method — raises PlatformServiceError."""
-        from contextunity.core.exceptions import PlatformServiceError
-
-        state = _state_with_token()
-        with pytest.raises(PlatformServiceError, match="query_kg"):
-            await brain_kg_query_executor(state, BrainKGQueryConfig())
+    async def test_rejects_oversized_entrypoint_sequence_before_uuid_work_or_client_io(
+        self, fake_brain
+    ):
+        state = _state_with_token(dynamic={"cell_edge_entrypoint_ids": ["not-a-uuid"] * 1001})
+        with pytest.raises(PlatformServiceError, match="canonical bound"):
+            await brain_traverse_cell_graph_executor(state, BrainTraverseCellGraphConfig())
+        assert fake_brain.traverse_calls == []
 
     @pytest.mark.asyncio
-    async def test_calls_query_kg_when_available(self, fake_brain):
-        """When query_kg is available, it's called with entity/direction/depth."""
+    async def test_rejects_non_uuid_entrypoint_before_client_io(self, fake_brain):
+        state = _state_with_token(dynamic={"cell_edge_entrypoint_ids": ["not-a-uuid"]})
+        with pytest.raises(PlatformServiceError, match="valid UUIDs"):
+            await brain_traverse_cell_graph_executor(state, BrainTraverseCellGraphConfig())
+        assert fake_brain.traverse_calls == []
 
-        async def fake_query_kg(*, tenant_id, entity, direction, depth):
-            return [{"entity": entity, "relations": []}]
-
-        fake_brain.query_kg = fake_query_kg
-
-        state = _state_with_token()
-        state["dynamic"] = {"entity": "Alice"}
-        result = await brain_kg_query_executor(
-            state,
-            BrainKGQueryConfig(direction="outbound", depth=2),
+    @pytest.mark.asyncio
+    async def test_entrypoint_and_result_limits_are_independent(self, fake_brain):
+        state = _state_with_token(
+            dynamic={
+                "cell_edge_entrypoint_ids": [
+                    "11111111-1111-4111-8111-111111111111",
+                    "22222222-2222-4222-8222-222222222222",
+                ]
+            }
         )
-        assert result["entity"] == "Alice"
-        assert result["results"][0]["entity"] == "Alice"
+        await brain_traverse_cell_graph_executor(state, BrainTraverseCellGraphConfig(limit=1))
+        request = fake_brain.traverse_calls[0]
+        assert len(request.entrypoint_ids) == 2
+        assert request.limit == 1
+
+    @pytest.mark.asyncio
+    async def test_calls_canonical_sdk_with_topology_only_request(self, fake_brain):
+        state = _state_with_token(
+            dynamic={"cell_edge_entrypoint_ids": ["11111111-1111-4111-8111-111111111111"]}
+        )
+        result = await brain_traverse_cell_graph_executor(
+            state,
+            BrainTraverseCellGraphConfig(scope_path="acme", max_hops=2, limit=12),
+        )
+        request = fake_brain.traverse_calls[0]
+        assert request.tenant_id == "acme"
+        assert request.scope.path == "acme"
+        assert request.max_hops == 2
+        assert request.limit == 12
+        assert result == {"nodes": [], "edges": [], "truncated": False}

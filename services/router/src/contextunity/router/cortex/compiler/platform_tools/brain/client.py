@@ -1,9 +1,10 @@
 """BrainClient Protocol and factory -- typed interface for RAG pipeline / Brain gRPC calls."""
 
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 from uuid import UUID
 
 from contextunity.core import ContextToken
+from contextunity.core.cell_edges import CellGraphTraversal, TraverseCellGraphInput
 from contextunity.core.sdk.conversation import (
     ConversationAppendReceipt,
     ConversationKind,
@@ -43,6 +44,10 @@ class BrainClientProtocol(Protocol):
         limit: int = 10,
     ) -> SearchCellsResult:
         """Perform canonical scoped search and return its terminal decision."""
+        ...
+
+    async def traverse_cell_graph(self, request: TraverseCellGraphInput) -> CellGraphTraversal:
+        """Traverse authorized CellEdge topology without Cell content."""
         ...
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
@@ -285,22 +290,6 @@ class BrainClientProtocol(Protocol):
         Returns:
             The service response payload unchanged (id, Q-values, updated_at).
         """
-        ...
-
-
-@runtime_checkable
-class BrainKnowledgeGraphClient(Protocol):
-    """Optional Brain client capability for knowledge-graph queries."""
-
-    async def query_kg(
-        self,
-        *,
-        tenant_id: str,
-        entity: str,
-        direction: str,
-        depth: int,
-    ) -> object:
-        """Query the knowledge graph."""
         ...
 
 

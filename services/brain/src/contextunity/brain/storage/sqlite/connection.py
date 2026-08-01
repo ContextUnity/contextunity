@@ -68,7 +68,7 @@ class SqliteConnectionMixin:
         return db
 
     def get_sqlite_connection(self) -> sqlite3.Connection:
-        """Public connection accessor for portable archive import/export."""
+        """Public connection accessor for internal admin and reporting adapters."""
         return self._get_connection()
 
     @staticmethod

@@ -170,21 +170,29 @@ class PostgresAdminOps:
         traces = [_trace_payload(row) for row in rows]
         return traces, total
 
-    async def get_trace_details(self, trace_id: str) -> JsonDict | None:
+    async def get_trace_details(
+        self, trace_id: str, *, tenant_id: str | None = None
+    ) -> JsonDict | None:
+        conditions = ["id::text = %(trace_id)s"]
+        qparams: dict[str, object] = {"trace_id": trace_id}
+        if tenant_id:
+            conditions.append("tenant_id = %(tenant_id)s")
+            qparams["tenant_id"] = tenant_id
+        where = " AND ".join(conditions)
         async with await self._storage.tenant_connection("*", user_id="*") as conn:
             rows = await fetch_all(
                 conn,
-                """
+                f"""
                 SELECT id::text, tenant_id, agent_id, session_id, user_id,
                        graph_name, tool_calls, token_usage, timing_ms,
                        security_flags, metadata, provenance, created_at::text,
                        graph_run_id::text, payload_digest, terminal_status, terminal_reason,
                        trace_schema_version, prompt_evidence, steps
                 FROM execution_traces
-                WHERE id::text = %(trace_id)s
+                WHERE {where}
                 LIMIT 1
                 """,
-                {"trace_id": trace_id},
+                qparams,
             )
         row = first_row(rows)
         if row is None:
@@ -569,7 +577,7 @@ class PostgresAdminOps:
         user_id: str | None = None,
         scope_path: str | None = None,
         content_hash: str | None = None,
-        source_type: str = "manual",
+        source_type: str | None = None,
         source_ref: str | None = None,
         confidence: float = 0.5,
         visibility: CellVisibility = "tenant",

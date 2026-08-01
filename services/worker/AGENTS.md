@@ -28,8 +28,8 @@ Use `from __future__ import annotations` when annotating with `TYPE_CHECKING` im
 | Trigger | Skill |
 |---------|-------|
 | New workflow / job / schedule / dual-runtime product path | **`contextunity-acdd`** → then `tdd` |
-| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | **`contextunity-acdd`** (primary) → **`type-validation`** |
-| Core config / exceptions | `core-contract-change` |
+| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | **`contextunity-acdd`** → contract-boundaries + testing references |
+| Core config / exceptions | Core invariants + **`contextunity-acdd`** contract boundaries |
 | Bug / regression | `diagnose` |
 | Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
 | Full suite / pre-push / Postgres lanes | `contextunity-acdd` |

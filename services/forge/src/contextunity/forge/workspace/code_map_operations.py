@@ -4,13 +4,13 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Literal, cast
+from typing import Literal
 
 from contextunity.core.types import JsonArray, JsonDict
 
 from contextunity.forge.workspace.code_map import index_queries
 
-from .code_map_response import _as_json_dict
+from .code_map_response import as_json_dict
 from .exceptions import LocalEvidenceInvalidArgumentError
 from .identity import LocalWorkspace
 
@@ -78,11 +78,11 @@ def execute_query(
 ) -> JsonDict:
     """Dispatch one validated operation against an open read connection."""
     if operation == "doctor":
-        return _as_json_dict(index_queries.doctor(connection, limit=limit))
+        return as_json_dict(index_queries.doctor(connection, limit=limit))
     if operation == "unwired":
-        return _as_json_dict(index_queries.unwired(connection, limit=limit))
+        return as_json_dict(index_queries.unwired(connection, limit=limit))
     if operation == "query":
-        return _as_json_dict(
+        return as_json_dict(
             index_queries.query(
                 connection,
                 require_selector(operation, selector),
@@ -91,7 +91,7 @@ def execute_query(
             )
         )
     if operation == "path":
-        return _as_json_dict(
+        return as_json_dict(
             index_queries.find_path(
                 connection,
                 require_selector(operation, selector),
@@ -102,7 +102,7 @@ def execute_query(
             )
         )
     if operation == "neighbors":
-        return _as_json_dict(
+        return as_json_dict(
             index_queries.neighbors(
                 connection,
                 require_selector(operation, selector),
@@ -112,7 +112,7 @@ def execute_query(
             )
         )
     if operation == "impact":
-        return _as_json_dict(
+        return as_json_dict(
             index_queries.impact(
                 connection,
                 require_selector(operation, selector),
@@ -123,7 +123,7 @@ def execute_query(
             )
         )
     if operation == "explain":
-        return _as_json_dict(
+        return as_json_dict(
             index_queries.explain(
                 connection,
                 require_selector(operation, selector),
@@ -141,7 +141,7 @@ def execute_query(
             expected=set(),
             include_untracked=True,
         )
-        result = _as_json_dict(
+        result = as_json_dict(
             index_queries.diff_impact(
                 connection,
                 [path for path in selection.selected_paths if _is_source_path(path)],
@@ -151,15 +151,19 @@ def execute_query(
             )
         )
         result["changed_set_fingerprint"] = selection.changed_set_fingerprint
-        result["unowned_paths"] = cast(JsonArray, selection.unowned_paths[:limit])
+        unowned_paths: JsonArray = []
+        unowned_paths.extend(selection.unowned_paths[:limit])
+        result["unowned_paths"] = unowned_paths
         return result
-    return _as_json_dict(
-        index_queries.slice_evidence(
-            connection,
-            require_selector(operation, selector),
-            limit=limit,
+    if operation == "slice":
+        return as_json_dict(
+            index_queries.slice_evidence(
+                connection,
+                require_selector(operation, selector),
+                limit=limit,
+            )
         )
-    )
+    raise LocalEvidenceInvalidArgumentError(f"Unsupported Code Map operation: {operation}")
 
 
 __all__ = ["CodeMapProfile", "execute_query", "require_selector", "validate_query_parameters"]

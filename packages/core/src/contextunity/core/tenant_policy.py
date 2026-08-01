@@ -67,11 +67,6 @@ def is_production_learning_tenant(tenant_id: str) -> bool:
     return tenant_id not in {TEST_TENANT_ID, DOC_TENANT_ID, SYSTEM_TENANT_ID}
 
 
-def is_production_export_tenant(tenant_id: str) -> bool:
-    """Return whether tenant data may enter a production portable archive."""
-    return tenant_id != TEST_TENANT_ID
-
-
 __all__ = [
     "DOC_TENANT_ID",
     "RESERVED_TENANT_IDS",
@@ -84,7 +79,6 @@ __all__ = [
     "classify_tenant",
     "canonical_cell_kind_for_tenant",
     "is_project_tenant",
-    "is_production_export_tenant",
     "is_production_learning_tenant",
     "resolve_documentation_tenant",
     "validate_tenant_id",

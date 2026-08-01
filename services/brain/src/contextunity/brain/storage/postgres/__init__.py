@@ -1,13 +1,12 @@
 """PostgreSQL storage subpackage."""
 
-from .models import BrainStorageInterface, GraphEdge, GraphNode, ScopePath, SearchResult
+from .models import BrainStorageInterface, CellSearchResult, ScopePath, StoredCell
 from .store import PostgresBrainStore
 
 __all__ = [
     "PostgresBrainStore",
-    "GraphNode",
-    "GraphEdge",
-    "SearchResult",
+    "StoredCell",
+    "CellSearchResult",
     "ScopePath",
     "BrainStorageInterface",
 ]

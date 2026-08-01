@@ -387,8 +387,8 @@ class TestDiscoverDocs:
 
 
 @pytest.mark.asyncio
-async def test_unified_mcp_exposes_only_doc_tenant_document_tools() -> None:
-    """MCP excludes filesystem/subprocess work and exposes durable queue metadata."""
+async def test_remote_mcp_exposes_docs_and_read_only_cell_edge_traversal() -> None:
+    """MCP excludes filesystem, subprocess, and CellEdge mutation work."""
     from fastmcp import Client
 
     from contextunity.forge.auth.mcp import HTTP_TOOL_PERMISSIONS
@@ -405,5 +405,48 @@ async def test_unified_mcp_exposes_only_doc_tenant_document_tools() -> None:
         "enqueue_doc_refresh",
         "enqueue_doc_rename",
         "get_doc_job_status",
+        "traverse_cell_graph",
     }
     assert set(HTTP_TOOL_PERMISSIONS) == names
+
+
+@pytest.mark.asyncio
+async def test_cell_edge_traversal_preserves_typed_and_unexpected_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from uuid import uuid4
+
+    from contextunity.core.cell_edges import TraverseCellGraphInput
+    from contextunity.core.exceptions import ConfigurationError
+    from contextunity.core.search_cells import SearchScope
+
+    from contextunity.forge.lab.mcp.tools import cell_edges
+
+    request = TraverseCellGraphInput(
+        tenant_id="tenant-a",
+        entrypoint_ids=(uuid4(),),
+        scope=SearchScope(mode="tenant"),
+        max_hops=1,
+        limit=10,
+    )
+    typed = ConfigurationError("operator bearer is unavailable")
+
+    def fail_typed(*, label: str) -> None:
+        assert label == "cell-edges"
+        raise typed
+
+    monkeypatch.setattr(cell_edges, "brain_client_from_operator_bearer", fail_typed)
+    with pytest.raises(ConfigurationError) as typed_result:
+        await cell_edges.traverse_cell_graph(request)
+    assert typed_result.value is typed
+
+    unexpected = RuntimeError("programming defect")
+
+    def fail_unexpected(*, label: str) -> None:
+        assert label == "cell-edges"
+        raise unexpected
+
+    monkeypatch.setattr(cell_edges, "brain_client_from_operator_bearer", fail_unexpected)
+    with pytest.raises(RuntimeError) as unexpected_result:
+        await cell_edges.traverse_cell_graph(request)
+    assert unexpected_result.value is unexpected

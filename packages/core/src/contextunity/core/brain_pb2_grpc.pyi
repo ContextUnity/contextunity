@@ -54,16 +54,16 @@ class BrainServiceStub:
     Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, cell_kinds, source_types, metadata_filter, limit}. An empty cell_kinds list searches every canonical kind; unknown and legacy fields reject.
     Stream payload is tagged SearchCellsItem data: zero or more SearchCell items followed by exactly one terminal SearchCellsSummary; nothing follows the summary.
     """
-    GraphSearch: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
-    """Graph Traversal
-    Request payload: {tenant_id, entrypoint_ids, max_hops?, allowed_relations?}
-    Response payload: {nodes: [...], edges: [...]}
+    CreateCellEdges: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """Canonical revisioned CellEdge API. Every request and response uses the
+    Universal ContextUnit envelope. Its payload is one strict
+    ``contextunity.celledge/v1`` object:
+    {format_version, canonical_payload_bytes}, where canonical_payload_bytes
+    is tagged RFC 4648 base64. Alternate envelopes and compatibility
+    decoders are deliberately absent.
     """
-    CreateKGRelation: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
-    """Create Knowledge Graph relation
-    Request payload: {tenant_id, source_type, source_id, relation, target_type, target_id}
-    Response payload: {success}
-    """
+    ReviseCellEdges: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    TraverseCellGraph: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     IngestDocument: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Explicit document ingestion with enrichment/chunking semantics.
     Request payload: {tenant_id?, content, source_type, metadata?, user_id?}
@@ -344,16 +344,16 @@ class BrainServiceAsyncStub(BrainServiceStub):
     Request payload is one strict SearchCellsRequest: {tenant_id, query_text, scope, cell_kinds, source_types, metadata_filter, limit}. An empty cell_kinds list searches every canonical kind; unknown and legacy fields reject.
     Stream payload is tagged SearchCellsItem data: zero or more SearchCell items followed by exactly one terminal SearchCellsSummary; nothing follows the summary.
     """
-    GraphSearch: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
-    """Graph Traversal
-    Request payload: {tenant_id, entrypoint_ids, max_hops?, allowed_relations?}
-    Response payload: {nodes: [...], edges: [...]}
+    CreateCellEdges: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """Canonical revisioned CellEdge API. Every request and response uses the
+    Universal ContextUnit envelope. Its payload is one strict
+    ``contextunity.celledge/v1`` object:
+    {format_version, canonical_payload_bytes}, where canonical_payload_bytes
+    is tagged RFC 4648 base64. Alternate envelopes and compatibility
+    decoders are deliberately absent.
     """
-    CreateKGRelation: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
-    """Create Knowledge Graph relation
-    Request payload: {tenant_id, source_type, source_id, relation, target_type, target_id}
-    Response payload: {success}
-    """
+    ReviseCellEdges: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    TraverseCellGraph: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     IngestDocument: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Explicit document ingestion with enrichment/chunking semantics.
     Request payload: {tenant_id?, content, source_type, metadata?, user_id?}
@@ -637,27 +637,31 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         """
 
     @_abc_1.abstractmethod
-    def GraphSearch(
+    def CreateCellEdges(
         self,
         request: _contextunit_pb2.ContextUnit,
         context: _ServicerContext,
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
-        """Graph Traversal
-        Request payload: {tenant_id, entrypoint_ids, max_hops?, allowed_relations?}
-        Response payload: {nodes: [...], edges: [...]}
+        """Canonical revisioned CellEdge API. Every request and response uses the
+        Universal ContextUnit envelope. Its payload is one strict
+        ``contextunity.celledge/v1`` object:
+        {format_version, canonical_payload_bytes}, where canonical_payload_bytes
+        is tagged RFC 4648 base64. Alternate envelopes and compatibility
+        decoders are deliberately absent.
         """
 
     @_abc_1.abstractmethod
-    def CreateKGRelation(
+    def ReviseCellEdges(
         self,
         request: _contextunit_pb2.ContextUnit,
         context: _ServicerContext,
-    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
-        """Create Knowledge Graph relation
-        Request payload: {tenant_id, source_type, source_id, relation, target_type, target_id}
-        Response payload: {success}
-        """
-
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
+    def TraverseCellGraph(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
     @_abc_1.abstractmethod
     def IngestDocument(
         self,

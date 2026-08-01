@@ -49,6 +49,7 @@ gateProcedures:
     reference: ../.agents/skills/contextunity-acdd/references/testing.md
   review/v1:
     operation: closure-code-review
+    verificationClass: tool-review
     runtime: pi-review-agents
     launcher:
       kind: tool

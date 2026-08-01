@@ -162,13 +162,18 @@ class BrainAdminClient:
             payload["hours"] = hours
         return await self._call("AdminSearchTraces", payload)
 
-    async def admin_get_trace_details(self, trace_id: str) -> JsonDict | None:
-        """Get full trace details by ID (cross-tenant).
+    async def admin_get_trace_details(
+        self, trace_id: str, *, tenant_id: str | None = None
+    ) -> JsonDict | None:
+        """Get trace details by ID, optionally constrained to a tenant.
 
-        Returns:
-            Trace dict or ``None`` if not found.
+        Restricted admin tokens must provide a tenant scope; ``None`` is reserved
+        for admin:all callers and is enforced by Brain.
         """
-        result = await self._call("AdminGetTraceDetails", {"trace_id": trace_id})
+        payload: ContextUnitPayload = {"trace_id": trace_id}
+        if tenant_id is not None:
+            payload["tenant_id"] = tenant_id
+        result = await self._call("AdminGetTraceDetails", payload)
         trace = as_json_dict(result.get("trace"))
         return trace or None
 

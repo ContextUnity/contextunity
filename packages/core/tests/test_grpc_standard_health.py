@@ -1,4 +1,4 @@
-"""CU-455 official gRPC health lifecycle and exact public-method boundary."""
+"""Official gRPC health lifecycle and exact public-method boundary."""
 
 from __future__ import annotations
 

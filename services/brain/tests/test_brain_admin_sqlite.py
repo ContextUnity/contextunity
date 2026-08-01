@@ -48,6 +48,9 @@ async def test_sqlite_admin_search_traces_and_analytics(
     assert details is not None
     assert details["agent_id"] == "agent-a"
 
+    assert ops.get_trace_details(trace_id, tenant_id="other") is None
+    assert ops.get_trace_details(trace_id, tenant_id="default") is not None
+
     layers = ops.get_memory_layer_stats(tenant_id=None)
     assert "conversation_records" in layers
     assert "cells" in layers
@@ -85,6 +88,7 @@ async def test_memory_layer_stats_include_cell_source_types(
             cell_kind="documentation" if source_type == "documentation" else "fact",
             content=f"{source_type} cell {index}",
             source_type=source_type,
+            metadata={"fact_key": f"admin-stats-{index}"} if source_type == "synthesis" else None,
         )
 
     stats = SqliteAdminOps(sqlite_store).get_memory_layer_stats(tenant_id="demo")
@@ -115,13 +119,12 @@ async def test_memory_layer_stats_include_embedding_job_states(
         tenant_id="demo",
         cell_kind="documentation",
         content="queue state",
-        content_hash="sha256:queue-state",
         source_type="documentation",
     )
     await sqlite_store.enqueue_embedding_job(
         tenant_id="demo",
         cell_id=str(cell["id"]),
-        content_hash="sha256:queue-state",
+        content_hash=str(cell["content_hash"]),
         profile="default",
         max_pending=10,
     )

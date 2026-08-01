@@ -397,7 +397,7 @@ def _model_receiver_names(tree: ast.AST) -> set[str]:
 
 
 def test_router_model_invocations_stay_in_gateway_or_provider_adapters() -> None:
-    """CU-456 rejects direct Router model/bound-runnable calls outside adapters."""
+    """Reject direct Router model/bound-runnable calls outside adapters."""
     router_root = SERVICES_DIR / "router" / "src" / "contextunity" / "router"
     violations: list[str] = []
     for filepath in _collect_python_files(router_root):
@@ -423,7 +423,7 @@ def test_router_model_invocations_stay_in_gateway_or_provider_adapters() -> None
 
 
 def test_external_telemetry_has_one_profile_owned_export_boundary() -> None:
-    """CU-451 forbids alternate OTLP clients and project-owned destinations."""
+    """Forbid alternate OTLP clients and project-owned destinations."""
     router_root = SERVICES_DIR / "router" / "src" / "contextunity" / "router"
     otlp_owner = router_root / "modules" / "observability" / "otlp_profile.py"
     violations: list[str] = []
@@ -451,7 +451,7 @@ def test_external_telemetry_has_one_profile_owned_export_boundary() -> None:
 
 
 def test_router_guidance_origin_and_policy_cannot_be_caller_controlled() -> None:
-    """CU-450 requires named origins and one gateway-owned policy resolution path."""
+    """Require named origins and one gateway-owned policy resolution path."""
     router_root = SERVICES_DIR / "router" / "src" / "contextunity" / "router"
     violations: list[str] = []
     owned_origins: set[str] = set()
@@ -659,7 +659,7 @@ def _is_descendant_of(
 
 
 def test_federated_delivery_manager_stays_behind_closed_gateway_boundaries() -> None:
-    """CU-308 prevents new direct manager owners and alternate delivery paths."""
+    """Prevent new direct manager owners and alternate delivery paths."""
     router_root = SERVICES_DIR / "router" / "src" / "contextunity" / "router"
     violations: list[str] = []
     guarded_names = {"StreamExecutorManager", "get_stream_executor_manager", "_get_stream_executor_manager"}
@@ -734,7 +734,7 @@ def test_delivery_manager_guard_detects_direct_and_aliased_execute_calls(source:
 
 
 def test_legacy_tool_delivery_action_maps_cannot_reappear_in_source() -> None:
-    """CU-308 permanently rejects the retired ad-hoc action-map protocol."""
+    """Permanently reject the retired ad-hoc action-map protocol."""
     violations: list[str] = []
     for filepath in _get_all_python_files():
         tree = ast.parse(filepath.read_text(encoding="utf-8"), filename=str(filepath))
@@ -778,7 +778,7 @@ def test_router_model_invocation_guard_reaches_wrapped_receivers(
     source: str,
     receiver_name: str,
 ) -> None:
-    """CU-456 rejects direct calls hidden behind common bound-model wrappers."""
+    """Reject direct calls hidden behind common bound-model wrappers."""
     tree = ast.parse(source)
     call = next(
         node
@@ -800,7 +800,7 @@ def test_router_model_invocation_guard_reaches_wrapped_receivers(
     ),
 )
 def test_router_model_invocation_guard_reaches_direct_registry_results(source: str) -> None:
-    """CU-456 rejects direct calls made on a registry result without an alias."""
+    """Reject direct calls made on a registry result without an alias."""
     tree = ast.parse(source)
     call = next(
         node
@@ -896,13 +896,19 @@ def test_forge_workspace_and_jobs_facades_stay_below_god_module_limit() -> None:
 
 
 def test_braincell_legacy_public_surface_cannot_reappear() -> None:
-    """CU-447 retires only replaced BrainCell RPC/SDK names, not CellEdge graph APIs."""
+    """Retire replaced BrainCell and legacy graph RPC/SDK names."""
     retired = {
         "".join(("Query", "Memory")),
         "".join(("Search", "Payload")),
         "".join(("Upsert", "Payload")),
     }
-    retired_rpcs = {"".join(("Search",)), "".join(("Upsert",)), *retired}
+    retired_graph_rpcs = {"".join(("Graph", "Search")), "".join(("Create", "KGRelation"))}
+    retired_rpcs = {
+        "".join(("Search",)),
+        "".join(("Upsert",)),
+        *retired,
+        *retired_graph_rpcs,
+    }
     retired_call_names = {name for name in retired_rpcs if not name.endswith("Payload")}
     proto = PACKAGES_DIR / "core" / "protos" / "brain.proto"
     proto_text = proto.read_text(encoding="utf-8")
@@ -911,7 +917,7 @@ def test_braincell_legacy_public_surface_cannot_reappear() -> None:
         for name in retired_rpcs
         if re.search(rf"\brpc\s+{re.escape(name)}\b", proto_text)
     ]
-    for retained in ("GraphSearch", "CreateKGRelation", "UpsertCell", "QueryCells", "GetCell"):
+    for retained in ("UpsertCell", "QueryCells", "GetCell"):
         assert re.search(rf"\brpc\s+{retained}\b", proto_text), f"retained RPC missing: {retained}"
 
     brain_sdk_root = PACKAGES_DIR / "core" / "src" / "contextunity" / "core" / "sdk" / "clients" / "brain"
@@ -1020,7 +1026,7 @@ def test_braincell_legacy_public_surface_cannot_reappear() -> None:
 
 
 def test_conversation_history_legacy_episode_surface_cannot_reappear() -> None:
-    """CU-448 permits legacy table names only inside fail-closed migration code."""
+    """Permit legacy table names only inside fail-closed migration code."""
     forbidden_runtime_names = {
         "AddEpisode",
         "GetRecentEpisodes",

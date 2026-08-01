@@ -1,7 +1,7 @@
 """JSON-like wire values for tool results, AG-UI payloads, and tracing.
 
 Recursive alias avoids ``Any`` while matching JSON-serializable shapes used at
-LangGraph / SSE boundaries (see type-validation skill).
+LangGraph / SSE boundaries (see the ContextUnity ACDD contract-boundaries reference).
 """
 
 from __future__ import annotations

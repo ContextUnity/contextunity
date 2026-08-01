@@ -25,10 +25,10 @@ gRPC metadata must accept `tuple`, `list`, and `grpc.aio.Metadata` (see `test_se
 
 | Trigger | Skill |
 |---------|-------|
-| New security feature / policy surface / auth flow | **`contextunity-acdd`** + **`security-implementation`** |
-| Typing, JSON/gRPC, secrets payloads, basedpyright | **`contextunity-acdd`** (primary) → **`type-validation`** |
-| Interceptors, scopes, policy | **`security-implementation`** |
-| Core crypto / tokens | `core-contract-change` |
+| New security feature / policy surface / auth flow | **`contextunity-acdd`** → security reference |
+| Typing, JSON/gRPC, secrets payloads, basedpyright | **`contextunity-acdd`** → contract-boundaries + testing references |
+| Interceptors, scopes, policy | **`contextunity-acdd`** → security reference |
+| Core crypto / tokens | Core invariants + **`contextunity-acdd`** contract boundaries |
 | Bug / regression | `diagnose` |
 | Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
 

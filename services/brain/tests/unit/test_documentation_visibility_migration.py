@@ -1,10 +1,11 @@
-"""CU-485 bounded documentation visibility migration tests."""
+"""Bounded documentation visibility migration tests."""
 
 from __future__ import annotations
 
 import importlib.util
 import json
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
@@ -236,6 +237,17 @@ def _postgres_migration_module() -> ModuleType:
     return module
 
 
+def _set_migration_operation(module: ModuleType, operation: _Op) -> None:
+    module.__dict__["op"] = operation
+
+
+def _migration_operation(module: ModuleType, name: str) -> Callable[[], None]:
+    candidate = module.__dict__.get(name)
+    if not callable(candidate):
+        raise AssertionError(f"migration module has no callable {name}")
+    return candidate
+
+
 def test_postgres_cell_kind_migration_repairs_only_canonical_doc_scope() -> None:
     from types import SimpleNamespace
 
@@ -259,7 +271,7 @@ def test_postgres_cell_kind_migration_repairs_only_canonical_doc_scope() -> None
             text(
                 "INSERT INTO cells VALUES "
                 "('legacy', '_doc', 'documentation', 'document', 'public'), "
-                # Synthetic pre-CU-485 _doc row: old generic producer label.
+                # Synthetic pre-migration _doc row: old generic producer label.
                 "('legacy-wrong-source', '_doc', 'manual', 'document', 'tenant'), "
                 "('nullable', '_doc', 'documentation', 'documentation', NULL), "
                 "('doc-fact', '_doc', 'manual', 'fact', 'tenant'), "
@@ -285,9 +297,9 @@ def test_postgres_migration_upgrade_and_downgrade_preserve_closed_contract() -> 
     module = _postgres_migration_module()
     bind = _Bind()
     operation = _Op(bind)
-    module.op = operation  # type: ignore[attr-defined]
+    _set_migration_operation(module, operation)
 
-    module.upgrade()  # type: ignore[attr-defined]
+    _migration_operation(module, "upgrade")()
     assert bind.cells["target"]["visibility"] == "tenant"
     assert bind.cells["legacy-manual"]["visibility"] == "tenant"
     assert bind.cells["sentinel"]["visibility"] == "internal"
@@ -303,11 +315,11 @@ def test_postgres_migration_upgrade_and_downgrade_preserve_closed_contract() -> 
     )
 
     first_receipt = dict(bind.receipt)
-    module.upgrade()  # type: ignore[attr-defined]
+    _migration_operation(module, "upgrade")()
     assert bind.receipt == first_receipt
 
     operation.ddl.clear()
-    module.downgrade()  # type: ignore[attr-defined]
+    _migration_operation(module, "downgrade")()
     assert operation.ddl
     assert all("'internal'" not in ddl for ddl in operation.ddl)
 
@@ -322,7 +334,7 @@ def test_postgres_migration_rejects_malformed_existing_receipt() -> None:
         "residual": 0,
         "out_of_scope_changed": 0,
     }
-    module.op = _Op(bind)  # type: ignore[attr-defined]
+    _set_migration_operation(module, _Op(bind))
 
     with pytest.raises(RuntimeError, match="invalid documentation visibility migration receipt"):
-        module.upgrade()  # type: ignore[attr-defined]
+        _migration_operation(module, "upgrade")()

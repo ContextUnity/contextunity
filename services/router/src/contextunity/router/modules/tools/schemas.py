@@ -234,16 +234,3 @@ class SubAgentResult(BaseToolResult):
     message: NotRequired[str]
     agent_type: NotRequired[str]
     strategy: NotRequired[str]
-
-
-# ============================================================================
-# Cognee
-# ============================================================================
-
-
-class CogneeResult(BaseToolResult):
-    """Result of cognee graph extraction."""
-
-    entities: NotRequired[list[JsonDict]]
-    relations: NotRequired[list[JsonDict]]
-    method: NotRequired[str]

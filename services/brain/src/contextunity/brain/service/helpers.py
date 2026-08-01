@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Literal
 
 import grpc
-from contextunity.core import ContextToken, ContextUnit
+from contextunity.core import ContextToken
 from contextunity.core.exceptions import ContextUnityError, SecurityError
 from contextunity.core.permissions import Permissions
 from contextunity.core.pii import contains_pii
@@ -42,7 +42,7 @@ def extract_token_from_context(_context: object | None = None) -> ContextToken |
 
 
 def validate_token_for_read(
-    _unit: ContextUnit,
+    _request: object,
     token: ContextToken | None,
     _context: grpc.ServicerContext,
     *,
@@ -87,7 +87,7 @@ def validate_token_for_read(
 
 
 def validate_token_for_write(
-    _unit: ContextUnit,
+    _request: object,
     token: ContextToken | None,
     _context: grpc.ServicerContext,
     *,

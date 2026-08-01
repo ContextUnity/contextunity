@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands.cell_edges import cell_edges_app
 from contextunity.core.narrowing import as_str_list
 from contextunity.core.types import JsonDict
 from rich.console import Console
@@ -31,6 +32,7 @@ outcomes_app = typer.Typer(
 )
 memory_app.add_typer(synapses_app, name="synapses")
 memory_app.add_typer(outcomes_app, name="outcomes")
+memory_app.add_typer(cell_edges_app, name="edges")
 console = Console()
 
 

@@ -156,7 +156,7 @@ class FakeClient:
         self._trace = trace
         self.artifact_calls: list[tuple[str, str, str]] = []
 
-    async def admin_get_trace_details(self, trace_id: str) -> dict:
+    async def admin_get_trace_details(self, trace_id: str, *, tenant_id: str | None = None) -> dict:
         return self._trace
 
     async def query_conversation_history(self, **_: object) -> list[dict]:

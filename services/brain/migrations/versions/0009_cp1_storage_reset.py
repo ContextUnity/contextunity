@@ -45,9 +45,27 @@ def _rename_table(old: str, new: str) -> str:
     return f"""
         DO $$
         BEGIN
-            IF to_regclass(format('%I.%I', current_schema(), '{old}')) IS NOT NULL
-               AND to_regclass(format('%I.%I', current_schema(), '{new}')) IS NULL THEN
+            IF to_regclass(format('%I.%I', current_schema(), '{old}')) IS NOT NULL THEN
+                IF to_regclass(format('%I.%I', current_schema(), '{new}')) IS NOT NULL THEN
+                    RAISE EXCEPTION
+                        'parallel legacy {old} and canonical {new} require offline reconciliation';
+                END IF;
                 ALTER TABLE {old} RENAME TO {new};
+            END IF;
+        END
+        $$;
+    """
+
+
+def _reject_parallel_cell_edge_tables() -> str:
+    """Keep textually identical to the runtime preflight."""
+    return """
+        DO $$
+        BEGIN
+            IF to_regclass(format('%I.%I', current_schema(), 'knowledge_edges')) IS NOT NULL
+               AND to_regclass(format('%I.%I', current_schema(), 'cell_edges')) IS NOT NULL THEN
+                RAISE EXCEPTION
+                    'parallel legacy knowledge_edges and canonical cell_edges require offline reconciliation';
             END IF;
         END
         $$;
@@ -114,6 +132,7 @@ def _drop_legacy_policy(table: str, old_policy: str) -> str:
 
 def upgrade() -> None:
     # 1. Tables
+    op.execute(_reject_parallel_cell_edge_tables())
     op.execute(_rename_table("knowledge_nodes", "cells"))
     op.execute(_rename_table("knowledge_edges", "cell_edges"))
     op.execute(_rename_table("knowledge_aliases", "cell_aliases"))

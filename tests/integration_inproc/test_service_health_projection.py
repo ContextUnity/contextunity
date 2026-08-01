@@ -1,4 +1,4 @@
-"""CU-455 in-process source → publisher → full-reader reconciliation."""
+"""In-process source → publisher → full-reader reconciliation."""
 
 from __future__ import annotations
 

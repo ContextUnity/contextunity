@@ -6,12 +6,6 @@ from collections.abc import AsyncIterator
 from unittest.mock import patch
 
 import pytest
-from unit.conductor.conductor_fail_closed_support import (
-    CATALOG_PATH,
-)
-from unit.conductor.conductor_fail_closed_support import (
-    _clear as _clear,
-)
 
 from contextunity.router.conductor import (
     clear_conductor_runtime_metrics,
@@ -20,6 +14,13 @@ from contextunity.router.conductor import (
 from contextunity.router.conductor.resolve import ResolvedConductorPolicy
 from contextunity.router.conductor.types import ModelSelectionResult
 from contextunity.router.core.config import RouterConfig, set_core_config
+
+from .conductor_fail_closed_support import (
+    CATALOG_PATH,
+)
+from .conductor_fail_closed_support import (
+    _clear as _clear,
+)
 
 
 @pytest.mark.asyncio

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, Literal, Self, cast
+from typing import Annotated, Literal, Self
 
 from contextunity.core.sdk.types import StrictPayloadModel
 from contextunity.core.types import JsonDict
@@ -11,21 +11,13 @@ from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
 SEARCH_SCOPE_MAX_DEPTH = 64
 _SCOPE_PATH_PATTERN = re.compile(r"^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$")
-CELL_VISIBILITIES = frozenset({"private", "tenant", "public"})
 type CellVisibility = Literal["private", "tenant", "public"]
-CELL_KINDS = frozenset(
-    {
-        "chunk",
-        "concept",
-        "fact",
-        "preference",
-        "config",
-        "document",
-        "documentation",
-        "entity",
-        "summary",
-    }
-)
+_CELL_VISIBILITIES: dict[str, CellVisibility] = {
+    "private": "private",
+    "tenant": "tenant",
+    "public": "public",
+}
+CELL_VISIBILITIES = frozenset(_CELL_VISIBILITIES)
 # Known producer labels; the wire/storage contract remains bounded-open for legacy labels.
 SOURCE_TYPES = frozenset(
     {
@@ -61,22 +53,36 @@ type CellKind = Literal[
     "entity",
     "summary",
 ]
+_CELL_KINDS: dict[str, CellKind] = {
+    "chunk": "chunk",
+    "concept": "concept",
+    "fact": "fact",
+    "preference": "preference",
+    "config": "config",
+    "document": "document",
+    "documentation": "documentation",
+    "entity": "entity",
+    "summary": "summary",
+}
+CELL_KINDS = frozenset(_CELL_KINDS)
 
 
 def validate_cell_visibility(value: str) -> CellVisibility:
     """Return the canonical persisted visibility or reject an unknown value."""
-    if value not in CELL_VISIBILITIES:
+    visibility = _CELL_VISIBILITIES.get(value)
+    if visibility is None:
         allowed = ", ".join(sorted(CELL_VISIBILITIES))
         raise ValueError(f"invalid cell visibility {value!r}; allowed: {allowed}")
-    return cast(CellVisibility, value)
+    return visibility
 
 
 def validate_cell_kind(value: str) -> CellKind:
     """Return one canonical cell kind or reject an unknown persisted value."""
-    if value not in CELL_KINDS:
+    kind = _CELL_KINDS.get(value)
+    if kind is None:
         allowed = ", ".join(sorted(CELL_KINDS))
         raise ValueError(f"invalid cell kind {value!r}; allowed: {allowed}")
-    return cast(CellKind, value)
+    return kind
 
 
 def validate_ltree_scope_path(value: str) -> str:

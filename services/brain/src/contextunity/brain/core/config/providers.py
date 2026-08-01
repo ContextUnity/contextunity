@@ -10,7 +10,7 @@ from contextunity.brain.embedding_space import DEFAULT_EMBEDDING_DIMENSION
 class PostgresConfig(BaseModel):
     """Configuration settings for PostgresConfig."""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     dsn: str = ""
     pool_min_size: int = 2

@@ -385,6 +385,57 @@ def test_documentation_producer_canonicalizes_deletion_only_scope(
     }
 
 
+def test_documentation_producer_accepts_deleted_service_markdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def enqueue(kind: str, payload: dict[str, object], **_kwargs: object) -> dict[str, str]:
+        captured.update(kind=kind, payload=payload)
+        return {"job_id": "job-1", "status": "queued"}
+
+    monkeypatch.setattr(documentation_jobs, "_enqueue", enqueue)
+
+    documentation_jobs.enqueue_doc_refresh_job(deleted_source_paths=["services/brain/README.md"])
+
+    assert captured["payload"] == {
+        "service": None,
+        "force": False,
+        "paths": [],
+        "deleted_source_paths": ["services/brain/README.md"],
+    }
+
+
+@pytest.mark.parametrize(
+    "source_path",
+    [".agents/README.md", "services/brain/secrets/README.md"],
+)
+def test_documentation_producer_rejects_deleted_non_admissible_source(
+    source_path: str,
+) -> None:
+    with pytest.raises(ForgeLabInvalidArgumentError, match="Invalid documentation source"):
+        documentation_jobs.enqueue_doc_delete_job([source_path])
+
+
+@pytest.mark.parametrize(
+    "source_path",
+    [".agents/README.md", "services/brain/secrets/README.md"],
+)
+def test_documentation_producer_rejects_refresh_non_admissible_source(
+    source_path: str,
+) -> None:
+    with pytest.raises(ForgeLabInvalidArgumentError, match="Invalid workspace-relative"):
+        documentation_jobs.enqueue_doc_refresh_job(paths=[source_path])
+
+
+def test_documentation_producer_rejects_rename_replacement_non_admissible_source() -> None:
+    with pytest.raises(ForgeLabInvalidArgumentError, match="Invalid workspace-relative"):
+        documentation_jobs.enqueue_doc_rename_job(
+            from_source_path="docs/old.md",
+            replacement_path="services/brain/secrets/README.md",
+        )
+
+
 @pytest.mark.parametrize("deleted", [[], ["docs/old.md"]])
 def test_documentation_worker_rejects_persisted_unscoped_refresh(
     monkeypatch: pytest.MonkeyPatch,

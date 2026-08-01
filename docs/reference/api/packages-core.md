@@ -7,14 +7,352 @@ Package: `contextunity.core`
 Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
-Modules: `240`
-Public classes/functions/methods: `878`
+Modules: `250`
+Public classes/functions/methods: `925`
 
 ## `contextunity.core`
 
 Path: `packages/core/src/contextunity/core/__init__.py`
 
 ContextUnity Core — shared kernel for the service mesh.
+
+## `contextunity.core._cell_edge_codec`
+
+Path: `packages/core/src/contextunity/core/_cell_edge_codec.py`
+
+Canonical CellEdge binary codec and replay validation.
+
+### Class `CellEdgeCodecError`
+
+```python
+class CellEdgeCodecError
+```
+
+One external-safe failure class for malformed CellEdge wire bytes.
+
+### Function `cell_edge_command_bytes`
+
+```python
+cell_edge_command_bytes(command: CreateCellEdgeMutation | ReviseCellEdgeMutation) -> bytes
+```
+
+Return the canonical bytes retained by the tenant-scoped command ledger.
+
+### Function `cell_edge_command_digest`
+
+```python
+cell_edge_command_digest(command: CreateCellEdgeMutation | ReviseCellEdgeMutation) -> str
+```
+
+Return the stable semantic digest for one create or revise command.
+
+### Function `cell_edge_revision_content_hash`
+
+```python
+cell_edge_revision_content_hash(content: CellEdgeRevisionContent) -> str
+```
+
+Return the stable digest of one complete immutable revision state.
+
+### Function `decode_cell_edge_command`
+
+```python
+decode_cell_edge_command(canonical_payload_bytes: bytes) -> CreateCellEdgeMutation | ReviseCellEdgeMutation
+```
+
+Decode and canonicality-check one persisted command-ledger entry.
+
+### Function `decode_create_cell_edges`
+
+```python
+decode_create_cell_edges(payload: object) -> CreateCellEdgesInput
+```
+
+### Function `decode_create_cell_edges_result`
+
+```python
+decode_create_cell_edges_result(payload: object) -> CellEdgeBatchResult
+```
+
+### Function `decode_revise_cell_edges`
+
+```python
+decode_revise_cell_edges(payload: object) -> ReviseCellEdgesInput
+```
+
+### Function `decode_revise_cell_edges_result`
+
+```python
+decode_revise_cell_edges_result(payload: object) -> CellEdgeBatchResult
+```
+
+### Function `decode_tagged_cell_edge_bytes`
+
+```python
+decode_tagged_cell_edge_bytes(value: object) -> bytes
+```
+
+Decode the sole bounded canonical tagged-base64 CellEdge representation.
+
+### Function `decode_traverse_cell_graph`
+
+```python
+decode_traverse_cell_graph(payload: object) -> TraverseCellGraphInput
+```
+
+### Function `decode_traverse_cell_graph_result`
+
+```python
+decode_traverse_cell_graph_result(payload: object) -> CellGraphTraversal
+```
+
+### Function `encode_create_cell_edges`
+
+```python
+encode_create_cell_edges(payload: CreateCellEdgesInput) -> ContextUnitPayload
+```
+
+### Function `encode_create_cell_edges_result`
+
+```python
+encode_create_cell_edges_result(payload: CellEdgeBatchResult) -> ContextUnitPayload
+```
+
+### Function `encode_revise_cell_edges`
+
+```python
+encode_revise_cell_edges(payload: ReviseCellEdgesInput) -> ContextUnitPayload
+```
+
+### Function `encode_revise_cell_edges_result`
+
+```python
+encode_revise_cell_edges_result(payload: CellEdgeBatchResult) -> ContextUnitPayload
+```
+
+### Function `encode_traverse_cell_graph`
+
+```python
+encode_traverse_cell_graph(payload: TraverseCellGraphInput) -> ContextUnitPayload
+```
+
+### Function `encode_traverse_cell_graph_result`
+
+```python
+encode_traverse_cell_graph_result(payload: CellGraphTraversal) -> ContextUnitPayload
+```
+
+### Function `validate_cell_edge_command_replay`
+
+```python
+validate_cell_edge_command_replay(command: CreateCellEdgeMutation | ReviseCellEdgeMutation, *, format_version: object, canonical_payload_bytes: object, semantic_digest: object, decision: object, result_payload: object) -> CellEdgeProjection
+```
+
+Validate a persisted command-ledger row before returning its replay projection.
+
+## `contextunity.core._cell_edge_models`
+
+Path: `packages/core/src/contextunity/core/_cell_edge_models.py`
+
+Strict CellEdge domain and wire-payload models.
+
+### Class `CellEdgeBatchItem`
+
+```python
+class CellEdgeBatchItem
+```
+
+### Class `CellEdgeBatchResult`
+
+```python
+class CellEdgeBatchResult
+```
+
+### Class `CellEdgeFault`
+
+```python
+class CellEdgeFault
+```
+
+### Class `CellEdgeFaultCode`
+
+```python
+class CellEdgeFaultCode
+```
+
+### Class `CellEdgeProjection`
+
+```python
+class CellEdgeProjection
+```
+
+### Class `CellEdgeReviewInput`
+
+```python
+class CellEdgeReviewInput
+```
+
+Complete review state stored in every immutable revision.
+
+### Class `CellEdgeRevisionContent`
+
+```python
+class CellEdgeRevisionContent
+```
+
+The immutable semantic state hashed by each persisted revision.
+
+### Class `CellEdgeRevisionRef`
+
+```python
+class CellEdgeRevisionRef
+```
+
+### Class `CellEdgeWirePayload`
+
+```python
+class CellEdgeWirePayload
+```
+
+Sole strict v1 payload carried inside the Universal ContextUnit envelope.
+
+### Class `CellGraphEdge`
+
+```python
+class CellGraphEdge
+```
+
+Topology-only traversal edge with exact current-revision provenance.
+
+### Class `CellGraphNode`
+
+```python
+class CellGraphNode
+```
+
+### Class `CellGraphTraversal`
+
+```python
+class CellGraphTraversal
+```
+
+### Class `CellRelation`
+
+```python
+class CellRelation
+```
+
+Closed semantic relation vocabulary for logical CellEdges.
+
+### Class `CreateCellEdgeMutation`
+
+```python
+class CreateCellEdgeMutation
+```
+
+One new logical CellEdge; identity and initial revision are Brain-minted.
+
+### Class `CreateCellEdgesInput`
+
+```python
+class CreateCellEdgesInput
+```
+
+### Class `ExecutionTraceArtifactCellEdgeEvidenceRef`
+
+```python
+class ExecutionTraceArtifactCellEdgeEvidenceRef
+```
+
+Raw-content-free trace artifact evidence reference.
+
+### Class `ReviseCellEdgeMutation`
+
+```python
+class ReviseCellEdgeMutation
+```
+
+One complete successor snapshot for an existing logical CellEdge.
+
+### Class `ReviseCellEdgesInput`
+
+```python
+class ReviseCellEdgesInput
+```
+
+### Class `TraverseCellGraphInput`
+
+```python
+class TraverseCellGraphInput
+```
+
+### Class `UuidCellEdgeEvidenceRef`
+
+```python
+class UuidCellEdgeEvidenceRef
+```
+
+Evidence reference whose owner has one tenant-local UUID.
+
+## `contextunity.core._cell_edge_models.CellEdgeBatchItem`
+
+Path: `packages/core/src/contextunity/core/_cell_edge_models.py`
+
+### Function `validate_status_shape`
+
+```python
+validate_status_shape() -> Self
+```
+
+## `contextunity.core._cell_edge_models.CellEdgeBatchResult`
+
+Path: `packages/core/src/contextunity/core/_cell_edge_models.py`
+
+### Function `validate_decision`
+
+```python
+validate_decision() -> Self
+```
+
+## `contextunity.core._cell_edge_models.CellEdgeReviewInput`
+
+Path: `packages/core/src/contextunity/core/_cell_edge_models.py`
+
+### Function `validate_review_ref`
+
+```python
+validate_review_ref() -> Self
+```
+
+## `contextunity.core._cell_edge_models.CellEdgeRevisionContent`
+
+Path: `packages/core/src/contextunity/core/_cell_edge_models.py`
+
+### Function `validate_contradiction`
+
+```python
+validate_contradiction() -> Self
+```
+
+## `contextunity.core._cell_edge_models.CreateCellEdgeMutation`
+
+Path: `packages/core/src/contextunity/core/_cell_edge_models.py`
+
+### Function `validate_contradiction`
+
+```python
+validate_contradiction() -> Self
+```
+
+## `contextunity.core._cell_edge_models.TraverseCellGraphInput`
+
+Path: `packages/core/src/contextunity/core/_cell_edge_models.py`
+
+### Function `validate_unique_selectors`
+
+```python
+validate_unique_selectors() -> Self
+```
 
 ## `contextunity.core.auth_posture`
 
@@ -252,7 +590,31 @@ Resolve an authorized target tenant from a verified token.
 
 Path: `packages/core/src/contextunity/core/braincell_identity.py`
 
-Canonical source-owned identity primitives for BrainCell writers.
+Canonical BrainCell content-hash policy and closed identity inputs.
+
+### Class `BrainCellIdentityInput`
+
+```python
+class BrainCellIdentityInput
+```
+
+Closed producer-selected input to the canonical BrainCell hash policy.
+
+### Function `braincell_identity_input`
+
+```python
+braincell_identity_input(*, source_type: str | None, metadata: JsonDict | None = None) -> BrainCellIdentityInput
+```
+
+Build the closed hash input; only synthesis consumes metadata.fact_key.
+
+### Function `canonical_braincell_content_hash`
+
+```python
+canonical_braincell_content_hash(*, identity: BrainCellIdentityInput, tenant_id: str, user_id: str | None, cell_kind: str, content: str) -> str
+```
+
+Return the sole canonical content hash for a producer-owned BrainCell.
 
 ### Function `exact_content_fingerprint`
 
@@ -270,13 +632,21 @@ normalize_braincell_content(content: str) -> str
 
 Normalize insignificant whitespace without changing semantic casing.
 
-### Function `source_owned_content_hash`
+## `contextunity.core.braincell_identity.BrainCellIdentityInput`
+
+Path: `packages/core/src/contextunity/core/braincell_identity.py`
+
+### Function `validate_source_policy`
 
 ```python
-source_owned_content_hash(*, producer: str, tenant_id: str, user_id: str | None, cell_kind: str, content: str, producer_key: str | None = None) -> str
+validate_source_policy() -> 'BrainCellIdentityInput'
 ```
 
-Build an idempotency hash whose ownership stays with one producer.
+## `contextunity.core.cell_edges`
+
+Path: `packages/core/src/contextunity/core/cell_edges.py`
+
+Closed canonical CellEdge wire and domain contracts.
 
 ## `contextunity.core.cli`
 
@@ -359,7 +729,7 @@ CLI script to validate ContextUnity Project manifests.
 ### Function `cmd_validate`
 
 ```python
-cmd_validate(args) -> int
+cmd_validate(args: argparse.Namespace) -> int
 ```
 
 Execute the manifest validation routine.
@@ -915,7 +1285,7 @@ Discover running service instances matching criteria from Redis.
 ### Function `register_service`
 
 ```python
-register_service(service: str, instance: str, endpoint: str, redis_url: str | None = None, tenants: list[str] | None = None, metadata: JsonDict | None = None, *, identity: ServiceRuntimeIdentity | None = None) -> [None] | None
+register_service(service: str, instance: str, endpoint: str, redis_url: str | None = None, tenants: list[str] | None = None, metadata: JsonDict | None = None, *, identity: ServiceRuntimeIdentity | None = None) -> asyncio.Task[None] | None
 ```
 
 Claim a registry row and refresh it only while this runtime owns it.
@@ -1019,7 +1389,7 @@ Invalid documentation source or unsupported documentation type.
 ### Function `build_test_generated_documentation_cell`
 
 ```python
-build_test_generated_documentation_cell(*, source_path: str, test_name: str, content: str, doc_type: str, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> DocumentationCellSource
+build_test_generated_documentation_cell(*, source_path: str, test_name: str, content: str, doc_type: str, phase: int = 3, visibility: CellVisibility = DEFAULT_VISIBILITY, lifecycle: str = DEFAULT_LIFECYCLE) -> DocumentationCellSource
 ```
 
 Build a changelog/runbook source record generated by a test.
@@ -1043,7 +1413,7 @@ Build a stable UUID for a documentation source identity.
 ### Function `extract_doc_comment_cells`
 
 ```python
-extract_doc_comment_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+extract_doc_comment_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = DEFAULT_VISIBILITY, lifecycle: str = DEFAULT_LIFECYCLE) -> list[DocumentationCellSource]
 ```
 
 Extract ``[DOC:type]`` code comments.
@@ -1051,7 +1421,7 @@ Extract ``[DOC:type]`` code comments.
 ### Function `extract_documentation_cells`
 
 ```python
-extract_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+extract_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = DEFAULT_VISIBILITY, lifecycle: str = DEFAULT_LIFECYCLE) -> list[DocumentationCellSource]
 ```
 
 Extract every supported documentation record from one source file.
@@ -1059,7 +1429,7 @@ Extract every supported documentation record from one source file.
 ### Function `extract_proto_documentation_cells`
 
 ```python
-extract_proto_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+extract_proto_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = DEFAULT_VISIBILITY, lifecycle: str = DEFAULT_LIFECYCLE) -> list[DocumentationCellSource]
 ```
 
 Extract proto services and RPCs.
@@ -1067,7 +1437,7 @@ Extract proto services and RPCs.
 ### Function `extract_pydantic_config_cells`
 
 ```python
-extract_pydantic_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+extract_pydantic_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = DEFAULT_VISIBILITY, lifecycle: str = DEFAULT_LIFECYCLE) -> list[DocumentationCellSource]
 ```
 
 Extract annotated fields from Pydantic-style config classes.
@@ -1075,7 +1445,7 @@ Extract annotated fields from Pydantic-style config classes.
 ### Function `extract_yaml_config_cells`
 
 ```python
-extract_yaml_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
+extract_yaml_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = DEFAULT_VISIBILITY, lifecycle: str = DEFAULT_LIFECYCLE) -> list[DocumentationCellSource]
 ```
 
 Extract hierarchical YAML configuration keys.
@@ -1379,7 +1749,7 @@ Extract a clean, one-line error message from a gRPC client exception.
 ### Function `wrap_client_error`
 
 ```python
-wrap_client_error(service: str, rpc_name: str) -> [None]
+wrap_client_error(service: str, rpc_name: str) -> contextlib.AbstractContextManager[None]
 ```
 
 Context manager to intercept gRPC client errors and raise a humanized PlatformServiceError.
@@ -1393,7 +1763,7 @@ gRPC error handling decorators for ContextUnity services.
 ### Function `get_grpc_status_code`
 
 ```python
-get_grpc_status_code(error: ContextUnityError)
+get_grpc_status_code(error: ContextUnityError) -> grpc.StatusCode
 ```
 
 Map a ContextUnityError to its corresponding gRPC StatusCode.
@@ -1401,7 +1771,7 @@ Map a ContextUnityError to its corresponding gRPC StatusCode.
 ### Function `grpc_error_handler`
 
 ```python
-grpc_error_handler(method: Callable[P, Coroutine[object, object, R]] | None = None, *, response_factory: GrpcUnaryErrorResponseFactory[R] | None = None) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'P'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'Coroutine'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'object'}, {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'object'}, {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'R'}], 'implicit': True}}], 'implicit': True}}]}, Callable[P, Coroutine[object, object, R]]] | Callable[P, Coroutine[object, object, R]]
+grpc_error_handler(method: Callable[P, Coroutine[object, object, R]] | None = None, *, response_factory: GrpcUnaryErrorResponseFactory[R] | None = None) -> Callable[[Callable[P, Coroutine[object, object, R]]], Callable[P, Coroutine[object, object, R]]] | Callable[P, Coroutine[object, object, R]]
 ```
 
 Decorator for unary gRPC service methods to handle exceptions cleanly.
@@ -1409,7 +1779,7 @@ Decorator for unary gRPC service methods to handle exceptions cleanly.
 ### Function `grpc_stream_error_handler`
 
 ```python
-grpc_stream_error_handler(method: Callable[P, AsyncIterator[StreamItem]] | None = None, *, response_factory: GrpcStreamErrorResponseFactory[StreamItem] | None = None) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'P'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'AsyncIterator'}, 'slice': {'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'StreamItem'}}], 'implicit': True}}]}, Callable[P, AsyncIterator[StreamItem]]] | Callable[P, AsyncIterator[StreamItem]]
+grpc_stream_error_handler(method: Callable[P, AsyncIterator[StreamItem]] | None = None, *, response_factory: GrpcStreamErrorResponseFactory[StreamItem] | None = None) -> Callable[[Callable[P, AsyncIterator[StreamItem]]], Callable[P, AsyncIterator[StreamItem]]] | Callable[P, AsyncIterator[StreamItem]]
 ```
 
 Decorator for streaming gRPC service methods to handle exceptions cleanly.
@@ -1417,7 +1787,7 @@ Decorator for streaming gRPC service methods to handle exceptions cleanly.
 ### Function `grpc_sync_error_handler`
 
 ```python
-grpc_sync_error_handler(method: Callable[P, R] | None = None, *, response_factory: GrpcUnaryErrorResponseFactory[R] | None = None) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_sync_error_handler', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_sync_error_handler', 'name': 'P'}, {'cls': 'ExprName', 'member': 'grpc_sync_error_handler', 'name': 'R'}], 'implicit': True}}]}, Callable[P, R | None]] | Callable[P, R | None]
+grpc_sync_error_handler(method: Callable[P, R] | None = None, *, response_factory: GrpcUnaryErrorResponseFactory[R] | None = None) -> Callable[[Callable[P, R]], Callable[P, R | None]] | Callable[P, R | None]
 ```
 
 Decorator for synchronous unary gRPC service methods to handle exceptions cleanly.
@@ -1479,7 +1849,7 @@ TLS-aware gRPC channel and server credential factories.
 ### Function `bind_server_port`
 
 ```python
-bind_server_port(server, port: int | str, service_name: str = 'service', *, host: str = '0.0.0.0', instance_name: str = '', config: SharedConfig | None = None) -> None
+bind_server_port(server: grpc.aio.Server, port: int | str, service_name: str = 'service', *, host: str = '0.0.0.0', instance_name: str = '', config: SharedConfig | None = None) -> None
 ```
 
 Bind gRPC server to port with TLS if configured, log security status.
@@ -1487,7 +1857,7 @@ Bind gRPC server to port with TLS if configured, log security status.
 ### Function `create_channel`
 
 ```python
-create_channel(target: str, config: SharedConfig | None = None, *, tls_server_name_override: str | None = None)
+create_channel(target: str, config: SharedConfig | None = None, *, tls_server_name_override: str | None = None) -> grpc.aio.Channel
 ```
 
 Create an async gRPC channel — TLS if configured, insecure otherwise.
@@ -1495,7 +1865,7 @@ Create an async gRPC channel — TLS if configured, insecure otherwise.
 ### Function `create_channel_sync`
 
 ```python
-create_channel_sync(target: str, config: SharedConfig | None = None)
+create_channel_sync(target: str, config: SharedConfig | None = None) -> grpc.Channel
 ```
 
 Create a synchronous gRPC channel, applying TLS credentials if configured.
@@ -1503,7 +1873,7 @@ Create a synchronous gRPC channel, applying TLS credentials if configured.
 ### Function `create_server_credentials`
 
 ```python
-create_server_credentials(config: SharedConfig | None = None) -> | None
+create_server_credentials(config: SharedConfig | None = None) -> grpc.ServerCredentials | None
 ```
 
 Create gRPC server TLS credentials based on current configuration.
@@ -1511,7 +1881,7 @@ Create gRPC server TLS credentials based on current configuration.
 ### Function `graceful_shutdown`
 
 ```python
-graceful_shutdown(server, service_name: str = 'service', *, runtime_handle: ServiceRuntimeHandle | None = None, heartbeat_task: [None] | None = None, before_stop: AsyncShutdownHook | None = None, grace: float = 2) -> None
+graceful_shutdown(server: grpc.aio.Server, service_name: str = 'service', *, runtime_handle: ServiceRuntimeHandle | None = None, heartbeat_task: asyncio.Task[None] | None = None, before_stop: AsyncShutdownHook | None = None, grace: float = 2) -> None
 ```
 
 Drain one runtime, fence its derived state, then stop the gRPC server.
@@ -1527,7 +1897,7 @@ Host for Redis discovery endpoint — never ``0.0.0.0``.
 ### Function `start_grpc_server`
 
 ```python
-start_grpc_server(server, service_type: ServiceName, port: int | str, *, host: str = '', instance_name: str = '', tenants: list[str] | None = None, redis_url: str | None = None, config: SharedConfig | None = None) -> ServiceRuntimeHandle
+start_grpc_server(server: grpc.aio.Server, service_type: ServiceName, port: int | str, *, host: str = '', instance_name: str = '', tenants: list[str] | None = None, redis_url: str | None = None, config: SharedConfig | None = None) -> ServiceRuntimeHandle
 ```
 
 Start one gRPC runtime with official health and exact registry identity.
@@ -1605,7 +1975,7 @@ Path: `packages/core/src/contextunity/core/logging.py`
 ### Function `format`
 
 ```python
-format(record) -> str
+format(record: logging.LogRecord) -> str
 ```
 
 ## `contextunity.core.logging.ContextUnitLoggerAdapter`
@@ -2691,7 +3061,7 @@ JSON/YAML external boundary for ContextUnity core.
 ### Function `json_dumps`
 
 ```python
-json_dumps(value: object, *, sort_keys: bool = False, ensure_ascii: bool = True, indent: int | None = None, default: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'json_dumps', 'name': 'object'}]}, object] | None = None) -> str
+json_dumps(value: object, *, sort_keys: bool = False, ensure_ascii: bool = True, indent: int | None = None, default: Callable[[object], object] | None = None) -> str
 ```
 
 Serialize a Python object to a JSON string.
@@ -2789,7 +3159,7 @@ True if ``payload`` is a PassByRef envelope rather than inline content.
 ### Function `maybe_pass_by_ref`
 
 ```python
-maybe_pass_by_ref(unit: ContextUnit, *, tenant_id: str, scope_path: str, brain_client: BlackboardRefClient, threshold_bytes: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_PASSBYREF_THRESHOLD_BYTES'}, ttl_seconds: int | None = None, created_by: str | None = None) -> ContextUnit
+maybe_pass_by_ref(unit: ContextUnit, *, tenant_id: str, scope_path: str, brain_client: BlackboardRefClient, threshold_bytes: int = DEFAULT_PASSBYREF_THRESHOLD_BYTES, ttl_seconds: int | None = None, created_by: str | None = None) -> ContextUnit
 ```
 
 Convert ``unit.payload`` to a PassByRef envelope if it exceeds the threshold.
@@ -3205,7 +3575,7 @@ SDK bootstrap entry point — ``register_and_start()``.
 ### Function `register_and_start`
 
 ```python
-register_and_start(*, config: ProjectBootstrapConfig | None = None, prompt_map: PromptMap | None = None, tool_handler: ToolHandler | None = None, background: bool = True, start_executor: bool = True, graceful_fallback: bool = True, manifest_path: str = '', router_url: str = '', project_id: str = '') -> | None
+register_and_start(*, config: ProjectBootstrapConfig | None = None, prompt_map: PromptMap | None = None, tool_handler: ToolHandler | None = None, background: bool = True, start_executor: bool = True, graceful_fallback: bool = True, manifest_path: str = '', router_url: str = '', project_id: str = '') -> threading.Thread | None
 ```
 
 Register project manifest with Router and start BiDi stream executor.
@@ -3279,7 +3649,7 @@ Retry-resilient bootstrap orchestration loop.
 ### Function `bootstrap_loop`
 
 ```python
-bootstrap_loop(router_url: str, project_id: str, payload: ToolPayload, tool_names: list[str], tool_handler: ToolHandler | None, resolved_secrets: dict[str, str] | None = None, shield_enabled: bool = False, shield_url: str = '', backend: AuthBackend | None = None, prompts: dict[str, str] | None = None, allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, delivery_resume_window_seconds: int = 300, delivery_max_cache_entries: int = 1024, delivery_max_message_bytes: int = {'cls': 'ExprBinOp', 'left': '256', 'operator': '*', 'right': '1024'}) -> None
+bootstrap_loop(router_url: str, project_id: str, payload: ToolPayload, tool_names: list[str], tool_handler: ToolHandler | None, resolved_secrets: dict[str, str] | None = None, shield_enabled: bool = False, shield_url: str = '', backend: AuthBackend | None = None, prompts: dict[str, str] | None = None, allowed_tenants: tuple[str, ...] = (), delivery_resume_window_seconds: int = 300, delivery_max_cache_entries: int = 1024, delivery_max_message_bytes: int = 256 * 1024) -> None
 ```
 
 Main bootstrap loop: [Shield token] → [Shield sync] → register → stream loop.
@@ -3413,10 +3783,10 @@ Cross-tenant system analytics aggregates.
 ### Function `admin_get_trace_details`
 
 ```python
-admin_get_trace_details(trace_id: str) -> JsonDict | None
+admin_get_trace_details(trace_id: str, *, tenant_id: str | None = None) -> JsonDict | None
 ```
 
-Get legacy full trace details by ID for existing admin consumers.
+Get trace details by ID, optionally constrained to a tenant.
 
 ### Function `admin_search_traces`
 
@@ -3461,10 +3831,10 @@ Fetch all traces for a session_id.
 ### Function `get_trace_inspection`
 
 ```python
-get_trace_inspection(trace_id: str) -> TraceInspection | None
+get_trace_inspection(trace_id: str, *, tenant_id: str | None = None) -> TraceInspection | None
 ```
 
-Get the closed operator-safe Trace projection by ID.
+Get the closed operator-safe Trace projection in an optional tenant scope.
 
 ### Function `list_tenants`
 
@@ -3614,13 +3984,13 @@ Mixin with core knowledge operations via gRPC.
 
 Path: `packages/core/src/contextunity/core/sdk/clients/brain/knowledge.py`
 
-### Function `create_kg_relation`
+### Function `create_cell_edges`
 
 ```python
-create_kg_relation(tenant_id: str, source_type: str, source_id: str, relation: str, target_type: str, target_id: str, trace_id: str | None = None, parent_provenance: list[str] | None = None) -> bool
+create_cell_edges(request: CreateCellEdgesInput) -> CellEdgeBatchResult
 ```
 
-Create a Knowledge Graph relation.
+Create a complete atomic batch of new logical CellEdges.
 
 ### Function `delete_documentation_cells`
 
@@ -3637,14 +4007,6 @@ get_cell(*, cell_id: str, tenant_id: str | None = None, user_id: str | None = No
 ```
 
 Retrieve a single canonical BrainCell by ID.
-
-### Function `graph_search`
-
-```python
-graph_search(tenant_id: str, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200, trace_id: str | None = None, parent_provenance: list[str] | None = None) -> ContextUnitPayload
-```
-
-Structural graph traversal.
 
 ### Function `ingest_document`
 
@@ -3670,18 +4032,34 @@ query_cells(*, tenant_id: str | None = None, query_text: str | None = None, cell
 
 Query canonical BrainCells with optional filters.
 
+### Function `revise_cell_edges`
+
+```python
+revise_cell_edges(request: ReviseCellEdgesInput) -> CellEdgeBatchResult
+```
+
+Append complete immutable CellEdge revisions by expected head.
+
 ### Function `search_cells`
 
 ```python
-search_cells(*, tenant_id: str, query_text: str, scope: SearchScope, cell_kinds: tuple[CellKind, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, source_types: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, metadata_filter: SearchCellsMetadataFilter | None = None, limit: int = 10) -> SearchCellsResult
+search_cells(*, tenant_id: str, query_text: str, scope: SearchScope, cell_kinds: tuple[CellKind, ...] = (), source_types: tuple[str, ...] = (), metadata_filter: SearchCellsMetadataFilter | None = None, limit: int = 10) -> SearchCellsResult
 ```
 
 Run the sole canonical SearchCells RPC and validate its full stream.
 
+### Function `traverse_cell_graph`
+
+```python
+traverse_cell_graph(request: TraverseCellGraphInput) -> CellGraphTraversal
+```
+
+Read authorized CellEdge topology without Cell content projection.
+
 ### Function `upsert_cell`
 
 ```python
-upsert_cell(*, cell_kind: CellKind, content: str, tenant_id: str | None = None, cell_id: str | None = None, user_id: str | None = None, metadata: JsonDict | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> ContextUnitPayload
+upsert_cell(*, cell_kind: CellKind, content: str, tenant_id: str | None = None, cell_id: str | None = None, user_id: str | None = None, metadata: JsonDict | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str | None = None, source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> ContextUnitPayload
 ```
 
 Upsert a canonical BrainCell using content hash for idempotency and source metadata.
@@ -4449,7 +4827,7 @@ Path: `packages/core/src/contextunity/core/sdk/contextunit.py`
 ### Function `from_protobuf`
 
 ```python
-from_protobuf(cls, unit_pb) -> ContextUnit
+from_protobuf(cls, unit_pb: _cu_pb2.ContextUnit) -> ContextUnit
 ```
 
 Convert a generated protobuf ContextUnit message back to a Pydantic ContextUnit model.
@@ -4465,7 +4843,7 @@ Deserialize raw protobuf bytes directly to a Pydantic ContextUnit model.
 ### Function `to_protobuf`
 
 ```python
-to_protobuf(pb_module: ContextUnitProtoModule)
+to_protobuf(pb_module: ContextUnitProtoModule) -> _cu_pb2.ContextUnit
 ```
 
 Convert the Pydantic ContextUnit model to its generated protobuf message counterpart.
@@ -5153,7 +5531,7 @@ Convert a protobuf ``Struct`` (or other message) to ``ContextUnitPayload``.
 ### Function `wire_payload_from_proto_unit`
 
 ```python
-wire_payload_from_proto_unit(unit) -> ContextUnitPayload
+wire_payload_from_proto_unit(unit: contextunit_pb2.ContextUnit) -> ContextUnitPayload
 ```
 
 Extract ``ContextUnit.payload`` as ``ContextUnitPayload`` without Pydantic.
@@ -5342,14 +5720,6 @@ class GetTaskStatusWireFields
 
 Common ``WorkerClient.get_task_status()`` wire keys.
 
-### Class `GraphSearchWireFields`
-
-```python
-class GraphSearchWireFields
-```
-
-Common ``BrainClient.graph_search()`` wire keys.
-
 ### Class `ListSecretsWireFields`
 
 ```python
@@ -5503,7 +5873,7 @@ Shared gRPC service helpers — parse_unit / make_response.
 ### Function `contextunit_error_response_factory`
 
 ```python
-contextunit_error_response_factory(request: GrpcRequest, context: GrpcServicerContext, exc: Exception)
+contextunit_error_response_factory(request: GrpcRequest, context: GrpcServicerContext, exc: Exception) -> contextunit_pb2.ContextUnit
 ```
 
 Build a standardized ContextUnit error response for unary gRPC handlers.
@@ -5511,7 +5881,7 @@ Build a standardized ContextUnit error response for unary gRPC handlers.
 ### Function `make_response`
 
 ```python
-make_response(payload: Mapping[str, object], trace_id: str | UUID | None = None, security: SecurityScopes | None = None, parent_unit: ContextUnit | None = None)
+make_response(payload: Mapping[str, object], trace_id: str | UUID | None = None, security: SecurityScopes | None = None, parent_unit: ContextUnit | None = None) -> contextunit_pb2.ContextUnit
 ```
 
 Create a ContextUnit response protobuf message.
@@ -5519,7 +5889,7 @@ Create a ContextUnit response protobuf message.
 ### Function `parse_unit`
 
 ```python
-parse_unit(request) -> ContextUnit
+parse_unit(request: contextunit_pb2.ContextUnit) -> ContextUnit
 ```
 
 Parse a protobuf request into a ContextUnit.
@@ -5553,7 +5923,7 @@ format_grpc_error(exc: Exception) -> str
 ### Function `run_stream_loop`
 
 ```python
-run_stream_loop(router_url: str, project_id: str, tool_names: list[str], tool_handler: ToolHandler, register_fn: ManifestRegistrationCallback | None = None, backend: AuthBackend | None = None, *, allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, resume_window_seconds: int = 300, max_cache_entries: int = 1024, max_message_bytes: int = {'cls': 'ExprBinOp', 'left': '256', 'operator': '*', 'right': '1024'}) -> None
+run_stream_loop(router_url: str, project_id: str, tool_names: list[str], tool_handler: ToolHandler, register_fn: ManifestRegistrationCallback | None = None, backend: AuthBackend | None = None, *, allowed_tenants: tuple[str, ...] = (), resume_window_seconds: int = 300, max_cache_entries: int = 1024, max_message_bytes: int = 256 * 1024) -> None
 ```
 
 Reconnect transport while retaining one process-local idempotency cache.
@@ -5701,7 +6071,7 @@ Raised when toolkit resolution fails (unknown name, duplicate, etc.).
 ### Function `tool`
 
 ```python
-tool(name: str | None = None, *, timeout: int = 30, retries: int = 2, retry_policy: Literal['exponential', 'linear', 'none'] = 'exponential') -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'tool', 'name': '_F'}]}, _F]
+tool(name: str | None = None, *, timeout: int = 30, retries: int = 2, retry_policy: Literal['exponential', 'linear', 'none'] = 'exponential') -> Callable[[_F], _F]
 ```
 
 Mark a method as a federated tool.
@@ -5755,7 +6125,7 @@ Singleton registry of ``BaseTool`` objects.
 ### Function `federated_tool`
 
 ```python
-federated_tool(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'federated_tool', 'name': '_F'}]}, _F]
+federated_tool(name: str) -> Callable[[_F], _F]
 ```
 
 Decorator to register a project-side federated tool.
@@ -6307,7 +6677,7 @@ SSRF-safe HTTP fetch helper.
 ### Function `fetch_safe_url`
 
 ```python
-fetch_safe_url(url: object, *, allow_local: bool = False, timeout_s: float = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_FETCH_TIMEOUT_S'}, max_bytes: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_MAX_FETCH_BYTES'}, headers: Mapping[str, str] | None = None) -> bytes
+fetch_safe_url(url: object, *, allow_local: bool = False, timeout_s: float = DEFAULT_FETCH_TIMEOUT_S, max_bytes: int = DEFAULT_MAX_FETCH_BYTES, headers: Mapping[str, str] | None = None) -> bytes
 ```
 
 Validate *url* against the SSRF policy, then fetch it with bounds.
@@ -6315,7 +6685,7 @@ Validate *url* against the SSRF policy, then fetch it with bounds.
 ### Function `fetch_safe_url_sync`
 
 ```python
-fetch_safe_url_sync(url: object, *, allow_local: bool = False, timeout_s: float = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_FETCH_TIMEOUT_S'}, max_bytes: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_MAX_FETCH_BYTES'}, headers: Mapping[str, str] | None = None) -> bytes
+fetch_safe_url_sync(url: object, *, allow_local: bool = False, timeout_s: float = DEFAULT_FETCH_TIMEOUT_S, max_bytes: int = DEFAULT_MAX_FETCH_BYTES, headers: Mapping[str, str] | None = None) -> bytes
 ```
 
 Synchronous variant of :func:`fetch_safe_url` for sync ingestion paths.
@@ -6357,7 +6727,7 @@ Path: `packages/core/src/contextunity/core/security/interceptors.py`
 ### Function `intercept_service`
 
 ```python
-intercept_service(continuation: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'intercept_service', 'name': 'grpc'}, {'cls': 'ExprName', 'member': None, 'name': 'HandlerCallDetails'}]}]}, Awaitable[[_RequestT, _ResponseT] | None]], handler_call_details) -> [_RequestT, _ResponseT] | None
+intercept_service(continuation: Callable[[grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler[_RequestT, _ResponseT] | None]], handler_call_details: grpc.HandlerCallDetails) -> grpc.RpcMethodHandler[_RequestT, _ResponseT] | None
 ```
 
 Intercept incoming gRPC calls for permission validation.
@@ -6421,7 +6791,7 @@ Own aggregate plus exact named-service health state.
 ### Function `install_standard_health`
 
 ```python
-install_standard_health(server, *, service: ServiceName) -> StandardGrpcHealthLifecycle
+install_standard_health(server: grpc.aio.Server, *, service: ServiceName) -> StandardGrpcHealthLifecycle
 ```
 
 Register the official health service before a gRPC server starts.
@@ -6446,7 +6816,7 @@ set_serving() -> None
 
 Path: `packages/core/src/contextunity/core/service_health/models.py`
 
-Closed CU-455 service runtime, degradation, and operator-view contracts.
+Closed service runtime, degradation, and operator-view contracts.
 
 ### Class `ServiceDegradationCode`
 
@@ -7132,14 +7502,6 @@ classify_tenant(tenant_id: str) -> TenantClass
 
 Return the canonical class for a validated tenant identifier.
 
-### Function `is_production_export_tenant`
-
-```python
-is_production_export_tenant(tenant_id: str) -> bool
-```
-
-Return whether tenant data may enter a production portable archive.
-
 ### Function `is_production_learning_tenant`
 
 ```python
@@ -7273,7 +7635,7 @@ Create gRPC metadata list with token.
 ### Function `extract_and_verify_token_from_grpc_metadata`
 
 ```python
-extract_and_verify_token_from_grpc_metadata(context, verifier_backend: AuthBackend) -> ContextToken | None
+extract_and_verify_token_from_grpc_metadata(context: grpc.ServicerContext, verifier_backend: AuthBackend) -> ContextToken | None
 ```
 
 Extract and securely verify ContextToken from gRPC metadata.
@@ -7281,7 +7643,7 @@ Extract and securely verify ContextToken from gRPC metadata.
 ### Function `extract_token_from_grpc_metadata`
 
 ```python
-extract_token_from_grpc_metadata(context) -> ContextToken | None
+extract_token_from_grpc_metadata(context: grpc.ServicerContext) -> ContextToken | None
 ```
 
 UNSAFE: Extract ContextToken from gRPC without verification.
@@ -7383,7 +7745,7 @@ Path: `packages/core/src/contextunity/core/token_utils/sdk.py`
 ### Function `intercept_unary_unary`
 
 ```python
-intercept_unary_unary(continuation: GrpcUnaryUnaryClientContinuation[_RequestT, _ResponseT], client_call_details, request: _RequestT) -> [_RequestT, _ResponseT]
+intercept_unary_unary(continuation: GrpcUnaryUnaryClientContinuation[_RequestT, _ResponseT], client_call_details: grpc.aio.ClientCallDetails, request: _RequestT) -> grpc.aio.UnaryUnaryCall[_RequestT, _ResponseT]
 ```
 
 Intercept outgoing unary-unary calls to inject the security token.
@@ -7511,7 +7873,7 @@ Token Minting, Attenuation, and Security Verification Registry.
 ### Function `get_brain_service_token`
 
 ```python
-get_brain_service_token(caller: str, *, allowed_tenants: Iterable[str] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, project_binding: ProjectBinding | None = None) -> ContextToken
+get_brain_service_token(caller: str, *, allowed_tenants: Iterable[str] = (), project_binding: ProjectBinding | None = None) -> ContextToken
 ```
 
 Return a cached service→Brain ContextToken with caller-appropriate permissions.
@@ -7519,7 +7881,7 @@ Return a cached service→Brain ContextToken with caller-appropriate permissions
 ### Function `mint_service_token`
 
 ```python
-mint_service_token(token_id: str, *, permissions: Iterable[str], ttl_s: float = {'cls': 'ExprName', 'member': None, 'name': '_DEFAULT_SERVICE_TTL'}, allowed_tenants: Iterable[str] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, project_binding: ProjectBinding | None = None) -> ContextToken
+mint_service_token(token_id: str, *, permissions: Iterable[str], ttl_s: float = _DEFAULT_SERVICE_TTL, allowed_tenants: Iterable[str] = (), project_binding: ProjectBinding | None = None) -> ContextToken
 ```
 
 Mint or return a cached service-to-service ContextToken.

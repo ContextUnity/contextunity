@@ -77,6 +77,39 @@ class SearchPermissionDenied(Exception):
 class SearchCellsAuthorizer:
     """Resolve public scope plus verified identity into one storage capability."""
 
+    def authorize_scope(
+        self,
+        *,
+        authority: SearchCellsAuthority,
+        tenant_id: str,
+        scope: SearchScope,
+        settings: SearchCellsPolicySettings,
+    ) -> AuthorizedSearchScope:
+        """Mint the sole private search-scope capability for a verified caller."""
+        if authority.tenant_id != tenant_id:
+            raise SearchPermissionDenied("selected_tenant_mismatch")
+        if Permissions.BRAIN_READ not in authority.effective_permissions:
+            raise SearchPermissionDenied("brain_read_required")
+        if authority.tenant_id == "_test" and not settings.runtime_posture.is_local:
+            raise SearchPermissionDenied("test_tenant_denied")
+        if (
+            authority.tenant_id == "_doc"
+            and Permissions.DOCS_READ not in authority.effective_permissions
+        ):
+            raise SearchPermissionDenied("docs_read_required")
+        if scope.mode == "descendants":
+            if scope.max_depth is None:
+                raise InvalidSearchRequest("descendant_depth_required")
+            if scope.max_depth > settings.max_descendant_depth:
+                raise InvalidSearchRequest("descendant_depth_exceeds_brain_cap")
+        return AuthorizedSearchScope(
+            tenant_id=authority.tenant_id,
+            principal_id=authority.principal_id,
+            user_id=authority.user_id,
+            effective_permissions=authority.effective_permissions,
+            scope=scope,
+        )
+
     def authorize_request(
         self,
         *,
@@ -85,30 +118,16 @@ class SearchCellsAuthorizer:
         settings: SearchCellsPolicySettings,
     ) -> AuthorizedSearchScope:
         """Authorize tenant, docs/test policy, and descendant depth without clamping."""
-        if authority.tenant_id != request.tenant_id:
-            raise SearchPermissionDenied("selected_tenant_mismatch")
-        if Permissions.BRAIN_READ not in authority.effective_permissions:
-            raise SearchPermissionDenied("brain_read_required")
-        if authority.tenant_id == "_test" and not settings.runtime_posture.is_local:
-            raise SearchPermissionDenied("test_tenant_denied")
         if authority.tenant_id == "_doc":
-            if Permissions.DOCS_READ not in authority.effective_permissions:
-                raise SearchPermissionDenied("docs_read_required")
             if request.source_types != ("documentation",):
                 raise SearchPermissionDenied("documentation_source_required")
             if request.cell_kinds != ("documentation",):
                 raise SearchPermissionDenied("documentation_kind_required")
-        if request.scope.mode == "descendants":
-            if request.scope.max_depth is None:
-                raise InvalidSearchRequest("descendant_depth_required")
-            if request.scope.max_depth > settings.max_descendant_depth:
-                raise InvalidSearchRequest("descendant_depth_exceeds_brain_cap")
-        return AuthorizedSearchScope(
-            tenant_id=authority.tenant_id,
-            principal_id=authority.principal_id,
-            user_id=authority.user_id,
-            effective_permissions=authority.effective_permissions,
+        return self.authorize_scope(
+            authority=authority,
+            tenant_id=request.tenant_id,
             scope=request.scope,
+            settings=settings,
         )
 
 

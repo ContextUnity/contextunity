@@ -7,66 +7,13 @@ from typing import Protocol
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.storage.postgres.models import (
-    GraphEdge,
-    GraphNode,
-    GraphTraversalResult,
+    CellSearchResult,
     PathMatch,
     ScopePath,
-    SearchResult,
 )
 
 
 class KnowledgeStorageProtocol(Protocol):
-    # ── Knowledge Graph ───────────────────────────────────────────
-    # Handlers: CellSearchHandlersMixin and CellEdgeHandlersMixin
-
-    async def upsert_graph(
-        self,
-        nodes: list[GraphNode],
-        edges: list[GraphEdge],
-        *,
-        tenant_id: str,
-        user_id: str | None = None,
-    ) -> None:
-        """Insert or update entity nodes and relations in the Knowledge Graph.
-
-        Performs a transactionally safe upsert of structural knowledge.
-
-        Args:
-            nodes: List of structured entities/nodes.
-            edges: List of relation triples/edges.
-            tenant_id: Tenant partition owner.
-            user_id: Optional user owner identifier.
-        """
-        ...
-
-    async def graph_search(
-        self,
-        *,
-        tenant_id: str,
-        user_id: str | None = None,
-        entrypoint_ids: list[str],
-        max_hops: int = 2,
-        allowed_relations: list[str] | None = None,
-        max_results: int = 200,
-    ) -> GraphTraversalResult:
-        """Perform a graph traversal query starting from specific root entity IDs.
-
-        Finds connected nodes and relationships within a specified depth limit.
-
-        Args:
-            tenant_id: Tenant partition boundary.
-            user_id: Optional user owner filter.
-            entrypoint_ids: Root entity node IDs to begin search from.
-            max_hops: Maximum traversal path length. Defaults to 2.
-            allowed_relations: Optional list of relationship names to filter edges.
-            max_results: Upper bound on the number of returned items. Defaults to 200.
-
-        Returns:
-            A dictionary containing lists of matching "nodes" and "edges".
-        """
-        ...
-
     async def hybrid_search(
         self,
         *,
@@ -87,7 +34,7 @@ class KnowledgeStorageProtocol(Protocol):
         vector_weight: float = 0.8,
         text_weight: float = 0.2,
         **_: object,
-    ) -> list[SearchResult]:
+    ) -> list[CellSearchResult]:
         """Execute a unified search combining vector similarity and keyword search.
 
         Synthesizes vector distance (semantic search) and full-text indexes

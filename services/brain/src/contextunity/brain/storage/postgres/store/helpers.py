@@ -7,7 +7,6 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from contextunity.core import get_contextunit_logger
 from contextunity.core.types import (
     JsonDict,
     JsonValue,
@@ -20,9 +19,7 @@ from psycopg import AsyncConnection, errors
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
 
-from contextunity.brain.core.exceptions import BrainValidationError
-
-logger = get_contextunit_logger(__name__)
+from contextunity.brain.core.exceptions import BrainStorageError, BrainValidationError
 
 type PgConnection = AsyncConnection[object]
 
@@ -46,6 +43,27 @@ async def fetch_all(conn: PgConnection, query: str, params: Mapping[str, object]
     return [row for row in normalized if is_json_dict(row)]
 
 
+async def fetch_cell_edge_command(
+    conn: PgConnection, *, tenant_id: str, command_id: str
+) -> dict[str, object] | None:
+    """Read one CellEdge command ledger row without JSON-normalizing BYTEA."""
+    cur = conn.cursor(row_factory=dict_row)
+    result = await cur.execute(
+        "SELECT semantic_digest, format_version, canonical_payload_bytes, "
+        "decision, result_payload FROM cell_edge_commands "
+        "WHERE tenant_id = %(tenant_id)s AND command_id = %(command_id)s".encode(),
+        {"tenant_id": tenant_id, "command_id": command_id},
+    )
+    row = await result.fetchone()
+    if not is_object_dict(row):
+        return None
+    command = dict(row)
+    raw_payload = command.get("canonical_payload_bytes")
+    if isinstance(raw_payload, memoryview):
+        command["canonical_payload_bytes"] = raw_payload.tobytes()
+    return command
+
+
 def _json_safe_value(value: WireValue) -> JsonValue:
     if isinstance(value, Decimal):
         return int(value) if value == value.to_integral_value() else float(value)
@@ -64,9 +82,6 @@ def _json_safe_value(value: WireValue) -> JsonValue:
 
 def _json_safe_row(row: dict[str, object]) -> JsonDict:
     return {key: _json_safe_value(value) for key, value in row.items()}
-
-
-_role_missing_warned = False
 
 
 async def set_tenant_context(
@@ -96,25 +111,18 @@ async def set_tenant_context(
     Raises:
         BrainValidationError: If tenant_id is empty (fail-closed — prevents
             accidentally querying without tenant context).
+        BrainStorageError: If the RLS execution role is not provisioned.
     """
-    global _role_missing_warned
     if not tenant_id:
         raise BrainValidationError(
             "tenant_id is required for RLS context. Pass a valid tenant_id or '*' for admin access."
         )
     # Transaction-scoped role switch: enforce RLS even for superuser/owner
-    # DSNs. Tolerate only a missing role (RLS not provisioned on this DB);
-    # any other failure propagates — fail closed.
+    # DSNs. A missing role means RLS cannot be enforced and must fail closed.
     try:
         _ = await conn.execute("SET LOCAL ROLE brain_app")
-    except errors.UndefinedObject:
-        if not _role_missing_warned:
-            logger.warning(
-                "Role 'brain_app' does not exist — RLS enforcement degraded to "
-                "application-level tenant filters. Run ensure_schema with a "
-                "privileged DSN to provision RLS roles/policies."
-            )
-            _role_missing_warned = True
+    except (errors.InvalidParameterValue, errors.UndefinedObject) as exc:
+        raise BrainStorageError() from exc
     # SET LOCAL is transaction-scoped — reverts after COMMIT/ROLLBACK.
     # We use format() here because SET doesn't support $1 parameters,
     # but tenant_id is validated (not empty, no SQL injection risk because

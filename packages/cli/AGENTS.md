@@ -17,7 +17,7 @@ Unified developer command-line interface for local service lifecycle orchestrati
 
 1. **No Business Logic**: CLI commands must act only as thin orchestration wrappers. Do not embed domain business logic here.
 2. **Lazy Import Pattern**: Heavy dependencies (`brain`, `router`, `worker`, `forge`) must be imported lazily inside specific command handlers. Top-level imports are restricted to lightweight utilities like `typer` or `rich`.
-3. **No Direct Database Queries**: Never execute raw SQL queries from the CLI. Always delegate to the appropriate storage abstractions (`SqliteBrainStore` or `BrainPortableArchiveWriter`).
+3. **No Direct Database Queries**: Never execute raw SQL queries from the CLI. Delegate to the owning service SDK or storage abstraction.
 4. **Configuration Safety**: All settings and paths must go through `contextunity.core.config`. No bare `os.getenv()`.
 5. **CLI Size Constraints**: Command definition modules (e.g. `main.py`) must remain under 400 lines. If a command handler grows, delegate to CLI subcommands in `commands/`.
 6. **Fail-Closed Target Resolution**: Unresolved targets (such as unregistered `stack:*` patterns) must crash explicitly. Never silently fall back to defaults.
@@ -27,9 +27,9 @@ Unified developer command-line interface for local service lifecycle orchestrati
 Choose at most **1 primary skill** based on the target task:
 - **Adding or modifying Typer commands** → `contextunity-acdd`
 - **Implementing/verifying Python code & tests** → `tdd`
-- **Python typing, config/CLI payloads, basedpyright** → **`contextunity-acdd`** (primary) → **`type-validation`**
+- **Python typing, config/CLI payloads, basedpyright** → **`contextunity-acdd`** → contract-boundaries + testing references
 - **Debugging, traceback analysis, & fixing bugs** → `diagnose`
-- **Configuration or env parsing** → `core-contract-change`
+- **Configuration or env parsing** → Core invariants + **`contextunity-acdd`** contract boundaries
 - **File additions / structural updates** → Architecture Index refresh/query; never sync source into MemPalace
 
 ## Workflow Routing Table (Slash Commands)

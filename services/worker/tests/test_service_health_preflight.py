@@ -1,4 +1,4 @@
-"""CU-455 Worker embedding capability degradation adapter."""
+"""Worker embedding capability degradation adapter."""
 
 from __future__ import annotations
 

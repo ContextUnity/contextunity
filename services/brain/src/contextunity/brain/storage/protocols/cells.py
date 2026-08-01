@@ -23,7 +23,7 @@ class BrainCellStorageProtocol(Protocol):
         user_id: str | None = None,
         scope_path: str | None = None,
         content_hash: str | None = None,
-        source_type: str = "manual",
+        source_type: str | None = None,
         source_ref: str | None = None,
         confidence: float = 0.5,
         visibility: CellVisibility = "tenant",

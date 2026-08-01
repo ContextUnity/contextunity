@@ -16,7 +16,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.cortex.compiler.types import CompilerDataSourceSpec
 from contextunity.router.cortex.core_state import get_last_user_query
-from contextunity.router.cortex.services import get_graph_service
 from contextunity.router.cortex.types import GraphState, StateUpdate
 from contextunity.router.cortex.utils.json import strip_json_fence
 from contextunity.router.cortex.utils.pipeline import pipeline_log
@@ -102,12 +101,10 @@ def _build_taxonomy_context() -> str:
 def _extract_taxonomy_concepts(
     query: str, retrieval_queries: list[str]
 ) -> tuple[list[str], list[str]]:
-    categories: set[str] = set()
     concepts: set[str] = set()
 
     try:
-        graph_service = get_graph_service()
-        canonical_map = graph_service.get_canonical_map() or get_taxonomy_canonical_map()
+        canonical_map = get_taxonomy_canonical_map()
         if not canonical_map:
             return [], []
 
@@ -115,13 +112,10 @@ def _extract_taxonomy_concepts(
         for synonym, canonical in canonical_map.items():
             if synonym in all_text or canonical.lower() in all_text:
                 concepts.add(canonical)
-                category = graph_service.get_category_for_concept(canonical)
-                if category:
-                    categories.add(category)
     except Exception as e:  # graceful-degrade: tool failure returns empty result
         logger.warning("Failed to extract taxonomy concepts: %s. Taxonomy extraction disabled.", e)
 
-    return list(categories)[:5], list(concepts)[:10]
+    return [], list(concepts)[:10]
 
 
 async def detect_intent(state: GraphState) -> StateUpdate:

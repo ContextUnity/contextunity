@@ -72,10 +72,10 @@ python examples/test_multimodal.py --provider vertex --video-uri gs://bucket/vid
 4. **Streaming** - Token-by-token generation
 5. **Error recovery** - Rate limits, timeouts
 
-### Pipeline Tests (RAG)
+### Pipeline Tests (retrieval)
 
 1. **Intent detection** - Model returns valid JSON
-2. **Generation** - Full RAG pipeline with citations
+2. **Generation** - Full retrieval pipeline with citations
 3. **Fallback** - Primary model fails → backup succeeds
 
 ## CI/CD Recommendations

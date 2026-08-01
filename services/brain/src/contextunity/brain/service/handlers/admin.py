@@ -148,13 +148,16 @@ class AdminHandlersMixin(BrainHandlerBase):
         request: contextunit_pb2.ContextUnit,
         context: grpc.ServicerContext,
     ) -> contextunit_pb2.ContextUnit:
-        """Get full trace details by trace_id (cross-tenant, admin-only)."""
+        """Get full trace details scoped to the resolved tenant."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
         validate_token_for_read(unit, token, context, required_permission=Permissions.ADMIN_READ)
         params = AdminGetTraceDetailsPayload.model_validate(unit.payload or {})
+        resolved_tenant = _require_admin_tenant_scope(
+            token, params.tenant_id, "AdminGetTraceDetails"
+        )
 
-        trace = await self._admin_ops.get_trace_details(params.trace_id)
+        trace = await self._admin_ops.get_trace_details(params.trace_id, tenant_id=resolved_tenant)
         if trace is None:
             return make_response(payload={"trace": None}, parent_unit=unit)
         if not _token_can_view_tenant(token, str(trace.get("tenant_id") or "")):

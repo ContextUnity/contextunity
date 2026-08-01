@@ -267,9 +267,9 @@ def session_checkpoint(
 
 
 # Internal compatibility exports retained for focused tests during the module split.
-_as_json_dict = _response._as_json_dict
-_validate_result_bounds = _response._validate_result_bounds
-_budget_code_map_result = _response._budget_code_map_result
+_as_json_dict = _response.as_json_dict
+_validate_result_bounds = _response.validate_result_bounds
+_budget_code_map_result = _response.budget_code_map_result
 _index_current = _code_map_query._index_current
 _query_result = _code_map_query.query_code_map
 _parse_git_status = _checkpoint_support._parse_git_status

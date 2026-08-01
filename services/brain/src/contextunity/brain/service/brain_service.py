@@ -8,6 +8,7 @@ from contextunity.core import brain_pb2_grpc, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSettings
 
+from ..cell_edges import CellEdgePolicySettings, CellEdgeUseCase
 from ..search_cells import build_search_cells_use_case
 from ..storage.contracts import BrainStorageProtocol
 from ..storage.duckdb_store import DuckDBStore
@@ -59,7 +60,7 @@ class BrainService(
     Composed of modular handler mixins:
     - CellSearchHandlersMixin: canonical ranked BrainCell retrieval
     - CellWriteHandlersMixin: canonical cells and explicit document ingestion
-    - CellEdgeHandlersMixin: retained graph operations pending Phase 5
+    - CellEdgeHandlersMixin: canonical v1 create, revise, and traversal RPCs
     - EmbeddingHandlersMixin: durable cell embedding jobs and status
     - MemoryHandlersMixin: Conversation History and retention
     - TraceHandlersMixin: agent execution traces
@@ -104,6 +105,18 @@ class BrainService(
             for profile in config.trace_artifacts.lifecycle_profiles
         ):
             resolved_archive = WorkerTraceArtifactArchive(host=config.worker_url or None)
+        cell_edge_use_case = CellEdgeUseCase(
+            storage=resolved_storage,
+            settings=CellEdgePolicySettings(
+                enabled=config.cell_edges.enabled,
+                allowed_relations=tuple(config.cell_edges.allowed_relations),
+                max_batch_size=config.cell_edges.max_batch_size,
+                max_hops=config.cell_edges.max_hops,
+                max_entrypoints=config.cell_edges.max_entrypoints,
+                max_results=config.cell_edges.max_results,
+                max_evidence_refs=config.cell_edges.max_evidence_refs,
+            ),
+        )
         super().__init__(
             storage=resolved_storage,
             duckdb=duckdb or DuckDBStore(),
@@ -114,6 +127,7 @@ class BrainService(
                 bulkhead=get_brain_read_bulkhead(),
                 config=config,
             ),
+            cell_edge_use_case=cell_edge_use_case,
             trace_artifact_protector=resolved_protector,
             trace_artifact_archive=resolved_archive,
             trace_artifact_settings=trace_artifact_settings or config.trace_artifacts,

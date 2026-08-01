@@ -339,6 +339,27 @@ def _preflight_rename_sql() -> list[str]:
     stmts.append(_rename_table("agent_experiences", "synapses"))
     stmts.append(_rename_table("agent_traces", "event_journal"))
     stmts.append(_legacy_conversation_preflight_sql())
+    # CellEdges changed from a composite overwrite row into logical heads plus
+    # immutable revisions. The offline migrator owns backup/report
+    # generation; runtime bootstrap must never retain legacy graph rows.
+    stmts.append(
+        """
+        DO $$
+        BEGIN
+            IF to_regclass(format('%I.%I', current_schema(), 'cell_edges')) IS NOT NULL
+               AND NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'cell_edges'
+                      AND column_name = 'edge_id'
+               ) THEN
+                RAISE EXCEPTION
+                    'legacy cell_edges requires the offline CellEdge migration; runtime bootstrap does not retain or rename legacy graph data';
+            END IF;
+        END
+        $$;
+        """
+    )
     stmts.append(
         """
         DO $$
@@ -536,6 +557,7 @@ def _core_schema(vector_dim: int) -> list[str]:
         "CREATE INDEX IF NOT EXISTS cells_source_id_idx ON cells (source_id);",
         "CREATE INDEX IF NOT EXISTS cells_cell_kind_idx ON cells (cell_kind);",
         "CREATE INDEX IF NOT EXISTS cells_tenant_idx ON cells (tenant_id);",
+        "CREATE UNIQUE INDEX IF NOT EXISTS cells_tenant_id_uq ON cells (tenant_id, id);",
         """
         CREATE INDEX IF NOT EXISTS cells_struct_data_gin
           ON cells USING GIN (struct_data);
@@ -564,35 +586,88 @@ def _core_schema(vector_dim: int) -> list[str]:
         );
         """,
         "CREATE INDEX IF NOT EXISTS embedding_jobs_claim_idx ON cell_embedding_jobs (tenant_id, status, lease_until);",
-        # CellEdges table
+        # Canonical CellEdges: stable logical heads and immutable revisions.
         """
-        CREATE TABLE IF NOT EXISTS cell_edges (
-            tenant_id   TEXT NOT NULL,
-            source_id   TEXT NOT NULL REFERENCES cells(id) ON DELETE CASCADE,
-            target_id   TEXT NOT NULL REFERENCES cells(id) ON DELETE CASCADE,
-            relation    TEXT NOT NULL,
-            weight      DOUBLE PRECISION NOT NULL DEFAULT 1.0,
-            metadata    JSONB NOT NULL DEFAULT '{}'::jsonb,
-            PRIMARY KEY (tenant_id, source_id, target_id, relation)
+        CREATE TABLE IF NOT EXISTS cell_edge_revisions (
+            tenant_id       TEXT NOT NULL,
+            edge_id         UUID NOT NULL,
+            revision_id     UUID NOT NULL,
+            revision_number INTEGER NOT NULL CHECK (revision_number >= 1),
+            source_cell_id  TEXT NOT NULL CHECK (source_cell_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+            target_cell_id  TEXT NOT NULL CHECK (target_cell_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+            relation        TEXT NOT NULL,
+            weight          DOUBLE PRECISION NOT NULL CHECK (weight >= 0.0 AND weight <= 1.0),
+            evidence_refs   JSONB NOT NULL,
+            review          JSONB NOT NULL,
+        origin          TEXT NOT NULL CHECK (origin IN ('api','ingestion','migration')),
+            content_hash    TEXT NOT NULL,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (tenant_id, edge_id, revision_id),
+            UNIQUE (tenant_id, edge_id, revision_number),
+            FOREIGN KEY (tenant_id, source_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT,
+            FOREIGN KEY (tenant_id, target_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT
         );
         """,
-        "CREATE INDEX IF NOT EXISTS cell_edges_source_idx ON cell_edges (source_id);",
-        "CREATE INDEX IF NOT EXISTS cell_edges_target_idx ON cell_edges (target_id);",
-        "CREATE INDEX IF NOT EXISTS cell_edges_relation_idx ON cell_edges (relation);",
-        "CREATE INDEX IF NOT EXISTS cell_edges_tenant_idx ON cell_edges (tenant_id);",
+        """
+        CREATE TABLE IF NOT EXISTS cell_edges (
+            tenant_id           TEXT NOT NULL,
+            edge_id             UUID NOT NULL,
+            source_cell_id      TEXT NOT NULL CHECK (source_cell_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+            target_cell_id      TEXT NOT NULL CHECK (target_cell_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+            relation            TEXT NOT NULL,
+            current_revision_id UUID NOT NULL,
+            created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (tenant_id, edge_id),
+            UNIQUE (tenant_id, source_cell_id, target_cell_id, relation),
+            FOREIGN KEY (tenant_id, edge_id, current_revision_id)
+                REFERENCES cell_edge_revisions(tenant_id, edge_id, revision_id)
+                DEFERRABLE INITIALLY DEFERRED,
+            FOREIGN KEY (tenant_id, source_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT,
+            FOREIGN KEY (tenant_id, target_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS cell_edges_source_idx ON cell_edges (tenant_id, source_cell_id);",
+        "CREATE INDEX IF NOT EXISTS cell_edges_target_idx ON cell_edges (tenant_id, target_cell_id);",
+        """
+        CREATE TABLE IF NOT EXISTS cell_edge_commands (
+            tenant_id               TEXT NOT NULL,
+            command_id              UUID NOT NULL,
+            semantic_digest         TEXT NOT NULL,
+            format_version          TEXT NOT NULL,
+            canonical_payload_bytes BYTEA NOT NULL,
+            decision                TEXT NOT NULL CHECK (decision IN ('applied','rejected')),
+            result_payload          JSONB NOT NULL,
+            created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (tenant_id, command_id)
+        );
+        """,
         # Cell aliases table
         """
         CREATE TABLE IF NOT EXISTS cell_aliases (
             tenant_id   TEXT NOT NULL,
             alias       TEXT NOT NULL,
-            node_id     TEXT NOT NULL REFERENCES cells(id) ON DELETE CASCADE,
+            node_id     TEXT NOT NULL,
             source      TEXT NOT NULL,
             created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-            PRIMARY KEY (tenant_id, alias)
+            PRIMARY KEY (tenant_id, alias),
+            FOREIGN KEY (tenant_id, node_id) REFERENCES cells(tenant_id, id) ON DELETE CASCADE
         );
         """,
         "CREATE INDEX IF NOT EXISTS cell_aliases_node_id_idx ON cell_aliases (node_id);",
         "CREATE INDEX IF NOT EXISTS cell_aliases_tenant_idx ON cell_aliases (tenant_id);",
+        """
+        CREATE TABLE IF NOT EXISTS cell_edge_ingestions (
+            tenant_id       TEXT NOT NULL,
+            ingestion_id    UUID NOT NULL,
+            manifest_digest TEXT NOT NULL,
+        batch_kind      TEXT NOT NULL CHECK (batch_kind IN ('cell_edge_batch','portable')),
+            decision        TEXT NOT NULL CHECK (decision IN ('applied','no_change')),
+            result_payload  JSONB NOT NULL,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (tenant_id, ingestion_id)
+        );
+        """,
         # Conversation History
         """
         CREATE TABLE IF NOT EXISTS conversation_records (
@@ -799,7 +874,7 @@ def _constraint_upgrades() -> list[str]:
                'chunk','concept','fact','preference','config','document',
                'documentation','entity','summary'
            ));""",
-        # CU-485: rewrite every legacy `_doc` internal ACL value before the
+        # Rewrite every legacy `_doc` internal ACL value before the
         # closed CHECK installs, including document/manual shapes that 0025
         # later canonicalizes. Out-of-tenant residuals still fail closed.
         """DO $$ BEGIN
@@ -970,7 +1045,7 @@ def _udb_schema() -> list[str]:
             fingerprint_version TEXT NOT NULL CHECK (fingerprint_version = 'contextunity.udb-fingerprint/v1'),
             fingerprint         TEXT NOT NULL CHECK (fingerprint ~ '^[0-9a-f]{64}$'),
             fault_class         TEXT NOT NULL CHECK (fault_class IN ('agent_fault','infra_fault','upstream_fault','policy_fault','reference_fault')),
-            operation_kind      TEXT NOT NULL CHECK (operation_kind IN ('brain_search','auto_extract','secure_node','synapse_record','memory_synthesis','embedding_enrichment')),
+            operation_kind      TEXT NOT NULL CHECK (operation_kind IN ('brain_search','brain_read','auto_extract','secure_node','synapse_record','memory_synthesis','embedding_enrichment','model_invocation','tool_invocation','cell_edge_mutation')),
             policy_version      TEXT NOT NULL CHECK (policy_version = 'contextunity.error-evidence/v1'),
             comparison_key      JSONB NOT NULL,
             state               TEXT NOT NULL CHECK (state IN ('open','resolved')),
@@ -1081,6 +1156,9 @@ def _rls_policies() -> list[str]:
     tenant_tables = [
         "cells",
         "cell_edges",
+        "cell_edge_revisions",
+        "cell_edge_commands",
+        "cell_edge_ingestions",
         "cell_aliases",
         "conversation_records",
         "conversation_migration_receipts",

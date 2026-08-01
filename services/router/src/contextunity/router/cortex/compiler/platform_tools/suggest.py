@@ -43,12 +43,6 @@ def _build_suggestions_context(state: GraphState, *, max_docs: int = 12) -> str:
         if is_object_list(retrieved_docs_raw)
         else []
     )
-    graph_facts_raw: object = dyn.get("graph_facts") or []
-    graph_facts = (
-        [f for f in graph_facts_raw if isinstance(f, str)]
-        if is_object_list(graph_facts_raw)
-        else []
-    )
     taxonomy_raw: object = dyn.get("taxonomy_concepts") or []
     taxonomy_concepts = (
         [c for c in taxonomy_raw if isinstance(c, str)] if is_object_list(taxonomy_raw) else []
@@ -57,11 +51,6 @@ def _build_suggestions_context(state: GraphState, *, max_docs: int = 12) -> str:
     parts: list[str] = []
     if taxonomy_concepts:
         parts.append(f"Taxonomy concepts: {', '.join(taxonomy_concepts[:12])}")
-    if graph_facts:
-        facts = [f.strip() for f in graph_facts if f.strip()]
-        if facts:
-            parts.append("Graph facts:\n- " + "\n- ".join(facts[:12]))
-
     doc_lines: list[str] = []
     for d in retrieved_docs[:max_docs]:
         st = d.source_type or "source"

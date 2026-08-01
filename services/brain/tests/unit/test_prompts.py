@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextunity.brain.ingestion.rag import (
+from contextunity.brain.ingestion import (
     qa_rephrase_question_prompt,
     qa_validate_question_prompt,
     video_validate_segment_prompt,

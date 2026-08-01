@@ -37,8 +37,10 @@ class SqliteAdminStorageClient:
         )
         return {"traces": traces, "total": total}
 
-    async def admin_get_trace_details(self, trace_id: str) -> JsonDict | None:
-        return await self._ops.get_trace_details(trace_id)
+    async def admin_get_trace_details(
+        self, trace_id: str, *, tenant_id: str | None = None
+    ) -> JsonDict | None:
+        return await self._ops.get_trace_details(trace_id, tenant_id=tenant_id)
 
     async def admin_get_system_analytics(
         self,

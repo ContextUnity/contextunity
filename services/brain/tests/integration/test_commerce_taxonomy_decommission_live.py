@@ -1,4 +1,4 @@
-"""Live PostgreSQL proof for the CU-460 Brain table decommission."""
+"""Live PostgreSQL proof for the Brain table decommission."""
 
 from __future__ import annotations
 

@@ -7,8 +7,8 @@ Package: `contextunity.brain`
 Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
-Modules: `308`
-Public classes/functions/methods: `875`
+Modules: `306`
+Public classes/functions/methods: `855`
 
 ## `contextunity.brain`
 
@@ -30,6 +30,166 @@ main()
 
 CLI entry point.
 
+## `contextunity.brain._cell_edge_batch_decisions`
+
+Path: `services/brain/src/contextunity/brain/_cell_edge_batch_decisions.py`
+
+Atomic CellEdge batch rejection and duplicate-decision helpers.
+
+### Function `create_duplicate_faults`
+
+```python
+create_duplicate_faults(request: CreateCellEdgesInput) -> dict[int, CellEdgeFaultCode]
+```
+
+### Function `reject_batch`
+
+```python
+reject_batch(*, count: int, code: CellEdgeFaultCode, offending_indices: frozenset[int] | None = None) -> CellEdgeBatchResult
+```
+
+Build an all-or-nothing external fault without leaking sibling state.
+
+### Function `reject_batch_faults`
+
+```python
+reject_batch_faults(*, count: int, faults: dict[int, CellEdgeFaultCode]) -> CellEdgeBatchResult
+```
+
+Preserve every independently established item fault in an atomic rejection.
+
+### Function `revise_duplicate_faults`
+
+```python
+revise_duplicate_faults(request: ReviseCellEdgesInput) -> dict[int, CellEdgeFaultCode]
+```
+
+## `contextunity.brain._cell_edge_contracts`
+
+Path: `services/brain/src/contextunity/brain/_cell_edge_contracts.py`
+
+Brain-private CellEdge policy, authority, and storage contracts.
+
+### Class `CellEdgeAuthority`
+
+```python
+class CellEdgeAuthority
+```
+
+Verified request identity after token/project binding.
+
+### Class `CellEdgePolicySettings`
+
+```python
+class CellEdgePolicySettings
+```
+
+Resolved operator policy captured once by the Brain service.
+
+### Class `CellEdgeStoragePort`
+
+```python
+class CellEdgeStoragePort
+```
+
+Closed Brain-private port implemented by both persistence backends.
+
+## `contextunity.brain._cell_edge_contracts.CellEdgeStoragePort`
+
+Path: `services/brain/src/contextunity/brain/_cell_edge_contracts.py`
+
+### Function `create_cell_edges`
+
+```python
+create_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None, request: CreateCellEdgesInput) -> CellEdgeBatchResult
+```
+
+Atomically create validated logical heads and initial revisions.
+
+### Function `revise_cell_edges`
+
+```python
+revise_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None, request: ReviseCellEdgesInput, allowed_relations: tuple[CellRelation, ...]) -> CellEdgeBatchResult
+```
+
+Atomically append revisions only for relations allowed at commit time.
+
+### Function `traverse_cell_graph`
+
+```python
+traverse_cell_graph(*, authorized_scope: AuthorizedSearchScope, project_id: str | None, request: TraverseCellGraphInput, allowed_relations: tuple[CellRelation, ...]) -> CellGraphTraversal
+```
+
+Return only tenant/scope-authorized current topology.
+
+### Function `validate_cell_edge_endpoints`
+
+```python
+validate_cell_edge_endpoints(*, tenant_id: str, user_id: str | None, endpoint_pairs: tuple[tuple[UUID, UUID], ...]) -> tuple[bool, ...]
+```
+
+Return one non-oracular visibility bit for each endpoint pair.
+
+### Function `validate_cell_edge_evidence`
+
+```python
+validate_cell_edge_evidence(*, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...]) -> bool
+```
+
+Return one non-oracular validity bit for every evidence reference.
+
+### Function `validate_cell_edge_revision_targets`
+
+```python
+validate_cell_edge_revision_targets(*, tenant_id: str, user_id: str | None, edge_ids: tuple[UUID, ...]) -> tuple[bool, ...]
+```
+
+Return one non-oracular edge-and-endpoint visibility bit per edge.
+
+## `contextunity.brain._cell_edge_use_case`
+
+Path: `services/brain/src/contextunity/brain/_cell_edge_use_case.py`
+
+Brain-owned CellEdge lifecycle policy implementation.
+
+### Class `CellEdgeUseCase`
+
+```python
+class CellEdgeUseCase
+```
+
+One policy owner shared by public handlers and private ingestion.
+
+## `contextunity.brain._cell_edge_use_case.CellEdgeUseCase`
+
+Path: `services/brain/src/contextunity/brain/_cell_edge_use_case.py`
+
+### Function `create`
+
+```python
+create(*, authority: CellEdgeAuthority, request: CreateCellEdgesInput) -> CellEdgeBatchResult
+```
+
+### Function `revise`
+
+```python
+revise(*, authority: CellEdgeAuthority, request: ReviseCellEdgesInput) -> CellEdgeBatchResult
+```
+
+### Function `traverse`
+
+```python
+traverse(*, authority: CellEdgeAuthority, authorized_scope: AuthorizedSearchScope, request: TraverseCellGraphInput) -> CellGraphTraversal
+```
+
+### Function `validate_create`
+
+```python
+validate_create(*, authority: CellEdgeAuthority, request: CreateCellEdgesInput) -> CellEdgeBatchResult | None
+```
+
+Run the public create-command gate before canonical storage mutation.
+
 ## `contextunity.brain.cell_confidence`
 
 Path: `services/brain/src/contextunity/brain/cell_confidence.py`
@@ -44,6 +204,12 @@ cap_confidence(source_type: str, confidence: float) -> float
 
 Clamp confidence to the cap for ``source_type`` (anti-theater rule).
 
+## `contextunity.brain.cell_edges`
+
+Path: `services/brain/src/contextunity/brain/cell_edges.py`
+
+Brain-owned CellEdge policy and lifecycle use case.
+
 ## `contextunity.brain.cli`
 
 Path: `services/brain/src/contextunity/brain/cli.py`
@@ -53,7 +219,7 @@ contextunity.brain CLI entry point.
 ### Function `main`
 
 ```python
-main(ctx)
+main(ctx: typer.Context)
 ```
 
 CLI entry point. Backwards-compatible argument routing.
@@ -70,27 +236,13 @@ Start the gRPC service.
 
 Path: `services/brain/src/contextunity/brain/core/__init__.py`
 
-Core framework primitives for contextunity.brain.
+Core configuration and shared primitives for :mod:`contextunity.brain`.
 
 ## `contextunity.brain.core.config`
 
 Path: `services/brain/src/contextunity/brain/core/config/__init__.py`
 
 Modular configuration system for contextunity.brain.
-
-## `contextunity.brain.core.config.ingestion`
-
-Path: `services/brain/src/contextunity/brain/core/config/ingestion.py`
-
-Ingestion pipeline configuration.
-
-### Class `RAGConfig`
-
-```python
-class RAGConfig
-```
-
-Retrieval-Augmented Generation configuration.
 
 ## `contextunity.brain.core.config.main`
 
@@ -113,6 +265,14 @@ class BrainReadBulkheadConfig
 ```
 
 Independent service-side bounds for canonical memory retrieval RPCs.
+
+### Class `CellEdgesConfig`
+
+```python
+class CellEdgesConfig
+```
+
+Operator-owned gate and bounded policy for revisioned CellEdges.
 
 ### Class `EmbeddingEnrichmentConfig`
 
@@ -177,6 +337,16 @@ validate_embedding_dimension() -> BrainConfig
 ```
 
 Keep the configured provider vector space compatible with storage.
+
+## `contextunity.brain.core.config.main.CellEdgesConfig`
+
+Path: `services/brain/src/contextunity/brain/core/config/main.py`
+
+### Function `validate_relation_allowlist`
+
+```python
+validate_relation_allowlist() -> CellEdgesConfig
+```
 
 ## `contextunity.brain.core.config.models`
 
@@ -334,6 +504,22 @@ class BrainValidationError
 
 Input or data validation failed.
 
+### Class `CellEdgeRevisionConflictError`
+
+```python
+class CellEdgeRevisionConflictError
+```
+
+A concurrent head advance invalidated a revision compare-and-swap.
+
+### Class `CellEdgeUnavailableError`
+
+```python
+class CellEdgeUnavailableError
+```
+
+CellEdge traversal was rejected by the Brain-owned rollout policy.
+
 ### Class `ContextbrainError`
 
 ```python
@@ -382,320 +568,6 @@ class UdbFeatureDisabledError
 
 UDB application calls are disabled by the Brain C0 rollout gate.
 
-## `contextunity.brain.core.interfaces`
-
-Path: `services/brain/src/contextunity/brain/core/interfaces.py`
-
-Core interfaces (ABCs + Protocols).
-
-### Class `BaseAgent`
-
-```python
-class BaseAgent
-```
-
-Base class for LangGraph nodes (strict: nodes are classes).
-
-### Class `BaseProvider`
-
-```python
-class BaseProvider
-```
-
-Sinks: accept ContextUnit envelope and persist/return it somewhere.
-
-### Class `IRead`
-
-```python
-class IRead
-```
-
-Read interface (optionally secured; enforced when security enabled).
-
-### Class `IWrite`
-
-```python
-class IWrite
-```
-
-Write interface (optionally secured; enforced when security enabled).
-
-## `contextunity.brain.core.interfaces.BaseAgent`
-
-Path: `services/brain/src/contextunity/brain/core/interfaces.py`
-
-### Function `process`
-
-```python
-process(state: GraphState) -> dict[str, object]
-```
-
-Execute agent logic on the current graph state.
-
-## `contextunity.brain.core.interfaces.BaseProvider`
-
-Path: `services/brain/src/contextunity/brain/core/interfaces.py`
-
-### Function `sink`
-
-```python
-sink(envelope: ContextUnit, *, token: ContextToken) -> object
-```
-
-Persist a ContextUnit to the target storage.
-
-## `contextunity.brain.core.interfaces.IRead`
-
-Path: `services/brain/src/contextunity/brain/core/interfaces.py`
-
-### Function `read`
-
-```python
-read(query: str, *, limit: int = 5, filters: JsonDict | None = None, token: ContextToken) -> list[ContextUnit]
-```
-
-Retrieve ContextUnits matching a query.
-
-## `contextunity.brain.core.interfaces.IWrite`
-
-Path: `services/brain/src/contextunity/brain/core/interfaces.py`
-
-### Function `write`
-
-```python
-write(data: ContextUnit, *, token: ContextToken) -> None
-```
-
-Persist a ContextUnit to the underlying store.
-
-## `contextunity.brain.core.models`
-
-Path: `services/brain/src/contextunity/brain/core/models.py`
-
-Core data models for contextunity.brain.
-
-### Class `Citation`
-
-```python
-class Citation
-```
-
-A citation reference for retrieved content.
-
-### Class `RetrievedDoc`
-
-```python
-class RetrievedDoc
-```
-
-A retrieved document with metadata and content.
-
-## `contextunity.brain.core.registry`
-
-Path: `services/brain/src/contextunity/brain/core/registry.py`
-
-Simplified registry system with factory pattern.
-
-### Class `ComponentConstructor`
-
-```python
-class ComponentConstructor
-```
-
-Runtime class constructor wrapper with an explicit object return type.
-
-### Class `ComponentFactory`
-
-```python
-class ComponentFactory
-```
-
-Factory for creating core components.
-
-### Class `GraphBuilder`
-
-```python
-class GraphBuilder
-```
-
-Factory object that builds and returns a graph instance.
-
-### Class `Registry`
-
-```python
-class Registry
-```
-
-Minimal registry for dynamic component registration.
-
-### Function `register_agent`
-
-```python
-register_agent(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'register_agent', 'name': 'C'}]}, C]
-```
-
-Register an agent class.
-
-### Function `register_connector`
-
-```python
-register_connector(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'register_connector', 'name': 'C'}]}, C]
-```
-
-Register a connector class for dynamic selection.
-
-### Function `register_graph`
-
-```python
-register_graph(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'register_graph', 'name': 'GraphBuilder'}]}, GraphBuilder]
-```
-
-Decorator to register a graph builder.
-
-### Function `register_provider`
-
-```python
-register_provider(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'register_provider', 'name': 'C'}]}, C]
-```
-
-Register a provider class for dynamic selection.
-
-### Function `register_transformer`
-
-```python
-register_transformer(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'register_transformer', 'name': 'C'}]}, C]
-```
-
-Register a transformer class for dynamic selection.
-
-### Function `scan`
-
-```python
-scan(plugin_dir: Path) -> None
-```
-
-Scan a directory for Python plugins and import them.
-
-### Function `select_connector`
-
-```python
-select_connector(name: str, kwargs: object = {}) -> object
-```
-
-Dynamically select a connector from registry.
-
-### Function `select_provider`
-
-```python
-select_provider(name: str, kwargs: object = {}) -> object
-```
-
-Dynamically select a provider from registry.
-
-### Function `select_transformer`
-
-```python
-select_transformer(name: str, kwargs: object = {}) -> object
-```
-
-Dynamically select a transformer from registry.
-
-## `contextunity.brain.core.registry.ComponentFactory`
-
-Path: `services/brain/src/contextunity/brain/core/registry.py`
-
-### Function `create_connector`
-
-```python
-create_connector(name: str, kwargs: object = {}) -> object
-```
-
-Create a data connector instance.
-
-### Function `create_provider`
-
-```python
-create_provider(name: str, kwargs: object = {}) -> object
-```
-
-Create a storage provider instance.
-
-### Function `create_transformer`
-
-```python
-create_transformer(name: str, kwargs: object = {}) -> object
-```
-
-Create a transformer instance.
-
-### Function `register_connector_factory`
-
-```python
-register_connector_factory(cls, name: str, factory: ComponentConstructor) -> None
-```
-
-### Function `register_provider_factory`
-
-```python
-register_provider_factory(cls, name: str, factory: ComponentConstructor) -> None
-```
-
-### Function `register_transformer_factory`
-
-```python
-register_transformer_factory(cls, name: str, factory: ComponentConstructor) -> None
-```
-
-## `contextunity.brain.core.registry.Registry`
-
-Path: `services/brain/src/contextunity/brain/core/registry.py`
-
-### Function `get`
-
-```python
-get(key: str) -> object
-```
-
-Retrieve the requested operation.
-
-### Function `has`
-
-```python
-has(key: str) -> bool
-```
-
-Check if a key exists in the registry.
-
-### Function `list_keys`
-
-```python
-list_keys() -> list[str]
-```
-
-List all available keys in the registry.
-
-### Function `register`
-
-```python
-register(key: str, value: object, *, overwrite: bool = False) -> None
-```
-
-Register the specified operation.
-
-## `contextunity.brain.core.state`
-
-Path: `services/brain/src/contextunity/brain/core/state.py`
-
-Core (vendor-agnostic) agent state models.
-
-### Function `get_last_user_query`
-
-```python
-get_last_user_query(messages: Sequence[BaseMessage]) -> str
-```
-
-Extract the text of the last HumanMessage from a list of messages.
-
 ## `contextunity.brain.core.types`
 
 Path: `services/brain/src/contextunity/brain/core/types.py`
@@ -711,7 +583,7 @@ Brain-owned persistence adapter for documentation BrainCells.
 ### Function `ingest_documentation_cell`
 
 ```python
-ingest_documentation_cell(storage: BrainStorageProtocol, *, content: str, source_path: str, doc_type: str, phase: int, symbol: str | None = None, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, documentation_visibility: DocumentationVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_DOCUMENTATION_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}, metadata: JsonDict | None = None) -> str
+ingest_documentation_cell(storage: BrainStorageProtocol, *, content: str, source_path: str, doc_type: str, phase: int, symbol: str | None = None, visibility: CellVisibility = DEFAULT_VISIBILITY, documentation_visibility: DocumentationVisibility = DEFAULT_DOCUMENTATION_VISIBILITY, lifecycle: str = DEFAULT_LIFECYCLE, metadata: JsonDict | None = None) -> str
 ```
 
 Upsert one documentation BrainCell under ``_doc``.
@@ -803,10 +675,10 @@ Path: `services/brain/src/contextunity/brain/ingest.py`
 ### Function `ingest_document`
 
 ```python
-ingest_document(content: str | bytes, metadata: JsonDict, *, tenant_id: str, modality: str = 'text', embedder: TextEmbedder | None = None, user_id: str | None = None, source_type: str = 'document') -> str
+ingest_document(content: str, metadata: JsonDict, *, tenant_id: str, embedder: TextEmbedder | None = None, user_id: str | None = None, source_type: str | None = None) -> str
 ```
 
-Process and store content based on its modality.
+Process and store one canonical text document.
 
 ## `contextunity.brain.ingest.TextEmbedder`
 
@@ -822,41 +694,11 @@ embed_async(text: str) -> list[float]
 
 Path: `services/brain/src/contextunity/brain/ingestion/__init__.py`
 
-Ingestion modules for various data processing pipelines.
+Generic private ingestion pipeline and source-normalisation helpers.
 
-## `contextunity.brain.ingestion.datasets`
+## `contextunity.brain.ingestion.config`
 
-Path: `services/brain/src/contextunity/brain/ingestion/datasets/__init__.py`
-
-Dataset Generation Ingestion Module (Stub).
-
-## `contextunity.brain.ingestion.etl`
-
-Path: `services/brain/src/contextunity/brain/ingestion/etl/__init__.py`
-
-ETL Ingestion Module (Stub).
-
-## `contextunity.brain.ingestion.indexing`
-
-Path: `services/brain/src/contextunity/brain/ingestion/indexing/__init__.py`
-
-Search Index Ingestion Module (Stub).
-
-## `contextunity.brain.ingestion.observability`
-
-Path: `services/brain/src/contextunity/brain/ingestion/observability/__init__.py`
-
-Observability Ingestion Module (Stub).
-
-## `contextunity.brain.ingestion.rag`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/__init__.py`
-
-RAG ingestion module (staged pipeline + helpers).
-
-## `contextunity.brain.ingestion.rag.config`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/config.py`
+Path: `services/brain/src/contextunity/brain/ingestion/config.py`
 
 Configuration and path constants for the ingestion pipeline.
 
@@ -879,7 +721,7 @@ Ensure all required asset directories exist.
 ### Function `get_assets_paths`
 
 ```python
-get_assets_paths(config: RagIngestionConfig | None = None) -> dict[str, Path]
+get_assets_paths(config: IngestionConfig | None = None) -> dict[str, Path]
 ```
 
 Get standardized asset paths from configuration.
@@ -887,7 +729,7 @@ Get standardized asset paths from configuration.
 ### Function `get_plugin_source_dir`
 
 ```python
-get_plugin_source_dir(plugin_type: str, config: RagIngestionConfig | None = None, plugin_instance: IngestionPluginWithSourceDir | None = None) -> Path
+get_plugin_source_dir(plugin_type: str, config: IngestionConfig | None = None, plugin_instance: IngestionPluginWithSourceDir | None = None) -> Path
 ```
 
 Get source directory for a specific plugin type.
@@ -895,20 +737,20 @@ Get source directory for a specific plugin type.
 ### Function `load_config`
 
 ```python
-load_config(config_path: Path | None = None, *, force: bool = False) -> RagIngestionConfig
+load_config(config_path: Path | None = None, *, force: bool = False) -> IngestionConfig
 ```
 
 Load configuration from TOML file (cached).
 
-## `contextunity.brain.ingestion.rag.core`
+## `contextunity.brain.ingestion.core`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/core/__init__.py`
+Path: `services/brain/src/contextunity/brain/ingestion/core/__init__.py`
 
 Core ingestion pipeline components.
 
-## `contextunity.brain.ingestion.rag.core.batch`
+## `contextunity.brain.ingestion.core.batch`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/core/batch.py`
+Path: `services/brain/src/contextunity/brain/ingestion/core/batch.py`
 
 Unified batch processing utilities for LLM operations.
 
@@ -923,7 +765,7 @@ Result of batch processing with success/failure tracking.
 ### Function `batch_transform`
 
 ```python
-batch_transform(items: Sequence[T], *, core_cfg: BrainConfig, prompt_builder: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'list'}, 'slice': {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'tuple'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'batch_transform', 'name': 'int'}, {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'T'}], 'implicit': True}}}]}, str], result_parser: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'batch_transform', 'name': 'str'}, {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'int'}]}, R | None], batch_size: int = 50, model: str | None = None, label: str = 'items') -> dict[int, R]
+batch_transform(items: Sequence[T], *, core_cfg: BrainConfig, prompt_builder: Callable[[list[tuple[int, T]]], str], result_parser: Callable[[str, int], R | None], batch_size: int = 50, model: str | None = None, label: str = 'items') -> dict[int, R]
 ```
 
 Batch transform items, returning dict of index -> result.
@@ -931,7 +773,7 @@ Batch transform items, returning dict of index -> result.
 ### Function `batch_validate`
 
 ```python
-batch_validate(items: Sequence[T], *, core_cfg: BrainConfig, prompt_builder: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_validate', 'name': 'list'}, 'slice': {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_validate', 'name': 'tuple'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'batch_validate', 'name': 'int'}, {'cls': 'ExprName', 'member': 'batch_validate', 'name': 'T'}], 'implicit': True}}}]}, str], batch_size: int = 50, model: str | None = None, parse_decision: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'batch_validate', 'name': 'str'}]}, bool] = {'body': {'cls': 'ExprCompare', 'comparators': [{'arguments': [], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 's'}, {'cls': 'ExprName', 'member': None, 'name': 'upper'}]}}], 'left': "'VALUABLE'", 'operators': ['in']}, 'cls': 'ExprLambda', 'parameters': [{'annotation': None, 'cls': 'ExprParameter', 'default': None, 'kind': 'positional or keyword', 'name': 's'}]}, on_error: str = 'keep', label: str = 'items') -> set[int]
+batch_validate(items: Sequence[T], *, core_cfg: BrainConfig, prompt_builder: Callable[[list[tuple[int, T]]], str], batch_size: int = 50, model: str | None = None, parse_decision: Callable[[str], bool] = lambda s: 'VALUABLE' in s.upper(), on_error: str = 'keep', label: str = 'items') -> set[int]
 ```
 
 Batch validate items, returning indices of valid items.
@@ -952,9 +794,9 @@ filter_by_indices(items: Sequence[T], valid_indices: set[int]) -> list[T]
 
 Filter sequence keeping only items at valid indices.
 
-## `contextunity.brain.ingestion.rag.core.batch.BatchResult`
+## `contextunity.brain.ingestion.core.batch.BatchResult`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/core/batch.py`
+Path: `services/brain/src/contextunity/brain/ingestion/core/batch.py`
 
 ### Function `get`
 
@@ -964,15 +806,15 @@ get(idx: int, default: T | None = None) -> T | None
 
 Get result by original index.
 
-## `contextunity.brain.ingestion.rag.core.constants`
+## `contextunity.brain.ingestion.core.constants`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/core/constants.py`
+Path: `services/brain/src/contextunity/brain/ingestion/core/constants.py`
 
 Named constants for ingestion pipeline.
 
-## `contextunity.brain.ingestion.rag.core.loaders`
+## `contextunity.brain.ingestion.core.loaders`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/core/loaders.py`
+Path: `services/brain/src/contextunity/brain/ingestion/core/loaders.py`
 
 Common file loading utilities and mixins for ingestion plugins.
 
@@ -1003,7 +845,7 @@ Find first existing alternative directory.
 ### Function `iter_files`
 
 ```python
-iter_files(directory: Path, *, extensions: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': ["'.txt'", "'.md'"], 'implicit': False}, recursive: bool = False, skip_hidden: bool = True) -> Iterator[Path]
+iter_files(directory: Path, *, extensions: tuple[str, ...] = ('.txt', '.md'), recursive: bool = False, skip_hidden: bool = True) -> Iterator[Path]
 ```
 
 Iterate over files matching extensions in directory.
@@ -1011,7 +853,7 @@ Iterate over files matching extensions in directory.
 ### Function `load_text_files`
 
 ```python
-load_text_files(directory: Path, *, extensions: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': ["'.txt'", "'.md'"], 'implicit': False}, transform: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'load_text_files', 'name': 'LoadedFile'}]}, LoadedFile | None] | None = None) -> list[LoadedFile]
+load_text_files(directory: Path, *, extensions: tuple[str, ...] = ('.txt', '.md'), transform: Callable[[LoadedFile], LoadedFile | None] | None = None) -> list[LoadedFile]
 ```
 
 Load all text files from directory.
@@ -1019,16 +861,16 @@ Load all text files from directory.
 ### Function `read_text_file`
 
 ```python
-read_text_file(path: Path, *, encodings: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': ["'utf-8'", "'cp1252'", "'latin-1'"], 'implicit': False}, errors: str = 'ignore') -> LoadedFile | None
+read_text_file(path: Path, *, encodings: tuple[str, ...] = ('utf-8', 'cp1252', 'latin-1')) -> LoadedFile | None
 ```
 
 Read text file with encoding fallback.
 
-## `contextunity.brain.ingestion.rag.core.plugins`
+## `contextunity.brain.ingestion.core.plugins`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/core/plugins.py`
+Path: `services/brain/src/contextunity/brain/ingestion/core/plugins.py`
 
-Base class for ingestion plugins.
+Source-normalisation plugin contract for the private ingestion pipeline.
 
 ### Class `IngestionPlugin`
 
@@ -1038,9 +880,9 @@ class IngestionPlugin
 
 Abstract base class for ingestion plugins.
 
-## `contextunity.brain.ingestion.rag.core.plugins.IngestionPlugin`
+## `contextunity.brain.ingestion.core.plugins.IngestionPlugin`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/core/plugins.py`
+Path: `services/brain/src/contextunity/brain/ingestion/core/plugins.py`
 
 ### Function `load`
 
@@ -1053,14 +895,14 @@ Scans the assets directory and loads raw content.
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, GraphEnrichmentResult], *, taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, core_cfg: BrainConfig | None = None) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], *, taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None) -> list[ShadowRecord]
 ```
 
 Chunks the raw data and transforms it into ShadowRecords.
 
-## `contextunity.brain.ingestion.rag.core.prompts`
+## `contextunity.brain.ingestion.core.prompts`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/core/prompts.py`
+Path: `services/brain/src/contextunity/brain/ingestion/core/prompts.py`
 
 Centralized prompt templates for ingestion-time LLM calls.
 
@@ -1128,9 +970,9 @@ web_summary_prompt(*, content: str, categories: list[str] | None = None) -> str
 
 Web summary prompt.
 
-## `contextunity.brain.ingestion.rag.core.registry`
+## `contextunity.brain.ingestion.core.registry`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/core/registry.py`
+Path: `services/brain/src/contextunity/brain/ingestion/core/registry.py`
 
 Plugin registry for ingestion plugins.
 
@@ -1158,9 +1000,9 @@ register_plugin(source_type: str)
 
 Decorator to register a plugin class.
 
-## `contextunity.brain.ingestion.rag.core.types`
+## `contextunity.brain.ingestion.core.types`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/core/types.py`
+Path: `services/brain/src/contextunity/brain/ingestion/core/types.py`
 
 Core data types for the ingestion pipeline.
 
@@ -1179,14 +1021,6 @@ class BookStructData
 ```
 
 Represent and manage Book Struct Data logic within the system.
-
-### Class `GraphEnrichmentResult`
-
-```python
-class GraphEnrichmentResult
-```
-
-Result of a graph enrichment call used during ingestion.
 
 ### Class `IngestionMetadata`
 
@@ -1228,6 +1062,14 @@ class ShadowRecord
 
 Final output object that maps to Vertex AI schema.
 
+### Class `TaxonomyEnrichmentResult`
+
+```python
+class TaxonomyEnrichmentResult
+```
+
+Result of taxonomy-only enrichment used during ingestion.
+
 ### Class `VideoStructData`
 
 ```python
@@ -1244,9 +1086,9 @@ class WebStructData
 
 Represent and manage Web Struct Data logic within the system.
 
-## `contextunity.brain.ingestion.rag.core.utils`
+## `contextunity.brain.ingestion.core.utils`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/core/utils.py`
+Path: `services/brain/src/contextunity/brain/ingestion/core/utils.py`
 
 Shared ingestion helpers.
 
@@ -1282,13 +1124,13 @@ filter_testimonial_signatures(content: str) -> str
 
 Filter out testimonial signature lines that shouldn't be treated as chapters.
 
-### Function `get_graph_enrichment`
+### Function `get_taxonomy_enrichment`
 
 ```python
-get_graph_enrichment(*, text: str, enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'get_graph_enrichment', 'name': 'str'}]}, GraphEnrichmentResult]) -> tuple[list[str], str, list[str]]
+get_taxonomy_enrichment(*, text: str, enrichment_func: Callable[[str], TaxonomyEnrichmentResult]) -> tuple[list[str], str, list[str]]
 ```
 
-Normalize GraphEnricher output to (keywords, summary, parent_categories).
+Normalize taxonomy enrichment to keywords, summary, and parent categories.
 
 ### Function `is_str_dict`
 
@@ -1306,13 +1148,13 @@ llm_generate_tsv(*, core_cfg: BrainConfig, prompt: str, model: str, max_tokens: 
 
 LLM call with retry, returns raw text (for TSV parsing).
 
-### Function `load_taxonomy_safe`
+### Function `load_taxonomy`
 
 ```python
-load_taxonomy_safe(taxonomy_path: Path | None = None) -> StructData | None
+load_taxonomy(taxonomy_path: Path) -> StructData
 ```
 
-Load taxonomy JSON from disk with graceful degradation.
+Load the required taxonomy document for a shadow-record run.
 
 ### Function `normalize_ambiguous_unicode`
 
@@ -1333,7 +1175,7 @@ Normalize UI text fields (quote/answer) to a clean, human-readable string.
 ### Function `parallel_map`
 
 ```python
-parallel_map(items: Iterable[T], fn: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'parallel_map', 'name': 'T'}]}, R], *, workers: int, ordered: bool = False, swallow_exceptions: bool = True) -> list[R | None]
+parallel_map(items: Iterable[T], fn: Callable[[T], R], *, workers: int, ordered: bool = False, swallow_exceptions: bool = True) -> list[R | None]
 ```
 
 Run fn(item) across items with bounded parallelism.
@@ -1349,7 +1191,7 @@ Split TSV line, handling both real tabs and literal '<TAB>'.
 ### Function `resolve_workers`
 
 ```python
-resolve_workers(*, config: RagIngestionConfig, workers: int | None) -> int
+resolve_workers(*, config: IngestionConfig, workers: int | None) -> int
 ```
 
 Resolve requested worker count.
@@ -1362,177 +1204,21 @@ strip_markdown_from_text(text: str) -> str
 
 Strip markdown formatting from text (headers, bold, italic, etc.).
 
-## `contextunity.brain.ingestion.rag.graph`
+## `contextunity.brain.ingestion.plugins`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/__init__.py`
-
-Knowledge graph package.
-
-## `contextunity.brain.ingestion.rag.graph.builder`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/builder.py`
-
-Knowledge graph builder from raw data.
-
-### Class `GraphBuilder`
-
-```python
-class GraphBuilder
-```
-
-Builds a knowledge graph from raw ingestion data.
-
-## `contextunity.brain.ingestion.rag.graph.builder.GraphBuilder`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/builder.py`
-
-### Function `build`
-
-```python
-build(raw_data_list: list[RawData], output_path: Path, *, incremental: bool = False) -> None
-```
-
-Build graph from raw data and save to disk.
-
-## `contextunity.brain.ingestion.rag.graph.lookup`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/lookup.py`
-
-Knowledge graph enricher for text chunks.
-
-### Class `GraphEnricher`
-
-```python
-class GraphEnricher
-```
-
-Enriches text chunks with knowledge graph context.
-
-## `contextunity.brain.ingestion.rag.graph.lookup.GraphEnricher`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/lookup.py`
-
-### Function `get_context`
-
-```python
-get_context(text_chunk: str) -> GraphEnrichmentResult
-```
-
-Get graph context for a text chunk.
-
-## `contextunity.brain.ingestion.rag.graph.prompts`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/prompts.py`
-
-Prompts for knowledge graph extraction.
-
-### Function `build_taxonomy_context`
-
-```python
-build_taxonomy_context(taxonomy: JsonDict | None) -> str
-```
-
-Build taxonomy context string for the extraction prompt.
-
-### Function `format_extraction_prompt`
-
-```python
-format_extraction_prompt(text: str, taxonomy: JsonDict | None = None) -> str
-```
-
-Format the extraction prompt with text and taxonomy context.
-
-## `contextunity.brain.ingestion.rag.graph.serialization`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/serialization.py`
-
-Secure graph serialization utilities.
-
-### Function `load_graph_secure`
-
-```python
-load_graph_secure(file_path: Path, hash_file_path: Path | None = None) -> [str]
-```
-
-Load a graph securely with integrity verification.
-
-### Function `save_graph_secure`
-
-```python
-save_graph_secure(graph: [str], file_path: Path, hash_file_path: Path | None = None) -> None
-```
-
-Save a graph securely with integrity verification.
-
-## `contextunity.brain.ingestion.rag.graph.utils`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/graph/utils.py`
-
-Graph building utilities.
-
-### Function `clean_entity`
-
-```python
-clean_entity(entity: str) -> str | None
-```
-
-Clean entity name, removing OCR artifacts, whitespace, and special chars.
-
-### Function `clean_label`
-
-```python
-clean_label(label: str, allowed_labels: set[str]) -> str | None
-```
-
-Clean and validate relation label. Returns None if invalid.
-
-### Function `extract_name_key`
-
-```python
-extract_name_key(name: str) -> str | None
-```
-
-Extract name key for grouping (first name + initial or first name).
-
-### Function `find_best_canonical`
-
-```python
-find_best_canonical(entity: str, candidates: list[tuple[int, str]], max_diff: int = 10) -> str | None
-```
-
-Find best canonical form from candidates (prefer longest, within max_diff).
-
-### Function `is_name_like`
-
-```python
-is_name_like(text: str) -> bool
-```
-
-Check if text looks like a name (multi-word).
-
-### Function `normalize_article`
-
-```python
-normalize_article(text: str) -> str
-```
-
-Remove leading articles from text.
-
-## `contextunity.brain.ingestion.rag.plugins`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/__init__.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/__init__.py`
 
 Ingestion plugins for various content types.
 
-## `contextunity.brain.ingestion.rag.plugins.book`
+## `contextunity.brain.ingestion.plugins.book`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/__init__.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/book/__init__.py`
 
 Book plugin components.
 
-## `contextunity.brain.ingestion.rag.plugins.book.analyzer`
+## `contextunity.brain.ingestion.plugins.book.analyzer`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/analyzer.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/book/analyzer.py`
 
 Book analysis component for Book plugin.
 
@@ -1544,9 +1230,9 @@ class BookAnalyzer
 
 Handles batch analysis and chunking of book content.
 
-## `contextunity.brain.ingestion.rag.plugins.book.analyzer.BookAnalyzer`
+## `contextunity.brain.ingestion.plugins.book.analyzer.BookAnalyzer`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/analyzer.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/book/analyzer.py`
 
 ### Function `analyze_batch`
 
@@ -1572,9 +1258,9 @@ estimate_reading_time(text: str) -> int
 
 Estimate reading time in minutes.
 
-## `contextunity.brain.ingestion.rag.plugins.book.extractor`
+## `contextunity.brain.ingestion.plugins.book.extractor`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/extractor.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/book/extractor.py`
 
 PDF extraction component for Book plugin.
 
@@ -1586,9 +1272,9 @@ class PDFExtractor
 
 Handles PDF parsing and table of contents extraction.
 
-## `contextunity.brain.ingestion.rag.plugins.book.extractor.PDFExtractor`
+## `contextunity.brain.ingestion.plugins.book.extractor.PDFExtractor`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/extractor.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/book/extractor.py`
 
 ### Function `extract_text_with_pymupdf4llm`
 
@@ -1614,9 +1300,9 @@ get_page_count(pdf_path: Path) -> int
 
 Get total page count of PDF.
 
-## `contextunity.brain.ingestion.rag.plugins.book.normalizer`
+## `contextunity.brain.ingestion.plugins.book.normalizer`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/normalizer.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/book/normalizer.py`
 
 Content normalization component for Book plugin.
 
@@ -1628,9 +1314,9 @@ class ContentNormalizer
 
 Handles text cleaning and normalization for book content.
 
-## `contextunity.brain.ingestion.rag.plugins.book.normalizer.ContentNormalizer`
+## `contextunity.brain.ingestion.plugins.book.normalizer.ContentNormalizer`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/normalizer.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/book/normalizer.py`
 
 ### Function `clean_text`
 
@@ -1656,9 +1342,9 @@ split_into_chunks(text: str, max_chunk_size: int = 2000) -> list[str]
 
 Split text into manageable chunks.
 
-## `contextunity.brain.ingestion.rag.plugins.book.plugin`
+## `contextunity.brain.ingestion.plugins.book.plugin`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/plugin.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/book/plugin.py`
 
 Book ingestion plugin using PyMuPDF TOC extraction for accurate chapter detection.
 
@@ -1678,9 +1364,9 @@ clean_book_content(text: str, *, keep_page_markers: bool = False) -> str
 
 Remove PDF artifacts and formatting noise from book content.
 
-## `contextunity.brain.ingestion.rag.plugins.book.plugin.BookPlugin`
+## `contextunity.brain.ingestion.plugins.book.plugin.BookPlugin`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/plugin.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/book/plugin.py`
 
 ### Function `load`
 
@@ -1693,14 +1379,14 @@ Load PDF files using PyMuPDF TOC for chapter extraction and pymupdf4llm for cont
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, GraphEnrichmentResult], taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
 ```
 
 Transform book data by chunking within chapters (by paragraphs, avoid mid-sentence breaks).
 
-## `contextunity.brain.ingestion.rag.plugins.book.transformer`
+## `contextunity.brain.ingestion.plugins.book.transformer`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/transformer.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/book/transformer.py`
 
 Main Book transformer that orchestrates all book processing components.
 
@@ -1712,9 +1398,9 @@ class BookTransformer
 
 Main book transformer that orchestrates all book processing.
 
-## `contextunity.brain.ingestion.rag.plugins.book.transformer.BookTransformer`
+## `contextunity.brain.ingestion.plugins.book.transformer.BookTransformer`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/book/transformer.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/book/transformer.py`
 
 ### Function `create_structured_records`
 
@@ -1740,15 +1426,15 @@ transform_pdf(pdf_path: Path) -> JsonDict
 
 Transform a single PDF into processed content.
 
-## `contextunity.brain.ingestion.rag.plugins.qa`
+## `contextunity.brain.ingestion.plugins.qa`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/__init__.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/qa/__init__.py`
 
 QA plugin components.
 
-## `contextunity.brain.ingestion.rag.plugins.qa.analyzer`
+## `contextunity.brain.ingestion.plugins.qa.analyzer`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/analyzer.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/qa/analyzer.py`
 
 Question analysis component for QA plugin.
 
@@ -1760,9 +1446,9 @@ class QuestionAnalyzer
 
 Handles question extraction, validation, and analysis.
 
-## `contextunity.brain.ingestion.rag.plugins.qa.analyzer.QuestionAnalyzer`
+## `contextunity.brain.ingestion.plugins.qa.analyzer.QuestionAnalyzer`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/analyzer.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/qa/analyzer.py`
 
 ### Function `analyze_segments_batch`
 
@@ -1772,9 +1458,9 @@ analyze_segments_batch(chunks: list[JsonDict]) -> dict[int, dict[str, str]]
 
 Analyze conversation segments in batch using LLM.
 
-## `contextunity.brain.ingestion.rag.plugins.qa.plugin`
+## `contextunity.brain.ingestion.plugins.qa.plugin`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/plugin.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/qa/plugin.py`
 
 Q&A ingestion plugin for conversational transcripts.
 
@@ -1786,9 +1472,9 @@ class QAPlugin
 
 Plugin for processing conversational Q&A transcripts with speaker identification.
 
-## `contextunity.brain.ingestion.rag.plugins.qa.plugin.QAPlugin`
+## `contextunity.brain.ingestion.plugins.qa.plugin.QAPlugin`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/plugin.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/qa/plugin.py`
 
 ### Function `load`
 
@@ -1825,14 +1511,14 @@ Split content by speaker changes using LLM.
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, GraphEnrichmentResult], taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
 ```
 
 Transform conversational transcripts into Q&A chunks.
 
-## `contextunity.brain.ingestion.rag.plugins.qa.speaker`
+## `contextunity.brain.ingestion.plugins.qa.speaker`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/speaker.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/qa/speaker.py`
 
 Speaker processing component for QA plugin.
 
@@ -1844,9 +1530,9 @@ class SpeakerProcessor
 
 Handles speaker detection and conversation segmentation.
 
-## `contextunity.brain.ingestion.rag.plugins.qa.speaker.SpeakerProcessor`
+## `contextunity.brain.ingestion.plugins.qa.speaker.SpeakerProcessor`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/speaker.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/qa/speaker.py`
 
 ### Function `merge_interruptions`
 
@@ -1864,9 +1550,9 @@ split_by_speakers_llm(content: str) -> list[dict[str, str]]
 
 Use LLM to split conversation by speakers.
 
-## `contextunity.brain.ingestion.rag.plugins.qa.taxonomy_mapper`
+## `contextunity.brain.ingestion.plugins.qa.taxonomy_mapper`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/taxonomy_mapper.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/qa/taxonomy_mapper.py`
 
 Taxonomy mapping component for QA plugin.
 
@@ -1878,9 +1564,9 @@ class TaxonomyMapper
 
 Handles mapping of content to taxonomy categories.
 
-## `contextunity.brain.ingestion.rag.plugins.qa.taxonomy_mapper.TaxonomyMapper`
+## `contextunity.brain.ingestion.plugins.qa.taxonomy_mapper.TaxonomyMapper`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/taxonomy_mapper.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/qa/taxonomy_mapper.py`
 
 ### Function `map_to_taxonomy`
 
@@ -1898,9 +1584,9 @@ update_taxonomy(new_taxonomy: StructData) -> None
 
 Update the taxonomy data.
 
-## `contextunity.brain.ingestion.rag.plugins.qa.transformer`
+## `contextunity.brain.ingestion.plugins.qa.transformer`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/transformer.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/qa/transformer.py`
 
 Main QA transformer that orchestrates all QA processing components.
 
@@ -1912,9 +1598,9 @@ class QATransformer
 
 Main QA transformer that orchestrates all QA processing.
 
-## `contextunity.brain.ingestion.rag.plugins.qa.transformer.QATransformer`
+## `contextunity.brain.ingestion.plugins.qa.transformer.QATransformer`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/qa/transformer.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/qa/transformer.py`
 
 ### Function `transform_content`
 
@@ -1924,9 +1610,9 @@ transform_content(content: str, taxonomy: StructData | None = None, *, session_t
 
 Transform raw QA content into structured Q&A pairs.
 
-## `contextunity.brain.ingestion.rag.plugins.text`
+## `contextunity.brain.ingestion.plugins.text`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/text.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/text.py`
 
 Generic text/knowledge ingestion plugin.
 
@@ -1938,9 +1624,9 @@ class TextPlugin
 
 Plugin for processing generic text/knowledge files.
 
-## `contextunity.brain.ingestion.rag.plugins.text.TextPlugin`
+## `contextunity.brain.ingestion.plugins.text.TextPlugin`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/text.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/text.py`
 
 ### Function `load`
 
@@ -1953,14 +1639,14 @@ Load .txt or .md files as-is.
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, GraphEnrichmentResult], taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
 ```
 
 Transform text data with taxonomy term matching for enhanced retrieval.
 
-## `contextunity.brain.ingestion.rag.plugins.video`
+## `contextunity.brain.ingestion.plugins.video`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/video.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/video.py`
 
 Video ingestion plugin.
 
@@ -1988,9 +1674,9 @@ smart_glue_words(words: list[JsonDict]) -> list[JsonDict]
 
 Combine words into sentences using smart gluing logic.
 
-## `contextunity.brain.ingestion.rag.plugins.video.VideoPlugin`
+## `contextunity.brain.ingestion.plugins.video.VideoPlugin`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/video.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/video.py`
 
 ### Function `load`
 
@@ -2003,14 +1689,14 @@ Load video transcripts from JSON files or youtube_transcript_api format.
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, GraphEnrichmentResult], taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
 ```
 
 Transform video data using sliding window chunking.
 
-## `contextunity.brain.ingestion.rag.plugins.web`
+## `contextunity.brain.ingestion.plugins.web`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/web.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/web.py`
 
 Web content ingestion plugin.
 
@@ -2022,14 +1708,14 @@ class WebPlugin
 
 Plugin for processing web content.
 
-## `contextunity.brain.ingestion.rag.plugins.web.WebPlugin`
+## `contextunity.brain.ingestion.plugins.web.WebPlugin`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/plugins/web.py`
+Path: `services/brain/src/contextunity/brain/ingestion/plugins/web.py`
 
 ### Function `load`
 
 ```python
-load(assets_path: str, config: RagIngestionConfig | None = None) -> list[RawData]
+load(assets_path: str, config: IngestionConfig | None = None) -> list[RawData]
 ```
 
 Load web content from multiple supported formats.
@@ -2037,14 +1723,14 @@ Load web content from multiple supported formats.
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, GraphEnrichmentResult], taxonomy_path: Path | None = None, config: RagIngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
 ```
 
 Transform web data using standard text splitting with taxonomy keywords.
 
-## `contextunity.brain.ingestion.rag.processors`
+## `contextunity.brain.ingestion.processors`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/__init__.py`
+Path: `services/brain/src/contextunity/brain/ingestion/processors/__init__.py`
 
 Processors for ingestion pipeline.
 
@@ -2056,9 +1742,9 @@ generate_persona_profile(all_data: list[RawData], output_path: Path, *, core_cfg
 
 Lazy import wrapper to avoid circular imports at module import time.
 
-## `contextunity.brain.ingestion.rag.processors.style`
+## `contextunity.brain.ingestion.processors.style`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/style.py`
+Path: `services/brain/src/contextunity/brain/ingestion/processors/style.py`
 
 Style processor for persona profile generation.
 
@@ -2070,15 +1756,15 @@ generate_persona_profile(all_data: list[RawData], output_path: Path, *, core_cfg
 
 Generate a persona system instruction from content samples.
 
-## `contextunity.brain.ingestion.rag.processors.taxonomy`
+## `contextunity.brain.ingestion.processors.taxonomy`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/taxonomy/__init__.py`
+Path: `services/brain/src/contextunity/brain/ingestion/processors/taxonomy/__init__.py`
 
 Taxonomy ingestion helpers (sampling, triage, guided extraction).
 
-## `contextunity.brain.ingestion.rag.processors.taxonomy.common`
+## `contextunity.brain.ingestion.processors.taxonomy.common`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/taxonomy/common.py`
+Path: `services/brain/src/contextunity/brain/ingestion/processors/taxonomy/common.py`
 
 Module providing Module docstring is missing capabilities.
 
@@ -2114,47 +1800,39 @@ windowed_snippets(text: str, *, window_chars: int, max_windows: int) -> list[str
 
 Deterministically sample multiple windows from long content.
 
-## `contextunity.brain.ingestion.rag.processors.taxonomy.sampling`
+## `contextunity.brain.ingestion.processors.taxonomy.sampling`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/taxonomy/sampling.py`
+Path: `services/brain/src/contextunity/brain/ingestion/processors/taxonomy/sampling.py`
 
 Module providing Module docstring is missing capabilities.
 
 ### Function `collect_clean_text_samples_from_dir`
 
 ```python
-collect_clean_text_samples_from_dir(*, clean_text_dir: Path, config: RagIngestionConfig, max_samples: int) -> list[TaxonomySample]
+collect_clean_text_samples_from_dir(*, clean_text_dir: Path, config: IngestionConfig, max_samples: int) -> list[TaxonomySample]
 ```
 
 Pass A: deterministic, doc-aware sampling from CleanText JSONL files.
 
-## `contextunity.brain.ingestion.rag.processors.taxonomy_builder`
+## `contextunity.brain.ingestion.processors.taxonomy_builder`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/processors/taxonomy_builder.py`
+Path: `services/brain/src/contextunity/brain/ingestion/processors/taxonomy_builder.py`
 
 Taxonomy builder (CleanText -> taxonomy.json).
 
 ### Function `build_taxonomy`
 
 ```python
-build_taxonomy(source_root: Path, output_path: Path, config: RagIngestionConfig, core_cfg: BrainConfig, *, force_rebuild: bool = False, workers: int = 4) -> JsonDict
+build_taxonomy(source_root: Path, output_path: Path, config: IngestionConfig, core_cfg: BrainConfig, *, force_rebuild: bool = False, workers: int = 4) -> JsonDict
 ```
 
 Build taxonomy from CleanText samples.
 
-## `contextunity.brain.ingestion.rag.protocols`
+## `contextunity.brain.ingestion.protocols`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/protocols.py`
+Path: `services/brain/src/contextunity/brain/ingestion/protocols.py`
 
 Protocol surfaces for optional third-party ingestion dependencies.
-
-### Class `DiscoveryEngineV1Bindings`
-
-```python
-class DiscoveryEngineV1Bindings
-```
-
-Typed accessors for ``google.cloud.discoveryengine_v1``.
 
 ### Function `bs4_parse`
 
@@ -2163,14 +1841,6 @@ bs4_parse(html: str) -> _HtmlSoup
 ```
 
 Parse HTML with BeautifulSoup when ``bs4`` is installed.
-
-### Function `discovery_engine_v1_bindings`
-
-```python
-discovery_engine_v1_bindings() -> DiscoveryEngineV1Bindings
-```
-
-Load Discovery Engine v1 symbols without propagating library ``Any``.
 
 ### Function `fitz_get_toc`
 
@@ -2194,7 +1864,7 @@ Return whether PyMuPDF can be loaded.
 fitz_open(path: str | Path) -> _PdfDocument
 ```
 
-Open a PDF via PyMuPDF without propagating ``Any`` from dynamic imports.
+Open a PDF via PyMuPDF through a narrowed dynamic-import boundary.
 
 ### Function `fitz_page_count`
 
@@ -2212,21 +1882,13 @@ fitz_page_text(doc: _PdfDocument, page_index: int) -> str
 
 Extract plain text from a single PDF page.
 
-### Function `gcs_storage_client`
-
-```python
-gcs_storage_client() -> _GcsClient
-```
-
-Construct a GCS client without propagating library ``Any``.
-
 ### Function `import_module_object`
 
 ```python
 import_module_object(name: str) -> object
 ```
 
-Load a module without propagating ``importlib``'s ``Any``.
+Load a module through a narrowed dynamic-import boundary.
 
 ### Function `pymupdf4llm_to_markdown`
 
@@ -2302,9 +1964,9 @@ urlopen_response(req: object, *, timeout: float) -> _HttpResponse
 
 ``urllib.request.urlopen`` with a typed response surface.
 
-## `contextunity.brain.ingestion.rag.settings`
+## `contextunity.brain.ingestion.settings`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/settings.py`
+Path: `services/brain/src/contextunity/brain/ingestion/settings.py`
 
 Typed ingestion configuration (Pydantic).
 
@@ -2324,13 +1986,13 @@ class EnrichmentSection
 
 Represent and manage Enrichment Section logic within the system.
 
-### Class `GraphSection`
+### Class `IngestionConfig`
 
 ```python
-class GraphSection
+class IngestionConfig
 ```
 
-Represent and manage Graph Section logic within the system.
+Configuration settings for IngestionConfig.
 
 ### Class `IngestionSection`
 
@@ -2412,14 +2074,6 @@ class QASection
 
 Represent and manage Q A Section logic within the system.
 
-### Class `RagIngestionConfig`
-
-```python
-class RagIngestionConfig
-```
-
-Configuration settings for RagIngestionConfig.
-
 ### Class `TaxonomySection`
 
 ```python
@@ -2427,30 +2081,6 @@ class TaxonomySection
 ```
 
 Represent and manage Taxonomy Section logic within the system.
-
-### Class `UploadGCloudSection`
-
-```python
-class UploadGCloudSection
-```
-
-Represent and manage Upload G Cloud Section logic within the system.
-
-### Class `UploadPostgresSection`
-
-```python
-class UploadPostgresSection
-```
-
-Represent and manage Upload Postgres Section logic within the system.
-
-### Class `UploadSection`
-
-```python
-class UploadSection
-```
-
-Represent and manage Upload Section logic within the system.
 
 ### Class `ValidationSection`
 
@@ -2476,9 +2106,9 @@ class WebSection
 
 Represent and manage Web Section logic within the system.
 
-## `contextunity.brain.ingestion.rag.settings.RagIngestionConfig`
+## `contextunity.brain.ingestion.settings.IngestionConfig`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/settings.py`
+Path: `services/brain/src/contextunity/brain/ingestion/settings.py`
 
 ### Function `assets_paths`
 
@@ -2488,127 +2118,71 @@ assets_paths() -> dict[str, Path]
 
 Assets paths.
 
-## `contextunity.brain.ingestion.rag.stages`
+## `contextunity.brain.ingestion.stages`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/__init__.py`
+Path: `services/brain/src/contextunity/brain/ingestion/stages/__init__.py`
 
-Ingestion staged pipeline.
+Composable source-normalisation stages.
 
-## `contextunity.brain.ingestion.rag.stages.cognee_kg`
+## `contextunity.brain.ingestion.stages.enrich`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/cognee_kg.py`
-
-Stage: Cognee KG extraction (nodes + edges JSONL).
-
-### Function `extract_cognee_kg`
-
-```python
-extract_cognee_kg(*, config: RagIngestionConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[str, str]
-```
-
-Extract cognee kg.
-
-## `contextunity.brain.ingestion.rag.stages.deploy`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/deploy.py`
-
-Stage 6: JSONL -> Cloud -> Search Index.
-
-### Function `deploy_jsonl_files`
-
-```python
-deploy_jsonl_files(*, jsonl_paths_by_type: dict[str, str], config: RagIngestionConfig, wait: bool) -> dict[str, UploadResult]
-```
-
-Deploy JSONL files using configured upload provider.
-
-## `contextunity.brain.ingestion.rag.stages.enrich`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/enrich.py`
+Path: `services/brain/src/contextunity/brain/ingestion/stages/enrich.py`
 
 Enrichment stage: add NER + keyphrases metadata to CleanText.
 
 ### Function `enrich_clean_text`
 
 ```python
-enrich_clean_text(*, config: RagIngestionConfig, core_cfg: BrainConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[str, str]
+enrich_clean_text(*, config: IngestionConfig, core_cfg: BrainConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[str, str]
 ```
 
 Enrich clean text.
 
-## `contextunity.brain.ingestion.rag.stages.export`
+## `contextunity.brain.ingestion.stages.persona`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/export.py`
-
-Stage 5: ShadowRecords -> per-type Vertex import JSONL.
-
-### Function `export_jsonl_per_type`
-
-```python
-export_jsonl_per_type(*, config: RagIngestionConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[str, str]
-```
-
-Export jsonl per type.
-
-## `contextunity.brain.ingestion.rag.stages.load_postgres_kg`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/load_postgres_kg.py`
-
-Stage: Load cells/cell_edges/cell_aliases into Postgres.
-
-### Function `load_postgres_kg`
-
-```python
-load_postgres_kg(*, config: RagIngestionConfig) -> dict[str, str]
-```
-
-Load postgres kg.
-
-## `contextunity.brain.ingestion.rag.stages.persona`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/persona.py`
+Path: `services/brain/src/contextunity/brain/ingestion/stages/persona.py`
 
 Stage 1b: CleanText -> persona.txt (optional).
 
 ### Function `build_persona`
 
 ```python
-build_persona(*, config: RagIngestionConfig, core_cfg: BrainConfig) -> Path | None
+build_persona(*, config: IngestionConfig, core_cfg: BrainConfig) -> Path | None
 ```
 
 Build persona.
 
-## `contextunity.brain.ingestion.rag.stages.preprocess`
+## `contextunity.brain.ingestion.stages.preprocess`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/preprocess.py`
+Path: `services/brain/src/contextunity/brain/ingestion/stages/preprocess.py`
 
 Stage 1: Raw -> CleanText (persisted per source type).
 
 ### Function `preprocess_to_clean_text`
 
 ```python
-preprocess_to_clean_text(*, core_cfg: BrainConfig, config: RagIngestionConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[str, Path]
+preprocess_to_clean_text(*, core_cfg: BrainConfig, config: IngestionConfig, only_types: list[str], overwrite: bool = True, workers: int = 1) -> dict[str, Path]
 ```
 
 Preprocess raw sources into clean_text JSONL per type.
 
-## `contextunity.brain.ingestion.rag.stages.report`
+## `contextunity.brain.ingestion.stages.report`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/report.py`
+Path: `services/brain/src/contextunity/brain/ingestion/stages/report.py`
 
-Stage: Build ingestion report (taxonomy/graph/shadow/export stats).
+Stage: Build ingestion report for taxonomy and shadow artifacts.
 
 ### Function `build_ingestion_report`
 
 ```python
-build_ingestion_report(*, config: RagIngestionConfig, types: list[str] | None = None) -> Path
+build_ingestion_report(*, config: IngestionConfig, types: list[str] | None = None) -> Path
 ```
 
 Build a single JSON report summarizing ingestion artifacts.
 
-## `contextunity.brain.ingestion.rag.stages.store`
+## `contextunity.brain.ingestion.stages.store`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/stages/store.py`
+Path: `services/brain/src/contextunity/brain/ingestion/stages/store.py`
 
 Persistence helpers for staged ingestion artifacts (JSONL).
 
@@ -2644,139 +2218,41 @@ write_shadow_records_jsonl(records: list[ShadowRecord], path: Path, *, overwrite
 
 Write shadow records jsonl.
 
-## `contextunity.brain.ingestion.rag.upload_providers`
+## `contextunity.brain.ingestion.taxonomy_enricher`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/__init__.py`
+Path: `services/brain/src/contextunity/brain/ingestion/taxonomy_enricher.py`
 
-Upload providers for ingestion pipeline.
+Taxonomy-only enrichment for shadow records.
 
-### Function `get_provider`
-
-```python
-get_provider(config: RagIngestionConfig) -> UploadProvider
-```
-
-Get upload provider instance based on config.
-
-## `contextunity.brain.ingestion.rag.upload_providers.base`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/base.py`
-
-Abstract base class for upload providers.
-
-### Class `UploadProvider`
+### Class `TaxonomyEnricher`
 
 ```python
-class UploadProvider
+class TaxonomyEnricher
 ```
 
-Abstract base class for upload providers.
+Project configured taxonomy terms into private shadow-record enrichment.
 
-### Class `UploadResult`
+## `contextunity.brain.ingestion.taxonomy_enricher.TaxonomyEnricher`
+
+Path: `services/brain/src/contextunity/brain/ingestion/taxonomy_enricher.py`
+
+### Function `get_context`
 
 ```python
-class UploadResult
+get_context(text_chunk: str) -> TaxonomyEnrichmentResult
 ```
 
-Result of an upload operation.
+Return deterministic taxonomy matches without graph neighbors or facts.
 
-## `contextunity.brain.ingestion.rag.upload_providers.base.UploadProvider`
+## `contextunity.brain.ingestion.utils`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/base.py`
-
-### Function `get_config_summary`
-
-```python
-get_config_summary() -> dict[str, str]
-```
-
-Get summary of current configuration for logging.
-
-### Function `upload_and_index`
-
-```python
-upload_and_index(local_path: Path, *, wait: bool = False) -> UploadResult
-```
-
-Upload file and trigger indexing.
-
-## `contextunity.brain.ingestion.rag.upload_providers.gcloud`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/gcloud.py`
-
-Google Cloud upload provider: GCS + Vertex AI Search.
-
-### Class `GCloudUploadProvider`
-
-```python
-class GCloudUploadProvider
-```
-
-Upload provider for Google Cloud (GCS + Vertex AI Search).
-
-## `contextunity.brain.ingestion.rag.upload_providers.gcloud.GCloudUploadProvider`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/gcloud.py`
-
-### Function `get_config_summary`
-
-```python
-get_config_summary() -> dict[str, str]
-```
-
-Get summary of current configuration for logging.
-
-### Function `upload_and_index`
-
-```python
-upload_and_index(local_path: Path, *, wait: bool = False) -> UploadResult
-```
-
-Upload JSONL to GCS and trigger Vertex AI Search import.
-
-## `contextunity.brain.ingestion.rag.upload_providers.postgres`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/postgres.py`
-
-Postgres upload provider: load JSONL into pgvector store.
-
-### Class `PostgresUploadProvider`
-
-```python
-class PostgresUploadProvider
-```
-
-Represent and manage Postgres Upload Provider logic within the system.
-
-## `contextunity.brain.ingestion.rag.upload_providers.postgres.PostgresUploadProvider`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/upload_providers/postgres.py`
-
-### Function `get_config_summary`
-
-```python
-get_config_summary() -> dict[str, str]
-```
-
-Retrieve the config summary information.
-
-### Function `upload_and_index`
-
-```python
-upload_and_index(local_path: Path, *, wait: bool = False) -> UploadResult
-```
-
-Upload and index.
-
-## `contextunity.brain.ingestion.rag.utils`
-
-Path: `services/brain/src/contextunity/brain/ingestion/rag/utils/__init__.py`
+Path: `services/brain/src/contextunity/brain/ingestion/utils/__init__.py`
 
 Ingestion utility modules.
 
-## `contextunity.brain.ingestion.rag.utils.keywords`
+## `contextunity.brain.ingestion.utils.keywords`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/utils/keywords.py`
+Path: `services/brain/src/contextunity/brain/ingestion/utils/keywords.py`
 
 Keyword taxonomy utilities.
 
@@ -2796,9 +2272,9 @@ load_keyword_taxonomy(path: Path | None = None) -> JsonDict | None
 
 Load keyword taxonomy.
 
-## `contextunity.brain.ingestion.rag.utils.llm`
+## `contextunity.brain.ingestion.utils.llm`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/utils/llm.py`
+Path: `services/brain/src/contextunity/brain/ingestion/utils/llm.py`
 
 LLM utilities for ingestion (no env access, no side effects).
 
@@ -2818,35 +2294,11 @@ llm_generate_async(*, core_cfg: BrainConfig, prompt: str, model: str, max_tokens
 
 Async version of llm_generate(). Safe to call from within an event loop.
 
-## `contextunity.brain.ingestion.rag.utils.records`
+## `contextunity.brain.ingestion.utils.records`
 
-Path: `services/brain/src/contextunity/brain/ingestion/rag/utils/records.py`
+Path: `services/brain/src/contextunity/brain/ingestion/utils/records.py`
 
-Record creation and JSONL utilities.
-
-### Class `VertexImportContent`
-
-```python
-class VertexImportContent
-```
-
-Represent and manage Vertex Import Content logic within the system.
-
-### Class `VertexImportRecord`
-
-```python
-class VertexImportRecord
-```
-
-Represent and manage Vertex Import Record logic within the system.
-
-### Function `create_record`
-
-```python
-create_record(record_id: str, content: str, source_type: str, title: str, metadata: JsonValue = {}) -> VertexImportRecord
-```
-
-Create a JSONL record for Vertex AI Search.
+Record identifiers and text-formatting helpers.
 
 ### Function `format_timestamp`
 
@@ -2862,7 +2314,7 @@ Format timestamp.
 generate_id(parts: str = ()) -> str
 ```
 
-Generate a stable MD5 hash ID from string parts.
+Generate a stable SHA-256 identifier from string parts.
 
 ### Function `slugify`
 
@@ -2871,14 +2323,6 @@ slugify(value: str, max_length: int = 50) -> str
 ```
 
 Convert string to URL-safe slug.
-
-### Function `write_jsonl`
-
-```python
-write_jsonl(records: Iterable[VertexImportRecord], destination: Path) -> int
-```
-
-Write jsonl.
 
 ## `contextunity.brain.payloads`
 
@@ -3024,14 +2468,6 @@ Path: `services/brain/src/contextunity/brain/payloads/knowledge.py`
 
 Payloads for Brain knowledge and canonical cell operations.
 
-### Class `CreateKGRelationPayload`
-
-```python
-class CreateKGRelationPayload
-```
-
-Payload for CreateKGRelation RPC.
-
 ### Class `DeleteDocumentationCellsPayload`
 
 ```python
@@ -3055,14 +2491,6 @@ class GetCellPayload
 ```
 
 Payload for GetCell RPC.
-
-### Class `GraphSearchPayload`
-
-```python
-class GraphSearchPayload
-```
-
-Payload for GraphSearch RPC.
 
 ### Class `IngestDocumentPayload`
 
@@ -3816,6 +3244,14 @@ authorize_request(*, authority: SearchCellsAuthority, request: SearchCellsReques
 
 Authorize tenant, docs/test policy, and descendant depth without clamping.
 
+### Function `authorize_scope`
+
+```python
+authorize_scope(*, authority: SearchCellsAuthority, tenant_id: str, scope: SearchScope, settings: SearchCellsPolicySettings) -> AuthorizedSearchScope
+```
+
+Mint the sole private search-scope capability for a verified caller.
+
 ## `contextunity.brain.search_cells.SearchCellsBulkhead`
 
 Path: `services/brain/src/contextunity/brain/search_cells.py`
@@ -3961,7 +3397,7 @@ Generate vectors in one configured, deployment-wide vector space.
 ### Function `run_coroutine_sync`
 
 ```python
-run_coroutine_sync(factory: Callable[{'cls': 'ExprList', 'elements': []}, Coroutine[object, object, _T]]) -> _T
+run_coroutine_sync(factory: Callable[[], Coroutine[object, object, _T]]) -> _T
 ```
 
 Run an async provider call only outside an active event loop.
@@ -4273,7 +3709,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/admin.py`
 ### Function `AdminGetAnalyticsSummary`
 
 ```python
-AdminGetAnalyticsSummary(request, context)
+AdminGetAnalyticsSummary(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Rich analytics summary with per-hour breakdown, token costs, tool usage.
@@ -4281,7 +3717,7 @@ Rich analytics summary with per-hour breakdown, token costs, tool usage.
 ### Function `AdminGetCells`
 
 ```python
-AdminGetCells(request, context)
+AdminGetCells(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 List cells with optional tenant/kind filter (cross-tenant).
@@ -4289,7 +3725,7 @@ List cells with optional tenant/kind filter (cross-tenant).
 ### Function `AdminGetFilterOptions`
 
 ```python
-AdminGetFilterOptions(request, context)
+AdminGetFilterOptions(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Distinct filter values from execution traces for admin UI dropdowns.
@@ -4297,7 +3733,7 @@ Distinct filter values from execution traces for admin UI dropdowns.
 ### Function `AdminGetMemoryLayerStats`
 
 ```python
-AdminGetMemoryLayerStats(request, context)
+AdminGetMemoryLayerStats(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Cross-tenant memory layer stats.
@@ -4305,7 +3741,7 @@ Cross-tenant memory layer stats.
 ### Function `AdminGetSessionTraces`
 
 ```python
-AdminGetSessionTraces(request, context)
+AdminGetSessionTraces(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Fetch all traces for a given session_id (cross-tenant, admin-only).
@@ -4313,7 +3749,7 @@ Fetch all traces for a given session_id (cross-tenant, admin-only).
 ### Function `AdminGetSystemAnalytics`
 
 ```python
-AdminGetSystemAnalytics(request, context)
+AdminGetSystemAnalytics(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Cross-tenant system analytics aggregates.
@@ -4321,15 +3757,15 @@ Cross-tenant system analytics aggregates.
 ### Function `AdminGetTraceDetails`
 
 ```python
-AdminGetTraceDetails(request, context)
+AdminGetTraceDetails(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
-Get full trace details by trace_id (cross-tenant, admin-only).
+Get full trace details scoped to the resolved tenant.
 
 ### Function `AdminSearchTraces`
 
 ```python
-AdminSearchTraces(request, context)
+AdminSearchTraces(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Cross-tenant trace search using canonical storage-backed filters.
@@ -4337,7 +3773,7 @@ Cross-tenant trace search using canonical storage-backed filters.
 ### Function `ListTenants`
 
 ```python
-ListTenants(request, context)
+ListTenants(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 List tenants the caller may administer.
@@ -4363,7 +3799,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/blackboard.py`
 ### Function `PruneExpiredBlackboard`
 
 ```python
-PruneExpiredBlackboard(request, context)
+PruneExpiredBlackboard(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Prune expired Blackboard records for one tenant.
@@ -4371,7 +3807,7 @@ Prune expired Blackboard records for one tenant.
 ### Function `ReadBlackboard`
 
 ```python
-ReadBlackboard(request, context)
+ReadBlackboard(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Read blackboard records by UUID(s) — strictly batched.
@@ -4379,7 +3815,7 @@ Read blackboard records by UUID(s) — strictly batched.
 ### Function `WriteBlackboard`
 
 ```python
-WriteBlackboard(request, context)
+WriteBlackboard(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Write data to the blackboard, return UUID reference.
@@ -4388,7 +3824,7 @@ Write data to the blackboard, return UUID reference.
 
 Path: `services/brain/src/contextunity/brain/service/handlers/cell_edges.py`
 
-Retained Phase 5 CellEdge traversal and relation handlers.
+Canonical CellEdge ContextUnit handlers owned by Brain policy.
 
 ### Class `CellEdgeHandlersMixin`
 
@@ -4396,27 +3832,35 @@ Retained Phase 5 CellEdge traversal and relation handlers.
 class CellEdgeHandlersMixin
 ```
 
-Current graph surface retained until the Phase 5 CellEdge replacement.
+Thin gRPC adapters for the Brain-owned revisioned CellEdge use case.
 
 ## `contextunity.brain.service.handlers.cell_edges.CellEdgeHandlersMixin`
 
 Path: `services/brain/src/contextunity/brain/service/handlers/cell_edges.py`
 
-### Function `CreateKGRelation`
+### Function `CreateCellEdges`
 
 ```python
-CreateKGRelation(request, context)
+CreateCellEdges(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
-Create one retained CellEdge relation under tenant authority.
+Decode exactly once, authorize the tenant selector, then create atomically.
 
-### Function `GraphSearch`
+### Function `ReviseCellEdges`
 
 ```python
-GraphSearch(request, context)
+ReviseCellEdges(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
-Traverse bounded current CellEdge rows from explicit entrypoints.
+Decode exactly once, authorize the tenant selector, then revise atomically.
+
+### Function `TraverseCellGraph`
+
+```python
+TraverseCellGraph(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
+```
+
+Return only current authorized topology; no Cell content is projected.
 
 ## `contextunity.brain.service.handlers.cell_search`
 
@@ -4439,7 +3883,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/cell_search.py`
 ### Function `SearchCells`
 
 ```python
-SearchCells(request, context) -> AsyncIterator
+SearchCells(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 Validate transport identity and encode one strict result stream.
@@ -4465,7 +3909,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/cell_write.py`
 ### Function `DeleteDocumentationCells`
 
 ```python
-DeleteDocumentationCells(request, context)
+DeleteDocumentationCells(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Delete exact `_doc` cells only when every observed hash still matches.
@@ -4473,7 +3917,7 @@ Delete exact `_doc` cells only when every observed hash still matches.
 ### Function `GetCell`
 
 ```python
-GetCell(request, context)
+GetCell(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Get one canonical BrainCell by id.
@@ -4481,7 +3925,7 @@ Get one canonical BrainCell by id.
 ### Function `IngestDocument`
 
 ```python
-IngestDocument(request, context)
+IngestDocument(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Run the explicit document enrichment and ingestion pipeline.
@@ -4489,7 +3933,7 @@ Run the explicit document enrichment and ingestion pipeline.
 ### Function `QueryCells`
 
 ```python
-QueryCells(request, context) -> AsyncIterator
+QueryCells(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 Query canonical BrainCells through bounded direct filters.
@@ -4497,7 +3941,7 @@ Query canonical BrainCells through bounded direct filters.
 ### Function `UpsertCell`
 
 ```python
-UpsertCell(request, context)
+UpsertCell(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Upsert one canonical BrainCell with content-hash idempotency.
@@ -4523,7 +3967,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/commerce.py`
 ### Function `MatchDuckDB`
 
 ```python
-MatchDuckDB(request, context)
+MatchDuckDB(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Execute high-speed DuckDB string/fuzzy matching on Parquet files fetched from S3.
@@ -4549,7 +3993,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/embedding.py`
 ### Function `ClaimCellEmbeddingJobs`
 
 ```python
-ClaimCellEmbeddingJobs(request, context)
+ClaimCellEmbeddingJobs(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Lease reference-only jobs for a tenant-scoped Worker sweep.
@@ -4557,7 +4001,7 @@ Lease reference-only jobs for a tenant-scoped Worker sweep.
 ### Function `EmbedClaimedCell`
 
 ```python
-EmbedClaimedCell(request, context)
+EmbedClaimedCell(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Generate and persist one vector for a valid lease.
@@ -4565,7 +4009,7 @@ Generate and persist one vector for a valid lease.
 ### Function `EnqueueCellEmbedding`
 
 ```python
-EnqueueCellEmbedding(request, context)
+EnqueueCellEmbedding(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Durably enqueue a current cell hash without invoking a provider.
@@ -4573,7 +4017,7 @@ Durably enqueue a current cell hash without invoking a provider.
 ### Function `FailCellEmbeddingJob`
 
 ```python
-FailCellEmbeddingJob(request, context)
+FailCellEmbeddingJob(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Record one terminal failure after Worker retry exhaustion.
@@ -4581,7 +4025,7 @@ Record one terminal failure after Worker retry exhaustion.
 ### Function `GetCellEmbeddingStatus`
 
 ```python
-GetCellEmbeddingStatus(request, context)
+GetCellEmbeddingStatus(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Read truthful status and vector presence for one cell.
@@ -4589,7 +4033,7 @@ Read truthful status and vector presence for one cell.
 ### Function `GetEmbeddingCapability`
 
 ```python
-GetEmbeddingCapability(request, context)
+GetEmbeddingCapability(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Report gate and storage readiness without invoking the embedder.
@@ -4615,7 +4059,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/memory.py`
 ### Function `AppendConversationRecord`
 
 ```python
-AppendConversationRecord(request, context)
+AppendConversationRecord(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Append one immutable tenant/user-scoped conversation record.
@@ -4623,7 +4067,7 @@ Append one immutable tenant/user-scoped conversation record.
 ### Function `ApplyConversationRetention`
 
 ```python
-ApplyConversationRetention(request, context)
+ApplyConversationRetention(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Apply explicit owner retention with immutable evidence fields.
@@ -4631,7 +4075,7 @@ Apply explicit owner retention with immutable evidence fields.
 ### Function `ApplyExecutionTraceRetention`
 
 ```python
-ApplyExecutionTraceRetention(request, context)
+ApplyExecutionTraceRetention(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Apply terminal Execution Trace retention without conversation selectors.
@@ -4639,7 +4083,7 @@ Apply terminal Execution Trace retention without conversation selectors.
 ### Function `GetConversationHistoryStats`
 
 ```python
-GetConversationHistoryStats(request, context)
+GetConversationHistoryStats(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Return content-free tenant statistics.
@@ -4647,7 +4091,7 @@ Return content-free tenant statistics.
 ### Function `QueryConversationHistory`
 
 ```python
-QueryConversationHistory(request, context) -> AsyncIterator
+QueryConversationHistory(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 Return one bounded canonical history projection.
@@ -4671,7 +4115,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/outcomes.py`
 ### Function `ReportOutcomeObservation`
 
 ```python
-ReportOutcomeObservation(request, context)
+ReportOutcomeObservation(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ## `contextunity.brain.service.handlers.synapses`
@@ -4695,7 +4139,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/synapses.py`
 ### Function `QuerySynapses`
 
 ```python
-QuerySynapses(request, context) -> AsyncIterator
+QuerySynapses(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 Query BrainSynapses, ranked by q_composite and bounded by limit.
@@ -4703,7 +4147,7 @@ Query BrainSynapses, ranked by q_composite and bounded by limit.
 ### Function `RecordSynapse`
 
 ```python
-RecordSynapse(request, context)
+RecordSynapse(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Record one BrainSynapse learning trace.
@@ -4711,7 +4155,7 @@ Record one BrainSynapse learning trace.
 ### Function `UpdateSynapseQ`
 
 ```python
-UpdateSynapseQ(request, context)
+UpdateSynapseQ(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Update Q-values/fault/status on one tenant-owned Synapse.
@@ -4737,7 +4181,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/traces.py`
 ### Function `ArchiveExecutionTraceArtifact`
 
 ```python
-ArchiveExecutionTraceArtifact(request, context)
+ArchiveExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Offload one finalized artifact through Worker and commit cold state by CAS.
@@ -4745,7 +4189,7 @@ Offload one finalized artifact through Worker and commit cold state by CAS.
 ### Function `FinalizeExecutionTraceArtifact`
 
 ```python
-FinalizeExecutionTraceArtifact(request, context)
+FinalizeExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Finalize one visible model response through protected CAS storage.
@@ -4753,7 +4197,7 @@ Finalize one visible model response through protected CAS storage.
 ### Function `GetExecutionTraceArtifact`
 
 ```python
-GetExecutionTraceArtifact(request, context)
+GetExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Authorize, unprotect and return one bounded model-attempt detail.
@@ -4761,7 +4205,7 @@ Authorize, unprotect and return one bounded model-attempt detail.
 ### Function `GetTraces`
 
 ```python
-GetTraces(request, context) -> AsyncIterator
+GetTraces(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 Get agent traces with optional filters.
@@ -4769,7 +4213,7 @@ Get agent traces with optional filters.
 ### Function `LogTrace`
 
 ```python
-LogTrace(request, context)
+LogTrace(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Log an agent execution trace.
@@ -4777,7 +4221,7 @@ Log an agent execution trace.
 ### Function `PurgeExecutionTraceArtifact`
 
 ```python
-PurgeExecutionTraceArtifact(request, context)
+PurgeExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Apply one C0 lifecycle-profile CAS purge and preserve a tombstone.
@@ -4785,7 +4229,7 @@ Apply one C0 lifecycle-profile CAS purge and preserve a tombstone.
 ### Function `ReserveExecutionTraceArtifact`
 
 ```python
-ReserveExecutionTraceArtifact(request, context)
+ReserveExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Protect and reserve provider-bound request content before model egress.
@@ -4793,7 +4237,7 @@ Protect and reserve provider-bound request content before model egress.
 ### Function `RestoreExecutionTraceArtifact`
 
 ```python
-RestoreExecutionTraceArtifact(request, context)
+RestoreExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Restore one cold artifact through Worker with identity/digest CAS.
@@ -4819,49 +4263,49 @@ Path: `services/brain/src/contextunity/brain/service/handlers/udb.py`
 ### Function `GetDebugCase`
 
 ```python
-GetDebugCase(request, context)
+GetDebugCase(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ### Function `QueryDebugCases`
 
 ```python
-QueryDebugCases(request, context) -> AsyncIterator
+QueryDebugCases(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 ### Function `QueryRecurringFaults`
 
 ```python
-QueryRecurringFaults(request, context) -> AsyncIterator
+QueryRecurringFaults(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 ### Function `ReopenDebugCase`
 
 ```python
-ReopenDebugCase(request, context)
+ReopenDebugCase(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ### Function `ReportFaultOccurrence`
 
 ```python
-ReportFaultOccurrence(request, context)
+ReportFaultOccurrence(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ### Function `ReportMitigationAttempt`
 
 ```python
-ReportMitigationAttempt(request, context)
+ReportMitigationAttempt(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ### Function `ReportRecoveryEvidence`
 
 ```python
-ReportRecoveryEvidence(request, context)
+ReportRecoveryEvidence(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ### Function `ResolveDebugCase`
 
 ```python
-ResolveDebugCase(request, context)
+ResolveDebugCase(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ## `contextunity.brain.service.helpers`
@@ -4889,7 +4333,7 @@ Derive the canonical tenant_id for this RPC.
 ### Function `validate_tenant_access`
 
 ```python
-validate_tenant_access(token: ContextToken | None, tenant_id: str, _context, *, operation: Literal['read', 'write'] = 'read', record_kind: str | None = None) -> None
+validate_tenant_access(token: ContextToken | None, tenant_id: str, _context: grpc.ServicerContext, *, operation: Literal['read', 'write'] = 'read', record_kind: str | None = None) -> None
 ```
 
 Validate the token grants access to the specified tenant.
@@ -4897,7 +4341,7 @@ Validate the token grants access to the specified tenant.
 ### Function `validate_tenant_write_policy`
 
 ```python
-validate_tenant_write_policy(token: ContextToken | None, tenant_id: str, _context, *, content: str | None = None, cell_kind: str | None = None, source_type: str | None = None, visibility: CellVisibility | str | None = None, record_kind: str = 'cell') -> None
+validate_tenant_write_policy(token: ContextToken | None, tenant_id: str, _context: grpc.ServicerContext, *, content: str | None = None, cell_kind: str | None = None, source_type: str | None = None, visibility: CellVisibility | str | None = None, record_kind: str = 'cell') -> None
 ```
 
 Enforce reserved-tenant write rules after permission validation.
@@ -4905,7 +4349,7 @@ Enforce reserved-tenant write rules after permission validation.
 ### Function `validate_token_for_read`
 
 ```python
-validate_token_for_read(_unit: ContextUnit, token: ContextToken | None, _context, *, required_permission: str | None = None) -> None
+validate_token_for_read(_request: object, token: ContextToken | None, _context: grpc.ServicerContext, *, required_permission: str | None = None) -> None
 ```
 
 Validate ContextToken for read operations.
@@ -4913,7 +4357,7 @@ Validate ContextToken for read operations.
 ### Function `validate_token_for_write`
 
 ```python
-validate_token_for_write(_unit: ContextUnit, token: ContextToken | None, _context, *, required_permission: str | None = None) -> None
+validate_token_for_write(_request: object, token: ContextToken | None, _context: grpc.ServicerContext, *, required_permission: str | None = None) -> None
 ```
 
 Validate ContextToken for write operations.
@@ -4921,7 +4365,7 @@ Validate ContextToken for write operations.
 ### Function `validate_user_access`
 
 ```python
-validate_user_access(token: ContextToken | None, user_id: str | None, _context) -> None
+validate_user_access(token: ContextToken | None, user_id: str | None, _context: grpc.ServicerContext) -> None
 ```
 
 Validate the token grants access to the specified user_id.
@@ -4952,7 +4396,7 @@ Local factory for ContextBrain gracefully degraded execution.
 class LocalBrainServer
 ```
 
-gRPC server wrapper with local Blackboard maintenance lifecycle.
+gRPC server wrapper with local bounded maintenance lifecycle.
 
 ### Function `create_local_brain`
 
@@ -5097,7 +4541,7 @@ Path: `services/brain/src/contextunity/brain/service/nlp.py`
 ### Function `extract`
 
 ```python
-extract(text: str, top_n: int = 5, ngram_range: tuple[int, int] = {'cls': 'ExprTuple', 'elements': ['1', '2'], 'implicit': False}, diversity: float = 0.5) -> list[str]
+extract(text: str, top_n: int = 5, ngram_range: tuple[int, int] = (1, 2), diversity: float = 0.5) -> list[str]
 ```
 
 Extract topics/keywords from text.
@@ -5288,6 +4732,110 @@ Path: `services/brain/src/contextunity/brain/storage/__init__.py`
 
 Unified Storage Layer for contextunity.brain.
 
+## `contextunity.brain.storage._cell_edge_migration_common`
+
+Path: `services/brain/src/contextunity/brain/storage/_cell_edge_migration_common.py`
+
+Shared deterministic CellEdge migration reconciliation.
+
+### Class `CanonicalCellEdge`
+
+```python
+class CanonicalCellEdge
+```
+
+### Class `LegacyCellEdge`
+
+```python
+class LegacyCellEdge
+```
+
+### Class `MigrationDecision`
+
+```python
+class MigrationDecision
+```
+
+### Function `eligible_endpoint_cell`
+
+```python
+eligible_endpoint_cell(row: Mapping[str, object] | sqlite3.Row) -> UUID | None
+```
+
+### Function `legacy_row_digest`
+
+```python
+legacy_row_digest(row: LegacyCellEdge) -> str
+```
+
+### Function `metadata_value`
+
+```python
+metadata_value(value: object) -> object
+```
+
+### Function `migration_report`
+
+```python
+migration_report(decisions: Iterable[MigrationDecision]) -> dict[str, object]
+```
+
+### Function `parse_uuid`
+
+```python
+parse_uuid(value: str) -> UUID | None
+```
+
+### Function `postgres_cell_edge_rls_targets`
+
+```python
+postgres_cell_edge_rls_targets() -> tuple[tuple[str, str], ...]
+```
+
+Return table and policy identifiers for the offline cutover's RLS DDL.
+
+### Function `reconcile_legacy_edges`
+
+```python
+reconcile_legacy_edges(rows: Iterable[LegacyCellEdge], *, canonical_cells: set[tuple[str, UUID]], aliases: Mapping[tuple[str, str], tuple[UUID, ...]]) -> tuple[MigrationDecision, ...]
+```
+
+Classify every legacy row without inventing cells, relations, or evidence.
+
+### Function `write_json_artifact`
+
+```python
+write_json_artifact(path: Path, value: object) -> None
+```
+
+## `contextunity.brain.storage._cell_edge_migration_postgres`
+
+Path: `services/brain/src/contextunity/brain/storage/_cell_edge_migration_postgres.py`
+
+PostgreSQL CellEdge offline migration.
+
+### Function `migrate_postgres_legacy_cell_edges`
+
+```python
+migrate_postgres_legacy_cell_edges(*, dsn: str, schema: str, backup_path: Path, report_path: Path) -> dict[str, object]
+```
+
+Replace one PostgreSQL legacy edge table after complete reconciliation.
+
+## `contextunity.brain.storage._cell_edge_migration_sqlite`
+
+Path: `services/brain/src/contextunity/brain/storage/_cell_edge_migration_sqlite.py`
+
+SQLite CellEdge offline migration.
+
+### Function `migrate_sqlite_legacy_cell_edges`
+
+```python
+migrate_sqlite_legacy_cell_edges(*, db_path: Path, backup_path: Path, report_path: Path) -> dict[str, object]
+```
+
+Replace one SQLite legacy edge table after complete offline reconciliation.
+
 ## `contextunity.brain.storage.admin_factory`
 
 Path: `services/brain/src/contextunity/brain/storage/admin_factory.py`
@@ -5302,6 +4850,26 @@ create_admin_ops(storage: object) -> AdminQueryProtocol
 
 Return the admin query backend matching ``storage``.
 
+## `contextunity.brain.storage.braincell_hash_preflight`
+
+Path: `services/brain/src/contextunity/brain/storage/braincell_hash_preflight.py`
+
+Fail-closed validation for durable BrainCell identity hashes.
+
+### Function `validate_persisted_braincell_content_hash`
+
+```python
+validate_persisted_braincell_content_hash(*, tenant_id: str, user_id: str | None, cell_kind: str, source_type: str | None, content: str, metadata: JsonDict, content_hash: str | None) -> None
+```
+
+Reject one durable row whose hash is not the Core-owned canonical value.
+
+## `contextunity.brain.storage.cell_edge_migration`
+
+Path: `services/brain/src/contextunity/brain/storage/cell_edge_migration.py`
+
+Offline reconciliation of legacy composite graph rows into CellEdges.
+
 ## `contextunity.brain.storage.contracts`
 
 Path: `services/brain/src/contextunity/brain/storage/contracts.py`
@@ -5315,6 +4883,46 @@ class BrainStorageProtocol
 ```
 
 Minimum storage interface consumed by Brain gRPC handlers.
+
+## `contextunity.brain.storage.contracts.BrainStorageProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/contracts.py`
+
+### Function `create_cell_edges`
+
+```python
+create_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None, request: CreateCellEdgesInput) -> CellEdgeBatchResult
+```
+
+### Function `revise_cell_edges`
+
+```python
+revise_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None, request: ReviseCellEdgesInput, allowed_relations: tuple[CellRelation, ...]) -> CellEdgeBatchResult
+```
+
+### Function `traverse_cell_graph`
+
+```python
+traverse_cell_graph(*, authorized_scope: AuthorizedSearchScope, project_id: str | None, request: TraverseCellGraphInput, allowed_relations: tuple[CellRelation, ...]) -> CellGraphTraversal
+```
+
+### Function `validate_cell_edge_endpoints`
+
+```python
+validate_cell_edge_endpoints(*, tenant_id: str, user_id: str | None, endpoint_pairs: tuple[tuple[UUID, UUID], ...]) -> tuple[bool, ...]
+```
+
+### Function `validate_cell_edge_evidence`
+
+```python
+validate_cell_edge_evidence(*, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...]) -> bool
+```
+
+### Function `validate_cell_edge_revision_targets`
+
+```python
+validate_cell_edge_revision_targets(*, tenant_id: str, user_id: str | None, edge_ids: tuple[UUID, ...]) -> tuple[bool, ...]
+```
 
 ## `contextunity.brain.storage.duckdb_store`
 
@@ -5404,343 +5012,147 @@ first_row(rows: list[JsonDict]) -> JsonDict | None
 
 Return the one expected row without leaking positional access to callers.
 
-## `contextunity.brain.storage.gcs`
-
-Path: `services/brain/src/contextunity/brain/storage/gcs.py`
-
-GCS provider (storage sink) - placeholder.
-
-### Class `GCSProvider`
-
-```python
-class GCSProvider
-```
-
-Represent and manage G C S Provider logic within the system.
-
-## `contextunity.brain.storage.gcs.GCSProvider`
-
-Path: `services/brain/src/contextunity/brain/storage/gcs.py`
-
-### Function `sink`
-
-```python
-sink(envelope: ContextUnit, *, token: ContextToken) -> None
-```
-
-Sink.
-
-### Function `write`
-
-```python
-write(data: ContextUnit, *, token: ContextToken) -> None
-```
-
-Write.
-
-## `contextunity.brain.storage.portable`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/__init__.py`
-
-Portable Archive public API.
-
-## `contextunity.brain.storage.portable.importer`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/importer.py`
-
-Portable Archive importer.
-
-### Class `ImportReport`
-
-```python
-class ImportReport
-```
-
-### Class `ImportResult`
-
-```python
-class ImportResult
-```
-
-Accumulates import results and errors.
-
-### Class `TraceImportStore`
-
-```python
-class TraceImportStore
-```
-
-Exact storage boundary needed by portable Trace import.
-
-### Function `import_portable_archive`
-
-```python
-import_portable_archive(store: BrainStorageProtocol, archive_path: Path, *, tenant_map: dict[str, str] | None = None, dry_run: bool = True) -> ImportReport
-```
-
-Import a portable archive into a target store.
-
-## `contextunity.brain.storage.portable.importer.ImportResult`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/importer.py`
-
-### Function `fail`
-
-```python
-fail(rtype: str, rec_id: str, err: Exception) -> None
-```
-
-### Function `inc`
-
-```python
-inc(rtype: str) -> None
-```
-
-## `contextunity.brain.storage.portable.importer.TraceImportStore`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/importer.py`
-
-### Function `finalize_execution_trace`
-
-```python
-finalize_execution_trace(*, terminal_trace: JsonDict) -> JsonDict
-```
-
-### Function `log_trace`
-
-```python
-log_trace(*, tenant_id: str, agent_id: str, session_id: str | None = None, user_id: str | None = None, graph_name: str | None = None, tool_calls: list[JsonDict] | None = None, token_usage: JsonDict | None = None, timing_ms: int | None = None, security_flags: JsonDict | None = None, metadata: JsonDict | None = None, provenance: list[str] | None = None) -> str
-```
-
-## `contextunity.brain.storage.portable.models`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/models.py`
-
-Pydantic models for the current Portable Archive records.
-
-### Class `BlackboardRecord`
-
-```python
-class BlackboardRecord
-```
-
-Represent and manage Blackboard Record logic within the system.
-
-### Class `CellEdgeRecord`
-
-```python
-class CellEdgeRecord
-```
-
-Represent and manage CellEdge Record logic within the system.
-
-### Class `CellRecord`
-
-```python
-class CellRecord
-```
-
-Canonical BrainCell archive record.
-
-### Class `ConversationArchiveRecord`
-
-```python
-class ConversationArchiveRecord
-```
-
-Canonical Conversation History portable record.
-
-### Class `EmbeddingRecord`
-
-```python
-class EmbeddingRecord
-```
-
-Represent and manage Embedding Record logic within the system.
-
-### Class `OutcomeObservationArchiveRecord`
-
-```python
-class OutcomeObservationArchiveRecord
-```
-
-Immutable delayed outcome and its original Brain resolution receipt.
-
-### Class `PortableManifest`
-
-```python
-class PortableManifest
-```
-
-Archive manifest — validated before any import.
-
-### Class `SynapseRecord`
-
-```python
-class SynapseRecord
-```
-
-Represent and manage BrainSynapse archive records.
-
-### Class `TraceRecord`
-
-```python
-class TraceRecord
-```
-
-Represent and manage Trace Record logic within the system.
-
-### Function `parse_record`
-
-```python
-parse_record(line: str) -> BaseModel
-```
-
-Parse a JSONL line into the appropriate record model.
-
-## `contextunity.brain.storage.portable.models.TraceRecord`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/models.py`
-
-### Function `validate_closed_execution_trace_steps`
-
-```python
-validate_closed_execution_trace_steps() -> 'TraceRecord'
-```
-
-Canonicalize closed v3+ steps before a portable backend persists them.
-
-## `contextunity.brain.storage.portable.reader`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/reader.py`
-
-Portable Archive reader and validator.
-
-### Class `BrainPortableArchiveReader`
-
-```python
-class BrainPortableArchiveReader
-```
-
-Reads and validates a portable archive.
-
-## `contextunity.brain.storage.portable.reader.BrainPortableArchiveReader`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/reader.py`
-
-### Function `iter_embeddings`
-
-```python
-iter_embeddings() -> dict[str, list[float]]
-```
-
-Load embeddings as ref → vector map.
-
-### Function `iter_records`
-
-```python
-iter_records()
-```
-
-Yield parsed records from the archive.
-
-### Function `validate`
-
-```python
-validate() -> list[str]
-```
-
-Dry-run validation. Returns list of errors (empty = valid).
-
-## `contextunity.brain.storage.portable.sqlite_export`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/sqlite_export.py`
-
-Shared SQLite portable export/import typing guards.
-
-### Class `SqlitePortableExport`
-
-```python
-class SqlitePortableExport
-```
-
-SQLite store surface used for direct table export/import.
-
-### Function `is_sqlite_export_store`
-
-```python
-is_sqlite_export_store(store: object) -> TypeGuard[SqlitePortableExport]
-```
-
-## `contextunity.brain.storage.portable.sqlite_export.SqlitePortableExport`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/sqlite_export.py`
-
-### Function `get_sqlite_connection`
-
-```python
-get_sqlite_connection()
-```
-
-### Function `has_sqlite_vec`
-
-```python
-has_sqlite_vec() -> bool
-```
-
-## `contextunity.brain.storage.portable.writer`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/writer.py`
-
-Portable Archive writer.
-
-### Class `BrainPortableArchiveWriter`
-
-```python
-class BrainPortableArchiveWriter
-```
-
-Writes a portable archive from a storage backend.
-
-## `contextunity.brain.storage.portable.writer.BrainPortableArchiveWriter`
-
-Path: `services/brain/src/contextunity/brain/storage/portable/writer.py`
-
-### Function `export`
-
-```python
-export(store: BrainStorageProtocol, tenant_ids: list[str]) -> PortableManifest
-```
-
-Export selected tenants from store to archive directory.
-
 ## `contextunity.brain.storage.postgres`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/__init__.py`
 
 PostgreSQL storage subpackage.
 
-## `contextunity.brain.storage.postgres.kg_queries`
+## `contextunity.brain.storage.postgres._schema_braincell_hashes`
 
-Path: `services/brain/src/contextunity/brain/storage/postgres/kg_queries.py`
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_braincell_hashes.py`
 
-Knowledge graph queries (Postgres).
+PostgreSQL startup preflight for canonical BrainCell content hashes.
 
-### Function `fetch_kg_facts`
-
-```python
-fetch_kg_facts(*, conn: PgConnection, tenant_id: str, entrypoints: Iterable[str], allowed_relations: list[str] | None, max_depth: int, max_facts: int) -> list[tuple[str, str, str]]
-```
-
-Fetch kg facts.
-
-### Function `graph_search`
+### Function `validate_braincell_hashes`
 
 ```python
-graph_search(*, conn: PgConnection, tenant_id: str, entrypoint_ids: list[str], allowed_relations: list[str] | None, max_hops: int, max_results: int = 200) -> GraphTraversalResult
+validate_braincell_hashes(conn: AsyncConnection[object]) -> None
 ```
 
-Structural graph traversal returning nodes and edges.
+Validate every durable Cell before the service accepts traffic.
+
+## `contextunity.brain.storage.postgres._schema_cell_edges`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_cell_edges.py`
+
+Canonical PostgreSQL CellEdge DDL shared by bootstrap and offline cutover.
+
+### Function `cell_edge_schema`
+
+```python
+cell_edge_schema(*, if_not_exists: bool) -> list[str]
+```
+
+Return the sole PostgreSQL CellEdge table and index definitions.
+
+## `contextunity.brain.storage.postgres._schema_conversation_preflight`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_conversation_preflight.py`
+
+PostgreSQL legacy conversation preflight SQL.
+
+### Function `legacy_conversation_preflight_sql`
+
+```python
+legacy_conversation_preflight_sql() -> str
+```
+
+Return the atomic PostgreSQL legacy Conversation History preflight.
+
+## `contextunity.brain.storage.postgres._schema_core`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_core.py`
+
+PostgreSQL canonical Cell and CellEdge schema.
+
+### Function `core_schema`
+
+```python
+core_schema(vector_dim: int) -> list[str]
+```
+
+Core Brain tables - always required.
+
+## `contextunity.brain.storage.postgres._schema_domains`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_domains.py`
+
+PostgreSQL Blackboard, Synapse, and UDB schema families.
+
+### Function `blackboard_schema`
+
+```python
+blackboard_schema(vector_dim: int) -> list[str]
+```
+
+Blackboard scratch data table — Flat Memory Phase A.
+
+### Function `synapses_schema`
+
+```python
+synapses_schema(vector_dim: int) -> list[str]
+```
+
+Synapses table — Flat Memory Phase B.
+
+### Function `udb_schema`
+
+```python
+udb_schema() -> list[str]
+```
+
+Return UDB tables; they are a separate negative-experience authority.
+
+## `contextunity.brain.storage.postgres._schema_preflight`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_preflight.py`
+
+PostgreSQL breaking physical-name preflight.
+
+### Function `preflight_rename_sql`
+
+```python
+preflight_rename_sql() -> list[str]
+```
+
+Breaking preflight: rename legacy physical names to canonical names.
+
+## `contextunity.brain.storage.postgres._schema_rls`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_rls.py`
+
+PostgreSQL tenant RLS policy statements.
+
+### Function `rls_policies`
+
+```python
+rls_policies() -> list[str]
+```
+
+Row-Level Security policies for tenant isolation.
+
+## `contextunity.brain.storage.postgres._schema_upgrades`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_upgrades.py`
+
+PostgreSQL canonical column and constraint upgrades.
+
+### Function `column_backfill`
+
+```python
+column_backfill() -> list[str]
+```
+
+Idempotent column additions for tables that already exist.
+
+### Function `constraint_upgrades`
+
+```python
+constraint_upgrades() -> list[str]
+```
+
+Idempotent constraint updates for evolved schemas.
 
 ## `contextunity.brain.storage.postgres.models`
 
@@ -5756,45 +5168,13 @@ class BrainStorageInterface
 
 Abstract interface for knowledge storage.
 
-### Class `GraphEdge`
+### Class `CellSearchResult`
 
 ```python
-class GraphEdge
+class CellSearchResult
 ```
 
-An edge connecting nodes in the knowledge graph.
-
-### Class `GraphNode`
-
-```python
-class GraphNode
-```
-
-A node in the knowledge graph.
-
-### Class `GraphTraversalEdge`
-
-```python
-class GraphTraversalEdge
-```
-
-Edge projection returned by structural graph traversal.
-
-### Class `GraphTraversalNode`
-
-```python
-class GraphTraversalNode
-```
-
-Node projection returned by structural graph traversal.
-
-### Class `GraphTraversalResult`
-
-```python
-class GraphTraversalResult
-```
-
-Result of ``graph_search`` — nodes and traversed edges.
+Result from hybrid search.
 
 ### Class `ScopePath`
 
@@ -5804,13 +5184,13 @@ class ScopePath
 
 Hierarchical memory scope using ltree-compatible path.
 
-### Class `SearchResult`
+### Class `StoredCell`
 
 ```python
-class SearchResult
+class StoredCell
 ```
 
-Result from hybrid search.
+Storage projection for one BrainCell returned by internal search.
 
 ## `contextunity.brain.storage.postgres.models.BrainStorageInterface`
 
@@ -5819,66 +5199,16 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[CellSearchResult]
 ```
 
 Perform hybrid (semantic + keyword) search over the vector storage.
-
-### Function `upsert_graph`
-
-```python
-upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
-```
-
-Insert or update LangGraph graph definitions.
-
-## `contextunity.brain.storage.postgres.provider`
-
-Path: `services/brain/src/contextunity/brain/storage/postgres/provider.py`
-
-Postgres provider (storage + retrieval).
-
-### Class `PostgresProvider`
-
-```python
-class PostgresProvider
-```
-
-Represent and manage Postgres Provider logic within the system.
-
-## `contextunity.brain.storage.postgres.provider.PostgresProvider`
-
-Path: `services/brain/src/contextunity/brain/storage/postgres/provider.py`
-
-### Function `read`
-
-```python
-read(query: str, *, limit: int = 5, filters: JsonDict | None = None, token: ContextToken) -> list[ContextUnit]
-```
-
-Read/search from Postgres knowledge store.
-
-### Function `sink`
-
-```python
-sink(envelope: ContextUnit, *, token: ContextToken) -> None
-```
-
-Sink.
-
-### Function `write`
-
-```python
-write(data: ContextUnit, *, token: ContextToken) -> None
-```
-
-Write.
 
 ## `contextunity.brain.storage.postgres.schema`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/schema.py`
 
-Postgres schema DDL for knowledge store (pgvector + ltree).
+PostgreSQL schema facade assembled from bounded owner modules.
 
 ### Function `build_column_backfill_sql`
 
@@ -5886,7 +5216,7 @@ Postgres schema DDL for knowledge store (pgvector + ltree).
 build_column_backfill_sql() -> Sequence[str]
 ```
 
-Return ALTER TABLE statements that add columns missing from existing tables.
+Build idempotent column/backfill statements.
 
 ### Function `build_extension_sql`
 
@@ -5894,15 +5224,13 @@ Return ALTER TABLE statements that add columns missing from existing tables.
 build_extension_sql() -> Sequence[str]
 ```
 
-Return CREATE EXTENSION statements (require superuser).
-
 ### Function `build_preflight_rename_sql`
 
 ```python
 build_preflight_rename_sql() -> Sequence[str]
 ```
 
-Return the breaking preflight rename statements.
+Build fail-closed breaking-preflight statements.
 
 ### Function `build_rls_sql`
 
@@ -5910,7 +5238,7 @@ Return the breaking preflight rename statements.
 build_rls_sql() -> Sequence[str]
 ```
 
-Return RLS policy statements for tenant isolation.
+Build RLS role, policy, and grant statements.
 
 ### Function `build_schema_sql`
 
@@ -5918,7 +5246,7 @@ Return RLS policy statements for tenant isolation.
 build_schema_sql(*, vector_dim: int) -> Sequence[str]
 ```
 
-Build schema SQL statements.
+Build canonical table/index schema statements.
 
 ## `contextunity.brain.storage.postgres.store`
 
@@ -5933,6 +5261,194 @@ class PostgresBrainStore
 ```
 
 PostgreSQL knowledge store with pgvector and ltree support.
+
+## `contextunity.brain.storage.postgres.store._cell_edges_common`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/_cell_edges_common.py`
+
+Canonical revisioned CellEdge persistence for PostgreSQL.
+
+### Function `acquire_mutation_locks`
+
+```python
+acquire_mutation_locks(conn: PgConnection, lock_keys: set[str]) -> None
+```
+
+Serialize absent-row identity and command claims in a global key order.
+
+### Function `reject`
+
+```python
+reject(count: int, code: CellEdgeFaultCode, offender: int | None = None) -> CellEdgeBatchResult
+```
+
+### Function `reject_faults`
+
+```python
+reject_faults(count: int, faults: dict[int, CellEdgeFaultCode]) -> CellEdgeBatchResult
+```
+
+### Function `scope_allows`
+
+```python
+scope_allows(scope: SearchScope, scope_path: object) -> bool
+```
+
+### Function `scope_sql`
+
+```python
+scope_sql(alias: str, scope: SearchScope, parameter: str) -> tuple[str, dict[str, object]]
+```
+
+Return a parameterized scope predicate equivalent to ``_scope_allows``.
+
+### Function `visibility_sql`
+
+```python
+visibility_sql(alias: str) -> str
+```
+
+### Function `visible`
+
+```python
+visible(row: JsonDict, user_id: str | None) -> bool
+```
+
+## `contextunity.brain.storage.postgres.store._cell_edges_create`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/_cell_edges_create.py`
+
+PostgreSQL CellEdge create transaction.
+
+### Class `PostgresCellEdgeCreateLayer`
+
+```python
+class PostgresCellEdgeCreateLayer
+```
+
+## `contextunity.brain.storage.postgres.store._cell_edges_create.PostgresCellEdgeCreateLayer`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/_cell_edges_create.py`
+
+### Function `create_cell_edges`
+
+```python
+create_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None = None, request: CreateCellEdgesInput) -> CellEdgeBatchResult
+```
+
+Translate database failures into the portable batch-fault contract.
+
+## `contextunity.brain.storage.postgres.store._cell_edges_projection`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/_cell_edges_projection.py`
+
+PostgreSQL CellEdge projection and visibility loading.
+
+### Class `PostgresCellEdgeProjectionLayer`
+
+```python
+class PostgresCellEdgeProjectionLayer
+```
+
+## `contextunity.brain.storage.postgres.store._cell_edges_revise`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/_cell_edges_revise.py`
+
+PostgreSQL CellEdge revise transaction.
+
+### Class `PostgresCellEdgeReviseLayer`
+
+```python
+class PostgresCellEdgeReviseLayer
+```
+
+## `contextunity.brain.storage.postgres.store._cell_edges_revise.PostgresCellEdgeReviseLayer`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/_cell_edges_revise.py`
+
+### Function `revise_cell_edges`
+
+```python
+revise_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None = None, request: ReviseCellEdgesInput, allowed_relations: tuple[CellRelation, ...]) -> CellEdgeBatchResult
+```
+
+## `contextunity.brain.storage.postgres.store._cell_edges_traversal`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/_cell_edges_traversal.py`
+
+PostgreSQL CellEdge bounded traversal.
+
+### Class `PostgresCellEdgeTraversalLayer`
+
+```python
+class PostgresCellEdgeTraversalLayer
+```
+
+## `contextunity.brain.storage.postgres.store._cell_edges_traversal.PostgresCellEdgeTraversalLayer`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/_cell_edges_traversal.py`
+
+### Function `traverse_cell_graph`
+
+```python
+traverse_cell_graph(*, authorized_scope: AuthorizedSearchScope, project_id: str | None, request: TraverseCellGraphInput, allowed_relations: tuple[CellRelation, ...]) -> CellGraphTraversal
+```
+
+## `contextunity.brain.storage.postgres.store._cell_edges_validation`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/_cell_edges_validation.py`
+
+PostgreSQL CellEdge evidence and endpoint validation.
+
+### Class `PostgresCellEdgeValidationLayer`
+
+```python
+class PostgresCellEdgeValidationLayer
+```
+
+Persist logical heads and immutable revisions without merge or upsert semantics.
+
+### Function `cell_edge_evidence_visible`
+
+```python
+cell_edge_evidence_visible(conn: PgConnection, *, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...], lock: bool = False) -> bool
+```
+
+Resolve evidence through the transaction-owned validation implementation.
+
+## `contextunity.brain.storage.postgres.store._cell_edges_validation.PostgresCellEdgeValidationLayer`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/_cell_edges_validation.py`
+
+### Function `resolve_cell_edge_evidence`
+
+```python
+resolve_cell_edge_evidence(conn: PgConnection, *, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...], lock: bool = False) -> bool
+```
+
+Resolve closed refs in their tenant-local owner without an existence oracle.
+
+### Function `validate_cell_edge_endpoints`
+
+```python
+validate_cell_edge_endpoints(*, tenant_id: str, user_id: str | None, endpoint_pairs: tuple[tuple[UUID, UUID], ...]) -> tuple[bool, ...]
+```
+
+Preflight endpoint visibility before any evidence-owner lookup.
+
+### Function `validate_cell_edge_evidence`
+
+```python
+validate_cell_edge_evidence(*, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...]) -> bool
+```
+
+### Function `validate_cell_edge_revision_targets`
+
+```python
+validate_cell_edge_revision_targets(*, tenant_id: str, user_id: str | None, edge_ids: tuple[UUID, ...]) -> tuple[bool, ...]
+```
+
+Preflight edge and current endpoint visibility before evidence lookup.
 
 ## `contextunity.brain.storage.postgres.store.admin`
 
@@ -6003,7 +5519,7 @@ get_system_analytics(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ### Function `get_trace_details`
 
 ```python
-get_trace_details(trace_id: str) -> JsonDict | None
+get_trace_details(trace_id: str, *, tenant_id: str | None = None) -> JsonDict | None
 ```
 
 ### Function `get_trace_tenant`
@@ -6033,7 +5549,7 @@ search_traces(*, tenant_id: str | None, agent_id: str | None, status: str | None
 ### Function `upsert_cell`
 
 ```python
-upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
+upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str | None = None, source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
 ```
 
 ## `contextunity.brain.storage.postgres.store.base`
@@ -6062,35 +5578,13 @@ close() -> None
 
 Close the connection pool.
 
-### Function `delete_documentation_cells`
-
-```python
-delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
-```
-
-Atomically delete exact documentation chunks or preserve every chunk on conflict.
-
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+ensure_schema(*, vector_dim: int = DEFAULT_EMBEDDING_DIMENSION) -> None
 ```
 
 Ensure database schema and tables exist.
-
-### Function `get_cell`
-
-```python
-get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
-```
-
-### Function `query_cells`
-
-```python
-query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[JsonDict]
-```
-
-Query cells with filters (pg). Supports query_text via tsvector, metadata @> .
 
 ### Function `tenant_connection`
 
@@ -6099,14 +5593,6 @@ tenant_connection(tenant_id: str, user_id: str | None = None) -> AbstractAsyncCo
 ```
 
 Async context manager: pool connection with RLS tenant context.
-
-### Function `upsert_cell`
-
-```python
-upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
-```
-
-Upsert BrainCell with content_hash idempotency (pg).
 
 ### Function `vector_backend_available`
 
@@ -6157,6 +5643,68 @@ write_blackboard(*, tenant_id: str, scope_path: str, content: JsonDict, metadata
 ```
 
 Write a blackboard record, return its UUID.
+
+## `contextunity.brain.storage.postgres.store.cell_edges`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/cell_edges.py`
+
+Revisioned canonical CellEdge storage for the PostgreSQL backend.
+
+### Class `CellEdgesMixin`
+
+```python
+class CellEdgesMixin
+```
+
+Compose PostgreSQL CellEdge validation, mutation, and traversal storage.
+
+## `contextunity.brain.storage.postgres.store.cells`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/cells.py`
+
+Canonical BrainCell persistence and direct reads for PostgreSQL.
+
+### Class `CellsMixin`
+
+```python
+class CellsMixin
+```
+
+PostgreSQL implementation of canonical BrainCell operations.
+
+## `contextunity.brain.storage.postgres.store.cells.CellsMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/cells.py`
+
+### Function `delete_documentation_cells`
+
+```python
+delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
+```
+
+Atomically delete exact documentation chunks or preserve every chunk.
+
+### Function `get_cell`
+
+```python
+get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
+```
+
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[JsonDict]
+```
+
+Query canonical Cells with explicit public visibility parity.
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str | None = None, source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
+```
+
+Upsert BrainCell with content-hash idempotency.
 
 ## `contextunity.brain.storage.postgres.store.conversation_history`
 
@@ -6298,40 +5846,6 @@ terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error
 
 Mark a leased job terminally failed.
 
-## `contextunity.brain.storage.postgres.store.graph`
-
-Path: `services/brain/src/contextunity/brain/storage/postgres/store/graph.py`
-
-Knowledge graph operations.
-
-### Class `GraphMixin`
-
-```python
-class GraphMixin
-```
-
-Mixin for knowledge graph operations.
-
-## `contextunity.brain.storage.postgres.store.graph.GraphMixin`
-
-Path: `services/brain/src/contextunity/brain/storage/postgres/store/graph.py`
-
-### Function `graph_search`
-
-```python
-graph_search(*, tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> GraphTraversalResult
-```
-
-Structural graph traversal.
-
-### Function `upsert_graph`
-
-```python
-upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
-```
-
-Upsert knowledge graph nodes and edges.
-
 ## `contextunity.brain.storage.postgres.store.helpers`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/helpers.py`
@@ -6419,7 +5933,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[CellSearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -6739,7 +6253,7 @@ get_system_analytics(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ### Function `get_trace_details`
 
 ```python
-get_trace_details(trace_id: str) -> JsonDict | None
+get_trace_details(trace_id: str, *, tenant_id: str | None = None) -> JsonDict | None
 ```
 
 ### Function `get_trace_tenant`
@@ -6805,7 +6319,7 @@ Query BrainCells with optional filters.
 ### Function `upsert_cell`
 
 ```python
-upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
+upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str | None = None, source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
 ```
 
 Upsert a canonical BrainCell (idempotent on content_hash when supplied).
@@ -6868,18 +6382,10 @@ get_embedding_job(*, tenant_id: str, job_id: str, lease_id: str) -> JsonDict | N
 get_embedding_status(*, tenant_id: str, cell_id: str, content_hash: str | None, profile: str) -> JsonDict
 ```
 
-### Function `graph_search`
-
-```python
-graph_search(*, tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> GraphTraversalResult
-```
-
-Perform a graph traversal query starting from specific root entity IDs.
-
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[CellSearchResult]
 ```
 
 Execute a unified search combining vector similarity and keyword search.
@@ -6903,14 +6409,6 @@ Restore an archived vector for an existing canonical BrainCell.
 ```python
 terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error_code: str) -> JsonDict
 ```
-
-### Function `upsert_graph`
-
-```python
-upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
-```
-
-Insert or update entity nodes and relations in the Knowledge Graph.
 
 ## `contextunity.brain.storage.protocols.lifecycle`
 
@@ -6979,7 +6477,7 @@ Delete this tenant's execution traces older than the threshold.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+ensure_schema(*, vector_dim: int = DEFAULT_EMBEDDING_DIMENSION) -> None
 ```
 
 Create or migration-verify the database tables and indices.
@@ -7272,6 +6770,334 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/__init__.py`
 
 Modular SQLite-Vec storage backend for local Brain.
 
+## `contextunity.brain.storage.sqlite._cell_edges_common`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_cell_edges_common.py`
+
+Revisioned canonical CellEdge storage for the SQLite backend.
+
+### Function `cell_visible`
+
+```python
+cell_visible(row: sqlite3.Row, user_id: str | None) -> bool
+```
+
+### Function `encode_json`
+
+```python
+encode_json(value: object) -> str
+```
+
+### Function `reject`
+
+```python
+reject(count: int, code: CellEdgeFaultCode, offender: int | None = None) -> CellEdgeBatchResult
+```
+
+### Function `reject_faults`
+
+```python
+reject_faults(count: int, faults: dict[int, CellEdgeFaultCode]) -> CellEdgeBatchResult
+```
+
+### Function `scope_allows`
+
+```python
+scope_allows(scope: SearchScope, scope_path: str | None) -> bool
+```
+
+### Function `stored_time`
+
+```python
+stored_time(value: object) -> datetime
+```
+
+### Function `utc_now`
+
+```python
+utc_now() -> datetime
+```
+
+## `contextunity.brain.storage.sqlite._cell_edges_mutation_results`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_cell_edges_mutation_results.py`
+
+Shared closed result construction for SQLite CellEdge mutations.
+
+### Function `applied_mutation_result`
+
+```python
+applied_mutation_result(*, count: int, changed_indices: set[int], projections: dict[int, CellEdgeProjection], changed_status: Literal['created', 'revised']) -> CellEdgeBatchResult
+```
+
+Build one ordered successful batch without duplicating projection logic.
+
+### Function `cell_edge_owner_refs`
+
+```python
+cell_edge_owner_refs(evidence_refs: tuple[CellEdgeEvidenceRef, ...], review_ref: CellEdgeEvidenceRef | None) -> tuple[CellEdgeEvidenceRef, ...]
+```
+
+Return the complete evidence-owner set for one immutable revision.
+
+### Function `record_applied_command`
+
+```python
+record_applied_command(db: sqlite3.Connection, *, tenant_id: str, mutation: CreateCellEdgeMutation | ReviseCellEdgeMutation, projection: CellEdgeProjection) -> None
+```
+
+Persist the canonical command ledger row bound to its exact projection.
+
+## `contextunity.brain.storage.sqlite._cell_edges_mutations`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_cell_edges_mutations.py`
+
+SQLite CellEdge create and revise transactions.
+
+### Class `SqliteCellEdgeMutationLayer`
+
+```python
+class SqliteCellEdgeMutationLayer
+```
+
+## `contextunity.brain.storage.sqlite._cell_edges_mutations.SqliteCellEdgeMutationLayer`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_cell_edges_mutations.py`
+
+### Function `create_cell_edges`
+
+```python
+create_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None = None, request: CreateCellEdgesInput, _reconcile_unique_conflict: bool = True) -> CellEdgeBatchResult
+```
+
+### Function `revise_cell_edges`
+
+```python
+revise_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None = None, request: ReviseCellEdgesInput, allowed_relations: tuple[CellRelation, ...]) -> CellEdgeBatchResult
+```
+
+Append full immutable revisions and advance every head by CAS.
+
+## `contextunity.brain.storage.sqlite._cell_edges_projection`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_cell_edges_projection.py`
+
+SQLite CellEdge projection and authorized-node loading.
+
+### Class `SqliteCellEdgeProjectionLayer`
+
+```python
+class SqliteCellEdgeProjectionLayer
+```
+
+## `contextunity.brain.storage.sqlite._cell_edges_traversal`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_cell_edges_traversal.py`
+
+SQLite CellEdge bounded traversal.
+
+### Class `SqliteCellEdgeTraversalLayer`
+
+```python
+class SqliteCellEdgeTraversalLayer
+```
+
+## `contextunity.brain.storage.sqlite._cell_edges_traversal.SqliteCellEdgeTraversalLayer`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_cell_edges_traversal.py`
+
+### Function `traverse_cell_graph`
+
+```python
+traverse_cell_graph(*, authorized_scope: AuthorizedSearchScope, project_id: str | None, request: TraverseCellGraphInput, allowed_relations: tuple[CellRelation, ...]) -> CellGraphTraversal
+```
+
+Traverse only current revisions whose two endpoint Cells are authorized.
+
+## `contextunity.brain.storage.sqlite._cell_edges_validation`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_cell_edges_validation.py`
+
+SQLite CellEdge evidence and endpoint validation.
+
+### Class `SqliteCellEdgeValidationLayer`
+
+```python
+class SqliteCellEdgeValidationLayer
+```
+
+Persist immutable revisions; never use conflict-update merge semantics.
+
+### Function `cell_edge_evidence_visible`
+
+```python
+cell_edge_evidence_visible(db: sqlite3.Connection, *, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...]) -> bool
+```
+
+Resolve evidence through the transaction-owned validation implementation.
+
+## `contextunity.brain.storage.sqlite._cell_edges_validation.SqliteCellEdgeValidationLayer`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_cell_edges_validation.py`
+
+### Function `resolve_cell_edge_evidence`
+
+```python
+resolve_cell_edge_evidence(db: sqlite3.Connection, *, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...]) -> bool
+```
+
+Resolve closed refs using an existing tenant-local transaction.
+
+### Function `validate_cell_edge_endpoints`
+
+```python
+validate_cell_edge_endpoints(*, tenant_id: str, user_id: str | None, endpoint_pairs: tuple[tuple[UUID, UUID], ...]) -> tuple[bool, ...]
+```
+
+Preflight endpoint visibility before any evidence-owner lookup.
+
+### Function `validate_cell_edge_evidence`
+
+```python
+validate_cell_edge_evidence(*, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...]) -> bool
+```
+
+### Function `validate_cell_edge_revision_targets`
+
+```python
+validate_cell_edge_revision_targets(*, tenant_id: str, user_id: str | None, edge_ids: tuple[UUID, ...]) -> tuple[bool, ...]
+```
+
+Preflight edge and current endpoint visibility before evidence lookup.
+
+## `contextunity.brain.storage.sqlite._schema_braincell_hashes`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_braincell_hashes.py`
+
+SQLite startup preflight for canonical BrainCell content hashes.
+
+### Function `validate_braincell_hashes`
+
+```python
+validate_braincell_hashes(db: sqlite3.Connection) -> None
+```
+
+Validate every durable Cell and install non-null write guards.
+
+## `contextunity.brain.storage.sqlite._schema_conversation`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_conversation.py`
+
+SQLite legacy conversation migration.
+
+### Function `migrate_legacy_conversation_records`
+
+```python
+migrate_legacy_conversation_records(db: sqlite3.Connection) -> None
+```
+
+Migrate recognized legacy rows without guessing modern provenance.
+
+## `contextunity.brain.storage.sqlite._schema_ddl_a`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_ddl_a.py`
+
+SQLite canonical DDL a.
+
+### Function `core_ddl_a`
+
+```python
+core_ddl_a() -> list[str]
+```
+
+## `contextunity.brain.storage.sqlite._schema_ddl_b`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_ddl_b.py`
+
+SQLite canonical DDL b.
+
+### Function `build_vector_ddl`
+
+```python
+build_vector_ddl(vector_dim: int) -> list[str]
+```
+
+Virtual table DDL for sqlite-vec (requires extension).
+
+### Function `core_ddl_b`
+
+```python
+core_ddl_b() -> list[str]
+```
+
+## `contextunity.brain.storage.sqlite._schema_guards`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_guards.py`
+
+SQLite canonical guards and bounded data upgrades.
+
+### Function `apply_documentation_cell_kind_migration`
+
+```python
+apply_documentation_cell_kind_migration(db: sqlite3.Connection) -> JsonDict
+```
+
+Repair legacy `_doc` document kinds with immutable evidence.
+
+### Function `apply_documentation_visibility_migration`
+
+```python
+apply_documentation_visibility_migration(db: sqlite3.Connection) -> JsonDict
+```
+
+Reconcile legacy documentation visibility once and retain its immutable receipt.
+
+### Function `apply_udb_digest_upgrade`
+
+```python
+apply_udb_digest_upgrade(db: sqlite3.Connection) -> None
+```
+
+Fail closed for legacy UDB mutation rows that lack command digests.
+
+### Function `ensure_cell_kind_guards`
+
+```python
+ensure_cell_kind_guards(db: sqlite3.Connection) -> None
+```
+
+Enforce the canonical CellKind domain on upgraded SQLite tables.
+
+### Function `ensure_cell_visibility_guards`
+
+```python
+ensure_cell_visibility_guards(db: sqlite3.Connection) -> None
+```
+
+Enforce the closed ACL domain on upgraded SQLite tables.
+
+### Function `ensure_source_type_guards`
+
+```python
+ensure_source_type_guards(db: sqlite3.Connection) -> None
+```
+
+Enforce the bounded source-type domain on SQLite.
+
+## `contextunity.brain.storage.sqlite._schema_preflight`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_preflight.py`
+
+SQLite breaking physical-name preflight.
+
+### Function `apply_preflight_renames`
+
+```python
+apply_preflight_renames(db: sqlite3.Connection) -> None
+```
+
+Rename legacy tables/columns to canonical names, in place.
+
 ## `contextunity.brain.storage.sqlite.admin_analytics_ops`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_analytics_ops.py`
@@ -7361,7 +7187,7 @@ get_system_analytics(*, tenant_id: str | None, hours: int | None) -> JsonDict
 ### Function `get_trace_details`
 
 ```python
-get_trace_details(trace_id: str) -> JsonDict | None
+get_trace_details(trace_id: str, *, tenant_id: str | None = None) -> JsonDict | None
 ```
 
 ### Function `get_trace_tenant`
@@ -7391,7 +7217,7 @@ search_traces(*, tenant_id: str | None, agent_id: str | None, status: str | None
 ### Function `upsert_cell`
 
 ```python
-upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
+upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str | None = None, source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
 ```
 
 ## `contextunity.brain.storage.sqlite.admin_payloads`
@@ -7448,6 +7274,66 @@ write_blackboard(*, tenant_id: str, scope_path: str, content: JsonDict, metadata
 
 Write a blackboard record, return its UUID.
 
+## `contextunity.brain.storage.sqlite.cell_edges`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/cell_edges.py`
+
+Revisioned canonical CellEdge storage for the SQLite backend.
+
+### Class `CellEdgesMixin`
+
+```python
+class CellEdgesMixin
+```
+
+Compose SQLite CellEdge validation, mutation, and traversal storage.
+
+## `contextunity.brain.storage.sqlite.cells`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/cells.py`
+
+Canonical BrainCell persistence and direct reads for SQLite.
+
+### Class `CellsMixin`
+
+```python
+class CellsMixin
+```
+
+SQLite implementation of canonical BrainCell operations.
+
+## `contextunity.brain.storage.sqlite.cells.CellsMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/cells.py`
+
+### Function `delete_documentation_cells`
+
+```python
+delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
+```
+
+Atomically delete exact documentation chunks or preserve every chunk.
+
+### Function `get_cell`
+
+```python
+get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
+```
+
+### Function `query_cells`
+
+```python
+query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[JsonDict]
+```
+
+### Function `upsert_cell`
+
+```python
+upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str | None = None, source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
+```
+
+Upsert a Cell without crossing its immutable tenant/owner boundary.
+
 ## `contextunity.brain.storage.sqlite.codecs`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/codecs.py`
@@ -7457,7 +7343,7 @@ JSON and vector serialization helpers for SQLite storage.
 ### Function `fetchone_row`
 
 ```python
-fetchone_row(cur) -> | None
+fetchone_row(cur: sqlite3.Cursor) -> sqlite3.Row | None
 ```
 
 Return a typed ``sqlite3.Row`` from ``fetchone()``, or ``None``.
@@ -7489,7 +7375,7 @@ Deserialize JSON string, None-safe.
 ### Function `row_to_dict`
 
 ```python
-row_to_dict(row) -> JsonDict
+row_to_dict(row: sqlite3.Row) -> JsonDict
 ```
 
 Convert sqlite3.Row to dict with JSON deserialization for known fields.
@@ -7497,7 +7383,7 @@ Convert sqlite3.Row to dict with JSON deserialization for known fields.
 ### Function `sqlite_cell`
 
 ```python
-sqlite_cell(row, key: str) -> object
+sqlite_cell(row: sqlite3.Row, key: str) -> object
 ```
 
 Read one column from a ``sqlite3.Row``.
@@ -7531,10 +7417,10 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/connection.py`
 ### Function `get_sqlite_connection`
 
 ```python
-get_sqlite_connection()
+get_sqlite_connection() -> sqlite3.Connection
 ```
 
-Public connection accessor for portable archive import/export.
+Public connection accessor for internal admin and reporting adapters.
 
 ### Function `has_sqlite_vec`
 
@@ -7547,7 +7433,7 @@ Check if the sqlite vec condition is satisfied.
 ### Function `tenant_connection`
 
 ```python
-tenant_connection(tenant_id: str, user_id: str | None = None) -> AsyncContextManager
+tenant_connection(tenant_id: str, user_id: str | None = None) -> AsyncContextManager[sqlite3.Connection]
 ```
 
 Yield a SQLite connection (no RLS — tenant scope is application-level).
@@ -7700,40 +7586,6 @@ terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error
 
 Mark a leased job failed idempotently.
 
-## `contextunity.brain.storage.sqlite.graph`
-
-Path: `services/brain/src/contextunity/brain/storage/sqlite/graph.py`
-
-Knowledge graph storage (SQLite implementation).
-
-### Class `GraphMixin`
-
-```python
-class GraphMixin
-```
-
-SQLite graph operations matching Postgres contract.
-
-## `contextunity.brain.storage.sqlite.graph.GraphMixin`
-
-Path: `services/brain/src/contextunity/brain/storage/sqlite/graph.py`
-
-### Function `graph_search`
-
-```python
-graph_search(*, tenant_id: str, user_id: str | None = None, entrypoint_ids: list[str], max_hops: int = 2, allowed_relations: list[str] | None = None, max_results: int = 200) -> GraphTraversalResult
-```
-
-Structural graph traversal from entrypoint_ids.
-
-### Function `upsert_graph`
-
-```python
-upsert_graph(nodes: list[GraphNode], edges: list[GraphEdge], *, tenant_id: str, user_id: str | None = None) -> None
-```
-
-Upsert knowledge graph nodes and edges.
-
 ## `contextunity.brain.storage.sqlite.outcomes`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/outcomes.py`
@@ -7766,39 +7618,7 @@ resolve_outcome_observation(*, tenant_id: str, observation: OutcomeObservationPa
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/schema.py`
 
-SQLite DDL schema management for local Brain backend.
-
-### Function `apply_documentation_cell_kind_migration`
-
-```python
-apply_documentation_cell_kind_migration(db) -> JsonDict
-```
-
-Repair legacy `_doc` document kinds with immutable evidence.
-
-### Function `apply_documentation_visibility_migration`
-
-```python
-apply_documentation_visibility_migration(db) -> JsonDict
-```
-
-Reconcile CU-485 once and preserve its immutable first-apply receipt.
-
-### Function `apply_preflight_renames`
-
-```python
-apply_preflight_renames(db) -> None
-```
-
-Rename legacy tables/columns to canonical names, in place.
-
-### Function `apply_udb_digest_upgrade`
-
-```python
-apply_udb_digest_upgrade(db) -> None
-```
-
-Fail closed for legacy UDB mutation rows that lack command digests.
+SQLite schema facade assembled from bounded owner modules.
 
 ### Function `build_core_ddl`
 
@@ -7806,39 +7626,7 @@ Fail closed for legacy UDB mutation rows that lack command digests.
 build_core_ddl() -> list[str]
 ```
 
-Core table DDL statements (idempotent).
-
-### Function `build_vector_ddl`
-
-```python
-build_vector_ddl(vector_dim: int) -> list[str]
-```
-
-Virtual table DDL for sqlite-vec (requires extension).
-
-### Function `ensure_cell_kind_guards`
-
-```python
-ensure_cell_kind_guards(db) -> None
-```
-
-Enforce the canonical CellKind domain on upgraded SQLite tables.
-
-### Function `ensure_cell_visibility_guards`
-
-```python
-ensure_cell_visibility_guards(db) -> None
-```
-
-Enforce the closed ACL domain on upgraded SQLite tables.
-
-### Function `ensure_source_type_guards`
-
-```python
-ensure_source_type_guards(db) -> None
-```
-
-Enforce the bounded source-type domain on SQLite.
+Return the canonical SQLite schema in its original statement order.
 
 ## `contextunity.brain.storage.sqlite.search`
 
@@ -7861,7 +7649,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[SearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[CellSearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -7892,41 +7680,13 @@ close() -> None
 
 No-op — SQLite connections are per-call.
 
-### Function `delete_documentation_cells`
-
-```python
-delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
-```
-
-Atomically delete exact documentation chunks or preserve every chunk on conflict.
-
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+ensure_schema(*, vector_dim: int = DEFAULT_EMBEDDING_DIMENSION) -> None
 ```
 
 Schema is ensured on ``__init__``.
-
-### Function `get_cell`
-
-```python
-get_cell(*, tenant_id: str, cell_id: str, user_id: str | None = None) -> JsonDict | None
-```
-
-### Function `query_cells`
-
-```python
-query_cells(*, tenant_id: str, query_text: str | None = None, cell_kind: str | None = None, source_type: str | None = None, scope_path: str | None = None, metadata_filter: JsonDict | None = None, limit: int = 10, offset: int = 0, user_id: str | None = None) -> list[JsonDict]
-```
-
-### Function `upsert_cell`
-
-```python
-upsert_cell(*, tenant_id: str, cell_kind: CellKind, content: str, metadata: JsonDict | None = None, cell_id: str | None = None, user_id: str | None = None, scope_path: str | None = None, content_hash: str | None = None, source_type: str = 'manual', source_ref: str | None = None, confidence: float = 0.5, visibility: CellVisibility = 'tenant') -> JsonDict
-```
-
-Upsert BrainCell. Idempotent on content_hash if provided.
 
 ## `contextunity.brain.storage.sqlite.synapses`
 
@@ -8093,7 +7853,7 @@ SQLite trace operations matching Postgres contract.
 ### Function `sqlite_row_to_json_dict`
 
 ```python
-sqlite_row_to_json_dict(row) -> JsonDict
+sqlite_row_to_json_dict(row: sqlite3.Row) -> JsonDict
 ```
 
 ## `contextunity.brain.storage.sqlite.traces.TracesMixin`
@@ -8231,7 +7991,7 @@ Drop empty legacy ``user_facts`` or fail closed if rows remain.
 ### Function `guard_and_drop_sqlite_user_facts`
 
 ```python
-guard_and_drop_sqlite_user_facts(db) -> None
+guard_and_drop_sqlite_user_facts(db: sqlite3.Connection) -> None
 ```
 
 Drop empty legacy ``user_facts`` or fail closed if rows remain.
@@ -8319,6 +8079,14 @@ Direct Brain-local reporter with sanitized, non-recursive failure handling.
 ## `contextunity.brain.udb_reporter.BrainUdbReporter`
 
 Path: `services/brain/src/contextunity/brain/udb_reporter.py`
+
+### Function `report_cell_edge_rejection`
+
+```python
+report_cell_edge_rejection(*, tenant_id: str, command_id: str, fault_code: CellEdgeFaultCode) -> None
+```
+
+Record one public CellEdge rejection without endpoints or evidence payload.
 
 ### Function `report_embedding_provider_failure`
 

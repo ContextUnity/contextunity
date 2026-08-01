@@ -9,11 +9,12 @@ Verifies:
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 
 import pytest
 
-from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.core.exceptions import BrainStorageError, BrainValidationError
 
 # ── RLS Schema Tests ─────────────────────────────────────────────
 
@@ -92,7 +93,11 @@ class TestRLSPolicies:
         sql_text = "\n".join(stmts)
 
         for table in self.EXPECTED_TENANT_TABLES:
-            assert f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO brain_app" in sql_text
+            if table == "cells":
+                assert "GRANT SELECT, INSERT, DELETE ON cells TO brain_app" in sql_text
+                assert "GRANT UPDATE (cell_kind, source_type, source_ref" in sql_text
+            else:
+                assert f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO brain_app" in sql_text
 
     def test_rls_grants_all_to_brain_admin(self):
         """brain_admin gets ALL on tenant tables (with BYPASSRLS)."""
@@ -131,6 +136,101 @@ class TestRLSPolicies:
 
         assert "WITH CHECK" in sql_text
 
+    def test_cells_rls_separates_visible_reads_from_owner_mutations(self):
+        """Tenant/public visibility grants reads without granting writes."""
+        from contextunity.brain.storage.postgres.schema import build_rls_sql
+
+        sql_text = "\n".join(build_rls_sql())
+
+        assert "cells_tenant_isolation_select" in sql_text
+        assert "visibility IN ('tenant', 'public')" in sql_text
+        assert "cells_tenant_isolation_update" in sql_text
+        update_policy = sql_text.split("CREATE POLICY cells_tenant_isolation_update", maxsplit=1)[
+            1
+        ].split(";", maxsplit=1)[0]
+        assert "visibility IN ('tenant', 'public')" in update_policy
+        assert "WITH CHECK" in update_policy
+        assert "user_id = current_setting('app.current_user', true)" in update_policy
+        assert "UPDATE (user_id" not in sql_text
+        assert "UPDATE (tenant_id" not in sql_text
+
+        for operation in ("insert", "update", "delete"):
+            policy = sql_text.split(
+                f"CREATE POLICY cells_tenant_isolation_{operation}",
+                maxsplit=1,
+            )[1].split(";", maxsplit=1)[0]
+            assert "user_id IS NULL" not in policy
+        update_check = update_policy.split("WITH CHECK", maxsplit=1)[1]
+        assert "visibility IN ('tenant', 'public')" not in update_check
+
+    def test_cells_select_policy_does_not_expose_unowned_private_rows(self):
+        from contextunity.brain.storage.postgres.schema import build_rls_sql
+
+        sql_text = "\n".join(build_rls_sql())
+        select_policy = sql_text.split("CREATE POLICY cells_tenant_isolation_select", maxsplit=1)[
+            1
+        ].split(";", maxsplit=1)[0]
+
+        assert "user_id IS NULL" not in select_policy
+
+    def test_cell_visibility_migration_matches_runtime_private_read_boundary(self):
+        import importlib.util
+        from pathlib import Path
+
+        migration_path = (
+            Path(__file__).resolve().parents[2]
+            / "migrations"
+            / "versions"
+            / "0030_cell_visibility_rls.py"
+        )
+        spec = importlib.util.spec_from_file_location(
+            "_cell_visibility_rls_policy_under_test",
+            migration_path,
+        )
+        assert spec is not None and spec.loader is not None
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        select_policy = (
+            migration._replace_cells_rls()
+            .split(
+                "CREATE POLICY cells_tenant_isolation_select",
+                maxsplit=1,
+            )[1]
+            .split(";", maxsplit=1)[0]
+        )
+
+        assert "user_id IS NULL" not in select_policy
+        migration_sql = migration._replace_cells_rls()
+        insert_policy = migration_sql.split(
+            "CREATE POLICY cells_tenant_isolation_insert",
+            maxsplit=1,
+        )[1].split(";", maxsplit=1)[0]
+        update_policy = migration_sql.split(
+            "CREATE POLICY cells_tenant_isolation_update",
+            maxsplit=1,
+        )[1].split(";", maxsplit=1)[0]
+        delete_policy = migration_sql.split(
+            "CREATE POLICY cells_tenant_isolation_delete",
+            maxsplit=1,
+        )[1].split(";", maxsplit=1)[0]
+
+        assert "visibility IN ('tenant', 'public')" not in insert_policy
+        assert (
+            "visibility IN ('tenant', 'public')"
+            in update_policy.split(
+                "WITH CHECK",
+                maxsplit=1,
+            )[0]
+        )
+        assert (
+            "visibility IN ('tenant', 'public')"
+            not in update_policy.split(
+                "WITH CHECK",
+                maxsplit=1,
+            )[1]
+        )
+        assert "visibility IN ('tenant', 'public')" not in delete_policy
+
     def test_rls_statements_are_idempotent(self):
         """Running build_rls_sql() twice produces identical statements."""
         from contextunity.brain.storage.postgres.schema import build_rls_sql
@@ -142,6 +242,57 @@ class TestRLSPolicies:
     def test_expected_table_count(self):
         """Exactly 8 tenant-scoped tables are configured."""
         assert len(self.EXPECTED_TENANT_TABLES) == 8
+
+    @pytest.mark.asyncio
+    async def test_schema_startup_fails_closed_when_rls_installation_fails(
+        self, monkeypatch
+    ) -> None:
+        from contextunity.brain.storage.postgres import PostgresBrainStore
+        from contextunity.brain.storage.postgres.store import base
+
+        class Cursor:
+            async def execute(self, _statement: object) -> Cursor:
+                return self
+
+            async def fetchall(self) -> list[dict[str, object]]:
+                return []
+
+        class Connection:
+            closed = False
+
+            def cursor(self, *, row_factory: object) -> Cursor:
+                del row_factory
+                return Cursor()
+
+            @asynccontextmanager
+            async def transaction(self):
+                yield
+
+            async def set_autocommit(self, _enabled: bool) -> None:
+                return None
+
+            async def execute(self, statement: object) -> None:
+                if statement == b"broken rls":
+                    raise RuntimeError("rls install failed")
+
+        connection = Connection()
+
+        class Pool:
+            @asynccontextmanager
+            async def connection(self):
+                yield connection
+
+        store = PostgresBrainStore(dsn="postgresql://unused")
+        monkeypatch.setattr(store, "_get_pool", AsyncMock(return_value=Pool()))
+        monkeypatch.setattr(base, "build_extension_sql", lambda: [])
+        monkeypatch.setattr(base, "build_preflight_rename_sql", lambda: [])
+        monkeypatch.setattr(base, "build_schema_sql", lambda *, vector_dim: [])
+        monkeypatch.setattr(base, "build_column_backfill_sql", lambda: [])
+        monkeypatch.setattr(base, "build_rls_sql", lambda: ["broken rls"])
+        monkeypatch.setattr(base, "guard_and_drop_postgres_user_facts", AsyncMock())
+
+        with pytest.raises(RuntimeError, match="rls install failed"):
+            await store.ensure_schema()
 
 
 # ── set_tenant_context Tests ─────────────────────────────────────
@@ -181,6 +332,21 @@ class TestSetTenantContext:
         call_args = str(mock_conn.execute.call_args_list)
         assert "SET LOCAL ROLE brain_app" in call_args
         assert "app.current_tenant" in call_args or "project_a" in call_args
+
+    @pytest.mark.asyncio
+    async def test_missing_brain_app_role_fails_closed(self) -> None:
+        from psycopg import errors
+
+        from contextunity.brain.storage.postgres.store.helpers import set_tenant_context
+
+        for error_type in (errors.UndefinedObject, errors.InvalidParameterValue):
+            mock_conn = AsyncMock()
+            mock_conn.execute.side_effect = error_type("brain_app is missing")
+
+            with pytest.raises(BrainStorageError, match="storage is unavailable"):
+                await set_tenant_context(mock_conn, "project_a")
+
+            assert mock_conn.execute.call_count == 1
 
     @pytest.mark.asyncio
     async def test_wildcard_tenant_id_for_admin(self):

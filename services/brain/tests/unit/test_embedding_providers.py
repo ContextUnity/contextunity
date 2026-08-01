@@ -23,7 +23,6 @@ from contextunity.brain.service.embeddings import (
 )
 from contextunity.brain.service.embeddings import onnx as onnx_module
 from contextunity.brain.service.embeddings.onnx import prefetch_onnx_assets
-from contextunity.brain.storage.portable import BrainPortableArchiveWriter, PortableManifest
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 pytestmark = pytest.mark.unit
@@ -37,14 +36,11 @@ def test_default_profile_selects_local_onnx_with_matching_storage_dimension(
 
     assert config.embeddings.provider == "onnx"
     sqlite_store = SqliteBrainStore(db_path=tmp_path / "default-dimension.sqlite3")
-    archive_writer = BrainPortableArchiveWriter(tmp_path / "archive")
 
     assert config.embeddings.dimension == DEFAULT_EMBEDDING_DIMENSION
     assert config.embeddings.space_id == "embeddinggemma-300m-onnx-768-v1"
     assert config.postgres.vector_dim == config.embeddings.dimension
     assert sqlite_store.vector_dim == config.embeddings.dimension
-    assert PortableManifest().vector_dim == config.embeddings.dimension
-    assert archive_writer.vector_dim == config.embeddings.dimension
     assert isinstance(get_embedder(config), OnnxEmbedder)
     assert config.embeddings.onnx_intra_op_threads == 2
     assert config.embeddings.onnx_cpu_mem_arena is False

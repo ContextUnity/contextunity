@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from contextunity.core.permissions import Permissions
 from contextunity.core.udb import DebugCaseState
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from contextunity.forge.auth.middleware import get_token_from_request
 from contextunity.forge.dashboard.pages.builders import (
     agent_detail_context,
     agent_hierarchy_context,
@@ -42,9 +44,25 @@ from contextunity.forge.dashboard.prefs import save_grid_prefs
 from contextunity.forge.dashboard.render import render_dashboard_page
 
 
+def _dashboard_tenant_id(request: Request) -> str:
+    """Resolve a tenant that a restricted dashboard token may read."""
+    requested = request.query_params.get("tenant_id", "").strip()
+    token = get_token_from_request(request)
+    if token is None or token.has_permission(Permissions.ADMIN_ALL):
+        return requested
+    if requested:
+        if token.can_access_tenant(requested):
+            return requested
+        raise HTTPException(403, detail="tenant access denied")
+    allowed = tuple(tenant for tenant in token.allowed_tenants if tenant)
+    if len(allowed) == 1:
+        return allowed[0]
+    raise HTTPException(400, detail="tenant_id is required for this token")
+
+
 async def dashboard_index(request: Request) -> JSONResponse | object:
     """Dashboard index page — GET /"""
-    ctx = await index_context(tenant_id=request.query_params.get("tenant_id", ""))
+    ctx = await index_context(tenant_id=_dashboard_tenant_id(request))
     spec = build_index_spec(ctx)
     return await render_dashboard_page(
         request,
@@ -57,8 +75,9 @@ async def dashboard_index(request: Request) -> JSONResponse | object:
 
 async def agents_list(request: Request) -> JSONResponse | object:
     """Agents list page — GET /agents/"""
-    ctx = await agents_list_context()
-    tenant = request.query_params.get("tenant", "").strip()
+    resolved_tenant = _dashboard_tenant_id(request)
+    ctx = await agents_list_context(tenant_id=resolved_tenant)
+    tenant = resolved_tenant or request.query_params.get("tenant", "").strip()
     status = request.query_params.get("status", "").strip()
     ctx["tenant_filter"] = tenant
     ctx["status_filter"] = status
@@ -78,7 +97,7 @@ async def agents_list(request: Request) -> JSONResponse | object:
 async def agent_detail(request: Request) -> JSONResponse | object:
     """Agent detail page — GET /agents/{pk:int}/"""
     pk = int(request.path_params["pk"])
-    ctx = await agent_detail_context(pk)
+    ctx = await agent_detail_context(pk, tenant_id=_dashboard_tenant_id(request))
     spec = build_agent_detail_spec(ctx)
     return await render_dashboard_page(
         request,
@@ -92,7 +111,7 @@ async def agent_detail(request: Request) -> JSONResponse | object:
 async def agent_hierarchy(request: Request) -> JSONResponse | object:
     """Agent hierarchy visualization — GET /agents/hierarchy/[{trace_id}/]"""
     trace_id = request.path_params.get("trace_id")
-    ctx = await agent_hierarchy_context(trace_id)
+    ctx = await agent_hierarchy_context(trace_id, tenant_id=_dashboard_tenant_id(request))
     spec = build_agent_hierarchy_spec(ctx)
     return await render_dashboard_page(
         request,
@@ -105,7 +124,7 @@ async def agent_hierarchy(request: Request) -> JSONResponse | object:
 
 async def memory_stats(request: Request) -> JSONResponse | object:
     """Memory stats page — GET /memory/"""
-    ctx = await memory_stats_context()
+    ctx = await memory_stats_context(tenant_id=_dashboard_tenant_id(request))
     spec = build_memory_stats_spec(ctx)
     return await render_dashboard_page(
         request,
@@ -127,7 +146,7 @@ async def traces_search(request: Request) -> JSONResponse | object:
         raise HTTPException(400, detail="service filter is unsupported by canonical Trace storage")
     ctx = await traces_search_context(
         time_range=qp.get("range") or DEFAULT_TRACE_TIME_RANGE,
-        tenant_id=qp.get("tenant_id", ""),
+        tenant_id=_dashboard_tenant_id(request),
         agent_id=qp.get("agent_id", ""),
         graph_name=qp.get("graph_name", ""),
         user_id=qp.get("user_id", ""),
@@ -148,7 +167,7 @@ async def traces_search(request: Request) -> JSONResponse | object:
 async def trace_detail(request: Request) -> JSONResponse | object:
     """Trace detail page — GET /traces/{trace_id}/"""
     trace_id = request.path_params["trace_id"]
-    ctx = await trace_detail_context(trace_id)
+    ctx = await trace_detail_context(trace_id, tenant_id=_dashboard_tenant_id(request))
     spec = build_trace_detail_spec(ctx)
     return await render_dashboard_page(
         request,
@@ -207,7 +226,7 @@ def _strict_query_uuid(raw: str | None, *, name: str) -> str | None:
 async def debug_cases(request: Request) -> JSONResponse | object:
     """Distinct bounded UDB list — GET /debug-cases/."""
     qp = request.query_params
-    tenant_id = qp.get("tenant_id", "").strip()
+    tenant_id = _dashboard_tenant_id(request)
     if not tenant_id:
         raise HTTPException(400, detail="tenant_id is required")
     state_raw = qp.get("state", "").strip()
@@ -241,7 +260,7 @@ async def debug_cases(request: Request) -> JSONResponse | object:
 
 async def debug_case_detail(request: Request) -> JSONResponse | object:
     """Bounded UDB detail — GET /debug-cases/{case_id}/."""
-    tenant_id = request.query_params.get("tenant_id", "").strip()
+    tenant_id = _dashboard_tenant_id(request)
     if not tenant_id:
         raise HTTPException(400, detail="tenant_id is required")
     ctx = await debug_case_detail_context(
@@ -262,7 +281,7 @@ async def debug_case_detail(request: Request) -> JSONResponse | object:
 
 async def chart_data(request: Request) -> JSONResponse:
     """/api/chart-data/ — JSON payload for frontend charts."""
-    return JSONResponse(await chart_data_payload())
+    return JSONResponse(await chart_data_payload(tenant_id=_dashboard_tenant_id(request)))
 
 
 routes: list[Route] = [

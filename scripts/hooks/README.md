@@ -21,6 +21,8 @@
 bash scripts/hooks/run-pytest-gate.sh
 
 # When you touch Brain storage, RLS, Postgres parity, live DB paths:
+# Run this directly from a host terminal with Docker socket access. Do not use
+# lean-ctx, another sandbox wrapper, or a short external timeout.
 CU_REQUIRE_LIVE=1 ./scripts/hooks/pre-push
 # or on push:
 CU_REQUIRE_LIVE=1 git push

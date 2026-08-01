@@ -1,4 +1,4 @@
-"""CU-459 terminal runtime evidence through Router, Brain, and Forge."""
+"""Terminal runtime evidence through Router, Brain, and Forge."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def _load_phase4_fixture_set() -> _Phase4FixtureSet:
 
 _TERMINAL_FIXTURE = _load_phase4_fixture_set().by_key("terminal_outcome.success")
 TENANT_ID = "test-project"
-GRAPH_ID = "project:test-project:cu459-roundtrip"
+GRAPH_ID = "project:test-project:runtime-evidence-roundtrip"
 RUN_ID = UUID(_TERMINAL_FIXTURE.input.graph_run_id)
 TRACE_ID = UUID(_TERMINAL_FIXTURE.scenario_id)
 
@@ -74,7 +74,7 @@ TRACE_ID = UUID(_TERMINAL_FIXTURE.scenario_id)
 def _runtime_setup() -> RuntimeEvidenceSetup:
     identity = ExecutionIdentity(
         tenant_id=TENANT_ID,
-        principal_id="cu459-user",
+        principal_id="runtime-evidence-user",
         project_id=TENANT_ID,
         graph_id=GRAPH_ID,
         run_id=RUN_ID,
@@ -100,7 +100,7 @@ def _runtime_token(builder: TokenBuilder) -> ContextToken:
         permissions=(Permissions.TRACE_WRITE, Permissions.ADMIN_ALL),
         allowed_tenants=(TENANT_ID,),
         ttl_s=3600.0,
-        agent_id="cu459-roundtrip",
+        agent_id="runtime-evidence-roundtrip",
     )
 
 
@@ -147,7 +147,7 @@ async def _assert_terminal_snapshot_roundtrip(
     metadata: ExecutionMetadata = {
         "project_id": TENANT_ID,
         "graph_name": GRAPH_ID,
-        "session_id": "cu459-session",
+        "session_id": "runtime-evidence-session",
     }
     setup = _runtime_setup()
     from contextunity.core.sdk.agentic_guidance import InvocationOrigin
@@ -163,7 +163,7 @@ async def _assert_terminal_snapshot_roundtrip(
     model_attempt_id = uuid4()
     setup.run_recorder.record_model_start(
         model_attempt_id,
-        operation_name="cu459-model",
+        operation_name="runtime-evidence-model",
         guidance_evidence=guidance_evidence,
     )
     setup.run_recorder.record_model_end(

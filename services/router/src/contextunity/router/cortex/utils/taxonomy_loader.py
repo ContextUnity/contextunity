@@ -1,18 +1,9 @@
-"""Runtime taxonomy loader utilities.
-
-These helpers live in the brain because taxonomy is used at runtime for:
-- prompt injection (intent detection)
-- concept normalization (graph branch)
-
-They must degrade gracefully if taxonomy is missing.
-"""
+"""Runtime taxonomy loader utilities using an explicit Router-owned asset path."""
 
 from __future__ import annotations
 
-import importlib
 from functools import lru_cache
 from pathlib import Path
-from typing import Protocol, runtime_checkable
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.parsing import json_loads
@@ -21,48 +12,9 @@ from contextunity.core.types import JsonDict, is_json_dict, is_object_dict
 logger = get_contextunit_logger(__name__)
 
 
-@runtime_checkable
-class _TaxonomyAssetsModule(Protocol):
-    """Dynamic module contract for taxonomy asset resolution."""
-
-    def load_config(self) -> object:
-        """Return the runtime ingestion config object."""
-        ...
-
-    def get_assets_paths(self, config: object) -> object:
-        """Return a mapping of asset names to filesystem paths."""
-        ...
-
-
-def _import_taxonomy_assets_module() -> _TaxonomyAssetsModule:
-    """Import the module that exposes taxonomy asset helpers."""
-    try:
-        module = importlib.import_module("contextunity.brain.ingestion.rag")
-    except ImportError:
-        module = importlib.import_module("contextunity.router.modules.ingestion.rag")
-    if isinstance(module, _TaxonomyAssetsModule):
-        return module
-    raise TypeError("Taxonomy assets module does not expose the expected helper functions")
-
-
 def _default_taxonomy_path() -> Path | None:
-    """Resolve the default filesystem path to the taxonomy JSON asset.
-
-    Dynamically imports the ingestion RAG package and loads the default configured asset paths.
-
-    Returns:
-        The resolved Path to the taxonomy asset, or None if it cannot be determined.
-    """
-    try:
-        rag = _import_taxonomy_assets_module()
-        cfg = rag.load_config()
-        paths = rag.get_assets_paths(cfg)
-        if not is_object_dict(paths):
-            return None
-        p = paths.get("taxonomy")
-        return p if isinstance(p, Path) else None
-    except Exception:
-        return None
+    """Return no implicit taxonomy path: Router never imports Brain ingestion config."""
+    return None
 
 
 @lru_cache(maxsize=2)

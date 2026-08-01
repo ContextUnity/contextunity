@@ -179,7 +179,7 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
     register_language_tools(registry)
 
     # ── Brain service tools ─────────────────────────────────────────
-    # brain_search, brain_memory_read/write, brain_blackboard_*, brain_kg_query, brain_upsert
+    # brain_search, brain_memory_read/write, brain_blackboard_*, CellEdge traversal, brain_upsert
     from .brain import register_brain_tools
 
     register_brain_tools(registry)

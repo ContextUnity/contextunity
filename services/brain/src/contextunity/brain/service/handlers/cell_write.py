@@ -6,13 +6,18 @@ from collections.abc import AsyncIterator
 
 import grpc
 from contextunity.core import contextunit_pb2
+from contextunity.core.braincell_identity import (
+    braincell_identity_input,
+    canonical_braincell_content_hash,
+)
+from contextunity.core.exceptions import SecurityError
 from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
 from contextunity.core.narrowing import as_str
 from contextunity.core.permissions import Permissions
 from contextunity.core.tenant_policy import canonical_cell_kind_for_tenant
 from contextunity.core.types import JsonDict
 
-from ...core.exceptions import BrainCellNotFoundError
+from ...core.exceptions import BrainCellNotFoundError, BrainValidationError
 from ...payloads import (
     DeleteDocumentationCellsPayload,
     GetCellPayload,
@@ -40,6 +45,40 @@ from ..helpers import (
 from ..read_bulkhead import get_brain_read_bulkhead
 
 
+def _canonical_upsert_source_type(
+    token: object,
+    *,
+    tenant_id: str,
+    asserted_source_type: str | None,
+) -> str | None:
+    """Resolve source ownership from verified authority; payload values are assertions."""
+    token_id = getattr(token, "token_id", None)
+    has_permission = getattr(token, "has_permission", None)
+    resolved: str | None = None
+    if tenant_id == "_doc" and callable(has_permission) and has_permission(Permissions.DOCS_WRITE):
+        resolved = "documentation"
+    elif token_id == "router-brain-service":
+        resolved = "auto_extract"
+    elif token_id == "worker-brain-service":
+        resolved = "synthesis"
+    elif (
+        isinstance(token_id, str)
+        and asserted_source_type
+        not in {None, "manual", "documentation", "auto_extract", "synthesis"}
+        and token_id == f"{asserted_source_type}-brain-service"
+    ):
+        resolved = asserted_source_type
+
+    expected_assertion = resolved or "manual"
+    if asserted_source_type not in {None, expected_assertion}:
+        raise SecurityError(
+            message="BrainCell source_type assertion does not match verified producer authority"
+        )
+    if resolved is not None and asserted_source_type != resolved:
+        raise SecurityError(message="BrainCell producer must assert its canonical source_type")
+    return resolved
+
+
 class CellWriteHandlersMixin(BrainHandlerBase):
     """Canonical BrainCell writes, document ingestion, and direct reads."""
 
@@ -55,13 +94,18 @@ class CellWriteHandlersMixin(BrainHandlerBase):
         validate_token_for_write(unit, token, context, required_permission=Permissions.BRAIN_WRITE)
         params = IngestDocumentPayload.model_validate(unit.payload or {})
         tenant_id = resolve_tenant_id(token, params.tenant_id)
+        source_type = _canonical_upsert_source_type(
+            token,
+            tenant_id=tenant_id,
+            asserted_source_type=params.source_type,
+        )
         validate_tenant_write_policy(
             token,
             tenant_id,
             context,
             content=params.content,
             cell_kind=canonical_cell_kind_for_tenant(tenant_id),
-            source_type=params.source_type,
+            source_type=source_type or "manual",
             visibility=as_str(params.metadata.get("visibility")) or "tenant",
         )
         validate_user_access(token, params.user_id, context)
@@ -73,7 +117,7 @@ class CellWriteHandlersMixin(BrainHandlerBase):
             embedder=self.embedder,
             tenant_id=tenant_id,
             user_id=params.user_id,
-            source_type=params.source_type,
+            source_type=source_type,
         )
         return make_response(payload={"id": document_id, "success": True}, parent_unit=unit)
 
@@ -89,13 +133,37 @@ class CellWriteHandlersMixin(BrainHandlerBase):
         validate_token_for_write(unit, token, context, required_permission=Permissions.BRAIN_WRITE)
         params = UpsertCellPayload.model_validate(unit.payload or {})
         tenant_id = resolve_tenant_id(token, params.tenant_id)
+        source_type = _canonical_upsert_source_type(
+            token,
+            tenant_id=tenant_id,
+            asserted_source_type=params.source_type,
+        )
+        try:
+            content_hash = canonical_braincell_content_hash(
+                identity=braincell_identity_input(
+                    source_type=source_type,
+                    metadata=params.metadata,
+                ),
+                tenant_id=tenant_id,
+                user_id=params.user_id,
+                cell_kind=params.cell_kind,
+                content=params.content,
+            )
+        except ValueError as exc:
+            raise BrainValidationError(
+                message="BrainCell identity input violates canonical source policy"
+            ) from exc
+        if params.content_hash is not None and params.content_hash != content_hash:
+            raise BrainValidationError(
+                message="BrainCell content_hash assertion does not match canonical identity"
+            )
         validate_tenant_write_policy(
             token,
             tenant_id,
             context,
             content=params.content,
             cell_kind=params.cell_kind,
-            source_type=params.source_type,
+            source_type=source_type or "manual",
             visibility=params.visibility,
         )
         validate_user_access(token, params.user_id, context)
@@ -107,8 +175,8 @@ class CellWriteHandlersMixin(BrainHandlerBase):
             metadata=params.metadata,
             cell_id=params.cell_id,
             scope_path=params.scope_path,
-            content_hash=params.content_hash,
-            source_type=params.source_type,
+            content_hash=content_hash,
+            source_type=source_type,
             source_ref=params.source_ref,
             confidence=params.confidence,
             visibility=params.visibility,

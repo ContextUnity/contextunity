@@ -1,4 +1,4 @@
-"""CU-455 closed service-health contracts and C0 resolution."""
+"""Closed service-health contracts and C0 resolution."""
 
 from __future__ import annotations
 

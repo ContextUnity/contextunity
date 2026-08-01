@@ -1109,7 +1109,7 @@ async def test_tool_bound_adapter_uses_the_same_safe_accounting_contract() -> No
 
 
 def test_safe_telemetry_metadata_rejects_raw_content_labels() -> None:
-    """CU-456 accepts only bounded identifier-shaped telemetry metadata."""
+    """Accept only bounded identifier-shaped telemetry metadata."""
     with pytest.raises(ValidationError):
         ModelInvocationContext.graph_llm_node(prompt_ref="system prompt\nsecret")
 

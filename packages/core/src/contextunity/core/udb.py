@@ -32,6 +32,7 @@ UdbOperationKind = Literal[
     "synapse_record",
     "memory_synthesis",
     "embedding_enrichment",
+    "cell_edge_mutation",
     "model_invocation",
     "tool_invocation",
 ]

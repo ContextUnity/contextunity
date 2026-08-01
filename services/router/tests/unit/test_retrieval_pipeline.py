@@ -45,10 +45,6 @@ def test_retrieval_pipeline_calls_vertex_and_builds_citations(monkeypatch) -> No
     monkeypatch.setattr(BaseRetrievalPipeline, "execute", mock_execute)
     monkeypatch.setattr(RagPipeline, "_should_run_web", lambda _s, _state: False)
     monkeypatch.setattr(
-        "contextunity.router.modules.retrieval.rag.pipeline.get_graph_facts",
-        lambda _state: ["f1"],
-    )
-    monkeypatch.setattr(
         "contextunity.router.modules.retrieval.rag.pipeline.get_reranker",
         lambda **kwargs: MockReranker(),
     )
@@ -68,7 +64,6 @@ def test_retrieval_pipeline_calls_vertex_and_builds_citations(monkeypatch) -> No
     }
     res = asyncio.run(RagPipeline().execute(state))
 
-    assert res.graph_facts == ["f1"]
     assert res.retrieved_docs
     assert res.citations
     assert calls

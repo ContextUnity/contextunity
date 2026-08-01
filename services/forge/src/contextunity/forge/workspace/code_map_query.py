@@ -1,12 +1,11 @@
 """Bounded Code Map read execution and stale-evidence projection."""
-# pyright: reportPrivateUsage=false
 
 from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from typing import Literal, Protocol, cast
+from typing import Literal, Protocol
 
 from contextunity.core.types import JsonDict
 
@@ -14,8 +13,8 @@ from contextunity.forge.jobs.contracts import EnqueueResult
 from contextunity.forge.workspace.code_map import index_builder, index_queries
 
 from .code_map_operations import execute_query, validate_query_parameters
-from .code_map_response import _as_json_dict, _budget_code_map_result, _validate_result_bounds
-from .constants import _MAX_QUERY_DEPTH, _MAX_QUERY_LIMIT
+from .code_map_response import as_json_dict, budget_code_map_result, validate_result_bounds
+from .constants import MAX_QUERY_DEPTH, MAX_QUERY_LIMIT
 from .contracts import (
     CodeMapIndexState,
     CodeMapPendingResult,
@@ -57,7 +56,7 @@ def _stale_index_diagnostic(database: Path) -> tuple[str, CodeMapIndexState, Jso
         try:
             uri = f"{database.resolve().as_uri()}?mode=ro"
             with closing(sqlite3.connect(uri, uri=True)) as connection:
-                status = _as_json_dict(index_queries.status(connection))
+                status = as_json_dict(index_queries.status(connection))
             index_fingerprint = str(status.get("corpus_hash") or "")
         except sqlite3.Error:
             database_state = "invalid"
@@ -70,6 +69,17 @@ def _stale_index_diagnostic(database: Path) -> tuple[str, CodeMapIndexState, Jso
             "refresh_required": True,
         },
     )
+
+
+def _stale_index_state(index_state: CodeMapIndexState) -> Literal["stale", "missing", "invalid"]:
+    """Reject an impossible current state before constructing a stale response."""
+    if index_state == "stale":
+        return "stale"
+    if index_state == "missing":
+        return "missing"
+    if index_state == "invalid":
+        return "invalid"
+    raise LocalEvidenceInvalidArgumentError("Code Map current index cannot produce stale evidence")
 
 
 def _pending_result(
@@ -143,10 +153,10 @@ def query_code_map(
     enqueue_refresh: EnqueueCodeMapRefresh,
 ) -> CodeMapQueryResponse:
     """Return the best bounded local graph evidence while refreshing out of band."""
-    if depth is not None and (depth < 1 or depth > _MAX_QUERY_DEPTH):
-        raise LocalEvidenceInvalidArgumentError(f"depth must be between 1 and {_MAX_QUERY_DEPTH}")
-    if limit < 1 or limit > _MAX_QUERY_LIMIT:
-        raise LocalEvidenceInvalidArgumentError(f"limit must be between 1 and {_MAX_QUERY_LIMIT}")
+    if depth is not None and (depth < 1 or depth > MAX_QUERY_DEPTH):
+        raise LocalEvidenceInvalidArgumentError(f"depth must be between 1 and {MAX_QUERY_DEPTH}")
+    if limit < 1 or limit > MAX_QUERY_LIMIT:
+        raise LocalEvidenceInvalidArgumentError(f"limit must be between 1 and {MAX_QUERY_LIMIT}")
     validate_query_parameters(
         operation=operation,
         selector=selector,
@@ -193,7 +203,7 @@ def query_code_map(
             )
         return CodeMapStaleResult(
             workspace_id=workspace.workspace_id,
-            index_state=cast(Literal["stale", "missing", "invalid"], index_state),
+            index_state=_stale_index_state(index_state),
             index_fingerprint=index_fingerprint,
             result_available=False,
             operation=operation,
@@ -217,7 +227,7 @@ def query_code_map(
                     profile=effective_profile,
                     with_rationale=effective_rationale,
                 )
-                status = _as_json_dict(index_queries.status(connection))
+                status = as_json_dict(index_queries.status(connection))
     except sqlite3.Error as error:
         index_state = "invalid"
         stale_diagnostic = {
@@ -251,8 +261,8 @@ def query_code_map(
             refresh_warning_code=refresh_warning_code or _refresh_warning_code(error),
         )
 
-    _validate_result_bounds(raw_result, limit=limit)
-    result = _budget_code_map_result(raw_result, item_limit=limit)
+    validate_result_bounds(raw_result, limit=limit)
+    result = budget_code_map_result(raw_result, item_limit=limit)
     index_fingerprint = str(status.get("corpus_hash") or index_fingerprint)
     if queued is not None:
         return _pending_result(

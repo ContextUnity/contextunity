@@ -7,9 +7,10 @@ Usage: `from .store import PostgresBrainStore`
 
 from .base import PostgresStoreBase
 from .blackboard import BlackboardStoreMixin
+from .cell_edges import CellEdgesMixin
+from .cells import CellsMixin
 from .conversation_history import ConversationHistoryMixin
 from .embedding_jobs import EmbeddingJobsMixin
-from .graph import GraphMixin
 from .outcomes import OutcomeObservationsMixin
 from .search import SearchMixin
 from .synapses import SynapsesMixin
@@ -19,7 +20,8 @@ from .udb import UdbMixin
 
 
 class PostgresBrainStore(
-    GraphMixin,
+    CellEdgesMixin,
+    CellsMixin,
     ConversationHistoryMixin,
     TraceArtifactsMixin,
     TracesMixin,

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from contextunity.core.cell_edges import CellEdgeFaultCode
 
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.brain.udb_application import UdbApplication
@@ -30,6 +31,37 @@ async def test_embedding_provider_failure_uses_local_app_and_deduplicates(tmp_pa
     with store.get_sqlite_connection() as db:
         count = db.execute("SELECT COUNT(*) FROM debug_case_occurrences").fetchone()
     assert count is not None and count[0] == 1
+
+
+@pytest.mark.asyncio
+async def test_cell_edge_rejection_is_ref_only_and_deduplicated(tmp_path: Path) -> None:
+    store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
+    reporter = BrainUdbReporter(application=UdbApplication(storage=store, enabled=True))
+
+    await reporter.report_cell_edge_rejection(
+        tenant_id="acme",
+        command_id="019d4929-0ef1-7e00-9234-000000000001",
+        fault_code=CellEdgeFaultCode.INVALID_EVIDENCE_REF,
+    )
+    await reporter.report_cell_edge_rejection(
+        tenant_id="acme",
+        command_id="019d4929-0ef1-7e00-9234-000000000001",
+        fault_code=CellEdgeFaultCode.INVALID_EVIDENCE_REF,
+    )
+
+    with store.get_sqlite_connection() as db:
+        row = db.execute(
+            "SELECT producer_id, operation_kind, fault_class, fault_code, comparison_key "
+            "FROM debug_case_occurrences"
+        ).fetchone()
+        count = db.execute("SELECT COUNT(*) FROM debug_case_occurrences").fetchone()
+    assert row is not None
+    assert count is not None and count[0] == 1
+    assert row["producer_id"] == "brain:cell-edge"
+    assert row["operation_kind"] == "cell_edge_mutation"
+    assert row["fault_class"] == "reference_fault"
+    assert row["fault_code"] == "invalid_evidence_ref"
+    assert "019d4929-0ef1-7e00-9234-000000000001" not in row["comparison_key"]
 
 
 @pytest.mark.asyncio

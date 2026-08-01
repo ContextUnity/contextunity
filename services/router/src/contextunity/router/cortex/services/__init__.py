@@ -1,28 +1,7 @@
-"""Brain services for runtime knowledge access.
+"""Router runtime services.
 
-Import dispatcher symbols from ``contextunity.router.cortex.services.dispatcher``
-directly — they are intentionally not re-exported here to keep this package
-free of gRPC/service import cycles when loading ``redis_saver`` and ``graph``.
+Import a concrete service module directly. This package deliberately exports no
+knowledge-graph facade: CellEdge traversal belongs to Brain's canonical SDK.
 """
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from .graph import GraphService, get_graph_service
-
-
-def __getattr__(name: str) -> object:
-    """Lazily expose graph services without loading Brain for dispatcher imports."""
-    if name in {"GraphService", "get_graph_service"}:
-        from .graph import GraphService, get_graph_service
-
-        return GraphService if name == "GraphService" else get_graph_service
-    raise AttributeError(name)
-
-
-__all__ = [
-    "GraphService",
-    "get_graph_service",
-]
+__all__: list[str] = []

@@ -50,6 +50,12 @@ class TestBuildSchemaSql:
         sql = "\n".join(build_schema_sql(vector_dim=768))
         assert "source_type IS NULL OR (length(source_type) BETWEEN 1 AND 128)" in sql
 
+    def test_fresh_cells_schema_contains_only_canonical_source_ref(self):
+        sql = "\n".join(build_schema_sql(vector_dim=768))
+        cells = sql.split("CREATE TABLE IF NOT EXISTS cells", 1)[1].split(");", 1)[0]
+        assert "source_ref" in cells
+        assert "source_id" not in cells
+
 
 # ═══════════════════════════════════════════════════════════════════
 # RLS policies — security invariants
@@ -173,6 +179,35 @@ class TestPreflightRenameSql:
         assert "jsonb_typeof(COALESCE(metadata, '{}'::jsonb)) <> 'object'" in sql
         assert sql.index(rejection) < sql.index(rename)
 
+    def test_cell_edge_preflight_rejects_parallel_legacy_and_canonical_tables(self):
+        sql = "\n".join(build_preflight_rename_sql())
+        rejection = "parallel legacy knowledge_edges and canonical cell_edges"
+        rename = "ALTER TABLE knowledge_edges RENAME TO cell_edges"
+        assert rejection in sql
+        assert sql.index(rejection) < sql.index(rename)
+
+    def test_every_table_rename_rejects_parallel_legacy_and_canonical_tables(self):
+        sql = "\n".join(build_preflight_rename_sql())
+
+        for legacy, canonical in (
+            ("knowledge_nodes", "cells"),
+            ("knowledge_edges", "cell_edges"),
+            ("knowledge_aliases", "cell_aliases"),
+            ("blackboard_records", "blackboard"),
+            ("agent_experiences", "synapses"),
+            ("agent_traces", "event_journal"),
+            ("event_journal", "execution_traces"),
+        ):
+            assert f"parallel legacy {legacy} and canonical {canonical}" in sql
+
+    def test_source_ref_cutover_is_fail_closed_before_legacy_column_drop(self):
+        sql = "\n".join(build_preflight_rename_sql())
+        rejection = "conflicting source provenance blocks source_ref cutover"
+        backfill = "SET source_ref = source_id"
+        drop = "DROP COLUMN source_id"
+        assert rejection in sql
+        assert sql.index(rejection) < sql.index(backfill) < sql.index(drop)
+
     def test_column_rename_is_guarded(self):
         """taxonomy_path -> scope_path must check existence, not use bare RENAME COLUMN."""
         sql = "\n".join(build_preflight_rename_sql())
@@ -227,11 +262,11 @@ class TestMigrationPreflightParity:
         import types
         from pathlib import Path
 
-        migration_path = (
-            Path(__file__).resolve().parents[2]
-            / "migrations"
-            / "versions"
-            / "0009_cp1_storage_reset.py"
+        migrations_dir = Path(__file__).resolve().parents[2] / "migrations" / "versions"
+        migration_paths = (
+            migrations_dir / "0009_cp1_storage_reset.py",
+            migrations_dir / "0026_cell_edges_offline_cutover.py",
+            migrations_dir / "0029_cell_source_ref_cutover.py",
         )
         recorded: list[str] = []
         fake_op = types.SimpleNamespace(execute=recorded.append)
@@ -241,13 +276,14 @@ class TestMigrationPreflightParity:
         real_alembic = sys.modules.get("alembic")
         sys.modules["alembic"] = fake_alembic
         try:
-            spec = importlib.util.spec_from_file_location(
-                "_cp1_migration_under_test", migration_path
-            )
-            assert spec is not None and spec.loader is not None
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            module.upgrade()
+            for migration_path in migration_paths:
+                spec = importlib.util.spec_from_file_location(
+                    f"_{migration_path.stem}_under_test", migration_path
+                )
+                assert spec is not None and spec.loader is not None
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                module.upgrade()
         finally:
             if real_alembic is not None:
                 sys.modules["alembic"] = real_alembic
@@ -271,7 +307,7 @@ class TestMigrationPreflightParity:
             )
         }
         assert not missing, (
-            "ensure_schema preflight statements missing from migration 0009/0014:\n"
+            "ensure_schema preflight statements missing from their owner migration:\n"
             + "\n".join(sorted(missing))
         )
 
@@ -283,7 +319,9 @@ class TestMigrationPreflightParity:
         offenders = [
             statement
             for statement in extras
-            if "event_journal" not in statement and "node_kind" not in statement
+            if "event_journal" not in statement
+            and "node_kind" not in statement
+            and "knowledge_nodes_source_id_idx" not in statement
         ]
         assert not offenders, (
             "Migration 0009 contains statements that are neither in the current "

@@ -53,8 +53,10 @@ class AsyncSqliteAdminOps:
             offset=offset,
         )
 
-    async def get_trace_details(self, trace_id: str) -> JsonDict | None:
-        return self._ops.get_trace_details(trace_id)
+    async def get_trace_details(
+        self, trace_id: str, *, tenant_id: str | None = None
+    ) -> JsonDict | None:
+        return self._ops.get_trace_details(trace_id, tenant_id=tenant_id)
 
     async def get_filter_options(self, *, tenant_id: str | None) -> JsonDict:
         return self._ops.get_filter_options(tenant_id=tenant_id)
@@ -92,7 +94,7 @@ class AsyncSqliteAdminOps:
         user_id: str | None = None,
         scope_path: str | None = None,
         content_hash: str | None = None,
-        source_type: str = "manual",
+        source_type: str | None = None,
         source_ref: str | None = None,
         confidence: float = 0.5,
         visibility: CellVisibility = "tenant",

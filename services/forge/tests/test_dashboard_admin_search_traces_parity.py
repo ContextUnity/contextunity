@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import AsyncGenerator
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 # services/forge/tests/support/ isn't part of the installed contextunity.forge
@@ -46,22 +49,31 @@ async def test_admin_search_traces_over_sqlite(tmp_path):
 
 
 @pytest_asyncio.fixture
-async def postgres_storage():
-    if not BRAIN_TEST_DSN:
+async def postgres_storage() -> AsyncGenerator[PostgresBrainStore, None]:
+    dsn = BRAIN_TEST_DSN
+    if dsn is None:
         pytest.skip("BRAIN_TEST_DSN not set — skipping live-Postgres parity test")
-    from contextunity.brain.storage.postgres import PostgresBrainStore
+    from psycopg import AsyncConnection, sql
 
-    store = PostgresBrainStore(dsn=BRAIN_TEST_DSN)
+    schema = f"forge_admin_parity_{uuid4().hex}"
+    store = PostgresBrainStore(dsn=dsn, schema=schema)
     await store.ensure_schema()
-    yield store
-    await store.close()
+    try:
+        yield store
+    finally:
+        await store.close()
+        admin = await AsyncConnection.connect(dsn, autocommit=True)
+        try:
+            _ = await admin.execute(
+                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+            )
+        finally:
+            await admin.close()
 
 
 @pytest.mark.asyncio
-async def test_admin_search_traces_over_postgres(postgres_storage):
-    import uuid
-
-    tenant = f"{TENANT}-{uuid.uuid4().hex}"
+async def test_admin_search_traces_over_postgres(postgres_storage: PostgresBrainStore) -> None:
+    tenant = f"{TENANT}-{uuid4().hex}"
     await postgres_storage.log_trace(tenant_id=tenant, agent_id="agent-x", graph_name="rag")
 
     client = SqliteAdminStorageClient(postgres_storage)

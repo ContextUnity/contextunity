@@ -1,4 +1,4 @@
-"""Closed CU-455 service runtime, degradation, and operator-view contracts."""
+"""Closed service runtime, degradation, and operator-view contracts."""
 
 from __future__ import annotations
 

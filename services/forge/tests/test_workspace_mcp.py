@@ -161,6 +161,37 @@ def test_code_map_query_impact_profile_is_wired_and_bounded(
     assert result.result["response_truncated"] is False
 
 
+def test_code_map_impact_reports_boundary_evidence_truncation(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "packages" / "core" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def target() -> None:\n    pass\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    _build_code_map_for_test(tools)
+    monkeypatch.setattr(
+        tools.index_queries,
+        "_outgoing_impact_boundary_edges",
+        lambda *_args, **_kwargs: ([], True),
+    )
+
+    result = tools.code_map_query(
+        operation="impact",
+        selector="function:target",
+        depth=1,
+        view="summary",
+        profile="release",
+        limit=100,
+        refresh="never",
+    )
+
+    assert result.result["truncated"] is True
+
+
 def test_code_map_query_explain_diff_impact_and_ranked_path_share_existing_contracts(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -901,6 +932,11 @@ async def test_checkout_tools_are_registered_only_on_local_stdio_server() -> Non
     }
     assert not (remote_names & expected_local)
     assert expected_local <= local_names
+    assert {"traverse_cell_graph"} <= remote_names
+    assert {"traverse_cell_graph"} <= local_names
+    mutation_tools = {"create_cell_edges", "revise_cell_edges"}
+    assert mutation_tools.isdisjoint(remote_names)
+    assert mutation_tools.isdisjoint(local_names)
     assert {"architecture_build", "architecture_query"}.isdisjoint(local_names)
 
 
@@ -1412,6 +1448,43 @@ def test_session_checkpoint_enqueues_changed_docs_once_and_reuses_receipt(
     assert calls == [[expected]]
     assert second.reused is True
     assert second.documentation.job_ids == ["job-1"]
+
+
+def test_session_checkpoint_aligns_service_markdown_refresh_and_deletion(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    service_docs = workspace / "services" / "brain"
+    service_docs.mkdir(parents=True)
+    removed = service_docs / "removed.md"
+    removed.write_text("# Removed\n", encoding="utf-8")
+    _run_git(workspace, "add", "services")
+    _run_git(workspace, "commit", "-m", "service docs")
+    removed.unlink()
+    (service_docs / "README.md").write_text("# Brain\n", encoding="utf-8")
+    calls: list[dict[str, list[str]]] = []
+
+    def enqueue(
+        *, paths: list[str], deleted_source_paths: list[str], workspace: object
+    ) -> dict[str, str]:
+        calls.append({"paths": paths, "deleted_source_paths": deleted_source_paths})
+        return {"job_id": "job-1", "status": "queued"}
+
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    monkeypatch.setattr(tools, "enqueue_doc_refresh", enqueue)
+
+    receipt = tools.session_checkpoint()
+
+    assert receipt.documentation.status == "queued"
+    assert calls == [
+        {
+            "paths": [f"{workspace.name}/services/brain/README.md"],
+            "deleted_source_paths": ["services/brain/removed.md"],
+        }
+    ]
 
 
 def test_session_checkpoint_batches_docs_at_queue_boundary(

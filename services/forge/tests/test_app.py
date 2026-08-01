@@ -1,4 +1,4 @@
-"""CU-455 Forge HTTP runtime registration lifecycle."""
+"""Forge HTTP runtime registration lifecycle."""
 
 from __future__ import annotations
 

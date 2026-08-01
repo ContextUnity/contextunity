@@ -68,6 +68,7 @@ staticfiles/
 
 # Agent tooling caches
 .lean-ctx/
+.pi-subagents/
 scratch.py
 # Mutation testing
 # Mutation testing

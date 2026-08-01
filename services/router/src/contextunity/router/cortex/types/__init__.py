@@ -32,8 +32,6 @@ from .project import (
     TenantProjectConfig,
     is_registered_project_config,
 )
-from .schemas import OntologyData as OntologyData
-from .schemas import OntologyRelations as OntologyRelations
 from .schemas import TaxonomyCategoryData as TaxonomyCategoryData
 from .schemas import TaxonomyData as TaxonomyData
 from .schemas import TokenInfoDict as TokenInfoDict

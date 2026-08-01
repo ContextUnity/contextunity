@@ -1,4 +1,4 @@
-"""CU-455 no-fallback and concurrent-scope architecture guards."""
+"""No-fallback and concurrent-scope architecture guards."""
 
 from __future__ import annotations
 

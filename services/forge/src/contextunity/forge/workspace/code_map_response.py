@@ -11,14 +11,14 @@ from .constants import _MAX_OUTPUT_BYTES, _MAX_QUERY_DEPTH
 from .exceptions import LocalEvidenceInvariantError
 
 
-def _as_json_dict(value: object) -> JsonDict:
+def as_json_dict(value: object) -> JsonDict:
     """Narrow only JSON-compatible index data before returning it over MCP."""
     if not is_json_dict(value):
         raise LocalEvidenceInvariantError("Code Map returned a non-JSON result")
     return value
 
 
-def _validate_result_bounds(
+def validate_result_bounds(
     value: JsonValue,
     *,
     limit: int,
@@ -30,10 +30,10 @@ def _validate_result_bounds(
         if len(value) > list_limit:
             raise LocalEvidenceInvariantError("Code Map operation exceeded its result limit")
         for item in value:
-            _validate_result_bounds(item, limit=limit, _path=_path)
+            validate_result_bounds(item, limit=limit, _path=_path)
     elif isinstance(value, dict):
         for key, item in value.items():
-            _validate_result_bounds(item, limit=limit, _path=(*_path, key))
+            validate_result_bounds(item, limit=limit, _path=(*_path, key))
 
 
 def _list_groups(value: JsonValue, *, prefix: str = "result") -> list[tuple[str, list[JsonValue]]]:
@@ -49,7 +49,7 @@ def _list_groups(value: JsonValue, *, prefix: str = "result") -> list[tuple[str,
     return groups
 
 
-def _budget_code_map_result(value: JsonDict, *, item_limit: int) -> JsonDict:
+def budget_code_map_result(value: JsonDict, *, item_limit: int) -> JsonDict:
     """Deterministically truncate list tails until the serialized response is bounded."""
     result = json.loads(json.dumps(value, sort_keys=True, separators=(",", ":")))
     if not is_json_dict(result):

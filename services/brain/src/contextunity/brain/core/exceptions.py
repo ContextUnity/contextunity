@@ -58,6 +58,30 @@ class BrainStorageError(ContextbrainError):
 
     code: str = "BRAIN_STORAGE_UNAVAILABLE"
     message: str = "Brain storage is unavailable"
+    retryable: bool = True
+
+
+@register_error("BRAIN_CELL_EDGES_UNAVAILABLE")
+class CellEdgeUnavailableError(ContextbrainError):
+    """CellEdge traversal was rejected by the Brain-owned rollout policy."""
+
+    code: str = "BRAIN_CELL_EDGES_UNAVAILABLE"
+    message: str = "CellEdges are unavailable"
+    retryable: bool = False
+
+
+@register_error("BRAIN_CELL_EDGE_REVISION_CONFLICT")
+class CellEdgeRevisionConflictError(ContextbrainError):
+    """A concurrent head advance invalidated a revision compare-and-swap.
+
+    The storage boundary catches this exception and renders the closed
+    ``revision_conflict`` CellEdge fault; it must never escape as a generic
+    storage failure.
+    """
+
+    code: str = "BRAIN_CELL_EDGE_REVISION_CONFLICT"
+    message: str = "CellEdge revision conflict"
+    retryable: bool = False
 
 
 @register_error("BRAIN_CELL_DATA_CONTRACT_ERROR")

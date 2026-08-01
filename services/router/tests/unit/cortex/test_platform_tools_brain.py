@@ -1,7 +1,7 @@
 """RED phase: Tests for Brain platform tool executors.
 
 Tests define the contracts for brain_search, brain_memory_read/write,
-brain_blackboard_read/write, brain_kg_query, brain_upsert executors
+brain_blackboard_read/write, brain_traverse_cell_graph, brain_upsert executors
 before any implementation exists.
 """
 

@@ -394,6 +394,8 @@ class TestDebugCommands:
                 "agent",
                 "trace",
                 trace_ref,
+                "--tenant",
+                "cli-platform",
                 "--url",
                 brain_grpc_addr,
                 "--json",

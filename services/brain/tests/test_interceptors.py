@@ -57,8 +57,11 @@ def test_brain_explicitly_admits_local_platform_operator() -> None:
 class TestRpcPermissionMap:
     def test_knowledge_rpcs_mapped(self):
         assert "SearchCells" in RPC_PERMISSION_MAP
-        assert "GraphSearch" in RPC_PERMISSION_MAP
-        assert "CreateKGRelation" in RPC_PERMISSION_MAP
+        assert "CreateCellEdges" in RPC_PERMISSION_MAP
+        assert "ReviseCellEdges" in RPC_PERMISSION_MAP
+        assert "TraverseCellGraph" in RPC_PERMISSION_MAP
+        assert "GraphSearch" not in RPC_PERMISSION_MAP
+        assert "CreateKGRelation" not in RPC_PERMISSION_MAP
         assert "IngestDocument" in RPC_PERMISSION_MAP
 
     def test_memory_rpcs_mapped(self):
@@ -75,7 +78,7 @@ class TestRpcPermissionMap:
     def test_read_ops_require_read_permissions(self):
         read_rpcs = [
             "SearchCells",
-            "GraphSearch",
+            "TraverseCellGraph",
             "QueryConversationHistory",
             "ReadBlackboard",
             "GetTraces",
@@ -86,7 +89,8 @@ class TestRpcPermissionMap:
 
     def test_write_ops_require_write_permissions(self):
         write_rpcs = [
-            "CreateKGRelation",
+            "CreateCellEdges",
+            "ReviseCellEdges",
             "IngestDocument",
             "AppendConversationRecord",
             "WriteBlackboard",

@@ -99,12 +99,11 @@ class TestDocsAsMemoryFixture:
 
         doc_id = await service.ingest_document(
             "Generic docs ingestion writes a BrainCell.",
-            {"_doc_id": "generic-doc-cell", "documentation_visibility": "internal"},
+            {"documentation_visibility": "internal"},
             tenant_id=DOC_TENANT_ID,
             source_type="documentation",
         )
 
-        assert doc_id == "generic-doc-cell"
         results = await store.query_cells(
             tenant_id=DOC_TENANT_ID,
             cell_kind="documentation",
@@ -112,9 +111,41 @@ class TestDocsAsMemoryFixture:
             query_text="BrainCell",
         )
         assert len(results) == 1
+        assert results[0]["id"] == doc_id
         assert results[0]["source_ref"] == "docs/generic.md"
         assert results[0]["visibility"] == "tenant"
         assert results[0]["metadata"]["documentation_visibility"] == "internal"
+
+    @pytest.mark.asyncio
+    async def test_generic_ingestion_without_explicit_id_is_content_idempotent(
+        self, store: SqliteBrainStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def enrich_stub(
+            _self: IngestionService, _content: str, metadata: JsonDict
+        ) -> JsonDict:
+            return dict(metadata)
+
+        monkeypatch.setattr(IngestionService, "_enrich_metadata", enrich_stub)
+        service = IngestionService(store)
+
+        first_id = await service.ingest_document(
+            "Content-bound manual ingestion.",
+            {},
+            tenant_id="tenant-a",
+        )
+        second_id = await service.ingest_document(
+            "Content-bound manual ingestion.",
+            {},
+            tenant_id="tenant-a",
+        )
+
+        assert second_id == first_id
+        results = await store.query_cells(
+            tenant_id="tenant-a",
+            source_type="manual",
+            query_text="Content-bound",
+        )
+        assert [result["id"] for result in results] == [first_id]
 
     @pytest.mark.asyncio
     async def test_generic_ingestion_rejects_unknown_visibility(

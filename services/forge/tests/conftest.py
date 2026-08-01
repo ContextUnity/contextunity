@@ -31,7 +31,9 @@ class OfflineBrainAdminClient:
     async def get_filter_options(self, **_: object) -> dict:
         return {}
 
-    async def admin_get_trace_details(self, _trace_id: str) -> None:
+    async def admin_get_trace_details(
+        self, _trace_id: str, *, tenant_id: str | None = None
+    ) -> None:
         return None
 
     async def query_conversation_history(self, **_: object) -> list[dict]:

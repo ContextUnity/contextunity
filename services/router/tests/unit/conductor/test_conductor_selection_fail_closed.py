@@ -8,18 +8,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from unit.conductor.conductor_fail_closed_support import (
-    CATALOG_PATH,
-    _entry,
-    _q,
-    _req,
-)
-from unit.conductor.conductor_fail_closed_support import (
-    _clear as _clear,
-)
-from unit.conductor.conductor_fail_closed_support import (
-    catalog as catalog,
-)
 
 from contextunity.router.conductor import (
     ModelCatalogEntry,
@@ -31,6 +19,19 @@ from contextunity.router.conductor import (
 )
 from contextunity.router.conductor.catalog import estimate_cost_usd
 from contextunity.router.core.config import RouterConfig, set_core_config
+
+from .conductor_fail_closed_support import (
+    CATALOG_PATH,
+    _entry,
+    _q,
+    _req,
+)
+from .conductor_fail_closed_support import (
+    _clear as _clear,
+)
+from .conductor_fail_closed_support import (
+    catalog as catalog,
+)
 
 
 def test_pinned_model_context_exceeded_rejects(catalog: list[ModelCatalogEntry]) -> None:

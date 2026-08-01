@@ -198,7 +198,7 @@ def _memory_fact_cell_kind(cell: ContextUnitPayload) -> str | None:
 def cells_to_fact_map(cells: list[ContextUnitPayload]) -> JsonDict:
     """Map BrainCell facts to the key/value dict consumed by memory injection."""
     facts: JsonDict = {}
-    for index, cell in enumerate(cells):
+    for cell in cells:
         kind = _memory_fact_cell_kind(cell)
         if kind is not None and kind not in _MEMORY_FACT_CELL_KINDS:
             continue
@@ -209,12 +209,9 @@ def cells_to_fact_map(cells: list[ContextUnitPayload]) -> JsonDict:
             if key is not None:
                 facts[str(key)] = str(value) if value is not None else ""
                 continue
-        content = cell.get("content")
-        if not isinstance(content, str) or not content.strip():
-            continue
-        cell_id = cell.get("id")
-        fallback_key = str(cell_id) if cell_id is not None else f"{kind or 'fact'}:{index}"
-        facts[fallback_key] = content.strip()
+        # Memory injection must not turn canonical Cell content into Router facts.
+        # Only the explicitly projected metadata contract may enter the fact map.
+        continue
     return facts
 
 

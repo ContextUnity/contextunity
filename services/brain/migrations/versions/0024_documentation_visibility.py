@@ -40,18 +40,18 @@ def _validate_receipt(receipt: Mapping[str, object]) -> None:
 
 def _install_closed_constraint() -> None:
     op.execute(
-        """DO $cu485$
+        """DO $visibility_backfill$
         BEGIN
             ALTER TABLE cells DROP CONSTRAINT IF EXISTS cells_visibility_check;
             ALTER TABLE cells ADD CONSTRAINT cells_visibility_check
                 CHECK (visibility IN ('private','tenant','public'));
         END
-        $cu485$"""
+        $visibility_backfill$"""
     )
 
 
 def upgrade() -> None:
-    """Apply the bounded CU-485 backfill and retain immutable evidence."""
+    """Apply the bounded documentation-visibility backfill and retain immutable evidence."""
     op.execute(
         "ALTER TABLE cells ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'tenant'"
     )

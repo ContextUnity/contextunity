@@ -78,15 +78,18 @@ class BrainAdminMixin(_MixinBase):
         )
         return TraceInspectionPage.model_validate(payload)
 
-    async def admin_get_trace_details(self, trace_id: str) -> JsonDict | None:
-        """Get legacy full trace details by ID for existing admin consumers."""
-        result = await self._admin_call("AdminGetTraceDetails", {"trace_id": trace_id})
+    async def admin_get_trace_details(self, trace_id: str, *, tenant_id: str | None = None) -> JsonDict | None:
+        """Get trace details by ID, optionally constrained to a tenant."""
+        wire: ContextUnitPayload = {"trace_id": trace_id}
+        if tenant_id is not None:
+            wire["tenant_id"] = tenant_id
+        result = await self._admin_call("AdminGetTraceDetails", wire)
         trace = get_json_dict(result, "trace")
         return trace or None
 
-    async def get_trace_inspection(self, trace_id: str) -> TraceInspection | None:
-        """Get the closed operator-safe Trace projection by ID."""
-        trace = await self.admin_get_trace_details(trace_id)
+    async def get_trace_inspection(self, trace_id: str, *, tenant_id: str | None = None) -> TraceInspection | None:
+        """Get the closed operator-safe Trace projection in an optional tenant scope."""
+        trace = await self.admin_get_trace_details(trace_id, tenant_id=tenant_id)
         return TraceInspection.model_validate(trace) if trace is not None else None
 
     async def admin_get_system_analytics(

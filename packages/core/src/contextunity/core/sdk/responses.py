@@ -150,17 +150,7 @@ class ShieldStatsWireFields(TypedDict, total=False):
 # below. Streaming methods map stream items onto domain records separately.
 
 
-GraphSearchResult: TypeAlias = ContextUnitPayload
 MemoryLayerName: TypeAlias = Literal["conversation_records", "cells", "embedding_jobs"]
-
-
-class GraphSearchWireFields(TypedDict, total=False):
-    """Common ``BrainClient.graph_search()`` wire keys."""
-
-    nodes: list[JsonDict]
-    edges: list[JsonDict]
-    error: str
-    message: str
 
 
 class SynapseRecord(TypedDict, total=False):
@@ -361,8 +351,6 @@ __all__ = [
     "RotateKeyWireFields",
     "ShieldStatsWireFields",
     # Brain
-    "GraphSearchResult",
-    "GraphSearchWireFields",
     "SynapseRecord",
     "TraceRecord",
     "TraceFinalizationReceipt",

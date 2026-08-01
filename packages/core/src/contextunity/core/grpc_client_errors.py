@@ -8,8 +8,9 @@ Used by Router client, Brain client, and other outbound gRPC stubs so
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Generator, Iterable
-from typing import cast
+from collections.abc import Generator
+
+from contextunity.core.types import is_object_iterable, is_object_pair
 
 
 def humanize_grpc_client_error(exc: Exception, *, service: str, rpc_name: str) -> str:
@@ -62,17 +63,13 @@ def grpc_upstream_error_code(exc: Exception) -> str | None:
     """Read a stable service error code from gRPC trailing metadata."""
     metadata_fn = getattr(exc, "trailing_metadata", None)
     metadata: object = metadata_fn() if callable(metadata_fn) else None
-    if not isinstance(metadata, Iterable):
+    if not is_object_iterable(metadata):
         return None
-    for item in cast(Iterable[object], metadata):
-        entry: object = item
-        if isinstance(entry, tuple):
-            pair = cast(tuple[object, ...], entry)
-            if len(pair) != 2:
-                continue
-            key, value = pair
+    for item in metadata:
+        if is_object_pair(item):
+            key, value = item
         else:
-            key, value = getattr(entry, "key", None), getattr(entry, "value", None)
+            key, value = getattr(item, "key", None), getattr(item, "value", None)
         if key == "error-code" and isinstance(value, str) and value:
             return value
     return None

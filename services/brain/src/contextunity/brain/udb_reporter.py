@@ -8,6 +8,7 @@ from json import dumps as canonical_dumps
 from uuid import NAMESPACE_URL, uuid5
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.cell_edges import CellEdgeFaultCode
 from contextunity.core.udb import FaultOccurrence, UdbComparisonKey, udb_fingerprint
 
 from contextunity.brain.core.exceptions import UdbFeatureDisabledError
@@ -21,6 +22,58 @@ class BrainUdbReporter:
 
     def __init__(self, *, application: UdbApplication) -> None:
         self._application = application
+
+    async def report_cell_edge_rejection(
+        self,
+        *,
+        tenant_id: str,
+        command_id: str,
+        fault_code: CellEdgeFaultCode,
+    ) -> None:
+        """Record one public CellEdge rejection without endpoints or evidence payload."""
+        identity = uuid5(
+            NAMESPACE_URL,
+            canonical_dumps(
+                {
+                    "command_id": command_id,
+                    "fault_code": fault_code.value,
+                    "operation_kind": "cell_edge_mutation",
+                    "tenant_id": tenant_id,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+        )
+        subject_ref = f"cell-edge-command:{sha256(command_id.encode('utf-8')).hexdigest()}"
+        comparison_key = UdbComparisonKey(
+            tenant_id=tenant_id,
+            operation_kind="cell_edge_mutation",
+            subject_ref=subject_ref,
+            capability_class="brain:cell-edge",
+        )
+        occurrence = FaultOccurrence(
+            occurrence_id=identity,
+            tenant_id=tenant_id,
+            producer_id="brain:cell-edge",
+            idempotency_key=str(identity),
+            fingerprint_version="contextunity.udb-fingerprint/v1",
+            fingerprint=udb_fingerprint(
+                fault_code=fault_code.value,
+                comparison_key=comparison_key,
+            ),
+            fault_class=(
+                "reference_fault"
+                if fault_code is CellEdgeFaultCode.INVALID_EVIDENCE_REF
+                else "infra_fault"
+                if fault_code is CellEdgeFaultCode.BACKEND_UNAVAILABLE
+                else "policy_fault"
+            ),
+            operation_kind="cell_edge_mutation",
+            fault_code=fault_code.value,
+            comparison_key=comparison_key,
+            occurred_at=datetime.now(UTC),
+        )
+        await self._report(occurrence)
 
     async def report_embedding_provider_failure(
         self,
@@ -66,6 +119,10 @@ class BrainUdbReporter:
             comparison_key=comparison_key,
             occurred_at=datetime.now(UTC),
         )
+        await self._report(occurrence)
+
+    async def _report(self, occurrence: FaultOccurrence) -> None:
+        """Deliver a fully sanitized occurrence without recursive fault handling."""
         try:
             await self._application.report_fault_occurrence(occurrence)
         except UdbFeatureDisabledError:

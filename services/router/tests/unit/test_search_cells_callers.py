@@ -1,4 +1,4 @@
-"""Consolidated canonical SearchCells caller proof for CU-461."""
+"""Consolidated canonical SearchCells caller proof."""
 
 from __future__ import annotations
 

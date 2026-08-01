@@ -2,6 +2,7 @@
 
 from typing import ClassVar, Literal
 
+from contextunity.core.cell_edges import CELL_EDGE_MAX_TRAVERSAL_RESULTS, CellRelation
 from contextunity.core.sdk.types import BrainReadDepth
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.types import is_object_dict
@@ -112,14 +113,42 @@ class BrainBlackboardReadConfig(BaseModel, frozen=True):
     ids: list[str]
 
 
-class BrainKGQueryConfig(BaseModel, frozen=True):
-    """Config for brain_kg_query tool."""
+class BrainTraverseCellGraphConfig(BaseModel, frozen=True):
+    """Config for a content-free CellEdge topology traversal."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    entity: str | None = None
-    direction: Literal["both", "inbound", "outbound"] = "both"
-    depth: int = Field(default=1, ge=1, le=5)
+    entrypoint_state_key: str = Field(default="cell_edge_entrypoint_ids", min_length=1)
+    relations: tuple[CellRelation, ...] = ()
+    scope_path: str = Field(default="system", min_length=1, max_length=512)
+    scope_match: Literal["exact", "descendants"] = "descendants"
+    max_depth: int | None = Field(default=8, ge=1, le=64)
+    max_hops: int = Field(default=1, ge=1, le=5)
+    limit: int = Field(default=100, ge=1, le=CELL_EDGE_MAX_TRAVERSAL_RESULTS)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_absent_exact_depth(cls, data: object) -> object:
+        if not is_object_dict(data) or data.get("scope_match", "descendants") != "exact":
+            return data
+        if "max_depth" not in data:
+            return {**data, "max_depth": None}
+        if data.get("max_depth") is not None:
+            raise ValueError("exact SearchScope forbids max_depth")
+        return data
+
+    @model_validator(mode="after")
+    def _validate_scope(self) -> "BrainTraverseCellGraphConfig":
+        self.to_search_scope()
+        return self
+
+    def to_search_scope(self) -> SearchScope:
+        """Reuse the sole canonical scope model at the Router boundary."""
+        return SearchScope(
+            mode=self.scope_match,
+            path=self.scope_path,
+            max_depth=self.max_depth,
+        )
 
 
 class BrainUpsertConfig(BaseModel, frozen=True):

@@ -30,6 +30,10 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from contextunity.core.braincell_identity import (
+    BrainCellIdentityInput,
+    canonical_braincell_content_hash,
+)
 from contextunity.core.parsing import json_loads
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 
@@ -74,6 +78,22 @@ def _content_hash(content: str) -> str:
     return f"sha256:{hashlib.sha256(content.encode('utf-8')).hexdigest()}"
 
 
+def _braincell_content_hash(
+    *,
+    tenant_id: str,
+    cell_kind: str,
+    source_type: str,
+    content: str,
+) -> str:
+    return canonical_braincell_content_hash(
+        identity=BrainCellIdentityInput(source_type=source_type),
+        tenant_id=tenant_id,
+        user_id=None,
+        cell_kind=cell_kind,
+        content=content,
+    )
+
+
 def generate_conversations(tenant_id: str, count: int, rng: random.Random) -> list[JsonDict]:
     sessions = []
     for i in range(count):
@@ -112,15 +132,22 @@ def generate_braincells(tenant_id: str, count: int, rng: random.Random) -> list[
     for i in range(count):
         cid = _deterministic_uuid(f"{tenant_id}.cell", i)
         content = f"Deterministic {cell_kinds[i % len(cell_kinds)]} {i} for {tenant_id}"
+        cell_kind = cell_kinds[i % len(cell_kinds)]
+        source_type = source_types[i % len(source_types)]
         cells.append(
             {
                 "id": cid,
                 "tenant_id": tenant_id,
-                "cell_kind": cell_kinds[i % len(cell_kinds)],
+                "cell_kind": cell_kind,
                 "content": content,
                 "metadata": {"phase": 3, "seed": SEED, "index": i},
-                "source_type": source_types[i % len(source_types)],
-                "content_hash": _content_hash(content),
+                "source_type": source_type,
+                "content_hash": _braincell_content_hash(
+                    tenant_id=tenant_id,
+                    cell_kind=cell_kind,
+                    source_type=source_type,
+                    content=content,
+                ),
                 "scope_path": f"{tenant_id}.phase3",
                 "confidence": 0.5 + (i % 5) * 0.1,
                 "visibility": "tenant",

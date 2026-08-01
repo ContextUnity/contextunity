@@ -163,9 +163,9 @@ async def _assert_outcome_roundtrip(
             graph_run_id=run_id,
             verdict_digest=verdict_digest,
             observation_kind="verified_success",
-            source_ref="review:cu-312",
+            source_ref="review:operator",
             occurred_at=observed_at,
-            idempotency_key="cu-312-success",
+            idempotency_key="operator-review-success",
         )
         return dict(result)
 

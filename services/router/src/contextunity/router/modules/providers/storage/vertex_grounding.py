@@ -9,7 +9,6 @@ Uses modern google-genai SDK instead of deprecated vertexai.generative_models.
 
 SUPPORTED FEATURES:
 - Custom system prompt (via rag_system_prompt_override)
-- Graph facts enrichment (via graph_facts from state)
 - Style prompt (via style_prompt from state)
 
 LIMITATIONS:
@@ -263,7 +262,6 @@ async def generate_with_grounding(
     query: str,
     messages: Sequence[object] | None = None,
     system_prompt: str | None = None,
-    graph_facts: list[str] | None = None,
     style_prompt: str | None = None,
     filter: str | None = None,
 ) -> tuple[str, list[VertexGroundingCitation]]:
@@ -278,7 +276,6 @@ async def generate_with_grounding(
     - `query`: User query string
     - `messages`: Optional conversation history (list of LangChain messages)
     - `system_prompt`: Optional system prompt override (passed as `system_instruction` to the model)
-    - `graph_facts`: Optional knowledge graph facts to include in `system_instruction`
     - `style_prompt`: Optional style/persona prompt (appended to `system_instruction`)
     - `filter`: Optional hard filter for VertexAISearch (e.g., `'source_type: ANY("book", "video")'`)
 
@@ -370,13 +367,6 @@ async def generate_with_grounding(
 
         if system_prompt:
             system_instruction_parts.append(system_prompt.strip())
-
-        if graph_facts:
-            graph_facts_text = "\n".join([str(f).strip() for f in graph_facts if str(f).strip()])
-            if graph_facts_text:
-                system_instruction_parts.append(
-                    "\n\n=== GRAPH FACTS (Use for Logic/Reasoning) ===\n" + graph_facts_text
-                )
 
         if style_prompt:
             system_instruction_parts.append("\n\n" + style_prompt.strip())

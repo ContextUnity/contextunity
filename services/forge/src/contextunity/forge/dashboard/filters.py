@@ -84,11 +84,22 @@ def pprint_json(value: object) -> str:
     return str(value)
 
 
+def json_script_payload(value: object) -> str:
+    """Serialize JSON safely for embedding in a ``<script>`` element."""
+    return (
+        json.dumps(value, ensure_ascii=False, default=str)
+        .replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+    )
+
+
 def json_script(value: object, element_id: str) -> Markup:
     """Emit a ``<script type=\"application/json\">`` tag (Django ``json_script`` compat)."""
-    payload = json.dumps(value, ensure_ascii=False, default=str)
     safe_id = escape(element_id)
-    return Markup(f'<script type="application/json" id="{safe_id}">{payload}</script>')
+    return Markup(
+        f'<script type="application/json" id="{safe_id}">{json_script_payload(value)}</script>'
+    )
 
 
 def format_ms(value: object) -> str:

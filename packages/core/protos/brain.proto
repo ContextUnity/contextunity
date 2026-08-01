@@ -4,6 +4,25 @@ package contextunity.brain;
 
 import "contextunit.proto";
 
+enum CellRelation {
+    CELL_RELATION_UNSPECIFIED = 0;
+    CAUSES = 1;
+    LEADS_TO = 2;
+    ENABLES = 3;
+    REQUIRES = 4;
+    SUPPORTS = 5;
+    OPPOSES = 6;
+    PREVENTS = 7;
+    RESULTS_IN = 8;
+    IS_A = 9;
+    IS_PART_OF = 10;
+    INCLUDES = 11;
+    EXAMPLE_OF = 12;
+    APPLIES_TO = 13;
+    IS_ABOUT = 14;
+    RELATED_TO = 15;
+}
+
 // =====================================================
 // Brain Service - Universal Knowledge Operations
 // =====================================================
@@ -26,15 +45,15 @@ service BrainService {
     // Stream payload is tagged SearchCellsItem data: zero or more SearchCell items followed by exactly one terminal SearchCellsSummary; nothing follows the summary.
     rpc SearchCells(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
 
-    // Graph Traversal
-    // Request payload: {tenant_id, entrypoint_ids, max_hops?, allowed_relations?}
-    // Response payload: {nodes: [...], edges: [...]}
-    rpc GraphSearch(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
-
-    // Create Knowledge Graph relation
-    // Request payload: {tenant_id, source_type, source_id, relation, target_type, target_id}
-    // Response payload: {success}
-    rpc CreateKGRelation(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    // Canonical revisioned CellEdge API. Every request and response uses the
+    // Universal ContextUnit envelope. Its payload is one strict
+    // ``contextunity.celledge/v1`` object:
+    // {format_version, canonical_payload_bytes}, where canonical_payload_bytes
+    // is tagged RFC 4648 base64. Alternate envelopes and compatibility
+    // decoders are deliberately absent.
+    rpc CreateCellEdges(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc ReviseCellEdges(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc TraverseCellGraph(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 
     // Explicit document ingestion with enrichment/chunking semantics.
     // Request payload: {tenant_id?, content, source_type, metadata?, user_id?}

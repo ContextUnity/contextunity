@@ -13,7 +13,7 @@ ModelSelectionStrategy = Literal["fallback", "parallel", "cost-priority"]
 class ModelSelector(BaseModel):
     """Model selection + fallback for a single component."""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     model: str
     fallback: list[str] = Field(default_factory=list)
@@ -32,7 +32,7 @@ def _selector_factory(model: str):
 class _ModelsGroup(BaseModel):
     """Shared base for model-group configs."""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
 
 class IngestionModelsConfig(_ModelsGroup):
@@ -46,7 +46,6 @@ class IngestionModelsConfig(_ModelsGroup):
     preprocess: ModelSelector = Field(
         default_factory=_selector_factory("vertex/gemini-2.5-flash-lite")
     )
-    graph: ModelSelector = Field(default_factory=_selector_factory("vertex/gemini-2.5-pro"))
     persona: ModelSelector = Field(default_factory=_selector_factory("vertex/gemini-2.5-flash"))
     json_model: ModelSelector = Field(default_factory=_selector_factory("vertex/gemini-2.5-flash"))
 
@@ -72,7 +71,7 @@ class IngestionModelsConfig(_ModelsGroup):
 class ModelsConfig(BaseModel):
     """Configuration settings for ModelsConfig."""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", populate_by_name=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", populate_by_name=True)
 
     default_embeddings: str = "hf/sentence-transformers"
 

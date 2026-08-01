@@ -98,3 +98,12 @@ async def test_traces_page_renders_table_rows(client: AsyncClient) -> None:
     assert "cm-page-table-layout" in resp.text
     if "cm-row" in resp.text:
         assert "tokens_display" in resp.text or "cm-card-value" not in resp.text
+
+
+async def test_json_script_escapes_html_script_terminators() -> None:
+    from contextunity.forge.dashboard.filters import json_script
+
+    rendered = str(json_script(["</script><script>window.forge_xss=1</script>"], "payload"))
+
+    assert "</script><script>" not in rendered
+    assert "\\u003c/script\\u003e" in rendered

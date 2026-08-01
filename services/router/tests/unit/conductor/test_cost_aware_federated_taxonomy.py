@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from unit.conductor.cost_aware_selection_support import (
+from .cost_aware_selection_support import (
     CATALOG_PATH,
 )
-from unit.conductor.cost_aware_selection_support import (
+from .cost_aware_selection_support import (
     _clear_catalog_and_config as _clear_catalog_and_config,
 )
 

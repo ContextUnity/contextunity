@@ -5,7 +5,7 @@ Zero-mock tests for deterministic corrections and other extractable logic.
 
 from __future__ import annotations
 
-from contextunity.brain.ingestion.rag.stages.preprocess import (
+from contextunity.brain.ingestion.stages.preprocess import (
     _apply_deterministic_corrections,
 )
 

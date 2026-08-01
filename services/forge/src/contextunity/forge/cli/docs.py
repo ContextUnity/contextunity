@@ -65,7 +65,7 @@ def _refresh_command(
         list[str] | None,
         typer.Option(
             "--deleted-source-path",
-            help="Deleted monorepo docs/*.md source; repeatable.",
+            help="Deleted admissible monorepo Markdown source; repeatable.",
         ),
     ] = None,
     service: Annotated[str | None, typer.Option("--service")] = None,
@@ -85,7 +85,9 @@ def _refresh_command(
 def _delete_command(
     source_paths: Annotated[
         list[str],
-        typer.Option("--source-path", help="Deleted monorepo docs/*.md source; repeatable."),
+        typer.Option(
+            "--source-path", help="Deleted admissible monorepo Markdown source; repeatable."
+        ),
     ],
 ) -> None:
     """Enqueue exact documentation-source cleanup without reading the source path."""

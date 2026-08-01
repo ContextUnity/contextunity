@@ -7,7 +7,18 @@ calls in ``services/brain/src/contextunity/brain/service/handlers/``.
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from uuid import UUID
+
+from contextunity.core.cell_edges import (
+    CellEdgeBatchResult,
+    CellEdgeEvidenceRef,
+    CellGraphTraversal,
+    CellRelation,
+    CreateCellEdgesInput,
+    ReviseCellEdgesInput,
+    TraverseCellGraphInput,
+)
 
 from contextunity.brain.storage.protocols.admin import AdminQueryProtocol
 from contextunity.brain.storage.protocols.cells import BrainCellStorageProtocol
@@ -16,6 +27,9 @@ from contextunity.brain.storage.protocols.knowledge import KnowledgeStorageProto
 from contextunity.brain.storage.protocols.lifecycle import LifecycleStorageProtocol
 from contextunity.brain.storage.protocols.memory import MemoryStorageProtocol
 from contextunity.brain.storage.protocols.udb import UdbStorageProtocol
+
+if TYPE_CHECKING:
+    from contextunity.brain.search_cells import AuthorizedSearchScope
 
 
 @runtime_checkable
@@ -33,6 +47,59 @@ class BrainStorageProtocol(
     Backends that do not support an operation must raise a typed error
     (e.g. ``UnsupportedLocalModeError``), never return silent empty success.
     """
+
+    async def validate_cell_edge_evidence(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str | None,
+        project_id: str | None,
+        refs: tuple[CellEdgeEvidenceRef, ...],
+    ) -> bool: ...
+
+    async def validate_cell_edge_endpoints(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str | None,
+        endpoint_pairs: tuple[tuple[UUID, UUID], ...],
+    ) -> tuple[bool, ...]: ...
+
+    async def validate_cell_edge_revision_targets(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str | None,
+        edge_ids: tuple[UUID, ...],
+    ) -> tuple[bool, ...]: ...
+
+    async def create_cell_edges(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str | None,
+        project_id: str | None,
+        request: CreateCellEdgesInput,
+    ) -> CellEdgeBatchResult: ...
+
+    async def revise_cell_edges(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str | None,
+        project_id: str | None,
+        request: ReviseCellEdgesInput,
+        allowed_relations: tuple[CellRelation, ...],
+    ) -> CellEdgeBatchResult: ...
+
+    async def traverse_cell_graph(
+        self,
+        *,
+        authorized_scope: AuthorizedSearchScope,
+        project_id: str | None,
+        request: TraverseCellGraphInput,
+        allowed_relations: tuple[CellRelation, ...],
+    ) -> CellGraphTraversal: ...
 
 
 __all__ = [

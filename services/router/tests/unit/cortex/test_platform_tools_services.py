@@ -29,7 +29,7 @@ class TestRegisterAllPlatformToolsWiring:
         "brain_memory_write",
         "brain_blackboard_write",
         "brain_blackboard_read",
-        "brain_kg_query",
+        "brain_traverse_cell_graph",
         "brain_upsert",
         # Shield
         "shield_scan",

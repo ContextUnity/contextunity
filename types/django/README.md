@@ -218,5 +218,5 @@ Inventory: [`stubs/README.md`](stubs/README.md).
 
 - [types/README.md](../README.md) — dev typing layout at monorepo root
 - [extensions/commerce/AGENTS.md](../../extensions/commerce/AGENTS.md) — commerce verification commands
-- [.agents/skills/type-validation/SKILL.md](../../.agents/skills/type-validation/SKILL.md) — run guard after stub changes
+- [ContextUnity ACDD contract boundaries](../../.agents/skills/contextunity-acdd/references/contract-boundaries.md) — run the named guard after stub changes
 - [docs/architecture/type-boundaries.md §8.1](../../docs/architecture/type-boundaries.md) — runtime regression guards

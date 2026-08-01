@@ -1,0 +1,274 @@
+"""SQLite immutable CellEdge head/revision storage tests."""
+
+from __future__ import annotations
+
+import multiprocessing
+from uuid import uuid4
+
+import pytest
+from contextunity.core.cell_edges import (
+    CellEdgeFaultCode,
+    CellEdgeReviewInput,
+    CellRelation,
+    CreateCellEdgeMutation,
+    CreateCellEdgesInput,
+    ReviseCellEdgeMutation,
+    ReviseCellEdgesInput,
+    TraverseCellGraphInput,
+    UuidCellEdgeEvidenceRef,
+)
+from contextunity.core.search_cells import SearchScope
+
+from contextunity.brain.search_cells import AuthorizedSearchScope
+from contextunity.brain.storage.sqlite.store import SqliteBrainStore
+
+from .sqlite_cell_edge_test_support import _run_concurrent_revise_worker
+
+
+@pytest.mark.asyncio
+async def test_commit_boundary_revalidates_evidence_before_create(tmp_path) -> None:
+    store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
+    source_id, target_id = str(uuid4()), str(uuid4())
+    for cell_id in (source_id, target_id):
+        await store.upsert_cell(
+            tenant_id="tenant-a",
+            cell_id=cell_id,
+            cell_kind="concept",
+            content="safe",
+            source_type="test",
+            scope_path="project.edges",
+        )
+    request = CreateCellEdgesInput(
+        tenant_id="tenant-a",
+        mutations=(
+            CreateCellEdgeMutation(
+                command_id=uuid4(),
+                source_cell_id=source_id,
+                target_cell_id=target_id,
+                relation=CellRelation.SUPPORTS,
+                weight=0.5,
+                evidence_refs=(UuidCellEdgeEvidenceRef(kind="brain_cell", id=uuid4()),),
+                review=CellEdgeReviewInput(review_state="not_required"),
+            ),
+        ),
+    )
+
+    result = await store.create_cell_edges(
+        tenant_id="tenant-a",
+        user_id=None,
+        project_id="project-a",
+        request=request,
+    )
+
+    assert result.decision == "rejected"
+    assert result.items[0].fault is not None
+    assert result.items[0].fault.code is CellEdgeFaultCode.INVALID_EVIDENCE_REF
+    with store._get_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM cell_edges").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM cell_edge_revisions").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM cell_edge_commands").fetchone()[0] == 0
+
+
+@pytest.mark.asyncio
+async def test_create_persists_logical_head_and_initial_immutable_revision(tmp_path) -> None:
+    store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
+    source_id = str(uuid4())
+    target_id = str(uuid4())
+    for cell_id in (source_id, target_id):
+        await store.upsert_cell(
+            tenant_id="tenant-a",
+            cell_id=cell_id,
+            cell_kind="concept",
+            content="safe",
+            source_type="test",
+            scope_path="project.edges",
+        )
+
+    create = CreateCellEdgesInput(
+        tenant_id="tenant-a",
+        mutations=(
+            CreateCellEdgeMutation(
+                command_id=uuid4(),
+                source_cell_id=source_id,
+                target_cell_id=target_id,
+                relation=CellRelation.SUPPORTS,
+                weight=0.5,
+                evidence_refs=(),
+                review=CellEdgeReviewInput(review_state="not_required"),
+            ),
+        ),
+    )
+    result = await store.create_cell_edges(
+        tenant_id="tenant-a",
+        user_id=None,
+        request=create,
+    )
+
+    assert result.decision == "applied"
+    assert result.items[0].status == "created"
+    assert result.items[0].edge is not None
+    with store._get_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM cell_edges").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM cell_edge_revisions").fetchone()[0] == 1
+
+    replay = await store.create_cell_edges(tenant_id="tenant-a", user_id=None, request=create)
+    assert replay.items[0].status == "no_change"
+    edge = result.items[0].edge
+    assert edge is not None
+    revised = await store.revise_cell_edges(
+        tenant_id="tenant-a",
+        user_id=None,
+        allowed_relations=tuple(CellRelation),
+        request=ReviseCellEdgesInput(
+            tenant_id="tenant-a",
+            mutations=(
+                ReviseCellEdgeMutation(
+                    command_id=uuid4(),
+                    edge_id=edge.edge_id,
+                    expected_revision_id=edge.revision_id,
+                    weight=0.75,
+                    evidence_refs=(),
+                    review=CellEdgeReviewInput(review_state="not_required"),
+                ),
+            ),
+        ),
+    )
+    assert revised.items[0].status == "revised"
+    current = revised.items[0].edge
+    assert current is not None
+    assert current.revision_id != edge.revision_id
+    stale = await store.revise_cell_edges(
+        tenant_id="tenant-a",
+        user_id=None,
+        allowed_relations=tuple(CellRelation),
+        request=ReviseCellEdgesInput(
+            tenant_id="tenant-a",
+            mutations=(
+                ReviseCellEdgeMutation(
+                    command_id=uuid4(),
+                    edge_id=edge.edge_id,
+                    expected_revision_id=edge.revision_id,
+                    weight=0.25,
+                    evidence_refs=(),
+                    review=CellEdgeReviewInput(review_state="not_required"),
+                ),
+            ),
+        ),
+    )
+    assert stale.decision == "rejected"
+    assert stale.items[0].fault is not None
+    assert stale.items[0].fault.code == "revision_conflict"
+
+    traversal = await store.traverse_cell_graph(
+        project_id=None,
+        authorized_scope=AuthorizedSearchScope(
+            tenant_id="tenant-a",
+            principal_id="test-principal",
+            user_id=None,
+            effective_permissions=("brain:read",),
+            scope=SearchScope(mode="descendants", path="project", max_depth=2),
+        ),
+        request=TraverseCellGraphInput(
+            tenant_id="tenant-a",
+            entrypoint_ids=(source_id,),
+            relations=(CellRelation.SUPPORTS,),
+            scope=SearchScope(mode="descendants", path="project", max_depth=2),
+            max_hops=2,
+            limit=10,
+        ),
+        allowed_relations=(CellRelation.SUPPORTS,),
+    )
+    assert len(traversal.edges) == 1
+    assert {str(node.cell_id) for node in traversal.nodes} == {source_id, target_id}
+    assert all(node.display_label is None for node in traversal.nodes)
+    with store._get_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM cell_edge_revisions").fetchone()[0] == 2
+
+
+@pytest.mark.asyncio
+async def test_concurrent_sqlite_revise_has_one_winner_and_typed_conflict(tmp_path) -> None:
+    db_path = str(tmp_path / "brain.sqlite3")
+    first_store = SqliteBrainStore(db_path=db_path, vector_dim=8)
+    source_id, target_id = str(uuid4()), str(uuid4())
+    for cell_id in (source_id, target_id):
+        await first_store.upsert_cell(
+            tenant_id="tenant-a",
+            cell_id=cell_id,
+            cell_kind="concept",
+            content="safe",
+            source_type="test",
+            scope_path="project.edges",
+        )
+    created = await first_store.create_cell_edges(
+        tenant_id="tenant-a",
+        user_id=None,
+        request=CreateCellEdgesInput(
+            tenant_id="tenant-a",
+            mutations=(
+                CreateCellEdgeMutation(
+                    command_id=uuid4(),
+                    source_cell_id=source_id,
+                    target_cell_id=target_id,
+                    relation=CellRelation.SUPPORTS,
+                    weight=0.5,
+                    evidence_refs=(),
+                    review=CellEdgeReviewInput(review_state="not_required"),
+                ),
+            ),
+        ),
+    )
+    initial = created.items[0].edge
+    assert initial is not None
+
+    process_context = multiprocessing.get_context("spawn")
+    start = process_context.Event()
+    first_ready = process_context.Event()
+    second_ready = process_context.Event()
+    first_receive, first_send = process_context.Pipe(duplex=False)
+    second_receive, second_send = process_context.Pipe(duplex=False)
+    first_process = process_context.Process(
+        target=_run_concurrent_revise_worker,
+        kwargs={
+            "db_path": db_path,
+            "edge_id": initial.edge_id,
+            "revision_id": initial.revision_id,
+            "weight": 0.6,
+            "ready": first_ready,
+            "start": start,
+            "result_connection": first_send,
+        },
+    )
+    second_process = process_context.Process(
+        target=_run_concurrent_revise_worker,
+        kwargs={
+            "db_path": db_path,
+            "edge_id": initial.edge_id,
+            "revision_id": initial.revision_id,
+            "weight": 0.7,
+            "ready": second_ready,
+            "start": start,
+            "result_connection": second_send,
+        },
+    )
+    first_process.start()
+    assert first_ready.wait(timeout=30)
+    second_process.start()
+    assert second_ready.wait(timeout=30)
+    start.set()
+    assert first_receive.poll(timeout=30)
+    assert second_receive.poll(timeout=30)
+    first = first_receive.recv()
+    second = second_receive.recv()
+    first_process.join(timeout=30)
+    second_process.join(timeout=30)
+    assert first_process.exitcode == 0
+    assert second_process.exitcode == 0
+
+    results = (first, second)
+    assert sum(result.decision == "applied" for result in results) == 1
+    loser = next(result for result in results if result.decision == "rejected")
+    assert loser.items[0].fault is not None
+    assert loser.items[0].fault.code is CellEdgeFaultCode.REVISION_CONFLICT
+    with first_store._get_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM cell_edge_revisions").fetchone()[0] == 2
+        assert db.execute("SELECT COUNT(*) FROM cell_edge_commands").fetchone()[0] == 2

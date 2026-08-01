@@ -1,6 +1,7 @@
 """Retrieval pipeline (pure orchestration).
-- coordinates registered retrieval sources (providers + connectors)
-- reranks, deduplicates, builds citations, attaches graph facts
+
+Coordinates registered retrieval sources, reranks, deduplicates, and builds
+citations. It never reads or materializes CellEdge facts.
 """
 
 from __future__ import annotations
@@ -9,7 +10,6 @@ import time
 from dataclasses import dataclass
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.types import is_object_list
 
 from contextunity.router.core import RouterConfig, get_core_config
 from contextunity.router.cortex.core_state import get_last_user_query
@@ -20,7 +20,6 @@ from .mmr import mmr_select
 from .models import Citation, RetrievedDoc
 from .pipeline_helpers import (
     deduplicate_docs,
-    get_graph_facts,
     get_type_limits,
     normalize_queries,
     select_top_per_type,
@@ -38,7 +37,6 @@ class RetrievalResult:
 
     retrieved_docs: list[RetrievedDoc]
     citations: list[Citation]
-    graph_facts: list[str]
 
 
 class RetrievalPipeline(RetrievalMixin):
@@ -62,24 +60,9 @@ class RetrievalPipeline(RetrievalMixin):
         )
         user_query = user_query_raw.strip() if isinstance(user_query_raw, str) else ""
         if not user_query:
-            return RetrievalResult(retrieved_docs=[], citations=[], graph_facts=[])
+            return RetrievalResult(retrieved_docs=[], citations=[])
 
         retrieval_queries = normalize_queries(state, user_query)
-
-        # Log taxonomy_concepts availability
-        taxonomy_raw: object = state.get("taxonomy_concepts") or []
-        taxonomy_concepts = (
-            [concept for concept in taxonomy_raw if isinstance(concept, str)]
-            if is_object_list(taxonomy_raw)
-            else []
-        )
-        logger.debug(
-            "RAG Pipeline: taxonomy_concepts in state: count=%d concepts=%s",
-            len(taxonomy_concepts),
-            taxonomy_concepts[:5] if taxonomy_concepts else [],
-        )
-
-        graph_facts = get_graph_facts(state)
 
         # Determine active provider
         active_providers = self._get_active_providers(cfg)
@@ -189,17 +172,14 @@ class RetrievalPipeline(RetrievalMixin):
 
         pipeline_elapsed_ms = (time.perf_counter() - pipeline_start) * 1000
         logger.debug(
-            "RAG Retrieval Pipeline COMPLETE: provider=%s total_docs=%d citations=%d graph_facts=%d elapsed_ms=%.1f",
+            "RAG Retrieval Pipeline COMPLETE: provider=%s total_docs=%d citations=%d elapsed_ms=%.1f",
             provider_name,
             len(ranked_docs),
             len(citations),
-            len(graph_facts),
             pipeline_elapsed_ms,
         )
 
-        return RetrievalResult(
-            retrieved_docs=ranked_docs, citations=citations, graph_facts=graph_facts
-        )
+        return RetrievalResult(retrieved_docs=ranked_docs, citations=citations)
 
 
 __all__ = ["RetrievalPipeline", "RetrievalResult"]

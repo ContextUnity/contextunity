@@ -131,6 +131,73 @@ infrastructure/
 - Shield admin tokens enable remote policy management without `SHIELD_MASTER_KEY`.
 - `systemd-creds` is recommended for production secrets.
 
+## Offline CellEdge cutover
+
+Use this procedure only after the release containing
+`scripts/migrate_legacy_cell_edges.py` is deployed. It replaces the legacy
+composite `cell_edges` table and is not part of a normal deploy or restart.
+
+Run the application-side steps on `cu-brain`; PostgreSQL remains on `cu-data`.
+The runner receives the existing encrypted `postgres_dsn` systemd credential,
+so no DSN is typed, logged, or stored in shell history.
+
+1. On `cu-data`, take and verify a rollback backup before touching Brain:
+
+   ```bash
+   sudo -u postgres pg_dump --format=custom --schema=brain \
+     --file=/var/lib/postgresql/cell-edge-precutover.dump contextunity
+   ```
+
+2. From the control machine, sync the release without restarting Brain:
+
+   ```bash
+   cd infrastructure/ansible
+   ./deploy.sh sync cu-brain
+   ```
+
+3. On `cu-brain`, stop writers and create a protected artifact directory:
+
+   ```bash
+   sudo systemctl stop contextunity-brain
+   sudo install -d -o contextunity -g contextunity -m 0700 \
+     /var/lib/contextunity/cell-edge-cutover
+   ```
+
+4. Run the one-shot migration. Use unique artifact names; the runner refuses
+   to overwrite either artifact.
+
+   ```bash
+   sudo systemd-run --wait --collect --pipe \
+     --uid=contextunity --gid=contextunity \
+     --property=WorkingDirectory=/opt/contextunity/brain \
+     --property=EnvironmentFile=/opt/contextunity/brain/.env \
+     --property=LoadCredentialEncrypted=postgres_dsn:/etc/credstore.encrypted/postgres_dsn \
+     /opt/contextunity/brain/.venv/bin/python scripts/migrate_legacy_cell_edges.py \
+     --postgres-systemd-credential --schema brain \
+     --backup /var/lib/contextunity/cell-edge-cutover/legacy-backup-UTC.json \
+     --report /var/lib/contextunity/cell-edge-cutover/reject-report-UTC.json
+   ```
+
+5. Verify the report equation: `total = canonicalized + rejected_ambiguous +
+   rejected_orphaned + rejected_invalid`. The report is bounded to rejected row
+   identifiers/digests; the full backup remains operator-only. Then run the
+   deployed Brain Alembic upgrade with the same credential and start Brain:
+
+   ```bash
+   sudo systemd-run --wait --collect --pipe \
+     --uid=contextunity --gid=contextunity \
+     --property=WorkingDirectory=/opt/contextunity/brain \
+     --property=EnvironmentFile=/opt/contextunity/brain/.env \
+     --property=LoadCredentialEncrypted=postgres_dsn:/etc/credstore.encrypted/postgres_dsn \
+     /opt/contextunity/brain/.venv/bin/alembic \
+     -c services/brain/alembic.ini upgrade head
+   sudo systemctl start contextunity-brain
+   ```
+
+On any failure, keep Brain stopped. Restore the verified PostgreSQL backup on
+`cu-data`, restore the prior application release, and investigate offline; do
+not retry against a partially diagnosed Stage database.
+
 ## References
 
 - Architecture: `../architecture.md`

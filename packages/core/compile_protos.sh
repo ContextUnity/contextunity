@@ -16,11 +16,10 @@ uv run python -m grpc_tools.protoc \
     --mypy_grpc_out=src/contextunity/core \
     protos/*.proto
 
-# Fix imports: protoc generates "import contextunit_pb2" but we need
-# relative imports for proper package structure.
+# Fix imports: protoc and mypy-protobuf generate top-level sibling imports,
+# but every generated module lives inside the contextunity.core package.
 find $OUT_DIR -maxdepth 1 \( -name "*_pb2.py" -o -name "*_pb2_grpc.py" -o -name "*.pyi" \) | while read file; do
-    sed -i 's/^import contextunit_pb2 as contextunit__pb2$/from . import contextunit_pb2 as contextunit__pb2/' "$file"
-    sed -i 's/^import contextunit_pb2 as _contextunit_pb2$/from . import contextunit_pb2 as _contextunit_pb2/' "$file"
+    sed -E -i 's/^import ([a-z_]+_pb2) as /from . import \1 as /' "$file"
 done
 
 echo "Protos compiled to $OUT_DIR"

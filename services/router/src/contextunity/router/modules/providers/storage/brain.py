@@ -115,7 +115,7 @@ class BrainProvider(BaseProvider, IRead):
         content: str,
         *,
         tenant_id: str,
-        source_type: str = "documentation",
+        source_type: str = "auto_extract",
         metadata: JsonDict | None = None,
     ) -> str:
         """Ingest one document through Brain's explicit enrichment pipeline."""
@@ -133,7 +133,7 @@ class BrainProvider(BaseProvider, IRead):
         await self.upsert(
             get_str(unit.payload, "content"),
             tenant_id=tenant_id,
-            source_type=get_str(unit.payload, "source_type", "documentation"),
+            source_type=get_str(unit.payload, "source_type", "auto_extract"),
             metadata=get_json_dict(unit.payload, "metadata"),
         )
 

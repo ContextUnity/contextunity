@@ -1,7 +1,7 @@
 [project]
 name = "contextunity-brain"
 version = "0.18.0"
-description = "Semantic Memory service for ContextUnity — knowledge storage, vector search, RAG retrieval, and gRPC-native API with PostgreSQL + pgvector"
+description = "Semantic Memory service for ContextUnity — knowledge storage, vector search, private ingestion, and gRPC-native API with PostgreSQL + pgvector"
 readme = "README.md"
 requires-python = "==3.13.*"
 authors = [
@@ -30,7 +30,6 @@ dependencies = [
     "httpx>=0.27.0",
     "grpcio>=1.60.0",
     "protobuf>=4.25.0",
-    "networkx>=3.0",
     "PyYAML>=6.0",
     "contextunity-core>=0.7.0",
     "psycopg[binary]>=3.1.0",
@@ -60,13 +59,11 @@ vertex = [
     "langchain-google-vertexai>=2.0.0",
     "langchain-google-genai>=2.0.0",
     "langchain-google-community>=2.0.0",
-    "google-cloud-discoveryengine>=0.13.0",
-    "google-cloud-aiplatform>=1.0.0",  # For Vertex AI Search
+    "google-cloud-aiplatform>=1.0.0",
     "google-genai>=1.0.0",  # Modern SDK for native grounding (replaces deprecated vertexai.generative_models)
 ]
 # Extended providers
 storage = [
-    "google-cloud-storage>=3.0.0",
     "psycopg[binary]>=3.1.0",
     "psycopg-pool>=3.2.0",
     "sqlalchemy>=2.0.0",
@@ -81,7 +78,6 @@ integrations = [
 ]
 # Ingestion capabilities
 ingestion = [
-    "networkx>=3.0",
     "trafilatura>=1.6.0",
     "pymupdf4llm>=0.0.10",
     "pymupdf-layout>=0.0.0",

@@ -16,9 +16,7 @@ Caller responsibility: none of the ``apply_*_reward`` functions take or check
 ``tenant_id`` — they operate purely on the Q-values handed to them. Callers
 MUST check ``is_trainable_tenant(tenant_id)`` first and skip calling these
 functions entirely for reserved tenants — fixtures, documentation, and system
-records must never feed production learning. Portable export has a separate
-``is_production_export_tenant`` policy because documentation archives may be
-kept for operational use.
+records must never feed production learning.
 """
 
 from __future__ import annotations

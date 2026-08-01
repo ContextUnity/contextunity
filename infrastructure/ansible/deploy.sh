@@ -50,6 +50,11 @@ ${CYAN}Examples:${NC}
   ./deploy.sh logs cu-router router                  # Router service logs only
   ./deploy.sh sync cu-router                         # Sync code without restart
   ./deploy.sh restart cu-router                      # Restart without syncing
+
+${CYAN}CellEdge cutover:${NC}
+  Read ../deployment.md#offline-celledge-cutover before any Stage run.
+  Deploy/sync cu-brain first; run the one-shot database migration manually
+  from cu-brain. Do not treat deploy or restart as a database migration.
 EOF
 }
 

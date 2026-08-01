@@ -4,18 +4,20 @@ from __future__ import annotations
 
 from abc import ABC
 from collections.abc import Iterable
-from typing import cast, override
+from typing import override
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import StorageError
 from contextunity.core.narrowing import as_float, as_str
-from contextunity.core.search_cells import CellVisibility
+from contextunity.core.search_cells import validate_cell_visibility
 from contextunity.core.types import is_json_dict
 from psycopg import errors as pg_errors
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from ..models import GraphNode, PathMatch, ScopePath, SearchResult
+from contextunity.brain.core.exceptions import BrainCellDataContractError
+
+from ..models import CellSearchResult, PathMatch, ScopePath, StoredCell
 from .base import PostgresStoreBase
 from .helpers import PgConnection, vec
 
@@ -46,7 +48,7 @@ class SearchMixin(PostgresStoreBase, ABC):
         vector_weight: float = 0.8,
         text_weight: float = 0.2,
         **kwargs: object,
-    ) -> list[SearchResult]:
+    ) -> list[CellSearchResult]:
         """Hybrid vector + text search with configurable fusion."""
         _ = kwargs
         if not tenant_id or candidate_k <= 0 or limit <= 0:
@@ -116,7 +118,7 @@ class SearchMixin(PostgresStoreBase, ABC):
             node_map = {n.id: n for n in nodes}
 
             return [
-                SearchResult(
+                CellSearchResult(
                     node=node_map[rid],
                     score=score,
                     vector_score=vector_hits.get(rid),
@@ -142,7 +144,12 @@ class SearchMixin(PostgresStoreBase, ABC):
         where = [sql.SQL("tenant_id = %s")]
         params: list[object] = [tenant_id]
         if user_id:
-            where.append(sql.SQL("(user_id = %s OR (user_id IS NULL AND visibility <> 'private'))"))
+            where.append(
+                sql.SQL(
+                    "(visibility IN ('tenant', 'public') "
+                    "OR (visibility = 'private' AND user_id = %s))"
+                )
+            )
             params.append(user_id)
         else:
             where.append(sql.SQL("visibility <> 'private'"))
@@ -193,12 +200,12 @@ class SearchMixin(PostgresStoreBase, ABC):
 
     async def _fetch_nodes(
         self, conn: PgConnection, tenant_id: str, ids: Iterable[str]
-    ) -> list[GraphNode]:
+    ) -> list[StoredCell]:
         """Fetch full node data."""
         cur = conn.cursor(row_factory=dict_row)
         rows = await cur.execute(
             """
-            SELECT id, cell_kind, source_type, source_id, source_ref, title, content,
+            SELECT id, cell_kind, source_type, source_ref, title, content,
                    struct_data, scope_path, content_hash, confidence, visibility,
                    tenant_id, user_id
             FROM cells WHERE tenant_id = %s AND id = ANY(%s::text[])
@@ -206,26 +213,29 @@ class SearchMixin(PostgresStoreBase, ABC):
             [tenant_id, list(ids)],
         )
 
-        nodes: list[GraphNode] = []
+        nodes: list[StoredCell] = []
         async for raw_row in rows:
             if not is_json_dict(raw_row):
                 continue
             struct_data = raw_row.get("struct_data")
             metadata = struct_data if is_json_dict(struct_data) else {}
+            try:
+                visibility = validate_cell_visibility(as_str(raw_row.get("visibility")))
+            except ValueError as error:
+                raise BrainCellDataContractError("stored Cell visibility is invalid") from error
             nodes.append(
-                GraphNode(
+                StoredCell(
                     id=as_str(raw_row.get("id")),
                     cell_kind=as_str(raw_row.get("cell_kind")),
                     content=as_str(raw_row.get("content")),
                     source_type=as_str(raw_row.get("source_type")) or None,
-                    source_id=as_str(raw_row.get("source_id")) or None,
                     source_ref=as_str(raw_row.get("source_ref")) or None,
                     title=as_str(raw_row.get("title")) or None,
                     metadata=metadata,
                     scope_path=as_str(raw_row.get("scope_path")) or None,
                     content_hash=as_str(raw_row.get("content_hash")) or None,
                     confidence=as_float(raw_row.get("confidence"), default=0.5),
-                    visibility=cast(CellVisibility, as_str(raw_row.get("visibility"))),
+                    visibility=visibility,
                     tenant_id=as_str(raw_row.get("tenant_id")) or None,
                     user_id=as_str(raw_row.get("user_id")) or None,
                 )

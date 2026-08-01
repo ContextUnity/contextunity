@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from contextunity.core.exceptions import SecurityError
 
-from contextunity.brain.ingestion.rag.plugins.web import WebPlugin
+from contextunity.brain.ingestion.plugins.web import WebPlugin
 
 
 def test_web_download_rejects_metadata_endpoint() -> None:
@@ -32,7 +32,7 @@ def test_web_download_uses_safe_fetch_helper(monkeypatch: pytest.MonkeyPatch) ->
         return b"<html><title>ok</title><body>Hello</body></html>"
 
     monkeypatch.setattr(
-        "contextunity.brain.ingestion.rag.plugins.web.fetch_safe_url_sync",
+        "contextunity.brain.ingestion.plugins.web.fetch_safe_url_sync",
         fake_fetch_safe_url_sync,
     )
 

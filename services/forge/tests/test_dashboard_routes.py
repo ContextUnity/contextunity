@@ -7,10 +7,19 @@ Does NOT test data logic — that's WS-5.
 from __future__ import annotations
 
 import pytest
+from contextunity.core import ContextToken
+from contextunity.core.permissions import Permissions
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
 from starlette.testclient import TestClient
 
 from contextunity.forge.app import app
-from contextunity.forge.dashboard.routes import _strict_query_bool, _strict_query_uuid, routes
+from contextunity.forge.dashboard.routes import (
+    _dashboard_tenant_id,
+    _strict_query_bool,
+    _strict_query_uuid,
+    routes,
+)
 
 pytestmark = pytest.mark.usefixtures("offline_dashboard_clients")
 
@@ -131,3 +140,47 @@ def test_chart_data_api(client: TestClient) -> None:
     if resp.status_code == 200:
         data = resp.json()
         assert isinstance(data, dict)
+
+
+def _tenant_request(query_string: bytes = b"") -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "query_string": query_string,
+            "headers": [],
+        }
+    )
+
+
+def test_dashboard_tenant_scope_defaults_to_single_allowed_tenant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = ContextToken(
+        token_id="scoped",
+        permissions=(Permissions.ADMIN_READ,),
+        allowed_tenants=("acme",),
+    )
+    monkeypatch.setattr(
+        "contextunity.forge.dashboard.routes.get_token_from_request", lambda _: token
+    )
+
+    assert _dashboard_tenant_id(_tenant_request()) == "acme"
+
+
+def test_dashboard_tenant_scope_rejects_other_tenant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = ContextToken(
+        token_id="scoped",
+        permissions=(Permissions.ADMIN_READ,),
+        allowed_tenants=("acme",),
+    )
+    monkeypatch.setattr(
+        "contextunity.forge.dashboard.routes.get_token_from_request", lambda _: token
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        _dashboard_tenant_id(_tenant_request(b"tenant_id=other"))
+    assert exc_info.value.status_code == 403

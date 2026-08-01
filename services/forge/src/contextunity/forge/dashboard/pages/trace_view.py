@@ -24,6 +24,7 @@ from contextunity.core.sdk.types import USER_PROMPT_REDACTED_PREVIEW
 from contextunity.core.types import JsonDict
 
 from contextunity.forge.dashboard.context_types import TraceDetailContext
+from contextunity.forge.dashboard.filters import json_script_payload
 from contextunity.forge.data.prompt_owner_client import PromptLookupResult
 
 from .cost import estimate_trace_cost
@@ -504,7 +505,7 @@ def build_trace_detail_context(
                         ),
                     }
                 )
-        messages_flow_json = json.dumps(messages_flow, ensure_ascii=False, default=str)
+        messages_flow_json = json_script_payload(messages_flow)
 
         # graph_info — derive tool flow from nested steps when journey_steps empty
         graph_flow: list[str] = []

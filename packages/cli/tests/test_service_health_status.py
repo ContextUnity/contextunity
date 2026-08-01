@@ -1,4 +1,4 @@
-"""CU-455 platform status renders liveness and degradation separately."""
+"""Platform status renders liveness and degradation separately."""
 
 from __future__ import annotations
 
