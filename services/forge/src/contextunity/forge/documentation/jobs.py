@@ -52,6 +52,7 @@ class _Operation(TypedDict):
     source_path: str
     path: str
     service: str
+    source_group: str
     doc_type: str
     revision: str
     force: bool
@@ -349,6 +350,7 @@ async def _upsert(operation: _Operation, workspace: LocalWorkspace) -> None:
                     "rel_path": operation["source_path"],
                     "path": operation["path"],
                     "service": operation["service"],
+                    "source_group": operation["source_group"],
                     "doc_type": operation["doc_type"],
                 }
             ],
@@ -433,6 +435,7 @@ def _operations(claim: ClaimedJob, workspace: LocalWorkspace) -> list[_Operation
             "source_path": source_path,
             "path": "",
             "service": "",
+            "source_group": "",
             "doc_type": "",
             "revision": f"deleted:{source_path}",
             "force": False,
@@ -459,6 +462,7 @@ def _operations(claim: ClaimedJob, workspace: LocalWorkspace) -> list[_Operation
                 "source_path": doc["rel_path"],
                 "path": doc["path"],
                 "service": doc["service"],
+                "source_group": doc.get("source_group", doc["service"]),
                 "doc_type": doc["doc_type"],
                 "revision": _source_revision(
                     workspace,

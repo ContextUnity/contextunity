@@ -36,7 +36,7 @@ from contextunity.forge.lab.mcp.tools import cell_edges, doc_job_tools, docs
 logger = get_contextunit_logger(__name__)
 
 _REMOTE_TOOL_DESCRIPTIONS = {
-    "search_docs": "Semantic search across indexed documentation",
+    "search_docs": "Semantic search; optional service is an exact component such as brain or forge",
     "get_doc": "Read indexed chunks by source path",
     "get_doc_job_status": "Poll bounded durable job metadata",
     "enqueue_doc_delete": "Queue exact documentation deletion metadata",

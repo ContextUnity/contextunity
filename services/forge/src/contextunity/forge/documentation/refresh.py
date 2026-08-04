@@ -227,6 +227,7 @@ async def refresh_discovered_docs(
                     "lifecycle": DEFAULT_LIFECYCLE,
                     "lifecycle_state": DEFAULT_LIFECYCLE,
                     "service": doc["service"],
+                    "source_group": doc.get("source_group", doc["service"]),
                     "file_hash": file_hash,
                     "chunk_index": index,
                     "total_chunks": len(chunks),

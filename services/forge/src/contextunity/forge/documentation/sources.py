@@ -8,7 +8,7 @@ import re
 import stat
 import time
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TypedDict
 
 MAX_DISCOVERED_DOCS = 4_096
@@ -43,6 +43,7 @@ _CREDENTIAL_ASSIGNMENT = re.compile(
 
 class DiscoveredDoc(TypedDict):
     service: str
+    source_group: str
     rel_path: str
     path: str
     doc_type: str
@@ -57,6 +58,24 @@ SERVICES: dict[str, tuple[str, str]] = {
     "contextunity.worker": ("services/worker", "AGENTS.md"),
     "contextunity.shield": ("services/shield", "AGENTS.md"),
 }
+
+
+def _component_for_source(source_path: str) -> str:
+    """Return the component identity used by the public ``service`` filter."""
+    relative = PurePosixPath(source_path)
+    parts = relative.parts
+    if len(parts) >= 2 and parts[0] in {"services", "packages", "extensions"}:
+        return parts[1]
+    if len(parts) >= 4 and parts[:3] in {
+        ("docs", "reference", "api"),
+        ("docs", "ref", "api"),
+    }:
+        stem = relative.stem
+        for prefix in ("services-", "packages-", "extensions-"):
+            if stem.startswith(prefix) and len(stem) > len(prefix):
+                return stem.removeprefix(prefix)
+    return "contextunity"
+
 
 _FORGE_LAB_NS = uuid.UUID("a1b2c3d4-e5f6-7890-abcd-ef1234567890")
 
@@ -206,7 +225,8 @@ def discover_docs(
         if candidate.is_file() and not _has_symlink_component(monorepo_path, service_path):
             docs.append(
                 {
-                    "service": service_filter,
+                    "service": service_filter.removeprefix("contextunity."),
+                    "source_group": "contextunity.workspace",
                     "path": str(candidate),
                     "rel_path": candidate.relative_to(monorepo_path).as_posix(),
                     "doc_type": "agents_md",
@@ -230,18 +250,19 @@ def discover_docs(
             return
         source_path = relative.as_posix()
         if "reference/api" in source_path or "ref/api" in source_path:
-            doc_type, service = "api_reference", "contextunity.api"
+            doc_type, source_group = "api_reference", "contextunity.api"
         elif path.name == "AGENTS.md":
-            doc_type, service = "agents_md", "contextunity.workspace"
+            doc_type, source_group = "agents_md", "contextunity.workspace"
         elif source_path.startswith("docs/"):
-            doc_type, service = "documentation", "contextunity.docs"
+            doc_type, source_group = "documentation", "contextunity.docs"
         else:
-            doc_type, service = "documentation", "contextunity.workspace"
+            doc_type, source_group = "documentation", "contextunity.workspace"
         if len(docs) >= MAX_DISCOVERED_DOCS:
             raise ValueError(f"Documentation discovery exceeds {MAX_DISCOVERED_DOCS} files")
         docs.append(
             {
-                "service": service,
+                "service": _component_for_source(source_path),
+                "source_group": source_group,
                 "path": str(resolved),
                 "rel_path": source_path,
                 "doc_type": doc_type,

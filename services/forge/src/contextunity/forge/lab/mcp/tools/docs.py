@@ -134,6 +134,8 @@ def _raise_brain_failure(exc: Exception, fallback: type[ContextForgeLabError]) -
     )
     if upstream_code == "BRAIN_CELL_DATA_CONTRACT_ERROR":
         raise ForgeBrainDataContractError(upstream_service="Brain") from exc
+    if is_object_mapping(details):
+        raise fallback(str(exc)) from exc
     raise fallback() from exc
 
 
@@ -326,7 +328,9 @@ async def search_docs(
         Field(
             min_length=1,
             max_length=MAX_DOC_SERVICE_CHARS,
-            description="Optional exact service metadata filter.",
+            description=(
+                "Optional exact component filter, for example brain, forge, router, or worker."
+            ),
         ),
     ] = None,
     doc_type: Annotated[

@@ -176,7 +176,8 @@ class TestDiscoverDocs:
         docs = discover_docs_for_refresh("contextunity.core")
         if docs:
             assert len(docs) == 1
-            assert docs[0]["service"] == "contextunity.core"
+            assert docs[0]["service"] == "core"
+            assert docs[0]["source_group"] == "contextunity.workspace"
             assert "AGENTS.md" in docs[0]["rel_path"]
 
     def test_nonexistent_service(self) -> None:
@@ -229,8 +230,14 @@ class TestDiscoverDocs:
         by_path = {doc["rel_path"]: doc for doc in discovered}
 
         assert by_path["AGENTS.md"]["doc_type"] == "agents_md"
+        assert by_path["AGENTS.md"]["service"] == "contextunity"
+        assert by_path["AGENTS.md"]["source_group"] == "contextunity.workspace"
         assert by_path["docs/architecture/brain.md"]["doc_type"] == "documentation"
+        assert by_path["docs/architecture/brain.md"]["service"] == "contextunity"
+        assert by_path["docs/architecture/brain.md"]["source_group"] == "contextunity.docs"
         assert by_path["docs/reference/api/services-brain.md"]["doc_type"] == "api_reference"
+        assert by_path["docs/reference/api/services-brain.md"]["service"] == "brain"
+        assert by_path["docs/reference/api/services-brain.md"]["source_group"] == "contextunity.api"
         assert "planner/AGENTS.md" not in by_path
         assert "planner/roadmap/00_OVERVIEW.md" not in by_path
         assert not any("node_modules" in path for path in by_path)
