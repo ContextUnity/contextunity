@@ -227,17 +227,25 @@ class BrainSearchCellsStore:
             query_vec=list(query.query_vector),
             tenant_id=authorized_scope.tenant_id,
             user_id=authorized_scope.user_id,
-            limit=query.limit,
+            candidate_k=100,
+            limit=100,
             scope=storage_scope,
             scope_match=scope_match,
             max_depth=max_depth,
             cell_kinds=list(query.cell_kinds) if query.cell_kinds else None,
             source_types=list(query.source_types) if query.source_types else None,
             metadata_filter=_metadata_filter_payload(query.metadata_filter),
+            current_only=True,
+        )
+        current_ids = await self.storage.current_cell_ids(
+            tenant_id=authorized_scope.tenant_id,
+            cell_ids=tuple(result.node.id for result in results),
         )
         cells: list[SearchCell] = []
         for result in results:
             node = result.node
+            if node.id not in current_ids:
+                continue
             cells.append(
                 SearchCell(
                     id=node.id,
@@ -256,6 +264,8 @@ class BrainSearchCellsStore:
                     metadata=node.metadata,
                 )
             )
+            if len(cells) == query.limit:
+                break
         return tuple(cells)
 
 

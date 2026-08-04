@@ -30,7 +30,7 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "UpsertCell": Permissions.BRAIN_WRITE,
     "QueryCells": Permissions.BRAIN_READ,
     "GetCell": Permissions.BRAIN_READ,
-    "DeleteDocumentationCells": Permissions.BRAIN_WRITE,
+    "DeleteDocument": Permissions.BRAIN_WRITE,
     "EnqueueCellEmbedding": Permissions.BRAIN_WRITE,
     "ClaimCellEmbeddingJobs": Permissions.BRAIN_EMBED,
     "EmbedClaimedCell": Permissions.BRAIN_EMBED,

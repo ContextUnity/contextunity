@@ -12,6 +12,14 @@ from contextunity.core.cell_edges import (
     CreateCellEdgesInput,
     TraverseCellGraphInput,
 )
+from contextunity.core.cell_source import (
+    CellSourceCommand,
+    CellSourceRecord,
+    CellSourceSubject,
+    KnowledgePresentation,
+    KnowledgeSourceRef,
+    NormalizationProfile,
+)
 from contextunity.core.search_cells import SearchScope
 
 import contextunity.brain.storage.sqlite._cell_edges_traversal as sqlite_cell_edges_module
@@ -277,3 +285,99 @@ async def test_traversal_projects_endpoint_nodes_without_follow_up_node_queries(
     assert len(traversal.edges) == 100
     assert len(traversal.nodes) == 101
     assert load_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_traversal_excludes_replaced_source_managed_target(tmp_path) -> None:
+    """A current edge cannot expose an endpoint from a superseded source revision."""
+    store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
+    tenant_id = "tenant-a"
+    subject = CellSourceSubject(tenant_id=tenant_id)
+    profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
+
+    async def apply_source(*, source_key: str, expected_revision_id: UUID | None, content: str):
+        return await store.apply_cell_source_command(
+            command=CellSourceCommand(
+                operation_id=uuid4(),
+                subject=subject,
+                expected_revision_id=expected_revision_id,
+                source=KnowledgeSourceRef(source_key=source_key),
+                scope_path="graph.currentness",
+                visibility="tenant",
+                normalization_profile=profile,
+                records=(
+                    CellSourceRecord(
+                        record_key="root",
+                        search_text=content,
+                        presentation=KnowledgePresentation(filename=f"{source_key}.md"),
+                    ),
+                ),
+            ),
+            producer_source_type="manual",
+        )
+
+    source = await apply_source(
+        source_key="graph-source", expected_revision_id=None, content="source"
+    )
+    target_key = "graph-target"
+    target = await apply_source(source_key=target_key, expected_revision_id=None, content="target")
+    with store.get_sqlite_connection() as db:
+        source_cell = db.execute(
+            "SELECT id FROM cells WHERE source_revision_id = ?",
+            (str(source.revision_id),),
+        ).fetchone()
+        target_cell = db.execute(
+            "SELECT id FROM cells WHERE source_revision_id = ?",
+            (str(target.revision_id),),
+        ).fetchone()
+    assert source_cell is not None
+    assert target_cell is not None
+    created = await store.create_cell_edges(
+        tenant_id=tenant_id,
+        user_id=None,
+        request=CreateCellEdgesInput(
+            tenant_id=tenant_id,
+            mutations=(
+                CreateCellEdgeMutation(
+                    command_id=uuid4(),
+                    source_cell_id=UUID(str(source_cell["id"])),
+                    target_cell_id=UUID(str(target_cell["id"])),
+                    relation=CellRelation.SUPPORTS,
+                    weight=0.5,
+                    evidence_refs=(),
+                    review=CellEdgeReviewInput(review_state="not_required"),
+                ),
+            ),
+        ),
+    )
+    assert created.decision == "applied"
+
+    replaced = await apply_source(
+        source_key=target_key,
+        expected_revision_id=target.revision_id,
+        content="replacement target",
+    )
+    assert source.outcome == target.outcome == "created"
+
+    traversal = await store.traverse_cell_graph(
+        project_id=None,
+        authorized_scope=AuthorizedSearchScope(
+            tenant_id=tenant_id,
+            principal_id="reader",
+            user_id=None,
+            effective_permissions=("brain:read",),
+            scope=SearchScope(mode="tenant"),
+        ),
+        request=TraverseCellGraphInput(
+            tenant_id=tenant_id,
+            entrypoint_ids=(UUID(str(source_cell["id"])),),
+            relations=(CellRelation.SUPPORTS,),
+            scope=SearchScope(mode="tenant"),
+            max_hops=1,
+            limit=1,
+        ),
+        allowed_relations=(CellRelation.SUPPORTS,),
+    )
+
+    assert replaced.outcome == "replaced"
+    assert traversal.edges == ()

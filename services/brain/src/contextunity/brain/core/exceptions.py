@@ -125,6 +125,33 @@ class BrainValidationError(ContextbrainError):
     message: str = "Input or data validation failed"
 
 
+@register_error("BRAIN_OPERATION_CONFLICT")
+class SourceOperationConflictError(ContextbrainError):
+    """An operation UUID was replayed with different canonical command bytes."""
+
+    code: str = "BRAIN_OPERATION_CONFLICT"
+    message: str = "Source operation conflicts with an accepted command"
+    retryable: bool = False
+
+
+@register_error("BRAIN_STALE_SOURCE_REVISION")
+class StaleSourceRevisionError(ContextbrainError):
+    """A source transition did not name the exact current revision."""
+
+    code: str = "BRAIN_STALE_SOURCE_REVISION"
+    message: str = "Source revision compare-and-swap failed"
+    retryable: bool = False
+
+
+@register_error("BRAIN_SOURCE_LIFECYCLE_STATE_ERROR")
+class SourceLifecycleStateError(ContextbrainError):
+    """A source transition is forbidden from its persisted lifecycle state."""
+
+    code: str = "BRAIN_SOURCE_LIFECYCLE_STATE_ERROR"
+    message: str = "Source lifecycle transition is forbidden"
+    retryable: bool = False
+
+
 @register_error("BRAIN_UDB_DISABLED")
 class UdbFeatureDisabledError(ContextbrainError):
     """UDB application calls are disabled by the Brain C0 rollout gate."""

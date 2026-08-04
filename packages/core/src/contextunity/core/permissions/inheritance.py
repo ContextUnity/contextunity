@@ -21,6 +21,7 @@ PERMISSION_INHERITANCE: dict[str, tuple[str, ...]] = {
         Permissions.ADMIN_TRACE,
         Permissions.BRAIN_READ,
         Permissions.BRAIN_WRITE,
+        Permissions.BRAIN_PURGE,
         Permissions.DOCS_READ,
         Permissions.DOCS_WRITE,
         Permissions.MEMORY_READ,

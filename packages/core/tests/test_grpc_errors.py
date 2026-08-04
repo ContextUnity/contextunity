@@ -6,8 +6,12 @@ import asyncio
 
 import grpc
 import pytest
-from contextunity.core.exceptions import ConfigurationError
-from contextunity.core.grpc_errors import _extract_request_context, grpc_error_handler
+from contextunity.core.exceptions import ConfigurationError, ContextUnityError
+from contextunity.core.grpc_errors import (
+    _extract_request_context,
+    get_grpc_status_code,
+    grpc_error_handler,
+)
 from contextunity.core.types import GrpcServicerContext
 
 
@@ -52,6 +56,22 @@ def test_extract_request_context_accepts_aio_shaped_context() -> None:
     )
     assert extracted_request is request
     assert extracted_context is context
+
+
+@pytest.mark.parametrize(
+    ("error_code", "status"),
+    [
+        ("BRAIN_OPERATION_CONFLICT", grpc.StatusCode.ABORTED),
+        ("BRAIN_STALE_SOURCE_REVISION", grpc.StatusCode.ABORTED),
+        ("BRAIN_SOURCE_LIFECYCLE_STATE_ERROR", grpc.StatusCode.FAILED_PRECONDITION),
+    ],
+)
+def test_cell_source_lifecycle_faults_have_expected_grpc_statuses(
+    error_code: str,
+    status: grpc.StatusCode,
+) -> None:
+    """Normal replay/CAS/lifecycle outcomes are not reported as INTERNAL."""
+    assert get_grpc_status_code(ContextUnityError(code=error_code)) is status
 
 
 @pytest.mark.asyncio

@@ -35,6 +35,10 @@ Discovery is whitelist-based:
   chunk status is `not_reported` rather than causing per-chunk Brain RPCs. Queue tools access
   metadata only, public job failures expose stable sanitized codes/summaries,
   and MCP never runs a documentation worker or reads repository files;
+- `search_docs(service=...)` filters by exact component identity (`brain`,
+  `forge`, `router`, `worker`, etc.). Source classification is independent and
+  persists as `source_group` (`contextunity.api`, `contextunity.docs`, or
+  `contextunity.workspace`); callers omit `service` for cross-component search;
 - full-corpus lists/statistics and staleness checks remain CLI operations so a
   slow scan cannot monopolize an agent's MCP request.
 

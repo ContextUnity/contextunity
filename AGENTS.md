@@ -15,20 +15,21 @@
 
 ## Development workflow
 
-Use [`acdd-task`](../plugins/acdd-workflow/skills/acdd-task/SKILL.md) with the
-explicit Planner task adapter, ContextUnity
-[`implementation-adapter.yaml`](.acdd/implementation-adapter.yaml). The
-[`contextunity-acdd`](.agents/skills/contextunity-acdd/SKILL.md)
-procedure owns pre-code evidence, testing, review, indexing, and handoff.
+Method: [`acdd/AGENTS.md`](../acdd/AGENTS.md).
+ContextUnity procedure: [`contextunity-acdd`](.agents/skills/contextunity-acdd/SKILL.md)
+(pre-code evidence, testing, review, indexing, handoff).
+
+`review/v1` ( [`.acdd/review.yaml`](.acdd/review.yaml) ) reviews the settled
+implementation tree in **this** git repo. Create `{reviewerSessionUuid}`, run
+the host template, register with `acdd review`. Do not require one Pi scope that
+also covers `../planner/` — that is `contract-verify` on the Planner side.
+Build write-set checks use this repo's git dirty paths under declared Inputs.
 
 Planner status and gates follow the workspace Planner routine. Do not broad-grep
 Planner for orientation. Never mine or sync ContextUnity source/docs into
 MemPalace; Planner-only corpus sync uses the Planner `mempalace` skill.
 
-Keep ordinary implementation and verification in the primary session. The
-Planner's task adapter owns Pi inbound architecture verification. The implementation
-adapter supplies ContextUnity authority and owns `pi-review-agents` overview after local
-and release gates stabilize. When
+Keep ordinary implementation and verification in the primary session. When
 staging or committing is explicitly authorized, use
 [`.agents/skills/commit-workflow/SKILL.md`](.agents/skills/commit-workflow/SKILL.md).
 Run `./scripts/collect-llm-context.sh` after code/docs stabilize and before final

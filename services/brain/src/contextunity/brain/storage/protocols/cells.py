@@ -59,5 +59,5 @@ class BrainCellStorageProtocol(Protocol):
         tenant_id: str,
         targets: Sequence[tuple[str, str]],
     ) -> JsonDict:
-        """Atomically delete exact documentation cells or report a version conflict."""
+        """Delete exact unmanaged documentation cells or report a version conflict."""
         ...

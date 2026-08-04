@@ -92,7 +92,7 @@ fallback.
 Before the **first code, test, proto, config, or manifest edit** of every
 non-trivial ContextUnity implementation task (cross-module behavior, public
 contract, storage, migration, security, runtime caller, or production config),
-perform and record this gate in the selected task's G0 journal or current
+perform and record this gate in the selected task's design/contract journal or current
 execution plan:
 
 1. **Code Map orientation:** run a bounded task-relevant `slice` or `doctor`
@@ -128,7 +128,10 @@ execution plan:
    authority/identity, and lifecycle/alternate-path matrices in
    [architecture-review.md](architecture-review.md).
 
-This is a blocker, not a best-effort suggestion. A missing tool, zero-result
+This is a blocker, not a best-effort suggestion. Early Code Map + ast-grep here
+is the anti-epistemic check: validate ownership, callers, and structural seams
+**before** the first edit so a false premise cannot steer the whole Build.
+A missing tool, zero-result
 Forge search, or unavailable index must be recorded as such and resolved or
 explicitly escalated before implementation begins; it may not be silently
 replaced by a broad literal search. Documentation-only and purely mechanical
@@ -136,4 +139,4 @@ formatting changes are the only normal exception.
 
 If any evidence surface disagrees with live authority, stop and load
 [evidence-freshness.md](evidence-freshness.md). Do not preload that recovery
-procedure during an ordinary successful G0.
+procedure during an ordinary successful design/contract pass.

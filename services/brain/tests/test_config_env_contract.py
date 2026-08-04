@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
+from contextunity.core.cell_source import (
+    CellSourceCommand,
+    CellSourceResult,
+    CellSourceSubject,
+    DeleteCellSourceCommand,
+    KnowledgeSourceRef,
+)
+from contextunity.core.parsing import json_dumps
 from pydantic import ValidationError
 
-from contextunity.brain.core.config import get_core_config, reset_core_config
-from contextunity.brain.core.config.main import BrainConfig
+from contextunity.brain.core.config import get_core_config, reset_core_config, set_core_config
+from contextunity.brain.core.config.main import BrainConfig, SourceLifecycleConfig
+from contextunity.brain.core.exceptions import BrainValidationError, SourceLifecycleStateError
+from contextunity.brain.source_lifecycle import SourceLifecycleUseCase
 
 
 def test_brain_postgres_dsn_is_canonical(monkeypatch):
@@ -57,6 +69,262 @@ def test_search_cells_policy_defaults_on_and_resolves_env(monkeypatch) -> None:
     assert cfg.search_cells.enabled is False
     assert cfg.search_cells.max_descendant_depth == 4
     reset_core_config()
+
+
+def test_source_lifecycle_c0_defaults_and_environment_mapping(monkeypatch) -> None:
+    reset_core_config()
+    defaults = get_core_config().source_lifecycle
+    assert defaults.max_records == 10_000
+    assert defaults.max_record_bytes == 1_000_000
+    assert defaults.max_revision_bytes == 10_000_000
+    assert defaults.purge_enabled is False
+    assert defaults.max_dependency_rows == 50_000
+
+    reset_core_config()
+    monkeypatch.setenv("CU_BRAIN_SOURCE_LIFECYCLE_MAX_RECORDS", "2")
+    monkeypatch.setenv("CU_BRAIN_SOURCE_LIFECYCLE_MAX_RECORD_BYTES", "32")
+    monkeypatch.setenv("CU_BRAIN_SOURCE_LIFECYCLE_MAX_REVISION_BYTES", "48")
+    monkeypatch.setenv("CU_BRAIN_SOURCE_PURGE_ENABLED", "true")
+    monkeypatch.setenv("CU_BRAIN_SOURCE_PURGE_MAX_DEPENDENCY_ROWS", "10")
+    configured = get_core_config().source_lifecycle
+    assert configured == SourceLifecycleConfig(
+        max_records=2,
+        max_record_bytes=32,
+        max_revision_bytes=48,
+        purge_enabled=True,
+        max_dependency_rows=10,
+    )
+    reset_core_config()
+
+
+@pytest.mark.asyncio
+async def test_source_lifecycle_c0_bound_rejects_before_storage_write() -> None:
+    command = CellSourceCommand.model_validate_json(
+        json_dumps(
+            {
+                "schema": "contextunity.cell-source-command/v1",
+                "operation_id": "00000000-0000-0000-0000-000000000001",
+                "subject": {"tenant_id": "tenant-a"},
+                "expected_revision_id": None,
+                "source": {
+                    "source_family": "ingestion",
+                    "ingestion_kind": "knowledge",
+                    "source_key": "knowledge-a",
+                },
+                "visibility": "tenant",
+                "normalization_profile": {"profile_id": "knowledge", "profile_version": "1.0.0"},
+                "records": [
+                    {
+                        "record_key": "one",
+                        "search_text": "first",
+                        "presentation": {"kind": "knowledge"},
+                    },
+                    {
+                        "record_key": "two",
+                        "search_text": "second",
+                        "presentation": {"kind": "knowledge"},
+                    },
+                ],
+            }
+        )
+    )
+
+    class Storage:
+        async def get_cell_source_replay(self, **_kwargs: object) -> None:
+            return None
+
+        async def apply_cell_source_command(self, **_kwargs: object) -> object:
+            raise AssertionError("C0 rejection must occur before storage")
+
+    set_core_config(BrainConfig(source_lifecycle=SourceLifecycleConfig(max_records=1)))
+    try:
+        with pytest.raises(BrainValidationError, match="configured record limit"):
+            await SourceLifecycleUseCase(Storage()).ingest(
+                command=command,
+                producer_source_type="manual",
+            )
+    finally:
+        reset_core_config()
+
+
+@pytest.mark.asyncio
+async def test_source_lifecycle_c0_bounds_include_persisted_presentation() -> None:
+    command = CellSourceCommand.model_validate_json(
+        json_dumps(
+            {
+                "schema": "contextunity.cell-source-command/v1",
+                "operation_id": "00000000-0000-0000-0000-000000000002",
+                "subject": {"tenant_id": "tenant-a"},
+                "expected_revision_id": None,
+                "source": {
+                    "source_family": "ingestion",
+                    "ingestion_kind": "knowledge",
+                    "source_key": "knowledge-presentation",
+                },
+                "visibility": "tenant",
+                "normalization_profile": {"profile_id": "knowledge", "profile_version": "1.0.0"},
+                "records": [
+                    {
+                        "record_key": "one",
+                        "search_text": "x",
+                        "presentation": {"kind": "knowledge", "filename": "p" * 128},
+                    }
+                ],
+            }
+        )
+    )
+
+    class Storage:
+        async def get_cell_source_replay(self, **_kwargs: object) -> None:
+            return None
+
+        async def apply_cell_source_command(self, **_kwargs: object) -> object:
+            raise AssertionError("C0 rejection must occur before storage")
+
+    set_core_config(BrainConfig(source_lifecycle=SourceLifecycleConfig(max_record_bytes=64)))
+    try:
+        with pytest.raises(BrainValidationError, match="configured UTF-8 byte budget"):
+            await SourceLifecycleUseCase(Storage()).ingest(
+                command=command,
+                producer_source_type="manual",
+            )
+    finally:
+        reset_core_config()
+
+
+@pytest.mark.asyncio
+async def test_source_lifecycle_exact_replay_survives_c0_limit_narrowing() -> None:
+    command = CellSourceCommand.model_validate_json(
+        json_dumps(
+            {
+                "schema": "contextunity.cell-source-command/v1",
+                "operation_id": "00000000-0000-0000-0000-000000000003",
+                "subject": {"tenant_id": "tenant-a"},
+                "expected_revision_id": None,
+                "source": {
+                    "source_family": "ingestion",
+                    "ingestion_kind": "knowledge",
+                    "source_key": "replay-after-limit-change",
+                },
+                "visibility": "tenant",
+                "normalization_profile": {"profile_id": "knowledge", "profile_version": "1.0.0"},
+                "records": [
+                    {
+                        "record_key": "one",
+                        "search_text": "first",
+                        "presentation": {"kind": "knowledge"},
+                    },
+                    {
+                        "record_key": "two",
+                        "search_text": "second",
+                        "presentation": {"kind": "knowledge"},
+                    },
+                ],
+            }
+        )
+    )
+    receipt = CellSourceResult(
+        outcome="created",
+        source_id=UUID("11111111-1111-4111-8111-111111111111"),
+        revision_id=UUID("22222222-2222-4222-8222-222222222222"),
+        previous_revision_id=None,
+        state="active",
+        record_count=2,
+        replayed=True,
+    )
+
+    class Storage:
+        async def get_cell_source_replay(self, **_kwargs: object) -> CellSourceResult:
+            return receipt
+
+        async def apply_cell_source_command(self, **_kwargs: object) -> object:
+            raise AssertionError("exact replay must return before C0 bound checks and writes")
+
+    set_core_config(BrainConfig(source_lifecycle=SourceLifecycleConfig(max_records=1)))
+    try:
+        assert (
+            await SourceLifecycleUseCase(Storage()).ingest(
+                command=command,
+                producer_source_type="manual",
+            )
+            == receipt
+        )
+    finally:
+        reset_core_config()
+
+
+@pytest.mark.asyncio
+async def test_source_purge_requires_c0_gate_and_explicit_allow_decision() -> None:
+    command = DeleteCellSourceCommand(
+        operation_id=UUID("00000000-0000-0000-0000-000000000004"),
+        subject=CellSourceSubject(tenant_id="tenant-a"),
+        source=KnowledgeSourceRef(source_key="purge-source"),
+        expected_revision_id=UUID("11111111-1111-4111-8111-111111111111"),
+        purge=True,
+    )
+    receipt = CellSourceResult(
+        outcome="purged",
+        source_id=UUID("22222222-2222-4222-8222-222222222222"),
+        revision_id=UUID("33333333-3333-4333-8333-333333333333"),
+        previous_revision_id=command.expected_revision_id,
+        state="purged",
+        record_count=0,
+    )
+
+    class Storage:
+        def __init__(self) -> None:
+            self.purge_calls: list[dict[str, object]] = []
+
+        async def get_cell_source_replay(self, **_kwargs: object) -> None:
+            return None
+
+        async def purge_cell_source(self, **kwargs: object) -> CellSourceResult:
+            self.purge_calls.append(dict(kwargs))
+            return receipt
+
+    class Allow:
+        async def decide(self, **_kwargs: object) -> str:
+            return "allow"
+
+    storage = Storage()
+    set_core_config(BrainConfig(source_lifecycle=SourceLifecycleConfig(purge_enabled=False)))
+    try:
+        with pytest.raises(SourceLifecycleStateError, match="disabled"):
+            await SourceLifecycleUseCase(storage, purge_policy=Allow()).delete(
+                command=command,
+                producer_source_type="manual",
+            )
+    finally:
+        reset_core_config()
+
+    set_core_config(
+        BrainConfig(
+            source_lifecycle=SourceLifecycleConfig(purge_enabled=True, max_dependency_rows=9)
+        )
+    )
+    try:
+        with pytest.raises(SourceLifecycleStateError, match="did not allow"):
+            await SourceLifecycleUseCase(storage).delete(
+                command=command,
+                producer_source_type="manual",
+            )
+        assert (
+            await SourceLifecycleUseCase(storage, purge_policy=Allow()).delete(
+                command=command,
+                producer_source_type="manual",
+            )
+            == receipt
+        )
+    finally:
+        reset_core_config()
+
+    assert storage.purge_calls == [
+        {
+            "command": command,
+            "producer_source_type": "manual",
+            "max_dependency_rows": 9,
+        }
+    ]
 
 
 def test_brain_config_rejects_unknown_security_field() -> None:

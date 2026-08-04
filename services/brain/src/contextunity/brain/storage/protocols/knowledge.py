@@ -33,6 +33,7 @@ class KnowledgeStorageProtocol(Protocol):
         rrf_k: int = 60,
         vector_weight: float = 0.8,
         text_weight: float = 0.2,
+        current_only: bool = False,
         **_: object,
     ) -> list[CellSearchResult]:
         """Execute a unified search combining vector similarity and keyword search.

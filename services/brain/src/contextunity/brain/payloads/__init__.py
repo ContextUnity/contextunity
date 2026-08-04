@@ -19,14 +19,7 @@ from .embedding import (
     GetCellEmbeddingStatusPayload,
     GetEmbeddingCapabilityPayload,
 )
-from .knowledge import (
-    DeleteDocumentationCellsPayload,
-    DocumentationDeleteTarget,
-    GetCellPayload,
-    IngestDocumentPayload,
-    QueryCellsPayload,
-    UpsertCellPayload,
-)
+from .knowledge import GetCellPayload, QueryCellsPayload, UpsertCellPayload
 from .memory import (
     AppendConversationRecordPayload,
     ApplyConversationRetentionPayload,
@@ -72,8 +65,6 @@ __all__ = [
     "AdminGetTraceDetailsPayload",
     "AdminSearchTracesPayload",
     "ClaimCellEmbeddingJobsPayload",
-    "DeleteDocumentationCellsPayload",
-    "DocumentationDeleteTarget",
     "EmbedClaimedCellPayload",
     "EnqueueCellEmbeddingPayload",
     "FailCellEmbeddingJobPayload",
@@ -85,7 +76,6 @@ __all__ = [
     "GetExecutionTraceArtifactPayload",
     "GetEmbeddingCapabilityPayload",
     "GetTracesPayload",
-    "IngestDocumentPayload",
     "ListTenantsPayload",
     "LogTracePayload",
     "MatchDuckDBPayload",

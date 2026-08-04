@@ -16,6 +16,7 @@ from psycopg import Error as PsycopgError
 from contextunity.brain.core.exceptions import (
     BrainStorageError,
 )
+from contextunity.brain.storage.currentness import cell_currentness_sql
 
 if TYPE_CHECKING:
     from contextunity.brain.search_cells import AuthorizedSearchScope
@@ -59,6 +60,8 @@ class PostgresCellEdgeTraversalLayer(PostgresCellEdgeReviseLayer):
     ) -> CellGraphTraversal:
         source_scope, source_scope_params = scope_sql("s", authorized_scope.scope, "source_scope")
         target_scope, target_scope_params = scope_sql("t", authorized_scope.scope, "target_scope")
+        source_currentness = cell_currentness_sql("s")
+        target_currentness = cell_currentness_sql("t")
         async with await self.tenant_connection(
             authorized_scope.tenant_id, user_id=authorized_scope.user_id
         ) as conn:
@@ -96,7 +99,8 @@ class PostgresCellEdgeTraversalLayer(PostgresCellEdgeReviseLayer):
                           AND (%(after_edge_id)s::uuid IS NULL
                                OR e.edge_id > %(after_edge_id)s::uuid)
                           AND {source_scope} AND {target_scope}
-                  AND {visibility_sql("s")} AND {visibility_sql("t")}
+                          AND {source_currentness} AND {target_currentness}
+                          AND {visibility_sql("s")} AND {visibility_sql("t")}
                         ORDER BY e.edge_id
                         LIMIT %(limit)s
                         """,
@@ -151,9 +155,10 @@ class PostgresCellEdgeTraversalLayer(PostgresCellEdgeReviseLayer):
                 frontier = next_hop
             node_rows = await fetch_all(
                 conn,
-                """
+                f"""
                 SELECT id, cell_kind, source_type, scope_path::text AS scope_path, visibility, title, user_id
                 FROM cells WHERE tenant_id = %(tenant_id)s AND id = ANY(%(cell_ids)s)
+                  AND {cell_currentness_sql("cells")}
                 """,
                 {"tenant_id": authorized_scope.tenant_id, "cell_ids": sorted(node_ids)},
             )

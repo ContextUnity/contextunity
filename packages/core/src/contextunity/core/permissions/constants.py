@@ -32,6 +32,7 @@ class Permissions:
     ROUTER_INTROSPECT: str = "router:introspect"
     BRAIN_READ: str = "brain:read"
     BRAIN_WRITE: str = "brain:write"
+    BRAIN_PURGE: str = "brain:purge"
     BRAIN_EMBED: str = "brain:embed"
     DOCS_READ: str = "docs:read"
     DOCS_WRITE: str = "docs:write"

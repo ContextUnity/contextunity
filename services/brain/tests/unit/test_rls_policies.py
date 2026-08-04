@@ -86,7 +86,7 @@ class TestRLSPolicies:
             )
 
     def test_rls_grants_to_brain_app(self):
-        """brain_app gets SELECT/INSERT/UPDATE/DELETE on tenant tables."""
+        """brain_app has no direct mutation authority over accepted source history."""
         from contextunity.brain.storage.postgres.schema import build_rls_sql
 
         stmts = build_rls_sql()
@@ -96,8 +96,23 @@ class TestRLSPolicies:
             if table == "cells":
                 assert "GRANT SELECT, INSERT, DELETE ON cells TO brain_app" in sql_text
                 assert "GRANT UPDATE (cell_kind, source_type, source_ref" in sql_text
+            elif table in {
+                "cell_sources",
+                "cell_source_revisions",
+                "cell_source_revision_cells",
+            }:
+                continue
             else:
                 assert f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO brain_app" in sql_text
+
+        assert "REVOKE ALL ON cell_sources, cell_source_revisions," in sql_text
+        assert "cell_source_revision_cells FROM brain_app" in sql_text
+        assert "GRANT SELECT, INSERT, DELETE ON cell_source_revisions," in sql_text
+        assert "cell_source_revision_cells TO brain_app" in sql_text
+        assert "GRANT SELECT, INSERT ON cell_sources TO brain_app" in sql_text
+        assert "state, current_revision_id, revision_number, visibility," in sql_text
+        assert "cell_source_revisions_purge_delete_guard" in sql_text
+        assert "app.source_purge_authorized" in sql_text
 
     def test_rls_grants_all_to_brain_admin(self):
         """brain_admin gets ALL on tenant tables (with BYPASSRLS)."""
@@ -149,6 +164,9 @@ class TestRLSPolicies:
             1
         ].split(";", maxsplit=1)[0]
         assert "visibility IN ('tenant', 'public')" in update_policy
+        assert "source_revision_id IS NULL" in update_policy
+        assert "source_id IS NULL" in update_policy
+        assert "source_record_key IS NULL" in update_policy
         assert "WITH CHECK" in update_policy
         assert "user_id = current_setting('app.current_user', true)" in update_policy
         assert "UPDATE (user_id" not in sql_text

@@ -6,7 +6,7 @@ the documented action.
 
 ## 1. Documentation contract
 
-Record this in the Planner task during G0:
+Record this in the Planner task during design/contract:
 
 ```text
 <audience and question/action>
@@ -54,7 +54,7 @@ in the same task:
 5. Remove or redirect duplicate guidance to the canonical source.
 
 When sources conflict or the product behavior is undecided, record the finding
-and route it through G0 or the owning task decision. Resolve the product contract
+and route it through design/contract or the owning task decision. Resolve the product contract
 before publishing a new explanation.
 
 ## 4. Verify quality

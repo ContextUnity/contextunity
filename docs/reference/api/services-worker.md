@@ -39,7 +39,7 @@ contextunity.worker CLI entry point.
 ### Function `embedding_enrichment`
 
 ```python
-embedding_enrichment(tenant: Annotated[str | None, typer.Option('--tenant', help='Tenant ID (required unless WORKER_TENANTS has exactly one entry)')] = None) -> None
+embedding_enrichment(tenant: Annotated[str | None, {'arguments': ["'--tenant'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embedding_enrichment', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant ID (required unless WORKER_TENANTS has exactly one entry)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'embedding_enrichment', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
 ```
 
 Run one on-demand embedding enrichment sweep (PATH L; no Temporal).
@@ -47,7 +47,7 @@ Run one on-demand embedding enrichment sweep (PATH L; no Temporal).
 ### Function `main`
 
 ```python
-main(ctx: typer.Context, temporal: Annotated[bool, typer.Option('--temporal', help='Start Temporal worker instead of gRPC service')] = False, modules: Annotated[list[str] | None, typer.Option('--modules', '-m', help='Temporal modules to run (default: all discovered)')] = None, temporal_host: Annotated[str | None, typer.Option('--temporal-host', help='Temporal server address (default: TEMPORAL_HOST env)')] = None, log_level: Annotated[str, typer.Option('--log-level', help='Log level')] = 'INFO') -> None
+main(ctx, temporal: Annotated[bool, {'arguments': ["'--temporal'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'main', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Start Temporal worker instead of gRPC service'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'main', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False, modules: Annotated[list[str] | None, {'arguments': ["'--modules'", "'-m'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'main', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Temporal modules to run (default: all discovered)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'main', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, temporal_host: Annotated[str | None, {'arguments': ["'--temporal-host'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'main', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Temporal server address (default: TEMPORAL_HOST env)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'main', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, log_level: Annotated[str, {'arguments': ["'--log-level'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'main', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Log level'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'main', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'INFO') -> None
 ```
 
 CLI entry point. Backwards-compatible argument routing.
@@ -55,7 +55,7 @@ CLI entry point. Backwards-compatible argument routing.
 ### Function `memory_synthesis`
 
 ```python
-memory_synthesis(tenant: Annotated[str | None, typer.Option('--tenant', help='Tenant ID (required unless WORKER_TENANTS has exactly one entry)')] = None, older_than_days: Annotated[int, typer.Option('--older-than-days', min=1, max=3650)] = 30, batch_size: Annotated[int, typer.Option('--batch-size', min=1, max=1000)] = 100, dry_run: Annotated[bool, typer.Option('--dry-run', help='Report only, no writes')] = False) -> None
+memory_synthesis(tenant: Annotated[str | None, {'arguments': ["'--tenant'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Tenant ID (required unless WORKER_TENANTS has exactly one entry)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, older_than_days: Annotated[int, {'arguments': ["'--older-than-days'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'max', 'value': '3650'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 30, batch_size: Annotated[int, {'arguments': ["'--batch-size'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'min', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'max', 'value': '1000'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 100, dry_run: Annotated[bool, {'arguments': ["'--dry-run'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Report only, no writes'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'memory_synthesis', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False) -> None
 ```
 
 Run one on-demand Memory Synthesis batch.
@@ -63,7 +63,7 @@ Run one on-demand Memory Synthesis batch.
 ### Function `run_temporal`
 
 ```python
-run_temporal(modules: Annotated[list[str] | None, typer.Option('--modules', '-m', help='Temporal modules to run')] = None, temporal_host: Annotated[str | None, typer.Option('--temporal-host', help='Temporal server address')] = None, log_level: Annotated[str, typer.Option('--log-level', help='Log level')] = 'INFO') -> None
+run_temporal(modules: Annotated[list[str] | None, {'arguments': ["'--modules'", "'-m'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'run_temporal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Temporal modules to run'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'run_temporal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, temporal_host: Annotated[str | None, {'arguments': ["'--temporal-host'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'run_temporal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Temporal server address'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'run_temporal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, log_level: Annotated[str, {'arguments': ["'--log-level'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'run_temporal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Log level'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'run_temporal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'INFO') -> None
 ```
 
 Start Temporal worker mode.
@@ -419,7 +419,7 @@ Path: `services/worker/src/contextunity/worker/core/worker_sdk.py`
 ### Function `execute_agent_loop`
 
 ```python
-execute_agent_loop(agent_id: str, instructions: str, input_unit: contextunit_pb2.ContextUnit) -> contextunit_pb2.ContextUnit
+execute_agent_loop(agent_id: str, instructions: str, input_unit)
 ```
 
 Execute an agent loop via contextunity.router.
@@ -1357,7 +1357,7 @@ Local factory for ContextWorker gracefully degraded execution.
 ### Function `create_local_worker`
 
 ```python
-create_local_worker() -> grpc.aio.Server
+create_local_worker()
 ```
 
 Create a gracefully degraded local Worker service.

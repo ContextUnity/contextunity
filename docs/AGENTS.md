@@ -14,7 +14,7 @@ for Forge MCP runtime, `_doc`, queue, CLI, and staleness work.
 
 | Tool | Transport | Use |
 |---|---|---|
-| `search_docs` | STDIO, HTTP | Semantic `_doc` search: `query`, optional `service`, `doc_type`, `limit` |
+| `search_docs` | STDIO, HTTP | Semantic `_doc` search: `query`, optional exact component `service` (`brain`, `forge`, `router`, `worker`, etc.), `doc_type`, `limit` |
 | `get_doc` | STDIO, HTTP | Read indexed chunks by `source_path` |
 | `enqueue_doc_refresh` | STDIO, HTTP | Queue changed/added Markdown paths; optional service, deleted paths, force |
 | `enqueue_doc_delete` | STDIO, HTTP | Queue exact deleted source paths |
@@ -30,8 +30,8 @@ MCP tools.
 
 ## Read documentation
 
-1. Call `search_docs` with a bounded query.
-2. Require `score > 0` and `index_status=ready` before relying on a hit.
+1. Call `search_docs` with a bounded query. Omit `service` for cross-component discovery; when supplied, it is an exact component identity such as `brain` or `forge`, not a source category such as `contextunity.api`.
+2. Require `score > 0` and `index_status=ready` before relying on a hit. Indexed metadata keeps the source category separately as `source_group` (`contextunity.api`, `contextunity.docs`, or `contextunity.workspace`).
 3. Call `get_doc(source_path)` for the selected document.
 4. Verify implementation claims in live source, contracts, and tests.
 5. On a Forge import error for a live symbol: restart `contextunity local mcp`

@@ -12,6 +12,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.search_cells import CELL_KINDS, CELL_VISIBILITIES
 
 from contextunity.brain.embedding_space import DEFAULT_EMBEDDING_DIMENSION
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ..user_facts_guard import guard_and_drop_sqlite_user_facts
 from ._schema_braincell_hashes import validate_braincell_hashes
@@ -31,10 +32,12 @@ from .schema import (
     build_core_ddl,
     build_vector_ddl,
     ensure_cell_kind_guards,
+    ensure_cell_source_lifecycle_cells,
     ensure_cell_visibility_guards,
     ensure_source_type_guards,
 )
 from .search import SearchMixin
+from .source_lifecycle import SourceLifecycleMixin
 from .synapses import SynapsesMixin
 from .trace_artifacts import TraceArtifactsMixin
 from .traces import TracesMixin
@@ -45,6 +48,7 @@ logger = get_contextunit_logger(__name__)
 
 class SqliteBrainStore(
     CellEdgesMixin,
+    SourceLifecycleMixin,
     CellsMixin,
     ConversationHistoryMixin,
     TraceArtifactsMixin,
@@ -98,6 +102,7 @@ class SqliteBrainStore(
 
             for stmt in build_core_ddl():
                 _ = db.execute(stmt)
+            ensure_cell_source_lifecycle_cells(db)
             version_row = db.execute(
                 "SELECT value FROM schema_meta WHERE key = ?", ("schema_version",)
             ).fetchone()
@@ -142,6 +147,20 @@ class SqliteBrainStore(
                         _ = db.execute(stmt)
                     except sqlite3.OperationalError as e:
                         logger.debug("Vector table init: %s", e)
+                if (
+                    db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vec_cells'"
+                    ).fetchone()
+                    is not None
+                ):
+                    _ = db.execute(
+                        f"""
+                        DELETE FROM vec_cells
+                        WHERE node_id IN (
+                            SELECT cells.id FROM cells WHERE NOT {CELL_CURRENTNESS_SQL}
+                        )
+                        """
+                    )
 
             # Track schema version
             _ = db.execute(

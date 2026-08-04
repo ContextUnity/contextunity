@@ -98,8 +98,8 @@ class BrainServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
-        self.DeleteDocumentationCells = channel.unary_unary(
-            "/contextunity.brain.BrainService/DeleteDocumentationCells",
+        self.DeleteDocument = channel.unary_unary(
+            "/contextunity.brain.BrainService/DeleteDocument",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
@@ -422,9 +422,8 @@ class BrainServiceServicer(object):
         raise NotImplementedError("Method not implemented!")
 
     def IngestDocument(self, request, context):
-        """Explicit document ingestion with enrichment/chunking semantics.
-        Request payload: {tenant_id?, content, source_type, metadata?, user_id?}
-        Response payload: {id, success}
+        """Apply one strict contextunity.cell-source-command/v1 complete source revision.
+        Response payload is contextunity.cell-source-result/v1.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
@@ -460,11 +459,11 @@ class BrainServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
-    def DeleteDocumentationCells(self, request, context):
-        """Atomically delete bounded, exact documentation cells only when every
-        supplied id/content_hash target still matches in the resolved tenant.
-        Request payload: {tenant_id?, targets:[{cell_id, content_hash}]}
-        Response payload: {status: deleted|conflict, deleted_count, expected_count}
+    def DeleteDocument(self, request, context):
+        """CAS-bound source-level logical deletion. Caller-selected Cell IDs and
+        legacy delete payloads are deliberately absent.
+        Request payload is contextunity.cell-source-delete/v1.
+        Response payload is contextunity.cell-source-result/v1.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
@@ -911,8 +910,8 @@ def add_BrainServiceServicer_to_server(servicer, server):
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
-        "DeleteDocumentationCells": grpc.unary_unary_rpc_method_handler(
-            servicer.DeleteDocumentationCells,
+        "DeleteDocument": grpc.unary_unary_rpc_method_handler(
+            servicer.DeleteDocument,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -1402,7 +1401,7 @@ class BrainService(object):
         )
 
     @staticmethod
-    def DeleteDocumentationCells(
+    def DeleteDocument(
         request,
         target,
         options=(),
@@ -1417,7 +1416,7 @@ class BrainService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            "/contextunity.brain.BrainService/DeleteDocumentationCells",
+            "/contextunity.brain.BrainService/DeleteDocument",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,

@@ -1,7 +1,7 @@
 # Evidence freshness and disagreement recovery
 
 Load only when Forge `_doc`, Planner MemPalace, Code Map, or live source actually
-disagree. This is not part of an ordinary successful G0 read.
+disagree. This is not part of an ordinary successful design/contract pass read.
 
 1. Stop the affected code change. Classify the disagreement without choosing a
    stale secondary source over live code, accepted ADRs, or Planner authority.

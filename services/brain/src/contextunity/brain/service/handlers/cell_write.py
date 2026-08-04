@@ -10,25 +10,28 @@ from contextunity.core.braincell_identity import (
     braincell_identity_input,
     canonical_braincell_content_hash,
 )
+from contextunity.core.cell_source import (
+    decode_cell_source_command_from_contextunit,
+    decode_delete_cell_source_command,
+    encode_cell_source_result,
+)
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
-from contextunity.core.narrowing import as_str
 from contextunity.core.permissions import Permissions
 from contextunity.core.tenant_policy import canonical_cell_kind_for_tenant
 from contextunity.core.types import JsonDict
 
 from ...core.exceptions import BrainCellNotFoundError, BrainValidationError
-from ...payloads import (
-    DeleteDocumentationCellsPayload,
-    GetCellPayload,
-    IngestDocumentPayload,
-    QueryCellsPayload,
-    UpsertCellPayload,
-)
+from ...payloads import GetCellPayload, QueryCellsPayload, UpsertCellPayload
 from ...search_cells import (
     project_cell_kind,
     project_cell_source_type,
     project_cell_visibility,
+)
+from ...source_lifecycle import (
+    SourceLifecycleUseCase,
+    cell_kind_for_command,
+    cell_visibility_for_command,
 )
 from ..handler_base import BrainHandlerBase
 from ..helpers import (
@@ -45,38 +48,40 @@ from ..helpers import (
 from ..read_bulkhead import get_brain_read_bulkhead
 
 
+def _resolved_source_producer(token: object, *, tenant_id: str) -> str:
+    """Derive producer provenance only from verified token/service authority."""
+    token_id = getattr(token, "token_id", None)
+    has_permission = getattr(token, "has_permission", None)
+    if tenant_id == "_doc" and callable(has_permission) and has_permission(Permissions.DOCS_WRITE):
+        return "documentation"
+    if token_id == "router-brain-service":
+        return "auto_extract"
+    if token_id == "worker-brain-service":
+        return "synthesis"
+    if isinstance(token_id, str) and token_id.endswith("-brain-service"):
+        service_name = token_id.removesuffix("-brain-service")
+        if service_name:
+            return service_name
+    return "manual"
+
+
 def _canonical_upsert_source_type(
     token: object,
     *,
     tenant_id: str,
     asserted_source_type: str | None,
 ) -> str | None:
-    """Resolve source ownership from verified authority; payload values are assertions."""
-    token_id = getattr(token, "token_id", None)
-    has_permission = getattr(token, "has_permission", None)
-    resolved: str | None = None
-    if tenant_id == "_doc" and callable(has_permission) and has_permission(Permissions.DOCS_WRITE):
-        resolved = "documentation"
-    elif token_id == "router-brain-service":
-        resolved = "auto_extract"
-    elif token_id == "worker-brain-service":
-        resolved = "synthesis"
-    elif (
-        isinstance(token_id, str)
-        and asserted_source_type
-        not in {None, "manual", "documentation", "auto_extract", "synthesis"}
-        and token_id == f"{asserted_source_type}-brain-service"
-    ):
-        resolved = asserted_source_type
-
-    expected_assertion = resolved or "manual"
+    """Resolve standalone-Cell source ownership and verify its legacy assertion."""
+    resolved = _resolved_source_producer(token, tenant_id=tenant_id)
+    authoritative = None if resolved == "manual" else resolved
+    expected_assertion = authoritative or "manual"
     if asserted_source_type not in {None, expected_assertion}:
         raise SecurityError(
             message="BrainCell source_type assertion does not match verified producer authority"
         )
-    if resolved is not None and asserted_source_type != resolved:
+    if authoritative is not None and asserted_source_type != authoritative:
         raise SecurityError(message="BrainCell producer must assert its canonical source_type")
-    return resolved
+    return authoritative
 
 
 class CellWriteHandlersMixin(BrainHandlerBase):
@@ -88,38 +93,37 @@ class CellWriteHandlersMixin(BrainHandlerBase):
         request: contextunit_pb2.ContextUnit,
         context: grpc.ServicerContext,
     ) -> contextunit_pb2.ContextUnit:
-        """Run the explicit document enrichment and ingestion pipeline."""
+        """Validate and atomically apply one complete canonical source revision."""
         unit = parse_unit(request)
+        try:
+            command = decode_cell_source_command_from_contextunit(unit.payload or {})
+        except ValueError as error:
+            raise BrainValidationError(message="Invalid Cell-source command payload") from error
         token = extract_token_from_context(context)
         validate_token_for_write(unit, token, context, required_permission=Permissions.BRAIN_WRITE)
-        params = IngestDocumentPayload.model_validate(unit.payload or {})
-        tenant_id = resolve_tenant_id(token, params.tenant_id)
-        source_type = _canonical_upsert_source_type(
-            token,
-            tenant_id=tenant_id,
-            asserted_source_type=params.source_type,
+        tenant_id = resolve_tenant_id(token, command.subject.tenant_id)
+        command = command.model_copy(
+            update={"subject": command.subject.model_copy(update={"tenant_id": tenant_id})}
         )
-        validate_tenant_write_policy(
-            token,
-            tenant_id,
-            context,
-            content=params.content,
-            cell_kind=canonical_cell_kind_for_tenant(tenant_id),
-            source_type=source_type or "manual",
-            visibility=as_str(params.metadata.get("visibility")) or "tenant",
+        producer_source_type = _resolved_source_producer(token, tenant_id=tenant_id)
+        visibility = cell_visibility_for_command(command)
+        cell_kind = cell_kind_for_command(command)
+        for record in command.records:
+            validate_tenant_write_policy(
+                token,
+                tenant_id,
+                context,
+                content=record.search_text,
+                cell_kind=cell_kind,
+                source_type=producer_source_type,
+                visibility=visibility,
+            )
+        validate_user_access(token, command.subject.user_id, context)
+        result = await SourceLifecycleUseCase(self.storage).ingest(
+            command=command,
+            producer_source_type=producer_source_type,
         )
-        validate_user_access(token, params.user_id, context)
-        from contextunity.brain.ingest import IngestionService
-
-        document_id = await IngestionService(self.storage).ingest_document(
-            content=params.content,
-            metadata=params.metadata,
-            embedder=self.embedder,
-            tenant_id=tenant_id,
-            user_id=params.user_id,
-            source_type=source_type,
-        )
-        return make_response(payload={"id": document_id, "success": True}, parent_unit=unit)
+        return make_response(payload=encode_cell_source_result(result), parent_unit=unit)
 
     @grpc_error_handler
     async def UpsertCell(
@@ -286,39 +290,42 @@ class CellWriteHandlersMixin(BrainHandlerBase):
         return make_response(payload=JsonDict(result), parent_unit=unit)
 
     @grpc_error_handler
-    async def DeleteDocumentationCells(
+    async def DeleteDocument(
         self,
         request: contextunit_pb2.ContextUnit,
         context: grpc.ServicerContext,
     ) -> contextunit_pb2.ContextUnit:
-        """Delete exact `_doc` cells only when every observed hash still matches."""
+        """Apply one exact source-head logical deletion through the aggregate owner."""
         unit = parse_unit(request)
+        try:
+            command = decode_delete_cell_source_command(unit.payload or {})
+        except ValueError as error:
+            raise BrainValidationError(message="Invalid Cell-source delete payload") from error
         token = extract_token_from_context(context)
         validate_token_for_write(unit, token, context, required_permission=Permissions.BRAIN_WRITE)
-        params = DeleteDocumentationCellsPayload.model_validate(unit.payload or {})
-        tenant_id = resolve_tenant_id(token, params.tenant_id)
+        if command.purge:
+            validate_token_for_write(
+                unit, token, context, required_permission=Permissions.BRAIN_PURGE
+            )
+        tenant_id = resolve_tenant_id(token, command.subject.tenant_id)
+        command = command.model_copy(
+            update={"subject": command.subject.model_copy(update={"tenant_id": tenant_id})}
+        )
+        producer_source_type = _resolved_source_producer(token, tenant_id=tenant_id)
         validate_tenant_write_policy(
             token,
             tenant_id,
             context,
-            cell_kind="documentation",
-            source_type="documentation",
+            cell_kind=canonical_cell_kind_for_tenant(tenant_id),
+            source_type=producer_source_type,
             visibility="tenant",
         )
-        result = await self.storage.delete_documentation_cells(
-            tenant_id=tenant_id,
-            targets=[(target.cell_id, target.content_hash) for target in params.targets],
+        validate_user_access(token, command.subject.user_id, context)
+        result = await SourceLifecycleUseCase(self.storage).delete(
+            command=command,
+            producer_source_type=producer_source_type,
         )
-        return make_response(
-            payload=JsonDict(
-                {
-                    "status": result.get("status"),
-                    "deleted_count": result.get("deleted_count"),
-                    "expected_count": result.get("expected_count"),
-                }
-            ),
-            parent_unit=unit,
-        )
+        return make_response(payload=encode_cell_source_result(result), parent_unit=unit)
 
 
 __all__ = ["CellWriteHandlersMixin"]

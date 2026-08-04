@@ -22,6 +22,7 @@ from psycopg.errors import InsufficientPrivilege, UniqueViolation
 
 from contextunity.brain.cell_confidence import cap_confidence
 from contextunity.brain.core.exceptions import BrainCellDataContractError
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from .base import PostgresStoreBase
 from .helpers import Json, fetch_all
@@ -118,6 +119,7 @@ class CellsMixin(PostgresStoreBase, ABC):
                     updated_at = now()
                 WHERE cells.tenant_id = excluded.tenant_id
                   AND cells.user_id IS NOT DISTINCT FROM excluded.user_id
+                  AND cells.source_revision_id IS NULL
                 RETURNING id, tenant_id, cell_kind, source_type,
                           scope_path, content_hash, confidence, visibility, created_at, updated_at
                 """,
@@ -169,6 +171,7 @@ class CellsMixin(PostgresStoreBase, ABC):
             }
             visibility_sql, visibility_params = _visibility_filter(user_id)
             where_clauses.append(visibility_sql)
+            where_clauses.append(CELL_CURRENTNESS_SQL)
             params.update(visibility_params)
             if cell_kind:
                 where_clauses.append("cell_kind = %(cell_kind)s")
@@ -217,6 +220,7 @@ class CellsMixin(PostgresStoreBase, ABC):
                 WHERE tenant_id = %(tenant_id)s
                   AND id = %(cell_id)s
                   AND {visibility_sql}
+                  AND {CELL_CURRENTNESS_SQL}
                 """,
                 params,
             )
@@ -228,7 +232,7 @@ class CellsMixin(PostgresStoreBase, ABC):
         tenant_id: str,
         targets: Sequence[tuple[str, str]],
     ) -> JsonDict:
-        """Atomically delete exact documentation chunks or preserve every chunk."""
+        """Delete only unmanaged documentation chunks or preserve every chunk."""
         expected = dict(targets)
         if not expected or len(expected) != len(targets):
             return JsonDict(
@@ -246,6 +250,7 @@ class CellsMixin(PostgresStoreBase, ABC):
                 WHERE tenant_id = %(tenant_id)s
                   AND source_type = 'documentation'
                   AND cell_kind = 'documentation'
+                  AND source_id IS NULL
                   AND id = ANY(%(cell_ids)s)
                 FOR UPDATE
                 """,
@@ -268,6 +273,7 @@ class CellsMixin(PostgresStoreBase, ABC):
                 WHERE tenant_id = %(tenant_id)s
                   AND source_type = 'documentation'
                   AND cell_kind = 'documentation'
+                  AND source_id IS NULL
                   AND id = ANY(%(cell_ids)s)
                 """,
                 params,

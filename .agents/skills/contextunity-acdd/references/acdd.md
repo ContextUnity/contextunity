@@ -16,12 +16,14 @@ contract names the audience, canonical source, behavior to explain, and refresh
 or validation proof. The architecture matrices, production caller, fail-closed
 paths, and gates make those contracts real in ContextUnity.
 
-## G0 before implementation
+Gate procedure (host-neutral): [`acdd/AGENTS.md`](../../../../../acdd/AGENTS.md).
+Profile: `design/v1` → `contract/v1` → `build/v1` → `review/v1` → `handoff/v1`.
+
+## Design / contract before implementation
 
 Complete [evidence-routing.md](evidence-routing.md) and fill the owning task from
-`planner/roadmap/TASK_ACDD_TEMPLATE.md`. The template is the sole owner of matrix
-shape. Before the first production code/test/proto/config/manifest edit it must
-contain:
+`planner/.acdd/templates/task.md`. The template owns matrix shape. Before the
+first production code/test/proto/config/manifest edit it must contain:
 
 - product outcome, typed inputs/outputs and invariants, production path,
   authority/gate/default, side effects, failures/rollback, and observable proof;
@@ -33,13 +35,12 @@ contain:
   status, invariants, and negative proof IDs;
 - named red/compositional tests and affected suites;
 - generated review scope and exact gate commands;
-- checked G0 tool evidence.
+- checked pre-implementation tool evidence.
 
 Unresolved decision rows, chat-only planning, a file list, schema-only proposal,
-unresolved duplicate authority, missing production caller, or absent independent
-verifier PASS blocks G0. A valid domain value named `unknown` is not an unresolved
-decision and must not be renamed to game the shape validator. The G0 author must
-stop before checking G0; a different read-only agent/session verifies it. Use
+unresolved duplicate authority, or missing production caller blocks
+`design/v1` / `contract/v1`. A valid domain value named `unknown` is not an
+unresolved decision and must not be renamed to game the validator. Use
 [architecture-review.md](architecture-review.md) to populate the matrices for
 control-plane, persistence, async, security, or shared-contract risk.
 
@@ -53,11 +54,9 @@ Record the documentation contract in the Task execution contract before code:
 → <refresh or validation proof>
 ```
 
-Choose the source already used by the affected surface: operator help/runbook,
-public API reference or docstring, config reference, architecture contract, or
-product documentation. This contract defines the documentation work at G0;
-implementation updates it with the behavior change and records the required
-refresh at G3.
+Choose the source already used by the affected surface. This contract defines
+the documentation work at design/contract; implementation updates it with the
+behavior change and records refresh proof at build/handoff.
 
 ## Coverage and surfaces
 
@@ -74,16 +73,16 @@ inventing a surface. Prefer extend-in-place.
 ## Loop
 
 1. Define golden success, gate-off, and fail-closed outcomes.
-2. Complete G0, the product and documentation contracts, and the architecture
-   matrices in the Planner task.
-3. Add the smallest cross-boundary red test.
-4. Implement contract, resolver, production caller, gate, and observable result.
+2. Complete `design/v1` + `contract/v1`, product/documentation contracts, and
+   architecture matrices in the Planner task.
+3. Add the smallest cross-boundary red test (`contract/v1` executable-proof).
+4. Implement contract, resolver, production caller, gate, and observable result
+   (`build/v1`).
 5. Use root `tdd`; follow [testing.md](testing.md) for widening gates.
-6. Implement the documentation contract with [documentation.md](documentation.md):
-   update the named docs/config examples and record its refresh or validation
-   proof.
+6. Implement the documentation contract with [documentation.md](documentation.md).
 7. Generate review scope from all matrix `change` and `prove unchanged` owners.
-8. At review state, load [review.md](review.md); do not preload it during G0.
+8. At review state, load [review.md](review.md); do not preload it during
+   design/contract.
 9. At closure state, load [handoff.md](handoff.md); do not preload it during
    design or implementation.
 

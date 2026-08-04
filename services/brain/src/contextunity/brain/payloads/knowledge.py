@@ -5,21 +5,8 @@ from contextunity.core.search_cells import CellKind, CellVisibility, ScopePath
 from contextunity.core.types import JsonDict
 from pydantic import Field
 
-
-class IngestDocumentPayload(StrictPayloadModel):
-    """Closed document-ingestion request preserving enrichment semantics."""
-
-    tenant_id: str | None = Field(default=None, min_length=1, max_length=128)
-    user_id: str | None = Field(default=None, min_length=1, max_length=256)
-    content: str = Field(min_length=1, max_length=1_000_000)
-    source_type: str = Field(min_length=1, max_length=128)
-    metadata: JsonDict = Field(default_factory=dict)
-
-
-# =====================================================
-# Phase 3: Canonical BrainCell payloads (M01)
-# Per planner/roadmap/phase-03/tasks/braincell-canonical-api.md
-# =====================================================
+# Phase 3 standalone BrainCell payloads remain separate from the Core-owned
+# canonical source lifecycle contract.
 
 
 class UpsertCellPayload(StrictPayloadModel):
@@ -59,17 +46,3 @@ class GetCellPayload(StrictPayloadModel):
     tenant_id: str | None = None
     user_id: str | None = None
     cell_id: str
-
-
-class DocumentationDeleteTarget(StrictPayloadModel):
-    """One exact documentation cell/version target for atomic deletion."""
-
-    cell_id: str = Field(min_length=1, max_length=128)
-    content_hash: str = Field(min_length=1, max_length=256)
-
-
-class DeleteDocumentationCellsPayload(StrictPayloadModel):
-    """Payload for atomic, exact documentation-cell deletion."""
-
-    tenant_id: str | None = None
-    targets: list[DocumentationDeleteTarget] = Field(min_length=1, max_length=1_000)

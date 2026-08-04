@@ -31,7 +31,7 @@ explains how to complete them.
    each required terminal consumer.
 7. **Compatibility** — classify every caller/schema/backend as `change`,
    `prove unchanged`, `linked defer`, or justified `N/A`; unresolved decisions
-   block G0. A domain status named `unknown` remains valid.
+   block design/contract. A domain status named `unknown` remains valid.
 8. **Structural scope** — build matrix owner and review paths from the union of
    declared contract paths, Code Map `explain` ownership/boundaries, profiled
    `impact`, ranked `path`, changed-set `diff-impact`, and live ast-grep matches.

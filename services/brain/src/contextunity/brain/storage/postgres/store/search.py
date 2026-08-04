@@ -16,6 +16,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from contextunity.brain.core.exceptions import BrainCellDataContractError
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ..models import CellSearchResult, PathMatch, ScopePath, StoredCell
 from .base import PostgresStoreBase
@@ -47,6 +48,7 @@ class SearchMixin(PostgresStoreBase, ABC):
         rrf_k: int = 60,
         vector_weight: float = 0.8,
         text_weight: float = 0.2,
+        current_only: bool = False,
         **kwargs: object,
     ) -> list[CellSearchResult]:
         """Hybrid vector + text search with configurable fusion."""
@@ -64,6 +66,7 @@ class SearchMixin(PostgresStoreBase, ABC):
                 cell_kinds=cell_kinds,
                 source_types=source_types,
                 metadata_filter=metadata_filter,
+                current_only=current_only,
             )
             where_sql = sql.SQL(" AND ").join(where)
 
@@ -139,10 +142,13 @@ class SearchMixin(PostgresStoreBase, ABC):
         cell_kinds: list[str] | None = None,
         source_types: list[str] | None = None,
         metadata_filter: dict[str, str] | None = None,
+        current_only: bool = False,
     ) -> tuple[list[sql.SQL], list[object]]:
         """Build WHERE clause filters."""
         where = [sql.SQL("tenant_id = %s")]
         params: list[object] = [tenant_id]
+        if current_only:
+            where.append(sql.SQL(CELL_CURRENTNESS_SQL))
         if user_id:
             where.append(
                 sql.SQL(

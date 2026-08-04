@@ -1,0 +1,22 @@
+apiVersion: acdd/adapter/v1
+id: contextunity-review
+role: review
+artifactDir: artifacts
+gates:
+  review/v1:
+    checks:
+      # Host launch template (fingerprinted; acdd review registers the finished transcript).
+      # Expand placeholders, run the review host from this ContextUnity git root, then:
+      #   acdd review … --transcript <path> --author-uuid … --reviewer-uuid …
+      # Placeholders: {document}, {evidenceId}, {reviewerSessionUuid}, {prompt}.
+      # Scope = settled Build tree in THIS repo. Planner task markdown was already
+      # covered by contract-verify; do not invent a dual-repo Pi session.
+      independent-review:
+        cwd: .
+        argv:
+          - node
+          - plugins/pi-review-agents/bin/pi-review.mjs
+          - --print
+          - --session-id
+          - "{reviewerSessionUuid}"
+          - "{prompt}"

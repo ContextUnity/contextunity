@@ -16,6 +16,7 @@ from ...user_facts_guard import guard_and_drop_postgres_user_facts
 from .._schema_braincell_hashes import validate_braincell_hashes
 from ..models import BrainStorageInterface
 from ..schema import (
+    build_cell_source_bootstrap_backfill_sql,
     build_column_backfill_sql,
     build_extension_sql,
     build_preflight_rename_sql,
@@ -170,9 +171,9 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
             2. Install extensions (vector, ltree)
             3. Set search_path
             4. Run the CP-1 breaking preflight rename (legacy names -> canonical)
-            5. Run CREATE TABLE IF NOT EXISTS (no-op for existing tables)
-            6. Run column backfill (ALTER TABLE ADD COLUMN IF NOT EXISTS)
-            7. Run constraint upgrades
+            5. Backfill lifecycle columns needed by following DDL
+            6. Run CREATE TABLE IF NOT EXISTS (no-op for existing tables)
+            7. Run remaining column backfill and constraint upgrades
             8. Apply RLS policies for tenant isolation
 
         Args:
@@ -222,12 +223,17 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
 
                 await guard_and_drop_postgres_user_facts(conn)
 
-                # 5. Run all DDL statements (all use IF NOT EXISTS)
+                # 5. Existing pre-Wave Cells tables must gain lifecycle
+                # columns before the DDL below creates indexes/FKs naming them.
+                for stmt in build_cell_source_bootstrap_backfill_sql():
+                    _ = await conn.execute(stmt.encode())
+
+                # 6. Run all DDL statements (all use IF NOT EXISTS)
                 statements = build_schema_sql(vector_dim=vector_dim)
                 for stmt in statements:
                     _ = await conn.execute(stmt.encode())
 
-                # 6. Column backfill + constraint upgrades
+                # 7. Remaining column backfill + constraint upgrades
                 # Handles columns/constraints added in code but missing
                 # from tables that already existed on disk.
                 for stmt in build_column_backfill_sql():

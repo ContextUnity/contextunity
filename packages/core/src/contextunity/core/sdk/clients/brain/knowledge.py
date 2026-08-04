@@ -22,13 +22,23 @@ from contextunity.core.cell_edges import (
     encode_revise_cell_edges,
     encode_traverse_cell_graph,
 )
+from contextunity.core.cell_source import (
+    CellSourceCommand,
+    CellSourceResult,
+    DeleteCellSourceCommand,
+    decode_cell_source_command,
+    decode_cell_source_result_from_contextunit,
+    decode_delete_cell_source_command,
+    encode_cell_source_command,
+    encode_delete_cell_source_command,
+)
 from contextunity.core.grpc_client_errors import wrap_client_error
 from contextunity.core.parsing import json_dumps
 from contextunity.core.sdk.clients.brain.search_cells import (
     decode_search_cells,
     encode_search_cells_request,
 )
-from contextunity.core.sdk.payload import copy_wire_payload, get_str
+from contextunity.core.sdk.payload import copy_wire_payload
 from contextunity.core.search_cells import (
     CellKind,
     CellVisibility,
@@ -90,28 +100,18 @@ class KnowledgeMixin(_MixinBase):
     async def ingest_document(
         self,
         *,
-        content: str,
-        source_type: str,
-        tenant_id: str | None = None,
-        user_id: str | None = None,
-        metadata: JsonDict | None = None,
-    ) -> str:
-        """Run Brain's explicit document enrichment and ingestion pipeline."""
-        payload: ContextUnitPayload = {
-            "content": content,
-            "source_type": source_type,
-            "metadata": metadata or {},
-        }
-        if tenant_id is not None:
-            payload["tenant_id"] = tenant_id
-        if user_id is not None:
-            payload["user_id"] = user_id
-        unit = ContextUnit(payload=payload, provenance=["sdk:brain_client:ingest_document"])
+        command: CellSourceCommand | ContextUnitPayload,
+    ) -> CellSourceResult:
+        """Apply one complete normalized source revision through Brain."""
+        validated = command if isinstance(command, CellSourceCommand) else decode_cell_source_command(command)
+        unit = ContextUnit(
+            payload=encode_cell_source_command(validated),
+            provenance=["sdk:brain_client:ingest_document"],
+        )
         req = unit.to_protobuf(self._cu_pb2)
         with wrap_client_error("Brain", "IngestDocument"):
             response_pb = await self._stub.IngestDocument(req, metadata=self._get_metadata())
-        result = ContextUnit.from_protobuf(response_pb)
-        return get_str(result.payload, "id")
+        return decode_cell_source_result_from_contextunit(ContextUnit.from_protobuf(response_pb).payload)
 
     async def create_cell_edges(self, request: CreateCellEdgesInput) -> CellEdgeBatchResult:
         """Create a complete atomic batch of new logical CellEdges."""
@@ -297,27 +297,26 @@ class KnowledgeMixin(_MixinBase):
                 raise
         return copy_wire_payload(ContextUnit.from_protobuf(response_pb).payload)
 
-    async def delete_documentation_cells(
+    async def delete_document(
         self,
         *,
-        targets: list[JsonDict],
-        tenant_id: str | None = None,
-    ) -> ContextUnitPayload:
-        """Atomically delete exact documentation cells or return a version conflict."""
-        payload: ContextUnitPayload = {"targets": targets}
-        if tenant_id is not None:
-            payload["tenant_id"] = tenant_id
+        command: DeleteCellSourceCommand | ContextUnitPayload,
+    ) -> CellSourceResult:
+        """Logically delete one exact source head; purge remains policy-gated."""
+        validated = (
+            command if isinstance(command, DeleteCellSourceCommand) else decode_delete_cell_source_command(command)
+        )
         unit = ContextUnit(
-            payload=payload,
-            provenance=["sdk:brain_client:delete_documentation_cells"],
+            payload=encode_delete_cell_source_command(validated),
+            provenance=["sdk:brain_client:delete_document"],
         )
         req = unit.to_protobuf(self._cu_pb2)
-        with wrap_client_error("Brain", "DeleteDocumentationCells"):
-            response_pb = await self._stub.DeleteDocumentationCells(
+        with wrap_client_error("Brain", "DeleteDocument"):
+            response_pb = await self._stub.DeleteDocument(
                 req,
                 metadata=self._get_metadata(),
             )
-        return copy_wire_payload(ContextUnit.from_protobuf(response_pb).payload)
+        return decode_cell_source_result_from_contextunit(ContextUnit.from_protobuf(response_pb).payload)
 
 
 __all__ = ["KnowledgeMixin"]

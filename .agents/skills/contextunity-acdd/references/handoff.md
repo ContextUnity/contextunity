@@ -8,7 +8,8 @@ owns closure order, status honesty, and stop-the-line behavior.
 
 Before `status: done`:
 
-1. Walk every task Checklist, G0–G3, Final Security, and DoD checkbox. Checked
+1. Walk every task Checklist, profile execution gates
+   (`design/v1`…`handoff/v1`), and DoD checkbox. Checked
    items require command/result/artifact evidence; open required work keeps the
    task `in_progress` or `blocked`.
 2. Confirm runtime caller/gate, task matrices, red/compositional proof, exact

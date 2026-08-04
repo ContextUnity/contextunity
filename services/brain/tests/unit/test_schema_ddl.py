@@ -50,11 +50,13 @@ class TestBuildSchemaSql:
         sql = "\n".join(build_schema_sql(vector_dim=768))
         assert "source_type IS NULL OR (length(source_type) BETWEEN 1 AND 128)" in sql
 
-    def test_fresh_cells_schema_contains_only_canonical_source_ref(self):
+    def test_fresh_cells_schema_separates_standalone_and_aggregate_provenance(self):
         sql = "\n".join(build_schema_sql(vector_dim=768))
         cells = sql.split("CREATE TABLE IF NOT EXISTS cells", 1)[1].split(");", 1)[0]
         assert "source_ref" in cells
-        assert "source_id" not in cells
+        assert "source_id" in cells
+        assert "source_revision_id" in cells
+        assert "source_record_key" in cells
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -304,6 +306,10 @@ class TestMigrationPreflightParity:
                 or "event_journal" in statement
                 or "conversation_records" in statement
                 or "episodic_events" in statement
+                # 0031 reuses source_id for aggregate ownership. Runtime
+                # bootstrap therefore preserves it after that aggregate exists,
+                # whereas historical migration 0029 always drops it.
+                or ("source_ref cutover" in statement and "cell_sources" in statement)
             )
         }
         assert not missing, (
@@ -322,6 +328,7 @@ class TestMigrationPreflightParity:
             if "event_journal" not in statement
             and "node_kind" not in statement
             and "knowledge_nodes_source_id_idx" not in statement
+            and "source_ref cutover" not in statement
         ]
         assert not offenders, (
             "Migration 0009 contains statements that are neither in the current "

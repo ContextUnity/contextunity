@@ -43,7 +43,7 @@ Main Typer application root — registers all CLI subcommands (serve, local, tok
 ### Function `cli`
 
 ```python
-cli(verbose: Annotated[bool, typer.Option('--verbose', '-v', help='Enable verbose logging')] = False, config_path: Annotated[Path | None, typer.Option('--config', help='Path to settings.toml', exists=True, dir_okay=False)] = None) -> None
+cli(verbose: Annotated[bool, {'arguments': ["'--verbose'", "'-v'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Enable verbose logging'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False, config_path: Annotated[Path | None, {'arguments': ["'--config'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Path to settings.toml'"}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'exists', 'value': 'True'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'dir_okay', 'value': 'False'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'cli', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
 ```
 
 Bootstrap logging, suppress noisy libraries, and load layered config before any subcommand runs.
@@ -79,7 +79,7 @@ Models CLI commands for testing and validation.
 ### Function `generate`
 
 ```python
-generate(model: Annotated[str, typer.Option(..., help='Model key, e.g. vertex/gemini-2.5-flash')], prompt: Annotated[str, typer.Option(..., help='Text prompt to send')] = 'Say hello in one short sentence.', stream: Annotated[bool, typer.Option(help='Enable streaming output')] = True) -> None
+generate(model: Annotated[str, {'arguments': ['...', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Model key, e.g. vertex/gemini-2.5-flash'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}], prompt: Annotated[str, {'arguments': ['...', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Text prompt to send'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = 'Say hello in one short sentence.', stream: Annotated[bool, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Enable streaming output'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'generate', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = True) -> None
 ```
 
 Quick smoke test for an LLM model.
@@ -87,7 +87,7 @@ Quick smoke test for an LLM model.
 ### Function `test_multimodal`
 
 ```python
-test_multimodal(provider: Annotated[str | None, typer.Option(help='Test specific provider (default: all)')] = None, modality: Annotated[str | None, typer.Option(help='text, image, audio, video, or stream')] = None) -> None
+test_multimodal(provider: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Test specific provider (default: all)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, modality: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'text, image, audio, video, or stream'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'test_multimodal', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None) -> None
 ```
 
 Run multimodal capability tests across LLM providers.
@@ -101,7 +101,7 @@ CLI command registry.
 ### Function `iter_commands`
 
 ```python
-iter_commands() -> Iterator[tuple[str, typer.Typer | TyperCommand]]
+iter_commands() -> Iterator[tuple[str, | TyperCommand]]
 ```
 
 Yield ``(name, app)`` pairs for all registered CLI command groups.
@@ -109,7 +109,7 @@ Yield ``(name, app)`` pairs for all registered CLI command groups.
 ### Function `register_command`
 
 ```python
-register_command(name: str, app: typer.Typer | TyperCommand) -> None
+register_command(name: str, app: | TyperCommand) -> None
 ```
 
 Add *app* to the global command map under *name* for later mounting by the CLI root.
@@ -425,7 +425,7 @@ CheapestViable model selection (Phase 3 M05 / RouterConductor).
 ### Function `select_cheapest_viable`
 
 ```python
-select_cheapest_viable(req: ModelSelectionRequest, *, catalog: list[ModelCatalogEntry], synapses: Sequence[Mapping[str, object] | SynapseQEvidence] = ()) -> ModelSelectionResult
+select_cheapest_viable(req: ModelSelectionRequest, *, catalog: list[ModelCatalogEntry], synapses: Sequence[Mapping[str, object] | SynapseQEvidence] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> ModelSelectionResult
 ```
 
 Choose the cheapest catalog model that meets quality, budget, and policy.
@@ -1595,7 +1595,7 @@ Normalize registry entries to :class:`RunnableGraphFactory`.
 ### Function `register_agent`
 
 ```python
-register_agent(name: str) -> Callable[[type[BaseAgent]], type[BaseAgent]]
+register_agent(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_agent', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_agent', 'name': 'BaseAgent'}}]}, type[BaseAgent]]
 ```
 
 Decorator: register an agent class under *name* in ``agent_registry``.
@@ -1603,7 +1603,7 @@ Decorator: register an agent class under *name* in ``agent_registry``.
 ### Function `register_connector`
 
 ```python
-register_connector(name: str) -> Callable[[type[BaseConnector]], type[BaseConnector]]
+register_connector(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_connector', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_connector', 'name': 'BaseConnector'}}]}, type[BaseConnector]]
 ```
 
 Decorator: register a connector class under *name* (accessible via ``select_connector``).
@@ -1611,7 +1611,7 @@ Decorator: register a connector class under *name* (accessible via ``select_conn
 ### Function `register_graph`
 
 ```python
-register_graph(name: str) -> Callable[[RunnableGraphFactory | ZeroArgGraphThunk], RunnableGraphFactory]
+register_graph(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprBinOp', 'left': {'cls': 'ExprName', 'member': 'register_graph', 'name': 'RunnableGraphFactory'}, 'operator': '|', 'right': {'cls': 'ExprName', 'member': 'register_graph', 'name': 'ZeroArgGraphThunk'}}]}, RunnableGraphFactory]
 ```
 
 Decorator: register a graph factory under *name* in ``graph_registry``.
@@ -1619,7 +1619,7 @@ Decorator: register a graph factory under *name* in ``graph_registry``.
 ### Function `register_provider`
 
 ```python
-register_provider(name: str) -> Callable[[type[BaseProvider]], type[BaseProvider]]
+register_provider(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_provider', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_provider', 'name': 'BaseProvider'}}]}, type[BaseProvider]]
 ```
 
 Decorator: register a storage provider class under *name* (accessible via ``select_provider``).
@@ -1627,7 +1627,7 @@ Decorator: register a storage provider class under *name* (accessible via ``sele
 ### Function `register_transformer`
 
 ```python
-register_transformer(name: str) -> Callable[[type[BaseTransformer]], type[BaseTransformer]]
+register_transformer(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_transformer', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_transformer', 'name': 'BaseTransformer'}}]}, type[BaseTransformer]]
 ```
 
 Decorator: register a transformer class under *name* (accessible via ``select_transformer``).
@@ -1873,7 +1873,7 @@ Path: `services/router/src/contextunity/router/cortex/brain_reads/coalescer.py`
 ### Function `run`
 
 ```python
-run(request: BrainReadRequest, *, create_owner: Callable[[], Awaitable[BrainReadResult]], deadline_at: float) -> tuple[BrainReadResult, bool]
+run(request: BrainReadRequest, *, create_owner: Callable[{'cls': 'ExprList', 'elements': []}, Awaitable[BrainReadResult]], deadline_at: float) -> tuple[BrainReadResult, bool]
 ```
 
 Run or join an exact request.
@@ -2023,7 +2023,7 @@ Path: `services/router/src/contextunity/router/cortex/brain_reads/control.py`
 ### Function `execute`
 
 ```python
-execute(request: BrainReadRequest, operation: Callable[[BrainReadRequest], Awaitable[BrainReadResult]]) -> tuple[BrainReadResult, BrainReadExecution]
+execute(request: BrainReadRequest, operation: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'execute', 'name': 'BrainReadRequest'}]}, Awaitable[BrainReadResult]]) -> tuple[BrainReadResult, BrainReadExecution]
 ```
 
 ### Function `from_config`
@@ -2617,7 +2617,7 @@ Drop the config-derived local spool cache between config lifecycles/tests.
 ### Function `run_router_fault_spool_loop`
 
 ```python
-run_router_fault_spool_loop(stop_event: asyncio.Event) -> None
+run_router_fault_spool_loop(stop_event) -> None
 ```
 
 Keep Router-owned local pending rows replaying while the service runs.
@@ -2755,7 +2755,7 @@ Atomically insert a safe closed delivery or return its exact duplicate.
 ### Function `claim_batch`
 
 ```python
-claim_batch(holder_id: str, *, limit: int, exclude_record_ids: Collection[UUID] = (), now: datetime | None = None) -> list[FaultSpoolClaim]
+claim_batch(holder_id: str, *, limit: int, exclude_record_ids: Collection[UUID] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, now: datetime | None = None) -> list[FaultSpoolClaim]
 ```
 
 Record attempts before I/O and claim at most ``limit`` eligible rows.
@@ -2825,7 +2825,7 @@ LangGraph vendor boundary — narrow Protocol surfaces for graph construction.
 ### Function `graph_add_typed_conditional_edges`
 
 ```python
-graph_add_typed_conditional_edges(graph: _GraphConditionalRouter, source: str, path: Callable[[GraphState], Hashable | Sequence[Hashable]], path_map: Mapping[str, str]) -> None
+graph_add_typed_conditional_edges(graph: _GraphConditionalRouter, source: str, path: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'graph_add_typed_conditional_edges', 'name': 'GraphState'}]}, Hashable | Sequence[Hashable]], path_map: Mapping[str, str]) -> None
 ```
 
 Add conditional routing through the vendor boundary.
@@ -4183,7 +4183,7 @@ Path: `services/router/src/contextunity/router/cortex/shadower/masking/config.py
 ### Function `compiled_pattern`
 
 ```python
-compiled_pattern() -> re.Pattern[str] | None
+compiled_pattern() -> [str] | None
 ```
 
 Return compiled regex if pattern is set.
@@ -4289,7 +4289,7 @@ Path: `services/router/src/contextunity/router/cortex/shadower/masking/contracts
 ### Function `apply`
 
 ```python
-apply(func: Callable[[object], object]) -> PandasSeriesLike
+apply(func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'apply', 'name': 'object'}]}, object]) -> PandasSeriesLike
 ```
 
 Apply a function element-wise to the series values.
@@ -5243,7 +5243,7 @@ Path: `services/router/src/contextunity/router/cortex/tool_gateway.py`
 ### Function `invoke`
 
 ```python
-invoke(*, tool_name: str, policy: ToolEffectPolicy, operation: Callable[[], Awaitable[T | ToolAdapterOutcome[T]]], operation_id: UUID | None = None, idempotency_key: UUID | None = None, callback_managed: bool = False) -> ToolInvocationOutcome[T]
+invoke(*, tool_name: str, policy: ToolEffectPolicy, operation: Callable[{'cls': 'ExprList', 'elements': []}, Awaitable[T | ToolAdapterOutcome[T]]], operation_id: UUID | None = None, idempotency_key: UUID | None = None, callback_managed: bool = False) -> ToolInvocationOutcome[T]
 ```
 
 Run an adapter once; completed/unknown effects are never retried here.
@@ -5315,7 +5315,7 @@ Path: `services/router/src/contextunity/router/cortex/types/graph.py`
 ### Function `add_typed_conditional_edges`
 
 ```python
-add_typed_conditional_edges(source: str, path: Callable[[GraphState], Hashable | Sequence[Hashable]], path_map: Mapping[str, str]) -> None
+add_typed_conditional_edges(source: str, path: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'add_typed_conditional_edges', 'name': 'GraphState'}]}, Hashable | Sequence[Hashable]], path_map: Mapping[str, str]) -> None
 ```
 
 Add conditional routing with a simple string path map.
@@ -5719,7 +5719,7 @@ Minimum capability needed to persist one model-invocation failure.
 ### Function `brain_search_with_udb_recovery`
 
 ```python
-brain_search_with_udb_recovery(*, client: UdbBrainClient, tenant_id: str, query_text: str, limit: int, source_types: list[str], trace_id: str | None, node_id: str | None, scope: SearchScope, on_fault: Callable[[FaultRef], None] | None = None) -> SearchCellsResult
+brain_search_with_udb_recovery(*, client: UdbBrainClient, tenant_id: str, query_text: str, limit: int, source_types: list[str], trace_id: str | None, node_id: str | None, scope: SearchScope, on_fault: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'brain_search_with_udb_recovery', 'name': 'FaultRef'}]}, None] | None = None) -> SearchCellsResult
 ```
 
 Run a real Brain search and optionally prove one comparable retry.
@@ -5791,7 +5791,7 @@ report_recovery_evidence(evidence: RecoveryEvidence) -> DebugCase
 ### Function `search_cells`
 
 ```python
-search_cells(*, tenant_id: str, query_text: str, scope: SearchScope, source_types: tuple[str, ...] = (), limit: int = 10) -> SearchCellsResult
+search_cells(*, tenant_id: str, query_text: str, scope: SearchScope, source_types: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, limit: int = 10) -> SearchCellsResult
 ```
 
 ## `contextunity.router.cortex.udb_reporter.UdbFaultOccurrenceReporter`
@@ -6053,7 +6053,7 @@ Run a LangChain tool synchronously at the vendor boundary.
 ### Function `langchain_tool`
 
 ```python
-langchain_tool(args: object = (), kwargs: object = {}) -> StructuredTool | Callable[[Callable[..., object]], StructuredTool]
+langchain_tool(args: object = (), kwargs: object = {}) -> StructuredTool | Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'langchain_tool', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': ['...', {'cls': 'ExprName', 'member': 'langchain_tool', 'name': 'object'}], 'implicit': True}}]}, StructuredTool]
 ```
 
 Typed facade over LangChain's ``tool`` decorator factory.
@@ -6315,7 +6315,7 @@ Path: `services/router/src/contextunity/router/modules/models/agentic_guidance.p
 ### Function `apply`
 
 ```python
-apply(*, system: str | None, input_texts: tuple[str, ...] = (), evidence: AgenticGuidanceEvidence) -> str | None
+apply(*, system: str | None, input_texts: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, evidence: AgenticGuidanceEvidence) -> str | None
 ```
 
 Compose once and reject the signed artifact across all caller text blocks.
@@ -8645,7 +8645,7 @@ Get a model with fallback support.
 ### Function `register_embeddings`
 
 ```python
-register_embeddings(provider: str, name: str) -> Callable[[type[BaseEmbeddings]], type[BaseEmbeddings]]
+register_embeddings(provider: str, name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_embeddings', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_embeddings', 'name': 'BaseEmbeddings'}}]}, type[BaseEmbeddings]]
 ```
 
 Decorator: register an embeddings class under ``provider/name`` in the embeddings registry.
@@ -8653,7 +8653,7 @@ Decorator: register an embeddings class under ``provider/name`` in the embedding
 ### Function `register_llm`
 
 ```python
-register_llm(provider: str, name: str) -> Callable[[type[BaseLLM]], type[BaseLLM]]
+register_llm(provider: str, name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'register_llm', 'name': 'type'}, 'slice': {'cls': 'ExprName', 'member': 'register_llm', 'name': 'BaseLLM'}}]}, type[BaseLLM]]
 ```
 
 Decorator: register an LLM class under ``provider/name`` in the LLM registry.
@@ -10123,7 +10123,7 @@ Path: `services/router/src/contextunity/router/modules/observability/run_recorde
 ### Function `close`
 
 ```python
-close(*, terminal_status: TerminalStatus, terminal_reason: TerminalReason, duration_ms: int = 0, prompt_evidence: tuple[PromptEvidence, ...] = (), provenance: tuple[str, ...] = (), security_flags: tuple[str, ...] = ()) -> TerminalTraceSnapshot
+close(*, terminal_status: TerminalStatus, terminal_reason: TerminalReason, duration_ms: int = 0, prompt_evidence: tuple[PromptEvidence, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, provenance: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, security_flags: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> TerminalTraceSnapshot
 ```
 
 ## `contextunity.router.modules.observability.run_recorder_port`
@@ -10147,7 +10147,7 @@ Path: `services/router/src/contextunity/router/modules/observability/run_recorde
 ### Function `close`
 
 ```python
-close(*, terminal_status: TerminalStatus, terminal_reason: TerminalReason, duration_ms: int = 0, prompt_evidence: tuple[PromptEvidence, ...] = (), provenance: tuple[str, ...] = (), security_flags: tuple[str, ...] = ()) -> TerminalTraceSnapshot
+close(*, terminal_status: TerminalStatus, terminal_reason: TerminalReason, duration_ms: int = 0, prompt_evidence: tuple[PromptEvidence, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, provenance: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, security_flags: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> TerminalTraceSnapshot
 ```
 
 Close exactly once, accepting only an identical duplicate.
@@ -10525,7 +10525,7 @@ Path: `services/router/src/contextunity/router/modules/observability/runtime_run
 ### Function `close`
 
 ```python
-close(*, terminal_status: TerminalStatus, terminal_reason: TerminalReason, duration_ms: int = 0, prompt_evidence: tuple[PromptEvidence, ...] = (), provenance: tuple[str, ...] = (), security_flags: tuple[str, ...] = ()) -> TerminalTraceSnapshot
+close(*, terminal_status: TerminalStatus, terminal_reason: TerminalReason, duration_ms: int = 0, prompt_evidence: tuple[PromptEvidence, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, provenance: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, security_flags: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> TerminalTraceSnapshot
 ```
 
 Finalize the sole backing recorder from the shared finalizer.
@@ -11517,7 +11517,7 @@ Strong references for fire-and-forget asyncio tasks in RAG retrieval.
 ### Function `spawn_background_task`
 
 ```python
-spawn_background_task(coro: Coroutine[object, object, _T]) -> asyncio.Task[_T] | None
+spawn_background_task(coro: Coroutine[object, object, _T]) -> [_T] | None
 ```
 
 Schedule *coro* and retain a strong reference until it completes.
@@ -12097,7 +12097,7 @@ List all registered tool names.
 ### Function `register_tool`
 
 ```python
-register_tool(tool_instance: BaseTool, *, permission: str = '', scope: str = 'read', effect_policy: Literal['read_only', 'effectful'] = 'effectful', tenant: str = '', allowed_tenants: tuple[str, ...] = (), project_id: str = '') -> None
+register_tool(tool_instance: BaseTool, *, permission: str = '', scope: str = 'read', effect_policy: Literal['read_only', 'effectful'] = 'effectful', tenant: str = '', allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, project_id: str = '') -> None
 ```
 
 Register a tool instance in the global or per-project registry.
@@ -12509,7 +12509,7 @@ Mark a tool as infrastructure — exempt from permission checks.
 ### Function `wrap`
 
 ```python
-wrap(cls, tool: BaseTool, *, permission: str = '', scope: str = 'read', effect_policy: Literal['read_only', 'effectful'] = 'effectful', tenant: str = '', allowed_tenants: tuple[str, ...] = ()) -> SecureTool
+wrap(cls, tool: BaseTool, *, permission: str = '', scope: str = 'read', effect_policy: Literal['read_only', 'effectful'] = 'effectful', tenant: str = '', allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> SecureTool
 ```
 
 Wrap a raw BaseTool in SecureTool with permission enforcement.
@@ -12889,7 +12889,7 @@ Path: `services/router/src/contextunity/router/service/interceptors.py`
 ### Function `intercept_service`
 
 ```python
-intercept_service(continuation: Callable[[grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler[_RequestT, _ResponseT] | None]], handler_call_details: grpc.HandlerCallDetails) -> grpc.RpcMethodHandler[_RequestT, _ResponseT] | None
+intercept_service(continuation: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'intercept_service', 'name': 'grpc'}, {'cls': 'ExprName', 'member': None, 'name': 'HandlerCallDetails'}]}]}, Awaitable[[_RequestT, _ResponseT] | None]], handler_call_details) -> [_RequestT, _ResponseT] | None
 ```
 
 Leave RegisterManifest to its manifest-aware exact-project verifier.
@@ -13061,7 +13061,7 @@ Local factory for ContextRouter gracefully degraded execution.
 ### Function `create_local_router`
 
 ```python
-create_local_router() -> grpc.aio.Server
+create_local_router()
 ```
 
 Create a gracefully degraded local Router service.
@@ -13949,7 +13949,7 @@ Path: `services/router/src/contextunity/router/service/mixins/stream.py`
 ### Function `stream_reader`
 
 ```python
-stream_reader(request_iterator: AsyncIterator[contextunit_pb2.ContextUnit], manager: StreamExecutorManager, send_queue: asyncio.Queue[ContextUnitPayload | None], ctx: ServicerContext[contextunit_pb2.ContextUnit, contextunit_pb2.ContextUnit], auth_ctx: VerifiedAuthContext) -> None
+stream_reader(request_iterator: AsyncIterator, manager: StreamExecutorManager, send_queue: [ContextUnitPayload | None], ctx: ServicerContext[, ], auth_ctx: VerifiedAuthContext) -> None
 ```
 
 ## `contextunity.router.service.mixins.stream.StreamMixin`
@@ -13959,13 +13959,13 @@ Path: `services/router/src/contextunity/router/service/mixins/stream.py`
 ### Function `ToolExecutorStream`
 
 ```python
-ToolExecutorStream(request_iterator: AsyncIterator[contextunit_pb2.ContextUnit], context: ServicerContext[contextunit_pb2.ContextUnit, contextunit_pb2.ContextUnit]) -> AsyncIterator[contextunit_pb2.ContextUnit]
+ToolExecutorStream(request_iterator: AsyncIterator, context: ServicerContext[, ]) -> AsyncIterator
 ```
 
 ### Function `stream_reader`
 
 ```python
-stream_reader(request_iterator: AsyncIterator[contextunit_pb2.ContextUnit], manager: StreamExecutorManager, send_queue: asyncio.Queue[ContextUnitPayload | None], ctx: ServicerContext[contextunit_pb2.ContextUnit, contextunit_pb2.ContextUnit], auth_ctx: VerifiedAuthContext) -> None
+stream_reader(request_iterator: AsyncIterator, manager: StreamExecutorManager, send_queue: [ContextUnitPayload | None], ctx: ServicerContext[, ], auth_ctx: VerifiedAuthContext) -> None
 ```
 
 ## `contextunity.router.service.payloads`
@@ -14359,7 +14359,7 @@ Recursively coerce values into protobuf ``Struct``-safe types.
 ### Function `validate_dispatcher_access`
 
 ```python
-validate_dispatcher_access(unit: ContextUnit, context: object, *, permission: str = Permissions.ROUTER_EXECUTE, rpc_name: str = 'ExecuteDispatcher') -> 'ContextToken'
+validate_dispatcher_access(unit: ContextUnit, context: object, *, permission: str = {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'Permissions'}, {'cls': 'ExprName', 'member': None, 'name': 'ROUTER_EXECUTE'}]}, rpc_name: str = 'ExecuteDispatcher') -> 'ContextToken'
 ```
 
 Validate access token, permissions, and unit-level capability.
@@ -14529,7 +14529,7 @@ is_available(project_id: str, tool_name: str) -> bool
 ### Function `register`
 
 ```python
-register(project_id: str, executor_instance_id: UUID, tool_names: Iterable[str], send_queue: asyncio.Queue[ContextUnitPayload | None], *, resume_window_seconds: int = 300) -> StreamExecutor
+register(project_id: str, executor_instance_id: UUID, tool_names: Iterable[str], send_queue: [ContextUnitPayload | None], *, resume_window_seconds: int = 300) -> StreamExecutor
 ```
 
 ### Function `resolve_ack`
@@ -14547,19 +14547,19 @@ resolve_receipt(project_id: str, receipt: FinalDeliveryReceipt) -> None
 ### Function `track_stream`
 
 ```python
-track_stream(send_queue: asyncio.Queue[ContextUnitPayload | None]) -> asyncio.Event
+track_stream(send_queue: [ContextUnitPayload | None])
 ```
 
 ### Function `unregister`
 
 ```python
-unregister(project_id: str, send_queue: asyncio.Queue[ContextUnitPayload | None] | None = None) -> bool
+unregister(project_id: str, send_queue: [ContextUnitPayload | None] | None = None) -> bool
 ```
 
 ### Function `untrack_stream`
 
 ```python
-untrack_stream(send_queue: asyncio.Queue[ContextUnitPayload | None], done: asyncio.Event) -> None
+untrack_stream(send_queue: [ContextUnitPayload | None], done) -> None
 ```
 
 ### Function `validate_message_size`
@@ -14621,7 +14621,7 @@ Async retry utility for transient external API failures.
 ### Function `retry_with_backoff_async`
 
 ```python
-retry_with_backoff_async(fn: Callable[[], Awaitable[T]], *, attempts: int = 3, base_delay_s: float = 0.4, max_delay_s: float = 4.0, jitter_s: float = 0.2, retry_on: tuple[type[Exception], ...] = (Exception,)) -> T
+retry_with_backoff_async(fn: Callable[{'cls': 'ExprList', 'elements': []}, Awaitable[T]], *, attempts: int = 3, base_delay_s: float = 0.4, max_delay_s: float = 4.0, jitter_s: float = 0.2, retry_on: tuple[type[Exception], ...] = {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': None, 'name': 'Exception'}], 'implicit': False}) -> T
 ```
 
 Run async fn() with exponential backoff (non-blocking sleep).

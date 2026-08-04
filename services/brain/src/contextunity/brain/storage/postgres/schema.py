@@ -34,17 +34,31 @@ def _extension_statements() -> list[str]:
 
 
 def _rename_table(old: str, new: str) -> str:
-    """Idempotent table rename: only when old exists and new does not.
-
-    ``ALTER TABLE IF EXISTS old RENAME TO new`` still fails if both tables
-    already exist (partial migration). Guard both names in the current schema.
-    """
+    """Fail closed when legacy and canonical physical tables coexist."""
     return f"""
         DO $$
         BEGIN
-            IF to_regclass(format('%I.%I', current_schema(), '{old}')) IS NOT NULL
-               AND to_regclass(format('%I.%I', current_schema(), '{new}')) IS NULL THEN
+            IF to_regclass(format('%I.%I', current_schema(), '{old}')) IS NOT NULL THEN
+                IF to_regclass(format('%I.%I', current_schema(), '{new}')) IS NOT NULL THEN
+                    RAISE EXCEPTION
+                        'parallel legacy {old} and canonical {new} require offline reconciliation';
+                END IF;
                 ALTER TABLE {old} RENAME TO {new};
+            END IF;
+        END
+        $$;
+    """
+
+
+def _reject_parallel_cell_edge_tables() -> str:
+    """Reject the legacy CellEdge table before any canonical DDL can hide it."""
+    return """
+        DO $$
+        BEGIN
+            IF to_regclass(format('%I.%I', current_schema(), 'knowledge_edges')) IS NOT NULL
+               AND to_regclass(format('%I.%I', current_schema(), 'cell_edges')) IS NOT NULL THEN
+                RAISE EXCEPTION
+                    'parallel legacy knowledge_edges and canonical cell_edges require offline reconciliation';
             END IF;
         END
         $$;
@@ -107,6 +121,46 @@ def _rename_column(table: str, old: str, new: str) -> str:
                 WHERE table_schema = current_schema() AND table_name = '{table}' AND column_name = '{old}'
             ) THEN
                 ALTER TABLE {table} RENAME COLUMN {old} TO {new};
+            END IF;
+        END
+        $$;
+    """
+
+
+def _source_ref_cutover_preflight_sql() -> str:
+    """Apply the pre-0031 source-ref cutover without erasing aggregate ownership.
+
+    Migration 0029 owns the same legacy transformation. Runtime bootstrap runs
+    repeatedly, so it must skip the historical column drop once the 0031
+    aggregate tables make ``cells.source_id`` a lifecycle foreign-key field.
+    """
+    return """
+        DO $$
+        BEGIN
+            IF to_regclass(format('%I.%I', current_schema(), 'cells')) IS NOT NULL
+               AND to_regclass(format('%I.%I', current_schema(), 'cell_sources')) IS NULL
+               AND EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'cells'
+                      AND column_name = 'source_id'
+               ) THEN
+                ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_ref TEXT NULL;
+                IF EXISTS (
+                    SELECT 1 FROM cells
+                    WHERE source_id IS NOT NULL
+                      AND source_ref IS NOT NULL
+                      AND source_id <> source_ref
+                ) THEN
+                    RAISE EXCEPTION
+                        'conflicting source provenance blocks source_ref cutover';
+                END IF;
+                UPDATE cells
+                SET source_ref = source_id
+                WHERE source_ref IS NULL AND source_id IS NOT NULL;
+                DROP INDEX IF EXISTS cells_source_id_idx;
+                DROP INDEX IF EXISTS knowledge_nodes_source_id_idx;
+                ALTER TABLE cells DROP COLUMN source_id;
             END IF;
         END
         $$;
@@ -332,6 +386,7 @@ def _preflight_rename_sql() -> list[str]:
     stmts: list[str] = []
 
     # 1. Tables (order-independent: Postgres tracks FKs by OID, not name).
+    stmts.append(_reject_parallel_cell_edge_tables())
     stmts.append(_rename_table("knowledge_nodes", "cells"))
     stmts.append(_rename_table("knowledge_edges", "cell_edges"))
     stmts.append(_rename_table("knowledge_aliases", "cell_aliases"))
@@ -393,6 +448,7 @@ def _preflight_rename_sql() -> list[str]:
     # 2. Columns (table must already be renamed by step 1).
     stmts.append(_rename_column("cells", "taxonomy_path", "scope_path"))
     stmts.append(_rename_column("cells", "node_kind", "cell_kind"))
+    stmts.append(_source_ref_cutover_preflight_sql())
 
     # 3. PK-backing and secondary indexes.
     stmts.append(_rename_index("knowledge_nodes_pkey", "cells_pkey"))
@@ -515,8 +571,11 @@ def _core_schema(vector_dim: int) -> list[str]:
             source_type     TEXT NULL CHECK (
                 source_type IS NULL OR (length(source_type) BETWEEN 1 AND 128)
             ),
-            source_id       TEXT NULL,
-            title           TEXT NULL,
+            source_ref      TEXT NULL,
+            source_id          TEXT NULL,
+            source_revision_id UUID NULL,
+            source_record_key  TEXT NULL,
+            title              TEXT NULL,
             content         TEXT NOT NULL,
             struct_data     JSONB NOT NULL DEFAULT '{}'::jsonb,
             keywords_text   TEXT NULL,
@@ -559,6 +618,12 @@ def _core_schema(vector_dim: int) -> list[str]:
         "CREATE INDEX IF NOT EXISTS cells_tenant_idx ON cells (tenant_id);",
         "CREATE UNIQUE INDEX IF NOT EXISTS cells_tenant_id_uq ON cells (tenant_id, id);",
         """
+        CREATE UNIQUE INDEX IF NOT EXISTS cells_source_manifest_provenance_uq
+          ON cells (
+              tenant_id, source_id, source_revision_id, source_record_key, id, content_hash
+          );
+        """,
+        """
         CREATE INDEX IF NOT EXISTS cells_struct_data_gin
           ON cells USING GIN (struct_data);
         """,
@@ -566,6 +631,140 @@ def _core_schema(vector_dim: int) -> list[str]:
         CREATE UNIQUE INDEX IF NOT EXISTS cells_chunk_content_hash_uq
           ON cells (cell_kind, content_hash)
           WHERE cell_kind = 'chunk' AND content_hash IS NOT NULL;
+        """,
+        "CREATE INDEX IF NOT EXISTS cells_source_revision_idx ON cells (tenant_id, source_id, source_revision_id);",
+        """
+        CREATE TABLE IF NOT EXISTS cell_sources (
+            source_id            TEXT PRIMARY KEY,
+            tenant_id            TEXT NOT NULL,
+            user_id              TEXT NULL,
+            identity_hash        TEXT NOT NULL,
+            source_family        TEXT NOT NULL CHECK (source_family IN ('ingestion','documentation')),
+            ingestion_kind       TEXT NULL CHECK (ingestion_kind IS NULL OR ingestion_kind IN ('knowledge','book','qa','video','web')),
+            source_key           TEXT NOT NULL,
+            scope_path           LTREE NULL,
+            visibility           TEXT NOT NULL CHECK (visibility IN ('tenant','user')),
+            owner_source_type    TEXT NOT NULL,
+            state                TEXT NOT NULL CHECK (state IN ('active','deleted','purged')),
+            current_revision_id  UUID NULL,
+            revision_number      BIGINT NOT NULL CHECK (revision_number >= 0),
+            created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+            deleted_at           TIMESTAMPTZ NULL,
+            purged_at            TIMESTAMPTZ NULL,
+            UNIQUE (tenant_id, identity_hash),
+            UNIQUE (tenant_id, source_id),
+            CHECK (
+                (source_family = 'documentation' AND ingestion_kind IS NULL)
+                OR (source_family = 'ingestion' AND ingestion_kind IS NOT NULL)
+            )
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS cell_sources_lookup_idx ON cell_sources (tenant_id, source_family, ingestion_kind, source_key);",
+        """
+        CREATE TABLE IF NOT EXISTS cell_source_revisions (
+            revision_id                  UUID PRIMARY KEY,
+            source_id                    TEXT NOT NULL,
+            tenant_id                    TEXT NOT NULL,
+            revision_number              BIGINT NOT NULL CHECK (revision_number >= 1),
+            operation_id                 UUID NOT NULL,
+            command_hash                 TEXT NOT NULL,
+            operation_kind               TEXT NOT NULL CHECK (operation_kind IN ('ingest','delete','purge','reactivate')),
+            normalization_profile_id      TEXT NOT NULL,
+            normalization_profile_version TEXT NOT NULL,
+            producer_source_type          TEXT NOT NULL,
+            resolved_adapter_name         TEXT NULL,
+            resolved_adapter_version      TEXT NULL,
+            resolved_adapter_digest       TEXT NULL,
+            manifest_hash                 TEXT NOT NULL,
+            applied_outcome               TEXT NOT NULL CHECK (applied_outcome IN ('created','replaced','reactivated','deleted','purged')),
+            result_state                  TEXT NOT NULL CHECK (result_state IN ('active','deleted','purged')),
+            previous_revision_id          UUID NULL,
+            record_count                  INTEGER NOT NULL CHECK (record_count >= 0 AND record_count <= 10000),
+            embedding_jobs_queued         INTEGER NOT NULL DEFAULT 0 CHECK (embedding_jobs_queued >= 0),
+            accepted_at                   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            UNIQUE (tenant_id, operation_id),
+            UNIQUE (source_id, revision_number),
+            UNIQUE (tenant_id, source_id, revision_id),
+            FOREIGN KEY (tenant_id, source_id)
+                REFERENCES cell_sources(tenant_id, source_id) ON DELETE RESTRICT
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS cell_source_revisions_source_idx ON cell_source_revisions (tenant_id, source_id, revision_number);",
+        """
+        CREATE TABLE IF NOT EXISTS cell_source_revision_cells (
+            tenant_id    TEXT NOT NULL,
+            source_id    TEXT NOT NULL,
+            revision_id  UUID NOT NULL,
+            ordinal      INTEGER NOT NULL CHECK (ordinal >= 0),
+            record_key   TEXT NOT NULL,
+            cell_id      TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            PRIMARY KEY (revision_id, ordinal),
+            UNIQUE (revision_id, record_key),
+            UNIQUE (revision_id, cell_id),
+            FOREIGN KEY (tenant_id, source_id, revision_id)
+                REFERENCES cell_source_revisions(tenant_id, source_id, revision_id) ON DELETE RESTRICT,
+            CONSTRAINT cell_source_revision_cells_provenance_fk
+            FOREIGN KEY (tenant_id, source_id, revision_id, record_key, cell_id, content_hash)
+                REFERENCES cells(
+                    tenant_id, source_id, source_revision_id, source_record_key, id, content_hash
+                ) ON DELETE RESTRICT
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS cell_source_revision_cells_source_idx ON cell_source_revision_cells (tenant_id, source_id, revision_id);",
+        """
+        DO $$ BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'cell_sources_current_revision_fk'
+                  AND conrelid = 'cell_sources'::regclass
+            ) THEN
+                ALTER TABLE cell_sources ADD CONSTRAINT cell_sources_current_revision_fk
+                FOREIGN KEY (tenant_id, source_id, current_revision_id)
+                REFERENCES cell_source_revisions(tenant_id, source_id, revision_id)
+                DEFERRABLE INITIALLY DEFERRED;
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'cells_source_revision_fk'
+                  AND conrelid = 'cells'::regclass
+            ) THEN
+                ALTER TABLE cells ADD CONSTRAINT cells_source_revision_fk
+                FOREIGN KEY (tenant_id, source_id, source_revision_id)
+                REFERENCES cell_source_revisions(tenant_id, source_id, revision_id)
+                DEFERRABLE INITIALLY DEFERRED;
+            END IF;
+        END $$;
+        """,
+        """
+        DO $$ BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'cell_source_revision_cells_provenance_fk'
+                  AND conrelid = 'cell_source_revision_cells'::regclass
+            ) THEN
+                ALTER TABLE cell_source_revision_cells
+                    ADD CONSTRAINT cell_source_revision_cells_provenance_fk
+                    FOREIGN KEY (tenant_id, source_id, revision_id, record_key, cell_id, content_hash)
+                    REFERENCES cells(
+                        tenant_id, source_id, source_revision_id, source_record_key, id, content_hash
+                    ) ON DELETE RESTRICT;
+            END IF;
+            ALTER TABLE cells DROP CONSTRAINT IF EXISTS cells_source_revision_shape_check;
+            ALTER TABLE cells ADD CONSTRAINT cells_source_revision_shape_check CHECK (
+                (
+                    source_id IS NULL
+                    AND source_revision_id IS NULL
+                    AND source_record_key IS NULL
+                )
+                OR (
+                    source_id IS NOT NULL
+                    AND source_revision_id IS NOT NULL
+                    AND source_record_key IS NOT NULL
+                )
+            );
+        END $$;
         """,
         # Durable asynchronous embedding ledger. It stores references only.
         """
@@ -842,6 +1041,11 @@ def _column_backfill() -> list[str]:
         "ALTER TABLE cells ADD COLUMN IF NOT EXISTS confidence DOUBLE PRECISION NOT NULL DEFAULT 0.5;",
         "ALTER TABLE cells ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'tenant';",
         "ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_ref TEXT NULL;",
+        "ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_id TEXT NULL;",
+        "ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_revision_id UUID NULL;",
+        "ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_record_key TEXT NULL;",
+        "CREATE INDEX IF NOT EXISTS cells_source_id_idx ON cells (source_id);",
+        "CREATE INDEX IF NOT EXISTS cells_source_revision_idx ON cells (tenant_id, source_id, source_revision_id);",
         # synapses — canonical BrainSynapse contract fields
         "ALTER TABLE synapses ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;",
         "ALTER TABLE synapses ADD COLUMN IF NOT EXISTS action_data_ref TEXT NULL;",
@@ -1155,6 +1359,9 @@ def _rls_policies() -> list[str]:
     # All tables that have tenant_id column
     tenant_tables = [
         "cells",
+        "cell_sources",
+        "cell_source_revisions",
+        "cell_source_revision_cells",
         "cell_edges",
         "cell_edge_revisions",
         "cell_edge_commands",
@@ -1224,6 +1431,10 @@ def _rls_policies() -> list[str]:
             "user_id IS NULL OR user_id = current_setting('app.current_user', true) "
             "OR current_setting('app.current_user', true) = '*'"
         ),
+        "cell_sources": (
+            "user_id IS NULL OR user_id = current_setting('app.current_user', true) "
+            "OR current_setting('app.current_user', true) = '*'"
+        ),
         "conversation_records": (
             "user_id = current_setting('app.current_user', true) "
             "OR current_setting('app.current_user', true) = '*'"
@@ -1266,11 +1477,165 @@ def _rls_policies() -> list[str]:
         # Drop old policy (idempotent) then create
         stmts.append(f"DROP POLICY IF EXISTS {policy_name} ON {table};")
 
+        if table == "cells":
+            # Visibility widens read access only.  Keeping mutation policies
+            # separate prevents a tenant-visible Cell from becoming writable
+            # or deletable by another user in the same tenant.
+            for operation in ("select", "insert", "update", "delete"):
+                stmts.append(f"DROP POLICY IF EXISTS cells_tenant_isolation_{operation} ON cells;")
+            stmts.append(
+                """
+                CREATE POLICY cells_tenant_isolation_select ON cells
+                    FOR SELECT
+                    USING (
+                        (tenant_id = current_setting('app.current_tenant', true)
+                         OR current_setting('app.current_tenant', true) = '*')
+                        AND (
+                            current_setting('app.current_user', true) = '*'
+                            OR user_id = current_setting('app.current_user', true)
+                            OR visibility IN ('tenant', 'public')
+                        )
+                    );
+                """
+            )
+            stmts.append(
+                """
+                CREATE POLICY cells_tenant_isolation_insert ON cells
+                    FOR INSERT
+                    WITH CHECK (
+                        (tenant_id = current_setting('app.current_tenant', true)
+                         OR current_setting('app.current_tenant', true) = '*')
+                        AND (
+                            current_setting('app.current_user', true) = '*'
+                            OR user_id = current_setting('app.current_user', true)
+                        )
+                    );
+                """
+            )
+            stmts.append(
+                """
+                CREATE POLICY cells_tenant_isolation_update ON cells
+                    FOR UPDATE
+                    USING (
+                        source_revision_id IS NULL
+                        AND source_id IS NULL
+                        AND source_record_key IS NULL
+                        AND
+                        (tenant_id = current_setting('app.current_tenant', true)
+                         OR current_setting('app.current_tenant', true) = '*')
+                        AND (
+                            current_setting('app.current_user', true) = '*'
+                            OR user_id = current_setting('app.current_user', true)
+                            OR visibility IN ('tenant', 'public')
+                        )
+                    )
+                    WITH CHECK (
+                        source_revision_id IS NULL
+                        AND source_id IS NULL
+                        AND source_record_key IS NULL
+                        AND
+                        (tenant_id = current_setting('app.current_tenant', true)
+                         OR current_setting('app.current_tenant', true) = '*')
+                        AND (
+                            current_setting('app.current_user', true) = '*'
+                            OR user_id = current_setting('app.current_user', true)
+                        )
+                    );
+                """
+            )
+            stmts.append(
+                """
+                CREATE POLICY cells_tenant_isolation_delete ON cells
+                    FOR DELETE
+                    USING (
+                        (
+                            (
+                                source_id IS NULL
+                                AND source_revision_id IS NULL
+                                AND source_record_key IS NULL
+                            )
+                            OR current_setting('app.source_purge_authorized', true) = 'allow'
+                        )
+                        AND (tenant_id = current_setting('app.current_tenant', true)
+                         OR current_setting('app.current_tenant', true) = '*')
+                        AND (
+                            current_setting('app.current_user', true) = '*'
+                            OR user_id = current_setting('app.current_user', true)
+                        )
+                    );
+                """
+            )
+            stmts.append(
+                """
+                DO $$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_app') THEN
+                        REVOKE UPDATE ON cells FROM brain_app;
+                        GRANT SELECT, INSERT, DELETE ON cells TO brain_app;
+                        GRANT UPDATE (cell_kind, source_type, source_ref, title, content, struct_data,
+                            keywords_text, content_hash, scope_path, embedding, updated_at,
+                            confidence, visibility
+                        ) ON cells TO brain_app;
+                    END IF;
+                END
+                $$;
+                """
+            )
+            stmts.append("GRANT ALL ON cells TO brain_admin;")
+            continue
+
+        if table == "cell_sources":
+            for operation in ("select", "insert", "update", "delete"):
+                stmts.append(
+                    f"DROP POLICY IF EXISTS cell_sources_tenant_isolation_{operation} ON cell_sources;"
+                )
+            stmts.append(
+                """
+                CREATE POLICY cell_sources_tenant_isolation_select ON cell_sources
+                    FOR SELECT
+                    USING (
+                        (tenant_id = current_setting('app.current_tenant', true)
+                         OR current_setting('app.current_tenant', true) = '*')
+                        AND (
+                            current_setting('app.current_user', true) = '*'
+                            OR visibility = 'tenant'
+                            OR user_id = current_setting('app.current_user', true)
+                        )
+                    );
+                """
+            )
+            for operation, clause in (
+                ("insert", "WITH CHECK"),
+                ("update", "USING"),
+                ("delete", "USING"),
+            ):
+                owner = """
+                    (tenant_id = current_setting('app.current_tenant', true)
+                     OR current_setting('app.current_tenant', true) = '*')
+                    AND (
+                        current_setting('app.current_user', true) = '*'
+                        OR user_id IS NULL
+                        OR user_id = current_setting('app.current_user', true)
+                    )
+                """
+                if operation == "update":
+                    stmts.append(
+                        f"CREATE POLICY cell_sources_tenant_isolation_update ON cell_sources "
+                        f"FOR UPDATE USING ({owner}) WITH CHECK ({owner});"
+                    )
+                else:
+                    stmts.append(
+                        f"CREATE POLICY cell_sources_tenant_isolation_{operation} ON cell_sources "
+                        f"FOR {operation.upper()} {clause} ({owner});"
+                    )
+            stmts.append("GRANT ALL ON cell_sources TO brain_admin;")
+            continue
+
         # Check if table requires user isolation
         user_condition = user_isolated_tables.get(table)
 
         if user_condition:
-            # Policy: rows visible/writable only when BOTH tenant_id AND user_id match session variables
+            # Policy: rows visible/writable only when BOTH tenant_id AND user_id match session variables.
             # '*' bypasses the specific user check (for admins or backend tasks)
             using_clause = f"""
                 (tenant_id = current_setting('app.current_tenant', true) OR current_setting('app.current_tenant', true) = '*')
@@ -1310,6 +1675,41 @@ def _rls_policies() -> list[str]:
         # Grant full access to brain_admin (bypasses RLS via BYPASSRLS flag)
         stmts.append(f"GRANT ALL ON {table} TO brain_admin;")
 
+    # The aggregate root is the only mutable authority table.  Accepted source
+    # revisions and their exact manifest are append-only: the application role
+    # can create and read them, but cannot alter or erase history directly.
+    stmts.append(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_app') THEN
+                REVOKE ALL ON cell_sources, cell_source_revisions,
+                    cell_source_revision_cells FROM brain_app;
+                GRANT SELECT, INSERT, DELETE ON cell_source_revisions,
+                    cell_source_revision_cells TO brain_app;
+                GRANT SELECT, INSERT ON cell_sources TO brain_app;
+                GRANT UPDATE (
+                    state, current_revision_id, revision_number, visibility,
+                    deleted_at, purged_at, updated_at
+                ) ON cell_sources TO brain_app;
+            END IF;
+        END
+        $$;
+        """
+    )
+    stmts.append(
+        """
+        DROP POLICY IF EXISTS cell_source_revisions_purge_delete_guard ON cell_source_revisions;
+        DROP POLICY IF EXISTS cell_source_revision_cells_purge_delete_guard
+            ON cell_source_revision_cells;
+        CREATE POLICY cell_source_revisions_purge_delete_guard
+            ON cell_source_revisions AS RESTRICTIVE FOR DELETE
+            USING (current_setting('app.source_purge_authorized', true) = 'allow');
+        CREATE POLICY cell_source_revision_cells_purge_delete_guard
+            ON cell_source_revision_cells AS RESTRICTIVE FOR DELETE
+            USING (current_setting('app.source_purge_authorized', true) = 'allow');
+        """
+    )
     return stmts
 
 
@@ -1363,6 +1763,30 @@ def build_schema_sql(
     return statements
 
 
+def build_cell_source_bootstrap_backfill_sql() -> Sequence[str]:
+    """Add Cells columns required by source-lifecycle DDL before that DDL runs.
+
+    ``CREATE TABLE IF NOT EXISTS cells`` leaves an older physical Cells table
+    unchanged, while the lifecycle indexes and manifest FK below name these
+    columns. This guarded block therefore precedes ``build_schema_sql`` during
+    runtime bootstrap; it is a no-op for a fresh schema.
+    """
+    return [
+        """
+        DO $$
+        BEGIN
+            IF to_regclass(format('%I.%I', current_schema(), 'cells')) IS NOT NULL THEN
+                ALTER TABLE cells ADD COLUMN IF NOT EXISTS content_hash TEXT NULL;
+                ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_id TEXT NULL;
+                ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_revision_id UUID NULL;
+                ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_record_key TEXT NULL;
+            END IF;
+        END
+        $$;
+        """
+    ]
+
+
 def build_column_backfill_sql() -> Sequence[str]:
     """Return ALTER TABLE statements that add columns missing from existing tables.
 
@@ -1378,6 +1802,7 @@ def build_column_backfill_sql() -> Sequence[str]:
 __all__ = [
     "build_extension_sql",
     "build_preflight_rename_sql",
+    "build_cell_source_bootstrap_backfill_sql",
     "build_schema_sql",
     "build_column_backfill_sql",
     "build_rls_sql",

@@ -15,6 +15,7 @@ from contextunity.core.search_cells import validate_cell_visibility
 from contextunity.core.types import is_json_dict
 
 from contextunity.brain.core.exceptions import BrainCellDataContractError
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 from contextunity.brain.storage.postgres.models import (
     CellSearchResult,
     PathMatch,
@@ -26,6 +27,10 @@ from .codecs import json_loads, sqlite_cell, vec_to_bytes
 from .connection import SqliteConnectionMixin
 
 logger = get_contextunit_logger(__name__)
+
+# sqlite-vec's KNN MATCH query has a hard maximum K of 4096. This limits one
+# nearest-neighbour query, not the number of vectors stored in the database.
+_SQLITE_VEC_MAX_K = 4096
 
 
 def _scope_filter(
@@ -78,6 +83,7 @@ class SearchMixin(SqliteConnectionMixin):
         rrf_k: int = 60,
         vector_weight: float = 0.8,
         text_weight: float = 0.2,
+        current_only: bool = False,
         **_: object,
     ) -> list[CellSearchResult]:
         """Hybrid vector + text search with configurable fusion.
@@ -100,7 +106,8 @@ class SearchMixin(SqliteConnectionMixin):
                 count_rows: list[sqlite3.Row] = list(count_cursor.fetchall())
                 total_cell = sqlite_cell(count_rows[0], "total") if count_rows else 0
                 total_vectors = total_cell if isinstance(total_cell, int) else 0
-                candidate_window = min(candidate_k, total_vectors)
+                max_candidate_window = min(total_vectors, _SQLITE_VEC_MAX_K)
+                candidate_window = min(candidate_k, max_candidate_window)
 
                 while candidate_window > 0:
                     cursor = db.execute(
@@ -131,6 +138,8 @@ class SearchMixin(SqliteConnectionMixin):
                     visibility_q, visibility_params = _visibility_filter(user_id)
                     filter_q += visibility_q
                     filter_params.extend(visibility_params)
+                    if current_only:
+                        filter_q += f" AND {CELL_CURRENTNESS_SQL}"
                     if cell_kinds:
                         kind_placeholders = ", ".join("?" for _ in cell_kinds)
                         filter_q += f" AND cell_kind IN ({kind_placeholders})"
@@ -157,10 +166,10 @@ class SearchMixin(SqliteConnectionMixin):
                         for node_id, score in candidate_hits.items()
                         if node_id in valid_ids
                     }
-                    if len(vec_hits) >= candidate_k or candidate_window >= total_vectors:
+                    if len(vec_hits) >= candidate_k or candidate_window >= max_candidate_window:
                         break
                     candidate_window = min(
-                        total_vectors,
+                        max_candidate_window,
                         max(candidate_window + 1, candidate_window * 2),
                     )
 
@@ -177,6 +186,8 @@ class SearchMixin(SqliteConnectionMixin):
                 visibility_q, visibility_params = _visibility_filter(user_id)
                 text_q += visibility_q
                 text_params.extend(visibility_params)
+                if current_only:
+                    text_q += f" AND {CELL_CURRENTNESS_SQL}"
                 if cell_kinds:
                     kind_placeholders = ", ".join("?" for _ in cell_kinds)
                     text_q += f" AND cell_kind IN ({kind_placeholders})"

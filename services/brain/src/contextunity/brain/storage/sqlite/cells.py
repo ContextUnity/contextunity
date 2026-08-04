@@ -22,6 +22,7 @@ from contextunity.core.types import JsonDict
 
 from contextunity.brain.cell_confidence import cap_confidence
 from contextunity.brain.core.exceptions import BrainCellDataContractError
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from .connection import SqliteConnectionMixin
 
@@ -120,6 +121,7 @@ class CellsMixin(SqliteConnectionMixin):
                     updated_at = datetime('now')
                 WHERE cells.tenant_id = excluded.tenant_id
                   AND cells.user_id IS excluded.user_id
+                  AND cells.source_revision_id IS NULL
                 RETURNING id, tenant_id, cell_kind, source_type,
                           scope_path, content_hash, confidence, visibility, created_at, updated_at
                 """,
@@ -174,6 +176,7 @@ class CellsMixin(SqliteConnectionMixin):
             params: list[object] = [tenant_id]
             visibility_sql, visibility_params = _visibility_clause(user_id)
             sql += f" AND {visibility_sql}"
+            sql += f" AND {CELL_CURRENTNESS_SQL}"
             params.extend(visibility_params)
             if cell_kind:
                 sql += " AND cell_kind = ?"
@@ -213,6 +216,7 @@ class CellsMixin(SqliteConnectionMixin):
             params: list[object] = [tenant_id, cell_id]
             visibility_sql, visibility_params = _visibility_clause(user_id)
             sql += f" AND {visibility_sql}"
+            sql += f" AND {CELL_CURRENTNESS_SQL}"
             params.extend(visibility_params)
             cur.execute(sql, params)
             row = cur.fetchone()
@@ -226,7 +230,7 @@ class CellsMixin(SqliteConnectionMixin):
         tenant_id: str,
         targets: Sequence[tuple[str, str]],
     ) -> JsonDict:
-        """Atomically delete exact documentation chunks or preserve every chunk."""
+        """Delete only unmanaged documentation chunks or preserve every chunk."""
         expected = dict(targets)
         if not expected or len(expected) != len(targets):
             return JsonDict(
@@ -240,7 +244,8 @@ class CellsMixin(SqliteConnectionMixin):
             cur.execute(
                 f"""SELECT id, content_hash FROM cells
                 WHERE tenant_id = ? AND source_type = 'documentation'
-                  AND cell_kind = 'documentation' AND id IN ({placeholders})""",
+                  AND cell_kind = 'documentation' AND source_id IS NULL
+                  AND id IN ({placeholders})""",
                 [tenant_id, *expected],
             )
             rows = {str(row["id"]): str(row["content_hash"]) for row in cur.fetchall()}
@@ -258,7 +263,8 @@ class CellsMixin(SqliteConnectionMixin):
             cur.execute(
                 f"""DELETE FROM cells
                 WHERE tenant_id = ? AND source_type = 'documentation'
-                  AND cell_kind = 'documentation' AND id IN ({placeholders})""",
+                  AND cell_kind = 'documentation' AND source_id IS NULL
+                  AND id IN ({placeholders})""",
                 [tenant_id, *expected],
             )
             if cur.rowcount != len(expected):

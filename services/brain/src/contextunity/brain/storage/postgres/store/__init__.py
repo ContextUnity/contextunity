@@ -13,6 +13,7 @@ from .conversation_history import ConversationHistoryMixin
 from .embedding_jobs import EmbeddingJobsMixin
 from .outcomes import OutcomeObservationsMixin
 from .search import SearchMixin
+from .source_lifecycle import SourceLifecycleMixin
 from .synapses import SynapsesMixin
 from .trace_artifacts import TraceArtifactsMixin
 from .traces import TracesMixin
@@ -21,6 +22,7 @@ from .udb import UdbMixin
 
 class PostgresBrainStore(
     CellEdgesMixin,
+    SourceLifecycleMixin,
     CellsMixin,
     ConversationHistoryMixin,
     TraceArtifactsMixin,

@@ -7,6 +7,11 @@ from contextunity.core.cell_edges import (
     CELL_EDGE_MAX_TRAVERSAL_RESULTS,
     CellRelation,
 )
+from contextunity.core.cell_source import (
+    CELL_SOURCE_MAX_RECORD_BYTES,
+    CELL_SOURCE_MAX_RECORDS,
+    CELL_SOURCE_MAX_REVISION_BYTES,
+)
 from contextunity.core.config import ServiceConfig, ServiceConfigRegistry
 from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSettings
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -84,6 +89,31 @@ class SearchCellsConfig(BaseModel):
     max_descendant_depth: int = Field(default=8, ge=1, le=64)
 
 
+class SourceLifecycleConfig(BaseModel):
+    """C0 bounds and purge gate for the canonical source aggregate.
+
+    The Core wire bounds remain absolute parser limits. Operators may narrow
+    and later re-raise these values up to that deployment safety ceiling;
+    callers, projects, and graph requests never receive a widening override.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    max_records: int = Field(default=CELL_SOURCE_MAX_RECORDS, ge=1, le=CELL_SOURCE_MAX_RECORDS)
+    max_record_bytes: int = Field(
+        default=CELL_SOURCE_MAX_RECORD_BYTES,
+        ge=1,
+        le=CELL_SOURCE_MAX_RECORD_BYTES,
+    )
+    max_revision_bytes: int = Field(
+        default=CELL_SOURCE_MAX_REVISION_BYTES,
+        ge=1,
+        le=CELL_SOURCE_MAX_REVISION_BYTES,
+    )
+    purge_enabled: bool = False
+    max_dependency_rows: int = Field(default=50_000, ge=1, le=50_000)
+
+
 class CellEdgesConfig(BaseModel):
     """Operator-owned gate and bounded policy for revisioned CellEdges."""
 
@@ -144,6 +174,7 @@ class BrainConfig(ServiceConfig):
     trace_artifacts: ProtectedModelIOSettings = Field(default_factory=ProtectedModelIOSettings)
     read_bulkhead: BrainReadBulkheadConfig = Field(default_factory=BrainReadBulkheadConfig)
     search_cells: SearchCellsConfig = Field(default_factory=SearchCellsConfig)
+    source_lifecycle: SourceLifecycleConfig = Field(default_factory=SourceLifecycleConfig)
     cell_edges: CellEdgesConfig = Field(default_factory=CellEdgesConfig)
 
     @model_validator(mode="after")
@@ -211,6 +242,11 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "CU_BRAIN_READ_BULKHEAD_PER_TENANT_QUEUE_LIMIT": ("read_bulkhead.per_tenant_queue_limit"),
         "CU_BRAIN_SEARCH_CELLS_ENABLED": "search_cells.enabled",
         "CU_BRAIN_SEARCH_CELLS_MAX_DESCENDANT_DEPTH": "search_cells.max_descendant_depth",
+        "CU_BRAIN_SOURCE_LIFECYCLE_MAX_RECORDS": "source_lifecycle.max_records",
+        "CU_BRAIN_SOURCE_LIFECYCLE_MAX_RECORD_BYTES": "source_lifecycle.max_record_bytes",
+        "CU_BRAIN_SOURCE_LIFECYCLE_MAX_REVISION_BYTES": "source_lifecycle.max_revision_bytes",
+        "CU_BRAIN_SOURCE_PURGE_ENABLED": "source_lifecycle.purge_enabled",
+        "CU_BRAIN_SOURCE_PURGE_MAX_DEPENDENCY_ROWS": "source_lifecycle.max_dependency_rows",
         "BRAIN_CELL_EDGES_ENABLED": "cell_edges.enabled",
         "CU_BRAIN_CELL_EDGES_MAX_ENTRYPOINTS": "cell_edges.max_entrypoints",
     }

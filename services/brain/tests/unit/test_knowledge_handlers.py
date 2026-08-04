@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from contextunity.core import ContextToken, ContextUnit, contextunit_pb2
@@ -10,6 +11,7 @@ from contextunity.core.braincell_identity import (
     BrainCellIdentityInput,
     canonical_braincell_content_hash,
 )
+from contextunity.core.cell_source import CellSourceResult
 from contextunity.core.permissions import Permissions
 from contextunity.core.types import JsonDict
 
@@ -29,6 +31,8 @@ def _reset_brain_config():
 class _CellStorage:
     def __init__(self) -> None:
         self.last_upsert: dict[str, object] | None = None
+        self.last_source_command: dict[str, object] | None = None
+        self.last_source_delete: dict[str, object] | None = None
 
     def vector_backend_available(self) -> bool:
         return False
@@ -59,10 +63,39 @@ class _CellStorage:
             )
         ]
 
-    async def delete_documentation_cells(self, **kwargs: object) -> JsonDict:
-        assert kwargs["tenant_id"] == "_doc"
-        assert kwargs["targets"] == [("doc-1", "hash-1")]
-        return {"status": "deleted", "deleted_count": 1, "expected_count": 1}
+    async def current_cell_ids(
+        self,
+        *,
+        tenant_id: str,
+        cell_ids: list[str],
+    ) -> frozenset[str]:
+        assert tenant_id == "tenant-a"
+        return frozenset(cell_ids)
+
+    async def get_cell_source_replay(self, **_kwargs: object) -> CellSourceResult | None:
+        return None
+
+    async def apply_cell_source_command(self, **kwargs: object) -> CellSourceResult:
+        self.last_source_command = dict(kwargs)
+        return CellSourceResult(
+            outcome="created",
+            source_id=UUID("11111111-1111-4111-8111-111111111111"),
+            revision_id=UUID("22222222-2222-4222-8222-222222222222"),
+            previous_revision_id=None,
+            state="active",
+            record_count=1,
+        )
+
+    async def delete_cell_source(self, **kwargs: object) -> CellSourceResult:
+        self.last_source_delete = dict(kwargs)
+        return CellSourceResult(
+            outcome="deleted",
+            source_id=UUID("11111111-1111-4111-8111-111111111111"),
+            revision_id=UUID("33333333-3333-4333-8333-333333333333"),
+            previous_revision_id=UUID("22222222-2222-4222-8222-222222222222"),
+            state="deleted",
+            record_count=0,
+        )
 
     async def upsert_cell(self, **kwargs: object) -> JsonDict:
         self.last_upsert = dict(kwargs)
@@ -393,10 +426,9 @@ async def test_search_cells_rejects_tenant_spoof_before_storage(
 
 
 @pytest.mark.asyncio
-async def test_ingest_document_resolves_token_tenant_and_preserves_pipeline(
+async def test_ingest_document_applies_strict_source_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from contextunity.brain import ingest
     from contextunity.brain.service.handlers import cell_write
 
     token = ContextToken(
@@ -405,75 +437,135 @@ async def test_ingest_document_resolves_token_tenant_and_preserves_pipeline(
         allowed_tenants=("tenant-a",),
     )
     monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
-    captured: dict[str, object] = {}
-
-    class _IngestionService:
-        def __init__(self, storage: object) -> None:
-            captured["storage"] = storage
-
-        async def ingest_document(self, **kwargs: object) -> str:
-            captured.update(kwargs)
-            return "document-1"
-
-    monkeypatch.setattr(ingest, "IngestionService", _IngestionService)
     request = ContextUnit(
         payload={
-            "tenant_id": "tenant-a",
-            "content": "bounded document",
-            "source_type": "document",
-            "metadata": {"source_path": "docs/test.md"},
+            "schema": "contextunity.cell-source-command/v1",
+            "operation_id": "44444444-4444-4444-8444-444444444444",
+            "subject": {"tenant_id": " tenant-a ", "user_id": None},
+            "expected_revision_id": None,
+            "reactivate_deleted": False,
+            "source": {
+                "source_family": "ingestion",
+                "ingestion_kind": "knowledge",
+                "source_key": "document-1",
+            },
+            "scope_path": "tenant_a.documents",
+            "visibility": "tenant",
+            "normalization_profile": {"profile_id": "knowledge", "profile_version": "1.0.0"},
+            "records": [
+                {
+                    "record_key": "root",
+                    "search_text": "bounded document",
+                    "presentation": {"kind": "knowledge", "filename": "test.md"},
+                }
+            ],
         }
     ).to_protobuf(contextunit_pb2)
 
-    response = await _CellService().IngestDocument(request, SimpleNamespace())
+    storage = _CellStorage()
+    response = await _CellService(storage).IngestDocument(request, SimpleNamespace())
 
-    assert ContextUnit.from_protobuf(response).payload == {"id": "document-1", "success": True}
-    assert captured["tenant_id"] == "tenant-a"
-    assert captured["content"] == "bounded document"
-    assert captured["source_type"] == "document"
+    result = ContextUnit.from_protobuf(response).payload
+    assert result["schema"] == "contextunity.cell-source-result/v1"
+    assert result["outcome"] == "created"
+    assert result["state"] == "active"
+    assert storage.last_source_command is not None
+    command = storage.last_source_command["command"]
+    assert command.subject.tenant_id == "tenant-a"
+    assert command.records[0].search_text == "bounded document"
+    assert storage.last_source_command["producer_source_type"] == "document"
 
 
 @pytest.mark.asyncio
-async def test_public_ingest_cannot_forge_synthesis_source_mode_before_pipeline(
+async def test_public_ingest_reaches_authorization_with_valid_strict_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import grpc
 
-    from contextunity.brain import ingest
     from contextunity.brain.service.handlers import cell_write
 
-    class _ForbiddenIngestionService:
-        def __init__(self, _storage: object) -> None:
-            raise AssertionError("source mismatch must reject before ingestion")
+    class _ForbiddenStorage(_CellStorage):
+        async def apply_cell_source_command(self, **_kwargs: object) -> CellSourceResult:
+            raise AssertionError("authorization must reject before source storage")
 
     token = ContextToken(
         token_id="public-client",
-        permissions=(Permissions.BRAIN_WRITE,),
+        permissions=(Permissions.BRAIN_READ,),
         allowed_tenants=("tenant-a",),
     )
     monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
-    monkeypatch.setattr(ingest, "IngestionService", _ForbiddenIngestionService)
     request = ContextUnit(
         payload={
-            "tenant_id": "tenant-a",
-            "content": "A forged synthesized document",
-            "source_type": "synthesis",
-            "metadata": {"fact_key": "preference"},
+            "schema": "contextunity.cell-source-command/v1",
+            "operation_id": "55555555-5555-4555-8555-555555555555",
+            "subject": {"tenant_id": "tenant-a", "user_id": None},
+            "expected_revision_id": None,
+            "reactivate_deleted": False,
+            "source": {
+                "source_family": "ingestion",
+                "ingestion_kind": "knowledge",
+                "source_key": "forged-producer",
+            },
+            "scope_path": "tenant_a.documents",
+            "visibility": "tenant",
+            "normalization_profile": {"profile_id": "knowledge", "profile_version": "1.0.0"},
+            "records": [
+                {
+                    "record_key": "root",
+                    "search_text": "a forged producer cannot reach storage",
+                    "presentation": {"kind": "knowledge"},
+                }
+            ],
         }
     ).to_protobuf(contextunit_pb2)
 
     with pytest.raises(_AbortCalled) as error:
-        await _CellService().IngestDocument(request, _GrpcContext())
+        await _CellService(_ForbiddenStorage()).IngestDocument(request, _GrpcContext())
 
     assert error.value.code is grpc.StatusCode.PERMISSION_DENIED
-    assert "producer authority" in error.value.details
+    assert "brain:write" in error.value.details
+
+
+@pytest.mark.asyncio
+async def test_document_purge_requires_brain_purge_before_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import grpc
+
+    from contextunity.brain.service.handlers import cell_write
+
+    token = ContextToken(
+        token_id="purge-without-capability",
+        permissions=(Permissions.BRAIN_WRITE,),
+        allowed_tenants=("tenant-a",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    request = ContextUnit(
+        payload={
+            "schema": "contextunity.cell-source-delete/v1",
+            "operation_id": "55555555-5555-4555-8555-555555555556",
+            "subject": {"tenant_id": "tenant-a", "user_id": None},
+            "source": {
+                "source_family": "ingestion",
+                "ingestion_kind": "knowledge",
+                "source_key": "purge-without-capability",
+            },
+            "expected_revision_id": "22222222-2222-4222-8222-222222222222",
+            "purge": True,
+        }
+    ).to_protobuf(contextunit_pb2)
+
+    with pytest.raises(_AbortCalled) as error:
+        await _CellService(_CellStorage()).DeleteDocument(request, _GrpcContext())
+
+    assert error.value.code is grpc.StatusCode.PERMISSION_DENIED
+    assert "brain:purge" in error.value.details
 
 
 @pytest.mark.asyncio
 async def test_ingest_document_accepts_canonical_doc_tenant_contract(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from contextunity.brain import ingest
     from contextunity.brain.service.handlers import cell_write
 
     token = ContextToken(
@@ -482,30 +574,45 @@ async def test_ingest_document_accepts_canonical_doc_tenant_contract(
         allowed_tenants=("_doc",),
     )
     monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
-    captured: dict[str, object] = {}
-
-    class _IngestionService:
-        def __init__(self, storage: object) -> None:
-            captured["storage"] = storage
-
-        async def ingest_document(self, **kwargs: object) -> str:
-            captured.update(kwargs)
-            return "doc-cell"
-
-    monkeypatch.setattr(ingest, "IngestionService", _IngestionService)
     request = ContextUnit(
         payload={
-            "tenant_id": "_doc",
-            "content": "canonical docs",
-            "source_type": "documentation",
-            "metadata": {"source_path": "docs/test.md"},
+            "schema": "contextunity.cell-source-command/v1",
+            "operation_id": "66666666-6666-4666-8666-666666666666",
+            "subject": {"tenant_id": "_doc", "user_id": None},
+            "expected_revision_id": None,
+            "reactivate_deleted": False,
+            "source": {"source_family": "documentation", "source_path": "docs/test.md"},
+            "scope_path": "docs.test",
+            "visibility": "tenant",
+            "normalization_profile": {
+                "profile_id": "documentation-symbols",
+                "profile_version": "1.0.0",
+            },
+            "records": [
+                {
+                    "record_key": "root",
+                    "search_text": "canonical docs",
+                    "presentation": {
+                        "kind": "documentation",
+                        "source_path": "docs/test.md",
+                        "symbol": "root",
+                        "doc_type": "architecture",
+                    },
+                }
+            ],
         }
     ).to_protobuf(contextunit_pb2)
 
-    response = await _CellService().IngestDocument(request, SimpleNamespace())
+    storage = _CellStorage()
+    response = await _CellService(storage).IngestDocument(request, SimpleNamespace())
 
-    assert ContextUnit.from_protobuf(response).payload == {"id": "doc-cell", "success": True}
-    assert captured["tenant_id"] == "_doc"
+    result = ContextUnit.from_protobuf(response).payload
+    assert result["outcome"] == "created"
+    assert storage.last_source_command is not None
+    command = storage.last_source_command["command"]
+    assert command.subject.tenant_id == "_doc"
+    assert command.source.source_path == "docs/test.md"
+    assert storage.last_source_command["producer_source_type"] == "documentation"
 
 
 @pytest.mark.asyncio
@@ -692,7 +799,7 @@ async def test_worker_upsert_owns_synthesis_hash_with_required_fact_key(
 
 
 @pytest.mark.asyncio
-async def test_delete_documentation_cells_uses_exact_targets_and_doc_tenant_policy(
+async def test_delete_document_uses_exact_source_head_and_doc_tenant_policy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.brain.service.handlers import cell_write
@@ -705,18 +812,62 @@ async def test_delete_documentation_cells_uses_exact_targets_and_doc_tenant_poli
     monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
     request = ContextUnit(
         payload={
-            "tenant_id": "_doc",
-            "targets": [{"cell_id": "doc-1", "content_hash": "hash-1"}],
+            "schema": "contextunity.cell-source-delete/v1",
+            "operation_id": "77777777-7777-4777-8777-777777777777",
+            "subject": {"tenant_id": "_doc", "user_id": None},
+            "source": {"source_family": "documentation", "source_path": "docs/test.md"},
+            "expected_revision_id": "22222222-2222-4222-8222-222222222222",
+            "purge": False,
         }
     )
 
-    response = await _CellService().DeleteDocumentationCells(
+    storage = _CellStorage()
+    response = await _CellService(storage).DeleteDocument(
         request.to_protobuf(contextunit_pb2),
         SimpleNamespace(),
     )
 
-    assert ContextUnit.from_protobuf(response).payload == {
-        "status": "deleted",
-        "deleted_count": 1,
-        "expected_count": 1,
-    }
+    result = ContextUnit.from_protobuf(response).payload
+    assert result["schema"] == "contextunity.cell-source-result/v1"
+    assert result["outcome"] == "deleted"
+    assert result["state"] == "deleted"
+    assert storage.last_source_delete is not None
+    command = storage.last_source_delete["command"]
+    assert command.subject.tenant_id == "_doc"
+    assert command.source.source_path == "docs/test.md"
+    assert str(command.expected_revision_id) == "22222222-2222-4222-8222-222222222222"
+
+
+@pytest.mark.asyncio
+async def test_delete_document_persists_canonicalized_tenant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.brain.service.handlers import cell_write
+
+    token = ContextToken(
+        token_id="canonical-delete-tenant",
+        permissions=(Permissions.BRAIN_WRITE,),
+        allowed_tenants=("tenant-a",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    request = ContextUnit(
+        payload={
+            "schema": "contextunity.cell-source-delete/v1",
+            "operation_id": "88888888-8888-4888-8888-888888888888",
+            "subject": {"tenant_id": " tenant-a ", "user_id": None},
+            "source": {
+                "source_family": "ingestion",
+                "ingestion_kind": "knowledge",
+                "source_key": "canonical-delete",
+            },
+            "expected_revision_id": "33333333-3333-4333-8333-333333333333",
+            "purge": False,
+        }
+    ).to_protobuf(contextunit_pb2)
+
+    storage = _CellStorage()
+    await _CellService(storage).DeleteDocument(request, SimpleNamespace())
+
+    assert storage.last_source_delete is not None
+    command = storage.last_source_delete["command"]
+    assert command.subject.tenant_id == "tenant-a"

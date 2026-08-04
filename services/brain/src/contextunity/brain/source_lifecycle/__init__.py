@@ -1,0 +1,296 @@
+"""Brain-owned validation and use case for canonical source aggregates."""
+
+from __future__ import annotations
+
+from hashlib import sha256
+from typing import Literal, Protocol
+
+from contextunity.core.braincell_identity import (
+    BrainCellIdentityInput,
+    canonical_braincell_content_hash,
+)
+from contextunity.core.cell_source import (
+    BookSourceRef,
+    CellSourceCommand,
+    CellSourceRecord,
+    CellSourceResult,
+    DeleteCellSourceCommand,
+    DocumentationSourceRef,
+    KnowledgeSourceRef,
+    QaSourceRef,
+    VideoSourceRef,
+    WebSourceRef,
+    cell_source_command_hash,
+    cell_source_record_bytes,
+)
+from contextunity.core.parsing import json_dumps
+from contextunity.core.search_cells import CellKind, CellVisibility
+from contextunity.core.tenant_policy import canonical_cell_kind_for_tenant
+from contextunity.core.types import JsonDict
+
+from contextunity.brain.core.exceptions import BrainValidationError, SourceLifecycleStateError
+from contextunity.brain.storage.contracts import BrainStorageProtocol
+
+_NORMALIZATION_PROFILES: dict[tuple[str, str], tuple[str, str | None]] = {
+    ("knowledge", "1.0.0"): ("ingestion", "knowledge"),
+    ("book", "1.0.0"): ("ingestion", "book"),
+    ("qa", "1.0.0"): ("ingestion", "qa"),
+    ("video", "1.0.0"): ("ingestion", "video"),
+    ("web", "1.0.0"): ("ingestion", "web"),
+    ("documentation-symbols", "1.0.0"): ("documentation", None),
+}
+
+type PurgeDecision = Literal["allow", "deny", "unknown"]
+
+
+class SourcePurgePolicy(Protocol):
+    """C0 policy seam; an absent or indeterminate decision denies purge."""
+
+    async def decide(
+        self,
+        *,
+        command: DeleteCellSourceCommand,
+        producer_source_type: str,
+    ) -> PurgeDecision: ...
+
+
+class _UnknownSourcePurgePolicy:
+    async def decide(
+        self,
+        *,
+        command: DeleteCellSourceCommand,
+        producer_source_type: str,
+    ) -> PurgeDecision:
+        del command, producer_source_type
+        return "unknown"
+
+
+def validate_normalization_profile(command: CellSourceCommand) -> None:
+    """Accept only a registered normalization profile for the source's typed kind."""
+    profile = (
+        command.normalization_profile.profile_id,
+        command.normalization_profile.profile_version,
+    )
+    expected = _NORMALIZATION_PROFILES.get(profile)
+    if expected is None:
+        raise BrainValidationError(message="Unsupported normalization profile")
+    actual = (source_family(command.source), ingestion_kind(command.source))
+    if actual != expected:
+        raise BrainValidationError(
+            message="Normalization profile does not match the source family and ingestion kind"
+        )
+
+
+def source_key(command_source: object) -> str:
+    """Project one strict source variant to its stable kind-owned key."""
+    if isinstance(command_source, KnowledgeSourceRef):
+        return command_source.source_key
+    if isinstance(command_source, BookSourceRef):
+        return command_source.book_key
+    if isinstance(command_source, QaSourceRef):
+        return command_source.session_key
+    if isinstance(command_source, VideoSourceRef):
+        return command_source.video_id
+    if isinstance(command_source, WebSourceRef):
+        return command_source.crawl_seed_url
+    if isinstance(command_source, DocumentationSourceRef):
+        return command_source.source_path
+    raise BrainValidationError(message="Unknown Cell-source variant")
+
+
+def source_family(command_source: object) -> str:
+    return "documentation" if isinstance(command_source, DocumentationSourceRef) else "ingestion"
+
+
+def ingestion_kind(command_source: object) -> str | None:
+    if isinstance(
+        command_source,
+        KnowledgeSourceRef | BookSourceRef | QaSourceRef | VideoSourceRef | WebSourceRef,
+    ):
+        return command_source.ingestion_kind
+    if isinstance(command_source, DocumentationSourceRef):
+        return None
+    raise BrainValidationError(message="Unknown Cell-source variant")
+
+
+def source_identity_hash(command: CellSourceCommand) -> str:
+    """Hash the complete authorized source identity, excluding display/content data."""
+    identity: JsonDict = {
+        "tenant_id": command.subject.tenant_id,
+        "user_id": command.subject.user_id,
+        "scope_path": command.scope_path,
+        "source_family": source_family(command.source),
+        "ingestion_kind": ingestion_kind(command.source),
+        "source_key": source_key(command.source),
+    }
+    canonical = json_dumps(identity, sort_keys=True, ensure_ascii=False)
+    return "sha256:" + sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def cell_kind_for_command(command: CellSourceCommand) -> CellKind:
+    """Use the existing tenant-owned Cell-kind projection for source records."""
+    return canonical_cell_kind_for_tenant(command.subject.tenant_id)
+
+
+def cell_visibility_for_command(command: CellSourceCommand) -> CellVisibility:
+    return "tenant" if command.visibility == "tenant" else "private"
+
+
+def record_metadata(
+    *,
+    command: CellSourceCommand,
+    record: CellSourceRecord,
+    source_id: str,
+    revision_id: str,
+) -> JsonDict:
+    """Build clean presentation metadata plus immutable lifecycle provenance."""
+    metadata = JsonDict(record.presentation.model_dump(mode="json"))
+    metadata.update(
+        {
+            "source_family": source_family(command.source),
+            "ingestion_kind": ingestion_kind(command.source),
+            "source_key": source_key(command.source),
+            "source_id": source_id,
+            "source_revision_id": revision_id,
+            "source_record_key": record.record_key,
+            "normalization_profile_id": command.normalization_profile.profile_id,
+            "normalization_profile_version": command.normalization_profile.profile_version,
+        }
+    )
+    return metadata
+
+
+def record_content_hash(
+    *,
+    command: CellSourceCommand,
+    record: CellSourceRecord,
+    producer_source_type: str,
+) -> str:
+    """Use the canonical BrainCell hash policy for every revision-scoped Cell."""
+    return canonical_braincell_content_hash(
+        identity=BrainCellIdentityInput(source_type=producer_source_type),
+        tenant_id=command.subject.tenant_id,
+        user_id=command.subject.user_id,
+        cell_kind=cell_kind_for_command(command),
+        content=record.search_text,
+    )
+
+
+def validate_source_lifecycle_bounds(
+    command: CellSourceCommand,
+    *,
+    max_records: int,
+    max_record_bytes: int,
+    max_revision_bytes: int,
+) -> None:
+    """Reject a command that exceeds the resolved Brain C0 limits."""
+    if len(command.records) > max_records:
+        raise BrainValidationError(message="Source revision exceeds the configured record limit")
+    record_sizes = tuple(cell_source_record_bytes(record) for record in command.records)
+    if any(size > max_record_bytes for size in record_sizes):
+        raise BrainValidationError(message="Source record exceeds the configured UTF-8 byte budget")
+    if sum(record_sizes) > max_revision_bytes:
+        raise BrainValidationError(
+            message="Source revision exceeds the configured UTF-8 byte budget"
+        )
+
+
+class SourceLifecycleUseCase:
+    """Single Brain owner for accepted source lifecycle transitions."""
+
+    def __init__(
+        self,
+        storage: BrainStorageProtocol,
+        *,
+        purge_policy: SourcePurgePolicy | None = None,
+    ) -> None:
+        from contextunity.brain.core.config import get_core_config
+
+        self._storage = storage
+        config = get_core_config().source_lifecycle
+        self._max_records = config.max_records
+        self._max_record_bytes = config.max_record_bytes
+        self._max_revision_bytes = config.max_revision_bytes
+        self._purge_enabled = config.purge_enabled
+        self._max_dependency_rows = config.max_dependency_rows
+        self._purge_policy = purge_policy or _UnknownSourcePurgePolicy()
+
+    async def ingest(
+        self,
+        *,
+        command: CellSourceCommand,
+        producer_source_type: str,
+    ) -> CellSourceResult:
+        validate_normalization_profile(command)
+        replay = await self._storage.get_cell_source_replay(
+            tenant_id=command.subject.tenant_id,
+            user_id=command.subject.user_id,
+            operation_id=str(command.operation_id),
+            command_hash=cell_source_command_hash(command),
+            producer_source_type=producer_source_type,
+        )
+        if replay is not None:
+            return replay
+        validate_source_lifecycle_bounds(
+            command,
+            max_records=self._max_records,
+            max_record_bytes=self._max_record_bytes,
+            max_revision_bytes=self._max_revision_bytes,
+        )
+        return await self._storage.apply_cell_source_command(
+            command=command,
+            producer_source_type=producer_source_type,
+        )
+
+    async def delete(
+        self,
+        *,
+        command: DeleteCellSourceCommand,
+        producer_source_type: str,
+    ) -> CellSourceResult:
+        if not command.purge:
+            return await self._storage.delete_cell_source(
+                command=command,
+                producer_source_type=producer_source_type,
+            )
+        replay = await self._storage.get_cell_source_replay(
+            tenant_id=command.subject.tenant_id,
+            user_id=command.subject.user_id,
+            operation_id=str(command.operation_id),
+            command_hash=cell_source_command_hash(command),
+            producer_source_type=producer_source_type,
+        )
+        if replay is not None:
+            return replay
+        if not self._purge_enabled:
+            raise SourceLifecycleStateError(
+                message="Source purge is disabled by the operator C0 policy"
+            )
+        decision = await self._purge_policy.decide(
+            command=command,
+            producer_source_type=producer_source_type,
+        )
+        if decision != "allow":
+            raise SourceLifecycleStateError(message="Source purge policy did not allow cleanup")
+        return await self._storage.purge_cell_source(
+            command=command,
+            producer_source_type=producer_source_type,
+            max_dependency_rows=self._max_dependency_rows,
+        )
+
+
+__all__ = [
+    "SourceLifecycleUseCase",
+    "SourcePurgePolicy",
+    "PurgeDecision",
+    "cell_kind_for_command",
+    "cell_visibility_for_command",
+    "ingestion_kind",
+    "record_content_hash",
+    "record_metadata",
+    "source_family",
+    "source_identity_hash",
+    "source_key",
+    "validate_source_lifecycle_bounds",
+    "validate_normalization_profile",
+]

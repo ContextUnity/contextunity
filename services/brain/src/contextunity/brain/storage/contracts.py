@@ -26,6 +26,7 @@ from contextunity.brain.storage.protocols.connection import TenantConnection
 from contextunity.brain.storage.protocols.knowledge import KnowledgeStorageProtocol
 from contextunity.brain.storage.protocols.lifecycle import LifecycleStorageProtocol
 from contextunity.brain.storage.protocols.memory import MemoryStorageProtocol
+from contextunity.brain.storage.protocols.source_lifecycle import CellSourceStorageProtocol
 from contextunity.brain.storage.protocols.udb import UdbStorageProtocol
 
 if TYPE_CHECKING:
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 @runtime_checkable
 class BrainStorageProtocol(
     BrainCellStorageProtocol,
+    CellSourceStorageProtocol,
     LifecycleStorageProtocol,
     KnowledgeStorageProtocol,
     MemoryStorageProtocol,

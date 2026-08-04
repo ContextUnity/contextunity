@@ -8,6 +8,7 @@ from contextunity.core.config import (
 from .main import (
     BrainConfig,
     EmbeddingEnrichmentConfig,
+    SourceLifecycleConfig,
     get_core_config,
     load_config,
     reset_core_config,
@@ -26,6 +27,7 @@ __all__ = [
     # Main classes
     "BrainConfig",
     "EmbeddingEnrichmentConfig",
+    "SourceLifecycleConfig",
     # Main functions
     "get_core_config",
     "load_config",

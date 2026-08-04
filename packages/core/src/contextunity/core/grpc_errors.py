@@ -55,6 +55,11 @@ _ERROR_CODE_MAP: dict[str, str] = {
     "BRAIN_CELL_EDGE_INGESTION_CAPABILITY_REJECTED": "PERMISSION_DENIED",
     "BRAIN_SYNAPSE_TENANT_MISMATCH": "PERMISSION_DENIED",
     "BRAIN_CELL_NOT_FOUND": "NOT_FOUND",
+    # Canonical Cell-source lifecycle faults are expected public outcomes.
+    # They must not be indistinguishable from a server failure at the RPC edge.
+    "BRAIN_OPERATION_CONFLICT": "ABORTED",
+    "BRAIN_STALE_SOURCE_REVISION": "ABORTED",
+    "BRAIN_SOURCE_LIFECYCLE_STATE_ERROR": "FAILED_PRECONDITION",
     "RETRIEVAL_ERROR": "NOT_FOUND",
     "PROVIDER_ERROR": "UNAVAILABLE",
     "STORAGE_ERROR": "UNAVAILABLE",

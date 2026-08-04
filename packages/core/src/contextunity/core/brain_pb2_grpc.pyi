@@ -65,9 +65,8 @@ class BrainServiceStub:
     ReviseCellEdges: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     TraverseCellGraph: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     IngestDocument: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
-    """Explicit document ingestion with enrichment/chunking semantics.
-    Request payload: {tenant_id?, content, source_type, metadata?, user_id?}
-    Response payload: {id, success}
+    """Apply one strict contextunity.cell-source-command/v1 complete source revision.
+    Response payload is contextunity.cell-source-result/v1.
     """
     UpsertCell: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Phase 3: Canonical BrainCell API
@@ -87,11 +86,11 @@ class BrainServiceStub:
     Request payload: {tenant_id?, cell_id}
     Response payload: {id, tenant_id, cell_kind, content, metadata, source_type, source_ref, scope_path, content_hash, confidence, visibility, created_at, updated_at}
     """
-    DeleteDocumentationCells: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
-    """Atomically delete bounded, exact documentation cells only when every
-    supplied id/content_hash target still matches in the resolved tenant.
-    Request payload: {tenant_id?, targets:[{cell_id, content_hash}]}
-    Response payload: {status: deleted|conflict, deleted_count, expected_count}
+    DeleteDocument: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """CAS-bound source-level logical deletion. Caller-selected Cell IDs and
+    legacy delete payloads are deliberately absent.
+    Request payload is contextunity.cell-source-delete/v1.
+    Response payload is contextunity.cell-source-result/v1.
     """
     EnqueueCellEmbedding: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Durable asynchronous embedding enrichment. Payloads contain references
@@ -355,9 +354,8 @@ class BrainServiceAsyncStub(BrainServiceStub):
     ReviseCellEdges: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     TraverseCellGraph: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     IngestDocument: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
-    """Explicit document ingestion with enrichment/chunking semantics.
-    Request payload: {tenant_id?, content, source_type, metadata?, user_id?}
-    Response payload: {id, success}
+    """Apply one strict contextunity.cell-source-command/v1 complete source revision.
+    Response payload is contextunity.cell-source-result/v1.
     """
     UpsertCell: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Phase 3: Canonical BrainCell API
@@ -377,11 +375,11 @@ class BrainServiceAsyncStub(BrainServiceStub):
     Request payload: {tenant_id?, cell_id}
     Response payload: {id, tenant_id, cell_kind, content, metadata, source_type, source_ref, scope_path, content_hash, confidence, visibility, created_at, updated_at}
     """
-    DeleteDocumentationCells: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
-    """Atomically delete bounded, exact documentation cells only when every
-    supplied id/content_hash target still matches in the resolved tenant.
-    Request payload: {tenant_id?, targets:[{cell_id, content_hash}]}
-    Response payload: {status: deleted|conflict, deleted_count, expected_count}
+    DeleteDocument: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """CAS-bound source-level logical deletion. Caller-selected Cell IDs and
+    legacy delete payloads are deliberately absent.
+    Request payload is contextunity.cell-source-delete/v1.
+    Response payload is contextunity.cell-source-result/v1.
     """
     EnqueueCellEmbedding: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Durable asynchronous embedding enrichment. Payloads contain references
@@ -668,9 +666,8 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         request: _contextunit_pb2.ContextUnit,
         context: _ServicerContext,
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
-        """Explicit document ingestion with enrichment/chunking semantics.
-        Request payload: {tenant_id?, content, source_type, metadata?, user_id?}
-        Response payload: {id, success}
+        """Apply one strict contextunity.cell-source-command/v1 complete source revision.
+        Response payload is contextunity.cell-source-result/v1.
         """
 
     @_abc_1.abstractmethod
@@ -710,15 +707,15 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         """
 
     @_abc_1.abstractmethod
-    def DeleteDocumentationCells(
+    def DeleteDocument(
         self,
         request: _contextunit_pb2.ContextUnit,
         context: _ServicerContext,
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
-        """Atomically delete bounded, exact documentation cells only when every
-        supplied id/content_hash target still matches in the resolved tenant.
-        Request payload: {tenant_id?, targets:[{cell_id, content_hash}]}
-        Response payload: {status: deleted|conflict, deleted_count, expected_count}
+        """CAS-bound source-level logical deletion. Caller-selected Cell IDs and
+        legacy delete payloads are deliberately absent.
+        Request payload is contextunity.cell-source-delete/v1.
+        Response payload is contextunity.cell-source-result/v1.
         """
 
     @_abc_1.abstractmethod

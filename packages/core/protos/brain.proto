@@ -55,9 +55,8 @@ service BrainService {
     rpc ReviseCellEdges(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc TraverseCellGraph(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 
-    // Explicit document ingestion with enrichment/chunking semantics.
-    // Request payload: {tenant_id?, content, source_type, metadata?, user_id?}
-    // Response payload: {id, success}
+    // Apply one strict contextunity.cell-source-command/v1 complete source revision.
+    // Response payload is contextunity.cell-source-result/v1.
     rpc IngestDocument(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 
     // Phase 3: Canonical BrainCell API
@@ -78,11 +77,11 @@ service BrainService {
     // Response payload: {id, tenant_id, cell_kind, content, metadata, source_type, source_ref, scope_path, content_hash, confidence, visibility, created_at, updated_at}
     rpc GetCell(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 
-    // Atomically delete bounded, exact documentation cells only when every
-    // supplied id/content_hash target still matches in the resolved tenant.
-    // Request payload: {tenant_id?, targets:[{cell_id, content_hash}]}
-    // Response payload: {status: deleted|conflict, deleted_count, expected_count}
-    rpc DeleteDocumentationCells(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    // CAS-bound source-level logical deletion. Caller-selected Cell IDs and
+    // legacy delete payloads are deliberately absent.
+    // Request payload is contextunity.cell-source-delete/v1.
+    // Response payload is contextunity.cell-source-result/v1.
+    rpc DeleteDocument(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 
     // Durable asynchronous embedding enrichment. Payloads contain references
     // and status only; Brain keeps cell text/provider calls internal.

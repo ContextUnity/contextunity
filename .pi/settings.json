@@ -10,6 +10,6 @@
     "../../planner/.agents/plugins/mempalace/skills",
     "../../planner/.agents/skills",
     "../.agents/skills",
-    "../../plugins/acdd-workflow/skills"
+    "../../acdd/skills"
   ]
 }

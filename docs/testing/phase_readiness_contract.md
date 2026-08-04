@@ -8,9 +8,9 @@ Every implementation phase in ContextUnity (Phases 1–10) MUST prove readiness 
 |----------|------|
 | Task shape + DoD (incl. ACDD checkboxes) | `planner/roadmap/TASK_DEFINITION_OF_DONE.md` |
 | New task template | `planner/.acdd/templates/task.md` |
-| Open-task shape check | `python3 planner/.acdd/scripts/check_task_shape.py --strict` |
+| Open-task shape check | [`acdd/AGENTS.md`](../../../acdd/AGENTS.md) |
 | Agent skill | `contextunity/.agents/skills/contextunity-acdd/SKILL.md` |
-| Workflow | `plugins/acdd-workflow/skills/acdd-task/SKILL.md` plus explicit task and implementation adapters |
+| Workflow | [`acdd/AGENTS.md`](../../../acdd/AGENTS.md) |
 
 ## The ACDD Loop (Per Feature)
 

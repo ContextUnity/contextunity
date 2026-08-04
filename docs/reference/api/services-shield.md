@@ -181,7 +181,7 @@ Revoke the admin token for a project.
 ### Function `create_forge`
 
 ```python
-create_forge(hmac_secret: Annotated[str | None, typer.Option(help='Exact HMAC secret to use')] = None)
+create_forge(hmac_secret: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'create_forge', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Exact HMAC secret to use'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'create_forge', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)
 ```
 
 Create the 'contextforge' project in Shield with Forge + Lab permissions.
@@ -189,7 +189,7 @@ Create the 'contextforge' project in Shield with Forge + Lab permissions.
 ### Function `create_view`
 
 ```python
-create_view(hmac_secret: Annotated[str | None, typer.Option(help='Exact HMAC secret to use')] = None)
+create_view(hmac_secret: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'create_view', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Exact HMAC secret to use'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'create_view', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)
 ```
 
 Deprecated: use create-forge (registers contextforge, not contextview).
@@ -205,7 +205,7 @@ contextshield main entry point.
 ### Function `project_create`
 
 ```python
-project_create(project_id: str, services: Annotated[str | None, typer.Option(help='Comma-separated list of services (brain,router,worker,shield...)')] = None, hmac_secret: Annotated[str | None, typer.Option(help='Exact HMAC secret to use')] = None)
+project_create(project_id: str, services: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_create', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of services (brain,router,worker,shield...)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_create', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, hmac_secret: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_create', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Exact HMAC secret to use'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_create', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)
 ```
 
 Create project and generate PKI keys
@@ -229,7 +229,7 @@ List all registered projects and their keys.
 ### Function `project_policy`
 
 ```python
-project_policy(project_id: str, ttl: Annotated[int | None, typer.Option(help='Set max TTL in seconds')] = None, set_permissions: Annotated[str | None, typer.Option('--set', help='Comma-separated list of allowed permissions')] = None, allow: Annotated[str | None, typer.Option(help='Permissions to add')] = None, deny: Annotated[str | None, typer.Option(help='Permissions to remove')] = None, tenants: Annotated[str | None, typer.Option('--tenants', help='Comma-separated cross-tenant session ceiling')] = None, admin_token: Annotated[str | None, typer.Option(help='Use remote RPC authenticated with admin token')] = None, revoke_token: Annotated[str | None, typer.Option('--revoke-token', help='Denylist a single session token by its revocation_id (requires --admin-token)')] = None, revoke_token_ttl: Annotated[int | None, typer.Option(help='TTL in seconds for the denylist entry (default: server-side default)')] = None, revoke_all: Annotated[bool, typer.Option('--revoke-all', help="Bump the project's revoke-all epoch: invalidates ALL outstanding session tokens (requires --admin-token)")] = False)
+project_policy(project_id: str, ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Set max TTL in seconds'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, set_permissions: Annotated[str | None, {'arguments': ["'--set'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated list of allowed permissions'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, allow: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to add'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, deny: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Permissions to remove'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, tenants: Annotated[str | None, {'arguments': ["'--tenants'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Comma-separated cross-tenant session ceiling'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, admin_token: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_token: Annotated[str | None, {'arguments': ["'--revoke-token'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Denylist a single session token by its revocation_id (requires --admin-token)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_token_ttl: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'TTL in seconds for the denylist entry (default: server-side default)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, revoke_all: Annotated[bool, {'arguments': ["'--revoke-all'", {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': '"Bump the project\'s revoke-all epoch: invalidates ALL outstanding session tokens (requires --admin-token)"'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_policy', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = False)
 ```
 
 Manage project's token policy.
@@ -237,7 +237,7 @@ Manage project's token policy.
 ### Function `project_reset_hmac`
 
 ```python
-project_reset_hmac(project_id: str, hmac_secret: Annotated[str | None, typer.Option(help='Optional specific HMAC secret to set')] = None, admin_token: Annotated[str | None, typer.Option(help='Use remote RPC authenticated with admin token')] = None)
+project_reset_hmac(project_id: str, hmac_secret: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Optional specific HMAC secret to set'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None, admin_token: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Use remote RPC authenticated with admin token'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'project_reset_hmac', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)
 ```
 
 Reset (regenerate) the HMAC secret for a project.
@@ -261,7 +261,7 @@ Re-encrypt the Shield DB with a new SHIELD_MASTER_KEY.
 ### Function `serve`
 
 ```python
-serve(port: Annotated[int | None, typer.Option(help='Port to bind the gRPC service (default: from config or 50054)')] = None)
+serve(port: Annotated[int | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': "'Port to bind the gRPC service (default: from config or 50054)'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'serve', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)
 ```
 
 Start the contextunity.shield gRPC service
@@ -453,7 +453,7 @@ Load encrypted private key and HMAC secret blobs for a project.
 ### Function `open_connection`
 
 ```python
-open_connection() -> sqlite3.Connection
+open_connection()
 ```
 
 Open a new sqlite connection for the Shield PKI database.
@@ -629,7 +629,7 @@ Callable surface for ``sqlite3.Connection.execute``.
 ### Function `fetch_all`
 
 ```python
-fetch_all(conn: sqlite3.Connection, sql: str, params: tuple[object, ...] = ()) -> list[SqlRow]
+fetch_all(conn, sql: str, params: tuple[object, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> list[SqlRow]
 ```
 
 Run a query and return all rows as tuples.
@@ -637,7 +637,7 @@ Run a query and return all rows as tuples.
 ### Function `fetch_one`
 
 ```python
-fetch_one(conn: sqlite3.Connection, sql: str, params: tuple[object, ...] = ()) -> SqlRow | None
+fetch_one(conn, sql: str, params: tuple[object, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}) -> SqlRow | None
 ```
 
 Run a query and return the first row as a tuple, or ``None``.
@@ -901,7 +901,7 @@ Detect PII in user input.
 ### Function `load_pii_rules`
 
 ```python
-load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern[str], str, Severity]]
+load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[[str], str, Severity]]
 ```
 
 Load PII patterns from a YAML file.
@@ -1105,7 +1105,7 @@ Return a list of strings from payload, accepting either list or scalar string.
 ### Function `protobuf_response`
 
 ```python
-protobuf_response(payload: Mapping[str, object]) -> contextunit_pb2.ContextUnit
+protobuf_response(payload: Mapping[str, object])
 ```
 
 Build a protobuf ``ContextUnit`` response from a payload mapping.
@@ -1537,7 +1537,7 @@ Get a secret. version=0 means latest.
 ### Function `list`
 
 ```python
-list(prefix: str = '', *, tenant_id: str = '') -> builtins.list[SecretMeta]
+list(prefix: str = '', *, tenant_id: str = '') -> [SecretMeta]
 ```
 
 List secrets (metadata only, no values).
@@ -1595,7 +1595,7 @@ Get a secret from memory or env var.
 ### Function `list`
 
 ```python
-list(prefix: str = '', *, tenant_id: str = '') -> builtins.list[SecretMeta]
+list(prefix: str = '', *, tenant_id: str = '') -> [SecretMeta]
 ```
 
 List secrets matching prefix.
@@ -1625,7 +1625,7 @@ Secret backend factory.
 ### Function `create_secret_backend`
 
 ```python
-create_secret_backend(backend_type: SecretBackendType | str = SecretBackendType.ENV, *, db_path: str = '', master_key: str = '', dev_mode: bool = False) -> SecretBackend
+create_secret_backend(backend_type: SecretBackendType | str = {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'SecretBackendType'}, {'cls': 'ExprName', 'member': None, 'name': 'ENV'}]}, *, db_path: str = '', master_key: str = '', dev_mode: bool = False) -> SecretBackend
 ```
 
 Create a secret backend instance.
@@ -1837,7 +1837,7 @@ TLS configuration for gRPC channels.
 ### Function `create_secure_channel`
 
 ```python
-create_secure_channel(target: str, config: TLSConfig | None = None) -> grpc.Channel
+create_secure_channel(target: str, config: TLSConfig | None = None)
 ```
 
 Create a gRPC channel (secure or insecure based on config).
@@ -1845,7 +1845,7 @@ Create a gRPC channel (secure or insecure based on config).
 ### Function `create_server_credentials`
 
 ```python
-create_server_credentials(*, cert_path: str = '', key_path: str = '', ca_cert_path: str = '', require_client_cert: bool = False) -> grpc.ServerCredentials
+create_server_credentials(*, cert_path: str = '', key_path: str = '', ca_cert_path: str = '', require_client_cert: bool = False)
 ```
 
 Create gRPC server credentials for TLS.

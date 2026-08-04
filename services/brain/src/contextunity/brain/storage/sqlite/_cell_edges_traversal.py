@@ -20,6 +20,7 @@ from contextunity.brain.core.exceptions import (
     BrainStorageError,
 )
 from contextunity.brain.search_cells import AuthorizedSearchScope
+from contextunity.brain.storage.currentness import cell_currentness_sql
 
 from ._cell_edges_common import (
     cell_visible,
@@ -47,7 +48,8 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
         placeholders = ", ".join("?" for _ in cell_ids)
         rows = db.execute(
             "SELECT id, user_id, cell_kind, source_type, scope_path, visibility, title "
-            f"FROM cells WHERE tenant_id = ? AND id IN ({placeholders})",
+            f"FROM cells WHERE tenant_id = ? AND id IN ({placeholders}) "
+            f"AND {cell_currentness_sql('cells')}",
             (tenant_id, *sorted(cell_ids)),
         ).fetchall()
         nodes: dict[str, CellGraphNode] = {}
@@ -141,6 +143,8 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
 
         source_scope_sql, source_scope_params = scope_predicate("source_node")
         target_scope_sql, target_scope_params = scope_predicate("target_node")
+        source_currentness = cell_currentness_sql("source_node")
+        target_currentness = cell_currentness_sql("target_node")
         visibility_sql = (
             "({alias}.visibility IN ('tenant', 'public') OR "
             "({alias}.visibility = 'private' AND ? IS NOT NULL AND {alias}.user_id = ?))"
@@ -173,6 +177,7 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
                 "AND (? IS NULL OR e.edge_id > ?) "
                 f"AND {visibility_sql.format(alias='source_node')} AND ({source_scope_sql}) "
                 f"AND {visibility_sql.format(alias='target_node')} AND ({target_scope_sql}) "
+                f"AND {source_currentness} AND {target_currentness} "
                 "ORDER BY e.edge_id LIMIT ?",
                 (
                     tenant_id,
