@@ -150,8 +150,10 @@ Forge MCP over stdio, reuses a reachable Brain or owns one temporary Brain
 subprocess, and forwards the existing CLI profile bearer. It does not mint a
 second credential and does not require the full Router/Worker/dashboard stack.
 
-`contextunity local up --mcp` instead starts the full local stack and the Forge
-HTTP MCP service. The two commands are different transports and lifecycles.
+`contextunity local mcp --http` instead selects the MCP-only foreground supervisor
+and serves Forge MCP over loopback HTTP. Plain `contextunity local up` starts
+the normal full local platform. These commands have different transports and
+lifecycle ownership.
 
 The stdio launcher uses the configured Brain SQLite path through the Brain
 process. Forge never opens the database directly. `FORGE_MCP_INSECURE=1` may

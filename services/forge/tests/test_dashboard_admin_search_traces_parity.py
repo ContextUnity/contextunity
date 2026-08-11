@@ -57,7 +57,7 @@ async def postgres_storage() -> AsyncGenerator[PostgresBrainStore, None]:
 
     schema = f"forge_admin_parity_{uuid4().hex}"
     store = PostgresBrainStore(dsn=dsn, schema=schema)
-    await store.ensure_schema()
+    await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
     try:
         yield store
     finally:

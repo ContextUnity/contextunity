@@ -17,5 +17,12 @@ warning, or disagrees by suite order, stop this ladder and follow
 the narrow reproduction is green under that procedure.
 
 ```bash
-uv run --all-packages pytest path/to/test_file.py -q --tb=short
+UV_CACHE_DIR=/tmp/contextunity-uv-cache \
+  uv run --all-packages pytest path/to/test_file.py -q --tb=line
+# on fail only:
+UV_CACHE_DIR=/tmp/contextunity-uv-cache \
+  uv run --all-packages pytest path/to/test_file.py --lf -q --tb=short
 ```
+
+Do not use `-v`/`-vv`/`-s` on the ladder. Widen target only after the narrower
+green; never jump to the full monorepo for a first check.

@@ -130,7 +130,7 @@ async def postgres_store():
 
     schema = f"trace_parity_{uuid4().hex}"
     store = PostgresBrainStore(dsn=BRAIN_TEST_DSN, schema=schema)
-    await store.ensure_schema()
+    await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
     try:
         yield store
     finally:

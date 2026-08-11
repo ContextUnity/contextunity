@@ -20,15 +20,15 @@ from .repository_contract import (
     MAX_SUBSCRIPTION_SECONDS,
     MAX_SUBSCRIPTIONS,
     _job_state,
-    _text,
     _uuid,
+    validate_text,
 )
 from .repository_storage import RepositoryStorageMixin
 
 
 class RepositorySubscriptionsMixin(RepositoryStorageMixin):
     def status(self, *, workspace_id: str, job_id: str) -> JobStatus:
-        workspace_id = _text(workspace_id, label="workspace ID", maximum=64)
+        workspace_id = validate_text(workspace_id, label="workspace ID", maximum=64)
         job_id = _uuid(job_id, label="job ID")
         with self._connect() as connection:
             row = connection.execute(
@@ -63,9 +63,9 @@ class RepositorySubscriptionsMixin(RepositoryStorageMixin):
         consumer_key: str,
         ttl_seconds: float = 300.0,
     ) -> SubscriptionResult:
-        workspace_id = _text(workspace_id, label="workspace ID", maximum=64)
+        workspace_id = validate_text(workspace_id, label="workspace ID", maximum=64)
         job_id = _uuid(job_id, label="job ID")
-        consumer_key = _text(
+        consumer_key = validate_text(
             consumer_key,
             label="consumer key",
             maximum=MAX_CONSUMER_KEY_CHARS,
@@ -129,7 +129,7 @@ class RepositorySubscriptionsMixin(RepositoryStorageMixin):
         subscription_id: str,
         limit: int = 20,
     ) -> list[JobEvent]:
-        workspace_id = _text(workspace_id, label="workspace ID", maximum=64)
+        workspace_id = validate_text(workspace_id, label="workspace ID", maximum=64)
         subscription_id = _uuid(subscription_id, label="subscription ID")
         if limit < 1 or limit > MAX_EVENT_LIMIT:
             raise ForgeJobInvalidArgumentError("Invalid event limit")
@@ -167,7 +167,7 @@ class RepositorySubscriptionsMixin(RepositoryStorageMixin):
         workspace_id: str,
         subscription_id: str,
     ) -> int:
-        workspace_id = _text(workspace_id, label="workspace ID", maximum=64)
+        workspace_id = validate_text(workspace_id, label="workspace ID", maximum=64)
         subscription_id = _uuid(subscription_id, label="subscription ID")
         now = time.time()
         with self._connect() as connection:
@@ -187,7 +187,7 @@ class RepositorySubscriptionsMixin(RepositoryStorageMixin):
         subscription_id: str,
         cursor: int,
     ) -> None:
-        workspace_id = _text(workspace_id, label="workspace ID", maximum=64)
+        workspace_id = validate_text(workspace_id, label="workspace ID", maximum=64)
         subscription_id = _uuid(subscription_id, label="subscription ID")
         if cursor < 0:
             raise ForgeJobInvalidArgumentError("Invalid event cursor")

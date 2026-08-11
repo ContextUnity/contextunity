@@ -10,6 +10,7 @@ from contextunity.core.types import JsonDict
 from psycopg import AsyncConnection
 
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ...embedding_jobs import (
     EmbeddingJobStatus,
@@ -39,7 +40,8 @@ class EmbeddingJobsMixin(PostgresStoreBase, ABC):
         async with await self.tenant_connection(tenant_id) as conn:
             cell = await fetch_all(
                 conn,
-                "SELECT content_hash FROM cells WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s",
+                "SELECT content_hash FROM cells WHERE tenant_id = %(tenant_id)s "
+                "AND id = %(cell_id)s AND " + CELL_CURRENTNESS_SQL,
                 {"tenant_id": tenant_id, "cell_id": cell_id},
             )
             if not cell:
@@ -145,12 +147,30 @@ class EmbeddingJobsMixin(PostgresStoreBase, ABC):
     ) -> list[JsonDict]:
         """Lease pending jobs and reclaim expired processing jobs."""
         async with await self.tenant_connection(tenant_id) as conn:
+            await execute(
+                conn,
+                "UPDATE cell_embedding_jobs AS job SET status = 'skipped', "
+                "error_code = 'content_superseded', lease_id = NULL, lease_until = NULL, "
+                "updated_at = now() "
+                "WHERE job.tenant_id = %(tenant_id)s "
+                "AND (job.status = 'pending' OR "
+                "(job.status = 'processing' AND job.lease_until < now())) "
+                "AND NOT EXISTS ("
+                "SELECT 1 FROM cells WHERE cells.tenant_id = job.tenant_id "
+                "AND cells.id = job.cell_id AND cells.content_hash = job.content_hash "
+                f"AND {CELL_CURRENTNESS_SQL})",
+                {"tenant_id": tenant_id},
+            )
             rows = await fetch_all(
                 conn,
-                "SELECT job_id, cell_id, content_hash, profile, attempt FROM cell_embedding_jobs "
-                "WHERE tenant_id = %(tenant_id)s AND (status = 'pending' OR "
-                "(status = 'processing' AND lease_until < now())) "
-                "ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT %(limit)s",
+                "SELECT job.job_id, job.cell_id, job.content_hash, job.profile, job.attempt "
+                "FROM cell_embedding_jobs AS job JOIN cells "
+                "ON cells.tenant_id = job.tenant_id AND cells.id = job.cell_id "
+                "AND cells.content_hash = job.content_hash "
+                "WHERE job.tenant_id = %(tenant_id)s AND (job.status = 'pending' OR "
+                "(job.status = 'processing' AND job.lease_until < now())) "
+                f"AND {CELL_CURRENTNESS_SQL} "
+                "ORDER BY job.created_at FOR UPDATE OF job SKIP LOCKED LIMIT %(limit)s",
                 {"tenant_id": tenant_id, "limit": limit},
             )
             leased: list[JsonDict] = []
@@ -203,7 +223,8 @@ class EmbeddingJobsMixin(PostgresStoreBase, ABC):
                 return {"status": "rejected", "reason_code": "stale_lease"}
             cell = await fetch_all(
                 conn,
-                "SELECT content_hash FROM cells WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s",
+                "SELECT content_hash FROM cells WHERE tenant_id = %(tenant_id)s "
+                "AND id = %(cell_id)s AND " + CELL_CURRENTNESS_SQL,
                 {"tenant_id": tenant_id, "cell_id": row["cell_id"]},
             )
             cell_row = first_row(cell)
@@ -216,16 +237,27 @@ class EmbeddingJobsMixin(PostgresStoreBase, ABC):
                     {"job_id": job_id},
                 )
                 return {"status": "skipped", "reason_code": "content_superseded"}
-            await execute(
+            updated = await fetch_all(
                 conn,
                 "UPDATE cells SET embedding = %(embedding)s::vector, updated_at = now() "
-                "WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s",
+                "WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s "
+                "AND content_hash = %(content_hash)s AND " + CELL_CURRENTNESS_SQL + " RETURNING id",
                 {
                     "embedding": vec(vector),
                     "tenant_id": tenant_id,
                     "cell_id": row["cell_id"],
+                    "content_hash": row["content_hash"],
                 },
             )
+            if not updated:
+                await execute(
+                    conn,
+                    "UPDATE cell_embedding_jobs SET status = 'skipped', "
+                    "error_code = 'content_superseded', lease_id = NULL, lease_until = NULL, "
+                    "updated_at = now() WHERE job_id = %(job_id)s",
+                    {"job_id": job_id},
+                )
+                return {"status": "skipped", "reason_code": "content_superseded"}
             await self._update_cell_meta(
                 conn,
                 tenant_id=tenant_id,
@@ -391,7 +423,8 @@ class EmbeddingJobsMixin(PostgresStoreBase, ABC):
             conn,
             "UPDATE cells SET struct_data = (struct_data - 'embedding_error_code') "
             "|| %(patch)s::jsonb, updated_at = now() "
-            "WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s",
+            "WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s "
+            "AND source_id IS NULL AND source_revision_id IS NULL AND source_record_key IS NULL",
             {"patch": Json(patch), "tenant_id": tenant_id, "cell_id": cell_id},
         )
 
@@ -400,19 +433,27 @@ class EmbeddingJobsMixin(PostgresStoreBase, ABC):
     ) -> JsonDict:
         """Read job status and whether the vector column is populated."""
         async with await self.tenant_connection(tenant_id) as conn:
-            where = "tenant_id = %(tenant_id)s AND cell_id = %(cell_id)s AND profile = %(profile)s"
+            where = (
+                "cell_embedding_jobs.tenant_id = %(tenant_id)s "
+                "AND cell_embedding_jobs.cell_id = %(cell_id)s "
+                "AND cell_embedding_jobs.profile = %(profile)s"
+            )
             params: dict[str, object] = {
                 "tenant_id": tenant_id,
                 "cell_id": cell_id,
                 "profile": profile,
             }
             if content_hash:
-                where += " AND content_hash = %(content_hash)s"
+                where += " AND cell_embedding_jobs.content_hash = %(content_hash)s"
                 params["content_hash"] = content_hash
             rows = await fetch_all(
                 conn,
-                f"SELECT job_id, content_hash, status, attempt, error_code FROM cell_embedding_jobs WHERE {where} "
-                "ORDER BY created_at DESC LIMIT 1",
+                f"SELECT cell_embedding_jobs.job_id, cell_embedding_jobs.content_hash, "
+                f"cell_embedding_jobs.status, cell_embedding_jobs.attempt, cell_embedding_jobs.error_code "
+                f"FROM cell_embedding_jobs "
+                f"JOIN cells ON cells.tenant_id = cell_embedding_jobs.tenant_id "
+                f"AND cells.id = cell_embedding_jobs.cell_id WHERE {where} AND {CELL_CURRENTNESS_SQL} "
+                "ORDER BY cell_embedding_jobs.created_at DESC LIMIT 1",
                 params,
             )
             if not rows:

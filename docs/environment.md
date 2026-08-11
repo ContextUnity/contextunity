@@ -21,9 +21,11 @@ contextunity tui
 contextunity local mcp
 ```
 
-The dedicated MCP command is the minimal Brain + Forge MCP stdio path. The full
-local stack starts Brain, Router, Worker, and Forge surfaces. Authenticate with
-the CLI's local auth flow before using authenticated MCP tools.
+The dedicated MCP command is the minimal Brain + Forge MCP stdio path.
+`contextunity local mcp --http` is the equivalent MCP-only foreground supervisor
+for loopback HTTP; plain `contextunity local up` starts the normal full local
+platform. Authenticate with the CLI's local auth flow before using authenticated
+MCP tools.
 
 ## Agent tooling
 

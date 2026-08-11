@@ -11,6 +11,7 @@ from contextunity.core.types import JsonArray, JsonDict
 from contextunity.forge.workspace.code_map import index_queries
 
 from .code_map_response import as_json_dict
+from .constants import MAX_QUERY_SELECTOR_CHARS
 from .exceptions import LocalEvidenceInvalidArgumentError
 from .identity import LocalWorkspace
 
@@ -19,9 +20,9 @@ CodeMapProfile = Literal["runtime", "contract", "security", "config", "tests", "
 
 def require_selector(operation: str, selector: str | None) -> str:
     """Require a bounded selector only for operations that need one."""
-    if selector is None or not selector.strip() or len(selector) > 512:
+    if selector is None or not selector.strip() or len(selector) > MAX_QUERY_SELECTOR_CHARS:
         raise LocalEvidenceInvalidArgumentError(
-            f"{operation} requires a selector up to 512 characters"
+            f"{operation} requires a selector up to {MAX_QUERY_SELECTOR_CHARS} characters"
         )
     return selector.strip()
 

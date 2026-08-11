@@ -18,10 +18,12 @@ from contextunity.worker.core.tenant_gate import ordered_worker_tenants
 __all__ = [
     "ensure_brain_signing_backend",
     "create_brain_client",
+    "resolve_brain_project_id",
     "reset_brain_signing_backend",
 ]
 
 _worker_signing_backend: AuthBackend | None = None
+_worker_brain_project_id: str | None = None
 
 
 def _project_auth_from_manifest(manifest_path: str) -> tuple[str, bool]:
@@ -43,9 +45,20 @@ def _project_auth_from_manifest(manifest_path: str) -> tuple[str, bool]:
     return manifest.project.id, shield_enabled
 
 
+def resolve_brain_project_id() -> str:
+    """Return the project identity used by the Worker Brain credential."""
+    if _worker_brain_project_id is not None:
+        return _worker_brain_project_id
+
+    from contextunity.worker.config import get_config
+
+    project_id, _shield_enabled = _project_auth_from_manifest(get_config().manifest_path)
+    return project_id
+
+
 def ensure_brain_signing_backend() -> AuthBackend:
     """Return the Worker-owned backend without consulting process-global auth."""
-    global _worker_signing_backend
+    global _worker_brain_project_id, _worker_signing_backend
     if _worker_signing_backend is not None:
         return _worker_signing_backend
 
@@ -55,6 +68,7 @@ def ensure_brain_signing_backend() -> AuthBackend:
     config = get_config()
     tenants = tuple(ordered_worker_tenants(config.worker_tenants))
     project_id, shield_enabled = _project_auth_from_manifest(config.manifest_path)
+    _worker_brain_project_id = project_id
     _worker_signing_backend = configure_service_signing_backend(
         config.security,
         project_id=project_id,
@@ -70,8 +84,9 @@ def ensure_brain_signing_backend() -> AuthBackend:
 
 def reset_brain_signing_backend() -> None:
     """Clear the Worker-owned backend cache for config reloads and tests."""
-    global _worker_signing_backend
+    global _worker_brain_project_id, _worker_signing_backend
     _worker_signing_backend = None
+    _worker_brain_project_id = None
 
 
 def _tenant_scope(allowed_tenants: Iterable[str]) -> tuple[str, ...]:
@@ -86,9 +101,8 @@ def create_brain_client(*, host: str, allowed_tenants: Iterable[str]) -> BrainCl
     tenants = _tenant_scope(allowed_tenants)
     backend = ensure_brain_signing_backend()
     from contextunity.core.tokens import ProjectBound
-    from contextunity.worker.config import get_config
 
-    project_id, _shield_enabled = _project_auth_from_manifest(get_config().manifest_path)
+    project_id = resolve_brain_project_id()
     # Shield already issued a policy-bounded Worker service session during
     # backend bootstrap. Passing another ContextToken would exchange a nested
     # session on every RPC. HMAC has no service session, so it still needs the

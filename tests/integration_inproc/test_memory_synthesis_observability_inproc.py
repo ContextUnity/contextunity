@@ -46,6 +46,7 @@ async def test_failed_synthesis_observer_round_trips_trace_and_udb(
     client = BrainClient(host=brain_grpc_addr, token=_token(token_builder, tenant_id))
     observer = MemorySynthesisObserver(
         tenant_id=tenant_id,
+        project_id=tenant_id,
         run_id=run_id,
         client=client,
         udb_enabled=True,

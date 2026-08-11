@@ -10,3 +10,8 @@
   `contextunity-brain`. A normal deploy or restart never performs this migration.
 - Keep DSNs out of commands, logs, and documentation. Keep the migration backup
   and rejection report outside runtime tables.
+- The canonical document clean-start is a different one-shot procedure. It
+  rejects legacy documentation Cells and source inventory before canonical
+  schema initialization; it does not create, verify, retain, restore, or
+  require a backup, and it never adopts, migrates, copies, or preserves legacy
+  documentation data.

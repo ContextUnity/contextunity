@@ -233,7 +233,8 @@ async def test_postgres_legacy_cell_edges_are_reconciled_offline(
             cur.execute(
                 "CREATE TABLE cells ("
                 "id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NULL, "
-                "cell_kind TEXT NOT NULL, source_type TEXT NULL, source_ref TEXT NULL, "
+                "cell_kind TEXT NOT NULL, source_type TEXT NULL, source_id TEXT NULL, "
+                "source_revision_id UUID NULL, source_record_key TEXT NULL, source_ref TEXT NULL, "
                 "title TEXT NULL, content TEXT NOT NULL, "
                 "struct_data JSONB NOT NULL DEFAULT '{}'::jsonb, "
                 "scope_path LTREE NULL, content_hash TEXT NOT NULL, "
@@ -243,6 +244,32 @@ async def test_postgres_legacy_cell_edges_are_reconciled_offline(
                 "updated_at TIMESTAMPTZ NOT NULL DEFAULT now())"
             )
             cur.execute("CREATE UNIQUE INDEX cells_tenant_id_uq ON cells (tenant_id, id)")
+            cur.execute(
+                "CREATE TABLE cell_sources ("
+                "tenant_id TEXT NOT NULL, source_id TEXT NOT NULL, current_revision_id UUID NULL, "
+                "state TEXT NOT NULL, PRIMARY KEY (tenant_id, source_id))"
+            )
+            cur.execute(
+                "CREATE TABLE cell_source_revision_cells ("
+                "tenant_id TEXT NOT NULL, source_id TEXT NOT NULL, revision_id UUID NOT NULL, "
+                "cell_id TEXT NOT NULL, record_key TEXT NOT NULL, content_hash TEXT NOT NULL)"
+            )
+            cur.execute(
+                "SELECT table_name, column_name, udt_name "
+                "FROM information_schema.columns "
+                "WHERE table_schema = current_schema() "
+                "AND ((table_name = 'cells' AND column_name IN "
+                "('source_id', 'source_revision_id', 'source_record_key')) "
+                "OR (table_name IN ('cell_sources', 'cell_source_revision_cells') "
+                "AND column_name = 'source_id'))"
+            )
+            assert set(cur.fetchall()) == {
+                ("cells", "source_id", "text"),
+                ("cells", "source_revision_id", "uuid"),
+                ("cells", "source_record_key", "text"),
+                ("cell_sources", "source_id", "text"),
+                ("cell_source_revision_cells", "source_id", "text"),
+            }
             cur.execute(
                 "CREATE TABLE cell_aliases (tenant_id TEXT, alias TEXT, node_id TEXT, PRIMARY KEY (tenant_id, alias))"
             )

@@ -31,10 +31,9 @@
 #   - Temporal server; worker gRPC + pollers (WORKER_ENGINE=temporal)
 #
 # Usage:
-#   docker compose up -d              # Full prod-like stack
+#   ./scripts/cu-docker.sh start      # Full stack; quiesces document writers first
 #   docker compose up -d postgres redis temporal   # Infra only
 #   docker compose down
-#   ./scripts/cu-docker.sh start
 #
 # Existing Postgres volume without Temporal DBs — create once:
 #   docker compose exec postgres \
@@ -161,6 +160,42 @@ services:
 
   # ── gRPC Services ────────────────────────────────────────────
 
+  # W3 hard-cutover preflight: normalize the complete configured source set
+  # before migration or any document writer starts. A non-zero exit keeps the
+  # dependency chain stopped.
+  forge-document-preflight:
+    build:
+      context: .
+      dockerfile: services/forge/Dockerfile
+      network: host
+    command: ["python", "-m", "contextunity.forge.documentation.preflight"]
+    environment:
+      MONOREPO_ROOT: /workspace/contextunity
+      FORGE_WORKSPACE_ROOT: /workspace
+      FORGE_DOC_ROOTS: ${FORGE_DOC_ROOTS:-}
+      FORGE_LIBRARIAN_MAX_FILE_BYTES: ${FORGE_LIBRARIAN_MAX_FILE_BYTES:-2097152}
+    volumes:
+      - .:/workspace/contextunity:ro
+      - ../planner:/workspace/planner:ro
+    restart: "no"
+
+  # The irreversible schema edit/migration is a one-shot startup boundary.
+  # Brain cannot start unless both rediscovery and migration complete.
+  brain-migrate:
+    build:
+      context: .
+      dockerfile: services/brain/Dockerfile
+      network: host
+    command: ["alembic", "-c", "alembic.ini", "upgrade", "0031_cell_source_lifecycle"]
+    environment:
+      POSTGRES_DSN: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      forge-document-preflight:
+        condition: service_completed_successfully
+    restart: "no"
+
   brain:
     build:
       context: .
@@ -175,6 +210,7 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
       CU_BRAIN_DEBUG: ${CU_BRAIN_DEBUG:-false}
       CU_BRAIN_UDB_ENABLED: ${CU_BRAIN_UDB_ENABLED:-false}
+      CU_BRAIN_SOURCE_PURGE_ENABLED: ${CU_BRAIN_SOURCE_PURGE_ENABLED:-false}
       CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED: ${CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED:-false}
       CU_BRAIN_EMBEDDING_PROVIDER: ${CU_BRAIN_EMBEDDING_PROVIDER:-onnx}
       CU_BRAIN_EMBEDDING_PROFILE: ${CU_BRAIN_EMBEDDING_PROFILE:-embeddinggemma-300m-onnx-768-v1}
@@ -192,12 +228,20 @@ services:
     ports:
       - "${BIND_HOST:-127.0.0.1}:${BRAIN_PORT:-50051}:50051"
     depends_on:
+      brain-migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
       shield:
         condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 50051), 2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
     restart: unless-stopped
 
   router:
@@ -327,10 +371,38 @@ services:
       - forge_data:/data/forge
     depends_on:
       brain:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
     # HTTP uses browser login/session auth. A bootstrap bearer is deliberately
     # not injected into a non-loopback container bind.
+
+  forge-jobs:
+    build:
+      context: .
+      dockerfile: services/forge/Dockerfile
+      network: host
+    container_name: cu-forge-jobs
+    command: ["python", "-m", "contextunity.forge", "jobs", "worker"]
+    environment:
+      CU_BRAIN_GRPC_URL: brain:50051
+      CU_SHIELD_GRPC_URL: shield:50054
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
+      CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
+      CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
+      FORGE_DOCS_SERVICE_BEARER: ${FORGE_DOCS_SERVICE_BEARER:-}
+      MONOREPO_ROOT: /workspace/contextunity
+      FORGE_WORKSPACE_ROOT: /workspace
+      FORGE_DOC_ROOTS: ${FORGE_DOC_ROOTS:-}
+      FORGE_DATA_DIR: /data/forge
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - forge_data:/data/forge
+      - .:/workspace/contextunity:ro
+      - ../planner:/workspace/planner:ro
+    depends_on:
+      brain:
+        condition: service_healthy
+    restart: unless-stopped
 
   # MCP is deliberately a separate process from Forge HTTP. It is opt-in
   # because the HTTP transport fails closed without an operator bearer.
@@ -368,7 +440,7 @@ services:
       - ../planner:/workspace/planner:ro
     depends_on:
       brain:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

@@ -135,10 +135,6 @@ class ForgeSection(BaseModel):
         default_factory=_default_mcp_runtime_base_dir,
         description="Base directory for cross-process local MCP runtime state",
     )
-    mcp_enabled: bool = Field(
-        default=False,
-        description="When true, ``local up`` also starts Forge MCP (HTTP on mcp_port)",
-    )
     mcp_doc_embeddings_enabled: bool = Field(
         default=True,
         description="Enable Brain-owned `_doc` embeddings in dedicated local MCP modes",

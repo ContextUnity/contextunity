@@ -201,7 +201,8 @@ async def brain_upsert_executor(state: GraphState, config: BrainUpsertConfig) ->
     if config.metadata_schema is not None and is_json_dict(config.metadata_schema):
         upsert_metadata = dict(config.metadata_schema)
 
-    result = await client.ingest_document(
+    result = await client.upsert_cell(
+        cell_kind="document",
         tenant_id=tenant_id,
         content=content,
         source_type="manual",

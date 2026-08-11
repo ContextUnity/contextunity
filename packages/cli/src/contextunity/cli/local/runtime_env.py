@@ -22,11 +22,9 @@ def build_runtime_env_overrides() -> dict[str, str]:
         "CU_SHIELD_GRPC_URL": shield_url,
     }
     platform_secret = cli_config.security.platform_secret.strip()
-    if platform_secret:
-        overrides["CU_PLATFORM_SECRET"] = platform_secret
+    overrides["CU_PLATFORM_SECRET"] = platform_secret
     project_secret = cli_config.security.project_secret.strip()
-    if cli_config.shield.enabled and project_secret:
-        overrides["CU_PROJECT_SECRET"] = project_secret
+    overrides["CU_PROJECT_SECRET"] = project_secret if cli_config.shield.enabled else ""
     if dev_mode_enabled():
         overrides["DEV_MODE"] = "1"
     return overrides
@@ -42,10 +40,10 @@ def build_mcp_runtime_env_overrides() -> dict[str, str]:
     brain_port = get_cli_config().forge.mcp_brain_port
     overrides["BRAIN_PORT"] = str(brain_port)
     overrides["CU_BRAIN_GRPC_URL"] = f"127.0.0.1:{brain_port}"
-    if get_cli_config().forge.mcp_doc_embeddings_enabled:
-        overrides["CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED"] = "1"
-        overrides["WORKER_EMBEDDING_ENRICHMENT_ENABLED"] = "1"
-        overrides["WORKER_TENANTS"] = "_doc"
+    embeddings_enabled = get_cli_config().forge.mcp_doc_embeddings_enabled
+    overrides["CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED"] = "1" if embeddings_enabled else "0"
+    overrides["WORKER_EMBEDDING_ENRICHMENT_ENABLED"] = "1" if embeddings_enabled else "0"
+    overrides["WORKER_TENANTS"] = "_doc" if embeddings_enabled else ""
     return overrides
 
 

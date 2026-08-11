@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from uuid import uuid4
-
 import pytest
 from contextunity.core.braincell_identity import (
     BrainCellIdentityInput,
@@ -144,45 +142,6 @@ async def assert_cell_contract(
     assert normalized_repeat["content_hash"] == source_owned["content_hash"]
     assert other_producer["id"] != source_owned["id"]
     assert other_producer["content_hash"] != source_owned["content_hash"]
-
-    documentation = await store.upsert_cell(
-        tenant_id=tenant_id,
-        cell_id=f"documentation-{uuid4().hex}",
-        cell_kind="documentation",
-        content="Exact documentation cleanup contract",
-        source_type="documentation",
-        metadata={"source_path": "docs/cleanup.md"},
-    )
-    conflict = await store.delete_documentation_cells(
-        tenant_id=tenant_id,
-        targets=[(str(documentation["id"]), "stale")],
-    )
-    assert conflict == {
-        "status": "conflict",
-        "deleted_count": 0,
-        "expected_count": 1,
-    }
-    deleted = await store.delete_documentation_cells(
-        tenant_id=tenant_id,
-        targets=[
-            (
-                str(documentation["id"]),
-                str(documentation["content_hash"]),
-            )
-        ],
-    )
-    assert deleted == {
-        "status": "deleted",
-        "deleted_count": 1,
-        "expected_count": 1,
-    }
-    assert (
-        await store.get_cell(
-            tenant_id=tenant_id,
-            cell_id=str(documentation["id"]),
-        )
-        is None
-    )
 
 
 __all__ = ["assert_cell_contract"]

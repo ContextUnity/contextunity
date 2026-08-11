@@ -1,0 +1,34 @@
+{
+  "schema": "pi-review-agents.settings/v1",
+  "workflows": {
+    "review": {
+      "kind": "preset",
+      "id": "review-only",
+      "parameters": {
+        "reviewers": [
+          {
+            "id": "sol",
+            "driver": "pi",
+            "model": "openai-codex/gpt-5.6-sol",
+            "reasoning": "high",
+            "executionProfile": "native"
+          },
+          {
+            "id": "terra",
+            "driver": "pi",
+            "model": "openai-codex/gpt-5.6-terra",
+            "reasoning": "high",
+            "executionProfile": "native"
+          },
+          {
+            "id": "luna",
+            "driver": "pi",
+            "model": "openai-codex/gpt-5.6-luna",
+            "reasoning": "high",
+            "executionProfile": "native"
+          }
+        ]
+      }
+    }
+  }
+}

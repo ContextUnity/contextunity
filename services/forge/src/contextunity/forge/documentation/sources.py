@@ -1,4 +1,4 @@
-"""Bounded documentation source discovery, admission, and Markdown chunking."""
+"""Bounded document source discovery, admission, and Markdown chunking."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import os
 import re
 import stat
 import time
-import uuid
 from pathlib import Path, PurePosixPath
 from typing import TypedDict
 
@@ -39,6 +38,7 @@ _PRIVATE_KEY_MARKERS = (
 _CREDENTIAL_ASSIGNMENT = re.compile(
     r"(?im)^\s*(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*[\"']?[A-Za-z0-9_+/=-]{24,}"
 )
+DOCUMENT_SOURCE_EXTENSIONS = frozenset({".md", ".py", ".proto", ".yaml", ".yml"})
 
 
 class DiscoveredDoc(TypedDict):
@@ -46,17 +46,16 @@ class DiscoveredDoc(TypedDict):
     source_group: str
     rel_path: str
     path: str
-    doc_type: str
 
 
-SERVICES: dict[str, tuple[str, str]] = {
-    "contextunity.core": ("packages/core", "AGENTS.md"),
-    "contextunity.brain": ("services/brain", "AGENTS.md"),
-    "contextunity.commerce": ("extensions/commerce", "AGENTS.md"),
-    "contextunity.router": ("services/router", "AGENTS.md"),
-    "contextunity.forge": ("services/forge", "AGENTS.md"),
-    "contextunity.worker": ("services/worker", "AGENTS.md"),
-    "contextunity.shield": ("services/shield", "AGENTS.md"),
+SERVICES: dict[str, str] = {
+    "contextunity.core": "packages/core",
+    "contextunity.brain": "services/brain",
+    "contextunity.commerce": "extensions/commerce",
+    "contextunity.router": "services/router",
+    "contextunity.forge": "services/forge",
+    "contextunity.worker": "services/worker",
+    "contextunity.shield": "services/shield",
 }
 
 
@@ -77,15 +76,8 @@ def _component_for_source(source_path: str) -> str:
     return "contextunity"
 
 
-_FORGE_LAB_NS = uuid.UUID("a1b2c3d4-e5f6-7890-abcd-ef1234567890")
-
-
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
-
-
-def deterministic_chunk_id(source_path: str, chunk_index: int) -> str:
-    return str(uuid.uuid5(_FORGE_LAB_NS, f"{source_path}:{chunk_index}"))
 
 
 def _secret_like_path(relative: Path) -> bool:
@@ -173,7 +165,7 @@ def read_document_source_bytes(
             os.close(descriptor)
 
 
-def _walk_markdown(root: Path) -> list[Path]:
+def _walk_documents(root: Path) -> list[Path]:
     started = time.monotonic()
     entries = 0
     found: list[Path] = []
@@ -200,7 +192,10 @@ def _walk_markdown(root: Path) -> list[Path]:
                 if len(path.parts) - root_depth >= MAX_DISCOVERY_DEPTH:
                     raise ValueError("Documentation discovery exceeds its depth budget")
                 stack.append(path)
-            elif entry.is_file(follow_symlinks=False) and path.suffix.lower() == ".md":
+            elif (
+                entry.is_file(follow_symlinks=False)
+                and path.suffix.lower() in DOCUMENT_SOURCE_EXTENSIONS
+            ):
                 found.append(path)
     return found
 
@@ -213,32 +208,17 @@ def discover_docs(
     service_filter: str | None = None,
     paths: list[str] | None = None,
 ) -> list[DiscoveredDoc]:
-    """Find Markdown below ContextUnity with deterministic traversal budgets."""
+    """Find admitted source files below ContextUnity with deterministic traversal budgets."""
     docs: list[DiscoveredDoc] = []
-    if service_filter:
-        service = SERVICES.get(service_filter)
-        if service is None:
-            return []
-        service_dir, name = service
-        service_path = Path(service_dir) / name
-        candidate = monorepo_path / service_path
-        if candidate.is_file() and not _has_symlink_component(monorepo_path, service_path):
-            docs.append(
-                {
-                    "service": service_filter.removeprefix("contextunity."),
-                    "source_group": "contextunity.workspace",
-                    "path": str(candidate),
-                    "rel_path": candidate.relative_to(monorepo_path).as_posix(),
-                    "doc_type": "agents_md",
-                }
-            )
-        return docs
-
     workspace = workspace_path.resolve()
     monorepo = monorepo_path.resolve()
 
-    def add_markdown(path: Path) -> None:
-        if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".md":
+    def add_document(path: Path, *, explicit: bool) -> None:
+        if path.is_symlink() or not path.is_file():
+            return
+        if path.suffix.lower() not in DOCUMENT_SOURCE_EXTENSIONS:
+            if explicit:
+                raise ValueError("Unsupported documentation source extension")
             return
         resolved = path.resolve()
         try:
@@ -250,13 +230,13 @@ def discover_docs(
             return
         source_path = relative.as_posix()
         if "reference/api" in source_path or "ref/api" in source_path:
-            doc_type, source_group = "api_reference", "contextunity.api"
+            source_group = "contextunity.api"
         elif path.name == "AGENTS.md":
-            doc_type, source_group = "agents_md", "contextunity.workspace"
+            source_group = "contextunity.workspace"
         elif source_path.startswith("docs/"):
-            doc_type, source_group = "documentation", "contextunity.docs"
+            source_group = "contextunity.docs"
         else:
-            doc_type, source_group = "documentation", "contextunity.workspace"
+            source_group = "contextunity.workspace"
         if len(docs) >= MAX_DISCOVERED_DOCS:
             raise ValueError(f"Documentation discovery exceeds {MAX_DISCOVERED_DOCS} files")
         docs.append(
@@ -265,9 +245,28 @@ def discover_docs(
                 "source_group": source_group,
                 "path": str(resolved),
                 "rel_path": source_path,
-                "doc_type": doc_type,
             }
         )
+
+    if service_filter:
+        service = SERVICES.get(service_filter)
+        if service is None:
+            return []
+        service_relative = Path(service)
+        if _has_symlink_component(monorepo, service_relative):
+            return []
+        service_root = (monorepo / service_relative).resolve()
+        try:
+            service_root.relative_to(workspace)
+            service_root.relative_to(monorepo)
+        except ValueError:
+            return []
+        if not service_root.is_dir():
+            return []
+        for document in _walk_documents(service_root):
+            add_document(document, explicit=False)
+        unique = {doc["rel_path"]: doc for doc in docs}
+        return sorted(unique.values(), key=lambda doc: doc["rel_path"])
 
     requested = tuple(paths) if paths is not None else librarian_roots
     for raw_path in requested:
@@ -284,10 +283,10 @@ def discover_docs(
         except ValueError:
             continue
         if candidate.is_file():
-            add_markdown(candidate)
+            add_document(candidate, explicit=paths is not None)
         elif candidate.is_dir():
-            for doc in _walk_markdown(candidate):
-                add_markdown(doc)
+            for doc in _walk_documents(candidate):
+                add_document(doc, explicit=False)
 
     unique = {doc["rel_path"]: doc for doc in docs}
     return sorted(unique.values(), key=lambda doc: doc["rel_path"])
@@ -361,8 +360,8 @@ __all__ = [
     "MAX_DISCOVERY_ENTRIES",
     "SERVICES",
     "DiscoveredDoc",
+    "DOCUMENT_SOURCE_EXTENSIONS",
     "chunk_markdown",
-    "deterministic_chunk_id",
     "discover_docs",
     "read_document_source_bytes",
     "sha256_text",

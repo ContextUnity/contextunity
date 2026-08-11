@@ -24,7 +24,7 @@ from contextunity.cli.local.env import (
     redact_endpoint_for_display,
     setup_cli_logging,
 )
-from contextunity.cli.local.forge import start_forge_mcp_service, start_forge_service
+from contextunity.cli.local.forge import start_forge_service
 from contextunity.cli.local.mcp_brain_runtime import BrainLease
 from contextunity.cli.local.mcp_supervisor import (
     ensure_mcp_brain,
@@ -57,9 +57,9 @@ class LocalSupervisor:
     - Optionally watches for file changes and restarts services (reload mode).
     """
 
-    def __init__(self, *, dev_mode: bool = False, mcp_enabled: bool | None = None) -> None:
+    def __init__(self, *, dev_mode: bool = False, mcp_mode: bool = False) -> None:
         self.dev_mode: bool = dev_mode
-        self.mcp_enabled: bool | None = mcp_enabled
+        self.mcp_mode = mcp_mode
         self.grpc_servers: list[ManagedGrpcServer] = []
         self.subprocesses: dict[str, subprocess.Popen[bytes]] = {}
         self.shutdown_event: asyncio.Event = asyncio.Event()
@@ -80,9 +80,7 @@ class LocalSupervisor:
             apply_runtime_env_overrides,
         )
 
-        apply_runtime_env_overrides()
-        if self.mcp_enabled is True:
-            apply_mcp_runtime_env_overrides()
+        (apply_mcp_runtime_env_overrides if self.mcp_mode else apply_runtime_env_overrides)()
         for reset_path, reset_fn in (
             ("contextunity.core.config", "reset_core_config"),
             ("contextunity.router.core.config.main", "reset_core_config"),
@@ -237,14 +235,6 @@ class LocalSupervisor:
             reader_tasks=self.reader_tasks,
             stream_output_fn=self.stream_output,
         )
-        start_forge_mcp_service(
-            mode=mode,
-            env_overrides=build_runtime_env_overrides(),
-            subprocesses=self.subprocesses,
-            reader_tasks=self.reader_tasks,
-            stream_output_fn=self.stream_output,
-            enabled_override=self.mcp_enabled,
-        )
 
     def start_forge_mcp(
         self,
@@ -391,25 +381,52 @@ class LocalSupervisor:
 
         try:
             _ = proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            console.print(f"[red]Failed to stop {name}; pid {proc.pid} is still running[/red]")
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError(f"Failed to stop {name}; pid {proc.pid} is still running") from error
 
     async def shutdown(self):
-        """Gracefully stop all managed services."""
+        """Stop every managed owner and preserve all cleanup failures."""
         if self._shutdown_started:
             return
         self._shutdown_started = True
+        errors: list[BaseException] = []
 
         for name, proc in list(self.subprocesses.items()):
-            self._terminate_process(name, proc)
-        self.subprocesses.clear()
+            try:
+                self._terminate_process(name, proc)
+            except BaseException as error:
+                errors.append(error)
+            try:
+                stopped = proc.poll() is not None
+            except BaseException as error:
+                errors.append(error)
+                stopped = False
+            if stopped:
+                self.subprocesses.pop(name, None)
 
-        for task in self.reader_tasks.values():
+        reader_tasks = tuple(self.reader_tasks.values())
+        for task in reader_tasks:
             _ = task.cancel()
-        if self.reader_tasks:
-            _ = await asyncio.gather(*self.reader_tasks.values(), return_exceptions=True)
+        if reader_tasks:
+            reader_results = await asyncio.gather(*reader_tasks, return_exceptions=True)
+            errors.extend(
+                result
+                for result in reader_results
+                if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError)
+            )
         self.reader_tasks.clear()
 
         if self.grpc_servers:
-            _ = await asyncio.gather(*(srv.stop(grace=3) for srv in self.grpc_servers))
+            async def _stop_server(server: ManagedGrpcServer) -> object:
+                return await server.stop(grace=3)
+
+            server_results = await asyncio.gather(
+                *(_stop_server(srv) for srv in self.grpc_servers),
+                return_exceptions=True,
+            )
+            errors.extend(result for result in server_results if isinstance(result, BaseException))
+
+        if errors:
+            self._shutdown_started = False
+            raise BaseExceptionGroup("Local supervisor shutdown failed", errors)
         console.print("[green]All local services stopped.[/green]")

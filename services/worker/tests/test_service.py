@@ -76,6 +76,32 @@ class _FakeServicerContext:
 
 class TestWorkerServiceTenantBinding:
     @pytest.mark.asyncio
+    async def test_execute_code_fails_closed_until_sandbox_is_available(self):
+        """ExecuteCode must never report success without a reviewed sandbox."""
+        service = WorkerService.__new__(WorkerService)
+        unit = MagicMock(payload={"code": "return 1"}, security=None)
+        token = MagicMock()
+        context = _FakeServicerContext()
+
+        with (
+            patch("contextunity.worker.service.parse_unit", return_value=unit),
+            patch("contextunity.worker.service._get_verified_token", return_value=token),
+            patch("contextunity.worker.service._authorize_worker") as authorize,
+        ):
+            response = await service.ExecuteCode(object(), context)
+
+        authorize.assert_called_once_with(
+            context,
+            token,
+            permission="worker:execute",
+            rpc_name="ExecuteCode",
+        )
+        assert context.code == grpc.StatusCode.FAILED_PRECONDITION
+        assert context.details is not None
+        assert "not available" in context.details
+        assert response is not None
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("trigger_mode", ["scheduled", "threshold"])
     async def test_start_workflow_forwards_validated_arguments(self, trigger_mode: str):
         """The Worker RPC forwards a bounded workflow payload to its configured queue."""

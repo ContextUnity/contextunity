@@ -259,7 +259,7 @@ async def test_live_backend_preserves_reference_lifecycle() -> None:
 
     schema = f"queue_contract_{uuid4().hex}"
     store = PostgresBrainStore(dsn=dsn, schema=schema)
-    await store.ensure_schema()
+    await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
     tenant_id = f"queue-contract-{uuid4().hex}"
     content = f"live reference {uuid4()}"
     cell = await store.upsert_cell(
@@ -396,6 +396,25 @@ class _EmbeddingService(EmbeddingHandlersMixin):
         return [0.1]
 
 
+class _SupersededClaimStorage(_EmbeddingStorage):
+    """A valid lease whose Cell is no longer current."""
+
+    def __init__(self) -> None:
+        self.skipped: tuple[str, str, str, str] | None = None
+
+    async def get_cell(self, **_: object) -> None:
+        return None
+
+    async def mark_embedding_skipped(self, **kwargs: object) -> dict[str, object]:
+        self.skipped = (
+            str(kwargs["tenant_id"]),
+            str(kwargs["job_id"]),
+            str(kwargs["lease_id"]),
+            str(kwargs["error_code"]),
+        )
+        return {"status": "skipped"}
+
+
 class _DocumentationEmbeddingStorage:
     async def get_cell(self, **_: object) -> dict[str, object]:
         return {
@@ -490,6 +509,43 @@ async def test_dimension_mismatch_is_returned_as_typed_terminal_candidate(
         "status": "rejected",
         "error_code": "dimension_mismatch",
     }
+
+
+@pytest.mark.asyncio
+async def test_claimed_stale_cell_is_skipped_after_internal_lease_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A valid lease never lets stale source work reach the embedder."""
+    from types import SimpleNamespace
+
+    from contextunity.brain.service.handlers import embedding as handler
+
+    service = _EmbeddingService()
+    stale_storage = _SupersededClaimStorage()
+    service.storage = stale_storage
+    monkeypatch.setattr(handler, "extract_token_from_context", lambda _: object())
+    monkeypatch.setattr(handler, "validate_token_for_write", lambda *args, **kwargs: None)
+    monkeypatch.setattr(handler, "resolve_tenant_id", lambda *_: "tenant-a")
+    monkeypatch.setattr(handler, "validate_tenant_access", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        handler,
+        "get_core_config",
+        lambda: SimpleNamespace(
+            embedding_enrichment=SimpleNamespace(enabled=True, max_input_chars=100),
+            embeddings=SimpleNamespace(dimension=2),
+        ),
+    )
+
+    request = ContextUnit(
+        payload={"tenant_id": "tenant-a", "job_id": "job-1", "lease_id": "lease-1"}
+    ).to_protobuf(contextunit_pb2)
+    response = await service.EmbedClaimedCell(request, SimpleNamespace())
+
+    assert ContextUnit.from_protobuf(response).payload == {
+        "status": "skipped",
+        "reason_code": "content_superseded",
+    }
+    assert stale_storage.skipped == ("tenant-a", "job-1", "lease-1", "content_superseded")
 
 
 @pytest.mark.asyncio

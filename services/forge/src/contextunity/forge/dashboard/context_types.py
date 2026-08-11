@@ -76,7 +76,7 @@ class AgentsListContext(TypedDict):
 
 class AgentDetailContext(TypedDict):
     active_nav: str
-    agent_id: int
+    agent_id: str
     agent: AgentRecord | None
     executions: list[ExecutionRow]
     stats: AgentStats

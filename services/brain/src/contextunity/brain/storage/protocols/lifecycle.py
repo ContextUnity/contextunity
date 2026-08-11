@@ -20,12 +20,16 @@ class LifecycleStorageProtocol(Protocol):
         self,
         *,
         vector_dim: int = DEFAULT_EMBEDDING_DIMENSION,
+        allow_canonical_lifecycle_bootstrap: bool = False,
     ) -> None:
         """Create or migration-verify the database tables and indices.
 
         Args:
             vector_dim: Dimension of vector embedding columns. Defaults to the
                 deployment-wide embedding dimension.
+            allow_canonical_lifecycle_bootstrap: Development/test-only
+                PostgreSQL bootstrap escape hatch; production startup requires
+                Alembic migration 0031.
         """
         ...
 

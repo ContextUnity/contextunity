@@ -23,8 +23,10 @@ The CLI package orchestrates core services (Brain, Router, Worker, Forge) for lo
 | Command | Description |
 |---------|-------------|
 | `contextunity local up` | Start Brain + Router + Worker (gRPC) + Forge (HTTP dashboard) |
+| `contextunity local mcp` | Start the dedicated Forge MCP runtime over stdio |
+| `contextunity local mcp --http` | Start the dedicated Forge MCP runtime over loopback HTTP |
 
-Forge MCP is **not** a separate CLI flag — enable it in config (`forge.mcp_enabled: true`).
+`local up` never starts MCP. MCP lifecycle is selected only by `local mcp`.
 
 
 ### `contextunity config` — Configuration management
@@ -68,8 +70,6 @@ LocalSupervisor.run_forever()
   │   └── create_local_worker()  → gRPC :50052 (Huey/SQLite)
   ├── start_forge_service()
   │   └── subprocess: ContextForge HTTP :8300
-  ├── start_forge_mcp_service()   [when forge.mcp_enabled]
-  │   └── subprocess: ContextForge MCP HTTP :8301 (127.0.0.1)
   └── await shutdown_event (Ctrl+C / SIGTERM)
       └── shutdown(): terminate subprocesses, stop gRPC (grace=3s)
 ```
@@ -144,7 +144,6 @@ forge:
   http_port: 8300
   mcp_port: 8301
   mcp_brain_port: 50151
-  mcp_enabled: false   # set true to start MCP with local up
 ```
 
 | Setting | Default | Effect |
@@ -153,13 +152,11 @@ forge:
 | `mcp_port` | 8301 | FastMCP HTTP bind on `127.0.0.1` |
 | `mcp_brain_port` | 50151 | Dedicated loopback Brain subprocess for local MCP |
 | `mcp_runtime_base_dir` | system temp | Base directory for the shared owned `0700` per-user MCP lease directory; `CU_FORGE_MCP_RUNTIME_BASE_DIR` overrides it |
-| `mcp_enabled` | `false` | When `true`, CLI spawns a second Forge subprocess for MCP |
-
-**stdio MCP** (Cursor IDE) is not started by CLI — run manually from `services/forge/`:
+**Local MCP** is started explicitly through the CLI:
 
 ```bash
-mise run mcp          # stdio (default)
-mise run mcp -- --http  # HTTP on :8301 (needs CU_FORGE_MCP_BEARER)
+contextunity local mcp         # stdio (default)
+contextunity local mcp --http  # HTTP on loopback :8301
 ```
 
 ### External Service Wiring

@@ -213,7 +213,7 @@ async def test_startup_preflight_rejects_malformed_row_before_rename() -> None:
         )
 
         with pytest.raises(errors.CheckViolation, match="malformed legacy conversation"):
-            await store.ensure_schema()
+            await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
 
         source = await (await conn.execute("SELECT count(*) FROM episodic_events")).fetchone()
         canonical = await (

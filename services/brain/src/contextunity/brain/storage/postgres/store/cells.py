@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 from abc import ABC
-from collections.abc import Sequence
 
 from contextunity.core.braincell_identity import (
     braincell_identity_input,
@@ -225,64 +224,6 @@ class CellsMixin(PostgresStoreBase, ABC):
                 params,
             )
             return rows[0] if rows else None
-
-    async def delete_documentation_cells(
-        self,
-        *,
-        tenant_id: str,
-        targets: Sequence[tuple[str, str]],
-    ) -> JsonDict:
-        """Delete only unmanaged documentation chunks or preserve every chunk."""
-        expected = dict(targets)
-        if not expected or len(expected) != len(targets):
-            return JsonDict(
-                {"status": "conflict", "deleted_count": 0, "expected_count": len(targets)}
-            )
-        params: dict[str, object] = {
-            "tenant_id": tenant_id,
-            "cell_ids": list(expected),
-        }
-        async with await self.tenant_connection(tenant_id) as conn:
-            rows = await fetch_all(
-                conn,
-                """
-                SELECT id, content_hash FROM cells
-                WHERE tenant_id = %(tenant_id)s
-                  AND source_type = 'documentation'
-                  AND cell_kind = 'documentation'
-                  AND source_id IS NULL
-                  AND id = ANY(%(cell_ids)s)
-                FOR UPDATE
-                """,
-                params,
-            )
-            actual = {str(row["id"]): str(row["content_hash"]) for row in rows}
-            if len(actual) != len(expected) or any(
-                actual.get(cell_id) != content_hash for cell_id, content_hash in expected.items()
-            ):
-                return JsonDict(
-                    {
-                        "status": "conflict",
-                        "deleted_count": 0,
-                        "expected_count": len(expected),
-                    }
-                )
-            result = await conn.execute(
-                """
-                DELETE FROM cells
-                WHERE tenant_id = %(tenant_id)s
-                  AND source_type = 'documentation'
-                  AND cell_kind = 'documentation'
-                  AND source_id IS NULL
-                  AND id = ANY(%(cell_ids)s)
-                """,
-                params,
-            )
-            if result.rowcount != len(expected):
-                raise RuntimeError("documentation cell deletion lost its locked target set")
-        return JsonDict(
-            {"status": "deleted", "deleted_count": len(expected), "expected_count": len(expected)}
-        )
 
 
 __all__ = ["CellsMixin"]

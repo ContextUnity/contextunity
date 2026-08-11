@@ -97,8 +97,18 @@ EXCLUDED_PARTS = {
 EXCLUDED_SUFFIXES = ("_pb2.py", "_pb2_grpc.py", ".min.js")
 
 
-def now() -> str:
-    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+def generation_timestamp(contextunity_root: Path) -> str:
+    """Return reproducible provenance from SOURCE_DATE_EPOCH or the Git revision."""
+    raw_epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    if raw_epoch is None:
+        raw_epoch = subprocess.run(
+            ["git", "show", "-s", "--format=%ct", "HEAD"],
+            cwd=contextunity_root,
+            capture_output=True,
+            check=True,
+            text=True,
+        ).stdout.strip()
+    return datetime.fromtimestamp(int(raw_epoch), UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def rel(path: Path, base: Path) -> str:
@@ -175,6 +185,54 @@ def doc_summary(obj: dict[str, Any]) -> str:
         if line:
             return line
     return ""
+
+
+def canonical_component_key(component: dict[str, Any]) -> tuple[str, str, str, str]:
+    """Return the stable ordering key for a generated component."""
+    return (
+        str(component.get("id", "")),
+        str(component.get("package", "")),
+        str(component.get("path", "")),
+        str(component.get("title", "")),
+    )
+
+
+def canonical_module_key(module: dict[str, Any]) -> tuple[str, str, str]:
+    """Return the stable ordering key for a generated module."""
+    return (
+        str(module.get("name", "")),
+        str(module.get("path", "")),
+        str(module.get("summary", "")),
+    )
+
+
+def canonical_symbol_key(symbol: dict[str, Any]) -> tuple[str, str, str, str, str, str, str, str]:
+    """Return the stable ordering key for a generated public symbol."""
+    return (
+        str(symbol.get("component", "")),
+        str(symbol.get("qualified_name", "")),
+        str(symbol.get("kind", "")),
+        str(symbol.get("name", "")),
+        str(symbol.get("signature", "")),
+        str(symbol.get("summary", "")),
+        str(symbol.get("path", "")),
+        str(symbol.get("line", "")),
+    )
+
+
+def canonical_components(components: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Copy and canonically order component, module, and symbol collections."""
+    canonicalized = []
+    for component in components:
+        normalized = dict(component)
+        normalized["modules"] = []
+        for module in sorted(component.get("modules", []), key=canonical_module_key):
+            normalized_module = dict(module)
+            normalized_module["symbols"] = sorted(module.get("symbols", []), key=canonical_symbol_key)
+            normalized["modules"].append(normalized_module)
+        normalized["symbols"] = sorted(component.get("symbols", []), key=canonical_symbol_key)
+        canonicalized.append(normalized)
+    return sorted(canonicalized, key=canonical_component_key)
 
 
 def signature(obj: dict[str, Any]) -> str:
@@ -308,17 +366,21 @@ def component_api(component: Component, source_root: Path) -> dict[str, Any]:
     for obj in raw.values():
         if isinstance(obj, dict):
             walk_public(obj, component_id=component.id, out_modules=modules, out_symbols=symbols)
-    return {
-        "id": component.id,
-        "title": component.title,
-        "path": component.path,
-        "package": component.package,
-        "role": component.role,
-        "module_count": len(modules),
-        "symbol_count": len(symbols),
-        "modules": sorted(modules.values(), key=lambda item: item["name"]),
-        "symbols": sorted(symbols, key=lambda item: item["qualified_name"]),
-    }
+    return canonical_components(
+        [
+            {
+                "id": component.id,
+                "title": component.title,
+                "path": component.path,
+                "package": component.package,
+                "role": component.role,
+                "module_count": len(modules),
+                "symbol_count": len(symbols),
+                "modules": list(modules.values()),
+                "symbols": symbols,
+            }
+        ]
+    )[0]
 
 
 def tests_for_component(source_root: Path, component: Component, limit: int = 24) -> list[str]:
@@ -361,6 +423,7 @@ def anchor_files(source_root: Path, component: Component, limit: int = 10) -> li
 
 
 def write_api_docs(contextunity_root: Path, generated_at: str, components: list[dict[str, Any]]) -> None:
+    components = canonical_components(components)
     out_dir = contextunity_root / "docs" / "reference" / "api"
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -426,13 +489,17 @@ def write_api_docs(contextunity_root: Path, generated_at: str, components: list[
 
 
 def write_indexes(planner_root: Path, source_root: Path, generated_at: str, components: list[dict[str, Any]]) -> None:
+    components = canonical_components(components)
     index_dir = planner_root / ".config" / "index"
     index_dir.mkdir(parents=True, exist_ok=True)
-    symbols = [symbol for comp in components for symbol in comp["symbols"]]
+    symbols = sorted(
+        (symbol for comp in components for symbol in comp["symbols"]),
+        key=canonical_symbol_key,
+    )
     api_index = {
         "generated_at": generated_at,
         "engine": "griffe",
-        "source_path": str(source_root),
+        "source_path": ".",
         "components": [
             {
                 "id": comp["id"],
@@ -452,6 +519,7 @@ def write_indexes(planner_root: Path, source_root: Path, generated_at: str, comp
 def write_repo_map(
     contextunity_root: Path, planner_root: Path, generated_at: str, components: list[dict[str, Any]]
 ) -> None:
+    components = canonical_components(components)
     out = contextunity_root / "docs" / "repo_map.txt"
     lines = [
         "# ContextUnity Repo Map",
@@ -501,8 +569,7 @@ def write_repo_map(
                 for module in comp["modules"]
                 if module["symbols"] and not module["name"].rsplit(".", 1)[-1][:1].isupper()
             ),
-            key=lambda module: len(module["symbols"]),
-            reverse=True,
+            key=lambda module: (-len(module["symbols"]), canonical_module_key(module)),
         )[:6]
         if top_modules:
             lines.append("")
@@ -553,7 +620,7 @@ def main() -> int:
         Path(args.contextunity_root).resolve() if args.contextunity_root else default_contextunity_root()
     )
     planner_root = Path(args.planner_root).resolve() if args.planner_root else default_planner_root(contextunity_root)
-    generated_at = now()
+    generated_at = generation_timestamp(contextunity_root)
 
     components = []
     for component in COMPONENTS:

@@ -7,7 +7,7 @@ Package: `contextunity.forge`
 Code path: `services/forge`
 Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 
-Modules: `135`
+Modules: `136`
 Public classes/functions/methods: `408`
 
 ## `contextunity.forge`
@@ -344,12 +344,6 @@ Forge CLI — bounded UDB DebugCase inspection through Brain authority.
 register(app) -> object
 ```
 
-## `contextunity.forge.cli.doc_worker_lock`
-
-Path: `services/forge/src/contextunity/forge/cli/doc_worker_lock.py`
-
-Deprecated compatibility alias for the canonical Forge worker lock.
-
 ## `contextunity.forge.cli.docs`
 
 Path: `services/forge/src/contextunity/forge/cli/docs.py`
@@ -363,22 +357,6 @@ register(app) -> object
 ```
 
 Register documentation maintenance under ``contextunity-forge docs``.
-
-### Function `run_worker`
-
-```python
-run_worker(*, once: bool, poll_seconds: float) -> None
-```
-
-Deprecated docs CLI alias for the canonical Forge jobs worker.
-
-### Function `run_worker_once`
-
-```python
-run_worker_once(*, job_repository: object | None = None, job_workspace: object | None = None, job_registry: object | None = None, job_owner: str | None = None) -> bool
-```
-
-Deprecated docs CLI adapter for one generic Forge maintenance job.
 
 ## `contextunity.forge.cli.fault_spool`
 
@@ -867,7 +845,7 @@ ContextForge dashboard page context builders.
 ### Function `agent_detail_context`
 
 ```python
-agent_detail_context(pk: int, *, tenant_id: str = '', store: 'AgentStore | None' = None, client: 'BrainAdminClient | None' = None) -> AgentDetailContext
+agent_detail_context(pk: str, *, tenant_id: str = '', store: 'AgentStore | None' = None, client: 'BrainAdminClient | None' = None) -> AgentDetailContext
 ```
 
 Agent detail page context scoped to the resolved tenant.
@@ -1208,7 +1186,7 @@ ContextForge dashboard HTTP routes — GridViewSpec + Starlette.
 agent_detail(request: Request) -> JSONResponse | object
 ```
 
-Agent detail page — GET /agents/{pk:int}/
+Agent detail page — GET /agents/{agent_id}/.
 
 ### Function `agent_hierarchy`
 
@@ -1560,11 +1538,29 @@ class DocJobResult
 class DocJobStatus
 ```
 
+### Class `DocJobStatusUnavailable`
+
+```python
+class DocJobStatusUnavailable
+```
+
+### Class `DocJobUnavailable`
+
+```python
+class DocJobUnavailable
+```
+
 ## `contextunity.forge.documentation.jobs`
 
 Path: `services/forge/src/contextunity/forge/documentation/jobs.py`
 
 Typed documentation producers and durable Forge job handler.
+
+### Function `document_lifecycle_operation_id`
+
+```python
+document_lifecycle_operation_id(*, workspace_id: str, job_id: str, document_key: str, operation: DocumentLifecycleOperation, input_revision: str)
+```
 
 ### Function `enqueue_doc_delete_job`
 
@@ -1596,55 +1592,161 @@ get_doc_job_status(job_id: str) -> DocJobStatus
 register_documentation_jobs(registry: ForgeJobRegistry, repository: ForgeJobRepository, workspace: LocalWorkspace) -> None
 ```
 
+## `contextunity.forge.documentation.models`
+
+Path: `services/forge/src/contextunity/forge/documentation/models.py`
+
+Forge-private canonical detail records for generic document publication.
+
+### Class `ApiDocumentDetail`
+
+```python
+class ApiDocumentDetail
+```
+
+### Class `ApiDocumentRecord`
+
+```python
+class ApiDocumentRecord
+```
+
+### Class `ConfigDocumentDetail`
+
+```python
+class ConfigDocumentDetail
+```
+
+### Class `ConfigDocumentRecord`
+
+```python
+class ConfigDocumentRecord
+```
+
+### Class `MarkdownDocumentDetail`
+
+```python
+class MarkdownDocumentDetail
+```
+
+### Class `MarkdownDocumentRecord`
+
+```python
+class MarkdownDocumentRecord
+```
+
+### Class `ProtoDocumentDetail`
+
+```python
+class ProtoDocumentDetail
+```
+
+### Class `ProtoDocumentRecord`
+
+```python
+class ProtoDocumentRecord
+```
+
+### Class `RunbookDocumentDetail`
+
+```python
+class RunbookDocumentDetail
+```
+
+### Class `RunbookDocumentRecord`
+
+```python
+class RunbookDocumentRecord
+```
+
+### Function `decode_forge_document_record`
+
+```python
+decode_forge_document_record(raw: bytes) -> ForgeDocumentRecord
+```
+
+Accept only canonical Forge-private document record bytes.
+
+### Function `encode_forge_document_record`
+
+```python
+encode_forge_document_record(record: ForgeDocumentRecord) -> bytes
+```
+
+Return the one accepted private detail encoding for a document record.
+
+## `contextunity.forge.documentation.normalization`
+
+Path: `services/forge/src/contextunity/forge/documentation/normalization.py`
+
+Deterministic Forge-private normalization for generic Brain documents.
+
+### Function `normalize_document_records`
+
+```python
+normalize_document_records(*, source_path: str, raw: bytes, input_revision: str, document_key: str) -> tuple[CellSourceRecord, ...]
+```
+
+Build the complete sorted generic manifest for one admitted source file.
+
+## `contextunity.forge.documentation.preflight`
+
+Path: `services/forge/src/contextunity/forge/documentation/preflight.py`
+
+Fail-closed source rediscovery and normalization for the W3 release cutover.
+
+### Function `main`
+
+```python
+main() -> None
+```
+
+Run the preflight as a bounded one-shot process.
+
+### Function `run_document_cutover_preflight`
+
+```python
+run_document_cutover_preflight() -> tuple[int, int]
+```
+
+Rediscover and normalize every configured source without calling Brain.
+
 ## `contextunity.forge.documentation.refresh`
 
 Path: `services/forge/src/contextunity/forge/documentation/refresh.py`
 
-Brain-backed documentation replacement implementation.
+Generic Brain document publication from admitted Forge source bytes.
 
-### Class `RefreshErrorDetail`
-
-```python
-class RefreshErrorDetail
-```
-
-### Class `RefreshRejectedDetail`
+### Class `DocumentIngestClient`
 
 ```python
-class RefreshRejectedDetail
+class DocumentIngestClient
 ```
 
-### Class `RefreshStats`
+### Function `document_workspace_scope`
 
 ```python
-class RefreshStats
+document_workspace_scope(workspace_id: str) -> str
 ```
 
-### Class `RefreshUnchangedDetail`
+Return the canonical Brain scope for one admitted Forge workspace.
+
+### Function `ingest_discovered_document`
 
 ```python
-class RefreshUnchangedDetail
+ingest_discovered_document(*, doc: DiscoveredDoc, brain: DocumentIngestClient, tenant: str, workspace_id: str, workspace_root: Path, max_file_bytes: int, input_revision: str, operation_id, expected_revision_id: | None, reactivate_deleted: bool) -> CellSourceResult
 ```
 
-### Class `RefreshUpdatedDetail`
+Normalize one complete source and apply it through Brain's lifecycle API.
+
+## `contextunity.forge.documentation.refresh.DocumentIngestClient`
+
+Path: `services/forge/src/contextunity/forge/documentation/refresh.py`
+
+### Function `ingest_document`
 
 ```python
-class RefreshUpdatedDetail
+ingest_document(*, command: CellSourceCommand) -> CellSourceResult
 ```
-
-### Function `new_refresh_stats`
-
-```python
-new_refresh_stats() -> RefreshStats
-```
-
-### Function `refresh_discovered_docs`
-
-```python
-refresh_discovered_docs(*, docs: list[DiscoveredDoc], force: bool, brain: BrainClient, tenant: str, max_file_bytes: int, workspace_root: Path, stats: RefreshStats | None = None, expected_revision: str | None = None) -> RefreshStats
-```
-
-Replace changed documentation and remove obsolete deterministic chunks.
 
 ## `contextunity.forge.documentation.service`
 
@@ -1676,7 +1778,7 @@ open_brain_for_refresh() -> AsyncGenerator[BrainClient]
 
 Path: `services/forge/src/contextunity/forge/documentation/sources.py`
 
-Bounded documentation source discovery, admission, and Markdown chunking.
+Bounded document source discovery, admission, and Markdown chunking.
 
 ### Class `DiscoveredDoc`
 
@@ -1692,19 +1794,13 @@ chunk_markdown(text: str) -> list[dict[str, str]]
 
 Split Markdown deterministically and guarantee bounded, lossless chunk content.
 
-### Function `deterministic_chunk_id`
-
-```python
-deterministic_chunk_id(source_path: str, chunk_index: int) -> str
-```
-
 ### Function `discover_docs`
 
 ```python
 discover_docs(*, workspace_path: Path, monorepo_path: Path, librarian_roots: tuple[str, ...], service_filter: str | None = None, paths: list[str] | None = None) -> list[DiscoveredDoc]
 ```
 
-Find Markdown below ContextUnity with deterministic traversal budgets.
+Find admitted source files below ContextUnity with deterministic traversal budgets.
 
 ### Function `read_document_source_bytes`
 
@@ -1752,6 +1848,18 @@ Closed contracts for Forge-local durable maintenance jobs.
 
 ```python
 class ClaimedJob
+```
+
+### Class `DocumentLifecycleReceipt`
+
+```python
+class DocumentLifecycleReceipt
+```
+
+### Class `DocumentLifecycleReceiptInput`
+
+```python
+class DocumentLifecycleReceiptInput
 ```
 
 ### Class `EnqueueResult`
@@ -1981,6 +2089,42 @@ Persist bounded monotonic progress under the active fenced lease.
 Path: `services/forge/src/contextunity/forge/jobs/repository_contract.py`
 
 Shared schema, bounds, and validators for Forge maintenance jobs.
+
+### Function `validate_text`
+
+```python
+validate_text(value: str, *, label: str, maximum: int = {'cls': 'ExprName', 'member': None, 'name': 'MAX_TEXT_CHARS'}) -> str
+```
+
+## `contextunity.forge.jobs.repository_receipts`
+
+Path: `services/forge/src/contextunity/forge/jobs/repository_receipts.py`
+
+Append-only document lifecycle receipt persistence.
+
+### Class `RepositoryReceiptsMixin`
+
+```python
+class RepositoryReceiptsMixin
+```
+
+Own immutable Forge-to-Brain lifecycle linkage.
+
+## `contextunity.forge.jobs.repository_receipts.RepositoryReceiptsMixin`
+
+Path: `services/forge/src/contextunity/forge/jobs/repository_receipts.py`
+
+### Function `latest_document_lifecycle_receipt`
+
+```python
+latest_document_lifecycle_receipt(*, workspace_id: str, document_key: str) -> DocumentLifecycleReceipt | None
+```
+
+### Function `record_document_lifecycle_receipt`
+
+```python
+record_document_lifecycle_receipt(claim: ClaimedJob, *, receipt: DocumentLifecycleReceiptInput) -> DocumentLifecycleReceipt
+```
 
 ## `contextunity.forge.jobs.repository_storage`
 
@@ -2308,161 +2452,11 @@ register(mcp: FastMCP) -> None
 
 Register metadata-only documentation job tools.
 
-## `contextunity.forge.lab.mcp.tools.docs`
-
-Path: `services/forge/src/contextunity/forge/lab/mcp/tools/docs.py`
-
-Documentation query tools over canonical BrainCells.
-
-### Class `DocListItem`
-
-```python
-class DocListItem
-```
-
-### Class `DocSearchItem`
-
-```python
-class DocSearchItem
-```
-
-One bounded semantic documentation search result.
-
-### Class `DocSearchResponse`
-
-```python
-class DocSearchResponse
-```
-
-Byte-bounded semantic search page.
-
-### Class `DocStatsResult`
-
-```python
-class DocStatsResult
-```
-
-### Class `DocumentChunk`
-
-```python
-class DocumentChunk
-```
-
-One documentation chunk returned by the MCP read contract.
-
-### Class `DocumentResponse`
-
-```python
-class DocumentResponse
-```
-
-Stable, non-recursive response for one documentation source.
-
-### Function `doc_stats`
-
-```python
-doc_stats() -> DocStatsResult
-```
-
-Documentation index statistics.
-
-### Function `get_doc`
-
-```python
-get_doc(source_path: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'max_length', 'value': '4096'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Exact repository-relative source_path returned by search_docs.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}], limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'le', 'value': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'MAX_DOC_CHUNKS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum chunks requested; default 32, maximum 64. The response byte budget may return fewer with next_offset.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}] = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_DOC_CHUNKS'}, offset: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'ge', 'value': '0'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'le', 'value': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'MAX_DOC_OFFSET'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}, 'name': 'description', 'value': "'Deterministic chunk offset for pagination; default 0.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'get_doc', 'name': 'Field'}}] = 0) -> DocumentResponse
-```
-
-Get intact chunks within a byte-bounded page; follow next_offset when truncated.
-
-### Function `list_docs`
-
-```python
-list_docs(service: str | None = None, doc_type: str | None = None) -> list[DocListItem]
-```
-
-List indexed documents grouped by source path.
-
-### Function `register`
-
-```python
-register(mcp: FastMCP) -> None
-```
-
-Register documentation query tools on the MCP server.
-
-### Function `search_docs`
-
-```python
-search_docs(query: Annotated[str, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_SEARCH_QUERY_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Semantic documentation query, maximum 4096 characters.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}], service: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_SERVICE_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Optional exact component filter, for example brain, forge, router, or worker.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = None, doc_type: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'min_length', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'max_length', 'value': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'MAX_DOC_TYPE_CHARS'}}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Optional exact documentation-type metadata filter.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = None, limit: Annotated[int, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'ge', 'value': '1'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'le', 'value': '100'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}, 'name': 'description', 'value': "'Maximum results; default 5.'"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprName', 'member': 'search_docs', 'name': 'Field'}}] = 5) -> DocSearchResponse
-```
-
-Return a byte-bounded semantic search page; use get_doc for full chunks.
-
-## `contextunity.forge.lab.mcp.tools.docs_refresh`
-
-Path: `services/forge/src/contextunity/forge/lab/mcp/tools/docs_refresh.py`
-
-Thin adapter for documentation refresh application services.
-
-## `contextunity.forge.lab.mcp.tools.docs_sources`
-
-Path: `services/forge/src/contextunity/forge/lab/mcp/tools/docs_sources.py`
-
-Compatibility adapter for documentation source application contracts.
-
-## `contextunity.forge.lab.mcp.tools.docs_staleness`
-
-Path: `services/forge/src/contextunity/forge/lab/mcp/tools/docs_staleness.py`
-
-Documentation index staleness checks.
-
-### Class `StaleDocResult`
-
-```python
-class StaleDocResult
-```
-
-### Function `check_index_staleness`
-
-```python
-check_index_staleness(brain: BrainClient, *, tenant: str, monorepo_path: Path, workspace_path: Path) -> list[StaleDocResult]
-```
-
-Compare indexed file hashes with sources bounded by the workspace root.
-
 ## `contextunity.forge.lab.mcp.tools.ingestion`
 
 Path: `services/forge/src/contextunity/forge/lab/mcp/tools/ingestion.py`
 
 CLI-owned helpers for bounded documentation ingestion and maintenance.
-
-### Class `CleanupResult`
-
-```python
-class CleanupResult
-```
-
-### Class `DocSourceResult`
-
-```python
-class DocSourceResult
-```
-
-### Function `check_staleness`
-
-```python
-check_staleness() -> list[StaleDocResult]
-```
-
-Compare indexed docs with bounded filesystem sources.
-
-### Function `cleanup_stale`
-
-```python
-cleanup_stale(dry_run: bool = True) -> CleanupResult
-```
-
-Report stale docs; reject deletion until Brain owns that contract.
 
 ### Function `discover_docs_for_refresh`
 
@@ -2479,14 +2473,6 @@ documentation_tenant() -> str
 ```
 
 Return the exact production documentation tenant or fail closed.
-
-### Function `list_doc_sources`
-
-```python
-list_doc_sources(paths: list[str] | None = None) -> list[DocSourceResult]
-```
-
-Preview bounded Markdown sources selected by explicit or configured roots.
 
 ### Function `open_brain_for_refresh`
 
@@ -3081,7 +3067,7 @@ impact(connection, selector: str, depth: int = 3, limit: int = {'cls': 'ExprName
 ### Function `neighbors`
 
 ```python
-neighbors(connection, selector: str, direction: str = 'both', depth: int = 1, limit: int = {'cls': 'ExprName', 'member': None, 'name': 'MAX_GRAPH_NODES'}) -> JsonObject
+neighbors(connection, selector: str, direction: str = 'both', depth: int = 1, limit: int = {'cls': 'ExprName', 'member': None, 'name': 'MAX_GRAPH_NODES'}, *, profile: str | None = None) -> JsonObject
 ```
 
 ### Function `query`
@@ -3101,7 +3087,7 @@ resolve_selector(connection, selector: str) -> list[str]
 ### Function `slice_evidence`
 
 ```python
-slice_evidence(connection, selector: str, limit: int = 80) -> JsonObject
+slice_evidence(connection, selector: str, limit: int = 80, *, profile: str | None = None) -> JsonObject
 ```
 
 Return a bounded evidence slice for an RPC, file, module, or symbol.

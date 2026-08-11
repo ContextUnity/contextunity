@@ -16,6 +16,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CU_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 COMPOSE_FILE="$CU_ROOT/docker-compose.yml"
 ENV_FILE="$CU_ROOT/.env"
+DOCUMENT_WRITER_SERVICES=(forge-jobs forge-mcp forge brain)
+DOCUMENT_CUTOVER_SERVICES=(brain-migrate worker forge-jobs forge-mcp forge brain)
 
 # Colors
 GREEN='\033[0;32m'
@@ -55,8 +57,39 @@ show_help() {
     echo "  ./scripts/cu-docker.sh clean         # Full reset"
 }
 
+requires_document_cutover() {
+    local requested_service="$1"
+    local cutover_service
+    for cutover_service in "${DOCUMENT_CUTOVER_SERVICES[@]}"; do
+        if [ "$requested_service" = "$cutover_service" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+quiesce_document_writers() {
+    echo -e "${YELLOW}🛑 Quiescing canonical document writers before cutover...${NC}"
+    docker compose -f "$COMPOSE_FILE" stop "${DOCUMENT_WRITER_SERVICES[@]}"
+    local running_writers
+    running_writers="$(
+        docker compose -f "$COMPOSE_FILE" ps \
+            --status running \
+            --services \
+            "${DOCUMENT_WRITER_SERVICES[@]}"
+    )"
+    if [ -n "$running_writers" ]; then
+        echo -e "${RED}Canonical document writers remain active; refusing cutover:${NC}" >&2
+        echo "$running_writers" >&2
+        return 1
+    fi
+}
+
 cmd_start() {
     local service="${1:-}"
+    if [ -z "$service" ] || requires_document_cutover "$service"; then
+        quiesce_document_writers
+    fi
     if [ -n "$service" ]; then
         echo -e "${BLUE}🚀 Starting ${service}...${NC}"
         docker compose -f "$COMPOSE_FILE" up -d "$service"

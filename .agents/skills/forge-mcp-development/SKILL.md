@@ -14,8 +14,8 @@ description: Run and operate ContextUnity Forge MCP and Forge CLI for agent-assi
   independent of `XDG_RUNTIME_DIR`, so Codex and Grok discover the same managed
   Brain. Set `CU_FORGE_MCP_RUNTIME_BASE_DIR` only to choose an explicit shared
   alternative.
-- Manual HTTP: run `contextunity local up --mcp`, then connect to `http://127.0.0.1:8301/mcp`. This mode uses the same dedicated Brain endpoint and starts no Router, Worker service, Forge HTTP, or Temporal process.
-- Full local platform/TUI: run `contextunity local up` with a separate `contextunity tui`. Its normal Brain endpoint is separate from the dedicated MCP endpoint.
+- Manual HTTP: run `contextunity local mcp --http`, then connect to `http://127.0.0.1:8301/mcp`. This mode uses the same dedicated Brain endpoint and starts no Router, Worker service, Forge HTTP, or Temporal process.
+- Full local platform/TUI: run `contextunity local up` with a separate `contextunity tui`. It never starts MCP; its normal Brain endpoint is separate from the dedicated MCP endpoint.
 - Create credentials only with `contextunity local init` or `contextunity local auth login`. Forge/MCP may forward them but must never mint them.
 - The MCP launcher owns the in-process Worker PATH L `_doc` enrichment loop. It calls its Brain subprocess through gRPC; only Brain opens `CU_BRAIN_SQLITE_PATH`.
 

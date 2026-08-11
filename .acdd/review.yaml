@@ -5,18 +5,25 @@ artifactDir: artifacts
 gates:
   review/v1:
     checks:
-      # Host launch template (fingerprinted; acdd review registers the finished transcript).
-      # Expand placeholders, run the review host from this ContextUnity git root, then:
-      #   acdd review … --transcript <path> --author-uuid … --reviewer-uuid …
-      # Placeholders: {document}, {evidenceId}, {reviewerSessionUuid}, {prompt}.
-      # Scope = settled Build tree in THIS repo. Planner task markdown was already
-      # covered by contract-verify; do not invent a dual-repo Pi session.
+      # HEAVY: native Shell only; poll `review-agents status --run-id` every 60–120s.
+      #
+      # BEFORE start — edit `.acdd/review-start.json` in place (same file argv uses):
+      #   sources[0].scope.paths = active review scope (repo-relative POSIX paths).
+      #   FORBIDDEN for task review: paths: [] or ["."]  → v2 captures the WHOLE tree.
+      # How to build paths (union, dedupe, keep dirs/files as declared):
+      #   1) active Plan write-union: every non-superseded subtask `writes[]`
+      #   2) plus task SCOPE / matrix owners already listed for review
+      #   3) plus dirty paths under those Inputs (`git status -u -- <writes…>`)
+      #      when the write is a directory and the settled tree is narrower
+      # Do NOT invent extra packages. Do NOT pass the whole monorepo.
+      # includeUntracked: true stays; only paths change per launch.
+      # objective / verification / cwd: leave unless the task names a narrower gate.
       independent-review:
         cwd: .
         argv:
-          - node
-          - plugins/pi-review-agents/bin/pi-review.mjs
-          - --print
-          - --session-id
-          - "{reviewerSessionUuid}"
-          - "{prompt}"
+          - review-agents
+          - --cwd
+          - /home/oleksii/ContextUnity/contextunity
+          - start
+          - --json
+          - .acdd/review-start.json

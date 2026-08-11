@@ -101,8 +101,13 @@ def extract_proto(path: Path, relative: str, module_id: str, facts: Facts) -> No
         if match := RPC_RE.search(text):
             name, request, response = match.groups()
             rpc_id = f"rpc:{relative}:{line_number}:{name}"
-            qualname = f"{service}.{name}" if service else name
-            details = {"request_type": request, "response_type": response}
+            qualname = ".".join(part for part in (package, service, name) if part)
+            details = {
+                "package": package,
+                "request_type": request,
+                "response_type": response,
+                "service": service or "",
+            }
             facts.node(
                 Node(
                     rpc_id,

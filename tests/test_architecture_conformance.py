@@ -935,10 +935,16 @@ def test_braincell_legacy_public_surface_cannot_reappear() -> None:
     ]
     for filepath in runtime_files:
         content = filepath.read_text(encoding="utf-8", errors="replace")
-        tree = ast.parse(content, filename=str(filepath))
         for name in retired:
             if re.search(rf"\b{re.escape(name)}\b", content):
                 violations.append(f"{filepath.relative_to(MONOREPO_ROOT)}:{name}")
+        needs_ast_scan = any(name in content for name in retired_call_names) or (
+            filepath.is_relative_to(brain_sdk_root)
+            and any(name in content for name in ("search", "upsert", "query_memory"))
+        )
+        if not needs_ast_scan:
+            continue
+        tree = ast.parse(content, filename=str(filepath))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 function = node.func

@@ -15,6 +15,7 @@ if env_file.exists():
     load_dotenv(env_file)
 
 from contextunity.brain.core.config import get_env  # noqa: E402
+from contextunity.core.config.env import read_credential
 
 config = context.config
 
@@ -23,9 +24,10 @@ if config.config_file_name is not None:
 
 
 def _get_url() -> str:
-    # Check multiple possible environment variables
+    # systemd-creds is the production authority; local environment/config
+    # remains the development fallback.
     url = (
-        get_env("POSTGRES_DSN")
+        read_credential("postgres_dsn")
         or get_env("BRAIN_DATABASE_URL")
         or config.get_main_option("sqlalchemy.url")
     )

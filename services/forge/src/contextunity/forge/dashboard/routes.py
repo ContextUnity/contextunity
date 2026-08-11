@@ -95,9 +95,9 @@ async def agents_list(request: Request) -> JSONResponse | object:
 
 
 async def agent_detail(request: Request) -> JSONResponse | object:
-    """Agent detail page — GET /agents/{pk:int}/"""
-    pk = int(request.path_params["pk"])
-    ctx = await agent_detail_context(pk, tenant_id=_dashboard_tenant_id(request))
+    """Agent detail page — GET /agents/{agent_id}/."""
+    agent_id = str(request.path_params["agent_id"])
+    ctx = await agent_detail_context(agent_id, tenant_id=_dashboard_tenant_id(request))
     spec = build_agent_detail_spec(ctx)
     return await render_dashboard_page(
         request,
@@ -288,9 +288,9 @@ routes: list[Route] = [
     Route("/grid/preferences/", save_grid_prefs, methods=["POST"], name="api_grid_preferences"),
     Route("/", dashboard_index, name="dashboard_index"),
     Route("/agents/", agents_list, name="agents_list"),
-    Route("/agents/{pk:int}/", agent_detail, name="agent_detail"),
     Route("/agents/hierarchy/", agent_hierarchy, name="agent_hierarchy"),
     Route("/agents/hierarchy/{trace_id}/", agent_hierarchy, name="agent_hierarchy_by_trace"),
+    Route("/agents/{agent_id}/", agent_detail, name="agent_detail"),
     Route("/memory/", memory_stats, name="memory_stats"),
     Route("/traces/", traces_search, name="traces_search"),
     Route("/traces/{trace_id}", trace_detail, name="trace_detail_noslash"),

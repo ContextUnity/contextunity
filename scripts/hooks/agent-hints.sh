@@ -47,25 +47,37 @@ _agent_hint_pyright() {
 EOF
 }
 
+# Printed before basedpyright runs (proactive; agents often only watch live output).
+_agent_hint_pyright_before() {
+  cat <<'EOF'
+🤖 AGENT — basedpyright (strict 0/0)
+Forbidden escape hatches: Any, cast(), # type: ignore / # pyright: ignore.
+Fix types at the boundary (narrowing / Protocol / typed payloads), do not suppress.
+EOF
+}
+
 _agent_hint_pytest() {
   cat <<'EOF'
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 🤖 AGENT HINT — pytest (staged areas) failed (exit bit +8)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-1. Reproduce the exact failure first:
-   uv run --all-packages pytest <failed-test-or-dir> -vv --tb=short
-2. Classify the broken contract before editing:
+1. Reproduce the exact failure first (quiet, then short TB):
+   UV_CACHE_DIR=/tmp/contextunity-uv-cache \\
+     uv run --all-packages pytest <failed-test-or-dir> --lf -q --tb=short
+   Use -vv only if the short traceback is still opaque — once, then revert to -q.2. Classify the broken contract before editing:
    import/runtime, payload/schema, tenant/security, persistence, or behavior.
 3. Fix behavior, not assertions. Do not use skip/xfail or broad mocks to pass.
 4. Prove the test covers the bug:
    - the test must fail on the buggy implementation
    - add the smallest regression test for the contract
    - include boundary-value cases when the bug is a branch/guard issue
-5. Typing/security touch: also run
+5. Typing/security/exceptions touch: also run
     packages/core/tests/test_contract_boundaries.py
     packages/core/tests/test_security.py
+    packages/core/tests/test_exceptions_contract.py
    tests/test_architecture_conformance.py
+   Domain raises must be ContextUnityError (+ @register_error), not ValueError/Exception.
 6. Critical contract/router/security changes: run mutation tests when practical:
    scripts/gremlins-changed.sh
    If mutants survive, add targeted tests or document equivalent mutants.

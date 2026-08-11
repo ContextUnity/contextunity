@@ -16,6 +16,7 @@ from pydantic import TypeAdapter
 from contextunity.brain.core.exceptions import (
     BrainStorageError,
 )
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ._cell_edges_common import (
     cell_visible,
@@ -62,7 +63,8 @@ class SqliteCellEdgeValidationLayer(SqliteCellEdgeProjectionLayer):
                 identifier = str(ref.id)
                 if ref.kind == "brain_cell":
                     row = db.execute(
-                        "SELECT user_id, visibility FROM cells WHERE tenant_id = ? AND id = ?",
+                        "SELECT user_id, visibility FROM cells WHERE tenant_id = ? AND id = ? "
+                        f"AND {CELL_CURRENTNESS_SQL}",
                         (tenant_id, identifier),
                     ).fetchone()
                     if row is None or not cell_visible(row, user_id):

@@ -51,6 +51,7 @@ class MemorySynthesisObserver:
         self,
         *,
         tenant_id: str,
+        project_id: str,
         run_id: UUID,
         client: BrainSynthesisClient,
         udb_enabled: bool,
@@ -65,6 +66,7 @@ class MemorySynthesisObserver:
                 f"contextunity:memory-synthesis:{tenant_id}:{run_id}:trace",
             ),
         )
+        self._project_id = project_id
         self._client = client
         self._udb_enabled = udb_enabled
         self._max_attempts = max_attempts
@@ -310,7 +312,7 @@ class MemorySynthesisObserver:
             "agent_id": _TRACE_AGENT,
             "session_id": None,
             "user_id": None,
-            "project_id": self._run.tenant_id,
+            "project_id": self._project_id,
             "graph_name": _TRACE_GRAPH,
             "terminal_status": "failed" if negative else "succeeded",
             "terminal_reason": "failed" if negative else "verified_success",

@@ -85,12 +85,62 @@ def test_write_contract_fingerprint_covers_admission_guard(
 def test_write_contract_package_inventory_resolves_only_exact_files() -> None:
     from contextunity.cli.local import mcp_brain_runtime as runtime
 
+    assert dict(runtime._WRITE_CONTRACT_SOURCES)["contextunity.forge.documentation"] == (
+        "__init__.py",
+        "contracts.py",
+        "jobs.py",
+        "models.py",
+        "normalization.py",
+        "refresh.py",
+        "service.py",
+        "sources.py",
+    )
     for module_name, relative_paths in runtime._WRITE_CONTRACT_SOURCES:
         signature = runtime._source_signature(module_name, relative_paths)
         expected_names = relative_paths or (signature[0][1],)
 
         assert tuple(item[1] for item in signature) == expected_names
         assert all(len(item[2]) == 64 for item in signature)
+
+
+@pytest.mark.parametrize("relative_path", ("models.py", "normalization.py"))
+def test_write_contract_fingerprint_covers_document_normalization_dependencies(
+    monkeypatch: pytest.MonkeyPatch,
+    relative_path: str,
+) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    documentation_module = "contextunity.forge.documentation"
+    signatures = {
+        module_name: [
+            (module_name, path, "baseline") for path in relative_paths or ("module.py",)
+        ]
+        for module_name, relative_paths in runtime._WRITE_CONTRACT_SOURCES
+    }
+
+    def embedding_profile() -> dict[str, object]:
+        return {"model": "test"}
+
+    def source_signature(
+        module_name: str,
+        _relative_paths: tuple[str, ...],
+    ) -> list[tuple[str, str, str]]:
+        return signatures[module_name]
+
+    monkeypatch.setattr(runtime, "_embedding_profile", embedding_profile)
+    monkeypatch.setattr(
+        runtime,
+        "_source_signature",
+        source_signature,
+    )
+
+    before = runtime._runtime_fingerprint()
+    signatures[documentation_module] = [
+        (module_name, path, "changed" if path == relative_path else digest)
+        for module_name, path, digest in signatures[documentation_module]
+    ]
+
+    assert runtime._runtime_fingerprint() != before
 
 
 def test_write_contract_fingerprint_covers_all_admission_callers() -> None:
@@ -165,6 +215,10 @@ def test_two_leases_share_one_brain_and_last_release_stops_it(
     second = runtime.acquire_brain_lease("127.0.0.1:50151", runtime_dir=tmp_path)
 
     assert starts == [7101]
+    assert first.runtime_alive()
+    reachable = False
+    assert not first.runtime_alive()
+    reachable = True
     first.release()
     assert stops == []
     second.release()
@@ -319,7 +373,7 @@ def test_different_write_contract_attaches_without_restarting_managed_brain(
     lease.release()
 
 
-def test_releasing_active_lease_promotes_oldest_remaining_write_contract(
+def test_releasing_active_writer_withholds_incompatible_borrower_promotion(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -327,48 +381,62 @@ def test_releasing_active_lease_promotes_oldest_remaining_write_contract(
 
     endpoint = "127.0.0.1:50151"
     state_path = runtime.runtime_state_path(endpoint, runtime_dir=tmp_path)
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(
-        json.dumps(
-            {
-                "schema": 1,
-                "endpoint": endpoint,
-                "fingerprint": "sha256:old",
-                "pid": 7001,
-                "process_identity": "proc-7001",
-                "leases": {
-                    "active": {
-                        "pid": 7101,
-                        "process_identity": "proc-7101",
-                        "write_contract": "sha256:old",
-                        "client_name": "cursor-agent",
-                        "acquired_order": 1,
-                    },
-                    "next": {
-                        "pid": 7102,
-                        "process_identity": "proc-7102",
-                        "write_contract": "sha256:next",
-                        "client_name": "pi",
-                        "acquired_order": 2,
-                    },
-                },
-                "lease_sequence": 2,
-            }
-        )
-    )
-    monkeypatch.setattr(runtime, "_process_identity", lambda pid: f"proc-{pid}")
+    fingerprint = "sha256:old"
+    reachable = False
+    starts: list[int] = []
 
-    runtime.BrainLease(
-        endpoint=endpoint,
-        lease_id="active",
-        runtime_dir=tmp_path,
-        started=False,
-    ).release()
+    def probe(_endpoint: str) -> tuple[bool, str]:
+        return reachable, "ready" if reachable else "down"
+
+    def start(_log_path: Path) -> _FakeProcess:
+        nonlocal reachable
+        pid = 7001 + len(starts)
+        starts.append(pid)
+        reachable = True
+        return _FakeProcess(pid)
+
+    def stop(_pid: int, _identity: str) -> None:
+        nonlocal reachable
+        reachable = False
+
+    monkeypatch.setattr(runtime, "check_endpoint_reachable", probe)
+    monkeypatch.setattr(runtime, "_runtime_fingerprint", lambda: fingerprint)
+    monkeypatch.setattr(runtime, "_process_identity", lambda pid: f"proc-{pid}")
+    monkeypatch.setattr(runtime, "_start_brain", start)
+    monkeypatch.setattr(runtime, "_stop_managed_process", stop)
+
+    active = runtime.acquire_brain_lease(endpoint, runtime_dir=tmp_path)
+    assert active.write_enabled is True
+
+    fingerprint = "sha256:next"
+    first_borrower = runtime.acquire_brain_lease(endpoint, runtime_dir=tmp_path)
+    second_borrower = runtime.acquire_brain_lease(endpoint, runtime_dir=tmp_path)
+    assert first_borrower.write_enabled is False
+    assert second_borrower.write_enabled is False
+
+    active.release()
 
     state = json.loads(state_path.read_text())
     assert state["pid"] == 7001
-    assert state["fingerprint"] == "sha256:next"
-    assert set(state["leases"]) == {"next"}
+    assert state["fingerprint"] == "sha256:old"
+    assert set(state["leases"]) == {first_borrower.lease_id, second_borrower.lease_id}
+    assert first_borrower.write_enabled is False
+    assert second_borrower.write_enabled is False
+
+    next_borrower = runtime.acquire_brain_lease(endpoint, runtime_dir=tmp_path)
+    assert next_borrower.write_enabled is False
+    assert json.loads(state_path.read_text())["fingerprint"] == "sha256:old"
+
+    first_borrower.release()
+    second_borrower.release()
+    next_borrower.release()
+    assert not state_path.exists()
+
+    controlled = runtime.acquire_brain_lease(endpoint, runtime_dir=tmp_path)
+    assert starts == [7001, 7002]
+    assert controlled.write_enabled is True
+    assert json.loads(state_path.read_text())["fingerprint"] == "sha256:next"
+    controlled.release()
 
 
 def test_started_brain_is_stopped_when_state_publication_is_interrupted(

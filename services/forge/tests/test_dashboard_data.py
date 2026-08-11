@@ -323,7 +323,7 @@ async def test_agent_detail_maps_traces(tmp_path: Path) -> None:
             error_count=0,
         )
     )
-    ctx = await agent_detail_context(42, store=store, client=fake)
+    ctx = await agent_detail_context("42", store=store, client=fake)
     assert ctx["agent"] is not None
     assert ctx["stats"]["total"] == 1
     assert ctx["stats"]["total_tokens"] == 100

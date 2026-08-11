@@ -89,7 +89,7 @@ async def test_same_token_worker_and_router_roundtrips(
     )
     monkeypatch.setattr(node_module, "_resolve_tenant_id", lambda _t: "tenant-1")
     monkeypatch.setattr(node_module, "build_execution_token", lambda *args, **kwargs: args[0])
-    monkeypatch.setattr(finalizer_module, "log_execution_trace", _noop_log)
+    monkeypatch.setattr(finalizer_module, "finalize_terminal_trace", _noop_log)
     monkeypatch.setattr(runtime_evidence_module, "get_core_config", lambda: RouterConfig())
     verified_router_token = ContextToken(
         token_id="inproc-cross-router-token",

@@ -6,15 +6,14 @@ from uuid import uuid4
 
 import pytest
 
-from contextunity.brain.core.exceptions import BrainCellDataContractError
 from contextunity.brain.storage.postgres import PostgresBrainStore
 
 
 @pytest.mark.asyncio
-async def test_postgres_startup_rejects_legacy_null_hash_without_rewriting(
+async def test_postgres_startup_rejects_content_hash_schema_tampering_without_rewriting(
     brain_test_dsn: str,
 ) -> None:
-    from psycopg import AsyncConnection, sql
+    from psycopg import AsyncConnection, errors, sql
 
     schema = f"braincell_hash_preflight_{uuid4().hex}"
     store = PostgresBrainStore(
@@ -24,7 +23,7 @@ async def test_postgres_startup_rejects_legacy_null_hash_without_rewriting(
         pool_max_size=1,
     )
     try:
-        await store.ensure_schema()
+        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
     finally:
         await store.close()
 
@@ -52,8 +51,11 @@ async def test_postgres_startup_rejects_legacy_null_hash_without_rewriting(
         pool_max_size=1,
     )
     try:
-        with pytest.raises(BrainCellDataContractError):
-            await restarted.ensure_schema()
+        with pytest.raises(
+            errors.RaiseException,
+            match="malformed canonical lifecycle blocks runtime bootstrap",
+        ):
+            await restarted.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
     finally:
         await restarted.close()
 

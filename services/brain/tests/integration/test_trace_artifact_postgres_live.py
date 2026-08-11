@@ -62,7 +62,7 @@ async def test_postgres_artifact_reserve_finalize_read_purge_cas() -> None:
         digest="hmac-sha256:" + "b" * 64,
     )
     try:
-        await store.ensure_schema(vector_dim=8)
+        await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
         created = await store.reserve_execution_trace_artifact(
             envelope=request,
             lifecycle_profile_id="trace-artifacts-standard",

@@ -7,11 +7,14 @@ import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Literal
 from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
 from backend_contract_cell_support import assert_cell_contract
+from contextunity.core import ContextToken, ContextUnit, contextunit_pb2
 from contextunity.core.braincell_identity import (
     braincell_identity_input,
     canonical_braincell_content_hash,
@@ -22,19 +25,30 @@ from contextunity.core.cell_edges import (
     CreateCellEdgeMutation,
     CreateCellEdgesInput,
     TraverseCellGraphInput,
+    UuidCellEdgeEvidenceRef,
 )
 from contextunity.core.cell_source import (
+    BookPresentation,
+    BookSourceRef,
     CellSourceCommand,
     CellSourceRecord,
     CellSourceResult,
     CellSourceSubject,
     DeleteCellSourceCommand,
     DocumentationPresentation,
-    DocumentationSourceRef,
+    DocumentSourceRef,
     KnowledgePresentation,
     KnowledgeSourceRef,
     NormalizationProfile,
+    QaPresentation,
+    QaSourceRef,
+    VideoPresentation,
+    VideoSourceRef,
+    WebPresentation,
+    WebSourceRef,
+    cell_source_command_hash,
 )
+from contextunity.core.permissions import Permissions
 from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
 from contextunity.core.udb import (
     DebugCaseQuery,
@@ -59,10 +73,14 @@ from contextunity.brain.search_cells import (
     BrainSearchCellsStore,
     SearchCellsStorageQuery,
 )
+from contextunity.brain.service.handlers import cell_write
+from contextunity.brain.service.handlers.cell_write import CellWriteHandlersMixin
 from contextunity.brain.source_lifecycle import SourceLifecycleUseCase
+from contextunity.brain.storage.admin_factory import create_admin_ops
 from contextunity.brain.storage.contracts import BrainStorageProtocol
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.schema import build_rls_sql, build_schema_sql
+from contextunity.brain.storage.postgres.store.helpers import fetch_all
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.brain.storage.sqlite.schema import build_core_ddl
 
@@ -71,6 +89,155 @@ _SOURCE_AUTHORITY_TABLES = {
     "cell_source_revisions",
     "cell_source_revision_cells",
 }
+
+
+class _CellWriteService(CellWriteHandlersMixin):
+    pass
+
+
+async def _assert_allowlisted_profile_kind_pairs(
+    store: BrainStorageProtocol,
+    *,
+    tenant_id: str,
+) -> None:
+    cases = (
+        (
+            KnowledgeSourceRef(source_key="profile-proof-knowledge"),
+            KnowledgePresentation(filename="knowledge.md"),
+            "knowledge",
+        ),
+        (
+            BookSourceRef(book_key="profile-proof-book"),
+            BookPresentation(book_title="Profile Proof Book"),
+            "book",
+        ),
+        (
+            QaSourceRef(session_key="profile-proof-qa"),
+            QaPresentation(question="Question", answer="Answer"),
+            "qa",
+        ),
+        (
+            VideoSourceRef(video_id="profile-proof-video"),
+            VideoPresentation(video_id="profile-proof-video"),
+            "video",
+        ),
+        (
+            WebSourceRef(crawl_seed_url="https://example.test/profile-proof"),
+            WebPresentation(url="https://example.test/profile-proof"),
+            "web",
+        ),
+        (
+            DocumentSourceRef(source_path="docs/profile-proof.md"),
+            DocumentationPresentation(
+                source_path="docs/profile-proof.md",
+                symbol="profile-proof",
+                doc_type="architecture",
+            ),
+            "documentation-symbols",
+        ),
+    )
+    subject = CellSourceSubject(tenant_id=tenant_id)
+    for index, (source, presentation, profile_id) in enumerate(cases):
+        result = await store.apply_cell_source_command(
+            command=CellSourceCommand(
+                operation_id=uuid4(),
+                subject=subject,
+                expected_revision_id=None,
+                source=source,
+                scope_path=f"profile.proof_{index}",
+                visibility="tenant",
+                normalization_profile=NormalizationProfile(
+                    profile_id=profile_id,
+                    profile_version="1.0.0",
+                ),
+                records=(
+                    CellSourceRecord(
+                        record_key="root",
+                        search_text=f"{profile_id} allowlist proof",
+                        presentation=presentation,
+                    ),
+                ),
+            ),
+            producer_source_type="documentation"
+            if profile_id == "documentation-symbols"
+            else "manual",
+        )
+        assert result.outcome == "created"
+
+
+async def _assert_production_handler_purge(
+    store: BrainStorageProtocol,
+    *,
+    tenant_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = KnowledgeSourceRef(source_key="production-handler-purge")
+    subject = CellSourceSubject(tenant_id=tenant_id)
+    created = await store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            expected_revision_id=None,
+            source=source,
+            scope_path="purge.production_handler",
+            visibility="tenant",
+            normalization_profile=NormalizationProfile(
+                profile_id="knowledge",
+                profile_version="1.0.0",
+            ),
+            records=(
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="production handler purge proof",
+                    presentation=KnowledgePresentation(filename="purge-proof.txt"),
+                ),
+            ),
+        ),
+        producer_source_type="manual",
+    )
+    configured = BrainConfig(
+        source_lifecycle=SourceLifecycleConfig(
+            purge_enabled=True,
+            max_dependency_rows=50_000,
+        )
+    )
+    set_core_config(configured)
+    monkeypatch.setattr(cell_write, "get_core_config", lambda: configured)
+    monkeypatch.setattr(
+        cell_write,
+        "extract_token_from_context",
+        lambda _context: ContextToken(
+            token_id="authorized-purge-client",
+            permissions=(Permissions.BRAIN_WRITE, Permissions.BRAIN_PURGE),
+            allowed_tenants=(tenant_id,),
+        ),
+    )
+    service = _CellWriteService.__new__(_CellWriteService)
+    service.storage = store
+    service.embedder = None
+    request = ContextUnit(
+        payload={
+            "schema": "contextunity.cell-source-delete/v1",
+            "operation_id": str(uuid4()),
+            "subject": {"tenant_id": tenant_id, "user_id": None},
+            "source": {
+                "source_family": "ingestion",
+                "ingestion_kind": "knowledge",
+                "source_key": "production-handler-purge",
+            },
+            "scope_path": "purge.production_handler",
+            "expected_revision_id": str(created.revision_id),
+            "purge": True,
+        }
+    ).to_protobuf(contextunit_pb2)
+    try:
+        response = await service.DeleteDocument(request, SimpleNamespace())
+        result = ContextUnit.from_protobuf(response).payload
+        assert result["outcome"] == "purged"
+        assert result["state"] == "purged"
+        assert await store.query_cells(tenant_id=tenant_id) == []
+    finally:
+        reset_core_config()
 
 
 def test_source_lifecycle_schema_has_exact_authority_tables_and_postgres_rls() -> None:
@@ -88,6 +255,24 @@ def test_source_lifecycle_schema_has_exact_authority_tables_and_postgres_rls() -
     for table_name in _SOURCE_AUTHORITY_TABLES:
         assert f"ALTER TABLE IF EXISTS {table_name} ENABLE ROW LEVEL SECURITY" in rls_ddl
         assert f"ALTER TABLE IF EXISTS {table_name} FORCE ROW LEVEL SECURITY" in rls_ddl
+    select_policy = next(
+        statement
+        for statement in build_rls_sql()
+        if "CREATE POLICY cells_tenant_isolation_select ON cells" in statement
+    )
+    assert "JOIN cell_source_revision_cells AS current_manifest" in select_policy
+    assert "current_source.current_revision_id = cells.source_revision_id" in select_policy
+    assert "current_source.state = 'active'" in select_policy
+    for table_name in ("cell_source_revisions", "cell_source_revision_cells"):
+        source_policy = next(
+            statement
+            for statement in build_rls_sql()
+            if f"CREATE POLICY {table_name}_tenant_isolation_select ON {table_name}" in statement
+        )
+        assert "FROM cell_sources AS source" in source_policy
+        assert "source.visibility = 'tenant'" in source_policy
+        assert f"{table_name}_tenant_isolation_insert" in source_policy
+        assert "source.user_id IS NULL" in source_policy
 
 
 def _unregistered_profile_command(*, profile_id: str) -> CellSourceCommand:
@@ -161,7 +346,7 @@ async def postgres_store(brain_test_dsn: str) -> PostgresBrainStore:
     schema = f"backend_contract_{uuid4().hex}"
     store = PostgresBrainStore(dsn=dsn, schema=schema, pool_min_size=1, pool_max_size=1)
     try:
-        await store.ensure_schema()
+        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
         yield store
     finally:
         try:
@@ -338,6 +523,72 @@ async def _assert_embedding_transition_contract(
     assert repeated == {"status": "failed", "attempt": 2, "idempotent": True}
 
 
+async def _revision_adapter_evidence(
+    store: BrainStorageProtocol,
+    *,
+    revision_id: UUID,
+) -> tuple[str, str, str]:
+    """Read the server-resolved evidence plus prove no public detail reached the manifest."""
+    if isinstance(store, SqliteBrainStore):
+        with store.get_sqlite_connection() as connection:
+            revision = connection.execute(
+                "SELECT resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest "
+                "FROM cell_source_revisions WHERE revision_id = ?",
+                (str(revision_id),),
+            ).fetchone()
+            details = connection.execute(
+                "SELECT adapter_detail FROM cell_source_revision_cells WHERE revision_id = ?",
+                (str(revision_id),),
+            ).fetchall()
+        if revision is None:
+            raise AssertionError("Source revision was not persisted")
+        name, version, digest = tuple(revision)
+        if (
+            not isinstance(name, str)
+            or not isinstance(version, str)
+            or not isinstance(digest, str)
+            or any(detail[0] is not None for detail in details)
+        ):
+            raise AssertionError("Source revision did not preserve trusted adapter evidence")
+        return name, version, digest
+
+    if isinstance(store, PostgresBrainStore):
+        async with await store.tenant_connection("_doc") as connection:
+            revisions = await fetch_all(
+                connection,
+                """
+                SELECT resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest
+                FROM cell_source_revisions
+                WHERE revision_id = %(revision_id)s
+                """,
+                {"revision_id": str(revision_id)},
+            )
+            details = await fetch_all(
+                connection,
+                """
+                SELECT adapter_detail FROM cell_source_revision_cells
+                WHERE revision_id = %(revision_id)s
+                """,
+                {"revision_id": str(revision_id)},
+            )
+        if len(revisions) != 1:
+            raise AssertionError("Source revision was not persisted")
+        revision = revisions[0]
+        name = revision.get("resolved_adapter_name")
+        version = revision.get("resolved_adapter_version")
+        digest = revision.get("resolved_adapter_digest")
+        if (
+            not isinstance(name, str)
+            or not isinstance(version, str)
+            or not isinstance(digest, str)
+            or any(detail.get("adapter_detail") is not None for detail in details)
+        ):
+            raise AssertionError("Source revision did not preserve trusted adapter evidence")
+        return name, version, digest
+
+    raise AssertionError("Unsupported lifecycle storage backend")
+
+
 async def _assert_source_lifecycle_contract(
     store: BrainStorageProtocol,
     *,
@@ -443,6 +694,26 @@ async def _assert_source_lifecycle_contract(
         command=private_command,
         producer_source_type="manual",
     )
+    owner_receipt = await store.get_cell_source_replay(
+        tenant_id=tenant_id,
+        user_id="private-owner",
+        operation_id=str(private_command.operation_id),
+        command_hash=cell_source_command_hash(private_command),
+        producer_source_type="manual",
+    )
+    assert owner_receipt is not None
+    assert owner_receipt.replayed is True
+    assert owner_receipt.revision_id == private_created.revision_id
+    assert (
+        await store.get_cell_source_replay(
+            tenant_id=tenant_id,
+            user_id="same-tenant-other-user",
+            operation_id=str(private_command.operation_id),
+            command_hash=cell_source_command_hash(private_command),
+            producer_source_type="manual",
+        )
+        is None
+    )
     with pytest.raises(SourceLifecycleStateError, match="widen visibility"):
         await store.apply_cell_source_command(
             command=private_command.model_copy(
@@ -461,8 +732,8 @@ async def _assert_source_lifecycle_contract(
     )
     assert [row["content"] for row in private_rows] == ["private source revision"]
 
-    documentation_path = f"docs/managed-{uuid4().hex}.md"
-    documentation_source = DocumentationSourceRef(source_path=documentation_path)
+    source_path = f"docs/managed-{uuid4().hex}.md"
+    documentation_source = DocumentSourceRef(source_path=source_path)
     documentation_created = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
@@ -480,7 +751,7 @@ async def _assert_source_lifecycle_contract(
                     record_key="root",
                     search_text="managed documentation source",
                     presentation=DocumentationPresentation(
-                        source_path=documentation_path,
+                        source_path=source_path,
                         symbol="root",
                         doc_type="architecture",
                     ),
@@ -493,20 +764,75 @@ async def _assert_source_lifecycle_contract(
         tenant_id="_doc",
         scope_path="docs.managed",
     )
-    legacy_delete = await store.delete_documentation_cells(
-        tenant_id="_doc",
-        targets=[
-            (
-                str(managed_documentation["id"]),
-                str(managed_documentation["content_hash"]),
-            )
-        ],
-    )
-    assert legacy_delete == {"status": "conflict", "deleted_count": 0, "expected_count": 1}
-    assert (
-        await store.get_cell(tenant_id="_doc", cell_id=str(managed_documentation["id"])) is not None
-    )
     assert documentation_created.state == "active"
+    adapter_evidence = await _revision_adapter_evidence(
+        store,
+        revision_id=documentation_created.revision_id,
+    )
+    assert adapter_evidence[:2] == ("forge-document-normalizer", "1.0.0")
+    assert adapter_evidence[2].startswith("sha256:")
+    other_documentation_created = await store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=CellSourceSubject(tenant_id="_doc"),
+            expected_revision_id=None,
+            source=documentation_source,
+            scope_path="docs.other",
+            visibility="tenant",
+            normalization_profile=NormalizationProfile(
+                profile_id="documentation-symbols",
+                profile_version="1.0.0",
+            ),
+            records=(
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="other workspace documentation source",
+                    presentation=DocumentationPresentation(
+                        source_path=source_path,
+                        symbol="root",
+                        doc_type="architecture",
+                    ),
+                ),
+            ),
+        ),
+        producer_source_type="documentation",
+    )
+    [other_documentation] = await store.query_cells(
+        tenant_id="_doc",
+        scope_path="docs.other",
+    )
+    assert documentation_created.source_id != other_documentation_created.source_id
+    assert other_documentation_created.state == "active"
+    with pytest.raises(StaleSourceRevisionError):
+        await store.delete_cell_source(
+            command=DeleteCellSourceCommand(
+                operation_id=uuid4(),
+                subject=CellSourceSubject(tenant_id="_doc"),
+                source=documentation_source,
+                scope_path="docs.managed",
+                expected_revision_id=other_documentation_created.revision_id,
+            ),
+            producer_source_type="documentation",
+        )
+    with pytest.raises(StaleSourceRevisionError):
+        await store.purge_cell_source(
+            command=DeleteCellSourceCommand(
+                operation_id=uuid4(),
+                subject=CellSourceSubject(tenant_id="_doc"),
+                source=documentation_source,
+                scope_path="docs.managed",
+                expected_revision_id=other_documentation_created.revision_id,
+                purge=True,
+            ),
+            producer_source_type="documentation",
+            max_dependency_rows=100,
+        )
+    assert [
+        row["id"] for row in await store.query_cells(tenant_id="_doc", scope_path="docs.managed")
+    ] == [managed_documentation["id"]]
+    assert [
+        row["id"] for row in await store.query_cells(tenant_id="_doc", scope_path="docs.other")
+    ] == [other_documentation["id"]]
     if isinstance(store, SqliteBrainStore):
         connection = store._get_connection()
         try:
@@ -538,6 +864,10 @@ async def _assert_source_lifecycle_contract(
         == frozenset()
     )
     assert await store.get_cell(tenant_id="_doc", cell_id=str(managed_documentation["id"])) is None
+    assert await store.current_cell_ids(
+        tenant_id="_doc",
+        cell_ids=[str(other_documentation["id"])],
+    ) == frozenset({str(other_documentation["id"])})
 
     current_rows = await store.query_cells(tenant_id=tenant_id, scope_path="parity.source")
     assert [row["content"] for row in current_rows] == ["second canonical source revision"]
@@ -546,6 +876,7 @@ async def _assert_source_lifecycle_contract(
             operation_id=uuid4(),
             subject=subject,
             source=source,
+            scope_path="parity.source",
             expected_revision_id=replaced.revision_id,
         ),
         producer_source_type="manual",
@@ -593,6 +924,7 @@ async def _assert_source_lifecycle_contract(
         operation_id=uuid4(),
         subject=subject,
         source=source,
+        scope_path="parity.source",
         expected_revision_id=reactivated.revision_id,
         purge=True,
     )
@@ -638,6 +970,13 @@ async def test_sqlite_business_contract(sqlite_store: SqliteBrainStore) -> None:
     await _assert_embedding_transition_contract(sqlite_store, tenant_id=tenant_id)
     await _assert_udb_mutation_idempotency(sqlite_store, tenant_id=tenant_id)
     await _assert_source_lifecycle_contract(sqlite_store, tenant_id=tenant_id)
+
+
+@pytest.mark.asyncio
+async def test_sqlite_accepts_every_allowlisted_profile_kind_pair(
+    sqlite_store: SqliteBrainStore,
+) -> None:
+    await _assert_allowlisted_profile_kind_pairs(sqlite_store, tenant_id="profile-proof-sqlite")
 
 
 @pytest.mark.asyncio
@@ -695,6 +1034,7 @@ async def test_sqlite_cell_operations_close_each_connection(
             operation_id=uuid4(),
             subject=subject,
             source=source,
+            scope_path="connection.lifecycle",
             expected_revision_id=created.revision_id,
         ),
         producer_source_type="manual",
@@ -714,6 +1054,108 @@ async def test_postgres_business_contract(postgres_store: PostgresBrainStore) ->
     await _assert_embedding_transition_contract(postgres_store, tenant_id=tenant_id)
     await _assert_udb_mutation_idempotency(postgres_store, tenant_id=tenant_id)
     await _assert_source_lifecycle_contract(postgres_store, tenant_id=tenant_id)
+
+
+@pytest.mark.asyncio
+async def test_postgres_accepts_every_allowlisted_profile_kind_pair(
+    postgres_store: PostgresBrainStore,
+) -> None:
+    await _assert_allowlisted_profile_kind_pairs(postgres_store, tenant_id="profile-proof-postgres")
+
+
+@pytest.mark.asyncio
+async def test_sqlite_production_handler_reaches_policy_authorized_purge(
+    sqlite_store: SqliteBrainStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _assert_production_handler_purge(
+        sqlite_store,
+        tenant_id=f"sqlite-handler-purge-{uuid4().hex}",
+        monkeypatch=monkeypatch,
+    )
+
+
+@pytest.mark.asyncio
+async def test_postgres_production_handler_reaches_policy_authorized_purge(
+    postgres_store: PostgresBrainStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _assert_production_handler_purge(
+        postgres_store,
+        tenant_id=f"postgres-handler-purge-{uuid4().hex}",
+        monkeypatch=monkeypatch,
+    )
+
+
+@pytest.mark.asyncio
+async def test_postgres_purge_dependency_limit_counts_hidden_deleted_source_cells(
+    postgres_store: PostgresBrainStore,
+) -> None:
+    """Purge accounting sees non-current Cells that its authorized delete can erase."""
+    tenant_id = f"purge-dependency-bound-{uuid4().hex}"
+    source = KnowledgeSourceRef(source_key="purge-dependency-bound")
+    subject = CellSourceSubject(tenant_id=tenant_id)
+    profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
+    created = await postgres_store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            expected_revision_id=None,
+            source=source,
+            scope_path="purge.dependency_bound",
+            visibility="tenant",
+            normalization_profile=profile,
+            records=(
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="dependency-bound source record",
+                    presentation=KnowledgePresentation(filename="purge-bound.txt"),
+                ),
+            ),
+        ),
+        producer_source_type="manual",
+    )
+    deleted = await postgres_store.delete_cell_source(
+        command=DeleteCellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            source=source,
+            scope_path="purge.dependency_bound",
+            expected_revision_id=created.revision_id,
+        ),
+        producer_source_type="manual",
+    )
+
+    class AllowPurge:
+        async def decide(self, **_kwargs: object) -> str:
+            return "allow"
+
+    set_core_config(
+        BrainConfig(
+            source_lifecycle=SourceLifecycleConfig(
+                purge_enabled=True,
+                max_dependency_rows=3,
+            )
+        )
+    )
+    try:
+        with pytest.raises(BrainValidationError, match="dependency bound"):
+            await SourceLifecycleUseCase(
+                postgres_store,
+                purge_policy=AllowPurge(),
+            ).delete(
+                command=DeleteCellSourceCommand(
+                    operation_id=uuid4(),
+                    subject=subject,
+                    source=source,
+                    scope_path="purge.dependency_bound",
+                    expected_revision_id=deleted.revision_id,
+                    purge=True,
+                ),
+                producer_source_type="manual",
+            )
+    finally:
+        reset_core_config()
 
 
 @pytest.mark.asyncio
@@ -756,6 +1198,56 @@ async def test_sqlite_source_history_rejects_direct_mutation(
                 "DELETE FROM cell_source_revision_cells WHERE revision_id = ?",
                 (str(created.revision_id),),
             )
+    finally:
+        connection.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_source_managed_cell_payload_is_immutable_but_embedding_is_derived(
+    sqlite_store: SqliteBrainStore,
+) -> None:
+    tenant_id = f"sqlite-cell-immutable-{uuid4().hex}"
+    created = await sqlite_store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=CellSourceSubject(tenant_id=tenant_id),
+            expected_revision_id=None,
+            source=KnowledgeSourceRef(source_key="immutable-cell-source"),
+            scope_path="immutable.cell",
+            visibility="tenant",
+            normalization_profile=NormalizationProfile(
+                profile_id="knowledge", profile_version="1.0.0"
+            ),
+            records=(
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="immutable source payload",
+                    presentation=KnowledgePresentation(filename="immutable-cell.txt"),
+                ),
+            ),
+        ),
+        producer_source_type="manual",
+    )
+    [cell] = await sqlite_store.query_cells(tenant_id=tenant_id, scope_path="immutable.cell")
+    cell_id = str(cell["id"])
+    connection = sqlite_store._get_connection()
+    try:
+        with pytest.raises(sqlite3.IntegrityError, match="source-managed Cell mutation"):
+            connection.execute(
+                "UPDATE cells SET struct_data = ? WHERE id = ?",
+                ('{"forged":true}', cell_id),
+            )
+        with pytest.raises(sqlite3.IntegrityError, match="source-managed Cell mutation"):
+            connection.execute(
+                "UPDATE cells SET content = ? WHERE id = ?",
+                ("forged payload", cell_id),
+            )
+        updated = connection.execute(
+            "UPDATE cells SET updated_at = updated_at WHERE id = ?",
+            (cell_id,),
+        )
+        assert updated.rowcount == 1
+        assert created.record_count == 1
     finally:
         connection.close()
 
@@ -987,6 +1479,7 @@ async def test_postgres_concurrent_delete_replays_exact_operation(
         operation_id=uuid4(),
         subject=subject,
         source=source,
+        scope_path="concurrent.delete_replay",
         expected_revision_id=created.revision_id,
     )
     contender = PostgresBrainStore(
@@ -1305,9 +1798,44 @@ async def test_search_currentness_filters_stale_source_cells_before_candidate_li
         producer_source_type="manual",
     )
     with store.get_sqlite_connection() as db:
+        # This test models a pre-existing corrupted database. The production
+        # trigger rejects the same direct write; remove it only to seed the
+        # corruption that currentness must fail closed against, then restore it.
+        db.execute("DROP TRIGGER cells_source_managed_immutable_guard")
         db.execute(
             "UPDATE cells SET title=? WHERE source_revision_id=?",
             (query_text, str(created.revision_id)),
+        )
+        db.execute(
+            """
+            CREATE TRIGGER cells_source_managed_immutable_guard
+            BEFORE UPDATE ON cells
+            WHEN OLD.source_id IS NOT NULL
+              OR OLD.source_revision_id IS NOT NULL
+              OR OLD.source_record_key IS NOT NULL
+            BEGIN
+                SELECT CASE WHEN
+                    NEW.id IS NOT OLD.id
+                    OR NEW.tenant_id IS NOT OLD.tenant_id
+                    OR NEW.user_id IS NOT OLD.user_id
+                    OR NEW.cell_kind IS NOT OLD.cell_kind
+                    OR NEW.source_type IS NOT OLD.source_type
+                    OR NEW.source_ref IS NOT OLD.source_ref
+                    OR NEW.title IS NOT OLD.title
+                    OR NEW.content IS NOT OLD.content
+                    OR NEW.struct_data IS NOT OLD.struct_data
+                    OR NEW.keywords_text IS NOT OLD.keywords_text
+                    OR NEW.content_hash IS NOT OLD.content_hash
+                    OR NEW.scope_path IS NOT OLD.scope_path
+                    OR NEW.confidence IS NOT OLD.confidence
+                    OR NEW.visibility IS NOT OLD.visibility
+                    OR NEW.source_id IS NOT OLD.source_id
+                    OR NEW.source_revision_id IS NOT OLD.source_revision_id
+                    OR NEW.source_record_key IS NOT OLD.source_record_key
+                THEN RAISE(ABORT, 'source-managed Cell mutation requires lifecycle replacement')
+                END;
+            END
+            """
         )
         db.commit()
 
@@ -1630,4 +2158,461 @@ async def test_postgres_traversal_excludes_replaced_source_managed_target(
     await _assert_traversal_excludes_replaced_source_managed_target(
         postgres_store,
         tenant_id=f"postgres-traversal-currentness-{uuid4().hex}",
+    )
+
+
+async def _assert_replaced_source_is_absent_from_all_currentness_consumers(
+    store: SqliteBrainStore | PostgresBrainStore,
+    *,
+    tenant_id: str,
+) -> None:
+    """Exercise reader, lease completion, and CellEdge validation through storage."""
+    subject = CellSourceSubject(tenant_id=tenant_id)
+    source = KnowledgeSourceRef(source_key="wave2-currentness-consumer")
+    profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
+    created = await store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            expected_revision_id=None,
+            source=source,
+            scope_path="wave2.currentness",
+            visibility="tenant",
+            normalization_profile=profile,
+            records=(
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="obsolete wave two currentness marker",
+                    presentation=KnowledgePresentation(filename="wave2-currentness.md"),
+                ),
+            ),
+        ),
+        producer_source_type="manual",
+    )
+    [obsolete] = await store.query_cells(tenant_id=tenant_id, scope_path="wave2.currentness")
+    target = await store.upsert_cell(
+        tenant_id=tenant_id,
+        cell_kind="fact",
+        content="current standalone CellEdge endpoint",
+        source_type="manual",
+    )
+    enqueued = await store.enqueue_embedding_job(
+        tenant_id=tenant_id,
+        cell_id=str(obsolete["id"]),
+        content_hash=str(obsolete["content_hash"]),
+        profile="default",
+        max_pending=8,
+    )
+    [lease] = await store.claim_embedding_jobs(tenant_id=tenant_id, limit=1, lease_seconds=30)
+    replaced = await store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            expected_revision_id=created.revision_id,
+            source=source,
+            scope_path="wave2.currentness",
+            visibility="tenant",
+            normalization_profile=profile,
+            records=(
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="current wave two currentness marker",
+                    presentation=KnowledgePresentation(filename="wave2-currentness.md"),
+                ),
+            ),
+        ),
+        producer_source_type="manual",
+    )
+    obsolete_id = UUID(str(obsolete["id"]))
+
+    search = await store.hybrid_search(
+        query_text="obsolete wave two currentness marker",
+        query_vec=[0.0] * 8,
+        tenant_id=tenant_id,
+        current_only=False,
+    )
+    endpoints = await store.validate_cell_edge_endpoints(
+        tenant_id=tenant_id,
+        user_id=None,
+        endpoint_pairs=((obsolete_id, UUID(str(target["id"]))),),
+    )
+    evidence = await store.validate_cell_edge_evidence(
+        tenant_id=tenant_id,
+        user_id=None,
+        project_id=None,
+        refs=(UuidCellEdgeEvidenceRef(kind="brain_cell", id=obsolete_id),),
+    )
+    completion = await store.complete_embedding_job(
+        tenant_id=tenant_id,
+        job_id=str(enqueued["job_id"]),
+        lease_id=str(lease["lease_id"]),
+        vector=[0.1] * 8,
+    )
+    admin_ops = create_admin_ops(store)
+    replacement_admin_cells = await admin_ops.get_cells(
+        tenant_id=tenant_id,
+        kind=None,
+        limit=10,
+    )
+    replacement_status = await store.get_embedding_status(
+        tenant_id=tenant_id,
+        cell_id=str(obsolete["id"]),
+        content_hash=None,
+        profile="default",
+    )
+    replacement_admin_stats = await admin_ops.get_memory_layer_stats(tenant_id=tenant_id)
+    replacement_global_admin_stats = await admin_ops.get_memory_layer_stats(tenant_id=None)
+    [current] = await store.query_cells(tenant_id=tenant_id, scope_path="wave2.currentness")
+    deletion_job = await store.enqueue_embedding_job(
+        tenant_id=tenant_id,
+        cell_id=str(current["id"]),
+        content_hash=str(current["content_hash"]),
+        profile="default",
+        max_pending=8,
+    )
+    [deletion_lease] = await store.claim_embedding_jobs(
+        tenant_id=tenant_id,
+        limit=1,
+        lease_seconds=30,
+    )
+    deleted = await store.delete_cell_source(
+        command=DeleteCellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            expected_revision_id=replaced.revision_id,
+            source=source,
+            scope_path="wave2.currentness",
+        ),
+        producer_source_type="manual",
+    )
+    current_id = UUID(str(current["id"]))
+    deleted_search = await store.hybrid_search(
+        query_text="current wave two currentness marker",
+        query_vec=[0.0] * 8,
+        tenant_id=tenant_id,
+        current_only=False,
+    )
+    deleted_endpoints = await store.validate_cell_edge_endpoints(
+        tenant_id=tenant_id,
+        user_id=None,
+        endpoint_pairs=((current_id, UUID(str(target["id"]))),),
+    )
+    deleted_evidence = await store.validate_cell_edge_evidence(
+        tenant_id=tenant_id,
+        user_id=None,
+        project_id=None,
+        refs=(UuidCellEdgeEvidenceRef(kind="brain_cell", id=current_id),),
+    )
+    deleted_completion = await store.complete_embedding_job(
+        tenant_id=tenant_id,
+        job_id=str(deletion_job["job_id"]),
+        lease_id=str(deletion_lease["lease_id"]),
+        vector=[0.1] * 8,
+    )
+    deleted_admin_cells = await admin_ops.get_cells(
+        tenant_id=tenant_id,
+        kind=None,
+        limit=10,
+    )
+    deleted_status = await store.get_embedding_status(
+        tenant_id=tenant_id,
+        cell_id=str(current["id"]),
+        content_hash=None,
+        profile="default",
+    )
+    deleted_admin_stats = await admin_ops.get_memory_layer_stats(tenant_id=tenant_id)
+    deleted_global_admin_stats = await admin_ops.get_memory_layer_stats(tenant_id=None)
+
+    assert replaced.outcome == "replaced"
+    assert search == []
+    assert endpoints == (False,)
+    assert not evidence
+    assert completion == {"status": "skipped", "reason_code": "content_superseded"}
+    assert str(obsolete["id"]) not in {str(cell["id"]) for cell in replacement_admin_cells}
+    assert replacement_status["status"] == "missing"
+    assert replacement_admin_stats["cells"] == {
+        "count": 2,
+        "by_source_type": {"manual": 2},
+    }
+    assert replacement_admin_stats["embedding_jobs"] == {
+        "pending": 0,
+        "processing": 0,
+        "ready": 0,
+        "failed": 0,
+        "skipped": 0,
+    }
+    assert replacement_global_admin_stats == replacement_admin_stats
+    assert deleted.outcome == "deleted"
+    assert deleted_search == []
+    assert deleted_endpoints == (False,)
+    assert not deleted_evidence
+    assert deleted_completion == {"status": "skipped", "reason_code": "content_superseded"}
+    assert str(current["id"]) not in {str(cell["id"]) for cell in deleted_admin_cells}
+    assert deleted_status["status"] == "missing"
+    assert deleted_admin_stats["cells"] == {
+        "count": 1,
+        "by_source_type": {"manual": 1},
+    }
+    assert deleted_admin_stats["embedding_jobs"] == {
+        "pending": 0,
+        "processing": 0,
+        "ready": 0,
+        "failed": 0,
+        "skipped": 0,
+    }
+    assert deleted_global_admin_stats == deleted_admin_stats
+
+
+@pytest.mark.asyncio
+async def test_sqlite_replaced_source_is_absent_from_all_currentness_consumers(
+    sqlite_store: SqliteBrainStore,
+) -> None:
+    await _assert_replaced_source_is_absent_from_all_currentness_consumers(
+        sqlite_store,
+        tenant_id=f"sqlite-wave2-currentness-{uuid4().hex}",
+    )
+
+
+@pytest.mark.asyncio
+async def test_postgres_replaced_source_is_absent_from_all_currentness_consumers(
+    postgres_store: PostgresBrainStore,
+) -> None:
+    await _assert_replaced_source_is_absent_from_all_currentness_consumers(
+        postgres_store,
+        tenant_id=f"postgres-wave2-currentness-{uuid4().hex}",
+    )
+
+
+async def _assert_purge_removes_cell_edge_evidence_dependency(
+    store: SqliteBrainStore | PostgresBrainStore,
+    *,
+    tenant_id: str,
+) -> None:
+    """Purge removes an edge whose only source dependency is immutable evidence."""
+    subject = CellSourceSubject(tenant_id=tenant_id)
+    source = KnowledgeSourceRef(source_key="purge-evidence-dependency")
+    created = await store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            expected_revision_id=None,
+            source=source,
+            scope_path="wave2.purge.evidence",
+            visibility="tenant",
+            normalization_profile=NormalizationProfile(
+                profile_id="knowledge", profile_version="1.0.0"
+            ),
+            records=(
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="purge-bound source evidence",
+                    presentation=KnowledgePresentation(filename="purge-evidence.md"),
+                ),
+            ),
+        ),
+        producer_source_type="manual",
+    )
+    [source_cell] = await store.query_cells(tenant_id=tenant_id, scope_path="wave2.purge.evidence")
+    left = await store.upsert_cell(
+        tenant_id=tenant_id,
+        cell_kind="concept",
+        content="standalone left endpoint",
+        source_type="manual",
+        scope_path="wave2.purge.graph",
+    )
+    right = await store.upsert_cell(
+        tenant_id=tenant_id,
+        cell_kind="concept",
+        content="standalone right endpoint",
+        source_type="manual",
+        scope_path="wave2.purge.graph",
+    )
+    left_id = UUID(str(left["id"]))
+    right_id = UUID(str(right["id"]))
+    source_cell_id = UUID(str(source_cell["id"]))
+    assert await store.validate_cell_edge_evidence(
+        tenant_id=tenant_id,
+        user_id=None,
+        project_id=None,
+        refs=(UuidCellEdgeEvidenceRef(kind="brain_cell", id=source_cell_id),),
+    )
+    if isinstance(store, PostgresBrainStore):
+        async with await store.tenant_connection(tenant_id) as connection:
+            assert await store.resolve_cell_edge_evidence(
+                connection,
+                tenant_id=tenant_id,
+                user_id=None,
+                project_id=None,
+                refs=(UuidCellEdgeEvidenceRef(kind="brain_cell", id=source_cell_id),),
+                lock=True,
+            )
+    assert await store.validate_cell_edge_endpoints(
+        tenant_id=tenant_id,
+        user_id=None,
+        endpoint_pairs=((left_id, right_id),),
+    ) == (True,)
+    edge_result = await store.create_cell_edges(
+        tenant_id=tenant_id,
+        user_id=None,
+        request=CreateCellEdgesInput(
+            tenant_id=tenant_id,
+            mutations=(
+                CreateCellEdgeMutation(
+                    command_id=uuid4(),
+                    source_cell_id=left_id,
+                    target_cell_id=right_id,
+                    relation=CellRelation.SUPPORTS,
+                    weight=0.5,
+                    evidence_refs=(UuidCellEdgeEvidenceRef(kind="brain_cell", id=source_cell_id),),
+                    review=CellEdgeReviewInput(review_state="not_required"),
+                ),
+            ),
+        ),
+    )
+    assert edge_result.decision == "applied", edge_result
+    assert await _cell_edge_receipt_counts(store, tenant_id=tenant_id) == (1, 0)
+
+    class AllowPurge:
+        async def decide(
+            self,
+            *,
+            command: DeleteCellSourceCommand,
+            producer_source_type: str,
+        ) -> Literal["allow"]:
+            del command, producer_source_type
+            return "allow"
+
+    set_core_config(BrainConfig(source_lifecycle=SourceLifecycleConfig(purge_enabled=True)))
+    try:
+        purged = await SourceLifecycleUseCase(store, purge_policy=AllowPurge()).delete(
+            command=DeleteCellSourceCommand(
+                operation_id=uuid4(),
+                subject=subject,
+                source=source,
+                scope_path="wave2.purge.evidence",
+                expected_revision_id=created.revision_id,
+                purge=True,
+            ),
+            producer_source_type="manual",
+        )
+    finally:
+        reset_core_config()
+
+    traversal = await store.traverse_cell_graph(
+        project_id=None,
+        authorized_scope=AuthorizedSearchScope(
+            tenant_id=tenant_id,
+            principal_id="reader",
+            user_id=None,
+            effective_permissions=("brain:read",),
+            scope=SearchScope(mode="tenant"),
+        ),
+        request=TraverseCellGraphInput(
+            tenant_id=tenant_id,
+            entrypoint_ids=(left_id,),
+            relations=(CellRelation.SUPPORTS,),
+            scope=SearchScope(mode="tenant"),
+            max_hops=1,
+            limit=1,
+        ),
+        allowed_relations=(CellRelation.SUPPORTS,),
+    )
+
+    assert purged.outcome == "purged"
+    assert await store.get_cell(tenant_id=tenant_id, cell_id=str(source_cell_id)) is None
+    assert await _cell_edge_counts(store, tenant_id=tenant_id) == (0, 0)
+    assert await _cell_edge_receipt_counts(store, tenant_id=tenant_id) == (0, 0)
+    assert traversal.edges == ()
+
+
+async def _cell_edge_counts(
+    store: SqliteBrainStore | PostgresBrainStore,
+    *,
+    tenant_id: str,
+) -> tuple[int, int]:
+    if isinstance(store, SqliteBrainStore):
+        with store.get_sqlite_connection() as connection:
+            edges = connection.execute(
+                "SELECT COUNT(*) FROM cell_edges WHERE tenant_id = ?", (tenant_id,)
+            ).fetchone()
+            revisions = connection.execute(
+                "SELECT COUNT(*) FROM cell_edge_revisions WHERE tenant_id = ?", (tenant_id,)
+            ).fetchone()
+        assert edges is not None
+        assert revisions is not None
+        return int(edges[0]), int(revisions[0])
+    async with await store.tenant_connection(tenant_id) as connection:
+        rows = await fetch_all(
+            connection,
+            """
+            SELECT
+                (SELECT COUNT(*)::integer FROM cell_edges WHERE tenant_id = %(tenant_id)s)
+                    AS edge_count,
+                (SELECT COUNT(*)::integer FROM cell_edge_revisions WHERE tenant_id = %(tenant_id)s)
+                    AS revision_count
+            """,
+            {"tenant_id": tenant_id},
+        )
+    assert len(rows) == 1
+    edge_count = rows[0].get("edge_count")
+    revision_count = rows[0].get("revision_count")
+    assert isinstance(edge_count, int)
+    assert isinstance(revision_count, int)
+    return edge_count, revision_count
+
+
+async def _cell_edge_receipt_counts(
+    store: SqliteBrainStore | PostgresBrainStore,
+    *,
+    tenant_id: str,
+) -> tuple[int, int]:
+    """Count CellEdge replay receipts for purge dependency parity."""
+    if isinstance(store, SqliteBrainStore):
+        with store.get_sqlite_connection() as connection:
+            commands = connection.execute(
+                "SELECT COUNT(*) FROM cell_edge_commands WHERE tenant_id = ?", (tenant_id,)
+            ).fetchone()
+            ingestions = connection.execute(
+                "SELECT COUNT(*) FROM cell_edge_ingestions WHERE tenant_id = ?", (tenant_id,)
+            ).fetchone()
+        assert commands is not None
+        assert ingestions is not None
+        return int(commands[0]), int(ingestions[0])
+    async with await store.tenant_connection(tenant_id) as connection:
+        rows = await fetch_all(
+            connection,
+            """
+            SELECT
+                (SELECT COUNT(*)::integer FROM cell_edge_commands WHERE tenant_id = %(tenant_id)s)
+                    AS command_count,
+                (SELECT COUNT(*)::integer FROM cell_edge_ingestions WHERE tenant_id = %(tenant_id)s)
+                    AS ingestion_count
+            """,
+            {"tenant_id": tenant_id},
+        )
+    assert len(rows) == 1
+    command_count = rows[0].get("command_count")
+    ingestion_count = rows[0].get("ingestion_count")
+    assert isinstance(command_count, int)
+    assert isinstance(ingestion_count, int)
+    return command_count, ingestion_count
+
+
+@pytest.mark.asyncio
+async def test_sqlite_purge_removes_cell_edge_evidence_dependency(
+    sqlite_store: SqliteBrainStore,
+) -> None:
+    await _assert_purge_removes_cell_edge_evidence_dependency(
+        sqlite_store,
+        tenant_id=f"sqlite-wave2-purge-evidence-{uuid4().hex}",
+    )
+
+
+@pytest.mark.asyncio
+async def test_postgres_purge_removes_cell_edge_evidence_dependency(
+    postgres_store: PostgresBrainStore,
+) -> None:
+    await _assert_purge_removes_cell_edge_evidence_dependency(
+        postgres_store,
+        tenant_id=f"postgres-wave2-purge-evidence-{uuid4().hex}",
     )

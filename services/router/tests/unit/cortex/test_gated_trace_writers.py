@@ -81,27 +81,25 @@ async def test_active_recorder_skips_gate_off_trace_writer(
 
 @pytest.mark.parametrize("owner", ["dispatcher", "router_reflect"])
 @pytest.mark.asyncio
-async def test_missing_recorder_preserves_one_gate_off_trace_write(
+async def test_graph_nodes_never_own_gate_off_trace_write(
     monkeypatch: pytest.MonkeyPatch,
     owner: str,
 ) -> None:
-    """Gate-off retains exactly one universal-tool trace write per existing owner."""
+    """Gate-off persistence remains exclusive to secured execution finalization."""
     _patch_shared_dependencies(monkeypatch)
     monkeypatch.setattr(runtime_evidence_setup, "get_active_run_recorder", lambda: None)
 
     from contextunity.router import langchain_boundaries
     from contextunity.router.modules import tools
 
-    trace_tool = object()
     payloads: list[JsonDict] = []
     monkeypatch.setattr(
         tools,
         "get_tool",
-        lambda name: trace_tool if name == "log_execution_trace" else None,
+        lambda name: pytest.fail(f"graph node resolved terminal tool {name}"),
     )
 
     async def record_invoke(tool: object, payload: JsonDict) -> JsonDict:
-        assert tool is trace_tool
         payloads.append(payload)
         return {"success": True}
 
@@ -113,6 +111,4 @@ async def test_missing_recorder_preserves_one_gate_off_trace_write(
         result = await reflect.reflect_interaction(_state())
 
     assert result == {}
-    assert len(payloads) == 1
-    assert payloads[0]["tenant_id"] == "tenant-1"
-    assert payloads[0]["session_id"] == "session-1"
+    assert payloads == []

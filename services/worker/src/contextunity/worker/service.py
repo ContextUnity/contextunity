@@ -443,15 +443,12 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
 
         _ = get_required_str(unit.payload, "code")
 
-        logger.warning("ExecuteCode not yet implemented, returning placeholder")
-
-        return make_response(
-            payload={
-                "result": None,
-                "stdout": "",
-                "stderr": "ExecuteCode not yet implemented",
-            },
-            parent_unit=unit,
+        # The Worker owns workflow/schedule infrastructure, not an arbitrary
+        # code-execution engine.  Never return a success-shaped placeholder:
+        # callers must receive an explicit fail-closed status until a reviewed
+        # sandbox contract exists.
+        raise ConfigurationError(
+            "ExecuteCode is not available in ContextWorker",
         )
 
 

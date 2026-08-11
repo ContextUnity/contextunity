@@ -3,17 +3,13 @@
 from __future__ import annotations
 
 import re
+from typing import Final
 
-
-def cell_currentness_sql(cell_alias: str) -> str:
-    """Return the sole currentness predicate qualified by one fixed SQL alias."""
-    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", cell_alias) is None:
-        raise ValueError("Cell currentness requires a SQL identifier alias")
-    return f"""(
+CELL_CURRENTNESS_SQL: Final = """(
     (
-        {cell_alias}.source_id IS NULL
-        AND {cell_alias}.source_revision_id IS NULL
-        AND {cell_alias}.source_record_key IS NULL
+        cells.source_id IS NULL
+        AND cells.source_revision_id IS NULL
+        AND cells.source_record_key IS NULL
     )
     OR EXISTS (
         SELECT 1
@@ -22,17 +18,24 @@ def cell_currentness_sql(cell_alias: str) -> str:
           ON current_manifest.tenant_id = current_source.tenant_id
           AND current_manifest.source_id = current_source.source_id
           AND current_manifest.revision_id = current_source.current_revision_id
-          AND current_manifest.cell_id = {cell_alias}.id
-          AND current_manifest.record_key = {cell_alias}.source_record_key
-          AND current_manifest.content_hash = {cell_alias}.content_hash
-        WHERE current_source.tenant_id = {cell_alias}.tenant_id
-          AND current_source.source_id = {cell_alias}.source_id
+          AND current_manifest.cell_id = cells.id
+          AND current_manifest.record_key = cells.source_record_key
+          AND current_manifest.content_hash = cells.content_hash
+        WHERE current_source.tenant_id = cells.tenant_id
+          AND current_source.source_id = cells.source_id
           AND current_source.state = 'active'
-          AND current_source.current_revision_id = {cell_alias}.source_revision_id
+          AND current_source.current_revision_id = cells.source_revision_id
     )
 )"""
 
 
-CELL_CURRENTNESS_SQL = cell_currentness_sql("cells")
+def cell_currentness_sql(cell_alias: str) -> str:
+    """Return the sole currentness predicate qualified by one fixed SQL alias."""
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", cell_alias) is None:
+        raise ValueError("Cell currentness requires a SQL identifier alias")
+    if cell_alias == "cells":
+        return CELL_CURRENTNESS_SQL
+    return CELL_CURRENTNESS_SQL.replace("cells.", f"{cell_alias}.")
+
 
 __all__ = ["CELL_CURRENTNESS_SQL", "cell_currentness_sql"]

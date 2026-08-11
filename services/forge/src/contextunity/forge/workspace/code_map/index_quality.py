@@ -51,7 +51,8 @@ def quality_snapshot(
     confidence = {
         str(row[0]): int(row[1])
         for row in connection.execute(
-            "SELECT confidence, count(*) FROM edges GROUP BY confidence ORDER BY confidence"
+            "SELECT confidence, sum(occurrence_count) FROM edges "
+            "GROUP BY confidence ORDER BY confidence"
         )
     }
     edge_total = sum(confidence.values())

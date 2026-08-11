@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 from contextunity.core.search_cells import CellKind, CellVisibility
 from contextunity.core.types import JsonDict
 
@@ -146,17 +144,6 @@ class AsyncSqliteAdminOps:
             tenant_id=tenant_id,
             cell_id=cell_id,
             user_id=user_id,
-        )
-
-    async def delete_documentation_cells(
-        self,
-        *,
-        tenant_id: str,
-        targets: Sequence[tuple[str, str]],
-    ) -> JsonDict:
-        return await self._storage.delete_documentation_cells(
-            tenant_id=tenant_id,
-            targets=targets,
         )
 
 

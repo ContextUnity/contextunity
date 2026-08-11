@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import shutil
+import signal
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from io import BytesIO
@@ -238,6 +241,48 @@ def test_code_map_query_explain_diff_impact_and_ranked_path_share_existing_contr
     assert diff["heuristics_used"] is False
 
 
+def test_code_map_mcp_explain_propagates_profile_without_exposing_neighbors_profile(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "packages" / "core" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "def target() -> None:\n    pass\n\ndef caller() -> None:\n    target()\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    _build_code_map_for_test(tools)
+    original_neighbors = tools.index_queries.neighbors
+    seen_profiles: list[str | None] = []
+
+    def capture_neighbors(*args: object, **kwargs: object) -> object:
+        profile = kwargs.get("profile")
+        seen_profiles.append(profile if isinstance(profile, str) else None)
+        return original_neighbors(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(tools.index_queries, "neighbors", capture_neighbors)
+    result = tools.code_map_query(
+        operation="explain",
+        selector="function:target",
+        profile="contract",
+        refresh="never",
+    )
+
+    assert result.result["impact"]["analysis"]["profile"] == "contract"
+    assert seen_profiles == ["contract", "contract"]
+    with pytest.raises(LocalEvidenceInvalidArgumentError, match="profile is only valid"):
+        tools.code_map_query(
+            operation="neighbors",
+            selector="function:target",
+            profile="contract",
+            refresh="never",
+        )
+
+
 def test_auto_refresh_is_durable_and_returns_before_build(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -320,6 +365,95 @@ def test_forced_code_map_refreshes_have_unique_durable_identity(
     assert ":force:" in first["revision"]
     assert first["deduplicated"] is False
     assert second["deduplicated"] is False
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires a POSIX killable worker process")
+def test_code_map_publication_keeps_prior_database_recoverable_when_worker_is_killed(
+    workspace: Path,
+) -> None:
+    from contextunity.forge.workspace.code_map import index_builder
+
+    source = workspace / "packages" / "core" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def example() -> str:\n    return 'old'\n", encoding="utf-8")
+    cache = workspace / ".cache"
+    target = cache / "code-map.sqlite"
+    old_result = index_builder.build(workspace, target, force=True)
+    old_bytes = target.read_bytes()
+
+    source.write_text("def example() -> str:\n    return 'new'\n", encoding="utf-8")
+    worker = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            """
+import asyncio
+import os
+import signal
+import sys
+from pathlib import Path
+
+from contextunity.forge.jobs.contracts import CODE_MAP_REFRESH_KIND
+from contextunity.forge.jobs.registry import ForgeJobRegistry
+from contextunity.forge.jobs.repository import ForgeJobRepository
+from contextunity.forge.jobs.runner import run_forge_job_once
+from contextunity.forge.workspace.code_map.refresh_job import (
+    desired_code_map_revision,
+    register_code_map_refresh_job,
+)
+from contextunity.forge.workspace.identity import LocalWorkspace
+
+root = Path(sys.argv[1])
+cache = Path(sys.argv[2])
+target = cache / "code-map.sqlite"
+workspace = LocalWorkspace(root, root.parent, cache, "workspace-publication-kill")
+repository = ForgeJobRepository(cache / "jobs.sqlite3")
+repository.enqueue(
+    workspace_id=workspace.workspace_id,
+    kind=CODE_MAP_REFRESH_KIND,
+    resource_key="code-map",
+    revision=desired_code_map_revision(root),
+    payload={},
+)
+original_replace = Path.replace
+
+def kill_before_staged_publish(path, destination):
+    if path.parent == cache and path.name.startswith(".code-map.") and Path(destination) == target:
+        os.kill(os.getpid(), signal.SIGKILL)
+    return original_replace(path, destination)
+
+Path.replace = kill_before_staged_publish
+registry = ForgeJobRegistry()
+register_code_map_refresh_job(registry, repository, workspace)
+asyncio.run(
+    run_forge_job_once(
+        repository,
+        workspace.workspace_id,
+        registry,
+        owner="worker-publication-kill",
+    )
+)
+""",
+            str(workspace),
+            str(cache),
+        ],
+        cwd=workspace,
+    )
+    try:
+        worker.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        worker.kill()
+        worker.wait()
+        pytest.fail("Code Map worker did not reach the publication boundary")
+
+    assert worker.returncode == -signal.SIGKILL
+    assert target.read_bytes() == old_bytes
+    assert list(cache.glob(".code-map.*.sqlite"))
+    with sqlite3.connect(target) as connection:
+        assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert connection.execute(
+            "SELECT value FROM metadata WHERE key = 'corpus_hash'"
+        ).fetchone() == (old_result["corpus_hash"],)
 
 
 @pytest.mark.asyncio
@@ -1020,8 +1154,6 @@ async def test_contextunity_tool_metadata_is_concise_and_actionable() -> None:
 
     tools = {tool.name: tool for tool in await server.local_mcp.list_tools()}
     expected_read_only = {
-        "search_docs",
-        "get_doc",
         "get_doc_job_status",
         "ast_grep_search",
     }
@@ -1064,12 +1196,6 @@ async def test_contextunity_tool_metadata_is_concise_and_actionable() -> None:
     assert "$X" in tools["ast_grep_search"].description
     assert "return bounded job metadata immediately" in tools["code_map_build"].description
     assert "not architecture authority" in tools["code_map_query"].description
-    search_properties = tools["search_docs"].parameters["properties"]
-    assert search_properties["query"]["minLength"] == 1
-    assert search_properties["query"]["maxLength"] == 4096
-    assert search_properties["service"]["anyOf"][0]["maxLength"] == 256
-    assert search_properties["doc_type"]["anyOf"][0]["maxLength"] == 128
-    assert "index_status='ready'" in tools["search_docs"].description
     assert "does not run" in tools["enqueue_doc_refresh"].description
 
 

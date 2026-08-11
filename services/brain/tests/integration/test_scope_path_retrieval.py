@@ -57,7 +57,7 @@ async def scope_store(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIt
 
     schema = f"scope_path_{uuid4().hex}"
     store = PostgresBrainStore(dsn=dsn, schema=schema)
-    await store.ensure_schema(vector_dim=8)
+    await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
     try:
         yield store
     finally:

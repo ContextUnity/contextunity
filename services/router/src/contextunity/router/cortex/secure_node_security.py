@@ -40,7 +40,7 @@ def _record_tenant_attenuation(
 
     Reuses the same sink ``make_secure_node``/``SecureTool`` already write
     node and tool provenance to, so it flows into the Brain execution trace
-    for free (see ``log_execution_trace`` in
+    for free (see typed terminal trace finalization in
     ``router/service/mixins/execution/helpers.py``). No-op when the scope
     doesn't actually narrow — nothing to audit.
     """

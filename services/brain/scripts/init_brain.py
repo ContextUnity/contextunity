@@ -13,7 +13,7 @@ Usage:
     python -m scripts.init_brain && python -m contextunity.brain
 
 This script is idempotent — safe to run multiple times.
-All DDL uses IF NOT EXISTS.
+All schema changes are owned by the Alembic migration chain.
 """
 
 from __future__ import annotations
@@ -22,24 +22,25 @@ import argparse
 import asyncio
 import os
 import sys
+from pathlib import Path
 
 
 async def init_brain(
     dsn: str,
 ) -> None:
-    """Create Brain schema and all tables."""
-    from contextunity.brain.storage.postgres import PostgresBrainStore
+    """Apply the canonical Alembic schema; runtime never owns lifecycle DDL."""
+    from alembic import command
+    from alembic.config import Config
 
-    store = PostgresBrainStore(dsn=dsn)
+    os.environ["BRAIN_DATABASE_URL"] = dsn
+    alembic_config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
 
-    print("🧠 Initializing Brain schema...")
+    print("🧠 Applying Brain Alembic schema...")
     print(f"   DSN: {dsn.split('@')[-1] if '@' in dsn else '***'}")
-    print(f"   Schema: {store.schema}")
     print(f"   Vector dim: {os.getenv('PGVECTOR_DIM', '1536')}")
-    await store.ensure_schema()
+    command.upgrade(alembic_config, "head")
 
-    print("✅ Brain schema initialized successfully!")
-    await store.close()
+    print("✅ Brain Alembic schema applied successfully!")
 
 
 def main() -> None:

@@ -22,11 +22,12 @@ MAX_EVENT_LIMIT = 100
 MAX_LEASE_SECONDS = 300.0
 MAX_SUBSCRIPTION_SECONDS = 3600.0
 
-_SCHEMA_VERSION = 4
+_SCHEMA_VERSION = 5
 _OWNED_TABLES: set[str] = {
     "forge_jobs",
     "forge_job_events",
     "forge_job_subscriptions",
+    "forge_document_lifecycle_receipts",
 }
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS forge_jobs (
@@ -91,7 +92,29 @@ CREATE TABLE IF NOT EXISTS forge_job_subscriptions (
 );
 CREATE INDEX IF NOT EXISTS forge_job_subscriptions_expiry
 ON forge_job_subscriptions(expires_at);
-PRAGMA user_version=4;
+
+CREATE TABLE IF NOT EXISTS forge_document_lifecycle_receipts (
+    operation_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    document_key TEXT NOT NULL,
+    input_revision TEXT NOT NULL,
+    expected_revision_id TEXT NULL,
+    source_id TEXT NOT NULL,
+    revision_id TEXT NOT NULL,
+    previous_revision_id TEXT NULL,
+    outcome TEXT NOT NULL CHECK(outcome IN ('created','replaced','reactivated','deleted')),
+    state TEXT NOT NULL CHECK(state IN ('active','deleted')),
+    receipt_sequence INTEGER NOT NULL,
+    operation TEXT NOT NULL CHECK(operation IN ('create','replace','reactivate','delete')),
+    accepted_at REAL NOT NULL,
+    UNIQUE(workspace_id, operation_id),
+    UNIQUE(workspace_id, document_key, revision_id),
+    UNIQUE(workspace_id, receipt_sequence)
+);
+CREATE INDEX IF NOT EXISTS forge_document_lifecycle_receipts_newest
+ON forge_document_lifecycle_receipts(workspace_id, document_key, receipt_sequence DESC);
+PRAGMA user_version=5;
 """
 
 _EXPECTED_COLUMNS = {
@@ -140,6 +163,22 @@ _EXPECTED_COLUMNS = {
         "expires_at",
         "created_at",
         "updated_at",
+    },
+    "forge_document_lifecycle_receipts": {
+        "operation_id",
+        "workspace_id",
+        "job_id",
+        "document_key",
+        "input_revision",
+        "expected_revision_id",
+        "source_id",
+        "revision_id",
+        "previous_revision_id",
+        "outcome",
+        "state",
+        "receipt_sequence",
+        "operation",
+        "accepted_at",
     },
 }
 
@@ -234,7 +273,7 @@ def _uuid(value: str, *, label: str) -> str:
         raise ForgeJobInvalidArgumentError(f"Invalid {label}") from error
 
 
-def _text(value: str, *, label: str, maximum: int = MAX_TEXT_CHARS) -> str:
+def validate_text(value: str, *, label: str, maximum: int = MAX_TEXT_CHARS) -> str:
     if not value or len(value) > maximum or "\x00" in value:
         raise ForgeJobInvalidArgumentError(f"Invalid {label}")
     return value

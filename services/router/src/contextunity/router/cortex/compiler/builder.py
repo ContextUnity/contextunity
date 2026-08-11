@@ -127,11 +127,6 @@ def build_local_graph(
         nodes, edges, config, max_nodes=max_nodes, allow_generated_nodes=True
     )
 
-    # ── Phase 4: Trace injection (observability) ──
-    # Note: _trace node injection is deprecated. Traces are now logged
-    # automatically by StreamAgent at the end of the execution via BrainClient.log_trace.
-    # nodes, edges = inject_trace_node(nodes, edges, config)
-
     logger.debug("🔧 Compiling Dynamic Local Graph (%d nodes)...", len(nodes))
     graph = CortexGraph(GraphState)
 

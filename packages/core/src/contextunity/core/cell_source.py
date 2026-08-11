@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from hashlib import sha256
 from pathlib import PurePosixPath
 from typing import Annotated, Literal, Self
@@ -50,7 +51,7 @@ def _reject_nul(value: object) -> None:
 class CellSourcePayloadModel(StrictPayloadModel):
     """Strict source-contract base with backend-neutral persisted text validation."""
 
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, extra="forbid")
 
     @model_validator(mode="before")
     @classmethod
@@ -107,23 +108,29 @@ class WebSourceRef(CellSourcePayloadModel):
     crawl_seed_url: BoundedKey
 
 
-class DocumentationSourceRef(CellSourcePayloadModel):
+class DocumentSourceRef(CellSourcePayloadModel):
+    """Canonical repository-relative documentation identity."""
+
     source_family: Literal["documentation"] = "documentation"
-    source_path: BoundedKey
+    source_path: str = Field(min_length=1, max_length=1024)
 
     @field_validator("source_path")
     @classmethod
     def validate_source_path(cls, value: str) -> str:
-        """Require a normalized repository-relative POSIX source path."""
+        _validate_nfc_text(value, field="source_path", max_bytes=1024)
         path = PurePosixPath(value)
-        normalized = path.as_posix()
-        if path.is_absolute() or normalized != value or any(part in {"", ".", ".."} for part in path.parts):
+        if (
+            "\\" in value
+            or path.is_absolute()
+            or value != path.as_posix()
+            or any(part in {"", ".", ".."} for part in path.parts)
+        ):
             raise ValueError("source_path must be a normalized repository-relative POSIX path")
-        return normalized
+        return value
 
 
 type CellSourceRef = (
-    KnowledgeSourceRef | BookSourceRef | QaSourceRef | VideoSourceRef | WebSourceRef | DocumentationSourceRef
+    KnowledgeSourceRef | BookSourceRef | QaSourceRef | VideoSourceRef | WebSourceRef | DocumentSourceRef
 )
 
 
@@ -180,32 +187,14 @@ class WebPresentation(CellSourcePayloadModel):
 
 class DocumentationPresentation(CellSourcePayloadModel):
     kind: Literal["documentation"] = "documentation"
-    source_path: BoundedKey
-    symbol: str = Field(min_length=1, max_length=1024)
-    doc_type: Literal[
-        "adr",
-        "agents_md",
-        "api",
-        "architecture",
-        "changelog",
-        "config",
-        "config_ref",
-        "phase_plan",
-        "proto_rpc",
-        "proto_service",
-        "rpc_reference",
-        "runbook",
-        "test_runbook",
-        "tutorial",
-    ]
-    phase: int | None = Field(default=None, ge=1)
-    documentation_visibility: Literal["internal", "public_docs"] = "internal"
-    lifecycle: str = Field(default="draft", min_length=1, max_length=128)
+    source_path: str = Field(min_length=1, max_length=1024)
+    symbol: BoundedPresentationText
+    doc_type: BoundedPresentationText
 
     @field_validator("source_path")
     @classmethod
     def validate_source_path(cls, value: str) -> str:
-        return DocumentationSourceRef(source_path=value).source_path
+        return DocumentSourceRef.validate_source_path(value)
 
 
 type CellSourcePresentation = Annotated[
@@ -219,12 +208,39 @@ type CellSourcePresentation = Annotated[
 ]
 
 
+def _validate_nfc_text(
+    value: str,
+    *,
+    field: str,
+    max_bytes: int,
+    control_free: bool = True,
+) -> None:
+    if unicodedata.normalize("NFC", value) != value:
+        raise ValueError(f"{field} must be NFC")
+    if len(value.encode("utf-8")) > max_bytes:
+        raise ValueError(f"{field} exceeds its UTF-8 byte limit")
+    if control_free and any(unicodedata.category(char).startswith("C") for char in value):
+        raise ValueError(f"{field} must not contain controls")
+
+
 class CellSourceRecord(CellSourcePayloadModel):
     """One exact member of a complete source revision manifest."""
 
     record_key: str = Field(min_length=1, max_length=2048)
     search_text: str = Field(min_length=1, max_length=CELL_SOURCE_MAX_RECORD_BYTES)
     presentation: CellSourcePresentation
+
+    @model_validator(mode="after")
+    def validate_record(self) -> Self:
+        _validate_nfc_text(
+            self.search_text,
+            field="search_text",
+            max_bytes=CELL_SOURCE_MAX_RECORD_BYTES,
+            control_free=False,
+        )
+        if cell_source_record_bytes(self) > CELL_SOURCE_MAX_RECORD_BYTES:
+            raise ValueError("source record exceeds the UTF-8 byte budget")
+        return self
 
 
 class CellSourceWireModel(CellSourcePayloadModel):
@@ -272,20 +288,22 @@ class CellSourceCommand(CellSourceWireModel):
         total_bytes = sum(cell_source_record_bytes(record) for record in self.records)
         if total_bytes > CELL_SOURCE_MAX_REVISION_BYTES:
             raise ValueError("source revision exceeds the UTF-8 byte budget")
-        expected_kind = (
-            "documentation" if isinstance(self.source, DocumentationSourceRef) else self.source.ingestion_kind
-        )
-        if any(record.presentation.kind != expected_kind for record in self.records):
-            raise ValueError("record presentation kind must match the source variant")
-        if isinstance(self.source, DocumentationSourceRef):
-            if self.subject.tenant_id != "_doc" or self.visibility != "tenant":
-                raise ValueError("documentation sources require the _doc tenant and tenant visibility")
+        if isinstance(self.source, DocumentSourceRef):
             if any(
                 not isinstance(record.presentation, DocumentationPresentation)
                 or record.presentation.source_path != self.source.source_path
                 for record in self.records
             ):
-                raise ValueError("documentation presentation source_path must match its source")
+                raise ValueError(
+                    "documentation records require matching typed documentation presentations"
+                )
+        else:
+            expected_kind = self.source.ingestion_kind
+            if any(
+                record.presentation.kind != expected_kind
+                for record in self.records
+            ):
+                raise ValueError("record presentation kind must match the ingestion source variant")
         return self
 
 
@@ -306,6 +324,7 @@ class DeleteCellSourceCommand(CellSourceWireModel):
     operation_id: UUID
     subject: CellSourceSubject
     source: CellSourceRef
+    scope_path: ScopePath | None
     expected_revision_id: UUID
     purge: bool = False
 
@@ -388,7 +407,9 @@ def decode_cell_source_command_from_contextunit(payload: ContextUnitPayload) -> 
                 if not isinstance(record_key, str):
                     raise ValueError("record keys must be strings")
                 decoded_record[record_key] = (
-                    _decode_contextunit_presentation(record_value) if record_key == "presentation" else record_value
+                    _decode_contextunit_presentation(record_value)
+                    if record_key == "presentation" and record_value is not None
+                    else record_value
                 )
             records.append(decoded_record)
         decoded[key] = records
@@ -456,7 +477,7 @@ __all__ = [
     "CellSourceVisibility",
     "DeleteCellSourceCommand",
     "DocumentationPresentation",
-    "DocumentationSourceRef",
+    "DocumentSourceRef",
     "IngestionKind",
     "KnowledgePresentation",
     "KnowledgeSourceRef",

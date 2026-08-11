@@ -114,15 +114,38 @@ class TestRLSPolicies:
         assert "cell_source_revisions_purge_delete_guard" in sql_text
         assert "app.source_purge_authorized" in sql_text
 
-    def test_rls_grants_all_to_brain_admin(self):
-        """brain_admin gets ALL on tenant tables (with BYPASSRLS)."""
+    def test_rls_keeps_brain_admin_read_only_on_lifecycle_authority(self):
+        """BYPASSRLS dashboard access must not grant aggregate rewrite authority."""
         from contextunity.brain.storage.postgres.schema import build_rls_sql
 
         stmts = build_rls_sql()
         sql_text = "\n".join(stmts)
 
-        for table in self.EXPECTED_TENANT_TABLES:
-            assert f"GRANT ALL ON {table} TO brain_admin" in sql_text
+        for table in (
+            "cell_sources",
+            "cell_source_revisions",
+            "cell_source_revision_cells",
+        ):
+            assert f"REVOKE ALL ON {table} FROM brain_admin" in sql_text
+            assert f"GRANT SELECT ON {table} TO brain_admin" in sql_text
+            assert f"GRANT ALL ON {table} TO brain_admin" not in sql_text
+
+    def test_source_managed_cell_payload_has_a_storage_guard(self):
+        """Active manifest Cells cannot be rewritten through generic UPDATE."""
+        from contextunity.brain.storage.postgres.schema import build_schema_sql
+
+        sql_text = "\n".join(build_schema_sql(vector_dim=768))
+        assert "cells_source_managed_immutable_guard" in sql_text
+        assert "source-managed Cell mutation requires lifecycle replacement" in sql_text
+        for column in (
+            "content",
+            "content_hash",
+            "source_id",
+            "source_revision_id",
+            "source_record_key",
+            "visibility",
+        ):
+            assert f"NEW.{column} IS DISTINCT FROM OLD.{column}" in sql_text
 
     def test_rls_policy_uses_current_setting(self):
         """RLS USING clause references app.current_tenant session variable."""
@@ -167,6 +190,9 @@ class TestRLSPolicies:
         assert "source_revision_id IS NULL" in update_policy
         assert "source_id IS NULL" in update_policy
         assert "source_record_key IS NULL" in update_policy
+        assert "JOIN cell_source_revision_cells AS current_manifest" in update_policy
+        assert "current_source.current_revision_id = cells.source_revision_id" in update_policy
+        assert "current_source.state = 'active'" in update_policy
         assert "WITH CHECK" in update_policy
         assert "user_id = current_setting('app.current_user', true)" in update_policy
         assert "UPDATE (user_id" not in sql_text
@@ -310,7 +336,7 @@ class TestRLSPolicies:
         monkeypatch.setattr(base, "guard_and_drop_postgres_user_facts", AsyncMock())
 
         with pytest.raises(RuntimeError, match="rls install failed"):
-            await store.ensure_schema()
+            await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
 
 
 # ── set_tenant_context Tests ─────────────────────────────────────

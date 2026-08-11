@@ -1,172 +1,144 @@
-"""Documentation CLI tenant-boundary tests."""
-
 from __future__ import annotations
 
-import shutil
-import tempfile
-from pathlib import Path
+import json
 
 import pytest
-import typer
-from contextunity.cli.commands import docs
-from contextunity.cli.commands.docs import _require_documentation_tenant, docs_app
+from contextunity.cli.commands.docs import docs_app
 from typer.testing import CliRunner
 
 
-def test_canonical_repository_path_normalizes_equivalent_spellings(
+def test_docs_cli_exposes_exactly_four_job_commands() -> None:
+    assert {command.name for command in docs_app.registered_commands} == {
+        "refresh",
+        "delete",
+        "rename",
+        "status",
+    }
+
+
+def test_no_argument_refresh_submits_bounded_full_sweep(
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
 ) -> None:
-    repository = tmp_path / "repo"
-    repository.mkdir()
-    (repository / ".git").mkdir()
-    source = repository / "docs" / "example.md"
-    source.parent.mkdir()
-    source.write_text("content", encoding="utf-8")
-    symlink = repository / "alias.md"
-    symlink.symlink_to(source)
-    monkeypatch.chdir(repository)
+    from contextunity.cli.local import forge_document_jobs
 
-    absolute = docs._canonical_repository_path(source)
-    relative = docs._canonical_repository_path(source.relative_to(repository))
-    through_symlink = docs._canonical_repository_path(symlink)
+    captured: dict[str, object] = {}
 
-    assert absolute == relative == through_symlink == (source, "docs/example.md")
+    def enqueue_refresh(**kwargs: object) -> dict[str, object]:
+        captured.update(kwargs)
+        return {"job_id": "11111111-1111-4111-8111-111111111111", "status": "queued"}
 
+    monkeypatch.setattr(forge_document_jobs, "enqueue_refresh", enqueue_refresh)
 
-def test_canonical_repository_path_rejects_source_outside_git() -> None:
-    directory = Path(tempfile.mkdtemp(dir="/var/tmp"))
-    try:
-        source = directory / "outside.md"
-        source.write_text("content", encoding="utf-8")
-        with pytest.raises(typer.BadParameter, match="inside a Git repository"):
-            docs._canonical_repository_path(source)
-    finally:
-        shutil.rmtree(directory)
+    result = CliRunner().invoke(docs_app, ["refresh"])
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout) == {
+        "job_id": "11111111-1111-4111-8111-111111111111",
+        "status": "queued",
+    }
+    assert captured == {
+        "paths": None,
+        "deleted_source_paths": None,
+        "service": None,
+        "force": False,
+    }
 
 
-def test_documentation_operations_require_exact_doc_tenant() -> None:
-    _require_documentation_tenant("_doc")
-    with pytest.raises(typer.BadParameter, match="require --tenant _doc"):
-        _require_documentation_tenant("customer")
-    with pytest.raises(typer.BadParameter, match="require --tenant _doc"):
-        _require_documentation_tenant("_test")
+def test_submit_unavailable_is_one_stderr_object_and_exit_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import forge_document_jobs
+
+    monkeypatch.setattr(
+        forge_document_jobs,
+        "enqueue_delete",
+        lambda _paths: {
+            "job_id": None,
+            "status": "unavailable",
+            "error": "forge_runtime_unavailable",
+        },
+    )
+
+    result = CliRunner().invoke(docs_app, ["delete", "--source-path", "docs/old.md"])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert json.loads(result.stderr) == {
+        "job_id": None,
+        "status": "unavailable",
+        "error": "forge_runtime_unavailable",
+    }
+
+
+def test_unknown_status_is_one_stderr_object_and_exit_three(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import forge_document_jobs
+
+    job_id = "11111111-1111-4111-8111-111111111111"
+    monkeypatch.setattr(
+        forge_document_jobs,
+        "get_status",
+        lambda _job_id: {
+            "job_id": job_id,
+            "status": "not_found",
+            "files_total": 0,
+            "files_completed": 0,
+            "files_failed": 0,
+            "error": "job_not_found",
+        },
+    )
+
+    result = CliRunner().invoke(docs_app, ["status", job_id])
+
+    assert result.exit_code == 3
+    assert result.stdout == ""
+    assert json.loads(result.stderr)["error"] == "job_not_found"
+
+
+@pytest.mark.parametrize("failure_name", ["storage", "workspace"])
+def test_typed_forge_runtime_failures_map_to_closed_unavailable_result(
+    monkeypatch: pytest.MonkeyPatch,
+    failure_name: str,
+) -> None:
+    from contextunity.cli.local import forge_document_jobs
+    from contextunity.forge.jobs.errors import ForgeJobStorageError
+    from contextunity.forge.workspace.exceptions import LocalEvidenceUnavailableError
+
+    failure = ForgeJobStorageError() if failure_name == "storage" else LocalEvidenceUnavailableError()
+
+    def fail_activation() -> None:
+        raise failure
+
+    monkeypatch.setattr(forge_document_jobs, "_activate", fail_activation)
+
+    assert forge_document_jobs.enqueue_delete(["docs/old.md"]) == {
+        "job_id": None,
+        "status": "unavailable",
+        "error": "forge_runtime_unavailable",
+    }
 
 
 @pytest.mark.parametrize(
     "arguments",
     [
-        ["generate", "--tenant", "customer"],
-        ["parse", "--tenant", "customer"],
-        ["search", "query", "--tenant", "customer"],
-        ["stats", "--tenant", "customer"],
-        ["embed", "--tenant", "customer"],
-        ["verify-embeddings", "--tenant", "customer"],
+        ["generate"],
+        ["parse"],
+        ["search", "query"],
+        ["stats"],
+        ["embed"],
+        ["verify-embeddings"],
+        ["refresh", "--tenant", "_doc"],
+        ["refresh", "--profile", "default"],
+        ["refresh", "--url", "http://brain"],
+        ["refresh", "--token", "secret"],
+        ["refresh", "--files", "docs/a.md"],
+        ["refresh", "--source-dir", "docs"],
+        ["refresh", "--json"],
     ],
 )
-def test_every_documentation_command_rejects_non_doc_tenant(arguments: list[str]) -> None:
+def test_removed_docs_commands_and_flags_reject_as_parser_errors(arguments: list[str]) -> None:
     result = CliRunner().invoke(docs_app, arguments)
-    assert result.exit_code != 0
-    assert "documentation operations require --tenant _doc" in result.output
 
-
-@pytest.mark.asyncio
-async def test_cli_upsert_uses_stable_identity_and_canonical_metadata(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[dict[str, object]] = []
-
-    class _Brain:
-        async def query_all_cells(self, **_kwargs: object) -> list[dict[str, object]]:
-            return []
-
-        async def upsert_cell(self, **kwargs: object) -> dict[str, object]:
-            calls.append(kwargs)
-            return {"id": kwargs["cell_id"]}
-
-        async def close(self) -> None:
-            return None
-
-    class _Client:
-        def brain(self) -> _Brain:
-            return _Brain()
-
-    monkeypatch.setattr(docs, "_client", lambda **_kwargs: _Client())
-    records = [
-        docs._Document(
-            content=content,
-            source_path="docs/example.md",
-            document_type="guide",
-            source_hash=source_hash,
-            symbol="Overview",
-            metadata={},
-        )
-        for content, source_hash in (("first", "hash-one"), ("second", "hash-two"))
-    ]
-
-    for record in records:
-        await docs._upsert_documents(
-            [record],
-            tenant="_doc",
-            profile="default",
-            url=None,
-            token=None,
-        )
-
-    assert calls[0]["cell_id"] == calls[1]["cell_id"]
-    assert calls[0]["content_hash"] != calls[1]["content_hash"]
-    assert calls[0]["metadata"] == {
-        "doc_type": "guide",
-        "source_path": "docs/example.md",
-        "symbol": "Overview",
-        "source_hash": "hash-one",
-        "documentation_visibility": "internal",
-    }
-
-
-@pytest.mark.asyncio
-async def test_cli_reuses_legacy_document_identity_before_canonical_upsert(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[dict[str, object]] = []
-
-    class _Brain:
-        async def query_all_cells(self, **_kwargs: object) -> list[dict[str, object]]:
-            return [
-                {
-                    "id": "legacy-id",
-                    "content_hash": "sha256:legacy-hash",
-                    "metadata": {"symbol": "Overview", "source_hash": "legacy-hash"},
-                }
-            ]
-
-        async def upsert_cell(self, **kwargs: object) -> dict[str, object]:
-            calls.append(kwargs)
-            return {"id": kwargs["cell_id"]}
-
-        async def close(self) -> None:
-            return None
-
-    class _Client:
-        def brain(self) -> _Brain:
-            return _Brain()
-
-    monkeypatch.setattr(docs, "_client", lambda **_kwargs: _Client())
-    await docs._upsert_documents(
-        [
-            docs._Document(
-                content="legacy content",
-                source_path="docs/example.md",
-                document_type="guide",
-                source_hash="legacy-hash",
-                symbol="Overview",
-                metadata={},
-            )
-        ],
-        tenant="_doc",
-        profile="default",
-        url=None,
-        token=None,
-    )
-
-    assert calls[0]["cell_id"] == "legacy-id"
+    assert result.exit_code == 2
+    assert not result.stdout.startswith("{")

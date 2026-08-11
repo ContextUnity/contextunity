@@ -32,7 +32,7 @@ _HTML_ROUTES: list[tuple[str, str, set[str]]] = [
 _SPEC_BUILDERS = [
     (build_index_spec, {"total_agents": 0, "traces_per_hour_json": "[]"}),
     (build_agents_spec, {"agents": [], "tenants": []}),
-    (build_agent_detail_spec, {"agent_id": 1, "agent": None, "stats": {}, "executions": []}),
+    (build_agent_detail_spec, {"agent_id": "1", "agent": None, "stats": {}, "executions": []}),
     (
         build_agent_hierarchy_spec,
         {"trace_id": None, "hierarchy": {"tree": [], "nodes": []}, "hierarchy_json": "{}"},

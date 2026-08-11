@@ -13,8 +13,10 @@ from psycopg import Error as PsycopgError
 from contextunity.brain.core.exceptions import (
     BrainStorageError,
 )
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ._cell_edges_common import (
+    lock_source_cell_lifecycle,
     visible,
 )
 from ._cell_edges_projection import PostgresCellEdgeProjectionLayer
@@ -62,12 +64,33 @@ class PostgresCellEdgeValidationLayer(PostgresCellEdgeProjectionLayer):
                 if ref.kind == "brain_cell":
                     rows = await fetch_all(
                         conn,
-                        "SELECT user_id, visibility FROM cells "
-                        "WHERE tenant_id = %(tenant_id)s AND id = %(id)s" + lock_clause,
+                        "SELECT user_id, visibility, source_id, source_revision_id::text AS source_revision_id "
+                        "FROM cells "
+                        "WHERE tenant_id = %(tenant_id)s AND id = %(id)s AND "
+                        + CELL_CURRENTNESS_SQL
+                        + lock_clause,
                         {"tenant_id": tenant_id, "id": identifier},
                     )
                     if not rows or not visible(rows[0], user_id):
                         return False
+                    if lock and not await lock_source_cell_lifecycle(
+                        conn,
+                        tenant_id=tenant_id,
+                        source_id=rows[0].get("source_id"),
+                        source_revision_id=rows[0].get("source_revision_id"),
+                    ):
+                        return False
+                    if lock:
+                        rows = await fetch_all(
+                            conn,
+                            "SELECT user_id, visibility FROM cells "
+                            "WHERE tenant_id = %(tenant_id)s AND id = %(id)s AND "
+                            + CELL_CURRENTNESS_SQL
+                            + lock_clause,
+                            {"tenant_id": tenant_id, "id": identifier},
+                        )
+                        if not rows or not visible(rows[0], user_id):
+                            return False
                 elif ref.kind == "brain_synapse":
                     rows = await fetch_all(
                         conn,

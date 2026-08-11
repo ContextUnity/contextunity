@@ -18,10 +18,6 @@ from rich.console import Console
 
 console = Console()
 
-# Deprecated source-compatibility aliases; values identify the generic worker.
-FORGE_DOCS_WORKER_NAME = FORGE_JOBS_WORKER_NAME
-FORGE_DOCS_WORKER_COMMAND = FORGE_JOBS_WORKER_COMMAND
-
 
 def require_forge_operator_bearer(env: dict[str, str], *, purpose: str) -> None:
     """Fail before spawning a Forge process that must authenticate to Brain."""
@@ -30,6 +26,39 @@ def require_forge_operator_bearer(env: dict[str, str], *, purpose: str) -> None:
     raise ConfigurationError(
         f"{purpose} requires local operator credentials; run `contextunity local auth login` first"
     )
+
+
+def require_forge_docs_service_bearer(env: dict[str, str]) -> None:
+    """Fail before spawning the document writer without its bounded service credential."""
+    if env.get("FORGE_DOCS_SERVICE_BEARER", "").strip():
+        return
+    raise ConfigurationError("Forge jobs worker requires FORGE_DOCS_SERVICE_BEARER")
+
+
+def _mint_local_forge_docs_service_bearer(
+    *,
+    platform_secret: str,
+) -> str:
+    """Mint the bounded service credential owned by one local Forge runtime."""
+    from contextunity.core.operator_auth import LOCAL_PLATFORM_ADMIN_TTL_S
+    from contextunity.core.permissions import brain_caller_permissions
+    from contextunity.core.signing import HmacBackend
+    from contextunity.core.tenant_policy import DOC_TENANT_ID
+    from contextunity.core.token_utils import serialize_token
+    from contextunity.core.tokens import PlatformBound, TokenBuilder
+
+    secret = platform_secret.strip()
+    if not secret:
+        raise ConfigurationError("Local Forge docs worker requires CU_PLATFORM_SECRET")
+    token = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=brain_caller_permissions("forge"),
+        project_binding=PlatformBound(),
+        allowed_tenants=(DOC_TENANT_ID,),
+        ttl_s=LOCAL_PLATFORM_ADMIN_TTL_S,
+        agent_id="local:forge-docs-worker",
+    )
+    return serialize_token(token, backend=HmacBackend("platform", secret))
 
 
 def build_forge_subprocess_env(
@@ -61,8 +90,26 @@ def _build_forge_env(*, mode: str, env_overrides: dict[str, str]) -> dict[str, s
     from contextunity.cli.config import get_cli_config
 
     cli_config = get_cli_config()
+    if bearer and not env.get("FORGE_DOCS_SERVICE_BEARER", "").strip():
+        env["FORGE_DOCS_SERVICE_BEARER"] = _mint_local_forge_docs_service_bearer(
+            platform_secret=cli_config.security.platform_secret,
+        )
     env["CU_EMBEDDED"] = "0" if mode == "subprocess" else "1"
     env["MCP_PORT"] = str(cli_config.forge.mcp_port)
+    return env
+
+
+def _build_forge_jobs_worker_env(*, mode: str, env_overrides: dict[str, str]) -> dict[str, str]:
+    """Build the least-privilege environment for the bounded document writer."""
+    env = _build_forge_env(mode=mode, env_overrides=env_overrides)
+    require_forge_docs_service_bearer(env)
+    for name in (
+        "CU_FORGE_BOOTSTRAP_BEARER",
+        "CU_FORGE_MCP_BEARER",
+        "CU_PLATFORM_SECRET",
+        "CU_PROJECT_SECRET",
+    ):
+        env.pop(name, None)
     return env
 
 
@@ -119,17 +166,12 @@ def start_forge_mcp_service(
     subprocesses: dict[str, subprocess.Popen[bytes]],
     reader_tasks: dict[str, asyncio.Task[None]],
     stream_output_fn: Callable[[str, subprocess.Popen[bytes]], Awaitable[None]],
-    enabled_override: bool | None = None,
     start_worker: bool = True,
 ) -> None:
-    """Spawn Forge MCP on loopback when config or the CLI runtime override enables it."""
+    """Spawn the explicitly requested Forge MCP HTTP runtime on loopback."""
     from contextunity.cli.config import get_cli_config
 
     cli_config = get_cli_config()
-    enabled = cli_config.forge.mcp_enabled if enabled_override is None else enabled_override
-    if not enabled:
-        return
-
     env = _build_forge_env(mode=mode, env_overrides=env_overrides)
     require_forge_operator_bearer(env, purpose="Forge MCP")
     # The CLI owns the already-created local credential and starts MCP only on
@@ -168,8 +210,7 @@ def start_forge_jobs_worker_service(
     stream_output_fn: Callable[[str, subprocess.Popen[bytes]], Awaitable[None]],
 ) -> None:
     """Spawn the queue consumer owned by this local MCP supervisor."""
-    env = _build_forge_env(mode=mode, env_overrides=env_overrides)
-    require_forge_operator_bearer(env, purpose="Forge jobs worker")
+    env = _build_forge_jobs_worker_env(mode=mode, env_overrides=env_overrides)
     console.print("[cyan]Starting ContextForge maintenance jobs worker...[/cyan]")
     _spawn_forge_subprocess(
         name=FORGE_JOBS_WORKER_NAME,
@@ -181,7 +222,3 @@ def start_forge_jobs_worker_service(
         stream_output_fn=stream_output_fn,
     )
     console.print("[green]✓ ContextForge maintenance jobs worker started[/green]")
-
-
-# Deprecated source-compatibility alias for older launcher callers.
-start_forge_docs_worker_service = start_forge_jobs_worker_service

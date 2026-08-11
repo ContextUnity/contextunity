@@ -7,7 +7,7 @@ showed empty for non-dispatcher executions. The propagation path is:
 1. ``prepare_execution`` in ``helpers.py`` lifts ``allowed_tools`` /
    ``denied_tools`` from ``execution_input`` into ``metadata``.
 2. ``_clean_for_trace`` preserves them while redacting project configuration.
-3. ``_trace_metadata`` in ``brain_trace_tools`` passes everything
+3. ``_trace_metadata`` in ``brain_trace_payloads`` passes everything
    through to the Brain wire payload.
 4. View dashboard ``traces/detail.py`` reads ``meta.get("allowed_tools")``
    to render the badges.
@@ -17,7 +17,7 @@ This test pins the contract end-to-end.
 
 from __future__ import annotations
 
-from contextunity.router.modules.tools.brain_trace_tools import _trace_metadata
+from contextunity.router.modules.tools.brain_trace_payloads import _trace_metadata
 from contextunity.router.service.mixins.execution.helpers import _clean_for_trace
 from contextunity.router.service.mixins.execution.metadata_helpers import (
     execution_metadata_from_payload,

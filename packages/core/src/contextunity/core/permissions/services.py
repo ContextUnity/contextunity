@@ -47,6 +47,10 @@ SERVICE_SESSION_PERMISSION_PROFILES: Final[dict[str, tuple[str, ...]]] = {
 
 
 BRAIN_CALLER_PERMISSION_PROFILES: Final[dict[str, tuple[str, ...]]] = {
+    "forge": (
+        Permissions.BRAIN_WRITE,
+        Permissions.DOCS_WRITE,
+    ),
     "router": (
         Permissions.BRAIN_READ,
         Permissions.BRAIN_WRITE,

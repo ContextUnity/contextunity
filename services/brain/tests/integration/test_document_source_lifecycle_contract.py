@@ -4,15 +4,9 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from uuid import UUID
 
 import pytest
-from contextunity.core import ContextToken, contextunit_pb2
-from contextunity.core.cell_source import (
-    CellSourceSubject,
-    DeleteCellSourceCommand,
-    DocumentationSourceRef,
-)
+from contextunity.core import ContextToken, ContextUnit, contextunit_pb2
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
 
@@ -161,16 +155,51 @@ async def test_document_source_lifecycle_roundtrip(
         ).fetchone()
         assert cell == (source[0], result_payload["revision_id"], "root")
 
+    replayed = await _Client(_Stub(service)).ingest_document(command=command)
+    assert replayed.replayed is True
+    assert replayed.revision_id == result.revision_id
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM cell_source_revisions").fetchone() == (1,)
+        assert connection.execute("SELECT COUNT(*) FROM cells").fetchone() == (1,)
+
+    replacement = {
+        **command,
+        "operation_id": "33333333-3333-4333-8333-333333333333",
+        "expected_revision_id": str(result.revision_id),
+        "records": [
+            {
+                "record_key": "symbol:new",
+                "search_text": "replacement contract proof",
+                "presentation": {
+                    "kind": "documentation",
+                    "source_path": "docs/proof.md",
+                    "symbol": "new",
+                    "doc_type": "architecture",
+                },
+            }
+        ],
+    }
+    replaced = await _Client(_Stub(service)).ingest_document(command=replacement)
+    assert replaced.outcome == "replaced"
+    assert replaced.previous_revision_id == result.revision_id
+    assert await store.get_cell(tenant_id="_doc", cell_id=manifest[0][1]) is None
+    current_cells = await store.query_cells(tenant_id="_doc")
+    assert len(current_cells) == 1
+    assert current_cells[0]["metadata"]["source_record_key"] == "symbol:new"
+
     deleted = await _Client(_Stub(service)).delete_document(
-        command=DeleteCellSourceCommand(
-            operation_id=UUID("22222222-2222-4222-8222-222222222222"),
-            subject=CellSourceSubject(tenant_id="_doc"),
-            source=DocumentationSourceRef(source_path="docs/proof.md"),
-            expected_revision_id=result.revision_id,
-        )
+        command={
+            "schema": "contextunity.cell-source-delete/v1",
+            "operation_id": "22222222-2222-4222-8222-222222222222",
+            "subject": {"tenant_id": "_doc", "user_id": None},
+            "source": {"source_family": "documentation", "source_path": "docs/proof.md"},
+            "scope_path": "docs.proof",
+            "expected_revision_id": str(replaced.revision_id),
+            "purge": False,
+        }
     )
     assert deleted.outcome == "deleted"
-    assert deleted.previous_revision_id == result.revision_id
+    assert deleted.previous_revision_id == replaced.revision_id
     assert await store.query_cells(tenant_id="_doc") == []
     assert await store.get_cell(tenant_id="_doc", cell_id=manifest[0][1]) is None
 
@@ -179,7 +208,7 @@ async def test_document_source_lifecycle_roundtrip(
             "SELECT state, current_revision_id, revision_number FROM cell_sources "
             "WHERE tenant_id=? AND source_key=?",
             ("_doc", "docs/proof.md"),
-        ).fetchone() == ("deleted", str(deleted.revision_id), 2)
+        ).fetchone() == ("deleted", str(deleted.revision_id), 3)
 
     reactivation = {
         **command,
@@ -201,14 +230,106 @@ async def test_document_source_lifecycle_roundtrip(
             "SELECT state, current_revision_id, revision_number FROM cell_sources "
             "WHERE tenant_id=? AND source_key=?",
             ("_doc", "docs/proof.md"),
-        ).fetchone() == ("deleted", str(deleted.revision_id), 2)
-        assert connection.execute("SELECT COUNT(*) FROM cell_source_revisions").fetchone() == (2,)
+        ).fetchone() == ("deleted", str(deleted.revision_id), 3)
+        assert connection.execute("SELECT COUNT(*) FROM cell_source_revisions").fetchone() == (3,)
 
     monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
     reactivated = await _Client(_Stub(service)).ingest_document(command=reactivation)
     assert reactivated.outcome == "reactivated"
     assert reactivated.previous_revision_id == deleted.revision_id
     assert reactivated.state == "active"
+
+
+@pytest.mark.asyncio
+async def test_every_allowlisted_profile_kind_pair_reaches_sqlite_lifecycle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every frozen profile mapping succeeds through SDK, handler, and SQLite."""
+    cases = (
+        (
+            "knowledge",
+            {"source_family": "ingestion", "ingestion_kind": "knowledge", "source_key": "proof-knowledge"},
+            {"kind": "knowledge", "filename": "knowledge.md"},
+        ),
+        (
+            "book",
+            {"source_family": "ingestion", "ingestion_kind": "book", "book_key": "proof-book"},
+            {"kind": "book", "book_title": "Proof Book"},
+        ),
+        (
+            "qa",
+            {"source_family": "ingestion", "ingestion_kind": "qa", "session_key": "proof-qa"},
+            {"kind": "qa", "question": "Question", "answer": "Answer"},
+        ),
+        (
+            "video",
+            {"source_family": "ingestion", "ingestion_kind": "video", "video_id": "proof-video"},
+            {"kind": "video", "video_id": "proof-video"},
+        ),
+        (
+            "web",
+            {
+                "source_family": "ingestion",
+                "ingestion_kind": "web",
+                "crawl_seed_url": "https://example.test/profile-proof",
+            },
+            {"kind": "web", "url": "https://example.test/profile-proof"},
+        ),
+        (
+            "documentation-symbols",
+            {"source_family": "documentation", "source_path": "docs/profile-proof.md"},
+            {
+                "kind": "documentation",
+                "source_path": "docs/profile-proof.md",
+                "symbol": "profile-proof",
+                "doc_type": "architecture",
+            },
+        ),
+    )
+    db_path = tmp_path / "brain.sqlite3"
+    store = SqliteBrainStore(db_path=str(db_path))
+    service = _Service.__new__(_Service)
+    service.storage = store
+    service.embedder = None
+    token = ContextToken(
+        token_id="allowlisted-profile-contract-proof",
+        permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE),
+        allowed_tenants=("_doc",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    client = _Client(_Stub(service))
+
+    for index, (profile_id, source, presentation) in enumerate(cases, start=1):
+        result = await client.ingest_document(
+            command={
+                "schema": "contextunity.cell-source-command/v1",
+                "operation_id": f"10000000-0000-4000-8000-{index:012d}",
+                "subject": {"tenant_id": "_doc", "user_id": None},
+                "expected_revision_id": None,
+                "reactivate_deleted": False,
+                "source": source,
+                "scope_path": f"profile.proof_{index}",
+                "visibility": "tenant",
+                "normalization_profile": {
+                    "profile_id": profile_id,
+                    "profile_version": "1.0.0",
+                },
+                "records": [
+                    {
+                        "record_key": "root",
+                        "search_text": f"{profile_id} allowlist proof",
+                        "presentation": presentation,
+                    }
+                ],
+            }
+        )
+        assert result.outcome == "created"
+
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM cell_sources").fetchone() == (6,)
+        assert connection.execute("SELECT COUNT(*) FROM cell_source_revisions").fetchone() == (6,)
+        assert connection.execute("SELECT COUNT(*) FROM cells").fetchone() == (6,)
 
 
 @pytest.mark.asyncio
@@ -224,8 +345,9 @@ async def test_unknown_normalization_profile_rejects_before_storage(
         "expected_revision_id": None,
         "reactivate_deleted": False,
         "source": {
-            "source_family": "documentation",
-            "source_path": "docs/unknown-profile.md",
+            "source_family": "ingestion",
+            "ingestion_kind": "knowledge",
+            "source_key": "contract-proof:unknown-profile",
         },
         "scope_path": "docs.unknown_profile",
         "visibility": "tenant",
@@ -238,10 +360,9 @@ async def test_unknown_normalization_profile_rejects_before_storage(
                 "record_key": "root",
                 "search_text": "must not be stored",
                 "presentation": {
-                    "kind": "documentation",
-                    "source_path": "docs/unknown-profile.md",
-                    "symbol": "root",
-                    "doc_type": "architecture",
+                    "kind": "knowledge",
+                    "filename": "unknown-profile.md",
+                    "description": "Unknown profile contract proof",
                 },
             }
         ],
@@ -267,11 +388,81 @@ async def test_unknown_normalization_profile_rejects_before_storage(
             row[0]
             for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        for table in {
+        required_tables = {
             "cell_sources",
             "cell_source_revisions",
             "cell_source_revision_cells",
-        } & tables:
+            "cells",
+            "cell_embedding_jobs",
+        }
+        assert required_tables <= tables
+        for table in required_tables:
+            assert connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone() == (0,)
+
+
+@pytest.mark.asyncio
+async def test_forged_adapter_detail_rejects_at_sdk_and_grpc_boundaries_before_storage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Public commands cannot forge adapter implementation evidence."""
+    command = {
+        "schema": "contextunity.cell-source-command/v1",
+        "operation_id": "88888888-8888-4888-8888-888888888888",
+        "subject": {"tenant_id": "_doc", "user_id": None},
+        "expected_revision_id": None,
+        "reactivate_deleted": False,
+        "source": {
+            "source_family": "documentation",
+            "source_path": "docs/proof.md",
+        },
+        "scope_path": "docs.generic_detail",
+        "visibility": "tenant",
+        "normalization_profile": {
+            "profile_id": "documentation-symbols",
+            "profile_version": "1.0.0",
+        },
+        "records": [
+            {
+                "record_key": "root",
+                "search_text": "documentation contract proof",
+                "presentation": {
+                    "kind": "documentation",
+                    "source_path": "docs/proof.md",
+                    "symbol": "root",
+                    "doc_type": "architecture",
+                },
+                "adapter_detail": "base64:Zm9yZ2UtZGV0YWls",
+            }
+        ],
+    }
+    db_path = tmp_path / "brain.sqlite3"
+    store = SqliteBrainStore(db_path=str(db_path))
+    service = _Service.__new__(_Service)
+    service.storage = store
+    service.embedder = None
+    token = ContextToken(
+        token_id="generic-detail-contract-proof",
+        permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE),
+        allowed_tenants=("_doc",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    client = _Client(_Stub(service))
+
+    with pytest.raises(ValueError, match="invalid Cell-source command payload"):
+        await client.ingest_document(command=command)
+    with pytest.raises(Exception, match="Invalid Cell-source command payload"):
+        await service.IngestDocument(
+            ContextUnit(payload=command).to_protobuf(contextunit_pb2),
+            _AbortContext(),
+        )
+    with sqlite3.connect(db_path) as connection:
+        for table in (
+            "cell_sources",
+            "cell_source_revisions",
+            "cell_source_revision_cells",
+            "cells",
+        ):
             assert connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone() == (0,)
 
 

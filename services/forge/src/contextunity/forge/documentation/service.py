@@ -6,15 +6,16 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from contextunity.core import BrainClient
+from contextunity.core.config import read_credential
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.logging import get_contextunit_logger
+from contextunity.core.permissions import Permissions
 from contextunity.core.tenant_policy import DOC_TENANT_ID
+from contextunity.core.tokens import PlatformBound, ProjectBound
 
+from contextunity.forge.auth.operator_bearer import resolve_context_token_from_bearer
 from contextunity.forge.config import get_config
-from contextunity.forge.lab.brain_client import (
-    brain_client_from_operator_bearer,
-    require_system_operator,
-)
+from contextunity.forge.lab.brain_client import OperatorBrainClient
 
 from .sources import SERVICES, DiscoveredDoc, discover_docs
 
@@ -37,8 +38,36 @@ def discover_docs_for_refresh(
 
 @asynccontextmanager
 async def open_brain_for_refresh() -> AsyncGenerator[BrainClient]:
-    client = brain_client_from_operator_bearer(label="documentation")
-    require_system_operator(client)
+    config = get_config()
+    bearer = read_credential("forge_docs_service_bearer")
+    if not bearer:
+        raise ConfigurationError(
+            "Documentation worker requires forge_docs_service_bearer",
+            code="CONFIGURATION_ERROR",
+        )
+    token = resolve_context_token_from_bearer(bearer, config)
+    if token is None:
+        raise ConfigurationError(
+            "Documentation worker service bearer is invalid or expired",
+            code="CONFIGURATION_ERROR",
+        )
+    expected_permissions = (Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE)
+    expected_binding = PlatformBound() if config.local_mode else ProjectBound(config.project_id)
+    if (
+        token.permissions != expected_permissions
+        or token.allowed_tenants != (DOC_TENANT_ID,)
+        or token.user_id is not None
+        or token.project_binding != expected_binding
+    ):
+        raise ConfigurationError(
+            "Documentation worker service bearer exceeds or misses its authority",
+            code="CONFIGURATION_ERROR",
+        )
+    client = OperatorBrainClient(
+        host=config.brain_url,
+        token=token,
+        bearer=bearer,
+    )
     try:
         yield client
     finally:

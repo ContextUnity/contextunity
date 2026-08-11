@@ -8,10 +8,24 @@ from __future__ import annotations
 
 from alembic import op
 
+from contextunity.brain.storage.postgres.schema import build_document_clean_start_preflight_sql
+
 revision = "0031_cell_source_lifecycle"
 down_revision = "0030_cell_visibility_rls"
 branch_labels = None
 depends_on = None
+
+
+def _document_source_absence_preflight() -> str:
+    """Reject legacy documentation data instead of adopting it into the aggregate.
+
+    This is deliberately the first 0031 statement: the clean-start cutover
+    reads legacy tables only and must fail before this migration creates or
+    alters any lifecycle table, column, index, constraint, or policy.
+    """
+    return build_document_clean_start_preflight_sql(
+        allow_existing_canonical_lifecycle=False,
+    )
 
 
 def _cell_source_schema() -> str:
@@ -19,6 +33,8 @@ def _cell_source_schema() -> str:
         ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_id TEXT NULL;
         ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_revision_id UUID NULL;
         ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_record_key TEXT NULL;
+        ALTER TABLE cells ALTER COLUMN content_hash SET NOT NULL;
+        ALTER TABLE cells ALTER COLUMN visibility SET DEFAULT 'tenant';
         CREATE INDEX IF NOT EXISTS cells_source_id_idx ON cells (source_id);
         CREATE INDEX IF NOT EXISTS cells_source_revision_idx
             ON cells (tenant_id, source_id, source_revision_id);
@@ -99,6 +115,10 @@ def _cell_source_schema() -> str:
             record_key TEXT NOT NULL,
             cell_id TEXT NOT NULL,
             content_hash TEXT NOT NULL,
+            reference_label TEXT NULL,
+            reference_locator TEXT NULL,
+            reference_anchor TEXT NULL,
+            adapter_detail BYTEA NULL,
             PRIMARY KEY (revision_id, ordinal),
             UNIQUE (revision_id, record_key),
             UNIQUE (revision_id, cell_id),
@@ -161,6 +181,46 @@ def _cell_source_schema() -> str:
                 )
             );
         END $$;
+        CREATE OR REPLACE FUNCTION reject_source_managed_cell_payload_update()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+        BEGIN
+            IF (
+                OLD.source_id IS NOT NULL
+                OR OLD.source_revision_id IS NOT NULL
+                OR OLD.source_record_key IS NOT NULL
+            ) AND (
+                NEW.id IS DISTINCT FROM OLD.id
+                OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+                OR NEW.user_id IS DISTINCT FROM OLD.user_id
+                OR NEW.cell_kind IS DISTINCT FROM OLD.cell_kind
+                OR NEW.source_type IS DISTINCT FROM OLD.source_type
+                OR NEW.source_ref IS DISTINCT FROM OLD.source_ref
+                OR NEW.title IS DISTINCT FROM OLD.title
+                OR NEW.content IS DISTINCT FROM OLD.content
+                OR NEW.struct_data IS DISTINCT FROM OLD.struct_data
+                OR NEW.keywords_text IS DISTINCT FROM OLD.keywords_text
+                OR NEW.content_hash IS DISTINCT FROM OLD.content_hash
+                OR NEW.scope_path IS DISTINCT FROM OLD.scope_path
+                OR NEW.confidence IS DISTINCT FROM OLD.confidence
+                OR NEW.visibility IS DISTINCT FROM OLD.visibility
+                OR NEW.source_id IS DISTINCT FROM OLD.source_id
+                OR NEW.source_revision_id IS DISTINCT FROM OLD.source_revision_id
+                OR NEW.source_record_key IS DISTINCT FROM OLD.source_record_key
+            ) THEN
+                RAISE EXCEPTION
+                    'source-managed Cell mutation requires lifecycle replacement';
+            END IF;
+            RETURN NEW;
+        END
+        $$;
+        DROP TRIGGER IF EXISTS cells_source_managed_immutable_guard ON cells;
+        CREATE TRIGGER cells_source_managed_immutable_guard
+        BEFORE UPDATE ON cells
+        FOR EACH ROW EXECUTE FUNCTION reject_source_managed_cell_payload_update();
+
+        COMMENT ON TABLE cell_sources IS 'contextunity:canonical-document-clean-start/v1';
     """
 
 
@@ -180,6 +240,9 @@ def _cell_source_rls() -> str:
         DROP POLICY IF EXISTS cells_tenant_isolation_insert ON cells;
         DROP POLICY IF EXISTS cells_tenant_isolation_update ON cells;
         DROP POLICY IF EXISTS cells_tenant_isolation_delete ON cells;
+        DROP POLICY IF EXISTS cells_legacy_documentation_adoption_select ON cells;
+        DROP POLICY IF EXISTS cells_legacy_documentation_adoption_update ON cells;
+        DROP POLICY IF EXISTS cells_source_purge_select ON cells;
         DROP POLICY IF EXISTS cell_sources_tenant_isolation ON cell_sources;
         DROP POLICY IF EXISTS cell_sources_tenant_isolation_select ON cell_sources;
         DROP POLICY IF EXISTS cell_sources_tenant_isolation_insert ON cell_sources;
@@ -187,13 +250,60 @@ def _cell_source_rls() -> str:
         DROP POLICY IF EXISTS cell_sources_tenant_isolation_delete ON cell_sources;
         DROP POLICY IF EXISTS cell_source_revisions_tenant_isolation
             ON cell_source_revisions;
+        DROP POLICY IF EXISTS cell_source_revisions_tenant_isolation_select
+            ON cell_source_revisions;
+        DROP POLICY IF EXISTS cell_source_revisions_tenant_isolation_insert
+            ON cell_source_revisions;
+        DROP POLICY IF EXISTS cell_source_revisions_tenant_isolation_delete
+            ON cell_source_revisions;
         DROP POLICY IF EXISTS cell_source_revision_cells_tenant_isolation
+            ON cell_source_revision_cells;
+        DROP POLICY IF EXISTS cell_source_revision_cells_tenant_isolation_select
+            ON cell_source_revision_cells;
+        DROP POLICY IF EXISTS cell_source_revision_cells_tenant_isolation_insert
+            ON cell_source_revision_cells;
+        DROP POLICY IF EXISTS cell_source_revision_cells_tenant_isolation_delete
             ON cell_source_revision_cells;
 
         CREATE POLICY cells_tenant_isolation_select ON cells
         FOR SELECT
         USING (
             (tenant_id = current_setting('app.current_tenant', true)
+             OR current_setting('app.current_tenant', true) = '*')
+            AND (
+                current_setting('app.current_user', true) = '*'
+                OR visibility IN ('tenant', 'public')
+                OR user_id = current_setting('app.current_user', true)
+            )
+            AND (
+                (
+                    source_id IS NULL
+                    AND source_revision_id IS NULL
+                    AND source_record_key IS NULL
+                )
+                OR EXISTS (
+                    SELECT 1
+                    FROM cell_sources AS current_source
+                    JOIN cell_source_revision_cells AS current_manifest
+                        ON current_manifest.tenant_id = current_source.tenant_id
+                        AND current_manifest.source_id = current_source.source_id
+                        AND current_manifest.revision_id = current_source.current_revision_id
+                        AND current_manifest.cell_id = cells.id
+                        AND current_manifest.record_key = cells.source_record_key
+                        AND current_manifest.content_hash = cells.content_hash
+                    WHERE current_source.tenant_id = cells.tenant_id
+                        AND current_source.source_id = cells.source_id
+                        AND current_source.state = 'active'
+                        AND current_source.current_revision_id = cells.source_revision_id
+                )
+            )
+        );
+
+        CREATE POLICY cells_source_purge_select ON cells
+        FOR SELECT
+        USING (
+            current_setting('app.source_purge_authorized', true) = 'allow'
+            AND (tenant_id = current_setting('app.current_tenant', true)
              OR current_setting('app.current_tenant', true) = '*')
             AND (
                 current_setting('app.current_user', true) = '*'
@@ -216,26 +326,64 @@ def _cell_source_rls() -> str:
         CREATE POLICY cells_tenant_isolation_update ON cells
         FOR UPDATE
         USING (
-            source_revision_id IS NULL
-            AND source_id IS NULL
-            AND source_record_key IS NULL
-            AND (tenant_id = current_setting('app.current_tenant', true)
+            (tenant_id = current_setting('app.current_tenant', true)
              OR current_setting('app.current_tenant', true) = '*')
             AND (
                 current_setting('app.current_user', true) = '*'
                 OR visibility IN ('tenant', 'public')
                 OR user_id = current_setting('app.current_user', true)
             )
+            AND (
+                (
+                    source_id IS NULL
+                    AND source_revision_id IS NULL
+                    AND source_record_key IS NULL
+                )
+                OR EXISTS (
+                    SELECT 1
+                    FROM cell_sources AS current_source
+                    JOIN cell_source_revision_cells AS current_manifest
+                        ON current_manifest.tenant_id = current_source.tenant_id
+                        AND current_manifest.source_id = current_source.source_id
+                        AND current_manifest.revision_id = current_source.current_revision_id
+                        AND current_manifest.cell_id = cells.id
+                        AND current_manifest.record_key = cells.source_record_key
+                        AND current_manifest.content_hash = cells.content_hash
+                    WHERE current_source.tenant_id = cells.tenant_id
+                        AND current_source.source_id = cells.source_id
+                        AND current_source.state = 'active'
+                        AND current_source.current_revision_id = cells.source_revision_id
+                )
+            )
         )
         WITH CHECK (
-            source_revision_id IS NULL
-            AND source_id IS NULL
-            AND source_record_key IS NULL
-            AND (tenant_id = current_setting('app.current_tenant', true)
+            (tenant_id = current_setting('app.current_tenant', true)
              OR current_setting('app.current_tenant', true) = '*')
             AND (
                 current_setting('app.current_user', true) = '*'
                 OR user_id = current_setting('app.current_user', true)
+            )
+            AND (
+                (
+                    source_id IS NULL
+                    AND source_revision_id IS NULL
+                    AND source_record_key IS NULL
+                )
+                OR EXISTS (
+                    SELECT 1
+                    FROM cell_sources AS current_source
+                    JOIN cell_source_revision_cells AS current_manifest
+                        ON current_manifest.tenant_id = current_source.tenant_id
+                        AND current_manifest.source_id = current_source.source_id
+                        AND current_manifest.revision_id = current_source.current_revision_id
+                        AND current_manifest.cell_id = cells.id
+                        AND current_manifest.record_key = cells.source_record_key
+                        AND current_manifest.content_hash = cells.content_hash
+                    WHERE current_source.tenant_id = cells.tenant_id
+                        AND current_source.source_id = cells.source_id
+                        AND current_source.state = 'active'
+                        AND current_source.current_revision_id = cells.source_revision_id
+                )
             )
         );
 
@@ -310,24 +458,89 @@ def _cell_source_rls() -> str:
                 OR user_id = current_setting('app.current_user', true)
             )
         );
-        CREATE POLICY cell_source_revisions_tenant_isolation ON cell_source_revisions
+        CREATE POLICY cell_source_revisions_tenant_isolation_select
+        ON cell_source_revisions FOR SELECT
         USING (
-            tenant_id = current_setting('app.current_tenant', true)
-            OR current_setting('app.current_tenant', true) = '*'
-        )
-        WITH CHECK (
-            tenant_id = current_setting('app.current_tenant', true)
-            OR current_setting('app.current_tenant', true) = '*'
+            EXISTS (
+                SELECT 1 FROM cell_sources AS source
+                WHERE source.tenant_id = cell_source_revisions.tenant_id
+                  AND source.source_id = cell_source_revisions.source_id
+                  AND (
+                      current_setting('app.current_user', true) = '*'
+                      OR source.visibility = 'tenant'
+                      OR source.user_id = current_setting('app.current_user', true)
+                  )
+            )
         );
-        CREATE POLICY cell_source_revision_cells_tenant_isolation
-        ON cell_source_revision_cells
-        USING (
-            tenant_id = current_setting('app.current_tenant', true)
-            OR current_setting('app.current_tenant', true) = '*'
-        )
+        CREATE POLICY cell_source_revisions_tenant_isolation_insert
+        ON cell_source_revisions FOR INSERT
         WITH CHECK (
-            tenant_id = current_setting('app.current_tenant', true)
-            OR current_setting('app.current_tenant', true) = '*'
+            EXISTS (
+                SELECT 1 FROM cell_sources AS source
+                WHERE source.tenant_id = cell_source_revisions.tenant_id
+                  AND source.source_id = cell_source_revisions.source_id
+                  AND (
+                      current_setting('app.current_user', true) = '*'
+                      OR source.user_id IS NULL
+                      OR source.user_id = current_setting('app.current_user', true)
+                  )
+            )
+        );
+        CREATE POLICY cell_source_revisions_tenant_isolation_delete
+        ON cell_source_revisions FOR DELETE
+        USING (
+            EXISTS (
+                SELECT 1 FROM cell_sources AS source
+                WHERE source.tenant_id = cell_source_revisions.tenant_id
+                  AND source.source_id = cell_source_revisions.source_id
+                  AND (
+                      current_setting('app.current_user', true) = '*'
+                      OR source.user_id IS NULL
+                      OR source.user_id = current_setting('app.current_user', true)
+                  )
+            )
+        );
+        CREATE POLICY cell_source_revision_cells_tenant_isolation_select
+        ON cell_source_revision_cells FOR SELECT
+        USING (
+            EXISTS (
+                SELECT 1 FROM cell_sources AS source
+                WHERE source.tenant_id = cell_source_revision_cells.tenant_id
+                  AND source.source_id = cell_source_revision_cells.source_id
+                  AND (
+                      current_setting('app.current_user', true) = '*'
+                      OR source.visibility = 'tenant'
+                      OR source.user_id = current_setting('app.current_user', true)
+                  )
+            )
+        );
+        CREATE POLICY cell_source_revision_cells_tenant_isolation_insert
+        ON cell_source_revision_cells FOR INSERT
+        WITH CHECK (
+            EXISTS (
+                SELECT 1 FROM cell_sources AS source
+                WHERE source.tenant_id = cell_source_revision_cells.tenant_id
+                  AND source.source_id = cell_source_revision_cells.source_id
+                  AND (
+                      current_setting('app.current_user', true) = '*'
+                      OR source.user_id IS NULL
+                      OR source.user_id = current_setting('app.current_user', true)
+                  )
+            )
+        );
+        CREATE POLICY cell_source_revision_cells_tenant_isolation_delete
+        ON cell_source_revision_cells FOR DELETE
+        USING (
+            EXISTS (
+                SELECT 1 FROM cell_sources AS source
+                WHERE source.tenant_id = cell_source_revision_cells.tenant_id
+                  AND source.source_id = cell_source_revision_cells.source_id
+                  AND (
+                      current_setting('app.current_user', true) = '*'
+                      OR source.user_id IS NULL
+                      OR source.user_id = current_setting('app.current_user', true)
+                  )
+            )
         );
         CREATE POLICY cell_source_revisions_purge_delete_guard
         ON cell_source_revisions AS RESTRICTIVE FOR DELETE
@@ -342,7 +555,7 @@ def _cell_source_rls() -> str:
                 GRANT SELECT, INSERT, DELETE ON cells TO brain_app;
                 GRANT UPDATE (cell_kind, source_type, source_ref, title, content, struct_data,
                     keywords_text, content_hash, scope_path, embedding, updated_at,
-                    confidence, visibility
+                    confidence, visibility, source_id, source_revision_id, source_record_key
                 ) ON cells TO brain_app;
                 REVOKE ALL ON
                     cell_sources, cell_source_revisions, cell_source_revision_cells
@@ -350,16 +563,15 @@ def _cell_source_rls() -> str:
         GRANT SELECT, INSERT, DELETE ON
             cell_source_revisions, cell_source_revision_cells
                     TO brain_app;
-                GRANT SELECT, INSERT ON cell_sources TO brain_app;
-                GRANT UPDATE (
-                    state, current_revision_id, revision_number, visibility,
-                    deleted_at, purged_at, updated_at
-                ) ON cell_sources TO brain_app;
+                GRANT SELECT ON cell_sources TO brain_app;
             END IF;
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_admin') THEN
-                GRANT ALL ON
-                    cell_sources, cell_source_revisions, cell_source_revision_cells
-                    TO brain_admin;
+                REVOKE ALL ON cell_sources FROM brain_admin;
+                REVOKE ALL ON cell_source_revisions FROM brain_admin;
+                REVOKE ALL ON cell_source_revision_cells FROM brain_admin;
+                GRANT SELECT ON cell_sources TO brain_admin;
+                GRANT SELECT ON cell_source_revisions TO brain_admin;
+                GRANT SELECT ON cell_source_revision_cells TO brain_admin;
             END IF;
         END $$;
     """
@@ -367,6 +579,7 @@ def _cell_source_rls() -> str:
 
 def upgrade() -> None:
     """Install the canonical source aggregate, revision provenance, and RLS."""
+    op.execute(_document_source_absence_preflight())
     op.execute(_cell_source_schema())
     op.execute(_cell_source_rls())
 

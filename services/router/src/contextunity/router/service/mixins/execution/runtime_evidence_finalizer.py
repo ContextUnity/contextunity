@@ -37,7 +37,7 @@ from contextunity.router.service.mixins.execution.runtime_evidence_setup import 
     reset_runtime_evidence,
 )
 from contextunity.router.service.mixins.execution.trace_persistence import (
-    log_execution_trace,
+    finalize_terminal_trace,
 )
 from contextunity.router.service.mixins.execution.types import (
     ExecutionMetadata,
@@ -90,12 +90,13 @@ def _persistence_error(
     terminal_status: TerminalStatus,
     terminal_reason: TerminalReason,
     trace_id: str | None,
+    attempts: int,
 ) -> TerminalTracePersistenceError:
     return TerminalTracePersistenceError(
         terminal_status=terminal_status,
         terminal_reason=terminal_reason.value,
         trace_id=trace_id or "unavailable",
-        attempts=TERMINAL_PERSISTENCE_ATTEMPTS,
+        attempts=attempts,
     )
 
 
@@ -181,12 +182,6 @@ def _build_final_verdict(
     )
 
 
-def _gate_off_error(failure: BaseException | None) -> str:
-    if isinstance(failure, asyncio.CancelledError):
-        return "cancelled"
-    return "execution_error" if failure is not None else ""
-
-
 async def finalize_runtime_evidence(
     *,
     setup: RuntimeEvidenceSetup,
@@ -222,38 +217,10 @@ async def finalize_runtime_evidence(
     try:
         recorder = setup.run_recorder
         if recorder is None:
-            error = _gate_off_error(failure)
-            try:
-                await log_execution_trace(
-                    auto_tracer=setup.auto_tracer,
-                    result=result,
-                    token=token,
-                    tenant_id=tenant_id,
-                    params=params,
-                    metadata=metadata,
-                    effective_user_id=effective_user_id,
-                    graph_name=graph_name,
-                    wall_ms=wall_ms,
-                    last_user_msg=last_user_msg,
-                    guard_result=guard_result,
-                    execution_input=execution_input,
-                    stream=stream,
-                    error=error,
-                )
-            except BaseException as persistence_error:
-                if failure is None:
-                    raise
-                _ = persistence_error
-                raise _persistence_error(
-                    terminal_status=terminal_status,
-                    terminal_reason=terminal_reason,
-                    trace_id=None,
-                ) from None
             return None
 
         if recorder is not setup.auto_tracer:
             raise RuntimeError("runtime recorder and trace adapter must be one object")
-        error = "" if failure is None else terminal_reason.value
         snapshot = recorder.close(
             terminal_status=terminal_status,
             terminal_reason=terminal_reason,
@@ -273,21 +240,12 @@ async def finalize_runtime_evidence(
             snapshot = replace(snapshot, final_verdict=_build_final_verdict(snapshot, setup))
         for attempt in range(1, TERMINAL_PERSISTENCE_ATTEMPTS + 1):
             try:
-                receipt = await log_execution_trace(
-                    auto_tracer=setup.auto_tracer,
-                    result=result,
-                    token=token,
+                receipt = await finalize_terminal_trace(
                     tenant_id=tenant_id,
                     params=params,
                     metadata=metadata,
                     effective_user_id=effective_user_id,
                     graph_name=graph_name,
-                    wall_ms=wall_ms,
-                    last_user_msg=last_user_msg,
-                    guard_result=guard_result,
-                    execution_input=execution_input,
-                    stream=stream,
-                    error=error,
                     terminal_snapshot=snapshot,
                 )
                 if _receipt_matches_snapshot(receipt, snapshot):
@@ -325,6 +283,7 @@ async def finalize_runtime_evidence(
             terminal_status=terminal_status,
             terminal_reason=terminal_reason,
             trace_id=str(snapshot.identity.trace_id),
+            attempts=TERMINAL_PERSISTENCE_ATTEMPTS,
         ) from None
     except TerminalTracePersistenceError:
         raise
@@ -348,4 +307,4 @@ async def finalize_runtime_evidence(
             )
 
 
-__all__ = ["finalize_runtime_evidence"]
+__all__ = ["TerminalTracePersistenceError", "finalize_runtime_evidence"]

@@ -18,6 +18,7 @@ from ..models import BrainStorageInterface
 from ..schema import (
     build_cell_source_bootstrap_backfill_sql,
     build_column_backfill_sql,
+    build_document_clean_start_preflight_sql,
     build_extension_sql,
     build_preflight_rename_sql,
     build_rls_sql,
@@ -161,23 +162,19 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
         self,
         *,
         vector_dim: int = DEFAULT_EMBEDDING_DIMENSION,
+        allow_canonical_lifecycle_bootstrap: bool = False,
     ) -> None:
-        """Ensure database schema and tables exist.
+        """Verify the migration-owned schema, with an explicit test bootstrap.
 
-        Idempotent — safe to call on every startup.
-
-        Steps:
-            1. Create schema namespace
-            2. Install extensions (vector, ltree)
-            3. Set search_path
-            4. Run the CP-1 breaking preflight rename (legacy names -> canonical)
-            5. Backfill lifecycle columns needed by following DDL
-            6. Run CREATE TABLE IF NOT EXISTS (no-op for existing tables)
-            7. Run remaining column backfill and constraint upgrades
-            8. Apply RLS policies for tenant isolation
+        Production startup creates no tables, columns, constraints, or policies;
+        Alembic migration 0031 must have completed first. The opt-in bootstrap
+        path retains the historical DDL sequence for isolated test databases.
 
         Args:
             vector_dim: Embedding vector dimension (must match embedder output)
+            allow_canonical_lifecycle_bootstrap: Explicit development/test-only
+                escape hatch. Production startup requires Alembic 0031 and
+                leaves canonical lifecycle DDL to that migration.
         """
 
         self._vector_dim = vector_dim
@@ -192,7 +189,28 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
                     sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(self._schema))
                 )
 
-                # 2. Extensions (require superuser — graceful if pre-provisioned)
+                # 2. Set search_path before the read-only clean-start preflight.
+                _ = await conn.execute(
+                    sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self._schema))
+                )
+
+                # This must precede extensions, preflight renames, backfills,
+                # and schema DDL: canonical document lifecycle has no legacy
+                # adoption or migration path.
+                _ = await conn.execute(
+                    build_document_clean_start_preflight_sql(
+                        allow_existing_canonical_lifecycle=True,
+                        require_canonical_lifecycle=not allow_canonical_lifecycle_bootstrap,
+                    ).encode()
+                )
+
+                if not allow_canonical_lifecycle_bootstrap:
+                    logger.info(
+                        "Schema verification complete: canonical lifecycle is owned by Alembic 0031"
+                    )
+                    return
+
+                # 3. Extensions (require superuser — graceful if pre-provisioned)
                 for ext_stmt in build_extension_sql():
                     try:
                         _ = await conn.execute(ext_stmt.encode())
@@ -204,11 +222,6 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
                             ),
                             ext_err,
                         )
-
-                # 3. Set search_path for this session
-                _ = await conn.execute(
-                    sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self._schema))
-                )
 
                 # 4. CP-1 breaking preflight: rename legacy physical names to
                 # canonical names before any CREATE TABLE IF NOT EXISTS runs.

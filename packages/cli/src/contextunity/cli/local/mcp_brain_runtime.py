@@ -21,6 +21,7 @@ from contextunity.cli.local.env import (
     build_service_env,
     check_endpoint_reachable,
 )
+from contextunity.cli.local.runtime_env import build_mcp_runtime_env_overrides
 from pydantic import TypeAdapter, ValidationError
 
 _RuntimeLock = _runtime_files.RuntimeLock
@@ -42,7 +43,16 @@ _WRITE_CONTRACT_SOURCES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("contextunity.cli.local.write_contract_guard", ()),
     (
         "contextunity.forge.documentation",
-        ("__init__.py", "contracts.py", "jobs.py", "refresh.py", "service.py", "sources.py"),
+        (
+            "__init__.py",
+            "contracts.py",
+            "jobs.py",
+            "models.py",
+            "normalization.py",
+            "refresh.py",
+            "service.py",
+            "sources.py",
+        ),
     ),
     (
         "contextunity.forge.jobs",
@@ -301,7 +311,7 @@ def _start_brain(log_path: Path) -> _Process:
         return subprocess.Popen(
             command,
             cwd=cwd,
-            env=build_service_env(),
+            env=build_service_env(env_overrides=build_mcp_runtime_env_overrides()),
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
@@ -374,22 +384,6 @@ def _lease_order(lease_id: str, lease: _LeaseRecord) -> tuple[int, str]:
     return (order if isinstance(order, int) and order >= 0 else 0, lease_id)
 
 
-def _elect_active_write_contract(state: _RuntimeState) -> bool:
-    """Keep a live active contract or promote the oldest fully described lease."""
-    leases = state["leases"]
-    if not leases or any(not isinstance(lease.get("write_contract"), str) for lease in leases.values()):
-        return False
-    active_contract = state["fingerprint"]
-    if any(lease.get("write_contract") == active_contract for lease in leases.values()):
-        return False
-    _lease_id, elected = min(leases.items(), key=lambda item: _lease_order(*item))
-    elected_contract = elected.get("write_contract")
-    if not isinstance(elected_contract, str):
-        return False
-    state["fingerprint"] = elected_contract
-    return True
-
-
 def _managed_process_is_current(state: _RuntimeState) -> bool:
     return _process_identity(state["pid"]) == state["process_identity"]
 
@@ -406,6 +400,25 @@ class BrainLease:
     write_enabled: bool = False
     _owned_process: _Process | None = None
     _released: bool = False
+
+    def runtime_alive(self) -> bool:
+        """Return whether this lease still names a reachable managed Brain."""
+        if self._released:
+            return False
+        state_path = runtime_state_path(self.endpoint, runtime_dir=self.runtime_dir)
+        try:
+            with _RuntimeLock(_lock_path(self.endpoint, runtime_dir=self.runtime_dir)):
+                state = _read_state(state_path)
+                if (
+                    state is None
+                    or self.lease_id not in state["leases"]
+                    or not _managed_process_is_current(state)
+                ):
+                    return False
+            reachable, _detail = check_endpoint_reachable(self.endpoint)
+            return reachable
+        except BaseException:
+            return False
 
     def release(self) -> None:
         """Release this borrower and stop Brain only after the final live lease."""
@@ -433,7 +446,6 @@ class BrainLease:
             leases = state["leases"]
             leases.pop(self.lease_id, None)
             if leases:
-                _elect_active_write_contract(state)
                 _write_state(state_path, state)
             else:
                 pid = state["pid"]
@@ -480,7 +492,6 @@ def acquire_brain_lease(endpoint: str, *, runtime_dir: Path) -> BrainLease:
             reachable, _detail = check_endpoint_reachable(endpoint)
             if state is not None:
                 state_changed = _prune_dead_leases(state)
-                state_changed = _elect_active_write_contract(state) or state_changed
                 if state_changed:
                     _write_state(state_path, state)
             managed = state is not None and _managed_process_is_current(state)

@@ -1,7 +1,7 @@
 """ContextForge MCP server for the Brain-backed ``_doc`` tenant.
 
-The public MCP surface is deliberately narrow: semantic document reads plus
-durable refresh, delete, rename enqueue/status metadata. Filesystem discovery, ingestion,
+The public MCP surface is deliberately narrow: durable documentation
+refresh, delete, rename enqueue/status metadata. Filesystem discovery, ingestion,
 subprocess devtools, full-corpus diagnostics, and observability remain CLI
 operations so an MCP request never owns a long-running task.
 
@@ -14,7 +14,7 @@ Transport:
 
 Security:
     - Refresh enqueue requires the write bearer over HTTP.
-    - Document reads use the operator bearer and the fixed documentation tenant.
+    - Job status uses the operator bearer without exposing source content.
 
 Port wiring (audit S6): ``ForgeConfig.mcp_port`` passed into ``mcp.run(port=...)``.
 """
@@ -31,13 +31,11 @@ from fastmcp import FastMCP
 
 from contextunity.forge.auth.mcp import HTTP_TOOL_PERMISSIONS
 from contextunity.forge.config import get_config as _get_forge_config
-from contextunity.forge.lab.mcp.tools import cell_edges, doc_job_tools, docs
+from contextunity.forge.lab.mcp.tools import cell_edges, doc_job_tools
 
 logger = get_contextunit_logger(__name__)
 
 _REMOTE_TOOL_DESCRIPTIONS = {
-    "search_docs": "Semantic search; optional service is an exact component such as brain or forge",
-    "get_doc": "Read indexed chunks by source path",
     "get_doc_job_status": "Poll bounded durable job metadata",
     "enqueue_doc_delete": "Queue exact documentation deletion metadata",
     "enqueue_doc_refresh": "Queue refresh/cleanup metadata and return a job id",
@@ -118,7 +116,7 @@ async def _server_lifespan(_server: FastMCP) -> AsyncGenerator[None, None]:
 def _create_mcp(*, include_workspace_tools: bool) -> FastMCP:
     """Create one transport-specific Forge MCP registration set.
 
-    HTTP/SSE receives Brain-backed documentation tools and read-only CellEdge
+    HTTP/SSE receives documentation job tools and read-only CellEdge
     traversal. The stdio-only instance additionally receives local checkout tools,
     so they are absent from remote discovery rather than merely denied after registration.
     """
@@ -143,7 +141,6 @@ def _create_mcp(*, include_workspace_tools: bool) -> FastMCP:
     from contextunity.forge.mcp.errors import ContextUnityMcpErrorMiddleware
 
     server.add_middleware(ContextUnityMcpErrorMiddleware())
-    docs.register(server)
     doc_job_tools.register(server)
     cell_edges.register(server)
     if include_workspace_tools:

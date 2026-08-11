@@ -1,0 +1,57 @@
+---
+- name: forge - Detect retired MCP unit active state
+  command: systemctl show {{ cu_retired_forge_mcp_unit }} --property=ActiveState --value
+  register: forge_retired_mcp_active_state
+  changed_when: false
+
+- name: forge - Detect retired MCP unit load state
+  command: systemctl show {{ cu_retired_forge_mcp_unit }} --property=LoadState --value
+  register: forge_retired_mcp_load_state
+  changed_when: false
+
+- name: forge - Detect retired MCP unit file state
+  command: systemctl show {{ cu_retired_forge_mcp_unit }} --property=UnitFileState --value
+  register: forge_retired_mcp_unit_file_state
+  changed_when: false
+
+- name: forge - Stop retired MCP unit
+  command: systemctl stop {{ cu_retired_forge_mcp_unit }}
+  when: forge_retired_mcp_active_state.stdout | trim in ["active", "activating", "reloading", "deactivating", "failed"]
+
+- name: forge - Disable installed retired MCP unit
+  command: systemctl disable {{ cu_retired_forge_mcp_unit }}
+  when: forge_retired_mcp_unit_file_state.stdout | trim in ["enabled", "enabled-runtime", "linked", "linked-runtime", "alias"]
+
+- name: forge - Remove retired MCP unit file
+  file:
+    path: "{{ cu_retired_forge_mcp_unit_path }}"
+    state: absent
+  when: forge_retired_mcp_unit_file_state.stdout | trim != "masked"
+
+- name: forge - Mask retired MCP unit
+  command: systemctl mask {{ cu_retired_forge_mcp_unit }}
+  when: forge_retired_mcp_unit_file_state.stdout | trim != "masked"
+
+- name: forge - Reload systemd after retiring MCP unit
+  command: systemctl daemon-reload
+  changed_when: >-
+    forge_retired_mcp_load_state.stdout | trim != "masked" or
+    forge_retired_mcp_unit_file_state.stdout | trim != "masked"
+
+- name: forge - Verify retired MCP unit active state
+  command: systemctl show {{ cu_retired_forge_mcp_unit }} --property=ActiveState --value
+  register: forge_retired_mcp_final_active_state
+  changed_when: false
+  failed_when: forge_retired_mcp_final_active_state.stdout | trim not in ["inactive", "unknown"]
+
+- name: forge - Verify retired MCP unit load state
+  command: systemctl show {{ cu_retired_forge_mcp_unit }} --property=LoadState --value
+  register: forge_retired_mcp_final_load_state
+  changed_when: false
+  failed_when: forge_retired_mcp_final_load_state.stdout | trim != "masked"
+
+- name: forge - Verify retired MCP unit file state
+  command: systemctl show {{ cu_retired_forge_mcp_unit }} --property=UnitFileState --value
+  register: forge_retired_mcp_final_unit_file_state
+  changed_when: false
+  failed_when: forge_retired_mcp_final_unit_file_state.stdout | trim != "masked"

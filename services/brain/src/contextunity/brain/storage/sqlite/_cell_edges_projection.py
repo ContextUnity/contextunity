@@ -22,6 +22,7 @@ from pydantic import TypeAdapter
 from contextunity.brain.core.exceptions import (
     BrainCellDataContractError,
 )
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ._cell_edges_common import (
     cell_visible,
@@ -179,7 +180,8 @@ class SqliteCellEdgeProjectionLayer(SqliteConnectionMixin):
     ) -> bool:
         row = db.execute(
             "SELECT id, user_id, cell_kind, source_type, scope_path, visibility, title "
-            "FROM cells WHERE tenant_id = ? AND id = ?",
+            "FROM cells WHERE tenant_id = ? AND id = ? "
+            f"AND {CELL_CURRENTNESS_SQL}",
             (tenant_id, cell_id),
         ).fetchone()
         if row is None or not cell_visible(row, user_id):

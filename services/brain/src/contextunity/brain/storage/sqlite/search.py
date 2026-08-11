@@ -138,8 +138,7 @@ class SearchMixin(SqliteConnectionMixin):
                     visibility_q, visibility_params = _visibility_filter(user_id)
                     filter_q += visibility_q
                     filter_params.extend(visibility_params)
-                    if current_only:
-                        filter_q += f" AND {CELL_CURRENTNESS_SQL}"
+                    filter_q += f" AND {CELL_CURRENTNESS_SQL}"
                     if cell_kinds:
                         kind_placeholders = ", ".join("?" for _ in cell_kinds)
                         filter_q += f" AND cell_kind IN ({kind_placeholders})"
@@ -186,8 +185,7 @@ class SearchMixin(SqliteConnectionMixin):
                 visibility_q, visibility_params = _visibility_filter(user_id)
                 text_q += visibility_q
                 text_params.extend(visibility_params)
-                if current_only:
-                    text_q += f" AND {CELL_CURRENTNESS_SQL}"
+                text_q += f" AND {CELL_CURRENTNESS_SQL}"
                 if cell_kinds:
                     kind_placeholders = ", ".join("?" for _ in cell_kinds)
                     text_q += f" AND cell_kind IN ({kind_placeholders})"
@@ -257,10 +255,11 @@ class SearchMixin(SqliteConnectionMixin):
                 SELECT id, cell_kind, source_type, source_ref, title,
                        content, struct_data, scope_path, content_hash, confidence,
                        visibility, tenant_id, user_id
-                FROM cells
-                WHERE tenant_id = ? AND id IN ({node_placeholders})
-                {projection_visibility_q}
-                """,
+                 FROM cells
+                 WHERE tenant_id = ? AND id IN ({node_placeholders})
+                 {projection_visibility_q}
+                 AND {CELL_CURRENTNESS_SQL}
+                 """,
                 [tenant_id, *ranked_ids, *projection_visibility_params],
             )
 

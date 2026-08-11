@@ -8,7 +8,7 @@ Code path: `services/worker`
 Role: Workflow/job execution, scheduling, Worker service API.
 
 Modules: `58`
-Public classes/functions/methods: `164`
+Public classes/functions/methods: `165`
 
 ## `contextunity.worker`
 
@@ -203,6 +203,14 @@ reset_brain_signing_backend() -> None
 ```
 
 Clear the Worker-owned backend cache for config reloads and tests.
+
+### Function `resolve_brain_project_id`
+
+```python
+resolve_brain_project_id() -> str
+```
+
+Return the project identity used by the Worker Brain credential.
 
 ## `contextunity.worker.core.exceptions`
 

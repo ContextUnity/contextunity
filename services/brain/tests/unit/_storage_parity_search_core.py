@@ -164,7 +164,6 @@ class SearchParityMixin1:
     def test_documentation_default_visibility_round_trips_through_search_cells(
         self, sqlite_store, run
     ):
-        from contextunity.core.documentation import DEFAULT_VISIBILITY
         from contextunity.core.search_cells import SearchCellsMetadataFilter
 
         from contextunity.brain.search_cells import (
@@ -178,7 +177,7 @@ class SearchParityMixin1:
                 cell_kind="documentation",
                 content="canonical documentation visibility marker",
                 source_type="documentation",
-                visibility=DEFAULT_VISIBILITY,
+                visibility="tenant",
             )
         )
         cells = run(

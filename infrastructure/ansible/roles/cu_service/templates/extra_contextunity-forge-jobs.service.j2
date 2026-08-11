@@ -1,7 +1,7 @@
 [Unit]
-Description=ContextForge MCP -- Streamable HTTP Server
-After=contextunity-forge.service
-Wants=contextunity-forge.service
+Description=ContextForge -- Durable Jobs Worker
+After=contextunity-brain.service
+Requires=contextunity-brain.service
 StartLimitIntervalSec=60
 StartLimitBurst=5
 
@@ -11,9 +11,12 @@ User=contextunity
 Group=contextunity
 WorkingDirectory={{ svc_install_dir }}
 EnvironmentFile={{ svc_install_dir }}/.env
-ExecStart={{ svc_install_dir }}/.venv/bin/python -m contextunity.forge mcp --http
+{% for credential_name in cu_extra_unit_credentials.get(item.name, []) %}
+LoadCredentialEncrypted={{ credential_name }}:{{ cu_credential_store_dir }}/{{ credential_name }}
+{% endfor %}
+ExecStart={{ svc_install_dir }}/.venv/bin/python -m contextunity.forge jobs worker
 
-TimeoutStopSec=15
+TimeoutStopSec=30
 KillMode=mixed
 KillSignal=SIGTERM
 Restart=on-failure
@@ -26,7 +29,7 @@ PrivateTmp=true
 
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=contextunity-forge-mcp
+SyslogIdentifier=contextunity-forge-jobs
 
 [Install]
 WantedBy=multi-user.target

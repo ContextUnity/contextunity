@@ -236,7 +236,7 @@ class SearchParityMixin2:
                     cell_kind="chunk",
                     content="shared metadata ranking marker",
                     source_type="documentation",
-                    metadata={"service": "other", "doc_type": "documentation"},
+                    metadata={"service": "other"},
                 )
             )
         wanted = run(
@@ -245,7 +245,7 @@ class SearchParityMixin2:
                 cell_kind="documentation",
                 content="shared metadata ranking marker",
                 source_type="documentation",
-                metadata={"service": "contextunity.docs", "doc_type": "documentation"},
+                metadata={"service": "contextunity.docs"},
             )
         )
 

@@ -19,7 +19,7 @@ from contextunity.core.sdk.execution_trace_artifacts import (
     ProtectExecutionTraceArtifactRequest,
     UnprotectExecutionTraceArtifactRequest,
 )
-from contextunity.core.tokens import ProjectBound
+from contextunity.core.tokens import PlatformBound, ProjectBound
 from contextunity.core.types import GrpcServicerContext
 from contextunity.shield.trace_artifact_protector import TraceArtifactProtector
 from cryptography.fernet import Fernet
@@ -158,6 +158,80 @@ def _token(project_id: str = "project-a") -> ContextToken:
         ),
         allowed_tenants=("tenant-a",),
     )
+
+
+@pytest.mark.parametrize(
+    ("project_binding", "trace_project", "token_user", "trace_user", "denied"),
+    [
+        (ProjectBound("project-a"), "project-a", "user-a", "user-a", False),
+        (ProjectBound("project-a"), "project-b", "user-a", "user-a", True),
+        (PlatformBound(), "project-a", "user-a", "user-a", True),
+        (None, "project-a", "user-a", "user-a", True),
+        (ProjectBound("project-a"), "project-a", "user-a", "user-b", True),
+    ],
+)
+@pytest.mark.asyncio
+async def test_terminal_trace_rejects_cross_project_binding_before_storage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    project_binding: ProjectBound | PlatformBound | None,
+    trace_project: str,
+    token_user: str,
+    trace_user: str,
+    denied: bool,
+) -> None:
+    from contextunity.brain.service.handlers import traces as handler_module
+
+    service = TraceServiceForTest(
+        SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
+    )
+    storage_calls = 0
+
+    async def finalize_execution_trace(*, terminal_trace: dict[str, object]) -> dict[str, object]:
+        nonlocal storage_calls
+        storage_calls += 1
+        return {"trace_id": terminal_trace["trace_id"], "idempotent_replay": False}
+
+    monkeypatch.setattr(service.storage, "finalize_execution_trace", finalize_execution_trace)
+    monkeypatch.setattr(
+        handler_module,
+        "extract_token_from_context",
+        lambda _ctx: ContextToken(
+            token_id="terminal-trace-binding-test",
+            user_id=token_user,
+            project_binding=project_binding,
+            permissions=(Permissions.TRACE_WRITE,),
+            allowed_tenants=("tenant-a",),
+        ),
+    )
+    terminal_trace: dict[str, object] = {
+        "schema_version": "contextunity.execution-trace/v3",
+        "trace_id": "11111111-1111-4111-8111-111111111111",
+        "graph_run_id": "22222222-2222-4222-8222-222222222222",
+        "tenant_id": "tenant-a",
+        "agent_id": "router-agent",
+        "user_id": trace_user,
+        "project_id": trace_project,
+        "graph_name": "graph-a",
+        "terminal_status": "succeeded",
+        "terminal_reason": "verified_success",
+        "duration_ms": 1,
+        "steps": [],
+        "usage": {"input_tokens": 0, "output_tokens": 0, "cost_micros": 0},
+        "digest": "a" * 64,
+    }
+    request = ContextUnit(payload={"terminal_trace": terminal_trace})
+    context = _GrpcContext()
+
+    if denied:
+        with pytest.raises(grpc.RpcError):
+            _ = await service.LogTrace(request.to_protobuf(contextunit_pb2), context)
+        assert context.code == grpc.StatusCode.PERMISSION_DENIED
+        assert storage_calls == 0
+    else:
+        _ = await service.LogTrace(request.to_protobuf(contextunit_pb2), context)
+        assert context.code is None
+        assert storage_calls == 1
 
 
 @pytest.mark.asyncio

@@ -68,12 +68,12 @@ class RepositoryStorageMixin:
                         raise ForgeJobStorageError("Unsupported Forge job schema version")
                     connection.executescript(_SCHEMA)
                 else:
-                    if version not in {1, 2, 3, _SCHEMA_VERSION}:
+                    if version not in {1, 2, 3, 4, _SCHEMA_VERSION}:
                         raise ForgeJobStorageError("Unsupported Forge job schema version")
                     if tables != _OWNED_TABLES:
                         raise ForgeJobStorageError("Unexpected Forge job database schema")
                     if version < _SCHEMA_VERSION:
-                        self._migrate_to_v4(connection)
+                        self._migrate_to_v5(connection)
                 if int(connection.execute("PRAGMA user_version").fetchone()[0]) != _SCHEMA_VERSION:
                     raise ForgeJobStorageError("Unsupported Forge job schema version")
                 _validate_schema(connection)
@@ -87,8 +87,8 @@ class RepositoryStorageMixin:
                 path.chmod(0o600)
 
     @staticmethod
-    def _migrate_to_v4(connection: sqlite3.Connection) -> None:
-        """Atomically migrate one known v1-v3 repository to schema v4."""
+    def _migrate_to_v5(connection: sqlite3.Connection) -> None:
+        """Atomically migrate a known v1-v4 repository to schema v5."""
         columns = _columns(connection, "forge_jobs")
         baseline = {
             "job_id",
@@ -148,7 +148,39 @@ class RepositoryStorageMixin:
         connection.execute(
             "CREATE INDEX forge_jobs_claim ON forge_jobs(workspace_id, state, admission_seq)"
         )
-        connection.execute("PRAGMA user_version=4")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS forge_document_lifecycle_receipts (
+                operation_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                job_id TEXT NOT NULL,
+                document_key TEXT NOT NULL,
+                input_revision TEXT NOT NULL,
+                expected_revision_id TEXT NULL,
+                source_id TEXT NOT NULL,
+                revision_id TEXT NOT NULL,
+                previous_revision_id TEXT NULL,
+                outcome TEXT NOT NULL CHECK(
+                    outcome IN ('created','replaced','reactivated','deleted')
+                ),
+                state TEXT NOT NULL CHECK(state IN ('active','deleted')),
+                receipt_sequence INTEGER NOT NULL,
+                operation TEXT NOT NULL CHECK(
+                    operation IN ('create','replace','reactivate','delete')
+                ),
+                accepted_at REAL NOT NULL,
+                UNIQUE(workspace_id, operation_id),
+                UNIQUE(workspace_id, document_key, revision_id),
+                UNIQUE(workspace_id, receipt_sequence)
+            )
+            """
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS forge_document_lifecycle_receipts_newest "
+            "ON forge_document_lifecycle_receipts("
+            "workspace_id, document_key, receipt_sequence DESC)"
+        )
+        connection.execute("PRAGMA user_version=5")
 
     @staticmethod
     def _next_admission_seq(connection: sqlite3.Connection, workspace_id: str) -> int:

@@ -7,8 +7,8 @@ Package: `contextunity.core`
 Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
-Modules: `250`
-Public classes/functions/methods: `925`
+Modules: `256`
+Public classes/functions/methods: `949`
 
 ## `contextunity.core`
 
@@ -647,6 +647,278 @@ validate_source_policy() -> 'BrainCellIdentityInput'
 Path: `packages/core/src/contextunity/core/cell_edges.py`
 
 Closed canonical CellEdge wire and domain contracts.
+
+## `contextunity.core.cell_source`
+
+Path: `packages/core/src/contextunity/core/cell_source.py`
+
+Strict public contract for revisioned source-backed BrainCells.
+
+### Class `BookPresentation`
+
+```python
+class BookPresentation
+```
+
+### Class `BookSourceRef`
+
+```python
+class BookSourceRef
+```
+
+### Class `CellSourceCommand`
+
+```python
+class CellSourceCommand
+```
+
+Complete normalized replacement command for one source aggregate.
+
+### Class `CellSourcePayloadModel`
+
+```python
+class CellSourcePayloadModel
+```
+
+Strict source-contract base with backend-neutral persisted text validation.
+
+### Class `CellSourceRecord`
+
+```python
+class CellSourceRecord
+```
+
+One exact member of a complete source revision manifest.
+
+### Class `CellSourceResult`
+
+```python
+class CellSourceResult
+```
+
+Applied aggregate transition receipt returned by Brain.
+
+### Class `CellSourceSubject`
+
+```python
+class CellSourceSubject
+```
+
+Token-bound tenant and optional user named by one source command.
+
+### Class `CellSourceWireModel`
+
+```python
+class CellSourceWireModel
+```
+
+Strict v1 wire model that serializes its non-conflicting schema alias.
+
+### Class `DeleteCellSourceCommand`
+
+```python
+class DeleteCellSourceCommand
+```
+
+CAS-bound logical-delete or policy-gated purge request for one source.
+
+### Class `DocumentSourceRef`
+
+```python
+class DocumentSourceRef
+```
+
+Canonical repository-relative documentation identity.
+
+### Class `DocumentationPresentation`
+
+```python
+class DocumentationPresentation
+```
+
+### Class `KnowledgePresentation`
+
+```python
+class KnowledgePresentation
+```
+
+### Class `KnowledgeSourceRef`
+
+```python
+class KnowledgeSourceRef
+```
+
+### Class `NormalizationProfile`
+
+```python
+class NormalizationProfile
+```
+
+Stable public normalization semantics, distinct from adapter implementation.
+
+### Class `QaPresentation`
+
+```python
+class QaPresentation
+```
+
+### Class `QaSourceRef`
+
+```python
+class QaSourceRef
+```
+
+### Class `VideoPresentation`
+
+```python
+class VideoPresentation
+```
+
+### Class `VideoSourceRef`
+
+```python
+class VideoSourceRef
+```
+
+### Class `WebPresentation`
+
+```python
+class WebPresentation
+```
+
+### Class `WebSourceRef`
+
+```python
+class WebSourceRef
+```
+
+### Function `cell_source_command_hash`
+
+```python
+cell_source_command_hash(command: CellSourceCommand | DeleteCellSourceCommand) -> str
+```
+
+Return the canonical semantic hash used for exact operation replay.
+
+### Function `cell_source_record_bytes`
+
+```python
+cell_source_record_bytes(record: CellSourceRecord) -> int
+```
+
+Return the UTF-8 budget of one fully persisted normalized record.
+
+### Function `decode_cell_source_command`
+
+```python
+decode_cell_source_command(payload: object) -> CellSourceCommand
+```
+
+### Function `decode_cell_source_command_from_contextunit`
+
+```python
+decode_cell_source_command_from_contextunit(payload: ContextUnitPayload) -> CellSourceCommand
+```
+
+Decode a command after protobuf Struct has losslessly erased integer tags.
+
+### Function `decode_cell_source_result`
+
+```python
+decode_cell_source_result(payload: object) -> CellSourceResult
+```
+
+### Function `decode_cell_source_result_from_contextunit`
+
+```python
+decode_cell_source_result_from_contextunit(payload: ContextUnitPayload) -> CellSourceResult
+```
+
+Decode a result after protobuf Struct has losslessly erased integer tags.
+
+### Function `decode_delete_cell_source_command`
+
+```python
+decode_delete_cell_source_command(payload: object) -> DeleteCellSourceCommand
+```
+
+### Function `encode_cell_source_command`
+
+```python
+encode_cell_source_command(command: CellSourceCommand) -> ContextUnitPayload
+```
+
+### Function `encode_cell_source_result`
+
+```python
+encode_cell_source_result(result: CellSourceResult) -> ContextUnitPayload
+```
+
+### Function `encode_delete_cell_source_command`
+
+```python
+encode_delete_cell_source_command(command: DeleteCellSourceCommand) -> ContextUnitPayload
+```
+
+## `contextunity.core.cell_source.BookPresentation`
+
+Path: `packages/core/src/contextunity/core/cell_source.py`
+
+### Function `validate_pages`
+
+```python
+validate_pages() -> Self
+```
+
+## `contextunity.core.cell_source.CellSourceCommand`
+
+Path: `packages/core/src/contextunity/core/cell_source.py`
+
+### Function `validate_command`
+
+```python
+validate_command() -> Self
+```
+
+## `contextunity.core.cell_source.CellSourcePayloadModel`
+
+Path: `packages/core/src/contextunity/core/cell_source.py`
+
+### Function `reject_nul`
+
+```python
+reject_nul(cls, value: object) -> object
+```
+
+## `contextunity.core.cell_source.CellSourceRecord`
+
+Path: `packages/core/src/contextunity/core/cell_source.py`
+
+### Function `validate_record`
+
+```python
+validate_record() -> Self
+```
+
+## `contextunity.core.cell_source.DocumentSourceRef`
+
+Path: `packages/core/src/contextunity/core/cell_source.py`
+
+### Function `validate_source_path`
+
+```python
+validate_source_path(cls, value: str) -> str
+```
+
+## `contextunity.core.cell_source.DocumentationPresentation`
+
+Path: `packages/core/src/contextunity/core/cell_source.py`
+
+### Function `validate_source_path`
+
+```python
+validate_source_path(cls, value: str) -> str
+```
 
 ## `contextunity.core.cli`
 
@@ -1363,108 +1635,6 @@ replay() -> AsyncIterator[JsonDict]
 ```python
 write(event: JsonDict) -> None
 ```
-
-## `contextunity.core.documentation`
-
-Path: `packages/core/src/contextunity/core/documentation.py`
-
-Dependency-neutral parsing contracts for documentation BrainCells.
-
-### Class `DocumentationCellSource`
-
-```python
-class DocumentationCellSource
-```
-
-Validated source record ready for a documentation BrainCell write.
-
-### Class `DocumentationValidationError`
-
-```python
-class DocumentationValidationError
-```
-
-Invalid documentation source or unsupported documentation type.
-
-### Function `build_test_generated_documentation_cell`
-
-```python
-build_test_generated_documentation_cell(*, source_path: str, test_name: str, content: str, doc_type: str, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> DocumentationCellSource
-```
-
-Build a changelog/runbook source record generated by a test.
-
-### Function `content_hash_of`
-
-```python
-content_hash_of(content: str) -> str
-```
-
-Return the stable SHA-256 identity of documentation content.
-
-### Function `deterministic_document_id`
-
-```python
-deterministic_document_id(source_path: str, symbol: str | None = None) -> str
-```
-
-Build a stable UUID for a documentation source identity.
-
-### Function `extract_doc_comment_cells`
-
-```python
-extract_doc_comment_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
-```
-
-Extract ``[DOC:type]`` code comments.
-
-### Function `extract_documentation_cells`
-
-```python
-extract_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
-```
-
-Extract every supported documentation record from one source file.
-
-### Function `extract_proto_documentation_cells`
-
-```python
-extract_proto_documentation_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
-```
-
-Extract proto services and RPCs.
-
-### Function `extract_pydantic_config_cells`
-
-```python
-extract_pydantic_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
-```
-
-Extract annotated fields from Pydantic-style config classes.
-
-### Function `extract_yaml_config_cells`
-
-```python
-extract_yaml_config_cells(source_path: str, content: str, *, phase: int = 3, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}) -> list[DocumentationCellSource]
-```
-
-Extract hierarchical YAML configuration keys.
-
-### Function `stable_document_identity`
-
-```python
-stable_document_identity(source_path: str, symbol: str | None) -> str
-```
-
-Build the normalized path-and-symbol source identity.
-
-### Function `validate_documentation_type`
-
-```python
-validate_documentation_type(doc_type: str) -> str
-```
-
-Return a supported documentation type or fail closed.
 
 ## `contextunity.core.ed25519`
 
@@ -3992,13 +4162,13 @@ create_cell_edges(request: CreateCellEdgesInput) -> CellEdgeBatchResult
 
 Create a complete atomic batch of new logical CellEdges.
 
-### Function `delete_documentation_cells`
+### Function `delete_document`
 
 ```python
-delete_documentation_cells(*, targets: list[JsonDict], tenant_id: str | None = None) -> ContextUnitPayload
+delete_document(*, command: DeleteCellSourceCommand | ContextUnitPayload) -> CellSourceResult
 ```
 
-Atomically delete exact documentation cells or return a version conflict.
+Logically delete one exact source head; purge remains policy-gated.
 
 ### Function `get_cell`
 
@@ -4011,10 +4181,10 @@ Retrieve a single canonical BrainCell by ID.
 ### Function `ingest_document`
 
 ```python
-ingest_document(*, content: str, source_type: str, tenant_id: str | None = None, user_id: str | None = None, metadata: JsonDict | None = None) -> str
+ingest_document(*, command: CellSourceCommand | ContextUnitPayload) -> CellSourceResult
 ```
 
-Run Brain's explicit document enrichment and ingestion pipeline.
+Apply one complete normalized source revision through Brain.
 
 ### Function `query_all_cells`
 

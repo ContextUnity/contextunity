@@ -7,6 +7,7 @@ import inspect
 from typing import Literal
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.sdk.payload import get_str
 from contextunity.core.types import JsonDict, is_json_dict, is_object_sequence
 from langchain_core.tools import BaseTool
 
@@ -130,7 +131,7 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
         if tool_schema and is_json_dict(tool_schema):
             metadata["tool_schema"] = tool_schema
 
-        # Index in Brain Procedural Memory — use tool tenant binding when present.
+        # Index a standalone procedural Cell — use tool tenant binding when present.
         bound_allowed_raw: object = getattr(tool_instance, "bound_allowed_tenants", ())
         bound_tenants_list: list[str] = []
         if is_object_sequence(bound_allowed_raw):
@@ -152,14 +153,16 @@ async def _async_index_tool(tool_instance: BaseTool) -> None:
             token=get_brain_service_token(allowed_tenants=token_tenants),
         )
         for brain_tenant in token_tenants:
-            item_id = await brain.ingest_document(
+            stored = await brain.upsert_cell(
+                cell_kind="document",
                 tenant_id=brain_tenant,
                 content=content,
-                source_type="auto_extract",
+                source_type="procedural",
                 metadata=metadata,
             )
+            item_id = get_str(stored, "id")
             logger.debug(
-                "Indexed tool %s in Brain Procedural Memory tenant=%s (id: %s)",
+                "Indexed standalone tool Cell %s in Brain tenant=%s (id: %s)",
                 tool_name,
                 brain_tenant,
                 item_id,

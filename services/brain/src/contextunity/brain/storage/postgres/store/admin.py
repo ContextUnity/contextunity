@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 from contextunity.core.narrowing import as_float, as_int, as_str
 from contextunity.core.search_cells import CellKind, CellVisibility
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict
+
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ...embedding_jobs import embedding_job_status_counts, first_row
 from .helpers import fetch_all
@@ -264,7 +265,7 @@ class PostgresAdminOps:
     async def get_cells(
         self, *, tenant_id: str | None, kind: str | None, limit: int
     ) -> list[JsonDict]:
-        conditions: list[str] = []
+        conditions: list[str] = [CELL_CURRENTNESS_SQL]
         qparams: dict[str, object] = {}
         if tenant_id:
             conditions.append("tenant_id = %(tenant_id)s")
@@ -300,26 +301,36 @@ class PostgresAdminOps:
         ]
 
     async def get_memory_layer_stats(self, *, tenant_id: str | None) -> JsonDict:
-        conditions: list[str] = []
+        conversation_conditions: list[str] = []
+        cell_conditions: list[str] = [CELL_CURRENTNESS_SQL]
         qparams: dict[str, object] = {}
         if tenant_id:
-            conditions.append("tenant_id = %(tenant_id)s")
+            conversation_conditions.append("tenant_id = %(tenant_id)s")
+            cell_conditions.append("cells.tenant_id = %(tenant_id)s")
             qparams["tenant_id"] = tenant_id
-        where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+        conversation_where = (
+            "WHERE " + " AND ".join(conversation_conditions) if conversation_conditions else ""
+        )
+        cells_where = "WHERE " + " AND ".join(cell_conditions)
 
-        conversation_query = f"SELECT COUNT(*) AS total FROM conversation_records {where}"
-        cells_query = f"SELECT COUNT(*) AS total FROM cells {where}"
+        conversation_query = (
+            f"SELECT COUNT(*) AS total FROM conversation_records {conversation_where}"
+        )
+        cells_query = f"SELECT COUNT(*) AS total FROM cells {cells_where}"
         source_query = f"""
             SELECT source_type, COUNT(*) AS total
             FROM cells
-            {where}
+            {cells_where}
             GROUP BY source_type
             ORDER BY source_type
         """
         jobs_query = f"""
             SELECT status, COUNT(*)::integer AS count
             FROM cell_embedding_jobs
-            {where}
+            JOIN cells
+              ON cells.tenant_id = cell_embedding_jobs.tenant_id
+              AND cells.id = cell_embedding_jobs.cell_id
+            {cells_where}
             GROUP BY status
             ORDER BY status
         """
@@ -626,17 +637,6 @@ class PostgresAdminOps:
         self, *, tenant_id: str, cell_id: str, user_id: str | None = None
     ) -> JsonDict | None:
         return await self._storage.get_cell(tenant_id=tenant_id, cell_id=cell_id, user_id=user_id)
-
-    async def delete_documentation_cells(
-        self,
-        *,
-        tenant_id: str,
-        targets: Sequence[tuple[str, str]],
-    ) -> JsonDict:
-        return await self._storage.delete_documentation_cells(
-            tenant_id=tenant_id,
-            targets=targets,
-        )
 
 
 __all__ = ["PostgresAdminOps"]

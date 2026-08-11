@@ -92,16 +92,19 @@ Load operational references only on their trigger:
 ## 4. Verification, review, and closure
 
 Do not load `testing.md` until a component, compositional, static, or release gate
-is about to run. Do not load `review.md` until the intended diff and required
-gates are stable. Do not load `handoff.md` until closing or checkpointing.
+is about to run. Every pytest invocation uses the quiet narrow form in
+[`AGENTS.md` → Test invocation](../../../AGENTS.md#test-invocation-always)
+(`-q --tb=line`; `--lf -q --tb=short` only after fail). Do not load `review.md`
+until the intended diff and required gates are stable. Do not load `handoff.md`
+until closing or checkpointing.
 
 Risk route:
 
 ```text
 standard: focused → component/static → exact gate → local review
-          → pi-review-agents overview → handoff
+          → .acdd/review.yaml (pi-review start) → handoff
 high-risk: focused/compositional → combined/exact → local review → fixes/gates
-           → pi-review-agents overview → differential → handoff
+           → .acdd/review.yaml (pi-review start) → re-review → handoff
 ```
 
 Before local review, run bounded `code_map_query(operation="diff-impact",
@@ -110,8 +113,11 @@ owners, risk reasons, and recommended gates with the declared review scope.
 
 Any accepted finding or changed code/test/config/generated/dependency input
 invalidates the affected receipt and requires its declared regression gate.
-The review adapter selects `pi-review-agents` overview for terminal `review/v1`.
-Follow the same review lineage until terminal. Optional durable reports may be
+Terminal `review/v1` uses [`.acdd/review.yaml`](../../../.acdd/review.yaml)
+exactly — write the request JSON, run that `argv`, verify status artifacts
+(`references/review.md`). Do not invent `pi --print` / `pi-review --print` or
+search the tree for a launcher. Follow one lineage until terminal; after
+accepted fixes, launch a new independent review. Optional durable reports may be
 filed under `audit/reviews/` during review/handoff — not a separate gate.
 
 ## Done

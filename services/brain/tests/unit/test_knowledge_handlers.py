@@ -11,7 +11,7 @@ from contextunity.core.braincell_identity import (
     BrainCellIdentityInput,
     canonical_braincell_content_hash,
 )
-from contextunity.core.cell_source import CellSourceResult
+from contextunity.core.cell_source import CellSourceResult, DocumentSourceRef
 from contextunity.core.permissions import Permissions
 from contextunity.core.types import JsonDict
 
@@ -33,6 +33,7 @@ class _CellStorage:
         self.last_upsert: dict[str, object] | None = None
         self.last_source_command: dict[str, object] | None = None
         self.last_source_delete: dict[str, object] | None = None
+        self.last_source_purge: dict[str, object] | None = None
 
     def vector_backend_available(self) -> bool:
         return False
@@ -94,6 +95,17 @@ class _CellStorage:
             revision_id=UUID("33333333-3333-4333-8333-333333333333"),
             previous_revision_id=UUID("22222222-2222-4222-8222-222222222222"),
             state="deleted",
+            record_count=0,
+        )
+
+    async def purge_cell_source(self, **kwargs: object) -> CellSourceResult:
+        self.last_source_purge = dict(kwargs)
+        return CellSourceResult(
+            outcome="purged",
+            source_id=UUID("11111111-1111-4111-8111-111111111111"),
+            revision_id=UUID("44444444-4444-4444-8444-444444444444"),
+            previous_revision_id=UUID("22222222-2222-4222-8222-222222222222"),
+            state="purged",
             record_count=0,
         )
 
@@ -550,6 +562,7 @@ async def test_document_purge_requires_brain_purge_before_storage(
                 "ingestion_kind": "knowledge",
                 "source_key": "purge-without-capability",
             },
+            "scope_path": None,
             "expected_revision_id": "22222222-2222-4222-8222-222222222222",
             "purge": True,
         }
@@ -560,6 +573,53 @@ async def test_document_purge_requires_brain_purge_before_storage(
 
     assert error.value.code is grpc.StatusCode.PERMISSION_DENIED
     assert "brain:purge" in error.value.details
+
+
+@pytest.mark.asyncio
+async def test_document_purge_wires_operator_allow_policy_to_production_handler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.brain.core import config as brain_config
+    from contextunity.brain.service.handlers import cell_write
+
+    token = ContextToken(
+        token_id="authorized-production-purge",
+        permissions=(Permissions.BRAIN_WRITE, Permissions.BRAIN_PURGE),
+        allowed_tenants=("tenant-a",),
+    )
+    current_config = brain_config.get_core_config()
+    lifecycle_config = current_config.source_lifecycle.model_copy(update={"purge_enabled": True})
+    configured = current_config.model_copy(update={"source_lifecycle": lifecycle_config})
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+    monkeypatch.setattr(cell_write, "get_core_config", lambda: configured)
+    monkeypatch.setattr(
+        brain_config,
+        "get_core_config",
+        lambda: configured,
+    )
+    request = ContextUnit(
+        payload={
+            "schema": "contextunity.cell-source-delete/v1",
+            "operation_id": "55555555-5555-4555-8555-555555555557",
+            "subject": {"tenant_id": "tenant-a", "user_id": None},
+            "source": {
+                "source_family": "ingestion",
+                "ingestion_kind": "knowledge",
+                "source_key": "authorized-production-purge",
+            },
+            "scope_path": None,
+            "expected_revision_id": "22222222-2222-4222-8222-222222222222",
+            "purge": True,
+        }
+    ).to_protobuf(contextunit_pb2)
+    storage = _CellStorage()
+
+    response = await _CellService(storage).DeleteDocument(request, _GrpcContext())
+
+    result = ContextUnit.from_protobuf(response).payload
+    assert result["outcome"] == "purged"
+    assert result["state"] == "purged"
+    assert storage.last_source_purge is not None
 
 
 @pytest.mark.asyncio
@@ -581,7 +641,10 @@ async def test_ingest_document_accepts_canonical_doc_tenant_contract(
             "subject": {"tenant_id": "_doc", "user_id": None},
             "expected_revision_id": None,
             "reactivate_deleted": False,
-            "source": {"source_family": "documentation", "source_path": "docs/test.md"},
+            "source": {
+                "source_family": "documentation",
+                "source_path": "docs/test.md",
+            },
             "scope_path": "docs.test",
             "visibility": "tenant",
             "normalization_profile": {
@@ -611,6 +674,7 @@ async def test_ingest_document_accepts_canonical_doc_tenant_contract(
     assert storage.last_source_command is not None
     command = storage.last_source_command["command"]
     assert command.subject.tenant_id == "_doc"
+    assert isinstance(command.source, DocumentSourceRef)
     assert command.source.source_path == "docs/test.md"
     assert storage.last_source_command["producer_source_type"] == "documentation"
 
@@ -815,7 +879,11 @@ async def test_delete_document_uses_exact_source_head_and_doc_tenant_policy(
             "schema": "contextunity.cell-source-delete/v1",
             "operation_id": "77777777-7777-4777-8777-777777777777",
             "subject": {"tenant_id": "_doc", "user_id": None},
-            "source": {"source_family": "documentation", "source_path": "docs/test.md"},
+            "source": {
+                "source_family": "documentation",
+                "source_path": "docs/test.md",
+            },
+            "scope_path": "docs.test",
             "expected_revision_id": "22222222-2222-4222-8222-222222222222",
             "purge": False,
         }
@@ -834,7 +902,9 @@ async def test_delete_document_uses_exact_source_head_and_doc_tenant_policy(
     assert storage.last_source_delete is not None
     command = storage.last_source_delete["command"]
     assert command.subject.tenant_id == "_doc"
+    assert isinstance(command.source, DocumentSourceRef)
     assert command.source.source_path == "docs/test.md"
+    assert command.scope_path == "docs.test"
     assert str(command.expected_revision_id) == "22222222-2222-4222-8222-222222222222"
 
 
@@ -860,6 +930,7 @@ async def test_delete_document_persists_canonicalized_tenant(
                 "ingestion_kind": "knowledge",
                 "source_key": "canonical-delete",
             },
+            "scope_path": None,
             "expected_revision_id": "33333333-3333-4333-8333-333333333333",
             "purge": False,
         }

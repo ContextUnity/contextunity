@@ -8,7 +8,7 @@ for Forge MCP runtime, `_doc`, queue, CLI, and staleness work.
 | Runtime | Tools |
 |---|---|
 | STDIO: `contextunity local mcp` | All tools below |
-| HTTP: `contextunity local up --mcp` | `_doc` and queue tools only |
+| HTTP: `contextunity local mcp --http` | `_doc` and queue tools only |
 
 ## Forge MCP tools
 

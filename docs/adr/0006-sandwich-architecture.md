@@ -42,7 +42,8 @@ the same propose -> authorize -> evaluate -> promote/rollback boundary. It is
 not a current platform contract: no manifest field or generic model-state API
 is added until a real backend exposes a usable lifecycle and an ACDD plan proves
 a production caller. Research is tracked in
-`planner/plans/backlog/research/R-platform-stateful-model-memory-control.md`.
+`planner/plans/backlog/research/R-platform-persistent-state-governance-aoep-lite.md`,
+which absorbed the earlier stateful-model-memory-control research.
 
 ## Alternatives considered
 * Agents having direct, unmediated access to system execution APIs to execute their plans fluidly. (Rejected: catastrophic security and stability risks).

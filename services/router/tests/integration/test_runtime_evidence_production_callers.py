@@ -374,8 +374,6 @@ class _Server(AgentExecutionMixin, NodeExecutionMixin):
 @dataclass(frozen=True, slots=True)
 class _PersistenceRecord:
     snapshot: TerminalTraceSnapshot
-    error: str
-    stream: bool
 
 
 @dataclass(slots=True)
@@ -384,12 +382,8 @@ class _BrainCapture:
 
     async def log_execution_trace(self, **kwargs: object) -> TraceFinalizationReceipt:
         snapshot = kwargs.get("terminal_snapshot")
-        error = kwargs.get("error")
-        stream = kwargs.get("stream", False)
         assert isinstance(snapshot, TerminalTraceSnapshot)
-        assert isinstance(error, str)
-        assert isinstance(stream, bool)
-        self.records.append(_PersistenceRecord(snapshot, error, stream))
+        self.records.append(_PersistenceRecord(snapshot))
         return {
             "trace_id": str(snapshot.identity.trace_id),
             "graph_run_id": str(snapshot.identity.run_id),
@@ -448,7 +442,7 @@ def _install_boundaries(
     monkeypatch.setattr(node_module, "resolve_graph", resolve)
     monkeypatch.setattr(
         runtime_evidence_finalizer,
-        "log_execution_trace",
+        "finalize_terminal_trace",
         capture.log_execution_trace,
     )
 
@@ -687,8 +681,6 @@ async def test_gate_on_success_persists_one_terminal_trace(
     assert record.snapshot.terminal_status == "succeeded"
     assert record.snapshot.terminal_reason is TerminalReason.VERIFIED_SUCCESS
     assert record.snapshot.identity.graph_id == GRAPH_ID
-    assert record.error == ""
-    assert record.stream is (path == "stream_agent")
     assert get_active_run_recorder() is None
 
 
@@ -737,10 +729,10 @@ async def test_external_exporter_failure_does_not_invalidate_one_terminal_trace(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", CALLER_PATHS)
 @pytest.mark.parametrize(
-    ("failure_mode", "expected_exception", "terminal_status", "terminal_reason", "error"),
+    ("failure_mode", "expected_exception", "terminal_status", "terminal_reason"),
     (
-        ("cancel", asyncio.CancelledError, "cancelled", TerminalReason.CANCELLED, "cancelled"),
-        ("error", None, "failed", TerminalReason.FAILED, "failed"),
+        ("cancel", asyncio.CancelledError, "cancelled", TerminalReason.CANCELLED),
+        ("error", None, "failed", TerminalReason.FAILED),
     ),
 )
 async def test_gate_on_failure_finalizes_and_persists_once(
@@ -749,7 +741,6 @@ async def test_gate_on_failure_finalizes_and_persists_once(
     expected_exception: type[BaseException] | None,
     terminal_status: Literal["cancelled", "failed"],
     terminal_reason: TerminalReason,
-    error: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     capture = _BrainCapture()
@@ -765,7 +756,5 @@ async def test_gate_on_failure_finalizes_and_persists_once(
     record = capture.records[0]
     assert record.snapshot.terminal_status == terminal_status
     assert record.snapshot.terminal_reason is terminal_reason
-    assert record.error == error
     assert "raw" not in repr(record.snapshot)
-    assert record.stream is (path == "stream_agent")
     assert get_active_run_recorder() is None

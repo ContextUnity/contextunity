@@ -27,14 +27,14 @@ def _tok(*perms: str) -> ContextToken:
 
 
 def test_missing_bearer_is_denied() -> None:
-    allowed, reason = mcp_auth.check_mcp_tool_access(None, "search_docs")
+    allowed, reason = mcp_auth.check_mcp_tool_access(None, "get_doc_job_status")
     assert allowed is False
     assert "Authentication required" in reason
 
 
 def test_admin_read_allows_read_tool(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", lambda _b: _tok(Permissions.ADMIN_READ))
-    allowed, reason = mcp_auth.check_mcp_tool_access("bearer", "search_docs")
+    allowed, reason = mcp_auth.check_mcp_tool_access("bearer", "get_doc_job_status")
     assert allowed is True, reason
 
 
@@ -72,7 +72,7 @@ def test_admin_write_token_allows_write_tool(
 def test_admin_all_satisfies_read_and_write(monkeypatch: pytest.MonkeyPatch) -> None:
     """Regression: admin:all must pass via has_permission, not raw membership."""
     monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", lambda _b: _tok(Permissions.ADMIN_ALL))
-    assert mcp_auth.check_mcp_tool_access("bearer", "search_docs")[0] is True
+    assert mcp_auth.check_mcp_tool_access("bearer", "get_doc_job_status")[0] is True
     assert mcp_auth.check_mcp_tool_access("bearer", "enqueue_doc_refresh")[0] is True
 
 

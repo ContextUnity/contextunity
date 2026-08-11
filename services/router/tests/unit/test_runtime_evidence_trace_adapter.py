@@ -14,7 +14,6 @@ from contextunity.router.modules.models.agentic_guidance import (
     AgenticGuidancePolicy,
     default_agentic_guidance_release,
 )
-from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
 from contextunity.router.modules.observability.run_evidence import (
     BrainReadEvidence,
     ChronosDecision,
@@ -36,7 +35,7 @@ from contextunity.router.service.mixins.execution.execution_trace_finalization i
     terminal_trace_wire,
 )
 from contextunity.router.service.mixins.execution.trace_persistence import (
-    log_execution_trace,
+    finalize_terminal_trace,
 )
 from contextunity.router.service.mixins.execution.types import ExecutionMetadata
 from contextunity.router.service.payloads import ExecuteAgentPayload
@@ -255,10 +254,7 @@ def test_terminal_wire_contains_bounded_brain_read_evidence() -> None:
 
 async def _persist(snapshot: TerminalTraceSnapshot) -> None:
     metadata: ExecutionMetadata = {}
-    await log_execution_trace(
-        auto_tracer=BrainAutoTracer(),
-        result={},
-        token=None,
+    await finalize_terminal_trace(
         tenant_id="tenant-1",
         params=ExecuteAgentPayload(
             agent_id="project:project-1:graph-1",
@@ -267,10 +263,6 @@ async def _persist(snapshot: TerminalTraceSnapshot) -> None:
         metadata=metadata,
         effective_user_id="user-1",
         graph_name="project:project-1:graph-1",
-        wall_ms=1,
-        last_user_msg="",
-        guard_result=None,
-        execution_input={},
         terminal_snapshot=snapshot,
     )
 
@@ -370,40 +362,3 @@ async def test_mismatched_terminal_identity_is_rejected_before_brain_call(
         await _persist(_terminal(graph_id="project:project-1:other"))
 
     assert calls == 0
-
-
-@pytest.mark.asyncio
-async def test_fail_closed_boundary_never_forwards_raw_content(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    forwarded: dict[str, object] = {}
-
-    async def capture(**kwargs: object) -> None:
-        forwarded.update(kwargs)
-
-    class FakeTraceTool:
-        coroutine = staticmethod(capture)
-
-    monkeypatch.setattr(brain_trace_tools, "log_execution_trace", FakeTraceTool())
-    raw = "secret raw prompt and exception detail"
-
-    await log_execution_trace(
-        auto_tracer=BrainAutoTracer(),
-        result={"answer": raw},
-        token=None,
-        tenant_id="tenant-1",
-        params=ExecuteAgentPayload(agent_id="graph-1", input={}),
-        metadata={},
-        effective_user_id="user-1",
-        graph_name="graph-1",
-        wall_ms=1,
-        last_user_msg=raw,
-        guard_result=None,
-        execution_input={"messages": [raw]},
-        error="execution_error",
-    )
-
-    assert forwarded["user_query"] == ""
-    assert forwarded["final_answer"] == ""
-    assert forwarded["record_conversation"] is False
-    assert raw not in repr(forwarded)

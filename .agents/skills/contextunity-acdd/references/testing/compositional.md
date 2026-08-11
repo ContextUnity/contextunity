@@ -20,15 +20,19 @@ After focused/component tests, run affected suites in one pytest process without
 xdist and with pytest-randomly. Default Core + Brain + Router/Worker lane:
 
 ```bash
-uv run --all-packages pytest \
+UV_CACHE_DIR=/tmp/contextunity-uv-cache \
+  uv run --all-packages pytest \
   tests/integration_inproc \
   services/worker/tests \
   services/brain/tests \
   packages/core/tests \
   services/router/tests \
-  -q --tb=short
+  -q --tb=line
 ```
 
+Keep `-q --tb=line`. Expand paths only for consumers named by the task matrices.
+This lane is **heavy** — run outside lean-ctx’s default shell timeout; poll
+60–120s. On fail: same paths with `--lf -q --tb=short` once.
 Expand only for consumers named by the task matrices. In-process fixtures must
 restore touched auth, signing, tenant/project identity, service config,
 client/control-plane caches, ContextVars, and test-owned environment.

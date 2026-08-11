@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from collections.abc import Sequence
 
 from contextunity.core.braincell_identity import (
     braincell_identity_input,
@@ -223,68 +222,6 @@ class CellsMixin(SqliteConnectionMixin):
             return None if row is None else _decode_metadata(row)
         finally:
             conn.close()
-
-    async def delete_documentation_cells(
-        self,
-        *,
-        tenant_id: str,
-        targets: Sequence[tuple[str, str]],
-    ) -> JsonDict:
-        """Delete only unmanaged documentation chunks or preserve every chunk."""
-        expected = dict(targets)
-        if not expected or len(expected) != len(targets):
-            return JsonDict(
-                {"status": "conflict", "deleted_count": 0, "expected_count": len(targets)}
-            )
-        conn = self._get_connection()
-        cur = conn.cursor()
-        placeholders = ", ".join("?" for _ in expected)
-        try:
-            cur.execute("BEGIN IMMEDIATE")
-            cur.execute(
-                f"""SELECT id, content_hash FROM cells
-                WHERE tenant_id = ? AND source_type = 'documentation'
-                  AND cell_kind = 'documentation' AND source_id IS NULL
-                  AND id IN ({placeholders})""",
-                [tenant_id, *expected],
-            )
-            rows = {str(row["id"]): str(row["content_hash"]) for row in cur.fetchall()}
-            if len(rows) != len(expected) or any(
-                rows.get(cell_id) != content_hash for cell_id, content_hash in expected.items()
-            ):
-                conn.rollback()
-                return JsonDict(
-                    {
-                        "status": "conflict",
-                        "deleted_count": 0,
-                        "expected_count": len(expected),
-                    }
-                )
-            cur.execute(
-                f"""DELETE FROM cells
-                WHERE tenant_id = ? AND source_type = 'documentation'
-                  AND cell_kind = 'documentation' AND source_id IS NULL
-                  AND id IN ({placeholders})""",
-                [tenant_id, *expected],
-            )
-            if cur.rowcount != len(expected):
-                conn.rollback()
-                return JsonDict(
-                    {
-                        "status": "conflict",
-                        "deleted_count": 0,
-                        "expected_count": len(expected),
-                    }
-                )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
-        return JsonDict(
-            {"status": "deleted", "deleted_count": len(expected), "expected_count": len(expected)}
-        )
 
 
 __all__ = ["CellsMixin"]

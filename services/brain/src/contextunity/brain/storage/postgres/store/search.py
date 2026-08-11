@@ -147,8 +147,7 @@ class SearchMixin(PostgresStoreBase, ABC):
         """Build WHERE clause filters."""
         where = [sql.SQL("tenant_id = %s")]
         params: list[object] = [tenant_id]
-        if current_only:
-            where.append(sql.SQL(CELL_CURRENTNESS_SQL))
+        where.append(sql.SQL(CELL_CURRENTNESS_SQL))
         if user_id:
             where.append(
                 sql.SQL(
@@ -210,11 +209,12 @@ class SearchMixin(PostgresStoreBase, ABC):
         """Fetch full node data."""
         cur = conn.cursor(row_factory=dict_row)
         rows = await cur.execute(
-            """
+            f"""
             SELECT id, cell_kind, source_type, source_ref, title, content,
                    struct_data, scope_path, content_hash, confidence, visibility,
                    tenant_id, user_id
             FROM cells WHERE tenant_id = %s AND id = ANY(%s::text[])
+              AND {CELL_CURRENTNESS_SQL}
         """,
             [tenant_id, list(ids)],
         )

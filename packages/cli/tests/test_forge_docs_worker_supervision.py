@@ -12,6 +12,43 @@ from types import SimpleNamespace
 import pytest
 
 
+def test_local_forge_env_mints_bounded_docs_worker_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import forge
+    from contextunity.core.permissions import Permissions
+    from contextunity.core.signing import HmacBackend
+    from contextunity.core.token_utils import verify_token_string
+    from contextunity.core.tokens import PlatformBound
+
+    monkeypatch.delenv("FORGE_DOCS_SERVICE_BEARER", raising=False)
+    monkeypatch.delenv("FORGE_PROJECT_ID", raising=False)
+    monkeypatch.setattr(
+        "contextunity.core.operator_credentials.load_profile_token",
+        lambda: "operator-token",
+    )
+    monkeypatch.setattr(
+        "contextunity.cli.config.get_cli_config",
+        lambda: SimpleNamespace(
+            security=SimpleNamespace(platform_secret="local-platform-secret"),
+            forge=SimpleNamespace(mcp_port=8301),
+        ),
+    )
+
+    env = forge.build_forge_subprocess_env(env_overrides={"CU_EMBEDDED": "0"})
+
+    bearer = env["FORGE_DOCS_SERVICE_BEARER"]
+    token = verify_token_string(
+        bearer,
+        HmacBackend("platform", "local-platform-secret"),
+    )
+    assert token is not None
+    assert token.permissions == (Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE)
+    assert token.allowed_tenants == ("_doc",)
+    assert token.user_id is None
+    assert token.project_binding == PlatformBound()
+
+
 def test_supervisor_starts_docs_worker_with_safe_forge_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -43,13 +80,17 @@ def test_supervisor_starts_docs_worker_with_safe_forge_environment(
         forge,
         "_build_forge_env",
         lambda **_kwargs: {
+            "CU_FORGE_BOOTSTRAP_BEARER": "operator-token",
             "CU_FORGE_MCP_BEARER": "operator-token",
+            "CU_PLATFORM_SECRET": "platform-secret",
+            "CU_PROJECT_SECRET": "legacy-platform-secret",
+            "FORGE_DOCS_SERVICE_BEARER": "service-token",
             "CU_BRAIN_URL": "127.0.0.1:50151",
         },
     )
     monkeypatch.setattr(forge, "_spawn_forge_subprocess", fake_spawn)
 
-    forge.start_forge_docs_worker_service(
+    forge.start_forge_jobs_worker_service(
         mode="subprocess",
         env_overrides={"CU_BRAIN_URL": "127.0.0.1:50151"},
         subprocesses=subprocesses,
@@ -66,7 +107,7 @@ def test_supervisor_starts_docs_worker_with_safe_forge_environment(
         ],
         "cwd": None,
         "env": {
-            "CU_FORGE_MCP_BEARER": "operator-token",
+            "FORGE_DOCS_SERVICE_BEARER": "service-token",
             "CU_BRAIN_URL": "127.0.0.1:50151",
         },
     }
@@ -221,7 +262,7 @@ def test_stdio_launcher_terminates_and_reaps_owned_docs_worker_group(
     assert events == ["killpg:42:SIGTERM", "wait:5"]
 
 
-def test_stdio_launcher_escalates_worker_group_without_raising_from_cleanup(
+def test_stdio_launcher_reports_worker_that_survives_escalation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.cli.local import mcp
@@ -243,7 +284,8 @@ def test_stdio_launcher_escalates_worker_group_without_raising_from_cleanup(
             events.append(f"wait:{timeout}")
             raise subprocess.TimeoutExpired("forge docs worker", timeout)
 
-    mcp._terminate_docs_worker(StuckWorkerProcess())
+    with pytest.raises(RuntimeError, match="still running"):
+        mcp._terminate_docs_worker(StuckWorkerProcess())
 
     assert events == [
         "killpg:43:SIGTERM",
@@ -251,3 +293,24 @@ def test_stdio_launcher_escalates_worker_group_without_raising_from_cleanup(
         "killpg:43:SIGKILL",
         "wait:2",
     ]
+
+
+def test_embedding_stop_reports_live_background_writer() -> None:
+    import threading
+
+    from contextunity.cli.local.doc_embeddings import DocEmbeddingThread
+
+    class LiveThread:
+        def join(self, timeout: float | None = None) -> None:
+            assert timeout == 5
+
+        def is_alive(self) -> bool:
+            return True
+
+    stop = threading.Event()
+    handle = DocEmbeddingThread(stop, LiveThread(), [])  # type: ignore[arg-type]
+
+    with pytest.raises(RuntimeError, match="still running"):
+        handle.stop()
+
+    assert stop.is_set()

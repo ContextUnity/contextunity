@@ -1,5 +1,7 @@
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from contextunity.core.exceptions import SecurityError
@@ -23,6 +25,38 @@ def load_phase3_fixtures() -> JsonDict:
     if not is_object_list(embedding):
         raise ValueError("invalid embedding_enrichment fixture")
     return {"braincells": braincells, "embedding_enrichment": embedding}
+
+
+@pytest.mark.asyncio
+async def test_tool_index_uses_standalone_procedural_cell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tool discovery may not create a source-managed document aggregate."""
+    from contextunity import core as core_module
+    from contextunity.router import core as router_core
+    from contextunity.router.core import brain_token
+    from contextunity.router.modules import tools
+
+    brain = AsyncMock()
+    brain.upsert_cell.return_value = {"id": "cell-1"}
+    monkeypatch.setattr(core_module, "BrainClient", lambda **_kwargs: brain)
+    monkeypatch.setattr(
+        router_core,
+        "get_core_config",
+        lambda: SimpleNamespace(brain_url="brain:50051"),
+    )
+    monkeypatch.setattr(brain_token, "get_brain_service_token", lambda **_kwargs: object())
+
+    await tools._async_index_tool(RawDummyTool())
+
+    call = brain.upsert_cell.await_args
+    assert call is not None
+    assert call.kwargs["cell_kind"] == "document"
+    assert call.kwargs["tenant_id"] == "__global__"
+    assert call.kwargs["source_type"] == "procedural"
+    metadata = call.kwargs["metadata"]
+    assert isinstance(metadata, dict)
+    assert metadata["tool_type"] == "procedural"
 
 
 def test_shared_fixtures_provide_braincell_data_for_injection_tests():

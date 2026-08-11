@@ -6,6 +6,7 @@ import logging
 import os
 import socket
 import sys
+from collections.abc import Mapping
 from importlib.util import find_spec
 from pathlib import Path
 from typing import ClassVar, override
@@ -35,9 +36,6 @@ FORGE_JOBS_WORKER_COMMAND = [
     "-m",
     "contextunity.cli.local.forge_jobs_worker",
 ]
-# Deprecated source-compatibility aliases; both identify the canonical generic worker.
-FORGE_DOCS_WORKER_NAME = FORGE_JOBS_WORKER_NAME
-FORGE_DOCS_WORKER_COMMAND = FORGE_JOBS_WORKER_COMMAND
 
 # Per-service log colors (Rich markup)
 SERVICE_COLORS: dict[str, str] = {
@@ -105,7 +103,7 @@ def build_service_command(name: str) -> tuple[list[str], str | None]:
     return [sys.executable, "-m", module, name], None
 
 
-def build_service_env() -> dict[str, str]:
+def build_service_env(*, env_overrides: Mapping[str, str] | None = None) -> dict[str, str]:
     """Build canonical subprocess environment for managed services.
 
     Single source of truth for the foreground LocalSupervisor.
@@ -114,6 +112,8 @@ def build_service_env() -> dict[str, str]:
 
     env = os.environ.copy()
     env.update(build_runtime_env_overrides())
+    if env_overrides is not None:
+        env.update(env_overrides)
     env["CU_EMBEDDED"] = "0"
     return env
 

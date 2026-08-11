@@ -6,45 +6,68 @@
   systemd:
     daemon_reload: true
 
+- name: restart changed credential consumers
+  command:
+    argv:
+      - systemctl
+      - try-restart
+      - "{{ item }}"
+  loop: "{{ _cu_changed_credential_consumers | default([]) }}"
+  changed_when: true
+  when: cu_service_restart_enabled | default(true) | bool
+
 - name: restart brain
   systemd:
     name: contextunity-brain
     state: restarted
     daemon_reload: true
+  when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart router
   systemd:
     name: contextunity-router
     state: restarted
     daemon_reload: true
+  when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart worker
   systemd:
     name: contextunity-worker
     state: restarted
     daemon_reload: true
+  when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart view
   systemd:
     name: contextunity-view
     state: restarted
     daemon_reload: true
+  when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart shield
   systemd:
     name: contextunity-shield
     state: restarted
     daemon_reload: true
+  when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart forge
   systemd:
     name: contextunity-forge
     state: restarted
     daemon_reload: true
+  when: cu_service_restart_enabled | default(true) | bool
 
-- name: restart forge-mcp
+- name: restart forge-jobs
   systemd:
-    name: contextunity-forge-mcp
+    name: contextunity-forge-jobs
     state: restarted
     daemon_reload: true
+  when: cu_service_restart_enabled | default(true) | bool
 
+- name: restart worker-temporal
+  systemd:
+    name: contextunity-worker-temporal
+    state: restarted
+    daemon_reload: true
+  when: cu_service_restart_enabled | default(true) | bool

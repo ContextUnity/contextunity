@@ -117,10 +117,19 @@ class DocEmbeddingThread:
 
     _stop: threading.Event
     _thread: threading.Thread
+    _errors: list[BaseException]
+
+    def is_alive(self) -> bool:
+        """Return whether the writer can still use its inherited lease."""
+        return self._thread.is_alive()
 
     def stop(self) -> None:
         self._stop.set()
         self._thread.join(timeout=5)
+        if self.is_alive():
+            raise RuntimeError("Local MCP document embedding thread is still running")
+        if self._errors:
+            raise self._errors[0]
 
 
 def start_doc_embedding_thread(
@@ -148,13 +157,24 @@ def start_doc_embedding_thread(
             ready.set()
 
     thread = threading.Thread(target=_run, name="contextunity-doc-embeddings", daemon=True)
+    handle = DocEmbeddingThread(stop, thread, errors)
     thread.start()
     if not ready.wait(timeout=10):
-        stop.set()
-        raise RuntimeError("Local MCP document embedding runtime did not become ready")
+        startup_error = RuntimeError("Local MCP document embedding runtime did not become ready")
+        try:
+            handle.stop()
+        except BaseException as cleanup_error:
+            raise BaseExceptionGroup(
+                "Local MCP document embedding startup and cleanup failed",
+                [startup_error, cleanup_error],
+            )
+        raise startup_error
     if errors:
-        raise RuntimeError("Local MCP document embedding runtime failed to start") from errors[0]
-    return DocEmbeddingThread(stop, thread)
+        try:
+            handle.stop()
+        except BaseException as error:
+            raise RuntimeError("Local MCP document embedding runtime failed to start") from error
+    return handle
 
 
 __all__ = ["DocEmbeddingThread", "run_doc_embedding_loop", "start_doc_embedding_thread"]

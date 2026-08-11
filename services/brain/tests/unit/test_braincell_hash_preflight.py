@@ -66,3 +66,21 @@ def test_sqlite_startup_rejects_noncanonical_durable_hash_without_rewriting(
         assert db.execute(
             "SELECT source_type, struct_data, content_hash FROM cells"
         ).fetchone() == (source_type, metadata, content_hash)
+
+
+def test_sqlite_cells_content_hash_is_structurally_not_null(tmp_path: Path) -> None:
+    db_path = tmp_path / "canonical.sqlite"
+    store = SqliteBrainStore(str(db_path))
+
+    with sqlite3.connect(db_path) as db:
+        columns = {str(row[1]): int(row[3]) for row in db.execute("PRAGMA table_info(cells)")}
+        assert columns["content_hash"] == 1
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO cells (id, tenant_id, content, content_hash) VALUES (?, ?, ?, NULL)",
+                ("missing-hash", "tenant-a", "payload"),
+            )
+
+    del store
+    reopened = SqliteBrainStore(str(db_path))
+    del reopened

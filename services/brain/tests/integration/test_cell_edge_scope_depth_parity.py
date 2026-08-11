@@ -94,7 +94,7 @@ async def _assert_node_projection_is_deterministic(store: _TraversalStore) -> No
 @pytest.mark.asyncio
 async def test_sqlite_excludes_entrypoint_beyond_descendant_depth(tmp_path: Path) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "scope-depth.sqlite3"))
-    await store.ensure_schema()
+    await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
     try:
         await _assert_deep_entrypoint_is_excluded(store)
     finally:
@@ -115,7 +115,7 @@ async def test_postgres_excludes_entrypoint_beyond_descendant_depth(
         pool_max_size=1,
     )
     try:
-        await store.ensure_schema()
+        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
         await _assert_deep_entrypoint_is_excluded(store)
     finally:
         await store.close()
@@ -131,7 +131,7 @@ async def test_postgres_excludes_entrypoint_beyond_descendant_depth(
 @pytest.mark.asyncio
 async def test_sqlite_orders_final_node_projection_by_cell_id(tmp_path: Path) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "node-order.sqlite3"))
-    await store.ensure_schema()
+    await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
     try:
         await _assert_node_projection_is_deterministic(store)
     finally:
@@ -152,7 +152,7 @@ async def test_postgres_orders_final_node_projection_by_cell_id(
         pool_max_size=1,
     )
     try:
-        await store.ensure_schema()
+        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
         await _assert_node_projection_is_deterministic(store)
     finally:
         await store.close()

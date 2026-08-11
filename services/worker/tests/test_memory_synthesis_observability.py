@@ -132,7 +132,7 @@ async def test_success_persists_one_bounded_trace_without_udb(
     trace = brain.terminal_traces[0]
     assert trace["terminal_status"] == "succeeded"
     assert trace["tenant_id"] == "acme"
-    assert trace["project_id"] == "acme"
+    assert trace["project_id"] == "contextworker"
     assert trace["graph_run_id"] == result.run_id
     step_names = [step["name"] for step in trace["steps"]]
     assert step_names == [

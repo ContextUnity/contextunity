@@ -55,7 +55,7 @@ async def test_http_missing_bearer_denied(monkeypatch: pytest.MonkeyPatch) -> No
     _patch_http(monkeypatch, {})  # HTTP request present, no Authorization header
     mw = ForgeMcpAuthMiddleware()
     with pytest.raises(ToolError, match="Authentication required"):
-        await mw.on_call_tool(_FakeContext("search_docs"), _call_next)
+        await mw.on_call_tool(_FakeContext("get_doc_job_status"), _call_next)
 
 
 @pytest.mark.asyncio
@@ -63,7 +63,7 @@ async def test_http_valid_read_token_allows_read_tool(monkeypatch: pytest.Monkey
     _patch_http(monkeypatch, {"authorization": "Bearer abc"})
     monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", lambda _b: _tok(Permissions.ADMIN_READ))
     mw = ForgeMcpAuthMiddleware()
-    assert await mw.on_call_tool(_FakeContext("search_docs"), _call_next) == "OK"
+    assert await mw.on_call_tool(_FakeContext("get_doc_job_status"), _call_next) == "OK"
 
 
 @pytest.mark.asyncio
@@ -78,7 +78,7 @@ async def test_http_bearer_is_available_only_during_the_tool_call(
         assert resolve_operator_bearer_string() == "scoped"
         return "OK"
 
-    assert await mw.on_call_tool(_FakeContext("search_docs"), call_next) == "OK"
+    assert await mw.on_call_tool(_FakeContext("get_doc_job_status"), call_next) == "OK"
     _patch_http(monkeypatch, None)
     assert resolve_operator_bearer_string() == ""
 
@@ -120,7 +120,7 @@ async def test_missing_http_request_context_fails_closed(
     mw = ForgeMcpAuthMiddleware()
 
     with pytest.raises(ToolError, match="Authentication context unavailable"):
-        await mw.on_call_tool(_FakeContext("search_docs"), _call_next)
+        await mw.on_call_tool(_FakeContext("get_doc_job_status"), _call_next)
 
 
 @pytest.mark.asyncio
@@ -141,4 +141,4 @@ async def test_http_rejects_non_bearer_authorization_scheme(
     mw = ForgeMcpAuthMiddleware()
 
     with pytest.raises(ToolError, match="Authentication required"):
-        await mw.on_call_tool(_FakeContext("search_docs"), _call_next)
+        await mw.on_call_tool(_FakeContext("get_doc_job_status"), _call_next)

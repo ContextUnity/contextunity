@@ -43,6 +43,18 @@ async def fetch_all(conn: PgConnection, query: str, params: Mapping[str, object]
     return [row for row in normalized if is_json_dict(row)]
 
 
+async def fetch_all_raw(
+    conn: PgConnection,
+    query: str,
+    params: Mapping[str, object],
+) -> list[dict[str, object]]:
+    """Fetch rows without coercing PostgreSQL BYTEA into JSON-safe text."""
+    cur = conn.cursor(row_factory=dict_row)
+    result = await cur.execute(query.encode(), params)
+    rows = await result.fetchall()
+    return [dict(row) for row in rows if is_object_dict(row)]
+
+
 async def fetch_cell_edge_command(
     conn: PgConnection, *, tenant_id: str, command_id: str
 ) -> dict[str, object] | None:

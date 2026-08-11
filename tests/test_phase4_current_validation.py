@@ -155,10 +155,11 @@ async def test_terminal_finalization_benchmark_uses_existing_indexed_duplicate_p
 def test_fault_spool_replay_benchmark_proves_idempotency_and_rate() -> None:
     module = _load_script()
 
-    result = module.benchmark_fault_spool_replay(occurrences=10)
+    # A ten-record run is dominated by one scheduler or filesystem pause.
+    result = module.benchmark_fault_spool_replay(occurrences=100)
 
     assert result["name"] == "fault_spool_occurrence_replay"
-    assert result["replayed_occurrences"] == 10
+    assert result["replayed_occurrences"] == 100
     assert result["duplicate_append_created_record"] is False
     assert result["results"]["throughput_occurrences_min"] >= 1_000
     assert result["target"]["throughput_occurrences_min_min"] == 1_000

@@ -16,7 +16,6 @@ service_ports:
   worker: 50052
   shield: 50054
   forge: 8300
-  forge_mcp: 8301
 
 # -- Service health checks --
 cu_service_wait_host: "{{ ansible_default_ipv4.address | default(ansible_host | default(inventory_hostname)) }}"
@@ -112,21 +111,17 @@ cu_service_config:
       - name: contextunity-worker-temporal
 
   forge:
-    description: "ContextForge -- Observability dashboards + unified MCP"
+    description: "ContextForge -- Observability dashboards and HTTP API"
     exec: "contextunity-forge"
     port: "{{ service_ports.forge }}"
     env_template: forge.env.j2
     config_template: forge.yml.j2
     stop_timeout: 15
     extra_units:
-      - name: contextunity-forge-mcp
+      - name: contextunity-forge-jobs
     credentials:
       - { name: cu_project_secret, value: "{{ forge_project_secret }}" }
-
-  # NOTE: 'view' and 'workshop' are retired — ContextForge replaces both.
-  # The CLI entrypoints survive only as deprecation shims (contextunity-view /
-  # contextworkshop exec `contextunity-forge`), so they are NOT deployed as
-  # systemd services. Removal release pinned in services/forge/CHANGELOG.md.
+      - { name: forge_docs_service_bearer, value: "{{ forge_docs_service_bearer }}", primary: false }
 
   shield:
     description: "ContextShield -- Security Authority"
@@ -138,3 +133,17 @@ cu_service_config:
     credentials:
       - { name: shield_master_key, value: "{{ shield_master_key }}" }
       - { name: shield_encryption_key, value: "{{ vault_shield_encryption_key | default('') }}" }
+
+# Canonical document cutover source roots are target-host paths.  They are
+# intentionally not read from the controller environment: the Forge service
+# and its preflight must inspect the same installed release.
+cu_forge_monorepo_root: "{{ cu_install_prefix }}"
+cu_forge_workspace_root: "{{ cu_install_prefix }}"
+cu_forge_doc_roots:
+  - forge/src
+  - core/src
+
+  # NOTE: 'view' and 'workshop' are retired — ContextForge replaces both.
+  # The CLI entrypoints survive only as deprecation shims (contextunity-view /
+  # contextworkshop exec `contextunity-forge`), so they are NOT deployed as
+  # systemd services. Removal release pinned in services/forge/CHANGELOG.md.

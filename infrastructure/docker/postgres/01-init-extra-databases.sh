@@ -19,4 +19,10 @@ psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER}" --dbname "postgres" <<-EOS
 	WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'temporal_visibility')\gexec
 EOSQL
 
+psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB:-contextunity}" <<-EOSQL
+	CREATE EXTENSION IF NOT EXISTS vector;
+	CREATE EXTENSION IF NOT EXISTS ltree;
+	CREATE EXTENSION IF NOT EXISTS pgcrypto;
+EOSQL
+
 echo "Postgres multi-DB ready: app=${POSTGRES_DB:-contextunity}, temporal, temporal_visibility"

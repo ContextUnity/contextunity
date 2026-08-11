@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 
-from contextunity.forge.lab.mcp.tools.docs_sources import chunk_markdown, sha256_text
+from contextunity.forge.documentation.sources import chunk_markdown, sha256_text
 from contextunity.forge.lab.mcp.tools.ingestion import discover_docs_for_refresh
 
 _chunk_markdown = chunk_markdown
@@ -170,19 +171,139 @@ class TestDiscoverDocs:
         docs = discover_docs_for_refresh(paths=[agents_path.as_posix()])
         assert len(docs) >= 1, f"Expected >=1 docs, got {len(docs)}: {docs}"
 
-        assert docs[0]["doc_type"] == "agents_md"
+        assert docs[0]["rel_path"].endswith("AGENTS.md")
 
     def test_filter_by_service(self) -> None:
         docs = discover_docs_for_refresh("contextunity.core")
         if docs:
-            assert len(docs) == 1
-            assert docs[0]["service"] == "core"
-            assert docs[0]["source_group"] == "contextunity.workspace"
-            assert "AGENTS.md" in docs[0]["rel_path"]
+            assert all(doc["service"] == "core" for doc in docs)
+            assert all(doc["rel_path"].startswith("packages/core/") for doc in docs)
+            assert any(doc["rel_path"].endswith("AGENTS.md") for doc in docs)
+            assert any(doc["rel_path"].endswith(".py") for doc in docs)
 
     def test_nonexistent_service(self) -> None:
         docs = discover_docs_for_refresh("nonexistent")
         assert docs == []
+
+    def test_document_worker_uses_bounded_forge_service_token(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from contextunity.core import ContextToken
+        from contextunity.core.permissions import Permissions
+        from contextunity.core.tokens import ProjectBound
+
+        from contextunity.forge.documentation import service
+
+        monkeypatch.setattr(
+            service,
+            "get_config",
+            lambda: SimpleNamespace(
+                project_id="contextforge",
+                brain_url="localhost:50051",
+                local_mode=False,
+            ),
+        )
+        token = ContextToken(
+            token_id="forge-docs-worker",
+            project_binding=ProjectBound("contextforge"),
+            permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE),
+            allowed_tenants=("_doc",),
+        )
+        monkeypatch.setattr(service, "read_credential", lambda _name: "signed-service-bearer")
+        monkeypatch.setattr(
+            service,
+            "resolve_context_token_from_bearer",
+            lambda _bearer, _config: token,
+        )
+
+        async def inspect_token() -> None:
+            async with service.open_brain_for_refresh() as brain:
+                assert isinstance(brain.token, ContextToken)
+                assert brain.token.allowed_tenants == ("_doc",)
+                assert brain.token.permissions == (
+                    Permissions.BRAIN_WRITE,
+                    Permissions.DOCS_WRITE,
+                )
+                assert brain.token.user_id is None
+
+        asyncio.run(inspect_token())
+
+    def test_local_document_worker_accepts_bounded_platform_service_token(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from contextunity.core import ContextToken
+        from contextunity.core.permissions import Permissions
+        from contextunity.core.tokens import PlatformBound
+
+        from contextunity.forge.documentation import service
+
+        monkeypatch.setattr(
+            service,
+            "get_config",
+            lambda: SimpleNamespace(
+                project_id="contextforge",
+                brain_url="localhost:50051",
+                local_mode=True,
+            ),
+        )
+        token = ContextToken(
+            token_id="local-forge-docs-worker",
+            project_binding=PlatformBound(),
+            permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE),
+            allowed_tenants=("_doc",),
+        )
+        monkeypatch.setattr(service, "read_credential", lambda _name: "local-service-bearer")
+        monkeypatch.setattr(
+            service,
+            "resolve_context_token_from_bearer",
+            lambda _bearer, _config: token,
+        )
+
+        async def inspect_token() -> None:
+            async with service.open_brain_for_refresh() as brain:
+                assert brain.token == token
+
+        asyncio.run(inspect_token())
+
+    def test_document_worker_rejects_missing_or_broad_service_credential(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from contextunity.core import ContextToken
+        from contextunity.core.exceptions import ConfigurationError
+        from contextunity.core.permissions import Permissions
+        from contextunity.core.tokens import ProjectBound
+
+        from contextunity.forge.documentation import service
+
+        config = SimpleNamespace(
+            project_id="contextforge",
+            brain_url="localhost:50051",
+            local_mode=False,
+        )
+        monkeypatch.setattr(service, "get_config", lambda: config)
+
+        async def open_client() -> None:
+            async with service.open_brain_for_refresh():
+                pytest.fail("invalid service authority must not open Brain")
+
+        monkeypatch.setattr(service, "read_credential", lambda _name: "")
+        with pytest.raises(ConfigurationError, match="requires"):
+            asyncio.run(open_client())
+
+        broad = ContextToken(
+            token_id="forge-docs-worker",
+            project_binding=ProjectBound("contextforge"),
+            permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE, Permissions.BRAIN_READ),
+            allowed_tenants=("_doc",),
+        )
+        monkeypatch.setattr(service, "read_credential", lambda _name: "signed-service-bearer")
+        monkeypatch.setattr(
+            service,
+            "resolve_context_token_from_bearer",
+            lambda _bearer, _config: broad,
+        )
+        with pytest.raises(ConfigurationError, match="exceeds or misses"):
+            asyncio.run(open_client())
 
     def test_discovers_platform_docs_and_rejects_planner(
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
@@ -229,13 +350,10 @@ class TestDiscoverDocs:
         )
         by_path = {doc["rel_path"]: doc for doc in discovered}
 
-        assert by_path["AGENTS.md"]["doc_type"] == "agents_md"
         assert by_path["AGENTS.md"]["service"] == "contextunity"
         assert by_path["AGENTS.md"]["source_group"] == "contextunity.workspace"
-        assert by_path["docs/architecture/brain.md"]["doc_type"] == "documentation"
         assert by_path["docs/architecture/brain.md"]["service"] == "contextunity"
         assert by_path["docs/architecture/brain.md"]["source_group"] == "contextunity.docs"
-        assert by_path["docs/reference/api/services-brain.md"]["doc_type"] == "api_reference"
         assert by_path["docs/reference/api/services-brain.md"]["service"] == "brain"
         assert by_path["docs/reference/api/services-brain.md"]["source_group"] == "contextunity.api"
         assert "planner/AGENTS.md" not in by_path
@@ -243,8 +361,6 @@ class TestDiscoverDocs:
         assert not any("node_modules" in path for path in by_path)
         assert not any(".hidden" in path for path in by_path)
         assert not any("contextunity-llm-context" in path for path in by_path)
-
-        assert ingestion.list_doc_sources(paths=["planner/roadmap"]) == []
 
     def test_shared_docs_reject_user_bound_operator(self) -> None:
         """Shared `_doc` data must never be written into a user namespace."""
@@ -394,7 +510,7 @@ class TestDiscoverDocs:
 
 
 @pytest.mark.asyncio
-async def test_remote_mcp_exposes_docs_and_read_only_cell_edge_traversal() -> None:
+async def test_remote_mcp_exposes_doc_jobs_and_read_only_cell_edge_traversal() -> None:
     """MCP excludes filesystem, subprocess, and CellEdge mutation work."""
     from fastmcp import Client
 
@@ -406,8 +522,6 @@ async def test_remote_mcp_exposes_docs_and_read_only_cell_edge_traversal() -> No
 
     names = {tool.name for tool in tools}
     assert names == {
-        "search_docs",
-        "get_doc",
         "enqueue_doc_delete",
         "enqueue_doc_refresh",
         "enqueue_doc_rename",

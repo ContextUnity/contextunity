@@ -288,16 +288,17 @@ async def agents_list_context(
 
 
 async def agent_detail_context(
-    pk: int,
+    pk: str,
     *,
     tenant_id: str = "",
     store: "AgentStore | None" = None,  # noqa: F821
     client: "BrainAdminClient | None" = None,  # noqa: F821
 ) -> AgentDetailContext:
     """Agent detail page context scoped to the resolved tenant."""
+    agent_key = pk
     ctx: AgentDetailContext = {
         "active_nav": "agents",
-        "agent_id": pk,
+        "agent_id": agent_key,
         "agent": None,
         "executions": [],
         "stats": {
@@ -318,7 +319,7 @@ async def agent_detail_context(
         from contextunity.forge.store.agents import default_store
 
         _store = store or default_store()
-        agent = _store.get(str(pk), tenant_id=tenant_id or None)
+        agent = _store.get(agent_key, tenant_id=tenant_id or None)
         ctx["agent"] = agent
         if agent is None:
             return ctx

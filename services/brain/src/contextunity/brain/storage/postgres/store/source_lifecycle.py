@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import uuid
 from abc import ABC
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from hashlib import sha256
 
 from contextunity.core.cell_source import (
@@ -30,15 +31,44 @@ from contextunity.brain.source_lifecycle import (
     ingestion_kind,
     record_content_hash,
     record_metadata,
+    resolve_normalization_evidence,
     source_family,
     source_identity_hash,
     source_key,
-    validate_normalization_profile,
 )
 from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
+from contextunity.brain.storage.source_purge_receipts import receipt_payloads_contain_cell_ids
 
 from .base import PostgresStoreBase
-from .helpers import Json, PgConnection, fetch_all
+from .helpers import Json, PgConnection, execute, fetch_all, fetch_all_raw
+
+_EDGE_DEPENDENCY_CTE = """
+    WITH source_cells AS (
+        SELECT id
+        FROM cells
+        WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
+    ), affected_edges AS (
+        SELECT edge_id
+        FROM cell_edges
+        WHERE tenant_id = %(tenant_id)s AND (
+            source_cell_id IN (SELECT id FROM source_cells)
+            OR target_cell_id IN (SELECT id FROM source_cells)
+        )
+        UNION
+        SELECT revision.edge_id
+        FROM cell_edge_revisions AS revision
+        WHERE revision.tenant_id = %(tenant_id)s AND (
+            revision.source_cell_id IN (SELECT id FROM source_cells)
+            OR revision.target_cell_id IN (SELECT id FROM source_cells)
+            OR EXISTS (
+                SELECT 1
+                FROM jsonb_array_elements(revision.evidence_refs) AS evidence
+                WHERE evidence->>'kind' = 'brain_cell'
+                  AND evidence->>'id' IN (SELECT id FROM source_cells)
+            )
+        )
+    )
+"""
 
 
 def _result_from_row(row: JsonDict, *, replayed: bool) -> CellSourceResult:
@@ -59,10 +89,22 @@ def _result_from_row(row: JsonDict, *, replayed: bool) -> CellSourceResult:
     )
 
 
-def _manifest_hash(rows: list[tuple[int, str, str, str]]) -> str:
+type ManifestRow = tuple[int, str, str, str, str | None, str | None, str | None, bytes | None]
+
+
+def _manifest_hash(rows: list[ManifestRow]) -> str:
     payload = [
-        {"ordinal": ordinal, "record_key": record_key, "cell_id": cell_id, "content_hash": digest}
-        for ordinal, record_key, cell_id, digest in rows
+        {
+            "ordinal": ordinal,
+            "record_key": record_key,
+            "cell_id": cell_id,
+            "content_hash": digest,
+            "reference_label": label,
+            "reference_locator": locator,
+            "reference_anchor": anchor,
+            "adapter_detail_hex": detail.hex() if detail is not None else None,
+        }
+        for ordinal, record_key, cell_id, digest, label, locator, anchor, detail in rows
     ]
     return (
         "sha256:"
@@ -72,14 +114,53 @@ def _manifest_hash(rows: list[tuple[int, str, str, str]]) -> str:
     )
 
 
+async def _lock_source_lifecycle(
+    conn: PgConnection, *, tenant_id: str, source_id: str
+) -> None:
+    """Serialize lifecycle replacement with source-backed CellEdge mutation."""
+    await execute(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended(%(lock_key)s, 0))",
+        {"lock_key": f"source-lifecycle:{tenant_id}:{source_id}"},
+    )
+
+
 class SourceLifecycleMixin(PostgresStoreBase, ABC):
     """PostgreSQL implementation of source revision CAS, replay, and currentness."""
+
+    @asynccontextmanager
+    async def _source_lifecycle_connection(
+        self, tenant_id: str, *, user_id: str | None
+    ) -> AsyncGenerator[PgConnection]:
+        """Use the DSN owner only for the canonical aggregate writer transaction."""
+        pool = await self._get_pool()
+        async with pool.connection() as conn:
+            quoted_schema = '"' + self._schema.replace('"', '""') + '"'
+            actual_user = user_id if user_id is not None else "*"
+            _ = await conn.execute(
+                """
+                SELECT
+                    set_config('app.current_tenant', %s, true),
+                    set_config('app.current_user', %s, true),
+                    set_config('search_path', %s, true)
+                """,
+                (tenant_id, actual_user, f"{quoted_schema}, public"),
+            )
+            try:
+                yield conn
+                if not conn.closed:
+                    await conn.commit()
+            except Exception:
+                if not conn.closed:
+                    await conn.rollback()
+                raise
 
     @staticmethod
     async def _replay(
         conn: PgConnection,
         *,
         tenant_id: str,
+        user_id: str | None,
         operation_id: str,
         command_hash: str,
         producer_source_type: str,
@@ -87,13 +168,23 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
         rows = await fetch_all(
             conn,
             """
-            SELECT revision_id, source_id, previous_revision_id, command_hash,
-                   producer_source_type, applied_outcome, result_state, record_count,
-                   embedding_jobs_queued
-            FROM cell_source_revisions
-            WHERE tenant_id = %(tenant_id)s AND operation_id = %(operation_id)s
+            SELECT revision.revision_id, revision.source_id, revision.previous_revision_id,
+                   revision.command_hash, revision.producer_source_type,
+                   revision.applied_outcome, revision.result_state, revision.record_count,
+                   revision.embedding_jobs_queued
+            FROM cell_source_revisions AS revision
+            JOIN cell_sources AS source
+              ON source.tenant_id = revision.tenant_id
+              AND source.source_id = revision.source_id
+            WHERE revision.tenant_id = %(tenant_id)s
+              AND revision.operation_id = %(operation_id)s
+              AND source.user_id IS NOT DISTINCT FROM %(user_id)s
             """,
-            {"tenant_id": tenant_id, "operation_id": operation_id},
+            {
+                "tenant_id": tenant_id,
+                "user_id": user_id,
+                "operation_id": operation_id,
+            },
         )
         if not rows:
             return None
@@ -119,6 +210,7 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
             return await self._replay(
                 conn,
                 tenant_id=tenant_id,
+                user_id=user_id,
                 operation_id=operation_id,
                 command_hash=command_hash,
                 producer_source_type=producer_source_type,
@@ -130,7 +222,7 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
         command: CellSourceCommand,
         producer_source_type: str,
     ) -> CellSourceResult:
-        validate_normalization_profile(command)
+        adapter_evidence = resolve_normalization_evidence(command)
         tenant_id = command.subject.tenant_id
         operation_id = str(command.operation_id)
         command_hash = cell_source_command_hash(command)
@@ -138,13 +230,14 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
         family = source_family(command.source)
         kind = ingestion_kind(command.source)
         stable_key = source_key(command.source)
-        async with await self.tenant_connection(
+        async with self._source_lifecycle_connection(
             tenant_id,
             user_id=command.subject.user_id,
         ) as conn:
             replay = await self._replay(
                 conn,
                 tenant_id=tenant_id,
+                user_id=command.subject.user_id,
                 operation_id=operation_id,
                 command_hash=command_hash,
                 producer_source_type=producer_source_type,
@@ -163,9 +256,16 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 {"tenant_id": tenant_id, "identity_hash": identity_hash},
             )
             if sources:
+                source_id_value = sources[0].get("source_id")
+                if not isinstance(source_id_value, str):
+                    raise BrainValidationError(message="Stored source_id is invalid")
+                await _lock_source_lifecycle(
+                    conn, tenant_id=tenant_id, source_id=source_id_value
+                )
                 replay = await self._replay(
                     conn,
                     tenant_id=tenant_id,
+                    user_id=command.subject.user_id,
                     operation_id=operation_id,
                     command_hash=command_hash,
                     producer_source_type=producer_source_type,
@@ -211,6 +311,7 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                     replay = await self._replay(
                         conn,
                         tenant_id=tenant_id,
+                        user_id=command.subject.user_id,
                         operation_id=operation_id,
                         command_hash=command_hash,
                         producer_source_type=producer_source_type,
@@ -263,7 +364,7 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 revision_number = revision_cell + 1
 
             revision_id = str(uuid.uuid4())
-            cell_rows: list[tuple[int, str, str, str]] = []
+            cell_rows: list[ManifestRow] = []
             cell_kind = cell_kind_for_command(command)
             visibility = cell_visibility_for_command(command)
             for ordinal, record in enumerate(command.records):
@@ -316,7 +417,18 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                         "visibility": visibility,
                     },
                 )
-                cell_rows.append((ordinal, record.record_key, cell_id, content_hash))
+                cell_rows.append(
+                    (
+                        ordinal,
+                        record.record_key,
+                        cell_id,
+                        content_hash,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )
+                )
 
             try:
                 async with conn.transaction():
@@ -334,7 +446,8 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                     %(revision_id)s, %(source_id)s, %(tenant_id)s, %(revision_number)s,
                     %(operation_id)s, %(command_hash)s, %(operation_kind)s,
                     %(profile_id)s, %(profile_version)s, %(producer_source_type)s,
-                    NULL, NULL, NULL, %(manifest_hash)s, %(outcome)s, 'active',
+                    %(adapter_name)s, %(adapter_version)s, %(adapter_digest)s,
+                    %(manifest_hash)s, %(outcome)s, 'active',
                     %(previous_revision_id)s, %(record_count)s, 0
                 )
                         """,
@@ -351,6 +464,15 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                             "profile_id": command.normalization_profile.profile_id,
                             "profile_version": command.normalization_profile.profile_version,
                             "producer_source_type": producer_source_type,
+                            "adapter_name": (
+                                adapter_evidence.name if adapter_evidence is not None else None
+                            ),
+                            "adapter_version": (
+                                adapter_evidence.version if adapter_evidence is not None else None
+                            ),
+                            "adapter_digest": (
+                                adapter_evidence.digest if adapter_evidence is not None else None
+                            ),
                             "manifest_hash": _manifest_hash(cell_rows),
                             "outcome": outcome,
                             "previous_revision_id": previous_revision_id,
@@ -361,6 +483,7 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 replay = await self._replay(
                     conn,
                     tenant_id=tenant_id,
+                    user_id=command.subject.user_id,
                     operation_id=operation_id,
                     command_hash=command_hash,
                     producer_source_type=producer_source_type,
@@ -368,15 +491,17 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 if replay is not None:
                     return replay
                 raise SourceOperationConflictError() from error
-            for ordinal, record_key, cell_id, digest in cell_rows:
+            for ordinal, record_key, cell_id, digest, label, locator, anchor, detail in cell_rows:
                 await conn.execute(
                     """
                     INSERT INTO cell_source_revision_cells (
                         tenant_id, source_id, revision_id, ordinal, record_key,
-                        cell_id, content_hash
+                        cell_id, content_hash, reference_label, reference_locator,
+                        reference_anchor, adapter_detail
                     ) VALUES (
                         %(tenant_id)s, %(source_id)s, %(revision_id)s, %(ordinal)s,
-                        %(record_key)s, %(cell_id)s, %(content_hash)s
+                        %(record_key)s, %(cell_id)s, %(content_hash)s, %(reference_label)s,
+                        %(reference_locator)s, %(reference_anchor)s, %(adapter_detail)s
                     )
                     """,
                     {
@@ -387,6 +512,10 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                         "record_key": record_key,
                         "cell_id": cell_id,
                         "content_hash": digest,
+                        "reference_label": label,
+                        "reference_locator": locator,
+                        "reference_anchor": anchor,
+                        "adapter_detail": detail,
                     },
                 )
             await conn.execute(
@@ -428,16 +557,15 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
         operation_id = str(command.operation_id)
         command_hash = cell_source_command_hash(command)
         expected_revision_id = str(command.expected_revision_id)
-        family = source_family(command.source)
-        kind = ingestion_kind(command.source)
-        stable_key = source_key(command.source)
-        async with await self.tenant_connection(
+        identity_hash = source_identity_hash(command)
+        async with self._source_lifecycle_connection(
             tenant_id,
             user_id=command.subject.user_id,
         ) as conn:
             replay = await self._replay(
                 conn,
                 tenant_id=tenant_id,
+                user_id=command.subject.user_id,
                 operation_id=operation_id,
                 command_hash=command_hash,
                 producer_source_type=producer_source_type,
@@ -451,25 +579,27 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                        owner_source_type
                 FROM cell_sources
                 WHERE tenant_id = %(tenant_id)s
-                  AND user_id IS NOT DISTINCT FROM %(user_id)s
-                  AND source_family = %(source_family)s
-                  AND ingestion_kind IS NOT DISTINCT FROM %(ingestion_kind)s
-                  AND source_key = %(source_key)s
+                  AND identity_hash = %(identity_hash)s
                   AND current_revision_id = %(expected_revision_id)s
                 FOR UPDATE
                 """,
                 {
                     "tenant_id": tenant_id,
-                    "user_id": command.subject.user_id,
-                    "source_family": family,
-                    "ingestion_kind": kind,
-                    "source_key": stable_key,
+                    "identity_hash": identity_hash,
                     "expected_revision_id": expected_revision_id,
                 },
             )
+            if sources:
+                source_id_value = sources[0].get("source_id")
+                if not isinstance(source_id_value, str):
+                    raise BrainValidationError(message="Stored source_id is invalid")
+                await _lock_source_lifecycle(
+                    conn, tenant_id=tenant_id, source_id=source_id_value
+                )
             replay = await self._replay(
                 conn,
                 tenant_id=tenant_id,
+                user_id=command.subject.user_id,
                 operation_id=operation_id,
                 command_hash=command_hash,
                 producer_source_type=producer_source_type,
@@ -579,16 +709,15 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
         operation_id = str(command.operation_id)
         command_hash = cell_source_command_hash(command)
         expected_revision_id = str(command.expected_revision_id)
-        family = source_family(command.source)
-        kind = ingestion_kind(command.source)
-        stable_key = source_key(command.source)
-        async with await self.tenant_connection(
+        identity_hash = source_identity_hash(command)
+        async with self._source_lifecycle_connection(
             tenant_id,
             user_id=command.subject.user_id,
         ) as conn:
             replay = await self._replay(
                 conn,
                 tenant_id=tenant_id,
+                user_id=command.subject.user_id,
                 operation_id=operation_id,
                 command_hash=command_hash,
                 producer_source_type=producer_source_type,
@@ -601,25 +730,27 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 SELECT source_id, current_revision_id, revision_number, state, owner_source_type
                 FROM cell_sources
                 WHERE tenant_id = %(tenant_id)s
-                  AND user_id IS NOT DISTINCT FROM %(user_id)s
-                  AND source_family = %(source_family)s
-                  AND ingestion_kind IS NOT DISTINCT FROM %(ingestion_kind)s
-                  AND source_key = %(source_key)s
+                  AND identity_hash = %(identity_hash)s
                   AND current_revision_id = %(expected_revision_id)s
                 FOR UPDATE
                 """,
                 {
                     "tenant_id": tenant_id,
-                    "user_id": command.subject.user_id,
-                    "source_family": family,
-                    "ingestion_kind": kind,
-                    "source_key": stable_key,
+                    "identity_hash": identity_hash,
                     "expected_revision_id": expected_revision_id,
                 },
             )
+            if sources:
+                source_id_value = sources[0].get("source_id")
+                if not isinstance(source_id_value, str):
+                    raise BrainValidationError(message="Stored source_id is invalid")
+                await _lock_source_lifecycle(
+                    conn, tenant_id=tenant_id, source_id=source_id_value
+                )
             replay = await self._replay(
                 conn,
                 tenant_id=tenant_id,
+                user_id=command.subject.user_id,
                 operation_id=operation_id,
                 command_hash=command_hash,
                 producer_source_type=producer_source_type,
@@ -651,6 +782,9 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
             )
             if not prior_rows:
                 raise StaleSourceRevisionError()
+            _ = await conn.execute(
+                "SELECT set_config('app.source_purge_authorized', 'allow', true)"
+            )
             dependency_rows = await fetch_all(
                 conn,
                 """
@@ -670,16 +804,6 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                        WHERE tenant_id = %(tenant_id)s AND node_id IN (
                            SELECT id FROM cells
                            WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
-                       ))
-                    + (SELECT COUNT(*) FROM cell_edges
-                       WHERE tenant_id = %(tenant_id)s AND (
-                           source_cell_id IN (SELECT id FROM cells WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s)
-                           OR target_cell_id IN (SELECT id FROM cells WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s)
-                       ))
-                    + (SELECT COUNT(*) FROM cell_edge_revisions
-                       WHERE tenant_id = %(tenant_id)s AND (
-                           source_cell_id IN (SELECT id FROM cells WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s)
-                           OR target_cell_id IN (SELECT id FROM cells WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s)
                        )) AS dependency_count
                 """,
                 {"tenant_id": tenant_id, "source_id": source_id},
@@ -691,6 +815,75 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 raise SourceLifecycleStateError(
                     message="Stored purge dependency inventory is invalid"
                 )
+            source_cell_rows = await fetch_all(
+                conn,
+                """
+                SELECT id
+                FROM cells
+                WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
+                """,
+                {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            source_cell_ids = frozenset(
+                str(row.get("id")) for row in source_cell_rows if isinstance(row.get("id"), str)
+            )
+            # CellEdge replay receipts are durable dependents when their
+            # canonical command/result names one of these source Cells.
+            edge_command_rows = await fetch_all_raw(
+                conn,
+                """
+                SELECT command_id, canonical_payload_bytes, result_payload
+                FROM cell_edge_commands
+                WHERE tenant_id = %(tenant_id)s
+                """,
+                {"tenant_id": tenant_id},
+            )
+            edge_command_ids = [
+                str(row.get("command_id"))
+                for row in edge_command_rows
+                if receipt_payloads_contain_cell_ids(
+                    (row.get("canonical_payload_bytes"), row.get("result_payload")),
+                    source_cell_ids,
+                )
+            ]
+            edge_ingestion_rows = await fetch_all_raw(
+                conn,
+                """
+                SELECT ingestion_id, result_payload
+                FROM cell_edge_ingestions
+                WHERE tenant_id = %(tenant_id)s
+                """,
+                {"tenant_id": tenant_id},
+            )
+            edge_ingestion_ids = [
+                str(row.get("ingestion_id"))
+                for row in edge_ingestion_rows
+                if receipt_payloads_contain_cell_ids((row.get("result_payload"),), source_cell_ids)
+            ]
+            dependency_count += len(edge_command_ids) + len(edge_ingestion_ids)
+            edge_dependency_rows = await fetch_all(
+                conn,
+                _EDGE_DEPENDENCY_CTE
+                + """
+                SELECT
+                    (SELECT COUNT(*)::integer FROM cell_edges
+                     WHERE tenant_id = %(tenant_id)s
+                       AND edge_id IN (SELECT edge_id FROM affected_edges))
+                    + (SELECT COUNT(*)::integer FROM cell_edge_revisions
+                       WHERE tenant_id = %(tenant_id)s
+                         AND edge_id IN (SELECT edge_id FROM affected_edges))
+                    AS dependency_count
+                """,
+                {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            edge_dependency_count = (
+                edge_dependency_rows[0].get("dependency_count") if edge_dependency_rows else None
+            )
+            if not isinstance(edge_dependency_count, int):
+                raise SourceLifecycleStateError(
+                    message="Stored CellEdge purge dependency inventory is invalid"
+                )
+            dependency_count += edge_dependency_count
             if dependency_count > max_dependency_rows:
                 raise BrainValidationError(
                     message="Source purge exceeds the configured dependency bound"
@@ -733,40 +926,43 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 },
             )
             await conn.execute(
-                """
-                UPDATE cell_sources
-                SET state = 'purged', current_revision_id = %(revision_id)s,
-                    revision_number = %(revision_number)s, purged_at = now(), updated_at = now()
-                WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
+                _EDGE_DEPENDENCY_CTE
+                + """
+                DELETE FROM cell_edges
+                WHERE tenant_id = %(tenant_id)s
+                  AND edge_id IN (SELECT edge_id FROM affected_edges)
                 """,
-                {
-                    "revision_id": revision_id,
-                    "revision_number": revision_number,
-                    "tenant_id": tenant_id,
-                    "source_id": source_id,
-                },
+                {"tenant_id": tenant_id, "source_id": source_id},
             )
-            _ = await conn.execute(
-                "SELECT set_config('app.source_purge_authorized', 'allow', true)"
+            if edge_command_ids:
+                await conn.execute(
+                    """
+                    DELETE FROM cell_edge_commands
+                    WHERE tenant_id = %(tenant_id)s
+                      AND command_id = ANY(%(command_ids)s::uuid[])
+                    """,
+                    {"tenant_id": tenant_id, "command_ids": edge_command_ids},
+                )
+            if edge_ingestion_ids:
+                await conn.execute(
+                    """
+                    DELETE FROM cell_edge_ingestions
+                    WHERE tenant_id = %(tenant_id)s
+                      AND ingestion_id = ANY(%(ingestion_ids)s::uuid[])
+                    """,
+                    {"tenant_id": tenant_id, "ingestion_ids": edge_ingestion_ids},
+                )
+            await conn.execute(
+                _EDGE_DEPENDENCY_CTE
+                + """
+                DELETE FROM cell_edge_revisions
+                WHERE tenant_id = %(tenant_id)s
+                  AND edge_id IN (SELECT edge_id FROM affected_edges)
+                """,
+                {"tenant_id": tenant_id, "source_id": source_id},
             )
             cell_scope = (
                 "SELECT id FROM cells WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s"
-            )
-            await conn.execute(
-                f"""
-                DELETE FROM cell_edges WHERE tenant_id = %(tenant_id)s AND (
-                    source_cell_id IN ({cell_scope}) OR target_cell_id IN ({cell_scope})
-                )
-                """,
-                {"tenant_id": tenant_id, "source_id": source_id},
-            )
-            await conn.execute(
-                f"""
-                DELETE FROM cell_edge_revisions WHERE tenant_id = %(tenant_id)s AND (
-                    source_cell_id IN ({cell_scope}) OR target_cell_id IN ({cell_scope})
-                )
-                """,
-                {"tenant_id": tenant_id, "source_id": source_id},
             )
             await conn.execute(
                 f"DELETE FROM cell_aliases WHERE tenant_id = %(tenant_id)s AND node_id IN ({cell_scope})",
@@ -783,6 +979,20 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
             await conn.execute(
                 "DELETE FROM cells WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s",
                 {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            await conn.execute(
+                """
+                UPDATE cell_sources
+                SET state = 'purged', current_revision_id = %(revision_id)s,
+                    revision_number = %(revision_number)s, purged_at = now(), updated_at = now()
+                WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
+                """,
+                {
+                    "revision_id": revision_id,
+                    "revision_number": revision_number,
+                    "tenant_id": tenant_id,
+                    "source_id": source_id,
+                },
             )
             await conn.execute(
                 """

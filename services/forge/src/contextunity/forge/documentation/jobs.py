@@ -5,11 +5,18 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
+import unicodedata
 import uuid
 from pathlib import Path, PurePosixPath
 from typing import Literal, TypedDict
 
-from contextunity.core.sdk.payload import get_int, get_json_dict, get_str
+from contextunity.core.cell_source import (
+    CellSourceSubject,
+    DeleteCellSourceCommand,
+    DocumentSourceRef,
+)
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.types import JsonDict, JsonValue, is_object_list
 
 from contextunity.forge.documentation import service as ingestion
@@ -19,8 +26,13 @@ from contextunity.forge.documentation.contracts import (
     DocJobResult,
     DocJobStatus,
 )
-from contextunity.forge.documentation.refresh import refresh_discovered_docs
+from contextunity.forge.documentation.normalization import normalize_document_records
+from contextunity.forge.documentation.refresh import (
+    document_workspace_scope,
+    ingest_discovered_document,
+)
 from contextunity.forge.documentation.sources import (
+    DOCUMENT_SOURCE_EXTENSIONS,
     SERVICES,
     read_document_source_bytes,
     validate_document_source_path,
@@ -30,6 +42,9 @@ from contextunity.forge.jobs.contracts import (
     DOCS_REFRESH_KIND,
     DOCS_RENAME_KIND,
     ClaimedJob,
+    DocumentLifecycleOperation,
+    DocumentLifecycleOutcome,
+    DocumentLifecycleReceipt,
 )
 from contextunity.forge.jobs.errors import (
     ForgeJobConflictError,
@@ -45,6 +60,7 @@ from contextunity.forge.workspace.identity import LocalWorkspace
 
 _MAX_DELETE_TARGETS = 1_000
 _DOC_KINDS = frozenset({DOCS_REFRESH_KIND, DOCS_DELETE_KIND, DOCS_RENAME_KIND})
+_DOCUMENT_LIFECYCLE_OPERATION_NAMESPACE = uuid.UUID("d2b3e34e-4ec8-5e92-8919-078e0cb0a593")
 
 
 class _Operation(TypedDict):
@@ -53,9 +69,55 @@ class _Operation(TypedDict):
     path: str
     service: str
     source_group: str
-    doc_type: str
     revision: str
     force: bool
+
+
+def document_lifecycle_operation_id(
+    *,
+    workspace_id: str,
+    job_id: str,
+    document_key: str,
+    operation: DocumentLifecycleOperation,
+    input_revision: str,
+) -> uuid.UUID:
+    values = (
+        "forge-document-lifecycle-operation/v1",
+        workspace_id,
+        job_id,
+        document_key,
+        operation,
+        input_revision,
+    )
+    if any(unicodedata.normalize("NFC", value) != value or "\x00" in value for value in values):
+        raise ForgeJobHandlerError("invalid_document_lifecycle_operation", retryable=False)
+    return uuid.uuid5(_DOCUMENT_LIFECYCLE_OPERATION_NAMESPACE, "\0".join(values))
+
+
+def _receipt_completes_operation(
+    receipt: DocumentLifecycleReceipt,
+    *,
+    claim: ClaimedJob,
+    document_key: str,
+    operation: DocumentLifecycleOperation,
+    input_revision: str,
+) -> bool:
+    """Recognize a durable side effect from this exact job after a worker crash."""
+    if (
+        receipt["job_id"] != claim["job_id"]
+        or receipt["document_key"] != document_key
+        or receipt["operation"] != operation
+        or receipt["input_revision"] != input_revision
+    ):
+        return False
+    expected_operation_id = document_lifecycle_operation_id(
+        workspace_id=claim["workspace_id"],
+        job_id=claim["job_id"],
+        document_key=document_key,
+        operation=operation,
+        input_revision=input_revision,
+    )
+    return receipt["operation_id"] == str(expected_operation_id)
 
 
 def _normalize_paths(paths: list[str] | None) -> list[str] | None:
@@ -102,7 +164,7 @@ def _normalize_deleted(source_paths: list[str] | None) -> list[str]:
             or path.is_absolute()
             or ".." in path.parts
             or "\x00" in raw
-            or path.suffix.lower() != ".md"
+            or path.suffix.lower() not in DOCUMENT_SOURCE_EXTENSIONS
         ):
             raise ForgeLabInvalidArgumentError("Invalid documentation source path for deletion")
         try:
@@ -158,12 +220,6 @@ def enqueue_doc_refresh_job(
         raise ForgeLabInvalidArgumentError(
             "Documentation service filter cannot be combined with explicit paths"
         )
-    if normalized_service is None and not normalized_paths and not normalized_deleted:
-        raise ForgeLabInvalidArgumentError(
-            "Documentation refresh requires at least one source or deletion"
-        )
-    if normalized_service is None and normalized_paths is None:
-        normalized_paths = []
     payload: JsonDict = {
         "service": normalized_service,
         "force": force,
@@ -219,7 +275,7 @@ def get_doc_job_status(job_id: str) -> DocJobStatus:
             "files_total": 0,
             "files_completed": 0,
             "files_failed": 0,
-            "error": None,
+            "error": "job_not_found",
         }
     if status["kind"] not in _DOC_KINDS:
         return {
@@ -228,12 +284,11 @@ def get_doc_job_status(job_id: str) -> DocJobStatus:
             "files_total": 0,
             "files_completed": 0,
             "files_failed": 0,
-            "error": None,
+            "error": "job_not_found",
         }
-    state = "completed" if status["state"] == "succeeded" else status["state"]
     return {
         "job_id": job_id,
-        "status": state,
+        "status": status["state"],
         "files_total": status["items_total"],
         "files_completed": status["items_completed"],
         "files_failed": status["items_failed"],
@@ -252,6 +307,61 @@ def _source_revision(workspace: LocalWorkspace, source_path: str, *, max_file_by
         code = "source_too_large" if str(error) == "file_too_large" else "invalid_source"
         raise ForgeJobHandlerError(code, retryable=False) from error
     return hashlib.sha256(content).hexdigest()
+
+
+def _require_source_produces_admissible_records(
+    workspace: LocalWorkspace,
+    *,
+    source_path: str,
+    input_revision: str,
+    document_key: str,
+    max_file_bytes: int,
+) -> None:
+    try:
+        raw = read_document_source_bytes(
+            workspace.root,
+            source_path,
+            max_file_bytes=max_file_bytes,
+        )
+        normalize_document_records(
+            source_path=source_path,
+            raw=raw,
+            input_revision=input_revision,
+            document_key=document_key,
+        )
+    except ValueError as error:
+        raise ForgeJobHandlerError("invalid_source", retryable=False) from error
+
+
+def _require_deleted_source_absent(workspace: LocalWorkspace, source_path: str) -> None:
+    """Reject a recreated delete target or any symlink in its unresolved path."""
+    relative = PurePosixPath(source_path)
+    if relative.is_absolute() or not relative.parts or ".." in relative.parts:
+        raise ForgeJobHandlerError("source_recreated", retryable=False)
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW
+    try:
+        descriptor = os.open(workspace.root, directory_flags)
+    except OSError as error:
+        raise ForgeJobHandlerError("source_recreated", retryable=False) from error
+    try:
+        for part in relative.parts[:-1]:
+            try:
+                child = os.open(part, directory_flags, dir_fd=descriptor)
+            except FileNotFoundError:
+                return
+            except OSError as error:
+                raise ForgeJobHandlerError("source_recreated", retryable=False) from error
+            os.close(descriptor)
+            descriptor = child
+        try:
+            os.stat(relative.parts[-1], dir_fd=descriptor, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            raise ForgeJobHandlerError("source_recreated", retryable=False) from error
+        raise ForgeJobHandlerError("source_recreated", retryable=False)
+    finally:
+        os.close(descriptor)
 
 
 def _strict_payload(claim: ClaimedJob, expected: set[str]) -> JsonDict:
@@ -273,36 +383,77 @@ def _string_list(value: object) -> list[str]:
     return result
 
 
-async def _delete_source(source_path: str, workspace: LocalWorkspace) -> None:
-    source = workspace.root / source_path
-    if source.is_symlink() or source.exists():
-        raise ForgeJobHandlerError("source_recreated", retryable=False)
-    async with ingestion.open_brain_for_refresh() as brain:
-        cells = await brain.query_all_cells(
-            tenant_id=ingestion.documentation_tenant(),
-            source_type="documentation",
-            cell_kind="documentation",
-            metadata_filter={"source_path": source_path},
-            max_items=_MAX_DELETE_TARGETS + 1,
-        )
-        if len(cells) > _MAX_DELETE_TARGETS:
-            raise ForgeJobHandlerError("deletion_target_limit", retryable=False)
-        targets: list[JsonDict] = []
-        for cell in cells:
-            metadata = get_json_dict(cell, "metadata")
-            cell_id = get_str(cell, "id")
-            content_hash = get_str(cell, "content_hash")
-            if get_str(metadata, "source_path") != source_path or not cell_id or not content_hash:
-                raise ForgeJobHandlerError("invalid_documentation_target", retryable=False)
-            targets.append({"cell_id": cell_id, "content_hash": content_hash})
-        if not targets:
-            return
-        result = await brain.delete_documentation_cells(
-            tenant_id=ingestion.documentation_tenant(),
-            targets=targets,
-        )
-    if get_str(result, "status") != "deleted" or get_int(result, "deleted_count") != len(targets):
-        raise ForgeJobHandlerError("documentation_delete_conflict", retryable=False)
+async def _delete_source(
+    source_path: str,
+    workspace: LocalWorkspace,
+    *,
+    claim: ClaimedJob,
+    repository: ForgeJobRepository,
+) -> None:
+    _require_deleted_source_absent(workspace, source_path)
+    document_key = f"forge:{workspace.workspace_id}:{source_path}"
+    active = repository.latest_document_lifecycle_receipt(
+        workspace_id=workspace.workspace_id,
+        document_key=document_key,
+    )
+    if active is not None and _receipt_completes_operation(
+        active,
+        claim=claim,
+        document_key=document_key,
+        operation="delete",
+        input_revision=active["input_revision"],
+    ):
+        if active["state"] != "deleted" or active["outcome"] != "deleted":
+            raise ForgeJobHandlerError("invalid_document_lifecycle_receipt", retryable=False)
+        return
+    if active is None or active["state"] != "active":
+        raise ForgeJobHandlerError("missing_document_lifecycle_receipt", retryable=False)
+    operation_id = document_lifecycle_operation_id(
+        workspace_id=workspace.workspace_id,
+        job_id=claim["job_id"],
+        document_key=document_key,
+        operation="delete",
+        input_revision=active["input_revision"],
+    )
+    repository.assert_claim_active(claim)
+    _require_deleted_source_absent(workspace, source_path)
+    try:
+        async with ingestion.open_brain_for_refresh() as brain:
+            result = await brain.delete_document(
+                command=DeleteCellSourceCommand(
+                    operation_id=operation_id,
+                    subject=CellSourceSubject(tenant_id=ingestion.documentation_tenant()),
+                    source=DocumentSourceRef(source_path=source_path),
+                    scope_path=document_workspace_scope(workspace.workspace_id),
+                    expected_revision_id=uuid.UUID(active["revision_id"]),
+                )
+            )
+    except ConfigurationError as error:
+        raise ForgeJobHandlerError("brain_service_credential_invalid", retryable=False) from error
+    if (
+        result.outcome != "deleted"
+        or result.state != "deleted"
+        or str(result.source_id) != active["source_id"]
+        or result.previous_revision_id != uuid.UUID(active["revision_id"])
+    ):
+        raise ForgeJobHandlerError("invalid_document_lifecycle_delete_result", retryable=False)
+    repository.record_document_lifecycle_receipt(
+        claim,
+        receipt={
+            "operation_id": str(operation_id),
+            "document_key": document_key,
+            "input_revision": active["input_revision"],
+            "expected_revision_id": active["revision_id"],
+            "source_id": str(result.source_id),
+            "revision_id": str(result.revision_id),
+            "previous_revision_id": str(result.previous_revision_id)
+            if result.previous_revision_id
+            else None,
+            "operation": "delete",
+            "outcome": result.outcome,
+            "state": result.state,
+        },
+    )
 
 
 def _trusted_source_path(workspace: LocalWorkspace, raw: str) -> Path:
@@ -328,7 +479,13 @@ def _trusted_source_path(workspace: LocalWorkspace, raw: str) -> Path:
     return resolved
 
 
-async def _upsert(operation: _Operation, workspace: LocalWorkspace) -> None:
+async def _upsert(
+    operation: _Operation,
+    workspace: LocalWorkspace,
+    *,
+    claim: ClaimedJob,
+    repository: ForgeJobRepository,
+) -> None:
     config = ingestion.get_config()
     path = _trusted_source_path(workspace, operation["path"])
     expected_path = workspace.root.joinpath(*PurePosixPath(operation["source_path"]).parts)
@@ -343,26 +500,99 @@ async def _upsert(operation: _Operation, workspace: LocalWorkspace) -> None:
         != operation["revision"]
     ):
         raise ForgeJobHandlerError("source_revision_changed", retryable=False)
-    async with ingestion.open_brain_for_refresh() as brain:
-        stats = await refresh_discovered_docs(
-            docs=[
-                {
+    document_key = f"forge:{workspace.workspace_id}:{operation['source_path']}"
+    previous = repository.latest_document_lifecycle_receipt(
+        workspace_id=workspace.workspace_id,
+        document_key=document_key,
+    )
+    if (
+        previous is not None
+        and previous["state"] == "active"
+        and previous["outcome"] in {"created", "replaced", "reactivated"}
+        and previous["operation"] in {"create", "replace", "reactivate"}
+        and _receipt_completes_operation(
+            previous,
+            claim=claim,
+            document_key=document_key,
+            operation=previous["operation"],
+            input_revision=operation["revision"],
+        )
+    ):
+        return
+    if previous is None:
+        lifecycle_operation: DocumentLifecycleOperation = "create"
+        expected_revision_id = None
+        reactivate_deleted = False
+    elif previous["state"] == "active":
+        if previous["input_revision"] == operation["revision"] and not operation["force"]:
+            return
+        lifecycle_operation = "replace"
+        expected_revision_id = uuid.UUID(previous["revision_id"])
+        reactivate_deleted = False
+    else:
+        lifecycle_operation = "reactivate"
+        expected_revision_id = uuid.UUID(previous["revision_id"])
+        reactivate_deleted = True
+    operation_id = document_lifecycle_operation_id(
+        workspace_id=workspace.workspace_id,
+        job_id=claim["job_id"],
+        document_key=document_key,
+        operation=lifecycle_operation,
+        input_revision=operation["revision"],
+    )
+    try:
+        async with ingestion.open_brain_for_refresh() as brain:
+            result = await ingest_discovered_document(
+                doc={
                     "rel_path": operation["source_path"],
                     "path": operation["path"],
                     "service": operation["service"],
                     "source_group": operation["source_group"],
-                    "doc_type": operation["doc_type"],
-                }
-            ],
-            force=operation["force"],
-            brain=brain,
-            tenant=ingestion.documentation_tenant(),
-            max_file_bytes=config.librarian_max_file_bytes,
-            workspace_root=workspace.root,
-            expected_revision=operation["revision"],
-        )
-    if stats["errors"] != 0:
-        raise ForgeJobHandlerError("documentation_refresh_failed", retryable=True)
+                },
+                brain=brain,
+                tenant=ingestion.documentation_tenant(),
+                workspace_id=workspace.workspace_id,
+                workspace_root=workspace.root,
+                max_file_bytes=config.librarian_max_file_bytes,
+                input_revision=operation["revision"],
+                operation_id=operation_id,
+                expected_revision_id=expected_revision_id,
+                reactivate_deleted=reactivate_deleted,
+            )
+    except ValueError as error:
+        raise ForgeJobHandlerError(str(error), retryable=False) from error
+    except ConfigurationError as error:
+        raise ForgeJobHandlerError("brain_service_credential_invalid", retryable=False) from error
+    if lifecycle_operation == "create":
+        expected_outcome: DocumentLifecycleOutcome = "created"
+    elif lifecycle_operation == "replace":
+        expected_outcome = "replaced"
+    else:
+        expected_outcome = "reactivated"
+    if (
+        result.outcome != expected_outcome
+        or result.state != "active"
+        or result.previous_revision_id != expected_revision_id
+        or (previous is not None and str(result.source_id) != previous["source_id"])
+    ):
+        raise ForgeJobHandlerError("invalid_document_lifecycle_result", retryable=False)
+    repository.record_document_lifecycle_receipt(
+        claim,
+        receipt={
+            "operation_id": str(operation_id),
+            "document_key": document_key,
+            "input_revision": operation["revision"],
+            "expected_revision_id": str(expected_revision_id) if expected_revision_id else None,
+            "source_id": str(result.source_id),
+            "revision_id": str(result.revision_id),
+            "previous_revision_id": str(result.previous_revision_id)
+            if result.previous_revision_id
+            else None,
+            "operation": lifecycle_operation,
+            "outcome": expected_outcome,
+            "state": "active",
+        },
+    )
 
 
 def _operations(claim: ClaimedJob, workspace: LocalWorkspace) -> list[_Operation]:
@@ -397,9 +627,7 @@ def _operations(claim: ClaimedJob, workspace: LocalWorkspace) -> list[_Operation
             raise ForgeJobHandlerError("invalid_payload", retryable=False)
         if service is not None and paths:
             raise ForgeJobHandlerError("invalid_payload", retryable=False)
-        if service is None and paths_value is None:
-            raise ForgeJobHandlerError("invalid_payload", retryable=False)
-        if service is None and not paths and not deleted:
+        if service is None and paths_value is not None and not paths and not deleted:
             raise ForgeJobHandlerError("invalid_payload", retryable=False)
         force = force_value
     elif claim["kind"] == DOCS_DELETE_KIND:
@@ -436,13 +664,12 @@ def _operations(claim: ClaimedJob, workspace: LocalWorkspace) -> list[_Operation
             "path": "",
             "service": "",
             "source_group": "",
-            "doc_type": "",
             "revision": f"deleted:{source_path}",
             "force": False,
         }
         for source_path in deleted
     ]
-    if service is not None or paths:
+    if service is not None or paths is None or paths:
         try:
             discovered = ingestion.discover_docs_for_refresh(service, paths)
         except ValueError as error:
@@ -456,6 +683,19 @@ def _operations(claim: ClaimedJob, workspace: LocalWorkspace) -> list[_Operation
         raise ForgeJobHandlerError("workspace_changed", retryable=False)
     for doc in discovered:
         _ = _trusted_source_path(workspace, doc["path"])
+        revision = _source_revision(
+            workspace,
+            doc["rel_path"],
+            max_file_bytes=config.librarian_max_file_bytes,
+        )
+        document_key = f"forge:{workspace.workspace_id}:{doc['rel_path']}"
+        _require_source_produces_admissible_records(
+            workspace,
+            source_path=doc["rel_path"],
+            input_revision=revision,
+            document_key=document_key,
+            max_file_bytes=config.librarian_max_file_bytes,
+        )
         operations.append(
             {
                 "operation": "upsert",
@@ -463,12 +703,7 @@ def _operations(claim: ClaimedJob, workspace: LocalWorkspace) -> list[_Operation
                 "path": doc["path"],
                 "service": doc["service"],
                 "source_group": doc.get("source_group", doc["service"]),
-                "doc_type": doc["doc_type"],
-                "revision": _source_revision(
-                    workspace,
-                    doc["rel_path"],
-                    max_file_bytes=config.librarian_max_file_bytes,
-                ),
+                "revision": revision,
                 "force": force,
             }
         )
@@ -498,9 +733,19 @@ def register_documentation_jobs(
             try:
                 repository.assert_claim_active(claim)
                 if operation["operation"] == "delete":
-                    await _delete_source(operation["source_path"], workspace)
+                    await _delete_source(
+                        operation["source_path"],
+                        workspace,
+                        claim=claim,
+                        repository=repository,
+                    )
                 else:
-                    await _upsert(operation, workspace)
+                    await _upsert(
+                        operation,
+                        workspace,
+                        claim=claim,
+                        repository=repository,
+                    )
                 completed += 1
             except ForgeJobHandlerError as error:
                 if error.retryable:

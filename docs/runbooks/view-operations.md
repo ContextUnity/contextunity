@@ -18,10 +18,10 @@ existing local login credential.
 ```bash
 contextunity local up
 contextunity tui
-contextunity local up --mcp
+contextunity local mcp --http
 ```
 
-The last form adds HTTP MCP to the full local stack. It is not required for a
+The last form starts the separate MCP-only foreground runtime; it does not start the full local stack. It is not required for a
 stdio agent-host integration.
 
 ## Standalone surfaces

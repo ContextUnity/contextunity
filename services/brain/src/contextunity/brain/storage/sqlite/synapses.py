@@ -243,6 +243,7 @@ class SynapsesMixin(SqliteConnectionMixin):
         now = datetime.now(timezone.utc).isoformat()
 
         with self._get_connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             cursor = db.execute(
                 f"SELECT {', '.join(_SYNAPSE_COLUMNS)} FROM synapses WHERE id = ? AND tenant_id = ?",
                 (synapse_id, tenant_id),

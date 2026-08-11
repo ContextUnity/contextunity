@@ -152,7 +152,6 @@ def config_init(
             "http_port": 8300,
             "mcp_port": 8301,
             "mcp_brain_port": 50151,
-            "mcp_enabled": False,
         },
         "shield": {
             "enabled": False,

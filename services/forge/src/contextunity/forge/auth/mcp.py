@@ -2,7 +2,7 @@
 
 When the MCP server runs in ``streamable-http`` or ``sse`` mode, every inbound
 tool call MUST carry a valid ContextToken. The closed registry below assigns
-``admin:read`` or ``admin:write`` to documentation tools and ``brain:read`` to
+``admin:read`` or ``admin:write`` to job tools and ``brain:read`` to
 CellEdge traversal.
 
 stdio transport trusts the OS user and does NOT call this gate.
@@ -34,8 +34,6 @@ logger = get_contextunit_logger(__name__)
 # permission is explicitly declared here; stdio tools are intentionally absent.
 HTTP_TOOL_PERMISSIONS = MappingProxyType(
     {
-        "search_docs": Permissions.ADMIN_READ,
-        "get_doc": Permissions.ADMIN_READ,
         "get_doc_job_status": Permissions.ADMIN_READ,
         "enqueue_doc_delete": Permissions.ADMIN_WRITE,
         "enqueue_doc_refresh": Permissions.ADMIN_WRITE,

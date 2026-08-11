@@ -135,7 +135,6 @@ class SearchCellsMetadataFilter(StrictPayloadModel):
     """Optional bounded metadata predicates for canonical retrieval."""
 
     service: str | None = Field(default=None, min_length=1, max_length=256)
-    doc_type: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 class SearchCell(StrictPayloadModel):

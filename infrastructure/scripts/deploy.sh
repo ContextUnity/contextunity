@@ -8,6 +8,7 @@
 #   ./deploy.sh --limit cu-services      # Specific host
 #   PLAYBOOK=deploy.yml ./deploy.sh      # Fast code-only deploy
 #   PLAYBOOK=status.yml ./deploy.sh      # Check status
+#   ./deploy.sh canonical-document-cutover # One-shot W3 hard cutover
 #
 # CellEdge cutover: read ../deployment.md#offline-celledge-cutover before a
 # Stage migration. Deploy/restart does not migrate CellEdges; run the one-shot
@@ -19,6 +20,21 @@ ANSIBLE_DIR="$SCRIPT_DIR/../ansible"
 
 PLAYBOOK="${PLAYBOOK:-site.yml}"
 EXTRA_ARGS=("$@")
+
+if [[ "${1:-}" == "canonical-document-cutover" ]]; then
+    if [[ -n "${ANSIBLE_LIMIT:-}" ]]; then
+        echo "canonical document cutover rejects partial host limits" >&2
+        exit 2
+    fi
+    for arg in "${@:2}"; do
+        if [[ "$arg" == "-l" || "$arg" == -l?* || "$arg" == "--limit" || "$arg" == --limit=* ]]; then
+            echo "canonical document cutover rejects partial host limits" >&2
+            exit 2
+        fi
+    done
+    PLAYBOOK="canonical_document_cutover.yml"
+    EXTRA_ARGS=("-e" "cu_canonical_document_cutover=true" "${@:2}")
+fi
 
 # Colors
 GREEN='\033[0;32m'

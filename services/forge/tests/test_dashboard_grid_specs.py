@@ -35,7 +35,7 @@ def _assert_valid(spec: object, *, label: str) -> None:
         (build_agents_spec, {"agents": [], "tenants": []}, "agents"),
         (
             build_agent_detail_spec,
-            {"agent_id": 1, "agent": None, "stats": {}, "executions": []},
+            {"agent_id": "1", "agent": None, "stats": {}, "executions": []},
             "agent_detail",
         ),
         (build_traces_spec, {"traces": [], "total_traces": 0, "agent_ids": []}, "traces"),

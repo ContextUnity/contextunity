@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextunity.core.narrowing import as_int
 from contextunity.core.types import JsonDict
 
+from ..currentness import CELL_CURRENTNESS_SQL
 from ..embedding_jobs import embedding_job_status_counts
 from .store import SqliteBrainStore
 from .traces import sqlite_row_to_json_dict
@@ -20,7 +21,7 @@ class _SqliteMemoryAdminOpsMixin:
         kind: str | None,
         limit: int,
     ) -> list[JsonDict]:
-        conditions: list[str] = []
+        conditions: list[str] = [CELL_CURRENTNESS_SQL]
         params: list[object] = []
         if tenant_id:
             conditions.append("tenant_id = ?")
@@ -56,22 +57,30 @@ class _SqliteMemoryAdminOpsMixin:
         ]
 
     def get_memory_layer_stats(self, *, tenant_id: str | None) -> JsonDict:
-        where = "WHERE tenant_id = ?" if tenant_id else ""
-        params: list[object] = [tenant_id] if tenant_id else []
+        conversation_where = "WHERE tenant_id = ?" if tenant_id else ""
+        cell_conditions: list[str] = [CELL_CURRENTNESS_SQL]
+        params: list[object] = []
+        if tenant_id:
+            cell_conditions.append("cells.tenant_id = ?")
+            params.append(tenant_id)
+        cells_where = "WHERE " + " AND ".join(cell_conditions)
         with self._storage.get_sqlite_connection() as db:
             conversation_row = db.execute(
-                f"SELECT COUNT(*) AS total FROM conversation_records {where}", params
+                f"SELECT COUNT(*) AS total FROM conversation_records {conversation_where}", params
             ).fetchone()
             cells_row = db.execute(
-                f"SELECT COUNT(*) AS total FROM cells {where}", params
+                f"SELECT COUNT(*) AS total FROM cells {cells_where}", params
             ).fetchone()
             source_rows = db.execute(
-                f"SELECT source_type, COUNT(*) AS total FROM cells {where} "
+                f"SELECT source_type, COUNT(*) AS total FROM cells {cells_where} "
                 "GROUP BY source_type ORDER BY source_type",
                 params,
             ).fetchall()
             job_rows = db.execute(
-                f"SELECT status, COUNT(*) AS count FROM cell_embedding_jobs {where} "
+                "SELECT status, COUNT(*) AS count FROM cell_embedding_jobs "
+                "JOIN cells ON cells.tenant_id = cell_embedding_jobs.tenant_id "
+                "AND cells.id = cell_embedding_jobs.cell_id "
+                f"{cells_where} "
                 "GROUP BY status ORDER BY status",
                 params,
             ).fetchall()

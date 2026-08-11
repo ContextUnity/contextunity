@@ -16,7 +16,7 @@ from contextunity.core.types import JsonDict
 if TYPE_CHECKING:
     pass
 
-from .helpers import PgConnection, execute
+from .helpers import PgConnection, execute, fetch_all
 
 
 def reject(count: int, code: CellEdgeFaultCode, offender: int | None = None) -> CellEdgeBatchResult:
@@ -73,6 +73,42 @@ def visible(row: JsonDict, user_id: str | None) -> bool:
     if visibility in {"tenant", "public"}:
         return True
     return visibility == "private" and user_id is not None and row.get("user_id") == user_id
+
+
+async def lock_source_cell_lifecycle(
+    conn: PgConnection,
+    *,
+    tenant_id: str,
+    source_id: object,
+    source_revision_id: object,
+) -> bool:
+    """Lock a source aggregate without invoking generic Cell mutation policy."""
+    if source_id is None and source_revision_id is None:
+        return True
+    if not isinstance(source_id, str) or not source_id:
+        return False
+    if not isinstance(source_revision_id, str) or not source_revision_id:
+        return False
+    await execute(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended(%(lock_key)s, 0))",
+        {"lock_key": f"source-lifecycle:{tenant_id}:{source_id}"},
+    )
+    rows = await fetch_all(
+        conn,
+        """
+        SELECT 1
+        FROM cell_sources
+        WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
+          AND current_revision_id = %(source_revision_id)s AND state = 'active'
+        """,
+        {
+            "tenant_id": tenant_id,
+            "source_id": source_id,
+            "source_revision_id": source_revision_id,
+        },
+    )
+    return bool(rows)
 
 
 async def acquire_mutation_locks(conn: PgConnection, lock_keys: set[str]) -> None:

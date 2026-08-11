@@ -71,7 +71,7 @@ def test_request_encoder_emits_only_the_canonical_wire_shape() -> None:
             # ``docs`` is a bounded-open legacy producer label; the reserved
             # ``_doc`` documentation path canonically uses ``documentation``.
             "source_types": ["docs"],
-            "metadata_filter": {"service": "brain", "doc_type": "runbook"},
+            "metadata_filter": {"service": "brain"},
             "limit": 5,
         }
     )
@@ -86,6 +86,6 @@ def test_request_encoder_emits_only_the_canonical_wire_shape() -> None:
         },
         "cell_kinds": ["fact", "summary"],
         "source_types": ["docs"],
-        "metadata_filter": {"service": "brain", "doc_type": "runbook"},
+        "metadata_filter": {"service": "brain"},
         "limit": 5,
     }

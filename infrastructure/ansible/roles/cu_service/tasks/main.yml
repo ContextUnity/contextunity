@@ -13,8 +13,8 @@
 #       exec: "python -m contextbrain"
 #       port: "{{ service_ports.brain }}"
 #       env_template: brain.env.j2
-
-
+- name: Provision declared service credentials
+  include_tasks: provision_credentials.yml
 
 - name: Deploy services
   include_tasks: deploy_one.yml

@@ -34,6 +34,13 @@ def test_worker_brain_token_is_bounded_by_worker_session() -> None:
     )
 
 
+def test_forge_brain_token_has_only_document_ingestion_permissions() -> None:
+    assert brain_caller_permissions("forge") == (
+        Permissions.BRAIN_WRITE,
+        Permissions.DOCS_WRITE,
+    )
+
+
 @pytest.mark.parametrize(
     ("resolver", "subject"),
     [

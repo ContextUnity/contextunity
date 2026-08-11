@@ -97,6 +97,7 @@ class TraceHandlersMixin(BrainHandlerBase):
                 operation="write",
                 record_kind="execution_trace",
             )
+            _validate_project_binding(token, terminal.project_id)
             validate_user_access(token, terminal.user_id, context)
             # The digest is over the exact Router-authored canonical object.
             # Pydantic defaults (for example an absent registration_hash=None)

@@ -41,8 +41,9 @@ credentials. Configure additional ContextUnity documentation roots through
 rejects `planner/`; synchronize Planner changes through the Planner-only
 MemPalace changed-set workflow.
 
-`contextunity local up --mcp` is different: it starts the full local stack and
-the HTTP MCP transport. Use it only when the dashboard/full stack is required.
+`contextunity local mcp --http` selects the MCP-only foreground supervisor and
+serves HTTP MCP on loopback. It does not start the full Router/Worker/dashboard
+stack. Use plain `contextunity local up` for the normal full local platform.
 
 ## Planned governance
 

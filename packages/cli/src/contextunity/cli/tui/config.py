@@ -113,7 +113,6 @@ def render_config_tab(log: RichLog) -> None:
         forge_available = is_forge_available()
         _write(log, f"  [cyan]forge.available[/cyan] = {_dynamic_fragment(str(forge_available).lower())}")
         _write(log, f"  [cyan]forge.http_port[/cyan] = {_dynamic_fragment(FORGE_PORT)}")
-        _write(log, f"  [cyan]forge.mcp_enabled[/cyan] = {_dynamic_fragment(str(config.forge.mcp_enabled).lower())}")
         _write(log, f"  [cyan]forge.mcp_port[/cyan] = {_dynamic_fragment(config.forge.mcp_port)}")
         if not forge_available:
             _write(log, "  [cyan]forge.reason[/cyan] = not available: install contextunity-forge")

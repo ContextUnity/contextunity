@@ -16,7 +16,7 @@ from .repository_contract import (
     MAX_PAYLOAD_BYTES,
     _job_state,
     _resource_hash,
-    _text,
+    validate_text,
 )
 from .repository_storage import RepositoryStorageMixin
 
@@ -32,11 +32,11 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
         payload: JsonDict,
         max_attempts: int = 3,
     ) -> EnqueueResult:
-        workspace_id = _text(workspace_id, label="workspace ID", maximum=64)
+        workspace_id = validate_text(workspace_id, label="workspace ID", maximum=64)
         if kind not in ALLOWED_JOB_KINDS:
             raise ForgeJobInvalidArgumentError("Unregistered Forge job kind")
-        resource_key = _text(resource_key, label="resource key")
-        revision = _text(revision, label="revision", maximum=128)
+        resource_key = validate_text(resource_key, label="resource key")
+        revision = validate_text(revision, label="revision", maximum=128)
         if max_attempts < 1 or max_attempts > 10:
             raise ForgeJobInvalidArgumentError("Invalid max attempts")
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
@@ -136,7 +136,7 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
         payload: JsonDict,
     ) -> EnqueueResult:
         """Atomically supersede one fenced claim and admit its latest revision."""
-        revision = _text(revision, label="revision", maximum=128)
+        revision = validate_text(revision, label="revision", maximum=128)
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         if len(encoded.encode()) > MAX_PAYLOAD_BYTES:
             raise ForgeJobInvalidArgumentError("Forge job payload exceeds its byte bound")

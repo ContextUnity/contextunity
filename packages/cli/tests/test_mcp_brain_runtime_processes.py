@@ -151,16 +151,19 @@ def test_sigterm_releases_final_brain_lease(
     monkeypatch.setattr(
         mcp,
         "build_forge_subprocess_env",
-        lambda **_kwargs: {"CU_FORGE_BOOTSTRAP_BEARER": "operator-token"},
+        lambda **_kwargs: {
+            "CU_FORGE_BOOTSTRAP_BEARER": "operator-token",
+            "FORGE_DOCS_SERVICE_BEARER": "service-token",
+        },
     )
-    docs_worker = SimpleNamespace()
+    docs_worker = SimpleNamespace(poll=lambda: None)
     monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env: docs_worker)
     monkeypatch.setattr(
         mcp,
         "_terminate_docs_worker",
         lambda worker: worker_stopped.write_text("stopped\n") if worker is docs_worker else None,
     )
-    monkeypatch.setattr(mcp.subprocess, "run", terminate_during_forge_run)
+    monkeypatch.setattr(mcp, "_run_forge_with_supervision", terminate_during_forge_run)
 
     assert mcp._run_local_mcp_stdio() == 128 + signal.SIGTERM
     assert released.read_text() == "released\n"

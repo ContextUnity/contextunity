@@ -23,10 +23,10 @@ def test_preflight_renames_legacy_cell_kind_column_without_data_loss() -> None:
     columns = {row[1] for row in database.execute("PRAGMA table_info(cells)").fetchall()}
     assert "cell_kind" in columns
     assert "node_kind" not in columns
-    assert "updated_at" in columns
+    assert {"source_id", "source_revision_id", "source_record_key"} <= columns
     assert database.execute("SELECT cell_kind FROM cells WHERE id = 'cell-1'").fetchone() == (
         "fact",
     )
-    assert database.execute("SELECT updated_at FROM cells WHERE id = 'cell-1'").fetchone() == (
-        "2026-07-01T00:00:00Z",
-    )
+    assert database.execute(
+        "SELECT source_id, source_revision_id, source_record_key FROM cells WHERE id = 'cell-1'"
+    ).fetchone() == (None, None, None)

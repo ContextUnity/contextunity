@@ -6,8 +6,10 @@ not documented here; inspect the operator-owned inventory.
 
 ## Deployed services
 
-The generic `cu_service` role deploys Brain, Router, Worker, Shield, Forge, and
-Forge MCP. View and Workshop are retired and are not systemd services.
+The generic `cu_service` role deploys Brain, Router, Worker, Shield, Forge HTTP,
+and the Forge durable jobs worker. Forge MCP is local development tooling and
+is not an Ansible-managed service. View and Workshop are retired and are not
+systemd services.
 
 | Service | Default port | Entrypoint |
 |---|---:|---|
@@ -16,7 +18,11 @@ Forge MCP. View and Workshop are retired and are not systemd services.
 | Worker | 50052 | `contextworker serve` |
 | Shield | 50054 | `contextshield serve --port 50054` |
 | Forge | 8300 | `contextunity-forge` |
-| Forge MCP | 8301 | HTTP MCP systemd unit |
+| Forge jobs | — | `contextunity-forge jobs worker` |
+
+Port `8301`, `contextunity-forge-mcp.service`, local checkout mounts, and Forge
+Code Map caches are deliberately absent from production deployment. See
+[Forge MCP: local runtime and operation](forge-provisioning.md).
 
 Each application host receives an isolated tree below
 `/opt/contextunity/<service>`, its virtual environment, configuration, and

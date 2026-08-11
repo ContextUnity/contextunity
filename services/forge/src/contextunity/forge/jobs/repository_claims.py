@@ -8,13 +8,17 @@ import time
 
 from contextunity.core.types import is_json_dict
 
-from .contracts import TERMINAL_JOB_STATES, ClaimedJob, JobState
+from .contracts import (
+    TERMINAL_JOB_STATES,
+    ClaimedJob,
+    JobState,
+)
 from .errors import ForgeJobConflictError, ForgeJobInvalidArgumentError
-from .repository_contract import MAX_LEASE_SECONDS, MAX_PROGRESS_ITEMS, _text
-from .repository_storage import RepositoryStorageMixin
+from .repository_contract import MAX_LEASE_SECONDS, MAX_PROGRESS_ITEMS, validate_text
+from .repository_receipts import RepositoryReceiptsMixin
 
 
-class RepositoryClaimsMixin(RepositoryStorageMixin):
+class RepositoryClaimsMixin(RepositoryReceiptsMixin):
     def claim(
         self,
         *,
@@ -22,8 +26,8 @@ class RepositoryClaimsMixin(RepositoryStorageMixin):
         owner: str,
         lease_seconds: float = 60.0,
     ) -> ClaimedJob | None:
-        workspace_id = _text(workspace_id, label="workspace ID", maximum=64)
-        owner = _text(owner, label="lease owner", maximum=128)
+        workspace_id = validate_text(workspace_id, label="workspace ID", maximum=64)
+        owner = validate_text(owner, label="lease owner", maximum=128)
         if lease_seconds <= 0 or lease_seconds > MAX_LEASE_SECONDS:
             raise ForgeJobInvalidArgumentError("Invalid lease duration")
         now = time.time()
@@ -106,7 +110,7 @@ class RepositoryClaimsMixin(RepositoryStorageMixin):
 
     def recover_interrupted(self, *, workspace_id: str) -> int:
         """Requeue work abandoned by a worker that released the exclusive lock."""
-        workspace_id = _text(workspace_id, label="workspace ID", maximum=64)
+        workspace_id = validate_text(workspace_id, label="workspace ID", maximum=64)
         now = time.time()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -151,9 +155,9 @@ class RepositoryClaimsMixin(RepositoryStorageMixin):
         if state not in TERMINAL_JOB_STATES and state != "queued":
             raise ForgeJobInvalidArgumentError("Invalid claimed job transition")
         if result_code is not None:
-            result_code = _text(result_code, label="result code", maximum=128)
+            result_code = validate_text(result_code, label="result code", maximum=128)
         if error_code is not None:
-            error_code = _text(error_code, label="error code", maximum=128)
+            error_code = validate_text(error_code, label="error code", maximum=128)
         now = time.time()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -238,7 +242,7 @@ class RepositoryClaimsMixin(RepositoryStorageMixin):
         items_total: int,
     ) -> None:
         """Bind the first derived execution plan and reject retry-time drift."""
-        plan_digest = _text(plan_digest, label="plan digest", maximum=128)
+        plan_digest = validate_text(plan_digest, label="plan digest", maximum=128)
         if items_total < 0 or items_total > MAX_PROGRESS_ITEMS:
             raise ForgeJobInvalidArgumentError("Invalid Forge job plan size")
         now = time.time()

@@ -23,9 +23,10 @@ from contextunity.core.cell_source import (
     NormalizationProfile,
 )
 from psycopg import AsyncConnection, sql
-from psycopg.errors import InsufficientPrivilege
+from psycopg.errors import InsufficientPrivilege, RaiseException
 
 from contextunity.brain.storage.postgres import PostgresBrainStore
+from contextunity.brain.storage.postgres.schema import build_document_clean_start_preflight_sql
 
 pytestmark = [pytest.mark.integration_live, pytest.mark.asyncio]
 
@@ -95,7 +96,7 @@ async def test_runtime_bootstrap_backfills_pre_wave_cells_before_lifecycle_ddl()
             pool_max_size=1,
             schema=schema,
         )
-        await store.ensure_schema(vector_dim=8)
+        await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
 
         result = await store.apply_cell_source_command(
             command=CellSourceCommand(
@@ -151,6 +152,518 @@ async def test_runtime_bootstrap_backfills_pre_wave_cells_before_lifecycle_ddl()
         await conn.close()
 
 
+async def test_runtime_bootstrap_rejects_legacy_documentation_before_lifecycle_ddl() -> None:
+    if not _DSN:
+        pytest.skip("BRAIN_TEST_DSN not set")
+
+    schema = f"cell_source_runtime_legacy_document_{uuid4().hex}"
+    conn = await AsyncConnection.connect(_DSN, autocommit=True)
+    store: PostgresBrainStore | None = None
+    try:
+        _ = await conn.execute(
+            sql.SQL("CREATE SCHEMA {}; SET search_path TO {}, public").format(
+                sql.Identifier(schema),
+                sql.Identifier(schema),
+            )
+        )
+        _ = await conn.execute(
+            """
+            CREATE TABLE cells (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                cell_kind TEXT NOT NULL,
+                source_type TEXT NULL
+            )
+            """
+        )
+        _ = await conn.execute(
+            """
+            INSERT INTO cells (id, tenant_id, cell_kind, source_type)
+            VALUES ('legacy-document', '_doc', 'documentation', 'documentation')
+            """
+        )
+        store = PostgresBrainStore(
+            dsn=_DSN,
+            pool_min_size=1,
+            pool_max_size=1,
+            schema=schema,
+        )
+
+        with pytest.raises(
+            RaiseException,
+            match="legacy documentation cells block canonical clean start",
+        ):
+            await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+
+        source_columns = await (
+            await conn.execute(
+                """
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'cells'
+                  AND column_name IN ('source_id', 'source_revision_id', 'source_record_key')
+                """
+            )
+        ).fetchall()
+        assert source_columns == []
+        assert await (await conn.execute("SELECT to_regclass('cell_sources')")).fetchone() == (
+            None,
+        )
+    finally:
+        if store is not None:
+            await store.close()
+        _ = await conn.execute("RESET ROLE")
+        _ = await conn.execute(
+            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+        )
+        await conn.close()
+
+
+async def test_preflight_rejects_legacy_knowledge_nodes_but_allows_manual_document() -> None:
+    if not _DSN:
+        pytest.skip("BRAIN_TEST_DSN not set")
+
+    schema = f"cell_source_legacy_physical_{uuid4().hex}"
+    conn = await AsyncConnection.connect(_DSN, autocommit=True)
+    try:
+        _ = await conn.execute(
+            sql.SQL("CREATE SCHEMA {}; SET search_path TO {}, public").format(
+                sql.Identifier(schema), sql.Identifier(schema)
+            )
+        )
+        _ = await conn.execute(
+            "CREATE TABLE knowledge_nodes (tenant_id TEXT, node_kind TEXT, source_type TEXT)"
+        )
+        _ = await conn.execute(
+            "INSERT INTO knowledge_nodes VALUES ('tenant-a', 'document', 'manual')"
+        )
+        preflight = build_document_clean_start_preflight_sql(
+            allow_existing_canonical_lifecycle=True
+        )
+        _ = await conn.execute(preflight)
+
+        _ = await conn.execute(
+            "INSERT INTO knowledge_nodes VALUES ('_doc', 'documentation', 'documentation')"
+        )
+        with pytest.raises(
+            RaiseException,
+            match="legacy documentation cells block canonical clean start",
+        ):
+            _ = await conn.execute(preflight)
+    finally:
+        _ = await conn.execute(
+            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+        )
+        await conn.close()
+
+
+async def test_marker_cannot_hide_incomplete_cells_provenance_contract() -> None:
+    if not _DSN:
+        pytest.skip("BRAIN_TEST_DSN not set")
+
+    schema = f"cell_source_incomplete_marker_{uuid4().hex}"
+    conn = await AsyncConnection.connect(_DSN, autocommit=True)
+    try:
+        _ = await conn.execute(
+            sql.SQL("CREATE SCHEMA {}; SET search_path TO {}, public").format(
+                sql.Identifier(schema), sql.Identifier(schema)
+            )
+        )
+        _ = await conn.execute(
+            "CREATE TABLE cells (tenant_id TEXT, cell_kind TEXT, source_id TEXT, source_revision_id UUID)"
+        )
+        _ = await conn.execute(
+            "CREATE TABLE cell_sources (identity_hash TEXT, source_family TEXT, "
+            "current_revision_id UUID, revision_number INTEGER)"
+        )
+        _ = await conn.execute(
+            "CREATE TABLE cell_source_revisions "
+            "(operation_id UUID, manifest_hash TEXT, result_state TEXT)"
+        )
+        _ = await conn.execute(
+            "CREATE TABLE cell_source_revision_cells "
+            "(revision_id UUID, record_key TEXT, cell_id TEXT)"
+        )
+        _ = await conn.execute(
+            "COMMENT ON TABLE cell_sources IS 'contextunity:canonical-document-clean-start/v1'"
+        )
+        _ = await conn.execute(
+            "INSERT INTO cells (tenant_id, cell_kind) VALUES ('_doc', 'documentation')"
+        )
+
+        with pytest.raises(
+            RaiseException,
+            match="malformed canonical lifecycle blocks runtime bootstrap",
+        ):
+            _ = await conn.execute(
+                build_document_clean_start_preflight_sql(allow_existing_canonical_lifecycle=True)
+            )
+    finally:
+        _ = await conn.execute(
+            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+        )
+        await conn.close()
+
+
+async def test_runtime_bootstrap_rejects_legacy_source_inventory_before_lifecycle_ddl() -> None:
+    if not _DSN:
+        pytest.skip("BRAIN_TEST_DSN not set")
+
+    schema = f"cell_source_runtime_legacy_inventory_{uuid4().hex}"
+    conn = await AsyncConnection.connect(_DSN, autocommit=True)
+    store: PostgresBrainStore | None = None
+    try:
+        _ = await conn.execute(
+            sql.SQL("CREATE SCHEMA {}; SET search_path TO {}, public").format(
+                sql.Identifier(schema),
+                sql.Identifier(schema),
+            )
+        )
+        _ = await conn.execute("CREATE TABLE cell_sources (source_family TEXT NOT NULL)")
+        _ = await conn.execute("INSERT INTO cell_sources VALUES ('document')")
+        store = PostgresBrainStore(
+            dsn=_DSN,
+            pool_min_size=1,
+            pool_max_size=1,
+            schema=schema,
+        )
+
+        with pytest.raises(
+            RaiseException,
+            match="legacy source inventory blocks canonical clean start",
+        ):
+            await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+
+        assert await (
+            await conn.execute("SELECT to_regclass('cell_source_revisions')")
+        ).fetchone() == (None,)
+    finally:
+        if store is not None:
+            await store.close()
+        _ = await conn.execute("RESET ROLE")
+        _ = await conn.execute(
+            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+        )
+        await conn.close()
+
+
+async def test_runtime_bootstrap_rejects_marker_on_partial_lifecycle_schema() -> None:
+    if not _DSN:
+        pytest.skip("BRAIN_TEST_DSN not set")
+
+    schema = f"cell_source_runtime_partial_marker_{uuid4().hex}"
+    conn = await AsyncConnection.connect(_DSN, autocommit=True)
+    try:
+        _ = await conn.execute(
+            sql.SQL("CREATE SCHEMA {}; SET search_path TO {}, public").format(
+                sql.Identifier(schema),
+                sql.Identifier(schema),
+            )
+        )
+        _ = await conn.execute("CREATE TABLE cell_sources (source_family TEXT NOT NULL)")
+        _ = await conn.execute(
+            "COMMENT ON TABLE cell_sources IS 'contextunity:canonical-document-clean-start/v1'"
+        )
+
+        with pytest.raises(
+            RaiseException,
+            match="malformed canonical lifecycle blocks runtime bootstrap",
+        ):
+            _ = await conn.execute(
+                build_document_clean_start_preflight_sql(allow_existing_canonical_lifecycle=True)
+            )
+
+        assert await (
+            await conn.execute("SELECT to_regclass('cell_source_revisions')")
+        ).fetchone() == (None,)
+    finally:
+        _ = await conn.execute(
+            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+        )
+        await conn.close()
+
+
+async def test_runtime_restart_rejects_noncanonical_force_rls_and_index_shape() -> None:
+    if not _DSN:
+        pytest.skip("BRAIN_TEST_DSN not set")
+
+    schema = f"cell_source_runtime_spoof_{uuid4().hex}"
+    store = PostgresBrainStore(
+        dsn=_DSN,
+        pool_min_size=1,
+        pool_max_size=1,
+        schema=schema,
+    )
+    conn: AsyncConnection | None = None
+    try:
+        await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+        await store.close()
+        conn = await AsyncConnection.connect(_DSN, autocommit=True)
+        _ = await conn.execute(
+            sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema))
+        )
+        preflight = build_document_clean_start_preflight_sql(
+            allow_existing_canonical_lifecycle=True
+        )
+
+        async def assert_malformed_rejected() -> None:
+            with pytest.raises(
+                RaiseException,
+                match="malformed canonical lifecycle blocks runtime bootstrap",
+            ):
+                _ = await conn.execute(preflight)
+
+        _ = await conn.execute("ALTER TABLE cell_sources NO FORCE ROW LEVEL SECURITY")
+        await assert_malformed_rejected()
+        force_state = await (
+            await conn.execute(
+                "SELECT relforcerowsecurity FROM pg_class WHERE oid = 'cell_sources'::regclass"
+            )
+        ).fetchone()
+        assert force_state == (False,)
+
+        _ = await conn.execute("ALTER TABLE cell_sources FORCE ROW LEVEL SECURITY")
+        _ = await conn.execute("DROP INDEX cell_sources_lookup_idx")
+        _ = await conn.execute(
+            "CREATE INDEX cell_sources_lookup_idx ON cell_sources (tenant_id, source_key)"
+        )
+        await assert_malformed_rejected()
+
+        _ = await conn.execute("DROP INDEX cell_sources_lookup_idx")
+        _ = await conn.execute(
+            """
+            CREATE INDEX cell_sources_lookup_idx
+            ON cell_sources (tenant_id, source_family, ingestion_kind, source_key)
+            WHERE false
+            """
+        )
+        await assert_malformed_rejected()
+
+        _ = await conn.execute("DROP INDEX cell_sources_lookup_idx")
+        _ = await conn.execute(
+            """
+            CREATE UNIQUE INDEX cell_sources_lookup_idx
+            ON cell_sources (tenant_id, source_family, ingestion_kind, source_key)
+            """
+        )
+        await assert_malformed_rejected()
+
+        _ = await conn.execute("DROP INDEX cell_sources_lookup_idx")
+        _ = await conn.execute(
+            """
+            CREATE INDEX cell_sources_lookup_idx
+            ON cell_sources (tenant_id, source_family, ingestion_kind, source_key)
+            """
+        )
+        _ = await conn.execute("ALTER TABLE cells DROP CONSTRAINT cells_source_revision_fk")
+        _ = await conn.execute(
+            """
+            ALTER TABLE cells ADD CONSTRAINT cells_source_revision_fk
+            FOREIGN KEY (tenant_id, source_ref, source_revision_id)
+            REFERENCES cell_source_revisions(tenant_id, source_id, revision_id)
+            DEFERRABLE INITIALLY DEFERRED
+            """
+        )
+        await assert_malformed_rejected()
+
+        _ = await conn.execute("ALTER TABLE cells DROP CONSTRAINT cells_source_revision_fk")
+        _ = await conn.execute(
+            """
+            ALTER TABLE cells ADD CONSTRAINT cells_source_revision_fk
+            FOREIGN KEY (tenant_id, source_id, source_revision_id)
+            REFERENCES cell_source_revisions(tenant_id, source_id, revision_id)
+            DEFERRABLE INITIALLY DEFERRED NOT VALID
+            """
+        )
+        await assert_malformed_rejected()
+
+        _ = await conn.execute("ALTER TABLE cells DROP CONSTRAINT cells_source_revision_fk")
+        _ = await conn.execute(
+            """
+            ALTER TABLE cells ADD CONSTRAINT cells_source_revision_fk
+            FOREIGN KEY (tenant_id, source_id, source_revision_id)
+            REFERENCES cell_source_revisions(tenant_id, source_id, revision_id)
+            DEFERRABLE INITIALLY DEFERRED
+            """
+        )
+        _ = await conn.execute(
+            """
+            ALTER TABLE cell_source_revisions
+            DROP CONSTRAINT cell_source_revisions_tenant_id_source_id_fkey
+            """
+        )
+        await assert_malformed_rejected()
+
+        _ = await conn.execute(
+            """
+            ALTER TABLE cell_source_revisions
+            ADD CONSTRAINT cell_source_revisions_tenant_id_source_id_fkey
+            FOREIGN KEY (tenant_id, source_id)
+            REFERENCES cell_sources(tenant_id, source_id) ON DELETE RESTRICT
+            """
+        )
+        _ = await conn.execute("DROP TRIGGER cells_source_managed_immutable_guard ON cells")
+        await assert_malformed_rejected()
+        _ = await conn.execute(
+            """
+            CREATE TRIGGER cells_source_managed_immutable_guard
+            BEFORE UPDATE ON cells
+            FOR EACH ROW EXECUTE FUNCTION reject_source_managed_cell_payload_update()
+            """
+        )
+        _ = await conn.execute("DROP POLICY cell_sources_tenant_isolation_select ON cell_sources")
+        _ = await conn.execute(
+            """
+            CREATE POLICY cell_sources_tenant_isolation_select ON cell_sources
+            FOR SELECT USING (true)
+            """
+        )
+        await assert_malformed_rejected()
+    finally:
+        await store.close()
+        if conn is None:
+            conn = await AsyncConnection.connect(_DSN, autocommit=True)
+        _ = await conn.execute(
+            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+        )
+        await conn.close()
+
+
+async def test_runtime_restart_rejects_defaults_and_physical_index_state() -> None:
+    if not _DSN:
+        pytest.skip("BRAIN_TEST_DSN not set")
+
+    mutations = (
+        (
+            "source-created-default",
+            "ALTER TABLE cell_sources ALTER COLUMN created_at SET DEFAULT clock_timestamp()",
+        ),
+        (
+            "cells-source-default",
+            "ALTER TABLE cells ALTER COLUMN source_id SET DEFAULT 'rogue-source'",
+        ),
+        (
+            "source-key-collation",
+            'ALTER TABLE cell_sources ALTER COLUMN source_key TYPE TEXT COLLATE "C"',
+        ),
+        (
+            "invalid-index",
+            """
+            UPDATE pg_index
+            SET indisvalid = FALSE, indisready = FALSE, indislive = FALSE
+            WHERE indexrelid = 'cell_sources_lookup_idx'::regclass
+            """,
+        ),
+    )
+    for suffix, mutation in mutations:
+        schema = f"cell_source_runtime_{suffix.replace('-', '_')}_{uuid4().hex}"
+        store = PostgresBrainStore(
+            dsn=_DSN,
+            pool_min_size=1,
+            pool_max_size=1,
+            schema=schema,
+        )
+        conn: AsyncConnection | None = None
+        try:
+            await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+            await store.close()
+            conn = await AsyncConnection.connect(_DSN, autocommit=True)
+            _ = await conn.execute(
+                sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema))
+            )
+            _ = await conn.execute(mutation)
+
+            with pytest.raises(
+                RaiseException,
+                match="malformed canonical lifecycle blocks runtime bootstrap",
+            ):
+                _ = await conn.execute(
+                    build_document_clean_start_preflight_sql(
+                        allow_existing_canonical_lifecycle=True
+                    )
+                )
+        finally:
+            await store.close()
+            if conn is None:
+                conn = await AsyncConnection.connect(_DSN, autocommit=True)
+            _ = await conn.execute(
+                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+            )
+            await conn.close()
+
+
+async def test_runtime_restart_rejects_missing_cells_currentness_policy() -> None:
+    if not _DSN:
+        pytest.skip("BRAIN_TEST_DSN not set")
+
+    schema = f"cell_source_runtime_cells_policy_{uuid4().hex}"
+    store = PostgresBrainStore(
+        dsn=_DSN,
+        pool_min_size=1,
+        pool_max_size=1,
+        schema=schema,
+    )
+    conn: AsyncConnection | None = None
+    try:
+        await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+        await store.close()
+        conn = await AsyncConnection.connect(_DSN, autocommit=True)
+        _ = await conn.execute(
+            sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema))
+        )
+        _ = await conn.execute("DROP POLICY cells_tenant_isolation_select ON cells")
+
+        with pytest.raises(
+            RaiseException,
+            match="malformed canonical lifecycle blocks runtime bootstrap",
+        ):
+            _ = await conn.execute(
+                build_document_clean_start_preflight_sql(allow_existing_canonical_lifecycle=True)
+            )
+    finally:
+        await store.close()
+        if conn is None:
+            conn = await AsyncConnection.connect(_DSN, autocommit=True)
+        _ = await conn.execute(
+            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+        )
+        await conn.close()
+
+
+async def test_runtime_and_migration_reject_empty_partial_lifecycle_table() -> None:
+    if not _DSN:
+        pytest.skip("BRAIN_TEST_DSN not set")
+
+    conn = await AsyncConnection.connect(_DSN, autocommit=True)
+    try:
+        for allow_existing in (True, False):
+            schema = f"cell_source_empty_partial_{uuid4().hex}"
+            _ = await conn.execute(
+                sql.SQL("CREATE SCHEMA {}; SET search_path TO {}, public").format(
+                    sql.Identifier(schema), sql.Identifier(schema)
+                )
+            )
+            _ = await conn.execute("CREATE TABLE cell_sources (source_id TEXT PRIMARY KEY)")
+
+            with pytest.raises(
+                RaiseException,
+                match="legacy source inventory blocks canonical clean start",
+            ):
+                _ = await conn.execute(
+                    build_document_clean_start_preflight_sql(
+                        allow_existing_canonical_lifecycle=allow_existing
+                    )
+                )
+            assert await (
+                await conn.execute("SELECT to_regclass('cell_source_revisions')")
+            ).fetchone() == (None,)
+            _ = await conn.execute(
+                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+            )
+    finally:
+        await conn.close()
+
+
 def _migration_operations() -> tuple[str, ...]:
     """Execute 0031 through Alembic's public upgrade entry point."""
     migration_path = (
@@ -179,6 +692,103 @@ def _migration_operations() -> tuple[str, ...]:
         else:
             sys.modules["alembic"] = real_alembic
     return tuple(statements)
+
+
+async def test_upgrade_rejects_preexisting_source_inventory() -> None:
+    if not _DSN:
+        pytest.skip("BRAIN_TEST_DSN not set")
+
+    schema = f"cell_source_absence_{uuid4().hex}"
+    conn = await AsyncConnection.connect(_DSN, autocommit=True)
+    try:
+        _ = await conn.execute(
+            sql.SQL("CREATE SCHEMA {}; SET search_path TO {}, public").format(
+                sql.Identifier(schema),
+                sql.Identifier(schema),
+            )
+        )
+        _ = await conn.execute("CREATE TABLE cell_sources (source_family TEXT NOT NULL)")
+        _ = await conn.execute("INSERT INTO cell_sources VALUES ('document')")
+
+        with pytest.raises(
+            RaiseException,
+            match="legacy source inventory blocks canonical clean start",
+        ):
+            _ = await conn.execute(_migration_operations()[0])
+    finally:
+        _ = await conn.execute(
+            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+        )
+        await conn.close()
+
+
+async def test_upgrade_rejects_legacy_documentation_cell_before_schema_ddl() -> None:
+    if not _DSN:
+        pytest.skip("BRAIN_TEST_DSN not set")
+
+    schema = f"cell_source_legacy_document_{uuid4().hex}"
+    conn = await AsyncConnection.connect(_DSN, autocommit=True)
+    try:
+        _ = await conn.execute(
+            sql.SQL("CREATE SCHEMA {}; SET search_path TO {}, public").format(
+                sql.Identifier(schema),
+                sql.Identifier(schema),
+            )
+        )
+        _ = await conn.execute(
+            """
+            CREATE TABLE cells (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                cell_kind TEXT NOT NULL,
+                source_type TEXT NULL
+            )
+            """
+        )
+        _ = await conn.execute(
+            """
+            INSERT INTO cells (id, tenant_id, cell_kind, source_type)
+            VALUES ('legacy-document', '_doc', 'documentation', 'documentation')
+            """
+        )
+        _ = await conn.execute("ALTER TABLE cells ENABLE ROW LEVEL SECURITY")
+        _ = await conn.execute("ALTER TABLE cells FORCE ROW LEVEL SECURITY")
+        _ = await conn.execute(
+            """
+            CREATE POLICY legacy_document_tenant_isolation ON cells
+            USING (
+                tenant_id = current_setting('app.current_tenant', true)
+                OR current_setting('app.current_tenant', true) = '*'
+            )
+            """
+        )
+
+        with pytest.raises(
+            RaiseException,
+            match="legacy documentation cells block canonical clean start",
+        ):
+            for statement in _migration_operations():
+                _ = await conn.execute(statement)
+
+        source_columns = await (
+            await conn.execute(
+                """
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'cells'
+                  AND column_name IN ('source_id', 'source_revision_id', 'source_record_key')
+                """
+            )
+        ).fetchall()
+        assert source_columns == []
+        assert await (await conn.execute("SELECT to_regclass('cell_sources')")).fetchone() == (
+            None,
+        )
+    finally:
+        _ = await conn.execute(
+            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+        )
+        await conn.close()
 
 
 async def test_upgrade_adds_source_columns_and_preserves_visibility_mutation_boundary() -> None:
@@ -222,10 +832,14 @@ async def test_upgrade_adds_source_columns_and_preserves_visibility_mutation_bou
         for statement in _migration_operations():
             _ = await conn.execute(statement)
 
+        assert await (
+            await conn.execute("SELECT obj_description('cell_sources'::regclass, 'pg_class')")
+        ).fetchone() == ("contextunity:canonical-document-clean-start/v1",)
+
         column_rows = await (
             await conn.execute(
                 """
-                SELECT column_name
+                SELECT column_name, udt_name
                 FROM information_schema.columns
                 WHERE table_schema = current_schema()
                   AND table_name = 'cells'
@@ -235,27 +849,99 @@ async def test_upgrade_adds_source_columns_and_preserves_visibility_mutation_bou
             )
         ).fetchall()
         assert column_rows == [
-            ("source_id",),
-            ("source_record_key",),
-            ("source_revision_id",),
+            ("source_id", "text"),
+            ("source_record_key", "text"),
+            ("source_revision_id", "uuid"),
+        ]
+        manifest_column_rows = await (
+            await conn.execute(
+                """
+                SELECT column_name, udt_name
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'cell_source_revision_cells'
+                  AND column_name IN (
+                      'reference_label', 'reference_locator', 'reference_anchor', 'adapter_detail'
+                  )
+                ORDER BY column_name
+                """
+            )
+        ).fetchall()
+        assert manifest_column_rows == [
+            ("adapter_detail", "bytea"),
+            ("reference_anchor", "text"),
+            ("reference_label", "text"),
+            ("reference_locator", "text"),
         ]
 
         policy_rows = await (
             await conn.execute(
                 """
-                SELECT policyname
+                SELECT policyname, COALESCE(qual, ''), COALESCE(with_check, '')
                 FROM pg_policies
                 WHERE schemaname = current_schema() AND tablename = 'cells'
                 ORDER BY policyname
                 """
             )
         ).fetchall()
-        assert policy_rows == [
-            ("cells_tenant_isolation_delete",),
-            ("cells_tenant_isolation_insert",),
-            ("cells_tenant_isolation_select",),
-            ("cells_tenant_isolation_update",),
+        policies = {
+            str(name): (str(qual), str(with_check)) for name, qual, with_check in policy_rows
+        }
+        assert set(policies) == {
+            "cells_source_purge_select",
+            "cells_tenant_isolation_delete",
+            "cells_tenant_isolation_insert",
+            "cells_tenant_isolation_select",
+            "cells_tenant_isolation_update",
+        }
+        select_using, _ = policies["cells_tenant_isolation_select"]
+        assert "cell_source_revision_cells" in select_using
+        assert "current_revision_id" in select_using
+        assert "current_source.state = 'active'" in select_using
+        purge_select_using, _ = policies["cells_source_purge_select"]
+        assert "source_purge_authorized" in purge_select_using
+        assert "app.current_tenant" in purge_select_using
+        update_using, update_with_check = policies["cells_tenant_isolation_update"]
+        assert "cell_source_revision_cells current_manifest" in update_using
+        assert "current_source.state = 'active'" in update_using
+        assert "cell_source_revision_cells current_manifest" in update_with_check
+        assert "current_source.state = 'active'" in update_with_check
+
+        cells_contract = await (
+            await conn.execute(
+                """
+                SELECT column_name, is_nullable, column_default
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'cells'
+                  AND column_name IN ('content_hash', 'visibility')
+                ORDER BY column_name
+                """
+            )
+        ).fetchall()
+        assert cells_contract == [
+            ("content_hash", "NO", None),
+            ("visibility", "NO", "'tenant'::text"),
         ]
+
+        for lifecycle_table in (
+            "cell_sources",
+            "cell_source_revisions",
+            "cell_source_revision_cells",
+        ):
+            privileges = await (
+                await conn.execute(
+                    """
+                    SELECT
+                        has_table_privilege('brain_admin', %s, 'SELECT'),
+                        has_table_privilege('brain_admin', %s, 'INSERT'),
+                        has_table_privilege('brain_admin', %s, 'UPDATE'),
+                        has_table_privilege('brain_admin', %s, 'DELETE')
+                    """,
+                    tuple(f"{schema}.{lifecycle_table}" for _ in range(4)),
+                )
+            ).fetchone()
+            assert privileges == (True, False, False, False)
 
         _ = await conn.execute("GRANT brain_app TO CURRENT_USER")
         _ = await conn.execute(
@@ -322,12 +1008,60 @@ async def test_upgrade_adds_source_columns_and_preserves_visibility_mutation_bou
         try:
             _ = await conn.execute("SELECT set_config('app.current_tenant', 'tenant-a', false)")
             _ = await conn.execute("SELECT set_config('app.current_user', 'user-a', false)")
+            assert await (
+                await conn.execute("SELECT COUNT(*) FROM cells WHERE id = 'managed-cell'")
+            ).fetchone() == (1,)
+            with pytest.raises(
+                RaiseException,
+                match="source-managed Cell mutation requires lifecycle replacement",
+            ):
+                _ = await conn.execute(
+                    "UPDATE cells SET content = 'unauthorized active rewrite' "
+                    "WHERE id = 'managed-cell'"
+                )
+            with pytest.raises(
+                RaiseException,
+                match="source-managed Cell mutation requires lifecycle replacement",
+            ):
+                _ = await conn.execute(
+                    "UPDATE cells SET struct_data = '{\"forged\": true}'::jsonb "
+                    "WHERE id = 'managed-cell'"
+                )
+            updated = await conn.execute(
+                "UPDATE cells SET embedding = 'current embedding' WHERE id = 'managed-cell'"
+            )
+            assert updated.rowcount == 1
             _ = await conn.execute(
                 """
-                INSERT INTO cells (id, tenant_id, user_id, visibility)
-                VALUES ('cell-a', 'tenant-a', 'user-a', 'tenant')
+                INSERT INTO cells (
+                    id, tenant_id, user_id, visibility, content, content_hash
+                ) VALUES (
+                    'cell-a', 'tenant-a', 'user-a', 'tenant',
+                    'standalone cell', 'sha256:standalone-cell'
+                )
                 """
             )
+            with pytest.raises(InsufficientPrivilege):
+                _ = await conn.execute(
+                    "UPDATE cell_sources SET state = 'deleted' WHERE source_id = 'source-a'"
+                )
+            with pytest.raises(InsufficientPrivilege):
+                _ = await conn.execute(
+                    """
+                    INSERT INTO cell_sources (
+                        source_id, tenant_id, identity_hash, source_family,
+                        ingestion_kind, source_key, scope_path, visibility,
+                        owner_source_type, state, revision_number
+                    ) VALUES (
+                        'forged-source', 'tenant-a', 'forged-source-hash', 'ingestion',
+                        'knowledge', 'forged-source', 'tenant_a.forged_source', 'tenant',
+                        'forged', 'active', 0
+                    )
+                    """
+                )
+            assert await (
+                await conn.execute("SELECT COUNT(*) FROM cells WHERE id = 'managed-cell'")
+            ).fetchone() == (1,)
             _ = await conn.execute("SELECT set_config('app.current_user', 'user-b', false)")
             assert await (
                 await conn.execute("SELECT COUNT(*) FROM cells WHERE id = 'cell-a'")
@@ -335,11 +1069,24 @@ async def test_upgrade_adds_source_columns_and_preserves_visibility_mutation_bou
             assert await (
                 await conn.execute("SELECT COUNT(*) FROM cell_sources WHERE source_id = 'source-a'")
             ).fetchone() == (1,)
+            assert await (
+                await conn.execute(
+                    "SELECT COUNT(*) FROM cell_source_revisions WHERE source_id = 'source-a'"
+                )
+            ).fetchone() == (1,)
+            assert await (
+                await conn.execute(
+                    "SELECT COUNT(*) FROM cell_source_revision_cells WHERE source_id = 'source-a'"
+                )
+            ).fetchone() == (1,)
             _ = await conn.execute("SELECT set_config('app.current_user', 'user-a', false)")
-            rewritten = await conn.execute(
-                "UPDATE cells SET content = 'unauthorized rewrite' WHERE id = 'managed-cell'"
-            )
-            assert rewritten.rowcount == 0
+            with pytest.raises(
+                RaiseException,
+                match="source-managed Cell mutation requires lifecycle replacement",
+            ):
+                _ = await conn.execute(
+                    "UPDATE cells SET content = 'unauthorized rewrite' WHERE id = 'managed-cell'"
+                )
             _ = await conn.execute("SELECT set_config('app.current_user', 'user-b', false)")
             deleted = await conn.execute("DELETE FROM cells WHERE id = 'cell-a'")
             assert deleted.rowcount == 0
@@ -353,6 +1100,36 @@ async def test_upgrade_adds_source_columns_and_preserves_visibility_mutation_bou
             # keeps accepted manifest history invisible to an unapproved path.
             erased_manifest = await conn.execute("DELETE FROM cell_source_revision_cells")
             assert erased_manifest.rowcount == 0
+        finally:
+            _ = await conn.execute("RESET ROLE")
+        _ = await conn.execute(
+            "UPDATE cell_sources SET visibility = 'user' WHERE source_id = 'source-a'"
+        )
+        _ = await conn.execute("SET ROLE brain_app")
+        try:
+            _ = await conn.execute("SELECT set_config('app.current_tenant', 'tenant-a', false)")
+            _ = await conn.execute("SELECT set_config('app.current_user', 'user-b', false)")
+            assert await (
+                await conn.execute(
+                    "SELECT COUNT(*) FROM cell_source_revisions WHERE source_id = 'source-a'"
+                )
+            ).fetchone() == (0,)
+            assert await (
+                await conn.execute(
+                    "SELECT COUNT(*) FROM cell_source_revision_cells WHERE source_id = 'source-a'"
+                )
+            ).fetchone() == (0,)
+            _ = await conn.execute("SELECT set_config('app.current_user', 'user-a', false)")
+            assert await (
+                await conn.execute(
+                    "SELECT COUNT(*) FROM cell_source_revisions WHERE source_id = 'source-a'"
+                )
+            ).fetchone() == (1,)
+            assert await (
+                await conn.execute(
+                    "SELECT COUNT(*) FROM cell_source_revision_cells WHERE source_id = 'source-a'"
+                )
+            ).fetchone() == (1,)
         finally:
             _ = await conn.execute("RESET ROLE")
     finally:

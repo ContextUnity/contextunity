@@ -8,6 +8,7 @@ import json
 import os
 import sqlite3
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -33,6 +34,43 @@ def _enqueue(repository: ForgeJobRepository, revision: str) -> str:
         revision=revision,
         payload={},
     )["job_id"]
+
+
+def test_document_lifecycle_receipt_is_fenced_append_only_and_replay_exact(tmp_path: Path) -> None:
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    _enqueue(repository, "revision-1")
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None
+    receipt = {
+        "operation_id": str(uuid4()),
+        "document_key": "forge:workspace-1:docs/proof.md",
+        "input_revision": "a" * 64,
+        "expected_revision_id": None,
+        "source_id": str(uuid4()),
+        "revision_id": str(uuid4()),
+        "previous_revision_id": None,
+        "operation": "create",
+        "outcome": "created",
+        "state": "active",
+    }
+
+    recorded = repository.record_document_lifecycle_receipt(claim, receipt=receipt)
+    replayed = repository.record_document_lifecycle_receipt(claim, receipt=receipt)
+
+    assert replayed == recorded
+    assert recorded["receipt_sequence"] == 1
+    assert (
+        repository.latest_document_lifecycle_receipt(
+            workspace_id="workspace-1",
+            document_key="forge:workspace-1:docs/proof.md",
+        )
+        == recorded
+    )
+    with pytest.raises(ForgeJobConflictError):
+        repository.record_document_lifecycle_receipt(
+            claim,
+            receipt={**receipt, "input_revision": "b" * 64},
+        )
 
 
 def test_repository_preserves_global_admission_order_when_wall_clock_moves_backward(
@@ -118,7 +156,9 @@ def test_repository_rejects_weakened_admission_index(tmp_path: Path) -> None:
         ForgeJobRepository(database)
 
 
-def test_repository_migrates_v3_rows_to_v4_admission_order(tmp_path: Path) -> None:
+def test_repository_migrates_v3_rows_to_v5_admission_and_receipt_schema(
+    tmp_path: Path,
+) -> None:
     database = tmp_path / "jobs.sqlite3"
     repository = ForgeJobRepository(database)
     first = _enqueue(repository, "revision-1")
@@ -142,9 +182,14 @@ def test_repository_migrates_v3_rows_to_v4_admission_order(tmp_path: Path) -> No
         admission = connection.execute(
             "SELECT admission_seq FROM forge_jobs WHERE job_id=?", (first,)
         ).fetchone()
-    assert version == 4
+        receipt_columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(forge_document_lifecycle_receipts)")
+        }
+    assert version == 5
     assert "admission_seq" in columns
     assert admission is not None and admission[0] == 1
+    assert {"operation_id", "receipt_sequence", "operation"} <= receipt_columns
     assert migrated.status(workspace_id="workspace-1", job_id=first)["sequence"] == 1
 
 

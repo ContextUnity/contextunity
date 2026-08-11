@@ -1,0 +1,14 @@
+---
+# Extra units declare the credentials they actually load. This relation drives
+# both unit rendering and credential-rotation restart fan-out.
+cu_extra_unit_credentials:
+  contextunity-forge-jobs:
+    - forge_docs_service_bearer
+
+cu_credential_store_dir: /etc/credstore.encrypted
+cu_credential_store_owner: root
+cu_credential_store_group: root
+cu_credential_plaintext_tmp_dir: /run
+cu_systemd_creds_executable: systemd-creds
+cu_retired_forge_mcp_unit: contextunity-forge-mcp.service
+cu_retired_forge_mcp_unit_path: /etc/systemd/system/contextunity-forge-mcp.service

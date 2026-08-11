@@ -44,8 +44,11 @@ async def serve():
 
     brain = BrainService()
 
-    # Ensure schema exists on startup (idempotent — uses IF NOT EXISTS)
-    await brain.storage.ensure_schema(vector_dim=brain_config.postgres.vector_dim)
+    # Verify the migration-owned schema; startup never bootstraps lifecycle DDL.
+    await brain.storage.ensure_schema(
+        vector_dim=brain_config.postgres.vector_dim,
+        allow_canonical_lifecycle_bootstrap=False,
+    )
 
     brain_pb2_grpc.add_BrainServiceServicer_to_server(brain, server)
 

@@ -34,7 +34,7 @@ LANGUAGES = {
     ".yml": "yaml",
     ".toml": "toml",
 }
-SCHEMA_VERSION = "4"
+SCHEMA_VERSION = "5"
 _IGNORED_DIRECTORY_NAMES = frozenset(
     {".venv", "__pycache__", "coverage", "dist", "node_modules", "vendor", "vendors"}
 )
@@ -61,6 +61,7 @@ CREATE TABLE edges (
     id INTEGER PRIMARY KEY, src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL,
     path TEXT NOT NULL, line INTEGER NOT NULL, evidence TEXT NOT NULL,
     confidence TEXT NOT NULL,
+    occurrence_count INTEGER NOT NULL CHECK(occurrence_count > 0),
     UNIQUE(src, dst, kind, path, line)
 );
 CREATE TABLE errors (path TEXT NOT NULL, line INTEGER NOT NULL, message TEXT NOT NULL);
@@ -105,12 +106,13 @@ class Edge:
     line: int
     evidence: str
     confidence: str = "exact"
+    occurrence_count: int = field(default=1, compare=False)
 
 
 class Facts:
     def __init__(self) -> None:
         self.nodes: dict[str, Node] = {}
-        self.edges: set[Edge] = set()
+        self.edges: dict[Edge, int] = {}
         self.errors: list[tuple[str, int, str]] = []
 
     def node(self, node: Node) -> None:
@@ -118,7 +120,7 @@ class Facts:
 
     def edge(self, edge: Edge) -> None:
         if edge.src != edge.dst:
-            self.edges.add(edge)
+            self.edges[edge] = self.edges.get(edge, 0) + edge.occurrence_count
 
     def error(self, path: str, line: int, message: str) -> None:
         self.errors.append((path, line, message))
@@ -376,19 +378,28 @@ def insert_facts(connection: sqlite3.Connection, facts: Facts) -> None:
         ),
     )
     connection.executemany(
-        "INSERT INTO edges(src, dst, kind, path, line, evidence, confidence) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO edges(src, dst, kind, path, line, evidence, confidence, occurrence_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
-            (edge.src, edge.dst, edge.kind, edge.path, edge.line, edge.evidence, edge.confidence)
-            for edge in sorted(
-                facts.edges,
+            (
+                edge.src,
+                edge.dst,
+                edge.kind,
+                edge.path,
+                edge.line,
+                edge.evidence,
+                edge.confidence,
+                occurrence_count,
+            )
+            for edge, occurrence_count in sorted(
+                facts.edges.items(),
                 key=lambda item: (
-                    item.src,
-                    item.dst,
-                    item.kind,
-                    item.path,
-                    item.line,
-                    item.evidence,
-                    item.confidence,
+                    item[0].src,
+                    item[0].dst,
+                    item[0].kind,
+                    item[0].path,
+                    item[0].line,
+                    item[0].evidence,
+                    item[0].confidence,
                 ),
             )
             if edge.src in facts.nodes and edge.dst in facts.nodes

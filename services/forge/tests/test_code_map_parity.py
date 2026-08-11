@@ -38,16 +38,26 @@ def test_bounded_edge_candidates_rank_semantics_before_sql_limit() -> None:
         connection.row_factory = sqlite3.Row
         connection.execute(
             "CREATE TABLE edges (id INTEGER PRIMARY KEY, src TEXT, dst TEXT, kind TEXT, "
-            "path TEXT, line INTEGER, evidence TEXT, confidence TEXT)"
+            "path TEXT, line INTEGER, evidence TEXT, confidence TEXT, occurrence_count INTEGER)"
         )
         for index in range(9):
             connection.execute(
-                "INSERT INTO edges VALUES (?,?,?,?,?,?,?,?)",
-                (index + 1, f"import-{index}", "target", "imports", f"a/{index}.py", 1, "", "1"),
+                "INSERT INTO edges VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    index + 1,
+                    f"import-{index}",
+                    "target",
+                    "imports",
+                    f"a/{index}.py",
+                    1,
+                    "",
+                    "1",
+                    1,
+                ),
             )
         connection.execute(
-            "INSERT INTO edges VALUES (?,?,?,?,?,?,?,?)",
-            (100, "direct-call", "target", "calls", "z/direct.py", 1, "", "1"),
+            "INSERT INTO edges VALUES (?,?,?,?,?,?,?,?,?)",
+            (100, "direct-call", "target", "calls", "z/direct.py", 1, "", "1", 1),
         )
 
         rows = index_queries._edges_for_ids(  # noqa: SLF001 - regression test for bounded admission
@@ -408,6 +418,51 @@ def test_traversals_fail_closed_on_ambiguous_selectors(
     assert qualified["nodes"]
     assert path["found"] is False
     assert path["start_resolution"]["status"] == "ambiguous"
+
+
+def test_package_qualified_rpc_selectors_preserve_ambiguous_call_evidence(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "packages/alpha/protos/service.proto",
+        """
+            package alpha;
+            service Store { rpc Get (GetRequest) returns (GetReply); }
+        """,
+    )
+    _write(
+        tmp_path,
+        "packages/beta/protos/service.proto",
+        """
+            package beta;
+            service Store { rpc Get (GetRequest) returns (GetReply); }
+        """,
+    )
+    _write(
+        tmp_path,
+        "services/demo/src/demo/runtime.py",
+        """
+            class StoreHandler:
+                def Get(self, request, context):
+                    return request
+
+            def call(stub, request):
+                return stub.Get(request)
+        """,
+    )
+    database = tmp_path / ".cache" / "code-map.sqlite"
+    index_builder.build(tmp_path, database)
+
+    with sqlite3.connect(database) as connection:
+        qualified = index_queries.neighbors(connection, "rpc:alpha.Store.Get", limit=10)
+        abbreviated = index_queries.neighbors(connection, "rpc:Store.Get", limit=10)
+        guessed_edges = connection.execute(
+            "SELECT kind FROM edges WHERE kind IN ('calls_rpc', 'handles')"
+        ).fetchall()
+
+    assert qualified["resolution"]["status"] == "resolved"
+    assert qualified["resolution"]["candidates"][0]["qualname"] == "alpha.Store.Get"
+    assert abbreviated["resolution"]["status"] == "ambiguous"
+    assert guessed_edges == []
 
 
 def test_force_rebuilds_persist_identical_edge_order(
@@ -860,6 +915,62 @@ def test_neighbors_deduplicate_relations_before_capacity(tmp_path: Path) -> None
     assert len(result["edges"]) == 2
 
 
+def test_quality_uses_raw_edge_occurrence_multiplicity(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "services/demo/src/demo/relations.py",
+        "def shared(): return 1\ndef start(): shared(); shared()\n",
+    )
+    database = tmp_path / ".cache" / "code-map.sqlite"
+    index_builder.build(tmp_path, database)
+
+    with sqlite3.connect(database) as connection:
+        quality = index_queries.doctor(connection)["quality"]["edges"]
+        occurrence_count = connection.execute(
+            "SELECT occurrence_count FROM edges WHERE kind = 'calls'"
+        ).fetchone()
+
+    assert occurrence_count is not None
+    assert occurrence_count[0] == 2
+    assert quality["total"] == quality["unique_relations"] + 1
+    assert quality["repeated_relations"] == 1
+
+
+def test_query_deduplicates_bounded_literal_discovery_terms_before_sql() -> None:
+    with sqlite3.connect(":memory:") as connection:
+        connection.executescript(
+            "CREATE TABLE nodes ("
+            "id TEXT, kind TEXT, name TEXT, qualname TEXT, path TEXT, line INTEGER, "
+            "is_test INTEGER, language TEXT, generated INTEGER, details TEXT);"
+            "CREATE TABLE edges ("
+            "id INTEGER PRIMARY KEY, src TEXT, dst TEXT, kind TEXT, path TEXT, line INTEGER, "
+            "evidence TEXT, confidence TEXT, occurrence_count INTEGER)"
+        )
+        connection.execute(
+            "INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "node:one",
+                "function",
+                "target",
+                "demo.target",
+                "packages/core/demo.py",
+                1,
+                0,
+                "python",
+                0,
+                "{}",
+            ),
+        )
+        result = index_queries.query(connection, "target target")
+        statements: list[str] = []
+        connection.set_trace_callback(statements.append)
+        with pytest.raises(LocalEvidenceInvalidArgumentError, match="query terms must be at most"):
+            index_queries.query(connection, "x" * 513)
+
+    assert result["terms"] == ["target"]
+    assert not any("FROM nodes" in statement for statement in statements)
+
+
 def test_unproven_client_receiver_names_do_not_invent_calls(tmp_path: Path) -> None:
     _write(
         tmp_path,
@@ -927,4 +1038,4 @@ def test_concurrent_explicit_rebuilds_leave_a_complete_code_map(
 
     assert all(result["status"] in {"rebuilt", "unchanged"} for result in results)
     with sqlite3.connect(database) as connection:
-        assert index_queries.status(connection)["schema_version"] == "4"
+        assert index_queries.status(connection)["schema_version"] == "5"

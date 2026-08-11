@@ -84,7 +84,7 @@ def test_runtime_log_is_private_and_does_not_follow_symlinks(
 
     process = _OwnedProcess(7201)
     monkeypatch.setattr(runtime, "build_service_command", lambda _service: (["brain"], tmp_path))
-    monkeypatch.setattr(runtime, "build_service_env", lambda: {})
+    monkeypatch.setattr(runtime, "build_service_env", lambda **_kwargs: {})
     monkeypatch.setattr(runtime.subprocess, "Popen", lambda *_args, **_kwargs: process)
 
     runtime_dir = tmp_path / "runtime"

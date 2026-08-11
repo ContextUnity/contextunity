@@ -32,8 +32,6 @@ def encode_search_cells_request(request: SearchCellsRequest) -> ContextUnitPaylo
     metadata_filter: JsonDict = {}
     if request.metadata_filter.service is not None:
         metadata_filter["service"] = request.metadata_filter.service
-    if request.metadata_filter.doc_type is not None:
-        metadata_filter["doc_type"] = request.metadata_filter.doc_type
     return {
         "tenant_id": request.tenant_id,
         "query_text": request.query_text,

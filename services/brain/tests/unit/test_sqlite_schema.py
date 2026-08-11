@@ -47,9 +47,11 @@ class TestExecutionTraceMigration:
         apply_preflight_renames(db)
 
         columns = {row[1] for row in db.execute("PRAGMA table_info(cells)").fetchall()}
-        assert "source_id" not in columns
+        assert {"source_id", "source_revision_id", "source_record_key", "source_ref"} <= columns
         assert "source_ref" in columns
-        assert db.execute("SELECT source_ref FROM cells").fetchone() == ("legacy-ref",)
+        assert db.execute(
+            "SELECT source_id, source_ref, source_revision_id, source_record_key FROM cells"
+        ).fetchone() == (None, "legacy-ref", None, None)
         indexes = {row[1] for row in db.execute("PRAGMA index_list(cells)").fetchall()}
         assert "cells_source_id_idx" not in indexes
         assert "cells_source_id_partial_idx" not in indexes

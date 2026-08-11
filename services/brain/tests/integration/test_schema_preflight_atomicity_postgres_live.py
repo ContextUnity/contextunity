@@ -37,7 +37,7 @@ async def test_trace_preflight_collision_rolls_back_every_earlier_rename(
         )
 
         with pytest.raises(Exception, match="parallel legacy|already exists"):
-            await store.ensure_schema()
+            await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
 
         cursor = await admin.execute(
             """

@@ -8,7 +8,7 @@ Code path: `services/router`
 Role: Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.
 
 Modules: `530`
-Public classes/functions/methods: `1553`
+Public classes/functions/methods: `1549`
 
 ## `contextunity.router`
 
@@ -2432,7 +2432,7 @@ Execute validated assistant tool calls through ``ToolInvocationGateway``.
 
 Path: `services/router/src/contextunity/router/cortex/dispatcher_agent/nodes/trace.py`
 
-Trace reflection node — logs execution timeline to Brain.
+Retired dispatcher trace writer topology node.
 
 ### Function `reflect_dispatcher`
 
@@ -2440,7 +2440,7 @@ Trace reflection node — logs execution timeline to Brain.
 reflect_dispatcher(state: GraphState, config: RunnableConfig) -> StateUpdate
 ```
 
-Log a detailed execution trace at the end of the dispatcher flow.
+Retain topology compatibility without performing terminal persistence.
 
 ## `contextunity.router.cortex.dispatcher_agent.prompts`
 
@@ -11124,7 +11124,7 @@ Retrieve ranked BrainCells for one explicit tenant.
 sink(unit: ContextUnit) -> None
 ```
 
-Ingest a ContextUnit document through the canonical Brain API.
+Store a ContextUnit as a standalone Router-owned document Cell.
 
 ### Function `upsert`
 
@@ -11132,7 +11132,7 @@ Ingest a ContextUnit document through the canonical Brain API.
 upsert(content: str, *, tenant_id: str, source_type: str = 'auto_extract', metadata: JsonDict | None = None) -> str
 ```
 
-Ingest one document through Brain's explicit enrichment pipeline.
+Store one standalone Router-owned document Cell.
 
 ## `contextunity.router.modules.providers.storage.gcs`
 
@@ -12203,14 +12203,6 @@ get_brain_trace_client(tenant_id: str) -> BrainClient
 ```
 
 Return the authenticated tenant-scoped Brain trace client.
-
-### Function `log_execution_trace`
-
-```python
-log_execution_trace(tenant_id: str, agent_id: str, session_id: str, user_id: str | None, graph_name: str, tool_calls: list[ToolCallSummary], token_usage: TotalTokenUsage, timing_ms: int, steps: list[JsonDict] | None = None, platform: str = '', model_key: str = '', iterations: int = 0, message_count: int = 0, user_query: str = '', final_answer: str = '', metadata: JsonDict | None = None, provenance: list[str] | None = None, security_flags: JsonDict | None = None, record_conversation: bool = True) -> TraceResult
-```
-
-Log a full execution trace to contextunity.brain for observability.
 
 ### Function `record_execution_conversation_record`
 
@@ -13684,39 +13676,15 @@ Install fresh state for one execution, preserving a nested parent.
 
 Path: `services/router/src/contextunity/router/service/mixins/execution/trace_persistence.py`
 
-Brain execution trace persistence adapter.
+Typed Brain terminal-trace persistence owner.
 
-### Function `extract_answer`
-
-```python
-extract_answer(result: GraphResult) -> str
-```
-
-Resolve through the legacy facade so its monkeypatch seam remains live.
-
-### Function `is_object_list`
+### Function `finalize_terminal_trace`
 
 ```python
-is_object_list(value: object) -> TypeGuard[list[object]]
+finalize_terminal_trace(*, tenant_id: str, params: ExecuteAgentPayload, metadata: ExecutionMetadata, effective_user_id: str | None, graph_name: str, terminal_snapshot: TerminalTraceSnapshot) -> TraceFinalizationReceipt
 ```
 
-Resolve through the legacy facade so its monkeypatch seam remains live.
-
-### Function `log_execution_trace`
-
-```python
-log_execution_trace(*, auto_tracer: BrainAutoTracer, result: GraphResult, token: ContextToken | None, tenant_id: str, params: ExecuteAgentPayload, metadata: ExecutionMetadata, effective_user_id: str | None, graph_name: str, wall_ms: int, last_user_msg: str, guard_result: ShieldCheckResult | None, execution_input: GraphInput, stream: bool = False, error: str = '', terminal_snapshot: TerminalTraceSnapshot | None = None) -> TraceFinalizationReceipt | None
-```
-
-Log execution trace to Brain via brain_trace_tools.
-
-### Function `merge_token_usage`
-
-```python
-merge_token_usage(auto_tracer: BrainAutoTracer, state: GraphResult) -> TotalTokenUsage
-```
-
-Resolve through the legacy facade so its monkeypatch seam remains live.
+Persist one normalized terminal snapshot through the typed Brain port.
 
 ## `contextunity.router.service.mixins.execution.trace_projection`
 

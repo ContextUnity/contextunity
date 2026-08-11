@@ -73,7 +73,7 @@ async def _assert_outcome_roundtrip(
     identity = ExecutionIdentity(
         tenant_id="tenant-a",
         principal_id="router",
-        project_id="p",
+        project_id="test-project",
         graph_id="project:p:g",
         run_id=UUID(run_id),
         trace_id=UUID(trace_id),

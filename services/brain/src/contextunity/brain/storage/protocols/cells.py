@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Protocol
 
 from contextunity.core.search_cells import CellKind, CellVisibility
@@ -51,13 +50,4 @@ class BrainCellStorageProtocol(Protocol):
         self, *, tenant_id: str, cell_id: str, user_id: str | None = None
     ) -> JsonDict | None:
         """Retrieve one tenant-owned BrainCell by ID."""
-        ...
-
-    async def delete_documentation_cells(
-        self,
-        *,
-        tenant_id: str,
-        targets: Sequence[tuple[str, str]],
-    ) -> JsonDict:
-        """Delete exact unmanaged documentation cells or report a version conflict."""
         ...

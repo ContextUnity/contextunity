@@ -15,7 +15,7 @@ from contextunity.core.cell_source import (
     CellSourceSubject,
     DeleteCellSourceCommand,
     DocumentationPresentation,
-    DocumentationSourceRef,
+    DocumentSourceRef,
     KnowledgePresentation,
     KnowledgeSourceRef,
     NormalizationProfile,
@@ -93,13 +93,13 @@ def test_ingestion_source_and_presentation_unions_round_trip(
     assert cell_source_command_hash(command).startswith("sha256:")
 
 
-def test_documentation_source_requires_matching_strict_presentation() -> None:
+def test_documentation_source_requires_matching_typed_presentation() -> None:
     command = CellSourceCommand(
         schema="contextunity.cell-source-command/v1",
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id="_doc"),
         expected_revision_id=None,
-        source=DocumentationSourceRef(source_path="docs/architecture.md"),
+        source=DocumentSourceRef(source_path="docs/architecture.md"),
         scope_path="docs.architecture",
         visibility="tenant",
         normalization_profile=NormalizationProfile(
@@ -119,6 +119,27 @@ def test_documentation_source_requires_matching_strict_presentation() -> None:
         ),
     )
     assert decode_cell_source_command(command.model_dump(mode="json")) == command
+
+
+def test_public_cell_source_command_rejects_adapter_detail() -> None:
+    command = _command(
+        DocumentSourceRef(source_path="docs/guide.md"),
+        DocumentationPresentation(
+            source_path="docs/guide.md",
+            symbol="markdown:1",
+            doc_type="guide",
+        ),
+    ).model_dump(mode="json")
+    forged_record = {**command["records"][0], "adapter_detail": "base64:e30="}
+
+    with pytest.raises(ValueError, match="invalid Cell-source command"):
+        decode_cell_source_command({**command, "records": [forged_record]})
+
+
+@pytest.mark.parametrize("source_path", ("/docs/guide.md", "docs/../guide.md", "docs\\guide.md"))
+def test_documentation_source_path_must_be_normalized(source_path: str) -> None:
+    with pytest.raises(ValueError, match="normalized repository-relative POSIX path"):
+        DocumentSourceRef(source_path=source_path)
 
 
 def test_unknown_or_legacy_cell_source_payloads_reject() -> None:
@@ -149,8 +170,14 @@ def test_cell_source_wire_decoders_require_explicit_schema_discriminators() -> N
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id="tenant-a"),
         source=KnowledgeSourceRef(source_key="knowledge-a"),
+        scope_path=None,
         expected_revision_id=uuid4(),
     )
+    delete_payload = delete.model_dump(mode="json")
+    with pytest.raises(ValueError, match="invalid Cell-source delete"):
+        decode_delete_cell_source_command(
+            {key: value for key, value in delete_payload.items() if key != "scope_path"}
+        )
     with pytest.raises(ValueError, match="invalid Cell-source delete"):
         decode_delete_cell_source_command(
             {key: value for key, value in delete.model_dump(mode="json").items() if key != "schema"}
@@ -189,6 +216,7 @@ def test_cell_source_wire_decoders_reject_scalar_coercion() -> None:
             "ingestion_kind": "knowledge",
             "source_key": "knowledge-a",
         },
+        "scope_path": None,
         "expected_revision_id": str(uuid4()),
         "purge": "false",
     }

@@ -44,6 +44,31 @@ class ClaimedJob(TypedDict):
     lease_owner: str
 
 
+DocumentLifecycleOperation = Literal["create", "replace", "reactivate", "delete"]
+DocumentLifecycleOutcome = Literal["created", "replaced", "reactivated", "deleted"]
+DocumentLifecycleState = Literal["active", "deleted"]
+
+
+class DocumentLifecycleReceiptInput(TypedDict):
+    operation_id: str
+    document_key: str
+    input_revision: str
+    expected_revision_id: str | None
+    source_id: str
+    revision_id: str
+    previous_revision_id: str | None
+    operation: DocumentLifecycleOperation
+    outcome: DocumentLifecycleOutcome
+    state: DocumentLifecycleState
+
+
+class DocumentLifecycleReceipt(DocumentLifecycleReceiptInput):
+    workspace_id: str
+    job_id: str
+    receipt_sequence: int
+    accepted_at: float
+
+
 class JobStatus(TypedDict):
     job_id: str
     workspace_id: str
@@ -87,6 +112,11 @@ __all__ = [
     "DOCS_REFRESH_KIND",
     "DOCS_DELETE_KIND",
     "DOCS_RENAME_KIND",
+    "DocumentLifecycleOperation",
+    "DocumentLifecycleOutcome",
+    "DocumentLifecycleReceipt",
+    "DocumentLifecycleReceiptInput",
+    "DocumentLifecycleState",
     "TERMINAL_JOB_STATES",
     "ClaimedJob",
     "EnqueueResult",

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import override
 
 from contextunity.core import BrainClient, ContextUnit, get_contextunit_logger
-from contextunity.core.exceptions import ConfigurationError, SecurityError
+from contextunity.core.exceptions import ConfigurationError, PlatformServiceError, SecurityError
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.payload import get_json_dict, get_str
 from contextunity.core.search_cells import SearchCell, SearchScope
@@ -118,17 +118,25 @@ class BrainProvider(BaseProvider, IRead):
         source_type: str = "auto_extract",
         metadata: JsonDict | None = None,
     ) -> str:
-        """Ingest one document through Brain's explicit enrichment pipeline."""
-        return await self._client_for_tenant(tenant_id).ingest_document(
+        """Store one standalone Router-owned document Cell."""
+        result = await self._client_for_tenant(tenant_id).upsert_cell(
+            cell_kind="document",
             tenant_id=tenant_id,
             content=content,
             source_type=source_type,
             metadata=metadata,
         )
+        cell_id = get_str(result, "id")
+        if not cell_id:
+            raise PlatformServiceError(
+                "Brain UpsertCell omitted a cell id",
+                code="BRAIN_INVALID_RESPONSE",
+            )
+        return cell_id
 
     @override
     async def sink(self, unit: ContextUnit) -> None:
-        """Ingest a ContextUnit document through the canonical Brain API."""
+        """Store a ContextUnit as a standalone Router-owned document Cell."""
         tenant_id = get_str(unit.payload, "tenant_id")
         await self.upsert(
             get_str(unit.payload, "content"),

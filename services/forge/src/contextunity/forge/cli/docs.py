@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from typing import Annotated
 
@@ -14,46 +13,10 @@ from contextunity.forge.documentation.jobs import (
     enqueue_doc_rename_job,
     get_doc_job_status,
 )
-from contextunity.forge.jobs import worker as forge_jobs
-from contextunity.forge.lab.mcp.tools import docs as doc_queries
-from contextunity.forge.lab.mcp.tools import ingestion
 
 
 def _print_json(value: object) -> None:
     typer.echo(json.dumps(value, indent=2, default=str))
-
-
-async def run_worker_once(
-    *,
-    job_repository: object | None = None,
-    job_workspace: object | None = None,
-    job_registry: object | None = None,
-    job_owner: str | None = None,
-) -> bool:
-    """Deprecated docs CLI adapter for one generic Forge maintenance job."""
-    if job_repository is None or job_workspace is None or job_registry is None or job_owner is None:
-        return False
-    from contextunity.forge.jobs.registry import ForgeJobRegistry
-    from contextunity.forge.jobs.repository import ForgeJobRepository
-    from contextunity.forge.workspace.identity import LocalWorkspace
-
-    if (
-        not isinstance(job_repository, ForgeJobRepository)
-        or not isinstance(job_workspace, LocalWorkspace)
-        or not isinstance(job_registry, ForgeJobRegistry)
-    ):
-        raise TypeError("Invalid Forge jobs worker binding")
-    return await forge_jobs.run_worker_once(
-        job_repository=job_repository,
-        job_workspace=job_workspace,
-        job_registry=job_registry,
-        job_owner=job_owner,
-    )
-
-
-async def run_worker(*, once: bool, poll_seconds: float) -> None:
-    """Deprecated docs CLI alias for the canonical Forge jobs worker."""
-    await forge_jobs.run_worker(once=once, poll_seconds=poll_seconds)
 
 
 def _refresh_command(
@@ -115,29 +78,6 @@ def _status_command(job_id: str) -> None:
     _print_json(get_doc_job_status(job_id))
 
 
-def _worker_command(
-    once: Annotated[bool, typer.Option("--once", help="Drain current work and exit.")] = False,
-    poll_seconds: Annotated[float, typer.Option("--poll-seconds", min=0.1, max=60.0)] = 1.0,
-) -> None:
-    """Run the workspace-scoped single documentation writer."""
-    asyncio.run(run_worker(once=once, poll_seconds=poll_seconds))
-
-
-def _sources_command(
-    paths: Annotated[list[str] | None, typer.Option("--path")] = None,
-) -> None:
-    """Preview bounded filesystem sources outside MCP."""
-    _print_json(ingestion.list_doc_sources(paths=paths))
-
-
-def _staleness_command() -> None:
-    _print_json(asyncio.run(ingestion.check_staleness()))
-
-
-def _stats_command() -> None:
-    _print_json(asyncio.run(doc_queries.doc_stats()))
-
-
 def register(app: typer.Typer) -> object:
     """Register documentation maintenance under ``contextunity-forge docs``."""
     docs_app = typer.Typer(help="Maintain and inspect the Brain-backed _doc index.")
@@ -145,12 +85,8 @@ def register(app: typer.Typer) -> object:
     docs_app.command("delete")(_delete_command)
     docs_app.command("rename")(_rename_command)
     docs_app.command("status")(_status_command)
-    docs_app.command("worker")(_worker_command)
-    docs_app.command("sources")(_sources_command)
-    docs_app.command("staleness")(_staleness_command)
-    docs_app.command("stats")(_stats_command)
     app.add_typer(docs_app, name="docs")
     return docs_app
 
 
-__all__ = ["register", "run_worker", "run_worker_once"]
+__all__ = ["register"]

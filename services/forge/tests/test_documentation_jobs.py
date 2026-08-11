@@ -5,11 +5,17 @@ from __future__ import annotations
 import asyncio
 import time
 from pathlib import Path
+from uuid import UUID, uuid4
 
 import pytest
 
 from contextunity.forge.documentation import jobs as documentation_jobs
-from contextunity.forge.jobs.contracts import DOCS_RENAME_KIND, ClaimedJob
+from contextunity.forge.jobs.contracts import (
+    DOCS_RENAME_KIND,
+    ClaimedJob,
+    DocumentLifecycleReceipt,
+    DocumentLifecycleReceiptInput,
+)
 from contextunity.forge.jobs.errors import ForgeJobHandlerError
 from contextunity.forge.jobs.registry import ForgeJobRegistry
 from contextunity.forge.jobs.repository import ForgeJobRepository
@@ -26,6 +32,204 @@ def _workspace(tmp_path: Path) -> LocalWorkspace:
         workspace_root=tmp_path,
         cache_dir=cache,
         workspace_id="workspace-1",
+    )
+
+
+def test_document_lifecycle_operation_id_is_exact_uuid5_over_the_fenced_tuple() -> None:
+    operation_id = documentation_jobs.document_lifecycle_operation_id(
+        workspace_id="workspace-1",
+        job_id="11111111-1111-4111-8111-111111111111",
+        document_key="forge:workspace-1:docs/proof.md",
+        operation="create",
+        input_revision="a" * 64,
+    )
+
+    assert operation_id == UUID("1a7605fc-43a8-59c3-90ed-4a86cd413d1b")
+
+
+def test_exact_current_job_receipt_converges_after_post_receipt_crash() -> None:
+    claim: ClaimedJob = {
+        "job_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": "workspace-1",
+        "kind": "docs.refresh.v1",
+        "resource_key": "docs:refresh",
+        "revision": "request-revision",
+        "sequence": 1,
+        "payload": {},
+        "attempt": 2,
+        "max_attempts": 3,
+        "plan_digest": "plan",
+        "items_total": 1,
+        "items_completed": 0,
+        "items_failed": 0,
+        "lease_epoch": 2,
+        "lease_owner": "worker-2",
+    }
+    document_key = "forge:workspace-1:docs/proof.md"
+    input_revision = "a" * 64
+    operation_id = documentation_jobs.document_lifecycle_operation_id(
+        workspace_id=claim["workspace_id"],
+        job_id=claim["job_id"],
+        document_key=document_key,
+        operation="replace",
+        input_revision=input_revision,
+    )
+    receipt: DocumentLifecycleReceipt = {
+        "operation_id": str(operation_id),
+        "workspace_id": claim["workspace_id"],
+        "job_id": claim["job_id"],
+        "document_key": document_key,
+        "input_revision": input_revision,
+        "expected_revision_id": "22222222-2222-4222-8222-222222222222",
+        "source_id": "33333333-3333-4333-8333-333333333333",
+        "revision_id": "44444444-4444-4444-8444-444444444444",
+        "previous_revision_id": "22222222-2222-4222-8222-222222222222",
+        "operation": "replace",
+        "outcome": "replaced",
+        "state": "active",
+        "receipt_sequence": 2,
+        "accepted_at": 1.0,
+    }
+
+    assert documentation_jobs._receipt_completes_operation(
+        receipt,
+        claim=claim,
+        document_key=document_key,
+        operation="replace",
+        input_revision=input_revision,
+    )
+    receipt["job_id"] = "55555555-5555-4555-8555-555555555555"
+    assert not documentation_jobs._receipt_completes_operation(
+        receipt,
+        claim=claim,
+        document_key=document_key,
+        operation="replace",
+        input_revision=input_revision,
+    )
+
+
+def test_delete_retry_after_receipt_append_does_not_call_brain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = _workspace(tmp_path)
+    repository = ForgeJobRepository(workspace.cache_dir / "jobs.sqlite3")
+    queued = repository.enqueue(
+        workspace_id=workspace.workspace_id,
+        kind="docs.delete.v1",
+        resource_key="docs:delete",
+        revision="request-revision",
+        payload={"source_paths": ["docs/old.md"]},
+    )
+    claim = repository.claim(workspace_id=workspace.workspace_id, owner="worker-1")
+    assert claim is not None
+    document_key = "forge:workspace-1:docs/old.md"
+    input_revision = "a" * 64
+    operation_id = documentation_jobs.document_lifecycle_operation_id(
+        workspace_id=workspace.workspace_id,
+        job_id=queued["job_id"],
+        document_key=document_key,
+        operation="delete",
+        input_revision=input_revision,
+    )
+    receipt: DocumentLifecycleReceiptInput = {
+        "operation_id": str(operation_id),
+        "document_key": document_key,
+        "input_revision": input_revision,
+        "expected_revision_id": "22222222-2222-4222-8222-222222222222",
+        "source_id": "33333333-3333-4333-8333-333333333333",
+        "revision_id": "44444444-4444-4444-8444-444444444444",
+        "previous_revision_id": "22222222-2222-4222-8222-222222222222",
+        "operation": "delete",
+        "outcome": "deleted",
+        "state": "deleted",
+    }
+    repository.record_document_lifecycle_receipt(claim, receipt=receipt)
+    monkeypatch.setattr(
+        documentation_jobs.ingestion,
+        "open_brain_for_refresh",
+        lambda: pytest.fail("completed delete must not call Brain"),
+    )
+
+    asyncio.run(
+        documentation_jobs._delete_source(
+            "docs/old.md",
+            workspace,
+            claim=claim,
+            repository=repository,
+        )
+    )
+
+
+def test_forced_replace_retry_after_receipt_append_does_not_call_brain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = _workspace(tmp_path)
+    source = tmp_path / "docs" / "guide.md"
+    source.parent.mkdir()
+    source.write_text("# Guide\n", encoding="utf-8")
+    input_revision = documentation_jobs._source_revision(
+        workspace,
+        "docs/guide.md",
+        max_file_bytes=1024,
+    )
+    repository = ForgeJobRepository(workspace.cache_dir / "jobs.sqlite3")
+    queued = repository.enqueue(
+        workspace_id=workspace.workspace_id,
+        kind="docs.refresh.v1",
+        resource_key="docs:refresh",
+        revision="request-revision",
+        payload={"service": None, "force": True, "paths": [], "deleted_source_paths": []},
+    )
+    claim = repository.claim(workspace_id=workspace.workspace_id, owner="worker-1")
+    assert claim is not None
+    document_key = "forge:workspace-1:docs/guide.md"
+    operation_id = documentation_jobs.document_lifecycle_operation_id(
+        workspace_id=workspace.workspace_id,
+        job_id=queued["job_id"],
+        document_key=document_key,
+        operation="replace",
+        input_revision=input_revision,
+    )
+    receipt: DocumentLifecycleReceiptInput = {
+        "operation_id": str(operation_id),
+        "document_key": document_key,
+        "input_revision": input_revision,
+        "expected_revision_id": "22222222-2222-4222-8222-222222222222",
+        "source_id": "33333333-3333-4333-8333-333333333333",
+        "revision_id": "44444444-4444-4444-8444-444444444444",
+        "previous_revision_id": "22222222-2222-4222-8222-222222222222",
+        "operation": "replace",
+        "outcome": "replaced",
+        "state": "active",
+    }
+    repository.record_document_lifecycle_receipt(claim, receipt=receipt)
+    monkeypatch.setattr(
+        documentation_jobs.ingestion,
+        "get_config",
+        lambda: type("Config", (), {"librarian_max_file_bytes": 1024})(),
+    )
+    monkeypatch.setattr(
+        documentation_jobs.ingestion,
+        "open_brain_for_refresh",
+        lambda: pytest.fail("completed replacement must not call Brain"),
+    )
+    operation: documentation_jobs._Operation = {
+        "operation": "upsert",
+        "source_path": "docs/guide.md",
+        "path": str(source),
+        "service": "contextunity",
+        "source_group": "contextunity.docs",
+        "revision": input_revision,
+        "force": True,
+    }
+
+    asyncio.run(
+        documentation_jobs._upsert(
+            operation,
+            workspace,
+            claim=claim,
+            repository=repository,
+        )
     )
 
 
@@ -92,7 +296,6 @@ def test_documentation_rename_runs_delete_before_refresh_and_reports_progress(
                 "rel_path": "contextunity/docs/new.md",
                 "path": str(replacement),
                 "service": "contextunity.core",
-                "doc_type": "guide",
             }
         ],
     )
@@ -107,10 +310,10 @@ def test_documentation_rename_runs_delete_before_refresh_and_reports_progress(
     )
     effects: list[str] = []
 
-    async def delete(source_path: str, _workspace: LocalWorkspace) -> None:
+    async def delete(source_path: str, _workspace: LocalWorkspace, **_kwargs: object) -> None:
         effects.append(f"delete:{source_path}")
 
-    async def upsert(operation: object, _workspace: LocalWorkspace) -> None:
+    async def upsert(operation: object, _workspace: LocalWorkspace, **_kwargs: object) -> None:
         effects.append("upsert")
 
     monkeypatch.setattr(documentation_jobs, "_delete_source", delete)
@@ -155,13 +358,12 @@ def test_documentation_transient_failure_is_retried_by_generic_runner(
                 "source_path": "docs/a.md",
                 "path": "/tmp/a.md",
                 "service": "contextunity.core",
-                "doc_type": "guide",
                 "revision": "revision",
             }
         ],
     )
 
-    async def fail(_operation: object, _workspace: LocalWorkspace) -> None:
+    async def fail(_operation: object, _workspace: LocalWorkspace, **_kwargs: object) -> None:
         raise ForgeJobHandlerError("brain_unavailable", retryable=True)
 
     monkeypatch.setattr(documentation_jobs, "_upsert", fail)
@@ -273,7 +475,6 @@ def test_rename_delete_failure_prevents_replacement_refresh(
             "source_path": "docs/old.md",
             "path": "",
             "service": "",
-            "doc_type": "",
             "revision": "deleted:docs/old.md",
         },
         {
@@ -281,16 +482,15 @@ def test_rename_delete_failure_prevents_replacement_refresh(
             "source_path": "docs/new.md",
             "path": "/tmp/new.md",
             "service": "contextunity.core",
-            "doc_type": "guide",
             "revision": "new",
         },
     ]
     monkeypatch.setattr(documentation_jobs, "_operations", lambda *_args: operations)
 
-    async def fail_delete(_source: str, _workspace: LocalWorkspace) -> None:
+    async def fail_delete(_source: str, _workspace: LocalWorkspace, **_kwargs: object) -> None:
         raise ForgeJobHandlerError("source_recreated", retryable=False)
 
-    async def forbidden_upsert(*_args: object) -> None:
+    async def forbidden_upsert(*_args: object, **_kwargs: object) -> None:
         pytest.fail("replacement refresh must not run after delete failure")
 
     monkeypatch.setattr(documentation_jobs, "_delete_source", fail_delete)
@@ -349,7 +549,7 @@ def test_persisted_documentation_payload_is_revalidated_before_discovery(
 
 
 @pytest.mark.parametrize("paths", [None, []])
-def test_documentation_producer_rejects_empty_refresh(
+def test_documentation_producer_accepts_no_argument_refresh(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     paths: list[str] | None,
@@ -359,8 +559,8 @@ def test_documentation_producer_rejects_empty_refresh(
     monkeypatch.setattr(documentation_jobs, "resolve_job_workspace", lambda: workspace)
     monkeypatch.setattr(documentation_jobs, "open_job_repository", lambda _workspace: repo)
 
-    with pytest.raises(ForgeLabInvalidArgumentError, match="at least one source"):
-        documentation_jobs.enqueue_doc_refresh_job(service=None, force=False, paths=paths)
+    result = documentation_jobs.enqueue_doc_refresh_job(service=None, force=False, paths=paths)
+    assert result["status"] == "queued"
 
 
 def test_documentation_producer_canonicalizes_deletion_only_scope(
@@ -380,7 +580,7 @@ def test_documentation_producer_canonicalizes_deletion_only_scope(
     assert captured["payload"] == {
         "service": None,
         "force": False,
-        "paths": [],
+        "paths": None,
         "deleted_source_paths": ["docs/old.md"],
     }
 
@@ -401,7 +601,7 @@ def test_documentation_producer_accepts_deleted_service_markdown(
     assert captured["payload"] == {
         "service": None,
         "force": False,
-        "paths": [],
+        "paths": None,
         "deleted_source_paths": ["services/brain/README.md"],
     }
 
@@ -447,7 +647,7 @@ def test_documentation_worker_rejects_persisted_unscoped_refresh(
     monkeypatch.setattr(
         documentation_jobs.ingestion,
         "discover_docs_for_refresh",
-        lambda *_args: pytest.fail("unscoped payload must fail before discovery"),
+        lambda *_args: [],
     )
     result = repository.enqueue(
         workspace_id=workspace.workspace_id,
@@ -469,7 +669,7 @@ def test_documentation_worker_rejects_persisted_unscoped_refresh(
     )
     status = repository.status(workspace_id=workspace.workspace_id, job_id=result["job_id"])
     assert status["state"] == "failed"
-    assert status["error_code"] == "invalid_payload"
+    assert status["error_code"] == "workspace_changed"
 
 
 def test_documentation_worker_rejects_zero_source_service(
@@ -506,6 +706,179 @@ def test_documentation_worker_rejects_zero_source_service(
     assert status["error_code"] == "no_sources"
 
 
+def test_documentation_plan_rejects_any_source_without_strict_records(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    workspace = _workspace(tmp_path)
+    ordinary = tmp_path / "ordinary.py"
+    ordinary.write_text("def helper() -> None:\n    return None\n", encoding="utf-8")
+    empty = tmp_path / "empty.py"
+    empty.write_text("", encoding="utf-8")
+    configuration = tmp_path / "settings.py"
+    configuration.write_text("class AppConfig:\n    enabled: bool = True\n", encoding="utf-8")
+    monkeypatch.setattr(
+        documentation_jobs.ingestion,
+        "discover_docs_for_refresh",
+        lambda *_args: [
+            {
+                "rel_path": ordinary.name,
+                "path": str(ordinary),
+                "service": "contextunity.core",
+                "source_group": "contextunity.workspace",
+            },
+            {
+                "rel_path": configuration.name,
+                "path": str(configuration),
+                "service": "contextunity.core",
+                "source_group": "contextunity.workspace",
+            },
+            {
+                "rel_path": empty.name,
+                "path": str(empty),
+                "service": "contextunity.core",
+                "source_group": "contextunity.workspace",
+            },
+        ],
+    )
+    monkeypatch.setattr(
+        documentation_jobs.ingestion,
+        "get_config",
+        lambda: type(
+            "Config",
+            (),
+            {"monorepo_path": tmp_path, "librarian_max_file_bytes": 1024},
+        )(),
+    )
+    claim: ClaimedJob = {
+        "job_id": "11111111-1111-4111-8111-111111111111",
+        "workspace_id": workspace.workspace_id,
+        "kind": "docs.refresh.v1",
+        "resource_key": "docs:contextunity.core",
+        "revision": "request-revision",
+        "sequence": 1,
+        "payload": {
+            "service": "contextunity.core",
+            "force": True,
+            "paths": None,
+            "deleted_source_paths": [],
+        },
+        "attempt": 1,
+        "max_attempts": 3,
+        "plan_digest": None,
+        "items_total": 0,
+        "items_completed": 0,
+        "items_failed": 0,
+        "lease_epoch": 1,
+        "lease_owner": "worker-1",
+    }
+
+    with pytest.raises(ForgeJobHandlerError) as error:
+        documentation_jobs._operations(claim, workspace)
+
+    assert error.value.error_code == "invalid_source"
+    assert error.value.retryable is False
+
+
+def test_documentation_delete_rejects_symlinked_parent_before_receipt_lookup(
+    tmp_path: Path,
+) -> None:
+    workspace = _workspace(tmp_path)
+    repository = ForgeJobRepository(workspace.cache_dir / "jobs.sqlite3")
+    repository.enqueue(
+        workspace_id=workspace.workspace_id,
+        kind="docs.delete.v1",
+        resource_key="docs:delete",
+        revision="request-revision",
+        payload={"source_paths": ["docs/old.md"]},
+    )
+    claim = repository.claim(workspace_id=workspace.workspace_id, owner="worker-1")
+    assert claim is not None
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (tmp_path / "docs").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(ForgeJobHandlerError) as error:
+        asyncio.run(
+            documentation_jobs._delete_source(
+                "docs/old.md",
+                workspace,
+                claim=claim,
+                repository=repository,
+            )
+        )
+
+    assert error.value.error_code == "source_recreated"
+
+
+def test_documentation_delete_rechecks_absence_after_receipt_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    workspace = _workspace(tmp_path)
+    repository = ForgeJobRepository(workspace.cache_dir / "jobs.sqlite3")
+    repository.enqueue(
+        workspace_id=workspace.workspace_id,
+        kind="docs.delete.v1",
+        resource_key="docs:delete",
+        revision="request-revision",
+        payload={"source_paths": ["docs/recreated.md"]},
+    )
+    claim = repository.claim(workspace_id=workspace.workspace_id, owner="worker-1")
+    assert claim is not None
+    document_key = "forge:workspace-1:docs/recreated.md"
+    repository.record_document_lifecycle_receipt(
+        claim,
+        receipt={
+            "operation_id": str(uuid4()),
+            "document_key": document_key,
+            "input_revision": "a" * 64,
+            "expected_revision_id": None,
+            "source_id": str(uuid4()),
+            "revision_id": str(uuid4()),
+            "previous_revision_id": None,
+            "operation": "create",
+            "outcome": "created",
+            "state": "active",
+        },
+    )
+    original_lookup = repository.latest_document_lifecycle_receipt
+    recreated = tmp_path / "docs" / "recreated.md"
+
+    def recreate_after_lookup(
+        *, workspace_id: str, document_key: str
+    ) -> DocumentLifecycleReceipt | None:
+        receipt = original_lookup(
+            workspace_id=workspace_id,
+            document_key=document_key,
+        )
+        recreated.parent.mkdir()
+        recreated.write_text("# Recreated\n", encoding="utf-8")
+        return receipt
+
+    monkeypatch.setattr(
+        repository,
+        "latest_document_lifecycle_receipt",
+        recreate_after_lookup,
+    )
+    monkeypatch.setattr(
+        documentation_jobs.ingestion,
+        "open_brain_for_refresh",
+        lambda: pytest.fail("recreated source must block Brain deletion"),
+    )
+
+    with pytest.raises(ForgeJobHandlerError) as error:
+        asyncio.run(
+            documentation_jobs._delete_source(
+                "docs/recreated.md",
+                workspace,
+                claim=claim,
+                repository=repository,
+            )
+        )
+
+    assert error.value.error_code == "source_recreated"
+
+
 def test_documentation_force_is_part_of_worker_operation_plan(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -521,7 +894,6 @@ def test_documentation_force_is_part_of_worker_operation_plan(
                 "rel_path": "docs/a.md",
                 "path": str(source),
                 "service": "contextunity.docs",
-                "doc_type": "documentation",
             }
         ],
     )
@@ -566,14 +938,13 @@ def test_documentation_retry_rejects_changed_operation_plan(
                 "source_path": selected["source_path"],
                 "path": f"/tmp/{selected['source_path']}",
                 "service": "contextunity.core",
-                "doc_type": "guide",
                 "revision": selected["source_path"],
             }
         ]
 
     effects = {"count": 0}
 
-    async def transient(*_args: object) -> None:
+    async def transient(*_args: object, **_kwargs: object) -> None:
         effects["count"] += 1
         raise ForgeJobHandlerError("brain_unavailable", retryable=True)
 

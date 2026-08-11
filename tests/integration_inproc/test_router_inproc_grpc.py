@@ -79,7 +79,7 @@ async def test_execute_node_roundtrip(
     )
     monkeypatch.setattr(node_module, "_resolve_tenant_id", lambda token: "tenant-1")
     monkeypatch.setattr(node_module, "build_execution_token", lambda *args, **kwargs: args[0])
-    monkeypatch.setattr(finalizer_module, "log_execution_trace", _noop_log)
+    monkeypatch.setattr(finalizer_module, "finalize_terminal_trace", _noop_log)
     monkeypatch.setattr(runtime_evidence_module, "get_core_config", lambda: RouterConfig())
     verified_token = ContextToken(
         token_id="inproc-router-token",
@@ -145,7 +145,7 @@ async def test_execute_node_permission_denied(
     )
     monkeypatch.setattr(node_module, "_resolve_tenant_id", lambda token: "tenant-1")
     monkeypatch.setattr(node_module, "build_execution_token", lambda *args, **kwargs: args[0])
-    monkeypatch.setattr(finalizer_module, "log_execution_trace", _noop_log)
+    monkeypatch.setattr(finalizer_module, "finalize_terminal_trace", _noop_log)
     monkeypatch.setattr(
         node_module,
         "validate_dispatcher_access",

@@ -10,7 +10,7 @@ from contextunity.forge.auth import mcp as mcp_auth
 from contextunity.forge.mcp import server as mcp_server
 from contextunity.forge.mcp.server import _create_mcp
 
-READ_TOOLS = {"search_docs", "get_doc", "get_doc_job_status"}
+READ_TOOLS = {"get_doc_job_status"}
 WRITE_TOOLS = {"enqueue_doc_refresh", "enqueue_doc_delete", "enqueue_doc_rename"}
 EDGE_READ_TOOLS = {"traverse_cell_graph"}
 
@@ -99,7 +99,7 @@ def test_unknown_tool_and_missing_bearer_fail_closed(monkeypatch: pytest.MonkeyP
     assert "not authorized" in reason
 
     monkeypatch.undo()
-    allowed, reason = mcp_auth.check_mcp_tool_access(None, "search_docs")
+    allowed, reason = mcp_auth.check_mcp_tool_access(None, "get_doc_job_status")
     assert allowed is False
     assert "Authentication required" in reason
 

@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from functools import lru_cache
 from uuid import UUID
 
 from contextunity.core import get_contextunit_logger
@@ -36,6 +37,28 @@ _TABLE_RENAMES: tuple[tuple[str, str], ...] = (
 _COLUMN_RENAMES: tuple[tuple[str, str, str], ...] = (
     ("cells", "taxonomy_path", "scope_path"),
     ("cells", "node_kind", "cell_kind"),
+)
+
+_SOURCE_LIFECYCLE_TABLES = frozenset(
+    {"cell_sources", "cell_source_revisions", "cell_source_revision_cells"}
+)
+_SOURCE_LIFECYCLE_INDEXES = frozenset(
+    {
+        "idx_cells_source_revision",
+        "idx_cell_sources_lookup",
+        "idx_cell_source_revisions_source",
+        "idx_cell_source_revision_cells_source",
+    }
+)
+_SOURCE_LIFECYCLE_TRIGGERS = frozenset(
+    {
+        "cells_source_managed_immutable_guard",
+        "cell_source_revision_cells_provenance_insert_guard",
+        "cell_source_revisions_no_update",
+        "cell_source_revisions_no_delete",
+        "cell_source_revision_cells_no_update",
+        "cell_source_revision_cells_no_delete",
+    }
 )
 
 # Event Journal v0 columns (storage only — no public Event Journal RPCs yet),
@@ -135,6 +158,291 @@ def _rebuild_legacy_trace_table(db: sqlite3.Connection) -> None:
     db.execute("ALTER TABLE execution_traces_migrating RENAME TO execution_traces")
 
 
+def _quote_sqlite_identifier(identifier: str) -> str:
+    """Quote one SQLite identifier read from trusted schema metadata."""
+    return '"' + identifier.replace('"', '""') + '"'
+
+
+def _normalize_sqlite_schema_sql(value: str) -> str:
+    # sqlite_master preserves quoted literal bytes.  Case-folding the complete
+    # statement would change CHECK semantics (`'document'` != `'DOCUMENT'`).
+    return " ".join(value.split())
+
+
+def _sqlite_pragma_int(value: object) -> int:
+    if not isinstance(value, int):
+        raise sqlite3.IntegrityError("SQLite lifecycle metadata contains a non-integer key")
+    return value
+
+
+def _sqlite_lifecycle_objects(
+    db: sqlite3.Connection,
+) -> tuple[tuple[str, str, str, str], ...]:
+    expected_names = (
+        _SOURCE_LIFECYCLE_TABLES | _SOURCE_LIFECYCLE_INDEXES | _SOURCE_LIFECYCLE_TRIGGERS
+    )
+    placeholders = ", ".join("?" for _ in expected_names)
+    rows = db.execute(
+        f"""
+        SELECT type, name, tbl_name, sql
+        FROM sqlite_master
+        WHERE sql IS NOT NULL
+          AND (
+              name IN ({placeholders})
+              OR (tbl_name IN ('cell_sources', 'cell_source_revisions',
+                               'cell_source_revision_cells')
+                  AND type IN ('index', 'trigger'))
+          )
+        ORDER BY type, name
+        """,
+        tuple(sorted(expected_names)),
+    ).fetchall()
+    return tuple(
+        (str(kind), str(name), str(table_name), _normalize_sqlite_schema_sql(str(sql)))
+        for kind, name, table_name, sql in rows
+    )
+
+
+def _sqlite_foreign_key_groups(
+    db: sqlite3.Connection,
+) -> tuple[tuple[str, str, tuple[tuple[str, str], ...], str, str, str], ...]:
+    groups: list[tuple[str, str, tuple[tuple[str, str], ...], str, str, str]] = []
+    for table_name in ("cells", *sorted(_SOURCE_LIFECYCLE_TABLES)):
+        rows = db.execute(
+            f"PRAGMA foreign_key_list({_quote_sqlite_identifier(table_name)})"
+        ).fetchall()
+        grouped: dict[int, list[tuple[object, ...]]] = {}
+        for row in rows:
+            grouped.setdefault(_sqlite_pragma_int(row[0]), []).append(tuple(row))
+        for group_rows in grouped.values():
+            ordered = sorted(group_rows, key=lambda row: _sqlite_pragma_int(row[1]))
+            first = ordered[0]
+            groups.append(
+                (
+                    table_name,
+                    str(first[2]),
+                    tuple((str(row[3]), str(row[4])) for row in ordered),
+                    str(first[5]),
+                    str(first[6]),
+                    str(first[7]),
+                )
+            )
+    return tuple(sorted(groups))
+
+
+_CELLS_LIFECYCLE_COLUMNS = frozenset(
+    {
+        "id",
+        "tenant_id",
+        "user_id",
+        "source_id",
+        "source_revision_id",
+        "source_record_key",
+        "content_hash",
+        "visibility",
+    }
+)
+
+
+def _sqlite_cells_lifecycle_contract(
+    db: sqlite3.Connection,
+) -> (
+    tuple[
+        tuple[tuple[str, str, int, str | None, int, int], ...],
+        str,
+    ]
+    | None
+):
+    row = db.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cells'"
+    ).fetchone()
+    if row is None or not isinstance(row[0], str):
+        return None
+    columns: list[tuple[str, str, int, str | None, int, int]] = []
+    for column in db.execute("PRAGMA table_xinfo(cells)").fetchall():
+        name = column[1]
+        declared_type = column[2]
+        default_value = column[4]
+        if not isinstance(name, str) or name not in _CELLS_LIFECYCLE_COLUMNS:
+            continue
+        if not isinstance(declared_type, str):
+            raise sqlite3.IntegrityError(
+                "SQLite Cells lifecycle metadata contains a non-text declared type"
+            )
+        if default_value is not None and not isinstance(default_value, str):
+            raise sqlite3.IntegrityError(
+                "SQLite Cells lifecycle metadata contains a non-text default"
+            )
+        columns.append(
+            (
+                name,
+                declared_type,
+                _sqlite_pragma_int(column[3]),
+                default_value,
+                _sqlite_pragma_int(column[5]),
+                _sqlite_pragma_int(column[6]),
+            )
+        )
+    normalized = _normalize_sqlite_schema_sql(row[0])
+    marker = "CHECK ( (source_id IS NULL"
+    offset = normalized.find(marker)
+    if offset < 0:
+        return None
+    return tuple(sorted(columns)), normalized[offset:]
+
+
+@lru_cache(maxsize=1)
+def _canonical_sqlite_source_lifecycle() -> tuple[
+    tuple[tuple[str, str, str, str], ...],
+    tuple[tuple[str, str, tuple[tuple[str, str], ...], str, str, str], ...],
+    tuple[tuple[tuple[str, str, int, str | None, int, int], ...], str],
+]:
+    reference = sqlite3.connect(":memory:")
+    try:
+        reference.execute("PRAGMA foreign_keys = ON")
+        for statement in build_core_ddl():
+            reference.execute(statement)
+        cells_contract = _sqlite_cells_lifecycle_contract(reference)
+        if cells_contract is None:
+            raise RuntimeError("canonical cells lifecycle definition is missing")
+        return (
+            _sqlite_lifecycle_objects(reference),
+            _sqlite_foreign_key_groups(reference),
+            cells_contract,
+        )
+    finally:
+        reference.close()
+
+
+def _has_canonical_source_lifecycle(
+    db: sqlite3.Connection,
+    *,
+    table_names: set[str],
+) -> bool:
+    """Prove the complete SQLite-owned lifecycle shape before restart."""
+    if not _SOURCE_LIFECYCLE_TABLES.issubset(table_names) or "cells" not in table_names:
+        return False
+    expected_objects, expected_foreign_keys, expected_cells_contract = (
+        _canonical_sqlite_source_lifecycle()
+    )
+    if _sqlite_lifecycle_objects(db) != expected_objects:
+        return False
+    if _sqlite_foreign_key_groups(db) != expected_foreign_keys:
+        return False
+    if _sqlite_cells_lifecycle_contract(db) != expected_cells_contract:
+        return False
+    return db.execute("PRAGMA foreign_key_check").fetchone() is None
+
+
+def reject_legacy_documentation_for_clean_start(db: sqlite3.Connection) -> None:
+    """Stop before schema writes when a local database contains legacy docs.
+
+    A complete canonical aggregate is an already-cut-over database and remains
+    restartable.  Any earlier documentation Cell or source inventory has no
+    local adoption path: the user must start with a clean database.
+    """
+    schema_objects = {
+        str(row[0]): str(row[1])
+        for row in db.execute("SELECT name, type FROM sqlite_master").fetchall()
+    }
+    table_names = {name for name, kind in schema_objects.items() if kind == "table"}
+    marker = None
+    if "schema_meta" in table_names:
+        marker_row = db.execute(
+            "SELECT value FROM schema_meta WHERE key = ?",
+            ("canonical_document_clean_start",),
+        ).fetchone()
+        marker = str(marker_row[0]) if marker_row is not None else None
+    if marker == "v1" and _has_canonical_source_lifecycle(db, table_names=table_names):
+        return
+
+    for cell_table in ("cells", "knowledge_nodes"):
+        if cell_table not in table_names:
+            continue
+        columns = {
+            str(row[1])
+            for row in db.execute(
+                f"PRAGMA table_info({_quote_sqlite_identifier(cell_table)})"
+            ).fetchall()
+        }
+        predicates: list[str] = []
+        if "tenant_id" in columns:
+            predicates.append("tenant_id = '_doc'")
+        if "cell_kind" in columns:
+            predicates.append("cell_kind = 'documentation'")
+        if "node_kind" in columns:
+            predicates.append("node_kind = 'documentation'")
+        if "source_type" in columns:
+            predicates.append("source_type IN ('document', 'documentation')")
+        if predicates:
+            legacy_cell = db.execute(
+                f"SELECT 1 FROM {_quote_sqlite_identifier(cell_table)} "
+                f"WHERE {' OR '.join(predicates)} LIMIT 1"
+            ).fetchone()
+            if legacy_cell is not None:
+                raise sqlite3.IntegrityError(
+                    "legacy documentation cells block canonical clean start"
+                )
+
+    for table_name in (
+        "cell_sources",
+        "cell_source_revisions",
+        "cell_source_revision_cells",
+    ):
+        if table_name in schema_objects:
+            raise sqlite3.IntegrityError("legacy source inventory blocks canonical clean start")
+
+
+def _drop_legacy_source_id_indexes(db: sqlite3.Connection) -> None:
+    """Remove indexes bound to the released pre-lifecycle source-id meaning."""
+    index_rows = db.execute(
+        "SELECT name, sql FROM sqlite_master "
+        "WHERE type = 'index' AND tbl_name = 'cells' AND sql IS NOT NULL"
+    ).fetchall()
+    for index_name, index_sql in index_rows:
+        if not isinstance(index_name, str) or not isinstance(index_sql, str):
+            continue
+        if re.search(r"\bsource_id\b", index_sql) is not None:
+            db.execute(f"DROP INDEX {_quote_sqlite_identifier(index_name)}")
+
+
+def _move_legacy_cells_source_id_to_source_ref(
+    db: sqlite3.Connection,
+    *,
+    cells_columns: set[str],
+) -> None:
+    """Clear the released source-id meaning before installing aggregate provenance."""
+    has_revision = "source_revision_id" in cells_columns
+    has_record_key = "source_record_key" in cells_columns
+    if "source_id" not in cells_columns or (has_revision and has_record_key):
+        return
+    if has_revision or has_record_key:
+        raise sqlite3.IntegrityError("cells contains partial source lifecycle provenance")
+
+    db.execute("SAVEPOINT source_ref_cutover")
+    try:
+        has_source_ref = "source_ref" in cells_columns
+        if has_source_ref:
+            conflict = db.execute(
+                "SELECT 1 FROM cells "
+                "WHERE source_id IS NOT NULL AND source_ref IS NOT NULL AND source_id <> source_ref "
+                "LIMIT 1"
+            ).fetchone()
+            if conflict is not None:
+                raise sqlite3.IntegrityError("conflicting source provenance")
+            db.execute("UPDATE cells SET source_ref = source_id WHERE source_ref IS NULL")
+            _drop_legacy_source_id_indexes(db)
+            db.execute("ALTER TABLE cells DROP COLUMN source_id")
+        else:
+            _drop_legacy_source_id_indexes(db)
+            db.execute("ALTER TABLE cells RENAME COLUMN source_id TO source_ref")
+    except Exception:
+        db.execute("ROLLBACK TO source_ref_cutover")
+        db.execute("RELEASE source_ref_cutover")
+        raise
+    db.execute("RELEASE source_ref_cutover")
+
+
 def apply_preflight_renames(db: sqlite3.Connection) -> None:
     """Rename legacy tables/columns to canonical names, in place.
 
@@ -155,6 +463,8 @@ def apply_preflight_renames(db: sqlite3.Connection) -> None:
             db.execute(f"DROP TABLE {legacy_domain_table}")
             existing.discard(legacy_domain_table)
     for old, new in _TABLE_RENAMES:
+        if old in existing and new in existing:
+            raise sqlite3.IntegrityError(f"parallel legacy {old} and canonical {new}")
         if old in existing and new not in existing:
             db.execute(f"ALTER TABLE {old} RENAME TO {new}")
             existing.discard(old)
@@ -198,7 +508,9 @@ def apply_preflight_renames(db: sqlite3.Connection) -> None:
                 db.execute(f"ALTER TABLE execution_traces ADD COLUMN {column} {ddl}")
 
     if "cells" in existing:
-        cells_columns = {row[1] for row in db.execute("PRAGMA table_info(cells)").fetchall()}
+        cells_columns = {str(row[1]) for row in db.execute("PRAGMA table_info(cells)").fetchall()}
+        _move_legacy_cells_source_id_to_source_ref(db, cells_columns=cells_columns)
+        cells_columns = {str(row[1]) for row in db.execute("PRAGMA table_info(cells)").fetchall()}
         if "content_hash" not in cells_columns:
             db.execute("ALTER TABLE cells ADD COLUMN content_hash TEXT")
         if "source_ref" not in cells_columns:
@@ -220,12 +532,11 @@ def ensure_cell_source_lifecycle_cells(db: sqlite3.Connection) -> None:
     row = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='cells'").fetchone()
     if row is None:
         return
-    cells_sql = row[0] or ""
-    if (
-        "cell_source_revisions" in cells_sql
-        and "source_id IS NULL AND source_revision_id IS NULL AND source_record_key IS NULL"
-        in cells_sql
-    ):
+    table_names = {
+        str(entry[0])
+        for entry in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    }
+    if _has_canonical_source_lifecycle(db, table_names=table_names):
         return
     columns = {entry[1] for entry in db.execute("PRAGMA table_info(cells)").fetchall()}
     required = {"source_id", "source_revision_id", "source_record_key"}
@@ -264,7 +575,7 @@ def ensure_cell_source_lifecycle_cells(db: sqlite3.Connection) -> None:
                 cell_kind TEXT DEFAULT 'concept', source_type TEXT, source_id TEXT,
                 source_revision_id TEXT, source_record_key TEXT, source_ref TEXT,
                 title TEXT, content TEXT NOT NULL, struct_data TEXT, keywords_text TEXT,
-                scope_path TEXT, content_hash TEXT, confidence REAL NOT NULL DEFAULT 0.5,
+                scope_path TEXT, content_hash TEXT NOT NULL, confidence REAL NOT NULL DEFAULT 0.5,
                 visibility TEXT NOT NULL DEFAULT 'tenant' CHECK (visibility IN ('private','tenant','public')),
                 created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')),
                 CHECK ((source_id IS NULL AND source_revision_id IS NULL AND source_record_key IS NULL)
@@ -307,6 +618,37 @@ def ensure_cell_source_lifecycle_cells(db: sqlite3.Connection) -> None:
             )
             BEGIN
                 SELECT RAISE(ABORT, 'manifest Cell provenance does not match its source revision');
+            END
+            """
+        )
+        db.execute(
+            """
+            CREATE TRIGGER cells_source_managed_immutable_guard
+            BEFORE UPDATE ON cells
+            WHEN OLD.source_id IS NOT NULL
+              OR OLD.source_revision_id IS NOT NULL
+              OR OLD.source_record_key IS NOT NULL
+            BEGIN
+                SELECT CASE WHEN
+                    NEW.id IS NOT OLD.id
+                    OR NEW.tenant_id IS NOT OLD.tenant_id
+                    OR NEW.user_id IS NOT OLD.user_id
+                    OR NEW.cell_kind IS NOT OLD.cell_kind
+                    OR NEW.source_type IS NOT OLD.source_type
+                    OR NEW.source_ref IS NOT OLD.source_ref
+                    OR NEW.title IS NOT OLD.title
+                    OR NEW.content IS NOT OLD.content
+                    OR NEW.struct_data IS NOT OLD.struct_data
+                    OR NEW.keywords_text IS NOT OLD.keywords_text
+                    OR NEW.content_hash IS NOT OLD.content_hash
+                    OR NEW.scope_path IS NOT OLD.scope_path
+                    OR NEW.confidence IS NOT OLD.confidence
+                    OR NEW.visibility IS NOT OLD.visibility
+                    OR NEW.source_id IS NOT OLD.source_id
+                    OR NEW.source_revision_id IS NOT OLD.source_revision_id
+                    OR NEW.source_record_key IS NOT OLD.source_record_key
+                THEN RAISE(ABORT, 'source-managed Cell mutation requires lifecycle replacement')
+                END;
             END
             """
         )
@@ -730,7 +1072,7 @@ def build_core_ddl() -> list[str]:
             struct_data        TEXT,
             keywords_text      TEXT,
             scope_path         TEXT,
-            content_hash       TEXT,
+            content_hash       TEXT NOT NULL,
             confidence         REAL NOT NULL DEFAULT 0.5,
             visibility         TEXT NOT NULL DEFAULT 'tenant' CHECK (visibility IN ('private','tenant','public')),
             created_at         TEXT DEFAULT (datetime('now')),
@@ -819,6 +1161,10 @@ def build_core_ddl() -> list[str]:
             record_key   TEXT NOT NULL,
             cell_id      TEXT NOT NULL,
             content_hash TEXT NOT NULL,
+            reference_label TEXT,
+            reference_locator TEXT,
+            reference_anchor TEXT,
+            adapter_detail BLOB,
             PRIMARY KEY (revision_id, ordinal),
             UNIQUE (revision_id, record_key),
             UNIQUE (revision_id, cell_id),
@@ -845,6 +1191,35 @@ def build_core_ddl() -> list[str]:
         )
         BEGIN
             SELECT RAISE(ABORT, 'manifest Cell provenance does not match its source revision');
+        END
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS cells_source_managed_immutable_guard
+        BEFORE UPDATE ON cells
+        WHEN OLD.source_id IS NOT NULL
+          OR OLD.source_revision_id IS NOT NULL
+          OR OLD.source_record_key IS NOT NULL
+        BEGIN
+            SELECT CASE WHEN
+                NEW.id IS NOT OLD.id
+                OR NEW.tenant_id IS NOT OLD.tenant_id
+                OR NEW.user_id IS NOT OLD.user_id
+                OR NEW.cell_kind IS NOT OLD.cell_kind
+                OR NEW.source_type IS NOT OLD.source_type
+                OR NEW.source_ref IS NOT OLD.source_ref
+                OR NEW.title IS NOT OLD.title
+                OR NEW.content IS NOT OLD.content
+                OR NEW.struct_data IS NOT OLD.struct_data
+                OR NEW.keywords_text IS NOT OLD.keywords_text
+                OR NEW.content_hash IS NOT OLD.content_hash
+                OR NEW.scope_path IS NOT OLD.scope_path
+                OR NEW.confidence IS NOT OLD.confidence
+                OR NEW.visibility IS NOT OLD.visibility
+                OR NEW.source_id IS NOT OLD.source_id
+                OR NEW.source_revision_id IS NOT OLD.source_revision_id
+                OR NEW.source_record_key IS NOT OLD.source_record_key
+            THEN RAISE(ABORT, 'source-managed Cell mutation requires lifecycle replacement')
+            END;
         END
         """,
         """
@@ -1284,4 +1659,5 @@ __all__ = [
     "ensure_cell_source_lifecycle_cells",
     "ensure_cell_visibility_guards",
     "ensure_source_type_guards",
+    "reject_legacy_documentation_for_clean_start",
 ]

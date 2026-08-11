@@ -55,7 +55,7 @@ async def test_postgres_tenant_visible_cells_are_readable_but_not_mutable_by_oth
     source_id = uuid4()
     target_id = uuid4()
     try:
-        await store.ensure_schema()
+        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
         for cell_id, visibility in ((source_id, "tenant"), (target_id, "public")):
             await store.upsert_cell(
                 tenant_id="tenant-a",
@@ -144,7 +144,7 @@ async def test_postgres_private_cell_without_owner_is_not_visible_to_named_user(
     )
     cell_id = uuid4()
     try:
-        await store.ensure_schema()
+        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
         await store.upsert_cell(
             tenant_id="tenant-a",
             cell_id=str(cell_id),
@@ -184,7 +184,7 @@ async def test_postgres_revise_closes_corrupt_persisted_relation(
     source_id = uuid4()
     target_id = uuid4()
     try:
-        await store.ensure_schema()
+        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
         for cell_id in (source_id, target_id):
             await store.upsert_cell(
                 tenant_id="tenant-a",
@@ -270,7 +270,7 @@ async def test_postgres_concurrent_create_conflicts_remain_typed(
     )
     cell_ids = tuple(uuid4() for _ in range(4))
     try:
-        await store.ensure_schema()
+        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
         for cell_id in cell_ids:
             await store.upsert_cell(
                 tenant_id="tenant-a",
@@ -382,7 +382,7 @@ async def test_postgres_exact_create_and_revise_replay_preserve_command_bytes(
     )
     source_id, target_id = uuid4(), uuid4()
     try:
-        await store.ensure_schema()
+        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
         for cell_id in (source_id, target_id):
             await store.upsert_cell(
                 tenant_id="tenant-a",

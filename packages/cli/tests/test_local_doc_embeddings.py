@@ -120,6 +120,82 @@ async def test_doc_embedding_loop_claims_and_embeds_in_process(
     assert brain.closed is True
 
 
+def test_embedding_thread_stop_observes_writer_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import threading
+
+    from contextunity.cli.local import doc_embeddings
+
+    fail = threading.Event()
+    exited = threading.Event()
+
+    async def failed_loop(**kwargs: object) -> None:
+        on_ready = kwargs["on_ready"]
+        assert callable(on_ready)
+        on_ready()
+        try:
+            await asyncio.to_thread(fail.wait)
+            raise RuntimeError("embedding writer failed")
+        finally:
+            exited.set()
+
+    monkeypatch.setattr(doc_embeddings, "run_doc_embedding_loop", failed_loop)
+    handle = doc_embeddings.start_doc_embedding_thread()
+    fail.set()
+    assert exited.wait(timeout=1)
+
+    with pytest.raises(RuntimeError, match="embedding writer failed"):
+        handle.stop()
+
+
+def test_embedding_startup_timeout_joins_writer_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import threading
+
+    from contextunity.cli.local import doc_embeddings
+
+    real_event = threading.Event
+    events_created = 0
+    stopped = real_event()
+
+    class ImmediateTimeoutEvent:
+        def set(self) -> None:
+            return None
+
+        def wait(self, timeout: float | None = None) -> bool:
+            assert timeout == 10
+            return False
+
+    def event_factory() -> threading.Event | ImmediateTimeoutEvent:
+        nonlocal events_created
+        events_created += 1
+        if events_created == 2:
+            return ImmediateTimeoutEvent()
+        return real_event()
+
+    async def delayed_stop(**kwargs: object) -> None:
+        stop_requested = kwargs["stop_requested"]
+        assert callable(stop_requested)
+        while not stop_requested():
+            await asyncio.sleep(0.001)
+        await asyncio.sleep(0.05)
+        stopped.set()
+
+    monkeypatch.setattr(doc_embeddings.threading, "Event", event_factory)
+    monkeypatch.setattr(doc_embeddings, "run_doc_embedding_loop", delayed_stop)
+
+    try:
+        with pytest.raises(RuntimeError, match="did not become ready"):
+            doc_embeddings.start_doc_embedding_thread()
+        assert stopped.is_set()
+    finally:
+        assert stopped.wait(timeout=1)
+
+
 @pytest.mark.asyncio
 async def test_doc_embedding_loop_fails_closed_when_brain_gate_is_off(
     monkeypatch: pytest.MonkeyPatch,

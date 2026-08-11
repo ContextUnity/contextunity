@@ -12,6 +12,7 @@ from contextunity.core.cell_source import (
     DeleteCellSourceCommand,
     KnowledgeSourceRef,
 )
+from contextunity.core.config.env import read_credential
 from contextunity.core.parsing import json_dumps
 from pydantic import ValidationError
 
@@ -24,12 +25,27 @@ from contextunity.brain.source_lifecycle import SourceLifecycleUseCase
 def test_brain_postgres_dsn_is_canonical(monkeypatch):
     """POSTGRES_DSN is canonical for brain database connection."""
     reset_core_config()
+    monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
     monkeypatch.setenv("POSTGRES_DSN", "postgres-specific")
 
     cfg = get_core_config()
 
     assert cfg.postgres.dsn == "postgres-specific"
     reset_core_config()
+
+
+def test_brain_postgres_credential_directory_precedes_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    """Alembic and runtime resolve the same systemd credential authority."""
+    credential_dir = tmp_path / "credentials"
+    credential_dir.mkdir()
+    (credential_dir / "postgres_dsn").write_text("postgresql://credential-dsn\n", encoding="utf-8")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(credential_dir))
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://environment-dsn")
+
+    assert read_credential("postgres_dsn") == "postgresql://credential-dsn"
 
 
 def test_brain_synapses_rollout_flag_defaults_off_and_env_enables(monkeypatch):
@@ -259,6 +275,7 @@ async def test_source_purge_requires_c0_gate_and_explicit_allow_decision() -> No
         operation_id=UUID("00000000-0000-0000-0000-000000000004"),
         subject=CellSourceSubject(tenant_id="tenant-a"),
         source=KnowledgeSourceRef(source_key="purge-source"),
+        scope_path=None,
         expected_revision_id=UUID("11111111-1111-4111-8111-111111111111"),
         purge=True,
     )

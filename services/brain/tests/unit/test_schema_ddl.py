@@ -12,6 +12,7 @@ import pytest
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.storage.postgres.schema import (
     build_column_backfill_sql,
+    build_document_clean_start_preflight_sql,
     build_preflight_rename_sql,
     build_rls_sql,
     build_schema_sql,
@@ -57,6 +58,21 @@ class TestBuildSchemaSql:
         assert "source_id" in cells
         assert "source_revision_id" in cells
         assert "source_record_key" in cells
+
+    def test_canonical_restart_requires_the_source_managed_cell_guard(self) -> None:
+        sql = build_document_clean_start_preflight_sql(allow_existing_canonical_lifecycle=True)
+        assert "cells_source_managed_immutable_guard" in sql
+        assert "reject_source_managed_cell_payload_update" in sql
+        assert "NEW.content IS DISTINCT FROM OLD.content" in sql
+        assert "NEW.content_hash IS DISTINCT FROM OLD.content_hash" in sql
+        assert "NEW.source_revision_id IS DISTINCT FROM OLD.source_revision_id" in sql
+
+    def test_runtime_startup_requires_alembic_lifecycle(self) -> None:
+        sql = build_document_clean_start_preflight_sql(
+            allow_existing_canonical_lifecycle=True,
+            require_canonical_lifecycle=True,
+        )
+        assert "canonical lifecycle schema must be installed by Alembic migration 0031" in sql
 
 
 # ═══════════════════════════════════════════════════════════════════

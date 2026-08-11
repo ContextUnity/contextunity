@@ -8,6 +8,7 @@ content serialization — without gRPC or mocks.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TypedDict
 from uuid import UUID
 
 import pytest
@@ -21,12 +22,14 @@ from contextunity.core.sdk.conversation import (
     conversation_record_to_wire,
 )
 from contextunity.core.search_cells import (
+    CellKind,
     SearchCell,
     SearchCellsResult,
     SearchCellsSummary,
     SearchScope,
 )
 from contextunity.core.tokens import ContextToken
+from contextunity.core.types import ContextUnitPayload, JsonDict
 
 from contextunity.router.cortex.compiler.platform_tools.brain.executors import (
     brain_memory_read_executor,
@@ -46,12 +49,20 @@ from contextunity.router.cortex.compiler.platform_tools.brain.schemas import (
 # ── Fake BrainClient ──────────────────────────────────────────────────────
 
 
+class _UpsertCall(TypedDict):
+    tenant_id: str
+    cell_kind: CellKind
+    content: str
+    source_type: str
+    metadata: JsonDict | None
+
+
 class FakeBrainClient:
     """In-memory brain client satisfying _BrainClientProtocol."""
 
     def __init__(self):
         self.search_calls: list[dict] = []
-        self.upsert_calls: list[dict] = []
+        self.upsert_calls: list[_UpsertCall] = []
         self.append_conversation_record_calls: list[dict] = []
         self.query_conversation_history_calls: list[dict] = []
         self.query_cells_calls: list[dict] = []
@@ -83,22 +94,25 @@ class FakeBrainClient:
             summary=SearchCellsSummary(decision="applied", effective_scope=scope),
         )
 
-    async def ingest_document(
+    async def upsert_cell(
         self,
-        tenant_id: str,
+        *,
+        cell_kind: CellKind,
         content: str,
-        source_type: str,
-        metadata=None,
-    ) -> str:
+        tenant_id: str,
+        source_type: str = "manual",
+        metadata: JsonDict | None = None,
+    ) -> ContextUnitPayload:
         self.upsert_calls.append(
             {
                 "tenant_id": tenant_id,
+                "cell_kind": cell_kind,
                 "content": content,
                 "source_type": source_type,
                 "metadata": metadata,
             }
         )
-        return "doc-001"
+        return {"id": "doc-001"}
 
     async def append_conversation_record(
         self,
@@ -489,10 +503,11 @@ class TestBrainUpsertExecutor:
         assert "key" in fake_brain.upsert_calls[0]["content"]
 
     @pytest.mark.asyncio
-    async def test_public_caller_uses_manual_source_identity(self, fake_brain):
+    async def test_public_caller_uses_standalone_manual_cell(self, fake_brain):
         state = _state_with_token(final_output="doc")
         await brain_upsert_executor(state, BrainUpsertConfig(collection="my_collection"))
         assert fake_brain.upsert_calls[0]["source_type"] == "manual"
+        assert fake_brain.upsert_calls[0]["cell_kind"] == "document"
 
 
 # ── Tests: brain_traverse_cell_graph ─────────────────────────────────────

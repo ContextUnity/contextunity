@@ -7,8 +7,8 @@ Package: `contextunity.brain`
 Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
-Modules: `295`
-Public classes/functions/methods: `844`
+Modules: `307`
+Public classes/functions/methods: `889`
 
 ## `contextunity.brain`
 
@@ -224,6 +224,14 @@ main(ctx)
 
 CLI entry point. Backwards-compatible argument routing.
 
+### Function `publish_ingestion`
+
+```python
+publish_ingestion(assets_root: Path = {'arguments': ['...', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'exists', 'value': 'True'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'file_okay', 'value': 'False'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'resolve_path', 'value': 'True'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, tenant_id: str = {'arguments': ['...'], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, project_id: str = {'arguments': ['...'], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, scope_path: str | None = {'arguments': ['None'], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, bearer_credential: str = {'arguments': ["'brain_ingestion_service_bearer'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}) -> None
+```
+
+Publish complete admitted private-ingestion artifacts through Brain.
+
 ### Function `serve`
 
 ```python
@@ -289,6 +297,14 @@ class SearchCellsConfig
 ```
 
 Brain-owned gate and descendant-depth cap for canonical SearchCells.
+
+### Class `SourceLifecycleConfig`
+
+```python
+class SourceLifecycleConfig
+```
+
+C0 bounds and purge gate for the canonical source aggregate.
 
 ### Class `SynapsesConfig`
 
@@ -536,6 +552,30 @@ class EmbeddingError
 
 Failed to generate embeddings.
 
+### Class `SourceLifecycleStateError`
+
+```python
+class SourceLifecycleStateError
+```
+
+A source transition is forbidden from its persisted lifecycle state.
+
+### Class `SourceOperationConflictError`
+
+```python
+class SourceOperationConflictError
+```
+
+An operation UUID was replayed with different canonical command bytes.
+
+### Class `StaleSourceRevisionError`
+
+```python
+class StaleSourceRevisionError
+```
+
+A source transition did not name the exact current revision.
+
 ### Class `SynapseDecayDisabledError`
 
 ```python
@@ -573,28 +613,6 @@ UDB application calls are disabled by the Brain C0 rollout gate.
 Path: `services/brain/src/contextunity/brain/core/types.py`
 
 Core type definitions and utilities for contextunity.brain.
-
-## `contextunity.brain.docs_ingest`
-
-Path: `services/brain/src/contextunity/brain/docs_ingest.py`
-
-Brain-owned persistence adapter for documentation BrainCells.
-
-### Function `ingest_documentation_cell`
-
-```python
-ingest_documentation_cell(storage: BrainStorageProtocol, *, content: str, source_path: str, doc_type: str, phase: int, symbol: str | None = None, visibility: CellVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_VISIBILITY'}, documentation_visibility: DocumentationVisibility = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_DOCUMENTATION_VISIBILITY'}, lifecycle: str = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_LIFECYCLE'}, metadata: JsonDict | None = None) -> str
-```
-
-Upsert one documentation BrainCell under ``_doc``.
-
-### Function `ingest_documentation_sources`
-
-```python
-ingest_documentation_sources(storage: BrainStorageProtocol, sources: Sequence[DocumentationCellSource]) -> list[str]
-```
-
-Write validated documentation source records as BrainCells.
 
 ## `contextunity.brain.embedding_space`
 
@@ -647,48 +665,6 @@ evaluate(agent_func: MatchAgent) -> dict[str, float]
 ```
 
 Run evaluation against the provided agent function.
-
-## `contextunity.brain.ingest`
-
-Path: `services/brain/src/contextunity/brain/ingest.py`
-
-Module providing Module docstring is missing capabilities.
-
-### Class `IngestionService`
-
-```python
-class IngestionService
-```
-
-Handles the ETL pipeline for ingesting knowledge into contextunity.brain.
-
-### Class `TextEmbedder`
-
-```python
-class TextEmbedder
-```
-
-## `contextunity.brain.ingest.IngestionService`
-
-Path: `services/brain/src/contextunity/brain/ingest.py`
-
-### Function `ingest_document`
-
-```python
-ingest_document(content: str, metadata: JsonDict, *, tenant_id: str, embedder: TextEmbedder | None = None, user_id: str | None = None, source_type: str | None = None) -> str
-```
-
-Process and store one canonical text document.
-
-## `contextunity.brain.ingest.TextEmbedder`
-
-Path: `services/brain/src/contextunity/brain/ingest.py`
-
-### Function `embed_async`
-
-```python
-embed_async(text: str) -> list[float]
-```
 
 ## `contextunity.brain.ingestion`
 
@@ -1964,6 +1940,70 @@ urlopen_response(req: object, *, timeout: float) -> _HttpResponse
 
 ``urllib.request.urlopen`` with a typed response surface.
 
+## `contextunity.brain.ingestion.publication_receipts`
+
+Path: `services/brain/src/contextunity/brain/ingestion/publication_receipts.py`
+
+Atomic retry receipts for private-ingestion lifecycle publication.
+
+### Class `PublicationReceipt`
+
+```python
+class PublicationReceipt
+```
+
+## `contextunity.brain.ingestion.publication_receipts.PublicationReceipt`
+
+Path: `services/brain/src/contextunity/brain/ingestion/publication_receipts.py`
+
+### Function `from_result`
+
+```python
+from_result(cls, *, identity_hash: str, manifest_hash: str, operation_id: UUID, result: CellSourceResult) -> PublicationReceipt
+```
+
+### Function `load`
+
+```python
+load(cls, path: Path, *, identity_hash: str) -> PublicationReceipt | None
+```
+
+### Function `write`
+
+```python
+write(path: Path) -> None
+```
+
+## `contextunity.brain.ingestion.publisher`
+
+Path: `services/brain/src/contextunity/brain/ingestion/publisher.py`
+
+Fail-closed publication of admitted private-ingestion artifacts.
+
+### Class `PrivateIngestionClient`
+
+```python
+class PrivateIngestionClient
+```
+
+### Function `publish_private_ingestion`
+
+```python
+publish_private_ingestion(*, assets_root: Path, brain: PrivateIngestionClient, tenant_id: str, user_id: str | None = None, scope_path: str | None = None) -> tuple[CellSourceResult, ...]
+```
+
+Validate every staged artifact before publishing complete source groups.
+
+## `contextunity.brain.ingestion.publisher.PrivateIngestionClient`
+
+Path: `services/brain/src/contextunity/brain/ingestion/publisher.py`
+
+### Function `ingest_document`
+
+```python
+ingest_document(*, command: CellSourceCommand) -> CellSourceResult
+```
+
 ## `contextunity.brain.ingestion.settings`
 
 Path: `services/brain/src/contextunity/brain/ingestion/settings.py`
@@ -2468,22 +2508,6 @@ Path: `services/brain/src/contextunity/brain/payloads/knowledge.py`
 
 Payloads for Brain knowledge and canonical cell operations.
 
-### Class `DeleteDocumentationCellsPayload`
-
-```python
-class DeleteDocumentationCellsPayload
-```
-
-Payload for atomic, exact documentation-cell deletion.
-
-### Class `DocumentationDeleteTarget`
-
-```python
-class DocumentationDeleteTarget
-```
-
-One exact documentation cell/version target for atomic deletion.
-
 ### Class `GetCellPayload`
 
 ```python
@@ -2491,14 +2515,6 @@ class GetCellPayload
 ```
 
 Payload for GetCell RPC.
-
-### Class `IngestDocumentPayload`
-
-```python
-class IngestDocumentPayload
-```
-
-Closed document-ingestion request preserving enrichment semantics.
 
 ### Class `QueryCellsPayload`
 
@@ -3906,13 +3922,13 @@ Canonical BrainCell writes, document ingestion, and direct reads.
 
 Path: `services/brain/src/contextunity/brain/service/handlers/cell_write.py`
 
-### Function `DeleteDocumentationCells`
+### Function `DeleteDocument`
 
 ```python
-DeleteDocumentationCells(request, context)
+DeleteDocument(request, context)
 ```
 
-Delete exact `_doc` cells only when every observed hash still matches.
+Apply one exact source-head logical deletion through the aggregate owner.
 
 ### Function `GetCell`
 
@@ -3928,7 +3944,7 @@ Get one canonical BrainCell by id.
 IngestDocument(request, context)
 ```
 
-Run the explicit document enrichment and ingestion pipeline.
+Validate and atomically apply one complete canonical source revision.
 
 ### Function `QueryCells`
 
@@ -4726,6 +4742,162 @@ protect(request: ProtectExecutionTraceArtifactRequest) -> ProtectedExecutionTrac
 unprotect(request: UnprotectExecutionTraceArtifactRequest) -> UnprotectedExecutionTraceArtifact
 ```
 
+## `contextunity.brain.source_lifecycle`
+
+Path: `services/brain/src/contextunity/brain/source_lifecycle/__init__.py`
+
+Brain-owned validation and use case for canonical source aggregates.
+
+### Class `OperatorGateSourcePurgePolicy`
+
+```python
+class OperatorGateSourcePurgePolicy
+```
+
+Produce the internal purge decision resolved from the operator C0 gate.
+
+### Class `ResolvedAdapterEvidence`
+
+```python
+class ResolvedAdapterEvidence
+```
+
+Brain-owned immutable identity of an approved normalization adapter.
+
+### Class `SourceLifecycleUseCase`
+
+```python
+class SourceLifecycleUseCase
+```
+
+Single Brain owner for accepted source lifecycle transitions.
+
+### Class `SourcePurgePolicy`
+
+```python
+class SourcePurgePolicy
+```
+
+C0 policy seam; an absent or indeterminate decision denies purge.
+
+### Function `cell_kind_for_command`
+
+```python
+cell_kind_for_command(command: CellSourceCommand) -> CellKind
+```
+
+Use the existing tenant-owned Cell-kind projection for source records.
+
+### Function `cell_visibility_for_command`
+
+```python
+cell_visibility_for_command(command: CellSourceCommand) -> CellVisibility
+```
+
+### Function `ingestion_kind`
+
+```python
+ingestion_kind(command_source: object) -> str | None
+```
+
+### Function `record_content_hash`
+
+```python
+record_content_hash(*, command: CellSourceCommand, record: CellSourceRecord, producer_source_type: str) -> str
+```
+
+Use the canonical BrainCell hash policy for every revision-scoped Cell.
+
+### Function `record_metadata`
+
+```python
+record_metadata(*, command: CellSourceCommand, record: CellSourceRecord, source_id: str, revision_id: str) -> JsonDict
+```
+
+Build clean presentation metadata plus immutable lifecycle provenance.
+
+### Function `resolve_normalization_evidence`
+
+```python
+resolve_normalization_evidence(command: CellSourceCommand) -> ResolvedAdapterEvidence | None
+```
+
+Resolve trusted adapter evidence only from Brain's approved profile registry.
+
+### Function `source_family`
+
+```python
+source_family(command_source: object) -> str
+```
+
+### Function `source_identity_hash`
+
+```python
+source_identity_hash(command: CellSourceCommand | DeleteCellSourceCommand) -> str
+```
+
+Hash the complete authorized source identity, excluding display/content data.
+
+### Function `source_key`
+
+```python
+source_key(command_source: object) -> str
+```
+
+Project one strict source variant to its stable kind-owned key.
+
+### Function `validate_normalization_profile`
+
+```python
+validate_normalization_profile(command: CellSourceCommand) -> None
+```
+
+Accept only a registered normalization profile for the source's typed kind.
+
+### Function `validate_source_lifecycle_bounds`
+
+```python
+validate_source_lifecycle_bounds(command: CellSourceCommand, *, max_records: int, max_record_bytes: int, max_revision_bytes: int) -> None
+```
+
+Reject a command that exceeds the resolved Brain C0 limits.
+
+## `contextunity.brain.source_lifecycle.OperatorGateSourcePurgePolicy`
+
+Path: `services/brain/src/contextunity/brain/source_lifecycle/__init__.py`
+
+### Function `decide`
+
+```python
+decide(*, command: DeleteCellSourceCommand, producer_source_type: str) -> PurgeDecision
+```
+
+## `contextunity.brain.source_lifecycle.SourceLifecycleUseCase`
+
+Path: `services/brain/src/contextunity/brain/source_lifecycle/__init__.py`
+
+### Function `delete`
+
+```python
+delete(*, command: DeleteCellSourceCommand, producer_source_type: str) -> CellSourceResult
+```
+
+### Function `ingest`
+
+```python
+ingest(*, command: CellSourceCommand, producer_source_type: str) -> CellSourceResult
+```
+
+## `contextunity.brain.source_lifecycle.SourcePurgePolicy`
+
+Path: `services/brain/src/contextunity/brain/source_lifecycle/__init__.py`
+
+### Function `decide`
+
+```python
+decide(*, command: DeleteCellSourceCommand, producer_source_type: str) -> PurgeDecision
+```
+
 ## `contextunity.brain.storage`
 
 Path: `services/brain/src/contextunity/brain/storage/__init__.py`
@@ -4924,6 +5096,20 @@ validate_cell_edge_evidence(*, tenant_id: str, user_id: str | None, project_id: 
 validate_cell_edge_revision_targets(*, tenant_id: str, user_id: str | None, edge_ids: tuple[UUID, ...]) -> tuple[bool, ...]
 ```
 
+## `contextunity.brain.storage.currentness`
+
+Path: `services/brain/src/contextunity/brain/storage/currentness.py`
+
+Single backend-parity SQL predicate for public BrainCell currentness.
+
+### Function `cell_currentness_sql`
+
+```python
+cell_currentness_sql(cell_alias: str) -> str
+```
+
+Return the sole currentness predicate qualified by one fixed SQL alias.
+
 ## `contextunity.brain.storage.duckdb_store`
 
 Path: `services/brain/src/contextunity/brain/storage/duckdb_store.py`
@@ -5102,6 +5288,14 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/schema.py`
 
 Postgres schema DDL for knowledge store (pgvector + ltree).
 
+### Function `build_cell_source_bootstrap_backfill_sql`
+
+```python
+build_cell_source_bootstrap_backfill_sql() -> Sequence[str]
+```
+
+Add Cells columns required by source-lifecycle DDL before that DDL runs.
+
 ### Function `build_column_backfill_sql`
 
 ```python
@@ -5109,6 +5303,14 @@ build_column_backfill_sql() -> Sequence[str]
 ```
 
 Return ALTER TABLE statements that add columns missing from existing tables.
+
+### Function `build_document_clean_start_preflight_sql`
+
+```python
+build_document_clean_start_preflight_sql(*, allow_existing_canonical_lifecycle: bool, require_canonical_lifecycle: bool = False) -> str
+```
+
+Reject legacy state and optionally require a migration-owned lifecycle.
 
 ### Function `build_extension_sql`
 
@@ -5169,6 +5371,14 @@ acquire_mutation_locks(conn: PgConnection, lock_keys: set[str]) -> None
 ```
 
 Serialize absent-row identity and command claims in a global key order.
+
+### Function `lock_source_cell_lifecycle`
+
+```python
+lock_source_cell_lifecycle(conn: PgConnection, *, tenant_id: str, source_id: object, source_revision_id: object) -> bool
+```
+
+Lock a source aggregate without invoking generic Cell mutation policy.
 
 ### Function `reject`
 
@@ -5362,12 +5572,6 @@ Admin observability queries against the PostgreSQL Brain backend.
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/admin.py`
 
-### Function `delete_documentation_cells`
-
-```python
-delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
-```
-
 ### Function `get_analytics_summary`
 
 ```python
@@ -5475,10 +5679,10 @@ Close the connection pool.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}, allow_canonical_lifecycle_bootstrap: bool = False) -> None
 ```
 
-Ensure database schema and tables exist.
+Verify the migration-owned schema, with an explicit test bootstrap.
 
 ### Function `tenant_connection`
 
@@ -5569,14 +5773,6 @@ PostgreSQL implementation of canonical BrainCell operations.
 ## `contextunity.brain.storage.postgres.store.cells.CellsMixin`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/cells.py`
-
-### Function `delete_documentation_cells`
-
-```python
-delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
-```
-
-Atomically delete exact documentation chunks or preserve every chunk.
 
 ### Function `get_cell`
 
@@ -5762,6 +5958,14 @@ fetch_all(conn: PgConnection, query: str, params: Mapping[str, object]) -> list[
 
 Execute query and fetch all rows as dicts.
 
+### Function `fetch_all_raw`
+
+```python
+fetch_all_raw(conn: PgConnection, query: str, params: Mapping[str, object]) -> list[dict[str, object]]
+```
+
+Fetch rows without coercing PostgreSQL BYTEA into JSON-safe text.
+
 ### Function `fetch_cell_edge_command`
 
 ```python
@@ -5835,10 +6039,62 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[CellSearchResult]
+hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, current_only: bool = False) -> list[CellSearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle.py`
+
+Atomic canonical Cell-source aggregate persistence for PostgreSQL.
+
+### Class `SourceLifecycleMixin`
+
+```python
+class SourceLifecycleMixin
+```
+
+PostgreSQL implementation of source revision CAS, replay, and currentness.
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle.SourceLifecycleMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle.py`
+
+### Function `apply_cell_source_command`
+
+```python
+apply_cell_source_command(*, command: CellSourceCommand, producer_source_type: str) -> CellSourceResult
+```
+
+### Function `current_cell_ids`
+
+```python
+current_cell_ids(*, tenant_id: str, cell_ids: Sequence[str]) -> frozenset[str]
+```
+
+### Function `delete_cell_source`
+
+```python
+delete_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str) -> CellSourceResult
+```
+
+### Function `get_cell_source_replay`
+
+```python
+get_cell_source_replay(*, tenant_id: str, user_id: str | None, operation_id: str, command_hash: str, producer_source_type: str) -> CellSourceResult | None
+```
+
+Read one exact durable receipt before applying mutable C0 bounds.
+
+### Function `purge_cell_source`
+
+```python
+purge_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str, max_dependency_rows: int) -> CellSourceResult
+```
+
+Physically erase bounded Brain-owned source data and retain a purge receipt.
 
 ## `contextunity.brain.storage.postgres.store.synapses`
 
@@ -6194,14 +6450,6 @@ Canonical BrainCell persistence surface shared by service and admin stores.
 
 Path: `services/brain/src/contextunity/brain/storage/protocols/cells.py`
 
-### Function `delete_documentation_cells`
-
-```python
-delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
-```
-
-Atomically delete exact documentation cells or report a version conflict.
-
 ### Function `get_cell`
 
 ```python
@@ -6287,7 +6535,7 @@ get_embedding_status(*, tenant_id: str, cell_id: str, content_hash: str | None, 
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[CellSearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, current_only: bool = False) -> list[CellSearchResult]
 ```
 
 Execute a unified search combining vector similarity and keyword search.
@@ -6379,7 +6627,7 @@ Delete this tenant's execution traces older than the threshold.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}, allow_canonical_lifecycle_bootstrap: bool = False) -> None
 ```
 
 Create or migration-verify the database tables and indices.
@@ -6584,6 +6832,56 @@ update_synapse_q(*, tenant_id: str, synapse_id: str, q_action: float | None = No
 
 Update Q-values/fault/status on one tenant-owned Synapse.
 
+## `contextunity.brain.storage.protocols.source_lifecycle`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/source_lifecycle.py`
+
+Persistence port for the canonical Cell-source aggregate.
+
+### Class `CellSourceStorageProtocol`
+
+```python
+class CellSourceStorageProtocol
+```
+
+Atomic source transitions and the shared public-read currentness gate.
+
+## `contextunity.brain.storage.protocols.source_lifecycle.CellSourceStorageProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/source_lifecycle.py`
+
+### Function `apply_cell_source_command`
+
+```python
+apply_cell_source_command(*, command: CellSourceCommand, producer_source_type: str) -> CellSourceResult
+```
+
+### Function `current_cell_ids`
+
+```python
+current_cell_ids(*, tenant_id: str, cell_ids: Sequence[str]) -> frozenset[str]
+```
+
+Return only standalone or active-current source-managed Cell IDs.
+
+### Function `delete_cell_source`
+
+```python
+delete_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str) -> CellSourceResult
+```
+
+### Function `get_cell_source_replay`
+
+```python
+get_cell_source_replay(*, tenant_id: str, user_id: str | None, operation_id: str, command_hash: str, producer_source_type: str) -> CellSourceResult | None
+```
+
+### Function `purge_cell_source`
+
+```python
+purge_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str, max_dependency_rows: int) -> CellSourceResult
+```
+
 ## `contextunity.brain.storage.protocols.udb`
 
 Path: `services/brain/src/contextunity/brain/storage/protocols/udb.py`
@@ -6665,6 +6963,36 @@ resolve_debug_case(*, tenant_id: str, command: ResolveDebugCase) -> DebugCase
 ```
 
 Resolve a recovered case with revision CAS.
+
+## `contextunity.brain.storage.source_purge_receipts`
+
+Path: `services/brain/src/contextunity/brain/storage/source_purge_receipts.py`
+
+Typed matching for CellEdge replay receipts invalidated by source purge.
+
+### Function `encoded_payload_contains_cell_ids`
+
+```python
+encoded_payload_contains_cell_ids(value: object, cell_ids: frozenset[str]) -> bool
+```
+
+Decode one stored JSON/JSONB payload and inspect its typed value tree.
+
+### Function `payload_contains_cell_ids`
+
+```python
+payload_contains_cell_ids(value: object, cell_ids: frozenset[str]) -> bool
+```
+
+Return whether a decoded JSON payload names one of the purged Cells.
+
+### Function `receipt_payloads_contain_cell_ids`
+
+```python
+receipt_payloads_contain_cell_ids(payloads: Iterable[object], cell_ids: frozenset[str]) -> bool
+```
+
+Match a replay receipt when any canonical/result payload names a Cell.
 
 ## `contextunity.brain.storage.sqlite`
 
@@ -6924,12 +7252,6 @@ Admin observability queries against the local SQLite Brain backend.
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/admin_ops.py`
 
-### Function `delete_documentation_cells`
-
-```python
-delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
-```
-
 ### Function `get_analytics_summary`
 
 ```python
@@ -7093,14 +7415,6 @@ SQLite implementation of canonical BrainCell operations.
 ## `contextunity.brain.storage.sqlite.cells.CellsMixin`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/cells.py`
-
-### Function `delete_documentation_cells`
-
-```python
-delete_documentation_cells(*, tenant_id: str, targets: Sequence[tuple[str, str]]) -> JsonDict
-```
-
-Atomically delete exact documentation chunks or preserve every chunk.
 
 ### Function `get_cell`
 
@@ -7464,6 +7778,14 @@ ensure_cell_kind_guards(db) -> None
 
 Enforce the canonical CellKind domain on upgraded SQLite tables.
 
+### Function `ensure_cell_source_lifecycle_cells`
+
+```python
+ensure_cell_source_lifecycle_cells(db) -> None
+```
+
+Rebuild pre-v16 Cells so lifecycle provenance has its real constraints.
+
 ### Function `ensure_cell_visibility_guards`
 
 ```python
@@ -7479,6 +7801,14 @@ ensure_source_type_guards(db) -> None
 ```
 
 Enforce the bounded source-type domain on SQLite.
+
+### Function `reject_legacy_documentation_for_clean_start`
+
+```python
+reject_legacy_documentation_for_clean_start(db) -> None
+```
+
+Stop before schema writes when a local database contains legacy docs.
 
 ## `contextunity.brain.storage.sqlite.search`
 
@@ -7501,10 +7831,62 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[CellSearchResult]
+hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, current_only: bool = False) -> list[CellSearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
+
+## `contextunity.brain.storage.sqlite.source_lifecycle`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/source_lifecycle.py`
+
+Atomic canonical Cell-source aggregate persistence for SQLite.
+
+### Class `SourceLifecycleMixin`
+
+```python
+class SourceLifecycleMixin
+```
+
+SQLite implementation of source revision CAS, replay, and currentness.
+
+## `contextunity.brain.storage.sqlite.source_lifecycle.SourceLifecycleMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/source_lifecycle.py`
+
+### Function `apply_cell_source_command`
+
+```python
+apply_cell_source_command(*, command: CellSourceCommand, producer_source_type: str) -> CellSourceResult
+```
+
+### Function `current_cell_ids`
+
+```python
+current_cell_ids(*, tenant_id: str, cell_ids: Sequence[str]) -> frozenset[str]
+```
+
+### Function `delete_cell_source`
+
+```python
+delete_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str) -> CellSourceResult
+```
+
+### Function `get_cell_source_replay`
+
+```python
+get_cell_source_replay(*, tenant_id: str, user_id: str | None, operation_id: str, command_hash: str, producer_source_type: str) -> CellSourceResult | None
+```
+
+Read one exact durable receipt before applying mutable C0 bounds.
+
+### Function `purge_cell_source`
+
+```python
+purge_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str, max_dependency_rows: int) -> CellSourceResult
+```
+
+Physically erase bounded Brain-owned source data and retain a purge receipt.
 
 ## `contextunity.brain.storage.sqlite.store`
 
@@ -7535,7 +7917,7 @@ No-op — SQLite connections are per-call.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}, allow_canonical_lifecycle_bootstrap: bool = False) -> None
 ```
 
 Schema is ensured on ``__init__``.

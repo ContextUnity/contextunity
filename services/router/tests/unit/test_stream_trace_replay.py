@@ -37,8 +37,6 @@ def test_extract_state_update_accepts_non_json_row_values():
 def test_trace_metadata_preserves_steps_when_project_config_present():
     from uuid import uuid4
 
-    from contextunity.router.modules.tools import brain_trace_tools
-
     steps = [
         {
             "id": uuid4(),
@@ -55,7 +53,9 @@ def test_trace_metadata_preserves_steps_when_project_config_present():
             ],
         }
     ]
-    wire = brain_trace_tools._trace_metadata(
+    from contextunity.router.modules.tools.brain_trace_payloads import _trace_metadata
+
+    wire = _trace_metadata(
         metadata={
             "project_config": {"graph": object(), "nodes": [{"prompt_ref": "x"}]},
             "platform": "grpc",

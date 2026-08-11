@@ -199,8 +199,6 @@ def _metadata_filter_payload(value: SearchCellsMetadataFilter) -> dict[str, str]
     payload: dict[str, str] = {}
     if value.service is not None:
         payload["service"] = value.service
-    if value.doc_type is not None:
-        payload["doc_type"] = value.doc_type
     return payload
 
 

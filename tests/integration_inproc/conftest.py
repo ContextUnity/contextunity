@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import grpc
 import pytest
 from contextunity.core import ContextToken, TokenBuilder
+from contextunity.core.tokens import ProjectBound
 
 
 @pytest.fixture
@@ -246,7 +247,7 @@ async def brain_grpc_addr_postgres(
     )
     server: grpc.aio.Server | None = None
     try:
-        await storage.ensure_schema()
+        await storage.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
         servicer = BrainService(storage=storage)
         server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="")])
         brain_pb2_grpc.add_BrainServiceServicer_to_server(servicer, server)
@@ -297,6 +298,7 @@ def trace_token(token_builder: TokenBuilder) -> ContextToken:
     return token_builder.mint_root(
         user_ctx={},
         permissions=("trace:write",),
+        project_binding=ProjectBound("test-project"),
         allowed_tenants=("tenant-a",),
         ttl_s=3600.0,
     )

@@ -50,7 +50,7 @@ def test_agents_list(client: TestClient) -> None:
 
 
 def test_agent_detail(client: TestClient) -> None:
-    """GET /agents/{pk:int}/ — should return 200 or 401/403."""
+    """GET /agents/{agent_id}/ — should return 200 or 401/403."""
     resp = client.get("/agents/42/")
     assert resp.status_code in (200, 401, 403)
 

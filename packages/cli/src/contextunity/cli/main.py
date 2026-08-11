@@ -84,13 +84,7 @@ logger = get_contextunit_logger(__name__)
 
 
 @app.command()
-def up(
-    ctx: typer.Context,
-    mcp: Annotated[
-        bool | None,
-        typer.Option("--mcp/--no-mcp", help="Start or suppress the local Forge MCP server."),
-    ] = None,
-) -> None:
+def up(ctx: typer.Context) -> None:
     """Start local platform with config-driven Redis/Shield wiring."""
     config_dir = _cli_context(ctx).config_dir
     target = "local"
@@ -115,7 +109,7 @@ def up(
 
     if target == "local":
         console.print("[cyan]Resolved target: local up[/cyan]")
-        _local_up(mcp=mcp)
+        _local_up()
     elif target.startswith("stack:"):
         console.print(
             "[red]Error: Target '"
@@ -173,26 +167,41 @@ def local_up_command(
         str | None,
         typer.Option("--profile", help="Stored local operator profile used only for credential readiness."),
     ] = None,
-    mcp: Annotated[
-        bool | None,
-        typer.Option("--mcp/--no-mcp", help="Start or suppress the local Forge MCP server."),
-    ] = None,
 ) -> None:
     """Start the fully local, foreground platform supervisor."""
-    _local_up(profile=profile, mcp=mcp)
+    _local_up(profile=profile)
 
 
 @local_app.command("mcp")
-def local_mcp_command() -> None:
-    """Run Brain + Forge MCP over stdio for Codex and other local agent hosts."""
+def local_mcp_command(
+    http: Annotated[
+        bool,
+        typer.Option("--http", help="Expose Forge MCP over loopback HTTP instead of stdio."),
+    ] = False,
+) -> None:
+    """Run the dedicated local Brain + Forge MCP runtime."""
     from contextunity.cli.local.credentials_gate import ensure_local_auth_ready
-    from contextunity.cli.local.mcp import run_local_mcp_stdio
 
     ensure_local_auth_ready()
+    if http:
+        import asyncio
+
+        from contextunity.cli.local import LocalSupervisor
+        from contextunity.cli.local.dev_mode import dev_mode_enabled
+
+        supervisor = LocalSupervisor(dev_mode=dev_mode_enabled(), mcp_mode=True)
+        try:
+            asyncio.run(supervisor.run_mcp_forever())
+        except KeyboardInterrupt:
+            pass
+        return
+
+    from contextunity.cli.local.mcp import run_local_mcp_stdio
+
     raise typer.Exit(run_local_mcp_stdio())
 
 
-def _local_up(*, profile: str | None = None, mcp: bool | None = None) -> None:
+def _local_up(*, profile: str | None = None) -> None:
     """Run the foreground supervisor after preparing only its selected credential profile."""
     from contextunity.cli.local.credentials_gate import ensure_local_auth_ready
     from contextunity.cli.local.systemd import validate_local_profile_name
@@ -209,12 +218,9 @@ def _local_up(*, profile: str | None = None, mcp: bool | None = None) -> None:
 
     from contextunity.cli.local import LocalSupervisor
 
-    supervisor = LocalSupervisor(dev_mode=dev_mode, mcp_enabled=mcp)
+    supervisor = LocalSupervisor(dev_mode=dev_mode)
     try:
-        if mcp is True:
-            asyncio.run(supervisor.run_mcp_forever())
-        else:
-            asyncio.run(supervisor.run_forever())
+        asyncio.run(supervisor.run_forever())
     except KeyboardInterrupt:
         pass  # Handled inside supervisor
 

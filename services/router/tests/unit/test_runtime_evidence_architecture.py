@@ -18,7 +18,6 @@ EXECUTION_PACKAGE = ROUTER_PACKAGE / "service" / "mixins" / "execution"
 RUNTIME_SETUP = EXECUTION_PACKAGE / "runtime_evidence_setup.py"
 RUNTIME_FINALIZER = EXECUTION_PACKAGE / "runtime_evidence_finalizer.py"
 RUNTIME_RECORDER = ROUTER_PACKAGE / "modules" / "observability" / "runtime_run_recorder.py"
-TRACE_TRANSPORT = ROUTER_PACKAGE / "modules" / "tools" / "brain_trace_tools.py"
 
 EXECUTION_HANDLERS = (
     EXECUTION_PACKAGE / "agent.py",
@@ -79,7 +78,7 @@ def _trace_persistence_aliases(tree: ast.Module) -> tuple[set[str], set[str]]:
         )
         if is_trace_persistence_import and isinstance(node, ast.ImportFrom):
             for alias in node.names:
-                if alias.name == "log_execution_trace":
+                if alias.name == "finalize_terminal_trace":
                     functions.add(alias.asname or alias.name)
         elif isinstance(node, ast.Import):
             for alias in node.names:
@@ -93,7 +92,7 @@ def _calls_trace_persistence(tree: ast.Module, call: ast.Call) -> bool:
     name = _dotted_name(call.func)
     if name in functions:
         return True
-    return any(name == f"{module}.log_execution_trace" for module in modules)
+    return any(name == f"{module}.finalize_terminal_trace" for module in modules)
 
 
 def _is_recorder_none_guard(test: ast.expr) -> bool:
@@ -265,9 +264,9 @@ def test_trace_persistence_has_one_shared_finalizer_caller() -> None:
             if _calls_trace_persistence(tree, call):
                 callers.append((path, call))
 
-    assert callers, "runtime_evidence_finalizer must call trace_persistence.log_execution_trace"
+    assert callers, "runtime_evidence_finalizer must call trace_persistence.finalize_terminal_trace"
     assert {path for path, _ in callers} == {RUNTIME_FINALIZER}, (
-        "Only runtime_evidence_finalizer may call trace_persistence.log_execution_trace; "
+        "Only runtime_evidence_finalizer may call trace_persistence.finalize_terminal_trace; "
         f"found {_locations(callers)}"
     )
 
@@ -290,35 +289,24 @@ def test_secured_handlers_delegate_once_to_shared_finalizer() -> None:
         )
 
 
-def test_brain_log_trace_has_one_transport_authority() -> None:
+def test_router_has_no_legacy_brain_log_trace_transport() -> None:
     calls: list[tuple[Path, ast.Call]] = []
     for path, tree in _router_trees():
         for call in _calls(tree):
             if _call_basename(call) == "log_trace":
                 calls.append((path, call))
 
-    assert calls, "brain_trace_tools must remain the Brain log_trace transport authority"
-    assert {path for path, _ in calls} == {TRACE_TRANSPORT}, (
-        f"BrainClient.log_trace may only be called by brain_trace_tools; found {_locations(calls)}"
-    )
+    assert not calls, f"Router must not call legacy BrainClient.log_trace; found {_locations(calls)}"
 
 
-def test_gate_off_trace_owners_run_only_without_an_active_recorder() -> None:
-    violations: list[tuple[Path, ast.Call]] = []
+def test_graph_nodes_have_no_dynamic_terminal_trace_writer() -> None:
     owners: set[Path] = set()
     for path, tree in _router_trees():
         if not any(_is_dynamic_trace_tool_call(call) for call in _calls(tree)):
             continue
         owners.add(path)
-        visitor = _GatedTraceWriterVisitor(_is_dynamic_trace_tool_call)
-        visitor.visit(tree)
-        violations.extend((path, call) for call in visitor.unguarded)
 
-    assert owners == set(GATE_OFF_TRACE_OWNERS), (
-        "Dynamic Brain trace writers must remain the two characterized gate-off owners; "
+    assert owners == set(), (
+        "Graph/compiler nodes cannot resolve a second terminal Brain writer; "
         f"found {[path.relative_to(ROUTER_ROOT).as_posix() for path in sorted(owners)]}"
-    )
-    assert not violations, (
-        "Gate-off dispatcher/router_reflect tracing must be nested under an explicit "
-        f"active-recorder-is-None guard; found {_locations(violations)}"
     )

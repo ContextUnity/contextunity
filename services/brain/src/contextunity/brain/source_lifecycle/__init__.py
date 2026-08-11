@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from hashlib import sha256
 from typing import Literal, Protocol
 
@@ -15,7 +16,7 @@ from contextunity.core.cell_source import (
     CellSourceRecord,
     CellSourceResult,
     DeleteCellSourceCommand,
-    DocumentationSourceRef,
+    DocumentSourceRef,
     KnowledgeSourceRef,
     QaSourceRef,
     VideoSourceRef,
@@ -31,13 +32,40 @@ from contextunity.core.types import JsonDict
 from contextunity.brain.core.exceptions import BrainValidationError, SourceLifecycleStateError
 from contextunity.brain.storage.contracts import BrainStorageProtocol
 
-_NORMALIZATION_PROFILES: dict[tuple[str, str], tuple[str, str | None]] = {
-    ("knowledge", "1.0.0"): ("ingestion", "knowledge"),
-    ("book", "1.0.0"): ("ingestion", "book"),
-    ("qa", "1.0.0"): ("ingestion", "qa"),
-    ("video", "1.0.0"): ("ingestion", "video"),
-    ("web", "1.0.0"): ("ingestion", "web"),
-    ("documentation-symbols", "1.0.0"): ("documentation", None),
+
+@dataclass(frozen=True)
+class ResolvedAdapterEvidence:
+    """Brain-owned immutable identity of an approved normalization adapter."""
+
+    name: str
+    version: str
+    digest: str
+
+
+@dataclass(frozen=True)
+class _NormalizationProfileAuthority:
+    source_family: str
+    ingestion_kind: str | None
+    adapter_evidence: ResolvedAdapterEvidence | None = None
+
+
+_FORGE_DOCUMENT_ADAPTER_EVIDENCE = ResolvedAdapterEvidence(
+    name="forge-document-normalizer",
+    version="1.0.0",
+    digest="sha256:" + sha256(b"forge-document-normalizer/v1").hexdigest(),
+)
+
+_NORMALIZATION_PROFILES: dict[tuple[str, str], _NormalizationProfileAuthority] = {
+    ("knowledge", "1.0.0"): _NormalizationProfileAuthority("ingestion", "knowledge"),
+    ("book", "1.0.0"): _NormalizationProfileAuthority("ingestion", "book"),
+    ("qa", "1.0.0"): _NormalizationProfileAuthority("ingestion", "qa"),
+    ("video", "1.0.0"): _NormalizationProfileAuthority("ingestion", "video"),
+    ("web", "1.0.0"): _NormalizationProfileAuthority("ingestion", "web"),
+    ("documentation-symbols", "1.0.0"): _NormalizationProfileAuthority(
+        "documentation",
+        None,
+        _FORGE_DOCUMENT_ADAPTER_EVIDENCE,
+    ),
 }
 
 type PurgeDecision = Literal["allow", "deny", "unknown"]
@@ -65,20 +93,42 @@ class _UnknownSourcePurgePolicy:
         return "unknown"
 
 
-def validate_normalization_profile(command: CellSourceCommand) -> None:
-    """Accept only a registered normalization profile for the source's typed kind."""
+class OperatorGateSourcePurgePolicy:
+    """Produce the internal purge decision resolved from the operator C0 gate."""
+
+    def __init__(self, *, enabled: bool) -> None:
+        self._enabled = enabled
+
+    async def decide(
+        self,
+        *,
+        command: DeleteCellSourceCommand,
+        producer_source_type: str,
+    ) -> PurgeDecision:
+        del command, producer_source_type
+        return "allow" if self._enabled else "deny"
+
+
+def resolve_normalization_evidence(command: CellSourceCommand) -> ResolvedAdapterEvidence | None:
+    """Resolve trusted adapter evidence only from Brain's approved profile registry."""
     profile = (
         command.normalization_profile.profile_id,
         command.normalization_profile.profile_version,
     )
-    expected = _NORMALIZATION_PROFILES.get(profile)
-    if expected is None:
+    authority = _NORMALIZATION_PROFILES.get(profile)
+    if authority is None:
         raise BrainValidationError(message="Unsupported normalization profile")
     actual = (source_family(command.source), ingestion_kind(command.source))
-    if actual != expected:
+    if actual != (authority.source_family, authority.ingestion_kind):
         raise BrainValidationError(
             message="Normalization profile does not match the source family and ingestion kind"
         )
+    return authority.adapter_evidence
+
+
+def validate_normalization_profile(command: CellSourceCommand) -> None:
+    """Accept only a registered normalization profile for the source's typed kind."""
+    resolve_normalization_evidence(command)
 
 
 def source_key(command_source: object) -> str:
@@ -93,13 +143,13 @@ def source_key(command_source: object) -> str:
         return command_source.video_id
     if isinstance(command_source, WebSourceRef):
         return command_source.crawl_seed_url
-    if isinstance(command_source, DocumentationSourceRef):
+    if isinstance(command_source, DocumentSourceRef):
         return command_source.source_path
     raise BrainValidationError(message="Unknown Cell-source variant")
 
 
 def source_family(command_source: object) -> str:
-    return "documentation" if isinstance(command_source, DocumentationSourceRef) else "ingestion"
+    return "documentation" if isinstance(command_source, DocumentSourceRef) else "ingestion"
 
 
 def ingestion_kind(command_source: object) -> str | None:
@@ -108,12 +158,12 @@ def ingestion_kind(command_source: object) -> str | None:
         KnowledgeSourceRef | BookSourceRef | QaSourceRef | VideoSourceRef | WebSourceRef,
     ):
         return command_source.ingestion_kind
-    if isinstance(command_source, DocumentationSourceRef):
+    if isinstance(command_source, DocumentSourceRef):
         return None
     raise BrainValidationError(message="Unknown Cell-source variant")
 
 
-def source_identity_hash(command: CellSourceCommand) -> str:
+def source_identity_hash(command: CellSourceCommand | DeleteCellSourceCommand) -> str:
     """Hash the complete authorized source identity, excluding display/content data."""
     identity: JsonDict = {
         "tenant_id": command.subject.tenant_id,
@@ -280,14 +330,17 @@ class SourceLifecycleUseCase:
 
 
 __all__ = [
+    "OperatorGateSourcePurgePolicy",
     "SourceLifecycleUseCase",
     "SourcePurgePolicy",
     "PurgeDecision",
+    "ResolvedAdapterEvidence",
     "cell_kind_for_command",
     "cell_visibility_for_command",
     "ingestion_kind",
     "record_content_hash",
     "record_metadata",
+    "resolve_normalization_evidence",
     "source_family",
     "source_identity_hash",
     "source_key",

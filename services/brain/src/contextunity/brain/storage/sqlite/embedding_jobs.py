@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ..embedding_jobs import (
     EmbeddingJobStatus,
@@ -35,13 +36,14 @@ class EmbeddingJobsMixin(SqliteConnectionMixin):
         content_hash: str,
         attempt: int,
         error_code: str | None = None,
-    ) -> None:
+    ) -> bool:
         row = conn.execute(
-            "SELECT struct_data FROM cells WHERE tenant_id = ? AND id = ?",
-            (tenant_id, cell_id),
+            "SELECT struct_data FROM cells WHERE tenant_id = ? AND id = ? AND content_hash = ? "
+            f"AND {CELL_CURRENTNESS_SQL}",
+            (tenant_id, cell_id, content_hash),
         ).fetchone()
         if row is None:
-            return
+            return False
         metadata = dict(json_dict_field(row["struct_data"]))
         metadata.update(
             embedding_metadata(
@@ -54,11 +56,14 @@ class EmbeddingJobsMixin(SqliteConnectionMixin):
         )
         if error_code is None:
             metadata.pop("embedding_error_code", None)
-        conn.execute(
+        updated = conn.execute(
             "UPDATE cells SET struct_data = ?, updated_at = datetime('now') "
-            "WHERE tenant_id = ? AND id = ?",
-            (json_dumps(metadata) or "{}", tenant_id, cell_id),
+            "WHERE tenant_id = ? AND id = ? AND content_hash = ? "
+            "AND source_id IS NULL AND source_revision_id IS NULL AND source_record_key IS NULL "
+            f"AND {CELL_CURRENTNESS_SQL}",
+            (json_dumps(metadata) or "{}", tenant_id, cell_id, content_hash),
         )
+        return updated.rowcount == 1
 
     async def enqueue_embedding_job(
         self,
@@ -73,7 +78,8 @@ class EmbeddingJobsMixin(SqliteConnectionMixin):
         conn = self._get_connection()
         try:
             cell = conn.execute(
-                "SELECT content_hash FROM cells WHERE tenant_id = ? AND id = ?",
+                "SELECT content_hash FROM cells WHERE tenant_id = ? AND id = ? "
+                f"AND {CELL_CURRENTNESS_SQL}",
                 (tenant_id, cell_id),
             ).fetchone()
             if cell is None:
@@ -172,12 +178,32 @@ class EmbeddingJobsMixin(SqliteConnectionMixin):
         conn = self._get_connection()
         try:
             conn.execute("BEGIN IMMEDIATE")
-            now = datetime.now(UTC)
-            rows = conn.execute(
-                "SELECT job_id, cell_id, content_hash, profile, attempt FROM cell_embedding_jobs "
+            conn.execute(
+                "UPDATE cell_embedding_jobs SET status = 'skipped', "
+                "error_code = 'content_superseded', lease_id = NULL, lease_until = NULL, "
+                "updated_at = datetime('now') "
                 "WHERE tenant_id = ? AND (status = 'pending' OR "
                 "(status = 'processing' AND lease_until < ?)) "
-                "ORDER BY created_at LIMIT ?",
+                "AND NOT EXISTS ("
+                "SELECT 1 FROM cells WHERE cells.tenant_id = cell_embedding_jobs.tenant_id "
+                "AND cells.id = cell_embedding_jobs.cell_id "
+                "AND cells.content_hash = cell_embedding_jobs.content_hash "
+                f"AND {CELL_CURRENTNESS_SQL})",
+                (tenant_id, datetime.now(UTC).isoformat()),
+            )
+            now = datetime.now(UTC)
+            rows = conn.execute(
+                "SELECT cell_embedding_jobs.job_id, cell_embedding_jobs.cell_id, "
+                "cell_embedding_jobs.content_hash, cell_embedding_jobs.profile, "
+                "cell_embedding_jobs.attempt FROM cell_embedding_jobs "
+                "JOIN cells ON cells.tenant_id = cell_embedding_jobs.tenant_id "
+                "AND cells.id = cell_embedding_jobs.cell_id "
+                "AND cells.content_hash = cell_embedding_jobs.content_hash "
+                "WHERE cell_embedding_jobs.tenant_id = ? AND "
+                "(cell_embedding_jobs.status = 'pending' OR "
+                "(cell_embedding_jobs.status = 'processing' AND cell_embedding_jobs.lease_until < ?)) "
+                f"AND {CELL_CURRENTNESS_SQL} "
+                "ORDER BY cell_embedding_jobs.created_at LIMIT ?",
                 (tenant_id, now.isoformat(), limit),
             ).fetchall()
             leased: list[JsonDict] = []
@@ -225,15 +251,18 @@ class EmbeddingJobsMixin(SqliteConnectionMixin):
         """Persist a vector and mark a valid lease ready atomically."""
         conn = self._get_connection()
         try:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT cell_id, content_hash, profile, attempt, status FROM cell_embedding_jobs "
                 "WHERE tenant_id = ? AND job_id = ? AND lease_id = ?",
                 (tenant_id, job_id, lease_id),
             ).fetchone()
             if row is None or row["status"] != "processing":
+                conn.rollback()
                 return {"status": "rejected", "reason_code": "stale_lease"}
             cell = conn.execute(
-                "SELECT content_hash FROM cells WHERE tenant_id = ? AND id = ?",
+                "SELECT content_hash FROM cells WHERE tenant_id = ? AND id = ? "
+                f"AND {CELL_CURRENTNESS_SQL}",
                 (tenant_id, row["cell_id"]),
             ).fetchone()
             if cell is None or cell["content_hash"] != row["content_hash"]:
@@ -384,6 +413,7 @@ class EmbeddingJobsMixin(SqliteConnectionMixin):
         """Apply one terminal or retryable transition after validating a lease."""
         conn = self._get_connection()
         try:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT cell_id, content_hash, profile, attempt, status FROM cell_embedding_jobs "
                 "WHERE tenant_id = ? AND job_id = ?",
@@ -405,8 +435,9 @@ class EmbeddingJobsMixin(SqliteConnectionMixin):
                     (tenant_id, job_id, lease_id),
                 ).fetchone()
             ):
+                conn.rollback()
                 return {"status": "rejected", "reason_code": "stale_lease"}
-            self._embedding_meta(
+            updated = self._embedding_meta(
                 conn,
                 tenant_id=tenant_id,
                 cell_id=row["cell_id"],
@@ -416,6 +447,15 @@ class EmbeddingJobsMixin(SqliteConnectionMixin):
                 attempt=row["attempt"],
                 error_code=error_code,
             )
+            if not updated:
+                conn.execute(
+                    "UPDATE cell_embedding_jobs SET status = 'skipped', "
+                    "error_code = 'content_superseded', lease_id = NULL, lease_until = NULL, "
+                    "updated_at = datetime('now') WHERE job_id = ?",
+                    (job_id,),
+                )
+                conn.commit()
+                return {"status": "skipped", "reason_code": "content_superseded"}
             conn.execute(
                 "UPDATE cell_embedding_jobs SET status = ?, error_code = ?, "
                 "lease_id = NULL, lease_until = NULL, updated_at = datetime('now') WHERE job_id = ?",
@@ -437,14 +477,21 @@ class EmbeddingJobsMixin(SqliteConnectionMixin):
         conn = self._get_connection()
         try:
             query = (
-                "SELECT job_id, content_hash, status, attempt, error_code FROM cell_embedding_jobs "
+                "SELECT cell_embedding_jobs.job_id, cell_embedding_jobs.content_hash, "
+                "cell_embedding_jobs.status, cell_embedding_jobs.attempt, cell_embedding_jobs.error_code "
+                "FROM cell_embedding_jobs "
+                "JOIN cells ON cells.tenant_id = cell_embedding_jobs.tenant_id "
+                "AND cells.id = cell_embedding_jobs.cell_id "
             )
-            query += "WHERE tenant_id = ? AND cell_id = ? AND profile = ?"
+            query += (
+                "WHERE cell_embedding_jobs.tenant_id = ? AND cell_embedding_jobs.cell_id = ? "
+                f"AND cell_embedding_jobs.profile = ? AND {CELL_CURRENTNESS_SQL}"
+            )
             params: list[object] = [tenant_id, cell_id, profile]
             if content_hash:
-                query += " AND content_hash = ?"
+                query += " AND cell_embedding_jobs.content_hash = ?"
                 params.append(content_hash)
-            query += " ORDER BY created_at DESC LIMIT 1"
+            query += " ORDER BY cell_embedding_jobs.created_at DESC LIMIT 1"
             row = conn.execute(query, params).fetchone()
             if row is None:
                 return {"status": "missing", "cell_id": cell_id, "profile": profile}

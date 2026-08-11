@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
+
 import pytest
+
+import contextunity.brain.storage.sqlite.synapses as sqlite_synapses
 
 from ._storage_parity_support import (
     OTHER_TENANT,
@@ -183,6 +188,57 @@ class SynapsesParityMixin2:
         )
         assert replay is not None
         assert replay["q_action"] == 0.9  # unchanged — the 0.1 in the replay never applied
+
+    def test_update_q_idempotency_key_is_atomic_across_connections(
+        self, sqlite_store, run, monkeypatch
+    ):
+        recorded = run(
+            sqlite_store.record_synapse(
+                tenant_id=TENANT, agent_id="a", action_type="x", q_action=0.5
+            )
+        )
+        original = sqlite_synapses.is_already_processed
+        rendezvous = threading.Barrier(2)
+
+        def synchronized_check(metadata, idempotency_key):
+            try:
+                _ = rendezvous.wait(timeout=0.25)
+            except threading.BrokenBarrierError:
+                pass
+            return original(metadata, idempotency_key)
+
+        monkeypatch.setattr(sqlite_synapses, "is_already_processed", synchronized_check)
+        results: list[dict[str, object] | None] = []
+        failures: list[BaseException] = []
+
+        def update(q_action: float) -> None:
+            try:
+                results.append(
+                    asyncio.run(
+                        sqlite_store.update_synapse_q(
+                            tenant_id=TENANT,
+                            synapse_id=recorded["id"],
+                            q_action=q_action,
+                            idempotency_key="concurrent-event",
+                        )
+                    )
+                )
+            except BaseException as error:
+                failures.append(error)
+
+        threads = [threading.Thread(target=update, args=(value,)) for value in (0.9, 0.1)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=5)
+
+        assert not failures
+        assert all(not thread.is_alive() for thread in threads)
+        assert len(results) == 2
+        final = run(sqlite_store.query_synapses(tenant_id=TENANT, min_q=0.0))[0]
+        assert {result["q_action"] for result in results if result is not None} == {
+            final["q_action"]
+        }
 
     def test_update_q_different_idempotency_keys_both_apply(self, sqlite_store, run):
         recorded = run(sqlite_store.record_synapse(tenant_id=TENANT, agent_id="a", action_type="x"))

@@ -46,7 +46,6 @@ from contextunity.router.service.mixins.execution.run_config import (
     build_run_config,
     resolve_recursion_limit,
 )
-from contextunity.router.service.mixins.execution.trace_persistence import log_execution_trace
 from contextunity.router.service.mixins.execution.trace_projection import (
     _build_security_flags as _build_security_flags,
 )
@@ -164,7 +163,6 @@ __all__ = [
     "get_registered_project_config",
     "invoke_graph",
     "iter_graph_events",
-    "log_execution_trace",
     "merge_graph_state_update",
     "merge_token_usage",
     "prepare_execution",

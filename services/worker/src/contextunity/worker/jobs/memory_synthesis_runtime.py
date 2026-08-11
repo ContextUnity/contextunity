@@ -10,7 +10,7 @@ from contextunity.core.faults import POLICY_FAULT, UPSTREAM_FAULT
 from contextunity.core.narrowing import str_list_as_json
 from contextunity.core.sdk.conversation import conversation_retention_evidence_hash
 from contextunity.core.types import ContextUnitPayload
-from contextunity.worker.core.brain_token import create_brain_client
+from contextunity.worker.core.brain_token import create_brain_client, resolve_brain_project_id
 from contextunity.worker.core.tenant_gate import is_reserved_worker_tenant, worker_tenants
 
 from .memory_synthesis_contracts import (
@@ -80,6 +80,7 @@ async def run_memory_synthesis(
     observer = (
         MemorySynthesisObserver(
             tenant_id=req.tenant_id,
+            project_id=resolve_brain_project_id(),
             run_id=run_uuid,
             client=client,
             udb_enabled=cfg.memory_synthesis_udb_enabled,

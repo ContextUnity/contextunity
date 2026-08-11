@@ -10,6 +10,7 @@ from typing import TypedDict
 
 from contextunity.core.types import is_object_dict, is_object_list
 
+from ..constants import MAX_QUERY_SELECTOR_CHARS
 from ..exceptions import LocalEvidenceInvalidArgumentError, LocalEvidenceInvariantError
 from .index_builder import counts
 from .index_model import metadata, row_dict
@@ -197,6 +198,12 @@ def _impact_edge_sort_key(edge: sqlite3.Row) -> tuple[int, str, int, int]:
     )
 
 
+def _profile_edge_sort_key(edge: sqlite3.Row, profile: str | None) -> tuple[int, int, str, int, int]:
+    """Prefer profile boundary evidence only inside composed operations."""
+    preferred = _IMPACT_CATEGORY_EDGES.get(profile or "", frozenset())
+    return (0 if str(edge["kind"]) in preferred else 1, *_impact_edge_sort_key(edge))
+
+
 def _source_paths(nodes: Iterable[JsonObject]) -> list[str]:
     return sorted(
         {str(node["path"]) for node in nodes if node["path"] and Path(str(node["path"])).suffix}
@@ -343,6 +350,14 @@ def resolve_selector(connection: sqlite3.Connection, selector: str) -> list[str]
             "WHERE e.kind = 'handles' AND (n.name = ? OR n.qualname = ?)",
             (value, value),
         ).fetchall()
+    elif kind == "rpc":
+        escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        rows = connection.execute(
+            "SELECT id FROM nodes WHERE kind = 'rpc' "
+            "AND (name = ? OR qualname = ? OR qualname LIKE ? ESCAPE '\\') "
+            "ORDER BY path, line",
+            (value, value, f"%.{escaped}"),
+        ).fetchall()
     else:
         actual = {
             "class": "class",
@@ -371,6 +386,24 @@ def resolve_selector(connection: sqlite3.Connection, selector: str) -> list[str]
                 (actual, value, value),
             ).fetchall()
     return [str(row[0]) for row in rows]
+
+
+def _discovery_terms(term: str) -> tuple[str, ...]:
+    """Normalize bounded literal terms before using them in a database query."""
+    if len(term) > MAX_QUERY_SELECTOR_CHARS:
+        raise LocalEvidenceInvalidArgumentError(
+            f"query terms must be at most {MAX_QUERY_SELECTOR_CHARS} characters"
+        )
+    terms = tuple(dict.fromkeys(part for part in term.split() if part))
+    if not terms:
+        raise LocalEvidenceInvalidArgumentError("query requires at least one non-empty term")
+    return terms
+
+
+def _literal_like_pattern(term: str) -> str:
+    """Treat an accepted discovery term as literal text rather than LIKE syntax."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 def _resolve_one(
@@ -431,9 +464,12 @@ def query(
             f"query limit must be between 1 and {MAX_GRAPH_NODES}"
         )
 
+    terms = _discovery_terms(term)
     connection.row_factory = sqlite3.Row
-    where = "(name LIKE ? OR qualname LIKE ?)"
-    params: tuple[object, ...] = (f"%{term}%", f"%{term}%")
+    where = " AND ".join("(name LIKE ? ESCAPE '\\' OR qualname LIKE ? ESCAPE '\\')" for _ in terms)
+    params: tuple[object, ...] = tuple(
+        pattern for term in terms for pattern in (_literal_like_pattern(term),) * 2
+    )
     if kind:
         where += " AND kind = ?"
         params = (*params, kind)
@@ -471,6 +507,7 @@ def query(
     nodes = _nodes_by_id(connection, node_ids)
     result: JsonObject = {
         "term": term,
+        "terms": list(terms),
         "node_limit": limit,
         "edge_limit": limit,
         "selected_count": len(selected),
@@ -598,8 +635,12 @@ def neighbors(
     direction: str = "both",
     depth: int = 1,
     limit: int = MAX_GRAPH_NODES,
+    *,
+    profile: str | None = None,
 ) -> JsonObject:
     connection.row_factory = sqlite3.Row
+    if profile is not None and profile not in _IMPACT_PROFILES:
+        raise LocalEvidenceInvalidArgumentError(f"unsupported neighbors profile: {profile}")
     resolution, start = _resolve_one(connection, selector, candidate_limit=limit)
     if not start:
         return {
@@ -630,7 +671,8 @@ def neighbors(
         )
         if len(rows) == candidate_limit:
             truncated = True
-        ordered_rows = _dedupe_relation_edges(sorted(rows[: limit * 8], key=_impact_edge_sort_key))
+        ordered_rows = _dedupe_relation_edges(rows[: limit * 8])
+        ordered_rows.sort(key=lambda edge: _profile_edge_sort_key(edge, profile))
         next_frontier: set[str] = set()
         for edge in ordered_rows:
             endpoints = {str(edge["src"]), str(edge["dst"])}
@@ -835,9 +877,9 @@ def explain(
         selected,
         limit=limit,
     )
-    neighbor_result = neighbors(connection, selector, "both", 1, limit)
+    neighbor_result = neighbors(connection, selector, "both", 1, limit, profile=profile)
     impact_result = impact(connection, selector, depth, limit, "summary", profile)
-    slice_result = slice_evidence(connection, selector, limit=limit)
+    slice_result = slice_evidence(connection, selector, limit=limit, profile=profile)
     neighbor_nodes = _require_json_objects(neighbor_result.get("nodes"), field="neighbors.nodes")
     neighbor_edges = _require_json_objects(neighbor_result.get("edges"), field="neighbors.edges")
     suppressed_hubs = _require_json_objects(
@@ -973,11 +1015,13 @@ def slice_evidence(
     connection: sqlite3.Connection,
     selector: str,
     limit: int = 80,
+    *,
+    profile: str | None = None,
 ) -> JsonObject:
     """Return a bounded evidence slice for an RPC, file, module, or symbol."""
     if selector.startswith("rpc:"):
         return slice_rpc(connection, selector, limit=limit)
-    graph = neighbors(connection, selector, direction="both", depth=2, limit=limit)
+    graph = neighbors(connection, selector, direction="both", depth=2, limit=limit, profile=profile)
     nodes = graph.get("nodes", [])
     if not isinstance(nodes, list):
         nodes = []

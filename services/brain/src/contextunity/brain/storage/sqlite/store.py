@@ -35,6 +35,7 @@ from .schema import (
     ensure_cell_source_lifecycle_cells,
     ensure_cell_visibility_guards,
     ensure_source_type_guards,
+    reject_legacy_documentation_for_clean_start,
 )
 from .search import SearchMixin
 from .source_lifecycle import SourceLifecycleMixin
@@ -97,11 +98,16 @@ class SqliteBrainStore(
             )
 
         with self._get_connection() as db:
+            # The canonical document lifecycle has a clean-start boundary:
+            # inspect legacy documentation state before any bootstrap rename,
+            # data rewrite, or lifecycle schema DDL.
+            reject_legacy_documentation_for_clean_start(db)
             apply_preflight_renames(db)
             guard_and_drop_sqlite_user_facts(db)
 
             for stmt in build_core_ddl():
                 _ = db.execute(stmt)
+            validate_braincell_hashes(db)
             ensure_cell_source_lifecycle_cells(db)
             version_row = db.execute(
                 "SELECT value FROM schema_meta WHERE key = ?", ("schema_version",)
@@ -139,7 +145,6 @@ class SqliteBrainStore(
             if invalid_kind is not None:
                 raise ValueError(f"cells contains invalid cell kind {invalid_kind['cell_kind']!r}")
             apply_udb_digest_upgrade(db)
-            validate_braincell_hashes(db)
 
             if self.has_sqlite_vec():
                 for stmt in build_vector_ddl(self.vector_dim):
@@ -167,6 +172,10 @@ class SqliteBrainStore(
                 "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)",
                 ("schema_version", str(SCHEMA_VERSION)),
             )
+            _ = db.execute(
+                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)",
+                ("canonical_document_clean_start", "v1"),
+            )
             db.commit()
 
         logger.info(
@@ -180,9 +189,10 @@ class SqliteBrainStore(
         self,
         *,
         vector_dim: int = DEFAULT_EMBEDDING_DIMENSION,
+        allow_canonical_lifecycle_bootstrap: bool = False,
     ) -> None:
         """Schema is ensured on ``__init__``."""
-        _ = vector_dim
+        _ = vector_dim, allow_canonical_lifecycle_bootstrap
         logger.info("SQLite schema already initialized at %s", self.db_path)
 
     async def close(self) -> None:

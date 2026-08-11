@@ -1,110 +1,28 @@
-"""Test _trace node injection and prompt resolver (Phase 4.C + 4.D).
+"""Test retired compiler trace injection and prompt resolver.
 
-RED phase: Tests define contracts for:
-- _trace platform-bound tool node auto-injection before __end__
-- Prompt resolver with ctx_ prefix convention
+Terminal evidence is owned by secured execution finalization, never a compiled
+graph node. Prompt resolution retains the ctx_ prefix convention.
 """
 
 import pytest
 from contextunity.core.exceptions import ConfigurationError
 
-# ── 4.12-4.13: _trace Node Injection ──────────────────────────────
-
 
 class TestTraceInjection:
-    """_trace platform-bound tool node auto-injected before __end__ in all compiled graphs."""
+    """The compiler exposes no terminal trace writer."""
 
-    def test_trace_injected_before_end(self):
-        """4.12: inject_trace_node rewires last→__end__ to last→_trace→__end__."""
-        from contextunity.router.cortex.compiler.trace_injection import (
-            inject_trace_node,
+    def test_trace_injection_api_is_retired(self):
+        from contextunity.router.cortex.compiler import trace_injection
+
+        assert not hasattr(trace_injection, "inject_trace_node")
+
+    def test_deprecated_trace_binding_is_not_a_second_persistence_owner(self):
+        """Terminal trace persistence remains owned only by the runtime finalizer."""
+        from contextunity.router.cortex.compiler.node_executors.platform import (
+            _get_platform_registry,
         )
 
-        nodes = [
-            {"name": "step_a", "type": "llm"},
-            {"name": "step_b", "type": "llm"},
-        ]
-        edges = [
-            {"from_node": "__start__", "to_node": "step_a"},
-            {"from_node": "step_a", "to_node": "step_b"},
-            {"from_node": "step_b", "to_node": "__end__"},
-        ]
-        new_nodes, new_edges = inject_trace_node(nodes, edges, {})
-
-        # _trace node added
-        node_names = {n["name"] for n in new_nodes}
-        assert "_trace" in node_names
-
-        # _trace is platform-bound tool node calling brain_upsert
-        trace_node = next(n for n in new_nodes if n["name"] == "_trace")
-        assert trace_node["type"] == "tool"
-        assert trace_node["tool_binding"] == "brain_upsert"
-
-    def test_trace_edge_rewiring(self):
-        """Last node → __end__ becomes last → _trace → __end__."""
-        from contextunity.router.cortex.compiler.trace_injection import (
-            inject_trace_node,
-        )
-
-        nodes = [{"name": "step_a", "type": "llm"}]
-        edges = [
-            {"from_node": "__start__", "to_node": "step_a"},
-            {"from_node": "step_a", "to_node": "__end__"},
-        ]
-        new_nodes, new_edges = inject_trace_node(nodes, edges, {})
-
-        # step_a → _trace edge exists
-        assert any(
-            e.get("from_node") == "step_a" and e.get("to_node") == "_trace" for e in new_edges
-        )
-        # _trace → __end__ edge exists
-        assert any(
-            e.get("from_node") == "_trace" and e.get("to_node") == "__end__" for e in new_edges
-        )
-        # original step_a → __end__ removed
-        assert not any(
-            e.get("from_node") == "step_a" and e.get("to_node") == "__end__" for e in new_edges
-        )
-
-    def test_trace_not_duplicated(self):
-        """Calling inject_trace_node twice doesn't add duplicate _trace."""
-        from contextunity.router.cortex.compiler.trace_injection import (
-            inject_trace_node,
-        )
-
-        nodes = [{"name": "step_a", "type": "llm"}]
-        edges = [
-            {"from_node": "__start__", "to_node": "step_a"},
-            {"from_node": "step_a", "to_node": "__end__"},
-        ]
-        n1, e1 = inject_trace_node(nodes, edges, {})
-        n2, e2 = inject_trace_node(n1, e1, {})
-
-        trace_count = sum(1 for n in n2 if n["name"] == "_trace")
-        assert trace_count == 1
-
-    def test_trace_with_conditional_end_edges(self):
-        """Conditional edges to __end__ should also get _trace injection."""
-        from contextunity.router.cortex.compiler.trace_injection import (
-            inject_trace_node,
-        )
-
-        nodes = [
-            {"name": "router_node", "type": "llm"},
-            {"name": "path_a", "type": "llm"},
-        ]
-        edges = [
-            {"from_node": "__start__", "to_node": "router_node"},
-            {
-                "from_node": "router_node",
-                "condition_key": "route",
-                "condition_map": {"go": "path_a", "done": "__end__"},
-            },
-            {"from_node": "path_a", "to_node": "__end__"},
-        ]
-        new_nodes, new_edges = inject_trace_node(nodes, edges, {})
-        node_names = {n["name"] for n in new_nodes}
-        assert "_trace" in node_names
+        assert not _get_platform_registry().has("brain_log_execution_trace")
 
 
 # ── 4.18-4.20: Prompt Resolver ────────────────────────────────────

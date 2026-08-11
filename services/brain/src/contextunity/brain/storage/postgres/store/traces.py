@@ -91,7 +91,9 @@ class TracesMixin(PostgresStoreBase, ABC):
         trace_id = str(terminal_trace["trace_id"])
         graph_run_id = str(terminal_trace["graph_run_id"])
         tenant_id = str(terminal_trace["tenant_id"])
-        async with await self.tenant_connection(tenant_id) as conn:
+        user_value = terminal_trace.get("user_id")
+        user_id = user_value if isinstance(user_value, str) else None
+        async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
             inserted = await fetch_all(
                 conn,
                 """

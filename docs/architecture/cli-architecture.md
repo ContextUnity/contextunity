@@ -32,20 +32,17 @@ is parsed.
 ```bash
 contextunity local up
 contextunity tui
-contextunity local up --mcp
 ```
 
 `local up` starts embedded Brain, Router, and Worker plus Forge when installed; `tui` separately attaches the read-only local operations view.
-Development/reload mode may use subprocesses. When `forge.mcp_enabled` is true,
-the full stack starts both Forge HTTP MCP and its separate documentation worker.
-`local up --mcp` instead runs the minimal Brain + Forge HTTP MCP slice, including
-the same separate worker; it does not start Router or the normal full stack.
-Every HTTP MCP launch flows through the same worker-spawn gate.
+Development/reload mode may use subprocesses. The full-stack lifecycle never
+starts MCP.
 
 ### Agent-host MCP
 
 ```bash
 contextunity local mcp
+contextunity local mcp --http
 ```
 
 This is a stdio server command suitable for Codex and other local MCP hosts. It:

@@ -14,6 +14,7 @@ canonical names in place before the canonical DDL below is applied.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 
 from contextunity.brain.core.exceptions import BrainValidationError
@@ -164,6 +165,858 @@ def _source_ref_cutover_preflight_sql() -> str:
             END IF;
         END
         $$;
+    """
+
+
+_CANONICAL_LIFECYCLE_CONSTRAINTS: tuple[tuple[str, str, str, bool, str], ...] = (
+    (
+        "cell_source_revision_cells",
+        "cell_source_revision_cells_ordinal_check",
+        "c",
+        True,
+        "CHECK ((ordinal >= 0))",
+    ),
+    (
+        "cell_source_revision_cells",
+        "cell_source_revision_cells_pkey",
+        "p",
+        True,
+        "PRIMARY KEY (revision_id, ordinal)",
+    ),
+    (
+        "cell_source_revision_cells",
+        "cell_source_revision_cells_provenance_fk",
+        "f",
+        True,
+        "FOREIGN KEY (tenant_id, source_id, revision_id, record_key, cell_id, content_hash) REFERENCES cells(tenant_id, source_id, source_revision_id, source_record_key, id, content_hash) ON DELETE RESTRICT",
+    ),
+    (
+        "cell_source_revision_cells",
+        "cell_source_revision_cells_revision_id_cell_id_key",
+        "u",
+        True,
+        "UNIQUE (revision_id, cell_id)",
+    ),
+    (
+        "cell_source_revision_cells",
+        "cell_source_revision_cells_revision_id_record_key_key",
+        "u",
+        True,
+        "UNIQUE (revision_id, record_key)",
+    ),
+    (
+        "cell_source_revision_cells",
+        "cell_source_revision_cells_tenant_id_source_id_revision_id_fkey",
+        "f",
+        True,
+        "FOREIGN KEY (tenant_id, source_id, revision_id) REFERENCES cell_source_revisions(tenant_id, source_id, revision_id) ON DELETE RESTRICT",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_applied_outcome_check",
+        "c",
+        True,
+        "CHECK ((applied_outcome = ANY (ARRAY['created'::text, 'replaced'::text, 'reactivated'::text, 'deleted'::text, 'purged'::text])))",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_embedding_jobs_queued_check",
+        "c",
+        True,
+        "CHECK ((embedding_jobs_queued >= 0))",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_operation_kind_check",
+        "c",
+        True,
+        "CHECK ((operation_kind = ANY (ARRAY['ingest'::text, 'delete'::text, 'purge'::text, 'reactivate'::text])))",
+    ),
+    ("cell_source_revisions", "cell_source_revisions_pkey", "p", True, "PRIMARY KEY (revision_id)"),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_record_count_check",
+        "c",
+        True,
+        "CHECK (((record_count >= 0) AND (record_count <= 10000)))",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_result_state_check",
+        "c",
+        True,
+        "CHECK ((result_state = ANY (ARRAY['active'::text, 'deleted'::text, 'purged'::text])))",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_revision_number_check",
+        "c",
+        True,
+        "CHECK ((revision_number >= 1))",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_source_id_revision_number_key",
+        "u",
+        True,
+        "UNIQUE (source_id, revision_number)",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_tenant_id_operation_id_key",
+        "u",
+        True,
+        "UNIQUE (tenant_id, operation_id)",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_tenant_id_source_id_fkey",
+        "f",
+        True,
+        "FOREIGN KEY (tenant_id, source_id) REFERENCES cell_sources(tenant_id, source_id) ON DELETE RESTRICT",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_tenant_id_source_id_revision_id_key",
+        "u",
+        True,
+        "UNIQUE (tenant_id, source_id, revision_id)",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_check",
+        "c",
+        True,
+        "CHECK ((((source_family = 'documentation'::text) AND (ingestion_kind IS NULL)) OR ((source_family = 'ingestion'::text) AND (ingestion_kind IS NOT NULL))))",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_current_revision_fk",
+        "f",
+        True,
+        "FOREIGN KEY (tenant_id, source_id, current_revision_id) REFERENCES cell_source_revisions(tenant_id, source_id, revision_id) DEFERRABLE INITIALLY DEFERRED",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_ingestion_kind_check",
+        "c",
+        True,
+        "CHECK (((ingestion_kind IS NULL) OR (ingestion_kind = ANY (ARRAY['knowledge'::text, 'book'::text, 'qa'::text, 'video'::text, 'web'::text]))))",
+    ),
+    ("cell_sources", "cell_sources_pkey", "p", True, "PRIMARY KEY (source_id)"),
+    (
+        "cell_sources",
+        "cell_sources_revision_number_check",
+        "c",
+        True,
+        "CHECK ((revision_number >= 0))",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_source_family_check",
+        "c",
+        True,
+        "CHECK ((source_family = ANY (ARRAY['ingestion'::text, 'documentation'::text])))",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_state_check",
+        "c",
+        True,
+        "CHECK ((state = ANY (ARRAY['active'::text, 'deleted'::text, 'purged'::text])))",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_tenant_id_identity_hash_key",
+        "u",
+        True,
+        "UNIQUE (tenant_id, identity_hash)",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_tenant_id_source_id_key",
+        "u",
+        True,
+        "UNIQUE (tenant_id, source_id)",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_visibility_check",
+        "c",
+        True,
+        "CHECK ((visibility = ANY (ARRAY['tenant'::text, 'user'::text])))",
+    ),
+    (
+        "cells",
+        "cells_source_revision_fk",
+        "f",
+        True,
+        "FOREIGN KEY (tenant_id, source_id, source_revision_id) REFERENCES cell_source_revisions(tenant_id, source_id, revision_id) DEFERRABLE INITIALLY DEFERRED",
+    ),
+    (
+        "cells",
+        "cells_source_revision_shape_check",
+        "c",
+        True,
+        "CHECK ((((source_id IS NULL) AND (source_revision_id IS NULL) AND (source_record_key IS NULL)) OR ((source_id IS NOT NULL) AND (source_revision_id IS NOT NULL) AND (source_record_key IS NOT NULL))))",
+    ),
+)
+
+_CANONICAL_LIFECYCLE_INDEXES: tuple[tuple[str, str, str], ...] = (
+    (
+        "cell_source_revision_cells",
+        "cell_source_revision_cells_source_idx",
+        "CREATE INDEX cell_source_revision_cells_source_idx ON cell_source_revision_cells USING btree (tenant_id, source_id, revision_id)",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_source_idx",
+        "CREATE INDEX cell_source_revisions_source_idx ON cell_source_revisions USING btree (tenant_id, source_id, revision_number)",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_lookup_idx",
+        "CREATE INDEX cell_sources_lookup_idx ON cell_sources USING btree (tenant_id, source_family, ingestion_kind, source_key)",
+    ),
+    (
+        "cells",
+        "cells_source_revision_idx",
+        "CREATE INDEX cells_source_revision_idx ON cells USING btree (tenant_id, source_id, source_revision_id)",
+    ),
+)
+
+
+def _source_policy_expression(table_name: str, *, visible: bool) -> str:
+    access = (
+        "(source.visibility = 'tenant'::text) OR " if visible else "(source.user_id IS NULL) OR "
+    )
+    return (
+        f"(EXISTS ( SELECT 1 FROM cell_sources source WHERE "
+        f"((source.tenant_id = {table_name}.tenant_id) AND "
+        f"(source.source_id = {table_name}.source_id) AND "
+        f"((current_setting('app.current_user'::text, true) = '*'::text) OR "
+        f"{access}(source.user_id = current_setting('app.current_user'::text, true))))))"
+    )
+
+
+_SOURCE_OWNER_POLICY = (
+    "(((tenant_id = current_setting('app.current_tenant'::text, true)) OR "
+    "(current_setting('app.current_tenant'::text, true) = '*'::text)) AND "
+    "((current_setting('app.current_user'::text, true) = '*'::text) OR "
+    "(user_id IS NULL) OR "
+    "(user_id = current_setting('app.current_user'::text, true))))"
+)
+_SOURCE_VISIBLE_POLICY = (
+    "(((tenant_id = current_setting('app.current_tenant'::text, true)) OR "
+    "(current_setting('app.current_tenant'::text, true) = '*'::text)) AND "
+    "((current_setting('app.current_user'::text, true) = '*'::text) OR "
+    "(visibility = 'tenant'::text) OR "
+    "(user_id = current_setting('app.current_user'::text, true))))"
+)
+_PURGE_POLICY = "(current_setting('app.source_purge_authorized'::text, true) = 'allow'::text)"
+
+_CELLS_PURGE_SELECT_POLICY = (
+    "((current_setting('app.source_purge_authorized'::text, true) = 'allow'::text) AND "
+    "((tenant_id = current_setting('app.current_tenant'::text, true)) OR "
+    "(current_setting('app.current_tenant'::text, true) = '*'::text)) AND "
+    "((current_setting('app.current_user'::text, true) = '*'::text) OR "
+    "(user_id = current_setting('app.current_user'::text, true)) OR "
+    "(visibility = ANY (ARRAY['tenant'::text, 'public'::text]))))"
+)
+_CELLS_INSERT_POLICY = (
+    "(((tenant_id = current_setting('app.current_tenant'::text, true)) OR "
+    "(current_setting('app.current_tenant'::text, true) = '*'::text)) AND "
+    "((current_setting('app.current_user'::text, true) = '*'::text) OR "
+    "(user_id = current_setting('app.current_user'::text, true))))"
+)
+_CELLS_DELETE_POLICY = (
+    "((((source_id IS NULL) AND (source_revision_id IS NULL) AND "
+    "(source_record_key IS NULL)) OR "
+    "(current_setting('app.source_purge_authorized'::text, true) = 'allow'::text)) AND "
+    "((tenant_id = current_setting('app.current_tenant'::text, true)) OR "
+    "(current_setting('app.current_tenant'::text, true) = '*'::text)) AND "
+    "((current_setting('app.current_user'::text, true) = '*'::text) OR "
+    "(user_id = current_setting('app.current_user'::text, true))))"
+)
+_CELLS_CURRENTNESS_POLICY = (
+    "(((source_id IS NULL) AND (source_revision_id IS NULL) AND "
+    "(source_record_key IS NULL)) OR (EXISTS ( SELECT 1 FROM "
+    "(cell_sources current_source JOIN cell_source_revision_cells current_manifest ON "
+    "(((current_manifest.tenant_id = current_source.tenant_id) AND "
+    "(current_manifest.source_id = current_source.source_id) AND "
+    "(current_manifest.revision_id = current_source.current_revision_id) AND "
+    "(current_manifest.cell_id = cells.id) AND "
+    "(current_manifest.record_key = cells.source_record_key) AND "
+    "(current_manifest.content_hash = cells.content_hash)))) WHERE "
+    "((current_source.tenant_id = cells.tenant_id) AND "
+    "(current_source.source_id = cells.source_id) AND "
+    "(current_source.state = 'active'::text) AND "
+    "(current_source.current_revision_id = cells.source_revision_id)))))"
+)
+_CELLS_VISIBLE_PREFIX = (
+    "((tenant_id = current_setting('app.current_tenant'::text, true)) OR "
+    "(current_setting('app.current_tenant'::text, true) = '*'::text)) AND "
+    "((current_setting('app.current_user'::text, true) = '*'::text) OR "
+    "(user_id = current_setting('app.current_user'::text, true)) OR "
+    "(visibility = ANY (ARRAY['tenant'::text, 'public'::text])))"
+)
+_CELLS_OWNER_PREFIX = (
+    "((tenant_id = current_setting('app.current_tenant'::text, true)) OR "
+    "(current_setting('app.current_tenant'::text, true) = '*'::text)) AND "
+    "((current_setting('app.current_user'::text, true) = '*'::text) OR "
+    "(user_id = current_setting('app.current_user'::text, true)))"
+)
+_CELLS_SELECT_POLICY = f"({_CELLS_VISIBLE_PREFIX} AND {_CELLS_CURRENTNESS_POLICY})"
+_CELLS_UPDATE_CHECK_POLICY = f"({_CELLS_OWNER_PREFIX} AND {_CELLS_CURRENTNESS_POLICY})"
+
+_CANONICAL_LIFECYCLE_POLICIES: tuple[tuple[str, str, str, tuple[str, ...], str, str, str], ...] = (
+    (
+        "cells",
+        "cells_source_purge_select",
+        "PERMISSIVE",
+        ("public",),
+        "SELECT",
+        _CELLS_PURGE_SELECT_POLICY,
+        "",
+    ),
+    (
+        "cells",
+        "cells_tenant_isolation_delete",
+        "PERMISSIVE",
+        ("public",),
+        "DELETE",
+        _CELLS_DELETE_POLICY,
+        "",
+    ),
+    (
+        "cells",
+        "cells_tenant_isolation_insert",
+        "PERMISSIVE",
+        ("public",),
+        "INSERT",
+        "",
+        _CELLS_INSERT_POLICY,
+    ),
+    (
+        "cells",
+        "cells_tenant_isolation_select",
+        "PERMISSIVE",
+        ("public",),
+        "SELECT",
+        _CELLS_SELECT_POLICY,
+        "",
+    ),
+    (
+        "cells",
+        "cells_tenant_isolation_update",
+        "PERMISSIVE",
+        ("public",),
+        "UPDATE",
+        _CELLS_SELECT_POLICY,
+        _CELLS_UPDATE_CHECK_POLICY,
+    ),
+    (
+        "cell_source_revision_cells",
+        "cell_source_revision_cells_purge_delete_guard",
+        "RESTRICTIVE",
+        ("public",),
+        "DELETE",
+        _PURGE_POLICY,
+        "",
+    ),
+    (
+        "cell_source_revision_cells",
+        "cell_source_revision_cells_tenant_isolation_delete",
+        "PERMISSIVE",
+        ("public",),
+        "DELETE",
+        _source_policy_expression("cell_source_revision_cells", visible=False),
+        "",
+    ),
+    (
+        "cell_source_revision_cells",
+        "cell_source_revision_cells_tenant_isolation_insert",
+        "PERMISSIVE",
+        ("public",),
+        "INSERT",
+        "",
+        _source_policy_expression("cell_source_revision_cells", visible=False),
+    ),
+    (
+        "cell_source_revision_cells",
+        "cell_source_revision_cells_tenant_isolation_select",
+        "PERMISSIVE",
+        ("public",),
+        "SELECT",
+        _source_policy_expression("cell_source_revision_cells", visible=True),
+        "",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_purge_delete_guard",
+        "RESTRICTIVE",
+        ("public",),
+        "DELETE",
+        _PURGE_POLICY,
+        "",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_tenant_isolation_delete",
+        "PERMISSIVE",
+        ("public",),
+        "DELETE",
+        _source_policy_expression("cell_source_revisions", visible=False),
+        "",
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_tenant_isolation_insert",
+        "PERMISSIVE",
+        ("public",),
+        "INSERT",
+        "",
+        _source_policy_expression("cell_source_revisions", visible=False),
+    ),
+    (
+        "cell_source_revisions",
+        "cell_source_revisions_tenant_isolation_select",
+        "PERMISSIVE",
+        ("public",),
+        "SELECT",
+        _source_policy_expression("cell_source_revisions", visible=True),
+        "",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_tenant_isolation_delete",
+        "PERMISSIVE",
+        ("public",),
+        "DELETE",
+        _SOURCE_OWNER_POLICY,
+        "",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_tenant_isolation_insert",
+        "PERMISSIVE",
+        ("public",),
+        "INSERT",
+        "",
+        _SOURCE_OWNER_POLICY,
+    ),
+    (
+        "cell_sources",
+        "cell_sources_tenant_isolation_select",
+        "PERMISSIVE",
+        ("public",),
+        "SELECT",
+        _SOURCE_VISIBLE_POLICY,
+        "",
+    ),
+    (
+        "cell_sources",
+        "cell_sources_tenant_isolation_update",
+        "PERMISSIVE",
+        ("public",),
+        "UPDATE",
+        _SOURCE_OWNER_POLICY,
+        _SOURCE_OWNER_POLICY,
+    ),
+)
+
+
+def _catalog_json(rows: tuple[tuple[object, ...], ...]) -> str:
+    return json.dumps(rows, separators=(",", ":")).replace("'", "''")
+
+
+def build_document_clean_start_preflight_sql(
+    *,
+    allow_existing_canonical_lifecycle: bool,
+    require_canonical_lifecycle: bool = False,
+) -> str:
+    """Reject legacy state and optionally require a migration-owned lifecycle.
+
+    Alembic 0031 is the production owner of canonical lifecycle DDL. The
+    explicit runtime bootstrap mode is retained only for isolated development
+    and test databases; neither path adopts or preserves pre-cutover data.
+    """
+    lifecycle_guard = (
+        "NOT has_canonical_lifecycle" if allow_existing_canonical_lifecycle else "TRUE"
+    )
+    lifecycle_requirement = (
+        "IF NOT has_canonical_lifecycle THEN "
+        "RAISE EXCEPTION 'canonical lifecycle schema must be installed by Alembic migration 0031 before Brain startup'; "
+        "END IF;"
+        if require_canonical_lifecycle
+        else ""
+    )
+    constraints_json = _catalog_json(_CANONICAL_LIFECYCLE_CONSTRAINTS)
+    indexes_json = _catalog_json(_CANONICAL_LIFECYCLE_INDEXES)
+    policies_json = _catalog_json(_CANONICAL_LIFECYCLE_POLICIES)
+    return f"""
+        DO $$
+        DECLARE
+            has_legacy_document_cells BOOLEAN := FALSE;
+            has_legacy_source_inventory BOOLEAN := FALSE;
+            has_canonical_marker BOOLEAN := FALSE;
+            has_canonical_lifecycle BOOLEAN := FALSE;
+            cell_predicates TEXT[] := ARRAY[]::TEXT[];
+            cell_table TEXT;
+            inventory_table TEXT;
+        BEGIN
+            PERFORM set_config('app.current_tenant', '*', TRUE);
+            PERFORM set_config('app.current_user', '*', TRUE);
+            has_canonical_marker :=
+                to_regclass(format('%I.%I', current_schema(), 'cell_sources')) IS NOT NULL
+                AND obj_description(
+                    to_regclass(format('%I.%I', current_schema(), 'cell_sources')),
+                    'pg_class'
+                ) = 'contextunity:canonical-document-clean-start/v1';
+            has_canonical_lifecycle :=
+                to_regclass(format('%I.%I', current_schema(), 'cell_sources')) IS NOT NULL
+                AND to_regclass(format('%I.%I', current_schema(), 'cell_source_revisions')) IS NOT NULL
+                AND to_regclass(format('%I.%I', current_schema(), 'cell_source_revision_cells')) IS NOT NULL
+                AND obj_description(
+                    to_regclass(format('%I.%I', current_schema(), 'cell_sources')),
+                    'pg_class'
+                ) = 'contextunity:canonical-document-clean-start/v1'
+                AND (
+                    SELECT jsonb_object_agg(
+                        column_name,
+                        udt_name || ':' || is_nullable || ':' || COALESCE(column_default, '')
+                    )
+                        = '{{
+                            "source_id":"text:NO:", "tenant_id":"text:NO:", "user_id":"text:YES:",
+                            "identity_hash":"text:NO:", "source_family":"text:NO:", "ingestion_kind":"text:YES:",
+                            "source_key":"text:NO:", "scope_path":"ltree:YES:", "visibility":"text:NO:",
+                            "owner_source_type":"text:NO:", "state":"text:NO:", "current_revision_id":"uuid:YES:",
+                            "revision_number":"int8:NO:", "created_at":"timestamptz:NO:now()", "updated_at":"timestamptz:NO:now()",
+                            "deleted_at":"timestamptz:YES:", "purged_at":"timestamptz:YES:"
+                        }}'::jsonb
+                    FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'cell_sources'
+                )
+                AND (
+                    SELECT jsonb_object_agg(
+                        column_name,
+                        udt_name || ':' || is_nullable || ':' || COALESCE(column_default, '')
+                    )
+                        = '{{
+                            "revision_id":"uuid:NO:", "source_id":"text:NO:", "tenant_id":"text:NO:",
+                            "revision_number":"int8:NO:", "operation_id":"uuid:NO:", "command_hash":"text:NO:",
+                            "operation_kind":"text:NO:", "normalization_profile_id":"text:NO:",
+                            "normalization_profile_version":"text:NO:", "producer_source_type":"text:NO:",
+                            "resolved_adapter_name":"text:YES:", "resolved_adapter_version":"text:YES:",
+                            "resolved_adapter_digest":"text:YES:", "manifest_hash":"text:NO:",
+                            "applied_outcome":"text:NO:", "result_state":"text:NO:",
+                            "previous_revision_id":"uuid:YES:", "record_count":"int4:NO:",
+                            "embedding_jobs_queued":"int4:NO:0", "accepted_at":"timestamptz:NO:now()"
+                        }}'::jsonb
+                    FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'cell_source_revisions'
+                )
+                AND (
+                    SELECT jsonb_object_agg(
+                        column_name,
+                        udt_name || ':' || is_nullable || ':' || COALESCE(column_default, '')
+                    )
+                        = '{{
+                            "tenant_id":"text:NO:", "source_id":"text:NO:", "revision_id":"uuid:NO:",
+                            "ordinal":"int4:NO:", "record_key":"text:NO:", "cell_id":"text:NO:",
+                            "content_hash":"text:NO:", "reference_label":"text:YES:",
+                            "reference_locator":"text:YES:", "reference_anchor":"text:YES:",
+                            "adapter_detail":"bytea:YES:"
+                        }}'::jsonb
+                    FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'cell_source_revision_cells'
+                )
+                AND (
+                    SELECT jsonb_object_agg(
+                        column_name,
+                        udt_name || ':' || is_nullable || ':' || COALESCE(column_default, '')
+                    )
+                        = '{{
+                            "id":"text:NO:", "tenant_id":"text:NO:", "user_id":"text:YES:",
+                            "source_id":"text:YES:", "source_revision_id":"uuid:YES:",
+                            "source_record_key":"text:YES:", "content_hash":"text:NO:",
+                            "visibility":"text:NO:''tenant''::text"
+                        }}'::jsonb
+                    FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'cells'
+                       AND column_name IN (
+                           'id', 'tenant_id', 'user_id', 'source_id', 'source_revision_id',
+                           'source_record_key', 'content_hash', 'visibility'
+                       )
+                )
+                AND (
+                    SELECT COUNT(*) = 56
+                       AND bool_and(is_identity = 'NO')
+                       AND bool_and(is_generated = 'NEVER')
+                       AND bool_and(collation_name IS NULL)
+                       AND bool_and(domain_name IS NULL)
+                       AND bool_and(
+                           udt_name <> 'timestamptz' OR datetime_precision = 6
+                       )
+                       AND bool_and(
+                           udt_name <> 'text' OR character_maximum_length IS NULL
+                       )
+                    FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND (
+                          table_name IN (
+                              'cell_sources', 'cell_source_revisions',
+                              'cell_source_revision_cells'
+                          )
+                          OR (
+                              table_name = 'cells'
+                              AND column_name IN (
+                                  'id', 'tenant_id', 'user_id', 'source_id',
+                                  'source_revision_id', 'source_record_key',
+                                  'content_hash', 'visibility'
+                              )
+                          )
+                      )
+                )
+                AND (
+                    SELECT COALESCE(
+                        jsonb_agg(
+                            jsonb_build_array(
+                                owning_table.relname,
+                                constraint_def.conname,
+                                constraint_def.contype,
+                                constraint_def.convalidated,
+                                pg_get_constraintdef(constraint_def.oid, FALSE)
+                            ) ORDER BY owning_table.relname, constraint_def.conname
+                        ), '[]'::jsonb
+                    ) = '{constraints_json}'::jsonb
+                    FROM pg_constraint AS constraint_def
+                    JOIN pg_class AS owning_table ON owning_table.oid = constraint_def.conrelid
+                    WHERE constraint_def.connamespace = current_schema()::regnamespace
+                      AND (
+                          owning_table.relname IN (
+                              'cell_sources', 'cell_source_revisions',
+                              'cell_source_revision_cells'
+                          )
+                          OR (
+                              owning_table.relname = 'cells'
+                              AND constraint_def.conname IN (
+                                  'cells_source_revision_fk',
+                                  'cells_source_revision_shape_check'
+                              )
+                          )
+                      )
+                )
+                AND (
+                    SELECT COALESCE(
+                        jsonb_agg(
+                            jsonb_build_array(
+                                tablename,
+                                indexname,
+                                replace(
+                                    indexdef,
+                                    format(' ON %I.', current_schema()),
+                                    ' ON '
+                                )
+                            ) ORDER BY indexname
+                        ), '[]'::jsonb
+                    ) = '{indexes_json}'::jsonb
+                    FROM pg_indexes
+                    WHERE schemaname = current_schema()
+                      AND indexname IN (
+                          'cell_sources_lookup_idx',
+                          'cell_source_revisions_source_idx',
+                          'cell_source_revision_cells_source_idx',
+                          'cells_source_revision_idx'
+                       )
+                )
+                AND EXISTS (
+                    SELECT 1
+                    FROM pg_trigger AS trigger_def
+                    JOIN pg_proc AS trigger_function
+                      ON trigger_function.oid = trigger_def.tgfoid
+                    WHERE trigger_def.tgrelid = to_regclass(
+                              format('%I.%I', current_schema(), 'cells')
+                          )
+                      AND trigger_def.tgname = 'cells_source_managed_immutable_guard'
+                      AND NOT trigger_def.tgisinternal
+                      AND trigger_def.tgenabled = 'O'
+                      AND trigger_def.tgtype = 19
+                      AND trigger_function.pronamespace = current_schema()::regnamespace
+                      AND trigger_function.proname = 'reject_source_managed_cell_payload_update'
+                      AND trigger_function.prorettype = 'trigger'::regtype
+                      AND NOT trigger_function.prosecdef
+                      AND position(
+                          'OLD.source_id IS NOT NULL'
+                          IN pg_get_functiondef(trigger_function.oid)
+                      ) > 0
+                      AND position(
+                          'NEW.content IS DISTINCT FROM OLD.content'
+                          IN pg_get_functiondef(trigger_function.oid)
+                      ) > 0
+                      AND position(
+                          'NEW.content_hash IS DISTINCT FROM OLD.content_hash'
+                          IN pg_get_functiondef(trigger_function.oid)
+                      ) > 0
+                      AND position(
+                          'NEW.visibility IS DISTINCT FROM OLD.visibility'
+                          IN pg_get_functiondef(trigger_function.oid)
+                      ) > 0
+                      AND position(
+                          'NEW.source_id IS DISTINCT FROM OLD.source_id'
+                          IN pg_get_functiondef(trigger_function.oid)
+                      ) > 0
+                      AND position(
+                          'NEW.source_revision_id IS DISTINCT FROM OLD.source_revision_id'
+                          IN pg_get_functiondef(trigger_function.oid)
+                      ) > 0
+                      AND position(
+                          'NEW.source_record_key IS DISTINCT FROM OLD.source_record_key'
+                          IN pg_get_functiondef(trigger_function.oid)
+                       ) > 0
+                )
+                AND (
+                    SELECT COUNT(*) = 4
+                       AND bool_and(index_state.indisvalid)
+                       AND bool_and(index_state.indisready)
+                       AND bool_and(index_state.indislive)
+                    FROM pg_index AS index_state
+                    JOIN pg_class AS index_relation
+                      ON index_relation.oid = index_state.indexrelid
+                    WHERE index_relation.relnamespace = current_schema()::regnamespace
+                      AND index_relation.relname IN (
+                          'cell_sources_lookup_idx',
+                          'cell_source_revisions_source_idx',
+                          'cell_source_revision_cells_source_idx',
+                          'cells_source_revision_idx'
+                      )
+                )
+                AND (
+                    SELECT COUNT(*) = 4
+                       AND bool_and(relrowsecurity)
+                       AND bool_and(relforcerowsecurity)
+                    FROM pg_class
+                    WHERE relnamespace = current_schema()::regnamespace
+                      AND relname IN (
+                          'cells', 'cell_sources', 'cell_source_revisions',
+                          'cell_source_revision_cells'
+                      )
+                )
+                AND (
+                    SELECT COALESCE(
+                        jsonb_agg(
+                            jsonb_build_array(
+                                tablename,
+                                policyname,
+                                permissive,
+                                to_jsonb(roles),
+                                cmd,
+                                replace(
+                                    regexp_replace(COALESCE(qual, ''), '\\s+', ' ', 'g'),
+                                    quote_ident(current_schema()) || '.',
+                                    ''
+                                ),
+                                replace(
+                                    regexp_replace(COALESCE(with_check, ''), '\\s+', ' ', 'g'),
+                                    quote_ident(current_schema()) || '.',
+                                    ''
+                                )
+                            ) ORDER BY tablename, policyname
+                        ), '[]'::jsonb
+                    ) = '{policies_json}'::jsonb
+                    FROM pg_policies
+                    WHERE schemaname = current_schema()
+                      AND tablename IN (
+                           'cells', 'cell_sources', 'cell_source_revisions',
+                          'cell_source_revision_cells'
+                      )
+                );
+
+            IF has_canonical_marker AND NOT has_canonical_lifecycle THEN
+                RAISE EXCEPTION 'malformed canonical lifecycle blocks runtime bootstrap';
+            END IF;
+
+            {lifecycle_requirement}
+
+            IF {lifecycle_guard} THEN
+              FOREACH cell_table IN ARRAY ARRAY['cells', 'knowledge_nodes'] LOOP
+                IF to_regclass(format('%I.%I', current_schema(), cell_table)) IS NULL THEN
+                    CONTINUE;
+                END IF;
+                cell_predicates := ARRAY[]::TEXT[];
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = cell_table
+                      AND column_name = 'tenant_id'
+                ) THEN
+                    cell_predicates := array_append(cell_predicates, 'tenant_id = ''_doc''');
+                END IF;
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = cell_table
+                      AND column_name = 'cell_kind'
+                ) THEN
+                    cell_predicates := array_append(
+                        cell_predicates, 'cell_kind = ''documentation'''
+                    );
+                END IF;
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = cell_table
+                      AND column_name = 'node_kind'
+                ) THEN
+                    cell_predicates := array_append(
+                        cell_predicates, 'node_kind = ''documentation'''
+                    );
+                END IF;
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = cell_table
+                      AND column_name = 'source_type'
+                ) THEN
+                    cell_predicates := array_append(
+                        cell_predicates, 'source_type IN (''document'', ''documentation'')'
+                    );
+                END IF;
+                IF cardinality(cell_predicates) > 0 THEN
+                    EXECUTE
+                        format(
+                            'SELECT EXISTS (SELECT 1 FROM %I WHERE %s)',
+                            cell_table,
+                            array_to_string(cell_predicates, ' OR ')
+                        )
+                        INTO has_legacy_document_cells;
+                END IF;
+                EXIT WHEN has_legacy_document_cells;
+              END LOOP;
+            END IF;
+
+            IF {lifecycle_guard} THEN
+                FOREACH inventory_table IN ARRAY ARRAY[
+                    'cell_sources', 'cell_source_revisions', 'cell_source_revision_cells'
+                ] LOOP
+                    IF to_regclass(format('%I.%I', current_schema(), inventory_table)) IS NOT NULL THEN
+                        has_legacy_source_inventory := TRUE;
+                        EXIT;
+                    END IF;
+                END LOOP;
+            END IF;
+
+            IF has_legacy_document_cells THEN
+                RAISE EXCEPTION 'legacy documentation cells block canonical clean start';
+            END IF;
+            IF has_legacy_source_inventory THEN
+                RAISE EXCEPTION 'legacy source inventory blocks canonical clean start';
+            END IF;
+        END $$;
     """
 
 
@@ -700,6 +1553,10 @@ def _core_schema(vector_dim: int) -> list[str]:
             record_key   TEXT NOT NULL,
             cell_id      TEXT NOT NULL,
             content_hash TEXT NOT NULL,
+            reference_label   TEXT NULL,
+            reference_locator TEXT NULL,
+            reference_anchor  TEXT NULL,
+            adapter_detail    BYTEA NULL,
             PRIMARY KEY (revision_id, ordinal),
             UNIQUE (revision_id, record_key),
             UNIQUE (revision_id, cell_id),
@@ -713,6 +1570,7 @@ def _core_schema(vector_dim: int) -> list[str]:
         );
         """,
         "CREATE INDEX IF NOT EXISTS cell_source_revision_cells_source_idx ON cell_source_revision_cells (tenant_id, source_id, revision_id);",
+        "COMMENT ON TABLE cell_sources IS 'contextunity:canonical-document-clean-start/v1';",
         """
         DO $$ BEGIN
             IF NOT EXISTS (
@@ -736,6 +1594,47 @@ def _core_schema(vector_dim: int) -> list[str]:
                 DEFERRABLE INITIALLY DEFERRED;
             END IF;
         END $$;
+        """,
+        """
+        CREATE OR REPLACE FUNCTION reject_source_managed_cell_payload_update()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+        BEGIN
+            IF (
+                OLD.source_id IS NOT NULL
+                OR OLD.source_revision_id IS NOT NULL
+                OR OLD.source_record_key IS NOT NULL
+            ) AND (
+                NEW.id IS DISTINCT FROM OLD.id
+                OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+                OR NEW.user_id IS DISTINCT FROM OLD.user_id
+                OR NEW.cell_kind IS DISTINCT FROM OLD.cell_kind
+                OR NEW.source_type IS DISTINCT FROM OLD.source_type
+                OR NEW.source_ref IS DISTINCT FROM OLD.source_ref
+                OR NEW.title IS DISTINCT FROM OLD.title
+                OR NEW.content IS DISTINCT FROM OLD.content
+                OR NEW.struct_data IS DISTINCT FROM OLD.struct_data
+                OR NEW.keywords_text IS DISTINCT FROM OLD.keywords_text
+                OR NEW.content_hash IS DISTINCT FROM OLD.content_hash
+                OR NEW.scope_path IS DISTINCT FROM OLD.scope_path
+                OR NEW.confidence IS DISTINCT FROM OLD.confidence
+                OR NEW.visibility IS DISTINCT FROM OLD.visibility
+                OR NEW.source_id IS DISTINCT FROM OLD.source_id
+                OR NEW.source_revision_id IS DISTINCT FROM OLD.source_revision_id
+                OR NEW.source_record_key IS DISTINCT FROM OLD.source_record_key
+            ) THEN
+                RAISE EXCEPTION
+                    'source-managed Cell mutation requires lifecycle replacement';
+            END IF;
+            RETURN NEW;
+        END
+        $$;
+        DROP TRIGGER IF EXISTS cells_source_managed_immutable_guard ON cells;
+        CREATE TRIGGER cells_source_managed_immutable_guard
+        BEFORE UPDATE ON cells
+        FOR EACH ROW EXECUTE FUNCTION reject_source_managed_cell_payload_update();
+
         """,
         """
         DO $$ BEGIN
@@ -1044,6 +1943,10 @@ def _column_backfill() -> list[str]:
         "ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_id TEXT NULL;",
         "ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_revision_id UUID NULL;",
         "ALTER TABLE cells ADD COLUMN IF NOT EXISTS source_record_key TEXT NULL;",
+        "ALTER TABLE cell_source_revision_cells ADD COLUMN IF NOT EXISTS reference_label TEXT NULL;",
+        "ALTER TABLE cell_source_revision_cells ADD COLUMN IF NOT EXISTS reference_locator TEXT NULL;",
+        "ALTER TABLE cell_source_revision_cells ADD COLUMN IF NOT EXISTS reference_anchor TEXT NULL;",
+        "ALTER TABLE cell_source_revision_cells ADD COLUMN IF NOT EXISTS adapter_detail BYTEA NULL;",
         "CREATE INDEX IF NOT EXISTS cells_source_id_idx ON cells (source_id);",
         "CREATE INDEX IF NOT EXISTS cells_source_revision_idx ON cells (tenant_id, source_id, source_revision_id);",
         # synapses — canonical BrainSynapse contract fields
@@ -1484,11 +2387,56 @@ def _rls_policies() -> list[str]:
             for operation in ("select", "insert", "update", "delete"):
                 stmts.append(f"DROP POLICY IF EXISTS cells_tenant_isolation_{operation} ON cells;")
             stmts.append(
+                "DROP POLICY IF EXISTS cells_legacy_documentation_adoption_select ON cells;"
+            )
+            stmts.append(
+                "DROP POLICY IF EXISTS cells_legacy_documentation_adoption_update ON cells;"
+            )
+            stmts.append("DROP POLICY IF EXISTS cells_source_purge_select ON cells;")
+            stmts.append(
                 """
                 CREATE POLICY cells_tenant_isolation_select ON cells
                     FOR SELECT
                     USING (
                         (tenant_id = current_setting('app.current_tenant', true)
+                         OR current_setting('app.current_tenant', true) = '*')
+                        AND (
+                            current_setting('app.current_user', true) = '*'
+                            OR user_id = current_setting('app.current_user', true)
+                            OR visibility IN ('tenant', 'public')
+                        )
+                        AND (
+                            (
+                                source_id IS NULL
+                                AND source_revision_id IS NULL
+                                AND source_record_key IS NULL
+                            )
+                            OR EXISTS (
+                                SELECT 1
+                                FROM cell_sources AS current_source
+                                JOIN cell_source_revision_cells AS current_manifest
+                                    ON current_manifest.tenant_id = current_source.tenant_id
+                                    AND current_manifest.source_id = current_source.source_id
+                                    AND current_manifest.revision_id = current_source.current_revision_id
+                                    AND current_manifest.cell_id = cells.id
+                                    AND current_manifest.record_key = cells.source_record_key
+                                    AND current_manifest.content_hash = cells.content_hash
+                                WHERE current_source.tenant_id = cells.tenant_id
+                                    AND current_source.source_id = cells.source_id
+                                    AND current_source.state = 'active'
+                                    AND current_source.current_revision_id = cells.source_revision_id
+                            )
+                        )
+                    );
+                """
+            )
+            stmts.append(
+                """
+                CREATE POLICY cells_source_purge_select ON cells
+                    FOR SELECT
+                    USING (
+                        current_setting('app.source_purge_authorized', true) = 'allow'
+                        AND (tenant_id = current_setting('app.current_tenant', true)
                          OR current_setting('app.current_tenant', true) = '*')
                         AND (
                             current_setting('app.current_user', true) = '*'
@@ -1517,10 +2465,6 @@ def _rls_policies() -> list[str]:
                 CREATE POLICY cells_tenant_isolation_update ON cells
                     FOR UPDATE
                     USING (
-                        source_revision_id IS NULL
-                        AND source_id IS NULL
-                        AND source_record_key IS NULL
-                        AND
                         (tenant_id = current_setting('app.current_tenant', true)
                          OR current_setting('app.current_tenant', true) = '*')
                         AND (
@@ -1528,17 +2472,57 @@ def _rls_policies() -> list[str]:
                             OR user_id = current_setting('app.current_user', true)
                             OR visibility IN ('tenant', 'public')
                         )
+                        AND (
+                            (
+                                source_id IS NULL
+                                AND source_revision_id IS NULL
+                                AND source_record_key IS NULL
+                            )
+                            OR EXISTS (
+                                SELECT 1
+                                FROM cell_sources AS current_source
+                                JOIN cell_source_revision_cells AS current_manifest
+                                    ON current_manifest.tenant_id = current_source.tenant_id
+                                    AND current_manifest.source_id = current_source.source_id
+                                    AND current_manifest.revision_id = current_source.current_revision_id
+                                    AND current_manifest.cell_id = cells.id
+                                    AND current_manifest.record_key = cells.source_record_key
+                                    AND current_manifest.content_hash = cells.content_hash
+                                WHERE current_source.tenant_id = cells.tenant_id
+                                    AND current_source.source_id = cells.source_id
+                                    AND current_source.state = 'active'
+                                    AND current_source.current_revision_id = cells.source_revision_id
+                            )
+                        )
                     )
                     WITH CHECK (
-                        source_revision_id IS NULL
-                        AND source_id IS NULL
-                        AND source_record_key IS NULL
-                        AND
                         (tenant_id = current_setting('app.current_tenant', true)
                          OR current_setting('app.current_tenant', true) = '*')
                         AND (
                             current_setting('app.current_user', true) = '*'
                             OR user_id = current_setting('app.current_user', true)
+                        )
+                        AND (
+                            (
+                                source_id IS NULL
+                                AND source_revision_id IS NULL
+                                AND source_record_key IS NULL
+                            )
+                            OR EXISTS (
+                                SELECT 1
+                                FROM cell_sources AS current_source
+                                JOIN cell_source_revision_cells AS current_manifest
+                                    ON current_manifest.tenant_id = current_source.tenant_id
+                                    AND current_manifest.source_id = current_source.source_id
+                                    AND current_manifest.revision_id = current_source.current_revision_id
+                                    AND current_manifest.cell_id = cells.id
+                                    AND current_manifest.record_key = cells.source_record_key
+                                    AND current_manifest.content_hash = cells.content_hash
+                                WHERE current_source.tenant_id = cells.tenant_id
+                                    AND current_source.source_id = cells.source_id
+                                    AND current_source.state = 'active'
+                                    AND current_source.current_revision_id = cells.source_revision_id
+                            )
                         )
                     );
                 """
@@ -1574,7 +2558,7 @@ def _rls_policies() -> list[str]:
                         GRANT SELECT, INSERT, DELETE ON cells TO brain_app;
                         GRANT UPDATE (cell_kind, source_type, source_ref, title, content, struct_data,
                             keywords_text, content_hash, scope_path, embedding, updated_at,
-                            confidence, visibility
+                            confidence, visibility, source_id, source_revision_id, source_record_key
                         ) ON cells TO brain_app;
                     END IF;
                 END
@@ -1628,7 +2612,51 @@ def _rls_policies() -> list[str]:
                         f"CREATE POLICY cell_sources_tenant_isolation_{operation} ON cell_sources "
                         f"FOR {operation.upper()} {clause} ({owner});"
                     )
-            stmts.append("GRANT ALL ON cell_sources TO brain_admin;")
+            stmts.append("GRANT SELECT ON cell_sources TO brain_admin;")
+            continue
+
+        if table in {"cell_source_revisions", "cell_source_revision_cells"}:
+            for operation in ("select", "insert", "delete"):
+                stmts.append(
+                    f"DROP POLICY IF EXISTS {table}_tenant_isolation_{operation} ON {table};"
+                )
+            source_visible = f"""
+                EXISTS (
+                    SELECT 1
+                    FROM cell_sources AS source
+                    WHERE source.tenant_id = {table}.tenant_id
+                      AND source.source_id = {table}.source_id
+                      AND (
+                          current_setting('app.current_user', true) = '*'
+                          OR source.visibility = 'tenant'
+                          OR source.user_id = current_setting('app.current_user', true)
+                      )
+                )
+            """
+            source_owner = f"""
+                EXISTS (
+                    SELECT 1
+                    FROM cell_sources AS source
+                    WHERE source.tenant_id = {table}.tenant_id
+                      AND source.source_id = {table}.source_id
+                      AND (
+                          current_setting('app.current_user', true) = '*'
+                          OR source.user_id IS NULL
+                          OR source.user_id = current_setting('app.current_user', true)
+                      )
+                )
+            """
+            stmts.append(
+                f"""
+                CREATE POLICY {table}_tenant_isolation_select ON {table}
+                    FOR SELECT USING ({source_visible});
+                CREATE POLICY {table}_tenant_isolation_insert ON {table}
+                    FOR INSERT WITH CHECK ({source_owner});
+                CREATE POLICY {table}_tenant_isolation_delete ON {table}
+                    FOR DELETE USING ({source_owner});
+                """
+            )
+            stmts.append(f"GRANT SELECT ON {table} TO brain_admin;")
             continue
 
         # Check if table requires user isolation
@@ -1692,6 +2720,14 @@ def _rls_policies() -> list[str]:
                     state, current_revision_id, revision_number, visibility,
                     deleted_at, purged_at, updated_at
                 ) ON cell_sources TO brain_app;
+            END IF;
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_admin') THEN
+                REVOKE ALL ON cell_sources FROM brain_admin;
+                REVOKE ALL ON cell_source_revisions FROM brain_admin;
+                REVOKE ALL ON cell_source_revision_cells FROM brain_admin;
+                GRANT SELECT ON cell_sources TO brain_admin;
+                GRANT SELECT ON cell_source_revisions TO brain_admin;
+                GRANT SELECT ON cell_source_revision_cells TO brain_admin;
             END IF;
         END
         $$;

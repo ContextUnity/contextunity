@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from typing import cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from contextunity.core import BrainClient, ContextUnit
+from contextunity.core import ContextUnit
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.search_cells import (
     SearchCell,
@@ -19,10 +18,11 @@ from contextunity.router.modules.providers.storage import brain as brain_provide
 from contextunity.router.modules.providers.storage.brain import BrainProvider
 
 
-def _provider_with_client(client: object) -> BrainProvider:
+def _provider_with_client(monkeypatch: pytest.MonkeyPatch, client: AsyncMock) -> BrainProvider:
     provider = object.__new__(BrainProvider)
     provider.endpoint = "brain:50051"
-    provider._clients = {"tenant-a": cast(BrainClient, client)}
+    provider._clients = {}
+    monkeypatch.setattr(provider, "_client_for_tenant", lambda _tenant_id: client)
     return provider
 
 
@@ -45,7 +45,9 @@ def test_client_cache_uses_tenant_scoped_router_token(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.asyncio
-async def test_read_uses_search_cells_and_projects_canonical_result() -> None:
+async def test_read_uses_search_cells_and_projects_canonical_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     client = AsyncMock()
     client.search_cells.return_value = SearchCellsResult(
         cells=(
@@ -71,7 +73,7 @@ async def test_read_uses_search_cells_and_projects_canonical_result() -> None:
             effective_scope=SearchScope(mode="exact", path="docs"),
         ),
     )
-    provider = _provider_with_client(client)
+    provider = _provider_with_client(monkeypatch, client)
 
     units = await provider.read(
         "boundary",
@@ -98,10 +100,12 @@ async def test_read_uses_search_cells_and_projects_canonical_result() -> None:
 
 
 @pytest.mark.asyncio
-async def test_upsert_and_sink_use_ingest_document() -> None:
+async def test_upsert_and_sink_use_standalone_upsert_cell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     client = AsyncMock()
-    client.ingest_document.return_value = "cell-1"
-    provider = _provider_with_client(client)
+    client.upsert_cell.return_value = {"id": "cell-1"}
+    provider = _provider_with_client(monkeypatch, client)
 
     cell_id = await provider.upsert(
         "document body",
@@ -121,14 +125,16 @@ async def test_upsert_and_sink_use_ingest_document() -> None:
     )
 
     assert cell_id == "cell-1"
-    assert client.ingest_document.await_count == 2
-    client.ingest_document.assert_any_await(
+    assert client.upsert_cell.await_count == 2
+    client.upsert_cell.assert_any_await(
+        cell_kind="document",
         tenant_id="tenant-a",
         content="document body",
         source_type="auto_extract",
         metadata={"source": "docs"},
     )
-    client.ingest_document.assert_any_await(
+    client.upsert_cell.assert_any_await(
+        cell_kind="document",
         tenant_id="tenant-a",
         content="second body",
         source_type="auto_extract",
@@ -139,13 +145,14 @@ async def test_upsert_and_sink_use_ingest_document() -> None:
 @pytest.mark.asyncio
 async def test_typed_sdk_failure_is_not_logged_with_provider_detail(
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = AsyncMock()
     client.search_cells.side_effect = PlatformServiceError(
         "Brain SearchCells failed",
         code="BRAIN_RPC_FAILED",
     )
-    provider = _provider_with_client(client)
+    provider = _provider_with_client(monkeypatch, client)
 
     with pytest.raises(PlatformServiceError, match="Brain SearchCells failed"):
         await provider.read("secret-provider-detail", filters={"tenant_id": "tenant-a"})

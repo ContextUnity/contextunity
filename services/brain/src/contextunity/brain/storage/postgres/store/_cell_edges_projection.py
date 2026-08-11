@@ -17,8 +17,10 @@ from contextunity.core.types import JsonDict
 from contextunity.brain.core.exceptions import (
     BrainCellDataContractError,
 )
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ._cell_edges_common import (
+    lock_source_cell_lifecycle,
     visible,
 )
 from .base import PostgresStoreBase
@@ -171,12 +173,29 @@ class PostgresCellEdgeProjectionLayer(PostgresStoreBase, ABC):
         rows = await fetch_all(
             conn,
             "SELECT id::text AS id, user_id, cell_kind, source_type, scope_path::text AS scope_path, "
-            "visibility, title FROM cells "
-            "WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s" + (" FOR SHARE" if lock else ""),
+            "visibility, title, source_id, source_revision_id::text AS source_revision_id FROM cells "
+            "WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s AND " + CELL_CURRENTNESS_SQL,
             {"tenant_id": tenant_id, "cell_id": cell_id},
         )
         if not rows or not visible(rows[0], user_id):
             return False
+        if lock and not await lock_source_cell_lifecycle(
+            conn,
+            tenant_id=tenant_id,
+            source_id=rows[0].get("source_id"),
+            source_revision_id=rows[0].get("source_revision_id"),
+        ):
+            return False
+        if lock:
+            rows = await fetch_all(
+                conn,
+                "SELECT id::text AS id, user_id, cell_kind, source_type, scope_path::text AS scope_path, "
+                "visibility, title FROM cells "
+                "WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s AND " + CELL_CURRENTNESS_SQL,
+                {"tenant_id": tenant_id, "cell_id": cell_id},
+            )
+            if not rows or not visible(rows[0], user_id):
+                return False
         row = rows[0]
         try:
             if str(UUID(cell_id)) != cell_id:

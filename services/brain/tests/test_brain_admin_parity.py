@@ -143,7 +143,7 @@ async def test_postgres_admin_ops_parity(brain_test_dsn: str) -> None:
         pool_max_size=1,
     )
     try:
-        await store.ensure_schema()
+        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
         trace_id = await _seed_trace(store, tenant=tenant)
         _ = await _seed_trace(store, tenant=tenant)
         ops: AdminQueryProtocol = PostgresAdminOps(store)
@@ -175,7 +175,7 @@ async def test_postgres_source_type_stats(brain_test_dsn: str) -> None:
         pool_max_size=1,
     )
     try:
-        await store.ensure_schema()
+        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
         for index, source_type in enumerate(("auto_extract", "documentation", "synthesis")):
             await store.upsert_cell(
                 tenant_id=tenant,

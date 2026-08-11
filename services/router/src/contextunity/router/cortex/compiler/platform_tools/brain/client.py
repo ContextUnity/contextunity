@@ -66,27 +66,6 @@ class BrainClientProtocol(Protocol):
         """Read bounded recurring UDB cases for a secured control decision."""
         ...
 
-    async def ingest_document(
-        self,
-        *,
-        tenant_id: str,
-        content: str,
-        source_type: str,
-        metadata: JsonDict | None = None,
-    ) -> str:
-        """Insert or update a document in the tenant knowledge base.
-
-        Args:
-            tenant_id: Tenant scope for isolation.
-            content: Document text to index.
-            source_type: Classification tag (e.g., ``"faq"``, ``"article"``).
-            metadata: Optional key-value metadata attached to the document.
-
-        Returns:
-            Persisted document ID.
-        """
-        ...
-
     # MemoryMixin
     async def append_conversation_record(
         self,

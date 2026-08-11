@@ -39,19 +39,19 @@ run = "START_VIEW=1 ./scripts/start_contextunity_services.sh all ${1:-traverse}"
 
 [tasks.docker-up]
 description = "Start Docker infrastructure (PostgreSQL, Redis, Temporal)"
-run = "docker compose -f deploy/docker-compose.yml up -d"
+run = "docker compose -f $CU_ROOT/docker-compose.yml up -d"
 
 [tasks.docker-down]
 description = "Stop Docker infrastructure"
-run = "docker compose -f deploy/docker-compose.yml down"
+run = "docker compose -f $CU_ROOT/docker-compose.yml down"
 
 [tasks.docker-ps]
 description = "Show running Docker containers"
-run = "docker compose -f deploy/docker-compose.yml ps"
+run = "docker compose -f $CU_ROOT/docker-compose.yml ps"
 
 [tasks.docker-logs]
 description = "Show Docker container logs"
-run = "docker compose -f deploy/docker-compose.yml logs -f"
+run = "docker compose -f $CU_ROOT/docker-compose.yml logs -f"
 
 # =============================================================================
 # Build & Publish (monorepo-wide)

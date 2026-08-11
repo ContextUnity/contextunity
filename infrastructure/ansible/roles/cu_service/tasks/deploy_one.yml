@@ -64,30 +64,19 @@
 # -- Systemd Credentials --
 # Merge shared (cu_shared_credentials) + per-service credentials.
 # File name = credential name (no service prefix needed).
-# Shared creds are encrypted once and referenced by all services.
+# Shared creds are encrypted once by provision_credentials.yml and referenced
+# by all declared service consumers.
 
 - name: "{{ svc }} - Build combined credentials list"
   set_fact:
     _all_credentials: >-
-      {{ (cu_shared_credentials | default([]) + svc_cfg.credentials | default([])) | selectattr('value') | list }}
-
-- name: "{{ svc }} - Ensure /etc/credstore.encrypted exists"
-  file:
-    path: "/etc/credstore.encrypted"
-    state: directory
-    owner: root
-    group: root
-    mode: "0700"
-  when: _all_credentials | length > 0
-
-- name: "{{ svc }} - Provision encrypted systemd credentials"
-  shell: |
-    printf '%s' '{{ item.value }}' | systemd-creds encrypt \
-      --name={{ item.name }} - \
-      /etc/credstore.encrypted/{{ item.name }}
-  loop: "{{ _all_credentials }}"
-  args:
-    creates: "/etc/credstore.encrypted/{{ item.name }}"
+      {%- set credentials = [] -%}
+      {%- for credential in (cu_shared_credentials | default([])) + (svc_cfg.credentials | default([])) -%}
+        {%- if credential.value and credential.primary | default(true) | bool -%}
+          {%- set _ = credentials.append(credential) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ credentials }}
   no_log: true
 
 # -- Primary systemd unit --
@@ -107,7 +96,7 @@
     dest: "/etc/systemd/system/{{ item.name }}.service"
     mode: "0644"
   loop: "{{ svc_cfg.extra_units | default([]) }}"
-  notify: "restart {{ svc }}"
+  notify: "restart {{ item.name | regex_replace('^contextunity-', '') }}"
 
 # NOTE: No Django management steps here. The only former Django service in
 # this role, `view`, is retired (ContextForge — a Starlette app with no
@@ -117,6 +106,11 @@
 # from their own playbooks (projects/<name>/deploy/ansible) and run
 # migrate/collectstatic there.
 
+# -- Retire superseded Forge MCP unit on upgrade --
+- name: forge - Converge retired MCP unit
+  include_tasks: retire_forge_mcp.yml
+  when: svc == "forge"
+
 # -- Enable + start --
 - name: "{{ svc }} - Enable and start service"
   systemd:
@@ -124,6 +118,7 @@
     state: started
     enabled: true
     daemon_reload: true
+  when: cu_service_start_enabled | default(true) | bool
 
 - name: "{{ svc }} - Enable extra units"
   systemd:
@@ -132,6 +127,7 @@
     enabled: true
     daemon_reload: true
   loop: "{{ svc_cfg.extra_units | default([]) }}"
+  when: cu_service_start_enabled | default(true) | bool
 
 # -- Cleanup stale config from old /etc/contextunity/ scheme --
 - name: "{{ svc }} - Remove stale /etc/contextunity/{{ svc }}.yml"
@@ -144,6 +140,7 @@
 - name: "{{ svc }} - Resolve health check host"
   set_fact:
     svc_wait_host: "{{ svc_cfg.wait_host | default(cu_service_wait_host | default(ansible_host | default(inventory_hostname))) }}"
+  when: cu_service_verify_enabled | default(true) | bool
 
 - name: "{{ svc }} - Wait for {{ svc_wait_host }}:{{ svc_cfg.port }}"
   wait_for:
@@ -151,10 +148,5 @@
     port: "{{ svc_cfg.port }}"
     delay: 2
     timeout: 30
-  ignore_errors: true
   register: port_check
-
-- name: "{{ svc }} - Port check warning"
-  debug:
-    msg: "WARNING: {{ svc }} not listening on {{ svc_wait_host }}:{{ svc_cfg.port }} -- check journalctl -u contextunity-{{ svc }}"
-  when: port_check is failed
+  when: cu_service_verify_enabled | default(true) | bool

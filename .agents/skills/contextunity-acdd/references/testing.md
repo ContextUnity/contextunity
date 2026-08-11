@@ -3,6 +3,13 @@
 **Leading word:** honest green. Load this index only when a test/gate state is
 entered, then load exactly one procedure below. generic plugin `tdd` owns red-green-refactor.
 
+**Always-on invocation** (every pytest run unless a procedure below names a
+scripted gate): from `contextunity/` use the quiet narrow form in
+[`AGENTS.md` → Test invocation](../../../AGENTS.md#test-invocation-always) —
+`UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest <target> -q --tb=line`.
+Escalate to `--lf -q --tb=short` only after a fail. Do not default to `-v`/`-vv`
+or a whole-repo suite.
+
 | Current verification state | Load |
 |---|---|
 | First red, changed module, component/static widening | [testing/focused.md](testing/focused.md) |
