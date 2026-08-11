@@ -1,0 +1,43 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "lsp": {
+    "pyright": {
+      "disabled": true
+    },
+    "basedpyright": {
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "basedpyright-langserver",
+        "--stdio"
+      ],
+      "extensions": [
+        ".py",
+        ".pyi"
+      ]
+    }
+  },
+  "experimental": {
+    "codebase_search": true
+  },
+  "mcp": {
+    "contextunity": {
+      "type": "local",
+      "command": [
+        "uv",
+        "run",
+        "--directory",
+        "/home/oleksii/ContextUnity/contextunity",
+        "contextunity",
+        "local",
+        "mcp"
+      ],
+      "environment": {
+        "FORGE_WORKSPACE_ROOT": "/home/oleksii/ContextUnity/contextunity"
+      },
+      "enabled": true,
+      "timeout": 60000
+    }
+  }
+}
