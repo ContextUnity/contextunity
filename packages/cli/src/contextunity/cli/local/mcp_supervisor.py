@@ -205,11 +205,7 @@ async def _wait_for_shutdown_or_embedding_failure(
         for name, proc in getattr(owner, "subprocesses", {}).items()
         if name in {"forge-mcp", "forge-jobs-worker"}
     }
-    process_task = (
-        asyncio.create_task(_wait_for_owned_process_exit(owned_processes))
-        if owned_processes
-        else None
-    )
+    process_task = asyncio.create_task(_wait_for_owned_process_exit(owned_processes)) if owned_processes else None
     brain_lease = getattr(owner, "mcp_brain_lease", None)
     runtime_alive = getattr(brain_lease, "runtime_alive", None)
     brain_task = (
@@ -234,9 +230,7 @@ async def _wait_for_shutdown_or_embedding_failure(
                 for name, proc in owned_processes.items():
                     if proc.poll() is not None:
                         boundary_task = asyncio.create_task(
-                            _raise_runtime_error(
-                                f"Local MCP child process exited unexpectedly: {name}"
-                            )
+                            _raise_runtime_error(f"Local MCP child process exited unexpectedly: {name}")
                         )
                         tasks.add(boundary_task)
                         done.add(boundary_task)
@@ -316,8 +310,7 @@ async def _cleanup_mcp_lifecycle(
     elif brain_lease is not None:
         errors.append(
             RuntimeError(
-                "Local MCP Brain lease retained while background writers remain active: "
-                + ", ".join(surviving_writers)
+                "Local MCP Brain lease retained while background writers remain active: " + ", ".join(surviving_writers)
             )
         )
     return errors

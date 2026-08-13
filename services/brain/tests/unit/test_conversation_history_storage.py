@@ -24,6 +24,7 @@ from contextunity.core.sdk.conversation import (
     conversation_retention_evidence_hash,
 )
 from contextunity.core.types import JsonDict
+from postgres_test_store import migrated_postgres_store
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.storage.sqlite import SqliteBrainStore
@@ -93,24 +94,9 @@ async def backend_store(
         return
     if not BRAIN_TEST_DSN:
         pytest.skip("BRAIN_TEST_DSN not set — live Postgres parity is unavailable")
-    from psycopg import AsyncConnection, sql
-
-    from contextunity.brain.storage.postgres import PostgresBrainStore
-
     schema = f"conversation_parity_{uuid4().hex}"
-    store = PostgresBrainStore(dsn=BRAIN_TEST_DSN, schema=schema)
-    await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
-    try:
+    async with migrated_postgres_store(BRAIN_TEST_DSN, schema) as store:
         yield store
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(BRAIN_TEST_DSN, autocommit=True)
-        try:
-            await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()
 
 
 async def _append(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import Protocol
+from uuid import UUID
 
 from contextunity.core.cell_source import (
     CellSourceCommand,
@@ -11,8 +12,14 @@ from contextunity.core.cell_source import (
     DeleteCellSourceCommand,
 )
 
+from contextunity.brain.graph_enrichment import (
+    DerivedDocumentGraphNode,
+    ImmutableSourceRevisionSnapshot,
+)
+from contextunity.brain.storage.protocols.graph_enrichment import GraphEnrichmentStorageProtocol
 
-class CellSourceStorageProtocol(Protocol):
+
+class CellSourceStorageProtocol(GraphEnrichmentStorageProtocol, Protocol):
     """Atomic source transitions and the shared public-read currentness gate."""
 
     async def get_cell_source_replay(
@@ -30,7 +37,16 @@ class CellSourceStorageProtocol(Protocol):
         *,
         command: CellSourceCommand,
         producer_source_type: str,
+        graph_enrichment_retry_limit: int | None = None,
     ) -> CellSourceResult: ...
+
+    async def read_immutable_source_revision(
+        self,
+        *,
+        tenant_id: str,
+        source_id: UUID,
+        source_revision_id: UUID,
+    ) -> ImmutableSourceRevisionSnapshot: ...
 
     async def delete_cell_source(
         self,
@@ -54,6 +70,16 @@ class CellSourceStorageProtocol(Protocol):
         cell_ids: Sequence[str],
     ) -> frozenset[str]:
         """Return only standalone or active-current source-managed Cell IDs."""
+        ...
+
+    async def insert_derived_document_graph_cells_in_transaction(
+        self,
+        *,
+        transaction: object,
+        snapshot: ImmutableSourceRevisionSnapshot,
+        nodes: tuple[DerivedDocumentGraphNode, ...],
+    ) -> None:
+        """Persist graph-owned derived Cells through the canonical lifecycle owner."""
         ...
 
 

@@ -461,7 +461,9 @@ def _cell_source_rls() -> str:
         CREATE POLICY cell_source_revisions_tenant_isolation_select
         ON cell_source_revisions FOR SELECT
         USING (
-            EXISTS (
+            (tenant_id = current_setting('app.current_tenant', true)
+             OR current_setting('app.current_tenant', true) = '*')
+            AND EXISTS (
                 SELECT 1 FROM cell_sources AS source
                 WHERE source.tenant_id = cell_source_revisions.tenant_id
                   AND source.source_id = cell_source_revisions.source_id
@@ -475,7 +477,9 @@ def _cell_source_rls() -> str:
         CREATE POLICY cell_source_revisions_tenant_isolation_insert
         ON cell_source_revisions FOR INSERT
         WITH CHECK (
-            EXISTS (
+            (tenant_id = current_setting('app.current_tenant', true)
+             OR current_setting('app.current_tenant', true) = '*')
+            AND EXISTS (
                 SELECT 1 FROM cell_sources AS source
                 WHERE source.tenant_id = cell_source_revisions.tenant_id
                   AND source.source_id = cell_source_revisions.source_id
@@ -489,7 +493,9 @@ def _cell_source_rls() -> str:
         CREATE POLICY cell_source_revisions_tenant_isolation_delete
         ON cell_source_revisions FOR DELETE
         USING (
-            EXISTS (
+            (tenant_id = current_setting('app.current_tenant', true)
+             OR current_setting('app.current_tenant', true) = '*')
+            AND EXISTS (
                 SELECT 1 FROM cell_sources AS source
                 WHERE source.tenant_id = cell_source_revisions.tenant_id
                   AND source.source_id = cell_source_revisions.source_id
@@ -503,7 +509,9 @@ def _cell_source_rls() -> str:
         CREATE POLICY cell_source_revision_cells_tenant_isolation_select
         ON cell_source_revision_cells FOR SELECT
         USING (
-            EXISTS (
+            (tenant_id = current_setting('app.current_tenant', true)
+             OR current_setting('app.current_tenant', true) = '*')
+            AND EXISTS (
                 SELECT 1 FROM cell_sources AS source
                 WHERE source.tenant_id = cell_source_revision_cells.tenant_id
                   AND source.source_id = cell_source_revision_cells.source_id
@@ -517,7 +525,9 @@ def _cell_source_rls() -> str:
         CREATE POLICY cell_source_revision_cells_tenant_isolation_insert
         ON cell_source_revision_cells FOR INSERT
         WITH CHECK (
-            EXISTS (
+            (tenant_id = current_setting('app.current_tenant', true)
+             OR current_setting('app.current_tenant', true) = '*')
+            AND EXISTS (
                 SELECT 1 FROM cell_sources AS source
                 WHERE source.tenant_id = cell_source_revision_cells.tenant_id
                   AND source.source_id = cell_source_revision_cells.source_id
@@ -531,7 +541,9 @@ def _cell_source_rls() -> str:
         CREATE POLICY cell_source_revision_cells_tenant_isolation_delete
         ON cell_source_revision_cells FOR DELETE
         USING (
-            EXISTS (
+            (tenant_id = current_setting('app.current_tenant', true)
+             OR current_setting('app.current_tenant', true) = '*')
+            AND EXISTS (
                 SELECT 1 FROM cell_sources AS source
                 WHERE source.tenant_id = cell_source_revision_cells.tenant_id
                   AND source.source_id = cell_source_revision_cells.source_id
@@ -563,7 +575,11 @@ def _cell_source_rls() -> str:
         GRANT SELECT, INSERT, DELETE ON
             cell_source_revisions, cell_source_revision_cells
                     TO brain_app;
-                GRANT SELECT ON cell_sources TO brain_app;
+                GRANT SELECT, INSERT ON cell_sources TO brain_app;
+                GRANT UPDATE (
+                    state, current_revision_id, revision_number, visibility,
+                    deleted_at, purged_at, updated_at
+                ) ON cell_sources TO brain_app;
             END IF;
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_admin') THEN
                 REVOKE ALL ON cell_sources FROM brain_admin;

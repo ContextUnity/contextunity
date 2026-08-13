@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 from collections.abc import Sequence
 from hashlib import sha256
+from typing import Literal
 
 from contextunity.core.cell_source import (
     CELL_SOURCE_RESULT_SCHEMA,
@@ -18,10 +19,21 @@ from contextunity.core.cell_source import (
 from contextunity.core.parsing import json_dumps
 
 from contextunity.brain.core.exceptions import (
+    BrainGraphError,
+    BrainStorageError,
     BrainValidationError,
     SourceLifecycleStateError,
     SourceOperationConflictError,
     StaleSourceRevisionError,
+)
+from contextunity.brain.graph_enrichment import (
+    DerivedDocumentGraphNode,
+    GraphEnrichmentRequest,
+    ImmutableSourceRevisionSnapshot,
+    SnapshotMember,
+)
+from contextunity.brain.graph_enrichment.errors import (
+    GraphEnrichmentSnapshotRejected,
 )
 from contextunity.brain.source_lifecycle import (
     cell_kind_for_command,
@@ -29,6 +41,7 @@ from contextunity.brain.source_lifecycle import (
     ingestion_kind,
     record_content_hash,
     record_metadata,
+    record_title,
     resolve_normalization_evidence,
     source_family,
     source_identity_hash,
@@ -109,6 +122,83 @@ def _manifest_hash(rows: list[ManifestRow]) -> str:
     )
 
 
+def _accepted_snapshot(
+    *,
+    command: CellSourceCommand,
+    source_id: str,
+    revision_id: str,
+    manifest_hash: str,
+    cell_rows: list[ManifestRow],
+) -> ImmutableSourceRevisionSnapshot:
+    """Materialize the just-written current revision before its transaction commits."""
+    scope_path = command.scope_path
+    if scope_path is None:
+        raise GraphEnrichmentSnapshotRejected(
+            "accepted source revision cannot form a graph snapshot"
+        )
+    try:
+        return ImmutableSourceRevisionSnapshot(
+            tenant_id=command.subject.tenant_id,
+            source_id=uuid.UUID(source_id),
+            source_revision_id=uuid.UUID(revision_id),
+            source_owner_user_id=command.subject.user_id,
+            source_visibility=command.visibility,
+            scope_path=scope_path,
+            manifest_digest=manifest_hash,
+            members=tuple(
+                SnapshotMember(
+                    ordinal=ordinal,
+                    record_key=record.record_key,
+                    content=record.search_text,
+                    content_hash=sha256(record.search_text.encode("utf-8")).hexdigest(),
+                    manifest_cell_id=uuid.UUID(cell_id),
+                    scope_path=scope_path,
+                    source_visibility=command.visibility,
+                )
+                for record, (
+                    ordinal,
+                    _key,
+                    cell_id,
+                    _digest,
+                    _label,
+                    _locator,
+                    _anchor,
+                    _detail,
+                ) in zip(command.records, cell_rows, strict=True)
+            ),
+        )
+    except ValueError as exc:
+        raise GraphEnrichmentSnapshotRejected(
+            "accepted source revision cannot form a graph snapshot"
+        ) from exc
+
+
+def _snapshot_required_str(value: object, *, field: str) -> str:
+    if isinstance(value, str):
+        return value
+    raise BrainGraphError(message=f"Source snapshot has an invalid {field}")
+
+
+def _snapshot_optional_str(value: object, *, field: str) -> str | None:
+    if value is None or isinstance(value, str):
+        return value
+    raise BrainGraphError(message=f"Source snapshot has an invalid {field}")
+
+
+def _snapshot_ordinal(value: object) -> int:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    raise BrainGraphError(message="Source snapshot has an invalid manifest ordinal")
+
+
+def _snapshot_visibility(value: object) -> Literal["user", "tenant"]:
+    if value == "user":
+        return "user"
+    if value == "tenant":
+        return "tenant"
+    raise BrainGraphError(message="Source snapshot has an invalid visibility")
+
+
 def _restore_source_history_delete_guards(cursor: sqlite3.Cursor) -> None:
     """Reinstall immutable-history delete guards after one authorized purge."""
     cursor.execute(
@@ -133,6 +223,14 @@ def _restore_source_history_delete_guards(cursor: sqlite3.Cursor) -> None:
 
 class SourceLifecycleMixin(SqliteConnectionMixin):
     """SQLite implementation of source revision CAS, replay, and currentness."""
+
+    async def enqueue_graph_enrichment_in_transaction(
+        self,
+        *,
+        transaction: sqlite3.Connection,
+        request: GraphEnrichmentRequest,
+        retry_limit: int,
+    ) -> object: ...
 
     @staticmethod
     def _remove_noncurrent_source_vectors(
@@ -224,6 +322,7 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
         *,
         command: CellSourceCommand,
         producer_source_type: str,
+        graph_enrichment_retry_limit: int | None = None,
     ) -> CellSourceResult:
         adapter_evidence = resolve_normalization_evidence(command)
         tenant_id = command.subject.tenant_id
@@ -352,10 +451,10 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
                     """
                     INSERT INTO cells (
                         id, tenant_id, user_id, cell_kind, source_type, source_id,
-                        source_revision_id, source_record_key, source_ref, content,
+                        source_revision_id, source_record_key, source_ref, title, content,
                         struct_data, scope_path, content_hash, confidence, visibility,
                         updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.8, ?, datetime('now'))
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.8, ?, datetime('now'))
                     """,
                     (
                         cell_id,
@@ -367,6 +466,7 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
                         revision_id,
                         record.record_key,
                         stable_key,
+                        record_title(record=record),
                         record.search_text,
                         json.dumps(metadata, ensure_ascii=False, sort_keys=True),
                         command.scope_path,
@@ -460,6 +560,25 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
                 tenant_id=tenant_id,
                 source_id=source_id,
             )
+            if graph_enrichment_retry_limit is not None:
+                snapshot = _accepted_snapshot(
+                    command=command,
+                    source_id=source_id,
+                    revision_id=revision_id,
+                    manifest_hash=manifest_hash,
+                    cell_rows=cell_rows,
+                )
+                await self.enqueue_graph_enrichment_in_transaction(
+                    transaction=conn,
+                    request=GraphEnrichmentRequest(
+                        tenant_id=snapshot.tenant_id,
+                        source_id=snapshot.source_id,
+                        source_revision_id=snapshot.source_revision_id,
+                        operation_id=command.operation_id,
+                        snapshot_digest=snapshot.snapshot_digest(),
+                    ),
+                    retry_limit=graph_enrichment_retry_limit,
+                )
             conn.commit()
             return CellSourceResult(
                 outcome=outcome,
@@ -477,6 +596,162 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
             raise
         finally:
             conn.close()
+
+    async def read_immutable_source_revision(
+        self,
+        *,
+        tenant_id: str,
+        source_id: uuid.UUID,
+        source_revision_id: uuid.UUID,
+    ) -> ImmutableSourceRevisionSnapshot:
+        """Read the exact active head and its immutable manifest projection."""
+        source_key = str(source_id)
+        revision_key = str(source_revision_id)
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            source = cursor.execute(
+                """
+                SELECT user_id, visibility, scope_path, state, current_revision_id
+                FROM cell_sources
+                WHERE tenant_id = ? AND source_id = ?
+                """,
+                (tenant_id, source_key),
+            ).fetchone()
+            if source is None:
+                raise BrainGraphError(message="Source snapshot was not found")
+            if source["state"] != "active" or source["current_revision_id"] != revision_key:
+                raise StaleSourceRevisionError()
+            revision = cursor.execute(
+                """
+                SELECT manifest_hash
+                FROM cell_source_revisions
+                WHERE tenant_id = ? AND source_id = ? AND revision_id = ?
+                """,
+                (tenant_id, source_key, revision_key),
+            ).fetchone()
+            if revision is None:
+                raise BrainGraphError(message="Source revision snapshot was not found")
+            rows = cursor.execute(
+                """
+                SELECT manifest.ordinal, manifest.record_key, manifest.cell_id,
+                       manifest.reference_label, manifest.reference_locator,
+                       manifest.reference_anchor, cells.title, cells.content
+                FROM cell_source_revision_cells AS manifest
+                JOIN cells
+                  ON cells.tenant_id = manifest.tenant_id
+                 AND cells.id = manifest.cell_id
+                 AND cells.source_id = manifest.source_id
+                 AND cells.source_revision_id = manifest.revision_id
+                 AND cells.source_record_key = manifest.record_key
+                 AND cells.content_hash = manifest.content_hash
+                WHERE manifest.tenant_id = ? AND manifest.source_id = ?
+                  AND manifest.revision_id = ?
+                ORDER BY manifest.ordinal
+                """,
+                (tenant_id, source_key, revision_key),
+            ).fetchall()
+            if not rows:
+                raise BrainGraphError(message="Source revision snapshot has no immutable members")
+            visibility = _snapshot_visibility(source["visibility"])
+            scope_path = _snapshot_required_str(source["scope_path"], field="scope path")
+            return ImmutableSourceRevisionSnapshot(
+                tenant_id=tenant_id,
+                source_id=source_id,
+                source_revision_id=source_revision_id,
+                source_owner_user_id=_snapshot_optional_str(source["user_id"], field="owner"),
+                source_visibility=visibility,
+                scope_path=scope_path,
+                manifest_digest=_snapshot_required_str(
+                    revision["manifest_hash"], field="manifest hash"
+                ),
+                members=tuple(
+                    SnapshotMember(
+                        ordinal=_snapshot_ordinal(row["ordinal"]),
+                        record_key=_snapshot_required_str(row["record_key"], field="record key"),
+                        content=content,
+                        content_hash=sha256(content.encode("utf-8")).hexdigest(),
+                        manifest_cell_id=uuid.UUID(
+                            _snapshot_required_str(row["cell_id"], field="cell id")
+                        ),
+                        title=_snapshot_optional_str(row["title"], field="title"),
+                        reference_label=_snapshot_optional_str(
+                            row["reference_label"], field="reference label"
+                        ),
+                        reference_locator=_snapshot_optional_str(
+                            row["reference_locator"], field="reference locator"
+                        ),
+                        reference_anchor=_snapshot_optional_str(
+                            row["reference_anchor"], field="reference anchor"
+                        ),
+                        scope_path=scope_path,
+                        source_visibility=visibility,
+                    )
+                    for row in rows
+                    for content in (_snapshot_required_str(row["content"], field="content"),)
+                ),
+            )
+        except sqlite3.Error as exc:
+            raise BrainStorageError("Source snapshot backend is unavailable") from exc
+        finally:
+            if conn is not None:
+                conn.close()
+
+    async def insert_derived_document_graph_cells_in_transaction(
+        self,
+        *,
+        transaction: object,
+        snapshot: ImmutableSourceRevisionSnapshot,
+        nodes: tuple[DerivedDocumentGraphNode, ...],
+    ) -> None:
+        """Persist graph-owned Cells without changing the locked source manifest."""
+        if not isinstance(transaction, sqlite3.Connection):
+            raise BrainValidationError("document graph transaction is not a SQLite connection")
+        for node in nodes:
+            if (
+                node.tenant_id != snapshot.tenant_id
+                or node.source_id != snapshot.source_id
+                or node.source_revision_id != snapshot.source_revision_id
+                or node.scope_path != snapshot.scope_path
+            ):
+                raise BrainValidationError("derived Cell does not match its locked source")
+            transaction.execute(
+                "INSERT INTO cells (id, tenant_id, user_id, cell_kind, source_type, source_id, "
+                "source_revision_id, source_record_key, source_ref, title, "
+                "content, struct_data, scope_path, content_hash, confidence, visibility, updated_at) "
+                "VALUES (?, ?, ?, ?, 'document_graph', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, ?, datetime('now'))",
+                (
+                    str(node.cell_id),
+                    node.tenant_id,
+                    snapshot.source_owner_user_id,
+                    node.cell_kind,
+                    str(node.source_id),
+                    str(node.source_revision_id),
+                    node.record_key,
+                    str(snapshot.source_revision_id),
+                    node.title,
+                    node.content,
+                    json.dumps(
+                        {
+                            "source_id": str(node.source_id),
+                            "source_revision_id": str(node.source_revision_id),
+                            "source_record_key": node.record_key,
+                            "source_local_node_key": node.source_local_node_key,
+                            "manifest_cell_id": str(node.manifest_cell_id),
+                            "title": node.title,
+                            "reference_label": node.reference_label,
+                            "reference_locator": node.reference_locator,
+                            "reference_anchor": node.reference_anchor,
+                        },
+                        ensure_ascii=False,
+                        sort_keys=True,
+                    ),
+                    node.scope_path,
+                    node.content_hash,
+                    node.visibility,
+                ),
+            )
 
     async def delete_cell_source(
         self,
@@ -666,7 +941,31 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
                     ))
                     + (SELECT COUNT(*) FROM cell_aliases WHERE tenant_id = ? AND node_id IN (
                         SELECT id FROM cells WHERE tenant_id = ? AND source_id = ?
-                    )) AS dependency_count
+                    ))
+                     + (SELECT COUNT(*) FROM graph_enrichment_heads WHERE tenant_id = ? AND source_id = ?)
+                     + (SELECT COUNT(*) FROM graph_enrichment_jobs WHERE tenant_id = ? AND source_id = ?)
+                     + (SELECT COUNT(*) FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?)
+                     + (SELECT COUNT(*) FROM graph_enrichment_batch_cells WHERE tenant_id = ? AND batch_id IN (
+                         SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?
+                     ))
+                     + (SELECT COUNT(*) FROM cells WHERE tenant_id = ? AND id IN (
+                         SELECT DISTINCT cell_id FROM graph_enrichment_batch_cells WHERE tenant_id = ? AND batch_id IN (
+                             SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?
+                         )
+                     ) AND (source_id IS NULL OR source_id <> ?))
+                     + (SELECT COUNT(*) FROM graph_enrichment_batch_edges WHERE tenant_id = ? AND batch_id IN (
+                         SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?
+                     ))
+                     + (SELECT COUNT(*) FROM cell_edges WHERE tenant_id = ? AND edge_id IN (
+                         SELECT DISTINCT edge_id FROM graph_enrichment_batch_edges WHERE tenant_id = ? AND batch_id IN (
+                             SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?
+                         )
+                     ))
+                     + (SELECT COUNT(*) FROM cell_edge_revisions WHERE tenant_id = ? AND edge_id IN (
+                         SELECT DISTINCT edge_id FROM graph_enrichment_batch_edges WHERE tenant_id = ? AND batch_id IN (
+                             SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?
+                         )
+                     )) AS dependency_count
                 """,
                 (
                     tenant_id,
@@ -681,6 +980,31 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
                     tenant_id,
                     tenant_id,
                     source_id,
+                    tenant_id,
+                    source_id,
+                    tenant_id,
+                    source_id,
+                    tenant_id,
+                    source_id,
+                    tenant_id,
+                    tenant_id,
+                    source_id,
+                    tenant_id,
+                    tenant_id,
+                    tenant_id,
+                    source_id,
+                    source_id,
+                    tenant_id,
+                    tenant_id,
+                    source_id,
+                    tenant_id,
+                    tenant_id,
+                    tenant_id,
+                    source_id,
+                    tenant_id,
+                    tenant_id,
+                    tenant_id,
+                    source_id,
                 ),
             ).fetchone()
             dependency_count = int(dependency_row["dependency_count"])
@@ -689,6 +1013,19 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
                 (tenant_id, source_id),
             ).fetchall()
             source_cell_ids = frozenset(str(row["id"]) for row in source_cell_rows)
+            graph_rows = cursor.execute(
+                "SELECT graph_cell.cell_id, graph_edge.edge_id FROM graph_enrichment_batches batch "
+                "LEFT JOIN graph_enrichment_batch_cells graph_cell ON graph_cell.batch_id = batch.batch_id "
+                "LEFT JOIN graph_enrichment_batch_edges graph_edge ON graph_edge.batch_id = batch.batch_id "
+                "WHERE batch.tenant_id = ? AND batch.source_id = ?",
+                (tenant_id, source_id),
+            ).fetchall()
+            graph_cell_ids = frozenset(
+                str(row["cell_id"]) for row in graph_rows if row["cell_id"] is not None
+            )
+            graph_edge_ids = frozenset(
+                str(row["edge_id"]) for row in graph_rows if row["edge_id"] is not None
+            )
             # CellEdge replay receipts are durable dependents when their
             # canonical command/result names one of these source Cells.
             edge_command_ids = [
@@ -724,26 +1061,52 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
                 + """
                 SELECT
                     (SELECT COUNT(*) FROM cell_edges
-                     WHERE tenant_id = ? AND edge_id IN (SELECT edge_id FROM affected_edges))
+                     WHERE tenant_id = ? AND edge_id IN (SELECT edge_id FROM affected_edges)
+                       AND edge_id NOT IN (
+                           SELECT graph_edge.edge_id
+                           FROM graph_enrichment_batch_edges graph_edge
+                           JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id
+                           WHERE batch.tenant_id = ? AND batch.source_id = ?
+                       ))
                     + (SELECT COUNT(*) FROM cell_edge_revisions
-                       WHERE tenant_id = ? AND edge_id IN (SELECT edge_id FROM affected_edges))
+                       WHERE tenant_id = ? AND edge_id IN (SELECT edge_id FROM affected_edges)
+                         AND edge_id NOT IN (
+                             SELECT graph_edge.edge_id
+                             FROM graph_enrichment_batch_edges graph_edge
+                             JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id
+                             WHERE batch.tenant_id = ? AND batch.source_id = ?
+                         ))
                     AS dependency_count
                 """,
-                (tenant_id, source_id, tenant_id, tenant_id, tenant_id, tenant_id),
+                (
+                    tenant_id,
+                    source_id,
+                    tenant_id,
+                    tenant_id,
+                    tenant_id,
+                    tenant_id,
+                    source_id,
+                    tenant_id,
+                    tenant_id,
+                    source_id,
+                ),
             ).fetchone()
             dependency_count += int(edge_dependency_row["dependency_count"])
             cell_scope = "SELECT id FROM cells WHERE tenant_id = ? AND source_id = ?"
+            vector_cell_ids = source_cell_ids | graph_cell_ids
             if (
                 cursor.execute(
                     "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vec_cells'"
                 ).fetchone()
                 is not None
             ):
-                vector_dependency_row = cursor.execute(
-                    f"SELECT COUNT(*) AS dependency_count FROM vec_cells WHERE node_id IN ({cell_scope})",
-                    (tenant_id, source_id),
-                ).fetchone()
-                dependency_count += int(vector_dependency_row["dependency_count"])
+                if vector_cell_ids:
+                    placeholders = ", ".join("?" for _ in vector_cell_ids)
+                    vector_dependency_row = cursor.execute(
+                        f"SELECT COUNT(*) AS dependency_count FROM vec_cells WHERE node_id IN ({placeholders})",
+                        tuple(sorted(vector_cell_ids)),
+                    ).fetchone()
+                    dependency_count += int(vector_dependency_row["dependency_count"])
             if dependency_count > max_dependency_rows:
                 raise BrainValidationError(
                     message="Source purge exceeds the configured dependency bound"
@@ -787,6 +1150,63 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
                 """,
                 (tenant_id, source_id, tenant_id, tenant_id, tenant_id),
             )
+            if graph_edge_ids:
+                placeholders = ", ".join("?" for _ in graph_edge_ids)
+                cursor.execute(
+                    f"DELETE FROM cell_edges WHERE tenant_id = ? AND edge_id IN ({placeholders})",
+                    (tenant_id, *sorted(graph_edge_ids)),
+                )
+            cursor.execute(
+                "DELETE FROM graph_enrichment_heads WHERE tenant_id = ? AND source_id = ?",
+                (tenant_id, source_id),
+            )
+            cursor.execute(
+                "DELETE FROM graph_enrichment_batch_edges WHERE tenant_id = ? AND batch_id IN (SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?)",
+                (tenant_id, tenant_id, source_id),
+            )
+            cursor.execute(
+                "DELETE FROM graph_enrichment_batch_cells WHERE tenant_id = ? AND batch_id IN (SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?)",
+                (tenant_id, tenant_id, source_id),
+            )
+            cursor.execute(
+                "DELETE FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?",
+                (tenant_id, source_id),
+            )
+            cursor.execute(
+                "DELETE FROM graph_enrichment_jobs WHERE tenant_id = ? AND source_id = ?",
+                (tenant_id, source_id),
+            )
+            if graph_edge_ids:
+                placeholders = ", ".join("?" for _ in graph_edge_ids)
+                cursor.execute(
+                    f"DELETE FROM cell_edge_revisions WHERE tenant_id = ? AND edge_id IN ({placeholders})",
+                    (tenant_id, *sorted(graph_edge_ids)),
+                )
+            cursor.execute(
+                _EDGE_DEPENDENCY_CTE
+                + """
+                DELETE FROM cell_edge_revisions
+                WHERE tenant_id = ? AND edge_id IN (SELECT edge_id FROM affected_edges)
+                """,
+                (tenant_id, source_id, tenant_id, tenant_id, tenant_id),
+            )
+            if vector_cell_ids and (
+                cursor.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vec_cells'"
+                ).fetchone()
+                is not None
+            ):
+                placeholders = ", ".join("?" for _ in vector_cell_ids)
+                cursor.execute(
+                    f"DELETE FROM vec_cells WHERE node_id IN ({placeholders})",
+                    tuple(sorted(vector_cell_ids)),
+                )
+            if graph_cell_ids:
+                placeholders = ", ".join("?" for _ in graph_cell_ids)
+                cursor.execute(
+                    f"DELETE FROM cells WHERE tenant_id = ? AND id IN ({placeholders})",
+                    (tenant_id, *sorted(graph_cell_ids)),
+                )
             if edge_command_ids:
                 cursor.executemany(
                     "DELETE FROM cell_edge_commands WHERE tenant_id = ? AND command_id = ?",
@@ -798,14 +1218,6 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
                     [(tenant_id, ingestion_id) for ingestion_id in edge_ingestion_ids],
                 )
             cursor.execute(
-                _EDGE_DEPENDENCY_CTE
-                + """
-                DELETE FROM cell_edge_revisions
-                WHERE tenant_id = ? AND edge_id IN (SELECT edge_id FROM affected_edges)
-                """,
-                (tenant_id, source_id, tenant_id, tenant_id, tenant_id),
-            )
-            cursor.execute(
                 f"DELETE FROM cell_aliases WHERE tenant_id = ? AND node_id IN ({cell_scope})",
                 (tenant_id, tenant_id, source_id),
             )
@@ -813,16 +1225,6 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
                 f"DELETE FROM cell_embedding_jobs WHERE tenant_id = ? AND cell_id IN ({cell_scope})",
                 (tenant_id, tenant_id, source_id),
             )
-            if (
-                cursor.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vec_cells'"
-                ).fetchone()
-                is not None
-            ):
-                cursor.execute(
-                    f"DELETE FROM vec_cells WHERE node_id IN ({cell_scope})",
-                    (tenant_id, source_id),
-                )
             cursor.execute("DROP TRIGGER IF EXISTS cell_source_revision_cells_no_delete")
             cursor.execute("DROP TRIGGER IF EXISTS cell_source_revisions_no_delete")
             cursor.execute(
@@ -887,4 +1289,57 @@ class SourceLifecycleMixin(SqliteConnectionMixin):
             conn.close()
 
 
-__all__ = ["SourceLifecycleMixin"]
+def insert_derived_document_graph_cells_in_transaction(
+    *,
+    transaction: sqlite3.Connection,
+    snapshot: ImmutableSourceRevisionSnapshot,
+    nodes: tuple[DerivedDocumentGraphNode, ...],
+) -> None:
+    """Persist graph-owned Cells through the canonical source-lifecycle adapter."""
+    for node in nodes:
+        if (
+            node.tenant_id != snapshot.tenant_id
+            or node.source_id != snapshot.source_id
+            or node.source_revision_id != snapshot.source_revision_id
+            or node.scope_path != snapshot.scope_path
+        ):
+            raise BrainValidationError("derived Cell does not match its locked source")
+        transaction.execute(
+            "INSERT INTO cells (id, tenant_id, user_id, cell_kind, source_type, source_id, "
+            "source_revision_id, source_record_key, source_ref, title, "
+            "content, struct_data, scope_path, content_hash, confidence, visibility, updated_at) "
+            "VALUES (?, ?, ?, ?, 'document_graph', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, ?, datetime('now'))",
+            (
+                str(node.cell_id),
+                node.tenant_id,
+                snapshot.source_owner_user_id,
+                node.cell_kind,
+                str(node.source_id),
+                str(node.source_revision_id),
+                node.record_key,
+                str(snapshot.source_revision_id),
+                node.title,
+                node.content,
+                json.dumps(
+                    {
+                        "source_id": str(node.source_id),
+                        "source_revision_id": str(node.source_revision_id),
+                        "source_record_key": node.record_key,
+                        "source_local_node_key": node.source_local_node_key,
+                        "manifest_cell_id": str(node.manifest_cell_id),
+                        "title": node.title,
+                        "reference_label": node.reference_label,
+                        "reference_locator": node.reference_locator,
+                        "reference_anchor": node.reference_anchor,
+                    },
+                    ensure_ascii=False,
+                    sort_keys=True,
+                ),
+                node.scope_path,
+                node.content_hash,
+                node.visibility,
+            ),
+        )
+
+
+__all__ = ["SourceLifecycleMixin", "insert_derived_document_graph_cells_in_transaction"]

@@ -1,6 +1,6 @@
 """Main configuration class that combines all config modules."""
 
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from contextunity.core.cell_edges import (
     CELL_EDGE_MAX_ENTRYPOINTS,
@@ -142,6 +142,21 @@ class CellEdgesConfig(BaseModel):
         return self
 
 
+class GraphEnrichmentConfig(BaseModel):
+    """C0 operator policy for private revision-bound graph enrichment only."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    extractor_id: Literal["document_graph/v1"] = "document_graph/v1"
+    max_nodes: int = Field(default=256, ge=1, le=256)
+    max_edges: int = Field(default=1_024, ge=1, le=1_024)
+    max_batch_bytes: int = Field(default=1_048_576, ge=1, le=1_048_576)
+    lease_ttl_seconds: int = Field(default=300, ge=1, le=300)
+    max_concurrency: int = Field(default=4, ge=1, le=4)
+    retry_limit: int = Field(default=3, ge=0, le=3)
+
+
 class BrainConfig(ServiceConfig):
     """Main configuration class for contextunity.brain."""
 
@@ -176,6 +191,7 @@ class BrainConfig(ServiceConfig):
     search_cells: SearchCellsConfig = Field(default_factory=SearchCellsConfig)
     source_lifecycle: SourceLifecycleConfig = Field(default_factory=SourceLifecycleConfig)
     cell_edges: CellEdgesConfig = Field(default_factory=CellEdgesConfig)
+    graph_enrichment: GraphEnrichmentConfig = Field(default_factory=GraphEnrichmentConfig)
 
     @model_validator(mode="after")
     def validate_embedding_dimension(self) -> "BrainConfig":
@@ -222,6 +238,13 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "BRAIN_INSTANCE_NAME": "instance_name",
         "BRAIN_SCHEMA": "schema_name",
         "CU_BRAIN_PROJECT_PATH": "project_path",
+        "CU_BRAIN_GRAPH_ENRICHMENT_ENABLED": "graph_enrichment.enabled",
+        "CU_BRAIN_GRAPH_ENRICHMENT_MAX_NODES": "graph_enrichment.max_nodes",
+        "CU_BRAIN_GRAPH_ENRICHMENT_MAX_EDGES": "graph_enrichment.max_edges",
+        "CU_BRAIN_GRAPH_ENRICHMENT_MAX_BATCH_BYTES": "graph_enrichment.max_batch_bytes",
+        "CU_BRAIN_GRAPH_ENRICHMENT_LEASE_TTL_SECONDS": "graph_enrichment.lease_ttl_seconds",
+        "CU_BRAIN_GRAPH_ENRICHMENT_MAX_CONCURRENCY": "graph_enrichment.max_concurrency",
+        "CU_BRAIN_GRAPH_ENRICHMENT_RETRY_LIMIT": "graph_enrichment.retry_limit",
         "CU_BRAIN_SQLITE_PATH": "sqlite_path",
         # Phase 2 BrainSynapse rollout flags
         "CU_BRAIN_SYNAPSES_ENABLED": "synapses.enabled",

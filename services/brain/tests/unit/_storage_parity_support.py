@@ -19,6 +19,7 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 from contextunity.core.types import JsonDict
+from postgres_test_store import migrated_postgres_store
 
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
@@ -124,21 +125,6 @@ async def postgres_store():
     """
     if not BRAIN_TEST_DSN:
         pytest.skip("BRAIN_TEST_DSN not set — skipping Postgres parity test")
-    from psycopg import AsyncConnection, sql
-
-    from contextunity.brain.storage.postgres import PostgresBrainStore
-
     schema = f"trace_parity_{uuid4().hex}"
-    store = PostgresBrainStore(dsn=BRAIN_TEST_DSN, schema=schema)
-    await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
-    try:
+    async with migrated_postgres_store(BRAIN_TEST_DSN, schema) as store:
         yield store
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(BRAIN_TEST_DSN, autocommit=True)
-        try:
-            _ = await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()

@@ -40,7 +40,14 @@ class PublicationReceipt:
                 outcome=str(value["outcome"]),
                 record_count=int(value["record_count"]),
             )
-        except (OSError, UnicodeError, ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+        except (
+            OSError,
+            UnicodeError,
+            ValueError,
+            TypeError,
+            KeyError,
+            json.JSONDecodeError,
+        ) as error:
             raise ValueError("invalid private-ingestion publication receipt") from error
         if receipt.identity_hash != identity_hash:
             raise ValueError("publication receipt identity mismatch")

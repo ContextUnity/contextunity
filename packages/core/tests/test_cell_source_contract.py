@@ -175,9 +175,7 @@ def test_cell_source_wire_decoders_require_explicit_schema_discriminators() -> N
     )
     delete_payload = delete.model_dump(mode="json")
     with pytest.raises(ValueError, match="invalid Cell-source delete"):
-        decode_delete_cell_source_command(
-            {key: value for key, value in delete_payload.items() if key != "scope_path"}
-        )
+        decode_delete_cell_source_command({key: value for key, value in delete_payload.items() if key != "scope_path"})
     with pytest.raises(ValueError, match="invalid Cell-source delete"):
         decode_delete_cell_source_command(
             {key: value for key, value in delete.model_dump(mode="json").items() if key != "schema"}

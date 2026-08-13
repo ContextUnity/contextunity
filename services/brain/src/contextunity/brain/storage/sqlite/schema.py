@@ -16,7 +16,7 @@ from contextunity.core.types import JsonDict, is_json_dict
 logger = get_contextunit_logger(__name__)
 
 # Current schema version — bump when adding tables/columns.
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 18
 
 # CP-1 breaking preflight rename map (legacy -> canonical), mirrors the
 # Postgres preflight in `postgres/schema.py`. A developer's persistent
@@ -332,6 +332,61 @@ def _has_canonical_source_lifecycle(
     if _sqlite_cells_lifecycle_contract(db) != expected_cells_contract:
         return False
     return db.execute("PRAGMA foreign_key_check").fetchone() is None
+
+
+def _sqlite_graph_enrichment_contract(
+    db: sqlite3.Connection,
+) -> tuple[tuple[str, str, str], ...] | None:
+    """Return every private graph aggregate object for exact local verification."""
+    names = (
+        "graph_enrichment_jobs",
+        "graph_enrichment_batches",
+        "graph_enrichment_batch_cells",
+        "graph_enrichment_batch_edges",
+        "graph_enrichment_heads",
+        "idx_graph_enrichment_jobs_claim",
+        "idx_graph_enrichment_batches_source",
+        "graph_enrichment_batches_no_update",
+        "graph_enrichment_batch_cells_no_update",
+        "graph_enrichment_batch_edges_no_update",
+    )
+    rows = db.execute(
+        """
+        SELECT type, name, sql
+        FROM sqlite_master
+        WHERE name IN ({})
+           OR name GLOB 'graph_enrichment_*'
+           OR name GLOB 'idx_graph_enrichment_*'
+        ORDER BY type, name
+        """.format(", ".join("?" for _ in names)),
+        names,
+    ).fetchall()
+    if len(rows) != len(names) or any(not isinstance(row[2], str) for row in rows):
+        return None
+    return tuple(
+        (str(row[0]), str(row[1]), _normalize_sqlite_schema_sql(str(row[2]))) for row in rows
+    )
+
+
+@lru_cache(maxsize=1)
+def _canonical_sqlite_graph_enrichment_contract() -> tuple[tuple[str, str, str], ...]:
+    """Build the canonical local job contract from the authoritative SQLite DDL."""
+    reference = sqlite3.connect(":memory:")
+    try:
+        for statement in build_core_ddl():
+            reference.execute(statement)
+        contract = _sqlite_graph_enrichment_contract(reference)
+        if contract is None:
+            raise RuntimeError("canonical graph-enrichment SQLite schema is missing")
+        return contract
+    finally:
+        reference.close()
+
+
+def validate_graph_enrichment_jobs_schema(db: sqlite3.Connection) -> None:
+    """Fail closed unless every local graph-enrichment schema detail is canonical."""
+    if _sqlite_graph_enrichment_contract(db) != _canonical_sqlite_graph_enrichment_contract():
+        raise sqlite3.IntegrityError("SQLite graph-enrichment schema is incomplete or malformed")
 
 
 def reject_legacy_documentation_for_clean_start(db: sqlite3.Connection) -> None:
@@ -1269,28 +1324,154 @@ def build_core_ddl() -> list[str]:
         )
         """,
         "CREATE INDEX IF NOT EXISTS idx_embedding_jobs_claim ON cell_embedding_jobs (tenant_id, status, lease_until)",
-        # Immutable CellEdge revisions are created before logical heads so the
-        # head's composite current-revision FK can name one exact revision.
+        # Graph batch mappings reference immutable edge revisions. Define the
+        # canonical revision table before any mapping DDL names that FK.
         """
         CREATE TABLE IF NOT EXISTS cell_edge_revisions (
-            tenant_id          TEXT NOT NULL,
-            edge_id            TEXT NOT NULL,
-            revision_id        TEXT NOT NULL,
-            revision_number    INTEGER NOT NULL CHECK (revision_number >= 1),
-            source_cell_id     TEXT NOT NULL,
-            target_cell_id     TEXT NOT NULL,
-            relation           TEXT NOT NULL,
-            weight             REAL NOT NULL CHECK (weight >= 0.0 AND weight <= 1.0),
-            evidence_refs      TEXT NOT NULL,
-            review             TEXT NOT NULL,
-        origin             TEXT NOT NULL CHECK (origin IN ('api','ingestion','migration')),
-            content_hash       TEXT NOT NULL,
-            created_at         TEXT NOT NULL DEFAULT (datetime('now')),
-            PRIMARY KEY (tenant_id, edge_id, revision_id),
-            UNIQUE (tenant_id, edge_id, revision_number),
+            tenant_id TEXT NOT NULL, edge_id TEXT NOT NULL, revision_id TEXT NOT NULL,
+            revision_number INTEGER NOT NULL CHECK (revision_number >= 1),
+            source_cell_id TEXT NOT NULL, target_cell_id TEXT NOT NULL, relation TEXT NOT NULL,
+            weight REAL NOT NULL CHECK (weight >= 0.0 AND weight <= 1.0), evidence_refs TEXT NOT NULL,
+            review TEXT NOT NULL, origin TEXT NOT NULL CHECK (origin IN ('api','ingestion','migration')),
+            content_hash TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (tenant_id, edge_id, revision_id), UNIQUE (tenant_id, edge_id, revision_number),
             FOREIGN KEY (tenant_id, source_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT,
             FOREIGN KEY (tenant_id, target_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT
         )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS graph_enrichment_jobs (
+            job_id             TEXT PRIMARY KEY,
+            tenant_id          TEXT NOT NULL,
+            source_id          TEXT NOT NULL,
+            source_revision_id TEXT NOT NULL,
+            operation_id       TEXT NOT NULL,
+            semantic_digest    TEXT NOT NULL CHECK (
+                length(semantic_digest) = 64
+                AND semantic_digest NOT GLOB '*[^0-9a-f]*'
+            ),
+            extractor_id       TEXT NOT NULL CHECK (length(extractor_id) BETWEEN 1 AND 128),
+            snapshot_digest    TEXT NOT NULL CHECK (
+                length(snapshot_digest) = 64
+                AND snapshot_digest NOT GLOB '*[^0-9a-f]*'
+            ),
+            retry_limit        INTEGER NOT NULL CHECK (retry_limit BETWEEN 0 AND 3),
+            state              TEXT NOT NULL CHECK (
+                state IN ('queued','claimed','publishing','published','skipped','failed')
+            ),
+            attempt            INTEGER NOT NULL DEFAULT 0 CHECK (attempt BETWEEN 0 AND 4),
+            lease_epoch        INTEGER NOT NULL DEFAULT 0 CHECK (lease_epoch >= 0),
+            claimant_id        TEXT CHECK (claimant_id IS NULL OR length(claimant_id) BETWEEN 1 AND 256),
+            lease_expires_at   TEXT,
+            error_code         TEXT CHECK (error_code IS NULL OR error_code IN (
+                'BRAIN_GRAPH_ENRICHMENT_SNAPSHOT_REJECTED',
+                'BRAIN_GRAPH_ENRICHMENT_EXTRACTOR_REJECTED',
+                'BRAIN_GRAPH_ENRICHMENT_LEASE_LOST',
+                'BRAIN_GRAPH_ENRICHMENT_SOURCE_NOT_CURRENT',
+                'BRAIN_GRAPH_ENRICHMENT_BATCH_REJECTED',
+                'BRAIN_DOCUMENT_GRAPH_AUTHORITY_REJECTED',
+                'BRAIN_GRAPH_ENRICHMENT_PUBLICATION_FAILED',
+                'BRAIN_GRAPH_ENRICHMENT_RETRY_EXHAUSTED'
+            )),
+            created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at         TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (tenant_id, operation_id),
+            UNIQUE (tenant_id, source_id, source_revision_id, job_id),
+            FOREIGN KEY (tenant_id, source_id, source_revision_id)
+                REFERENCES cell_source_revisions(tenant_id, source_id, revision_id) ON DELETE RESTRICT,
+            CHECK (
+                (state IN ('claimed','publishing')
+                 AND claimant_id IS NOT NULL AND lease_expires_at IS NOT NULL AND lease_epoch > 0)
+                OR
+                (state NOT IN ('leased','extracting','publishable')
+                 AND claimant_id IS NULL AND lease_expires_at IS NULL)
+            ),
+            CHECK (state <> 'failed' OR error_code IS NOT NULL),
+            UNIQUE (tenant_id, source_id, source_revision_id, extractor_id, snapshot_digest)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_graph_enrichment_jobs_claim ON graph_enrichment_jobs (tenant_id, state, lease_expires_at, created_at)",
+        """
+        CREATE TABLE IF NOT EXISTS graph_enrichment_batches (
+            batch_id           TEXT PRIMARY KEY,
+            tenant_id          TEXT NOT NULL,
+            source_id          TEXT NOT NULL,
+            source_revision_id TEXT NOT NULL,
+            job_id             TEXT NOT NULL,
+            batch_digest       TEXT NOT NULL CHECK (length(batch_digest) = 64 AND batch_digest NOT GLOB '*[^0-9a-f]*'),
+            canonical_bytes    BLOB NOT NULL,
+            extractor_id       TEXT NOT NULL,
+            created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (tenant_id, source_id, source_revision_id, batch_digest),
+            UNIQUE (tenant_id, source_id, source_revision_id, batch_id),
+            FOREIGN KEY (tenant_id, source_id, source_revision_id)
+                REFERENCES cell_source_revisions(tenant_id, source_id, revision_id) ON DELETE RESTRICT,
+            FOREIGN KEY (tenant_id, source_id, source_revision_id, job_id)
+                REFERENCES graph_enrichment_jobs(tenant_id, source_id, source_revision_id, job_id) ON DELETE RESTRICT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_graph_enrichment_batches_source ON graph_enrichment_batches (tenant_id, source_id, source_revision_id)",
+        """
+        CREATE TABLE IF NOT EXISTS graph_enrichment_batch_cells (
+            tenant_id             TEXT NOT NULL,
+            source_id             TEXT NOT NULL,
+            source_revision_id    TEXT NOT NULL,
+            batch_id              TEXT NOT NULL,
+            source_local_node_key TEXT NOT NULL,
+            cell_id               TEXT NOT NULL,
+            content_hash          TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, batch_id, source_local_node_key),
+            UNIQUE (tenant_id, batch_id, cell_id),
+            FOREIGN KEY (tenant_id, source_id, source_revision_id, batch_id)
+                REFERENCES graph_enrichment_batches(tenant_id, source_id, source_revision_id, batch_id) ON DELETE RESTRICT,
+            FOREIGN KEY (tenant_id, cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS graph_enrichment_batch_edges (
+            tenant_id             TEXT NOT NULL,
+            source_id             TEXT NOT NULL,
+            source_revision_id    TEXT NOT NULL,
+            batch_id              TEXT NOT NULL,
+            source_local_node_key TEXT NOT NULL,
+            target_local_node_key TEXT NOT NULL,
+            relation              TEXT NOT NULL,
+            edge_id               TEXT NOT NULL,
+            revision_id           TEXT NOT NULL,
+            content_hash          TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, batch_id, source_local_node_key, target_local_node_key, relation),
+            UNIQUE (tenant_id, batch_id, edge_id, revision_id),
+            FOREIGN KEY (tenant_id, source_id, source_revision_id, batch_id)
+                REFERENCES graph_enrichment_batches(tenant_id, source_id, source_revision_id, batch_id) ON DELETE RESTRICT,
+            FOREIGN KEY (tenant_id, edge_id, revision_id) REFERENCES cell_edge_revisions(tenant_id, edge_id, revision_id) ON DELETE RESTRICT
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS graph_enrichment_heads (
+            tenant_id TEXT NOT NULL,
+            source_id TEXT NOT NULL,
+            source_revision_id TEXT NOT NULL,
+            batch_id TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (tenant_id, source_id),
+            FOREIGN KEY (tenant_id, source_id, source_revision_id, batch_id)
+                REFERENCES graph_enrichment_batches(tenant_id, source_id, source_revision_id, batch_id) ON DELETE RESTRICT
+        )
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS graph_enrichment_batches_no_update
+        BEFORE UPDATE ON graph_enrichment_batches
+        BEGIN SELECT RAISE(ABORT, 'graph enrichment batches are immutable'); END
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS graph_enrichment_batch_cells_no_update
+        BEFORE UPDATE ON graph_enrichment_batch_cells
+        BEGIN SELECT RAISE(ABORT, 'graph enrichment batch mappings are immutable'); END
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS graph_enrichment_batch_edges_no_update
+        BEFORE UPDATE ON graph_enrichment_batch_edges
+        BEGIN SELECT RAISE(ABORT, 'graph enrichment batch mappings are immutable'); END
         """,
         """
         CREATE TABLE IF NOT EXISTS cell_edges (

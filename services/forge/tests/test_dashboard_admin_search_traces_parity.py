@@ -28,6 +28,10 @@ from contextunity.brain.storage.sqlite import SqliteBrainStore
 # package (no __init__.py chain reaches it) — add the tests/ dir to sys.path
 # so the existing test-support module can be imported like any other helper.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "brain" / "tests"))
+from postgres_test_store import (
+    migrated_postgres_store,  # pyright: ignore[reportMissingImports, reportUnknownVariableType]  # noqa: E402
+)
 from support.sqlite_admin_client import SqliteAdminStorageClient  # noqa: E402
 
 BRAIN_TEST_DSN = os.environ.get("BRAIN_TEST_DSN")
@@ -35,7 +39,7 @@ TENANT = "forge-admin-parity"
 
 
 @pytest.mark.asyncio
-async def test_admin_search_traces_over_sqlite(tmp_path):
+async def test_admin_search_traces_over_sqlite(tmp_path: Path) -> None:
     storage = SqliteBrainStore(db_path=str(tmp_path / "admin-parity.sqlite3"), vector_dim=8)
     await storage.log_trace(tenant_id=TENANT, agent_id="agent-x", graph_name="rag")
 
@@ -49,26 +53,13 @@ async def test_admin_search_traces_over_sqlite(tmp_path):
 
 
 @pytest_asyncio.fixture
-async def postgres_storage() -> AsyncGenerator[PostgresBrainStore, None]:
+async def postgres_storage() -> AsyncGenerator[PostgresBrainStore]:
     dsn = BRAIN_TEST_DSN
     if dsn is None:
         pytest.skip("BRAIN_TEST_DSN not set — skipping live-Postgres parity test")
-    from psycopg import AsyncConnection, sql
-
     schema = f"forge_admin_parity_{uuid4().hex}"
-    store = PostgresBrainStore(dsn=dsn, schema=schema)
-    await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
-    try:
+    async with migrated_postgres_store(dsn, schema) as store:
         yield store
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(dsn, autocommit=True)
-        try:
-            _ = await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()
 
 
 @pytest.mark.asyncio
@@ -76,7 +67,7 @@ async def test_admin_search_traces_over_postgres(postgres_storage: PostgresBrain
     tenant = f"{TENANT}-{uuid4().hex}"
     await postgres_storage.log_trace(tenant_id=tenant, agent_id="agent-x", graph_name="rag")
 
-    client = SqliteAdminStorageClient(postgres_storage)
+    client = SqliteAdminStorageClient(postgres_storage)  # pyright: ignore[reportArgumentType]
     result = await client.admin_search_traces(tenant_id=tenant, limit=10)
 
     traces = result["traces"]

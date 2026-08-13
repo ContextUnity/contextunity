@@ -14,8 +14,9 @@ env_file = Path(__file__).parent.parent / ".env"
 if env_file.exists():
     load_dotenv(env_file)
 
+from contextunity.core.config.env import read_credential  # noqa: E402
+
 from contextunity.brain.core.config import get_env  # noqa: E402
-from contextunity.core.config.env import read_credential
 
 config = context.config
 

@@ -158,9 +158,7 @@ def _run_forge_with_supervision(
 def _termination_signals_as_exceptions() -> Generator[_TerminationSignalState]:
     """Ensure TERM/INT execute lease cleanup before the launcher exits."""
     state = _TerminationSignalState()
-    previous_handlers = {
-        signum: signal.signal(signum, state.request) for signum in (signal.SIGTERM, signal.SIGINT)
-    }
+    previous_handlers = {signum: signal.signal(signum, state.request) for signum in (signal.SIGTERM, signal.SIGINT)}
     try:
         yield state
     finally:

@@ -21,7 +21,9 @@ from .cell_edges import CellEdgesMixin
 from .cells import CellsMixin
 from .connection import SqliteConnectionMixin
 from .conversation_history import ConversationHistoryMixin
+from .document_graph import DocumentGraphReaderMixin
 from .embedding_jobs import EmbeddingJobsMixin
+from .graph_enrichment import DocumentGraphStorageMixin
 from .outcomes import OutcomeObservationsMixin
 from .schema import (
     SCHEMA_VERSION,
@@ -36,6 +38,7 @@ from .schema import (
     ensure_cell_visibility_guards,
     ensure_source_type_guards,
     reject_legacy_documentation_for_clean_start,
+    validate_graph_enrichment_jobs_schema,
 )
 from .search import SearchMixin
 from .source_lifecycle import SourceLifecycleMixin
@@ -48,6 +51,8 @@ logger = get_contextunit_logger(__name__)
 
 
 class SqliteBrainStore(
+    DocumentGraphReaderMixin,
+    DocumentGraphStorageMixin,
     CellEdgesMixin,
     SourceLifecycleMixin,
     CellsMixin,
@@ -109,6 +114,7 @@ class SqliteBrainStore(
                 _ = db.execute(stmt)
             validate_braincell_hashes(db)
             ensure_cell_source_lifecycle_cells(db)
+            validate_graph_enrichment_jobs_schema(db)
             version_row = db.execute(
                 "SELECT value FROM schema_meta WHERE key = ?", ("schema_version",)
             ).fetchone()

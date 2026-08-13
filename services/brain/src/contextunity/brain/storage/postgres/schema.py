@@ -391,6 +391,8 @@ def _source_policy_expression(table_name: str, *, visible: bool) -> str:
         "(source.visibility = 'tenant'::text) OR " if visible else "(source.user_id IS NULL) OR "
     )
     return (
+        f"((({table_name}.tenant_id = current_setting('app.current_tenant'::text, true)) OR "
+        f"(current_setting('app.current_tenant'::text, true) = '*'::text)) AND "
         f"(EXISTS ( SELECT 1 FROM cell_sources source WHERE "
         f"((source.tenant_id = {table_name}.tenant_id) AND "
         f"(source.source_id = {table_name}.source_id) AND "
@@ -439,8 +441,10 @@ _CELLS_DELETE_POLICY = (
     "(user_id = current_setting('app.current_user'::text, true))))"
 )
 _CELLS_CURRENTNESS_POLICY = (
-    "(((source_id IS NULL) AND (source_revision_id IS NULL) AND "
-    "(source_record_key IS NULL)) OR (EXISTS ( SELECT 1 FROM "
+    "((((source_id IS NULL) AND (source_revision_id IS NULL) AND "
+    "(source_record_key IS NULL) AND (NOT (EXISTS ( SELECT 1 FROM "
+    "graph_enrichment_batch_cells graph_cell WHERE ((graph_cell.tenant_id = "
+    "cells.tenant_id) AND (graph_cell.cell_id = cells.id)))))) OR (EXISTS ( SELECT 1 FROM "
     "(cell_sources current_source JOIN cell_source_revision_cells current_manifest ON "
     "(((current_manifest.tenant_id = current_source.tenant_id) AND "
     "(current_manifest.source_id = current_source.source_id) AND "
@@ -451,7 +455,7 @@ _CELLS_CURRENTNESS_POLICY = (
     "((current_source.tenant_id = cells.tenant_id) AND "
     "(current_source.source_id = cells.source_id) AND "
     "(current_source.state = 'active'::text) AND "
-    "(current_source.current_revision_id = cells.source_revision_id)))))"
+    "(current_source.current_revision_id = cells.source_revision_id))))))"
 )
 _CELLS_VISIBLE_PREFIX = (
     "((tenant_id = current_setting('app.current_tenant'::text, true)) OR "
@@ -938,6 +942,36 @@ def build_document_clean_start_preflight_sql(
 
             IF has_canonical_marker AND NOT has_canonical_lifecycle THEN
                 RAISE EXCEPTION 'malformed canonical lifecycle blocks runtime bootstrap';
+            END IF;
+
+            IF has_canonical_lifecycle
+               AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_app') THEN
+                IF has_table_privilege(
+                    'brain_app',
+                    format('%I.%I', current_schema(), 'cell_sources'),
+                    'UPDATE'
+                )
+                   OR NOT has_table_privilege('brain_app',
+                       format('%I.%I', current_schema(), 'cell_sources'), 'SELECT')
+                   OR NOT has_table_privilege('brain_app',
+                       format('%I.%I', current_schema(), 'cell_sources'), 'INSERT')
+                   OR (
+                       SELECT COALESCE(array_agg(attribute.attname ORDER BY attribute.attname), ARRAY[]::TEXT[])
+                       FROM pg_attribute AS attribute
+                       WHERE attribute.attrelid = to_regclass(
+                               format('%I.%I', current_schema(), 'cell_sources')
+                           )
+                         AND attribute.attnum > 0
+                         AND NOT attribute.attisdropped
+                         AND has_column_privilege(
+                             'brain_app', attribute.attrelid, attribute.attname, 'UPDATE'
+                         )
+                   ) <> ARRAY[
+                       'current_revision_id', 'deleted_at', 'purged_at',
+                       'revision_number', 'state', 'updated_at', 'visibility'
+                   ] THEN
+                    RAISE EXCEPTION 'canonical source lifecycle brain_app ACL is malformed';
+                END IF;
             END IF;
 
             {lifecycle_requirement}
@@ -1684,27 +1718,138 @@ def _core_schema(vector_dim: int) -> list[str]:
         );
         """,
         "CREATE INDEX IF NOT EXISTS embedding_jobs_claim_idx ON cell_embedding_jobs (tenant_id, status, lease_until);",
-        # Canonical CellEdges: stable logical heads and immutable revisions.
+        # Graph batch mappings reference immutable edge revisions. Define the
+        # canonical revision table before any mapping DDL names that FK.
         """
         CREATE TABLE IF NOT EXISTS cell_edge_revisions (
-            tenant_id       TEXT NOT NULL,
-            edge_id         UUID NOT NULL,
-            revision_id     UUID NOT NULL,
+            tenant_id TEXT NOT NULL, edge_id UUID NOT NULL, revision_id UUID NOT NULL,
             revision_number INTEGER NOT NULL CHECK (revision_number >= 1),
-            source_cell_id  TEXT NOT NULL CHECK (source_cell_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
-            target_cell_id  TEXT NOT NULL CHECK (target_cell_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
-            relation        TEXT NOT NULL,
-            weight          DOUBLE PRECISION NOT NULL CHECK (weight >= 0.0 AND weight <= 1.0),
-            evidence_refs   JSONB NOT NULL,
-            review          JSONB NOT NULL,
-        origin          TEXT NOT NULL CHECK (origin IN ('api','ingestion','migration')),
-            content_hash    TEXT NOT NULL,
-            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-            PRIMARY KEY (tenant_id, edge_id, revision_id),
-            UNIQUE (tenant_id, edge_id, revision_number),
+            source_cell_id TEXT NOT NULL CHECK (source_cell_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+            target_cell_id TEXT NOT NULL CHECK (target_cell_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+            relation TEXT NOT NULL, weight DOUBLE PRECISION NOT NULL CHECK (weight >= 0.0 AND weight <= 1.0),
+            evidence_refs JSONB NOT NULL, review JSONB NOT NULL,
+            origin TEXT NOT NULL CHECK (origin IN ('api','ingestion','migration')),
+            content_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (tenant_id, edge_id, revision_id), UNIQUE (tenant_id, edge_id, revision_number),
             FOREIGN KEY (tenant_id, source_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT,
             FOREIGN KEY (tenant_id, target_cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT
         );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS graph_enrichment_jobs (
+            job_id             UUID PRIMARY KEY,
+            tenant_id          TEXT NOT NULL,
+            source_id          TEXT NOT NULL,
+            source_revision_id UUID NOT NULL,
+            operation_id       UUID NOT NULL,
+            semantic_digest    TEXT NOT NULL CHECK (semantic_digest ~ '^[0-9a-f]{64}$'),
+            extractor_id       TEXT NOT NULL CHECK (length(extractor_id) BETWEEN 1 AND 128),
+            snapshot_digest    TEXT NOT NULL CHECK (snapshot_digest ~ '^[0-9a-f]{64}$'),
+            retry_limit        INTEGER NOT NULL CHECK (retry_limit BETWEEN 0 AND 3),
+            state              TEXT NOT NULL CHECK (
+                state IN ('queued','claimed','publishing','published','skipped','failed')
+            ),
+            attempt            INTEGER NOT NULL DEFAULT 0 CHECK (attempt BETWEEN 0 AND 4),
+            lease_epoch        BIGINT NOT NULL DEFAULT 0 CHECK (lease_epoch >= 0),
+            claimant_id        TEXT NULL CHECK (
+                claimant_id IS NULL OR length(claimant_id) BETWEEN 1 AND 256
+            ),
+            lease_expires_at   TIMESTAMPTZ NULL,
+            error_code         TEXT NULL CHECK (error_code IS NULL OR error_code IN (
+                'BRAIN_GRAPH_ENRICHMENT_SNAPSHOT_REJECTED',
+                'BRAIN_GRAPH_ENRICHMENT_EXTRACTOR_REJECTED',
+                'BRAIN_GRAPH_ENRICHMENT_LEASE_LOST',
+                'BRAIN_GRAPH_ENRICHMENT_SOURCE_NOT_CURRENT',
+                'BRAIN_GRAPH_ENRICHMENT_BATCH_REJECTED',
+                'BRAIN_DOCUMENT_GRAPH_AUTHORITY_REJECTED',
+                'BRAIN_GRAPH_ENRICHMENT_PUBLICATION_FAILED',
+                'BRAIN_GRAPH_ENRICHMENT_RETRY_EXHAUSTED'
+            )),
+            created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+            UNIQUE (tenant_id, operation_id),
+            UNIQUE (tenant_id, source_id, source_revision_id, job_id),
+            FOREIGN KEY (tenant_id, source_id, source_revision_id)
+                REFERENCES cell_source_revisions(tenant_id, source_id, revision_id)
+                ON DELETE RESTRICT,
+            CHECK (
+                (state IN ('claimed','publishing')
+                 AND claimant_id IS NOT NULL AND lease_expires_at IS NOT NULL AND lease_epoch > 0)
+                OR
+                (state NOT IN ('claimed','publishing')
+                 AND claimant_id IS NULL AND lease_expires_at IS NULL)
+            ),
+            CHECK (state <> 'failed' OR error_code IS NOT NULL),
+            UNIQUE (tenant_id, source_id, source_revision_id, extractor_id, snapshot_digest)
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS graph_enrichment_jobs_claim_idx ON graph_enrichment_jobs (tenant_id, state, lease_expires_at, created_at);",
+        """
+        CREATE TABLE IF NOT EXISTS graph_enrichment_batches (
+            batch_id UUID PRIMARY KEY, tenant_id TEXT NOT NULL, source_id TEXT NOT NULL,
+            source_revision_id UUID NOT NULL, job_id UUID NOT NULL,
+            batch_digest TEXT NOT NULL CHECK (batch_digest ~ '^[0-9a-f]{64}$'), canonical_bytes BYTEA NOT NULL,
+            extractor_id TEXT NOT NULL CHECK (length(extractor_id) BETWEEN 1 AND 128),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            UNIQUE (tenant_id, source_id, source_revision_id, batch_digest),
+            UNIQUE (tenant_id, source_id, source_revision_id, batch_id),
+            FOREIGN KEY (tenant_id, source_id, source_revision_id)
+                REFERENCES cell_source_revisions(tenant_id, source_id, revision_id) ON DELETE RESTRICT,
+            FOREIGN KEY (tenant_id, source_id, source_revision_id, job_id)
+                REFERENCES graph_enrichment_jobs(tenant_id, source_id, source_revision_id, job_id) ON DELETE RESTRICT
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS graph_enrichment_batches_source_idx ON graph_enrichment_batches (tenant_id, source_id, source_revision_id);",
+        """
+        CREATE TABLE IF NOT EXISTS graph_enrichment_batch_cells (
+            tenant_id TEXT NOT NULL, source_id TEXT NOT NULL, source_revision_id UUID NOT NULL,
+            batch_id UUID NOT NULL,
+            source_local_node_key TEXT NOT NULL, cell_id TEXT NOT NULL, content_hash TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, batch_id, source_local_node_key), UNIQUE (tenant_id, batch_id, cell_id),
+            FOREIGN KEY (tenant_id, source_id, source_revision_id, batch_id)
+                REFERENCES graph_enrichment_batches(tenant_id, source_id, source_revision_id, batch_id) ON DELETE RESTRICT,
+            FOREIGN KEY (tenant_id, cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS graph_enrichment_batch_edges (
+            tenant_id TEXT NOT NULL, source_id TEXT NOT NULL, source_revision_id UUID NOT NULL,
+            batch_id UUID NOT NULL,
+            source_local_node_key TEXT NOT NULL, target_local_node_key TEXT NOT NULL, relation TEXT NOT NULL,
+            edge_id UUID NOT NULL, revision_id UUID NOT NULL,
+            content_hash TEXT NOT NULL CHECK (content_hash ~ '^[0-9a-f]{64}$'),
+            PRIMARY KEY (tenant_id, batch_id, source_local_node_key, target_local_node_key, relation),
+            UNIQUE (tenant_id, batch_id, edge_id, revision_id),
+            FOREIGN KEY (tenant_id, source_id, source_revision_id, batch_id)
+                REFERENCES graph_enrichment_batches(tenant_id, source_id, source_revision_id, batch_id) ON DELETE RESTRICT,
+            FOREIGN KEY (tenant_id, edge_id, revision_id) REFERENCES cell_edge_revisions(tenant_id, edge_id, revision_id) ON DELETE RESTRICT
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS graph_enrichment_heads (
+            tenant_id TEXT NOT NULL, source_id TEXT NOT NULL, source_revision_id UUID NOT NULL,
+            batch_id UUID NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            PRIMARY KEY (tenant_id, source_id),
+            FOREIGN KEY (tenant_id, source_id, source_revision_id, batch_id)
+                REFERENCES graph_enrichment_batches(tenant_id, source_id, source_revision_id, batch_id) ON DELETE RESTRICT
+        );
+        """,
+        """
+        CREATE OR REPLACE FUNCTION reject_graph_enrichment_immutable_update()
+        RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            RAISE EXCEPTION 'graph enrichment batches and mappings are immutable';
+        END
+        $$;
+        DROP TRIGGER IF EXISTS graph_enrichment_batches_no_update ON graph_enrichment_batches;
+        DROP TRIGGER IF EXISTS graph_enrichment_batch_cells_no_update ON graph_enrichment_batch_cells;
+        DROP TRIGGER IF EXISTS graph_enrichment_batch_edges_no_update ON graph_enrichment_batch_edges;
+        CREATE TRIGGER graph_enrichment_batches_no_update BEFORE UPDATE ON graph_enrichment_batches
+            FOR EACH ROW EXECUTE FUNCTION reject_graph_enrichment_immutable_update();
+        CREATE TRIGGER graph_enrichment_batch_cells_no_update BEFORE UPDATE ON graph_enrichment_batch_cells
+            FOR EACH ROW EXECUTE FUNCTION reject_graph_enrichment_immutable_update();
+        CREATE TRIGGER graph_enrichment_batch_edges_no_update BEFORE UPDATE ON graph_enrichment_batch_edges
+            FOR EACH ROW EXECUTE FUNCTION reject_graph_enrichment_immutable_update();
         """,
         """
         CREATE TABLE IF NOT EXISTS cell_edges (
@@ -2279,6 +2424,11 @@ def _rls_policies() -> list[str]:
         "blackboard",
         "synapses",
         "cell_embedding_jobs",
+        "graph_enrichment_jobs",
+        "graph_enrichment_batches",
+        "graph_enrichment_batch_cells",
+        "graph_enrichment_batch_edges",
+        "graph_enrichment_heads",
         "debug_cases",
         "debug_case_occurrences",
         "debug_case_recoveries",
@@ -2410,6 +2560,11 @@ def _rls_policies() -> list[str]:
                                 source_id IS NULL
                                 AND source_revision_id IS NULL
                                 AND source_record_key IS NULL
+                                AND NOT EXISTS (
+                                    SELECT 1 FROM graph_enrichment_batch_cells AS graph_cell
+                                    WHERE graph_cell.tenant_id = cells.tenant_id
+                                      AND graph_cell.cell_id = cells.id
+                                )
                             )
                             OR EXISTS (
                                 SELECT 1
@@ -2477,6 +2632,11 @@ def _rls_policies() -> list[str]:
                                 source_id IS NULL
                                 AND source_revision_id IS NULL
                                 AND source_record_key IS NULL
+                                AND NOT EXISTS (
+                                    SELECT 1 FROM graph_enrichment_batch_cells AS graph_cell
+                                    WHERE graph_cell.tenant_id = cells.tenant_id
+                                      AND graph_cell.cell_id = cells.id
+                                )
                             )
                             OR EXISTS (
                                 SELECT 1
@@ -2507,6 +2667,11 @@ def _rls_policies() -> list[str]:
                                 source_id IS NULL
                                 AND source_revision_id IS NULL
                                 AND source_record_key IS NULL
+                                AND NOT EXISTS (
+                                    SELECT 1 FROM graph_enrichment_batch_cells AS graph_cell
+                                    WHERE graph_cell.tenant_id = cells.tenant_id
+                                      AND graph_cell.cell_id = cells.id
+                                )
                             )
                             OR EXISTS (
                                 SELECT 1
@@ -2694,8 +2859,173 @@ def _rls_policies() -> list[str]:
                 )
                 WITH CHECK (
                     {check_clause}
-                );
+            );
         """)
+
+        if table == "graph_enrichment_jobs":
+            stmts.append(
+                "DROP POLICY IF EXISTS graph_enrichment_jobs_purge_delete_guard "
+                "ON graph_enrichment_jobs; CREATE POLICY "
+                "graph_enrichment_jobs_purge_delete_guard ON graph_enrichment_jobs "
+                "AS RESTRICTIVE FOR DELETE USING "
+                "(current_setting('app.source_purge_authorized', true) = 'allow');"
+            )
+            stmts.append(
+                """
+                DO $$
+                DECLARE
+                    unexpected_role TEXT;
+                    column_list TEXT;
+                BEGIN
+                    SELECT string_agg(quote_ident(column_def.attname), ', ' ORDER BY column_def.attnum)
+                    INTO column_list
+                    FROM pg_attribute AS column_def
+                    WHERE column_def.attrelid = 'graph_enrichment_jobs'::regclass
+                      AND column_def.attnum > 0
+                      AND NOT column_def.attisdropped;
+                    REVOKE ALL ON graph_enrichment_jobs FROM PUBLIC;
+                    EXECUTE format(
+                        'REVOKE SELECT (%s), INSERT (%s), UPDATE (%s), REFERENCES (%s) '
+                        'ON graph_enrichment_jobs FROM PUBLIC',
+                        column_list, column_list, column_list, column_list
+                    );
+                    FOR unexpected_role IN
+                        SELECT role_name
+                        FROM (
+                            SELECT role.rolname AS role_name
+                            FROM pg_class AS table_class
+                            CROSS JOIN LATERAL aclexplode(table_class.relacl) AS privilege
+                            JOIN pg_roles AS role ON role.oid = privilege.grantee
+                            WHERE table_class.oid = 'graph_enrichment_jobs'::regclass
+                            UNION
+                            SELECT role.rolname AS role_name
+                            FROM pg_attribute AS column_def
+                            CROSS JOIN LATERAL aclexplode(column_def.attacl) AS privilege
+                            JOIN pg_roles AS role ON role.oid = privilege.grantee
+                            WHERE column_def.attrelid = 'graph_enrichment_jobs'::regclass
+                              AND column_def.attnum > 0
+                              AND NOT column_def.attisdropped
+                        ) AS granted_role
+                        WHERE role_name NOT IN ('brain_app', 'brain_admin')
+                    LOOP
+                        EXECUTE format(
+                            'REVOKE ALL ON graph_enrichment_jobs FROM %I', unexpected_role
+                        );
+                        EXECUTE format(
+                            'REVOKE SELECT (%s), INSERT (%s), UPDATE (%s), REFERENCES (%s) '
+                            'ON graph_enrichment_jobs FROM %I',
+                            column_list, column_list, column_list, column_list,
+                            unexpected_role
+                        );
+                    END LOOP;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_app') THEN
+                        REVOKE ALL ON graph_enrichment_jobs FROM brain_app;
+                        EXECUTE format(
+                            'REVOKE SELECT (%s), INSERT (%s), UPDATE (%s), REFERENCES (%s) '
+                            'ON graph_enrichment_jobs FROM brain_app',
+                            column_list, column_list, column_list, column_list
+                        );
+                        GRANT SELECT, INSERT, UPDATE, DELETE ON graph_enrichment_jobs TO brain_app;
+                    END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_admin') THEN
+                        REVOKE ALL ON graph_enrichment_jobs FROM brain_admin;
+                        EXECUTE format(
+                            'REVOKE SELECT (%s), INSERT (%s), UPDATE (%s), REFERENCES (%s) '
+                            'ON graph_enrichment_jobs FROM brain_admin',
+                            column_list, column_list, column_list, column_list
+                        );
+                        GRANT ALL ON graph_enrichment_jobs TO brain_admin;
+                    END IF;
+                END
+                $$;
+                """
+            )
+            continue
+
+        if table in {
+            "graph_enrichment_batches",
+            "graph_enrichment_batch_cells",
+            "graph_enrichment_batch_edges",
+            "graph_enrichment_heads",
+        }:
+            stmts.append(
+                f"DROP POLICY IF EXISTS {table}_purge_delete_guard ON {table}; "
+                f"CREATE POLICY {table}_purge_delete_guard ON {table} AS RESTRICTIVE FOR DELETE "
+                "USING (current_setting('app.source_purge_authorized', true) = 'allow');"
+            )
+            stmts.append(
+                f"""
+                DO $$
+                DECLARE
+                    unexpected_role TEXT;
+                    column_list TEXT;
+                BEGIN
+                    SELECT string_agg(quote_ident(column_def.attname), ', ' ORDER BY column_def.attnum)
+                    INTO column_list
+                    FROM pg_attribute AS column_def
+                    WHERE column_def.attrelid = '{table}'::regclass
+                      AND column_def.attnum > 0
+                      AND NOT column_def.attisdropped;
+                    REVOKE ALL ON {table} FROM PUBLIC;
+                    EXECUTE format(
+                        'REVOKE SELECT (%s), INSERT (%s), UPDATE (%s), REFERENCES (%s) '
+                        'ON {table} FROM PUBLIC',
+                        column_list, column_list, column_list, column_list
+                    );
+                    FOR unexpected_role IN
+                        SELECT role_name
+                        FROM (
+                            SELECT role.rolname AS role_name
+                            FROM pg_class AS table_class
+                            CROSS JOIN LATERAL aclexplode(table_class.relacl) AS privilege
+                            JOIN pg_roles AS role ON role.oid = privilege.grantee
+                            WHERE table_class.oid = '{table}'::regclass
+                            UNION
+                            SELECT role.rolname AS role_name
+                            FROM pg_attribute AS column_def
+                            CROSS JOIN LATERAL aclexplode(column_def.attacl) AS privilege
+                            JOIN pg_roles AS role ON role.oid = privilege.grantee
+                            WHERE column_def.attrelid = '{table}'::regclass
+                              AND column_def.attnum > 0
+                              AND NOT column_def.attisdropped
+                        ) AS granted_role
+                        WHERE role_name NOT IN ('brain_app', 'brain_admin')
+                    LOOP
+                        EXECUTE format('REVOKE ALL ON {table} FROM %I', unexpected_role);
+                        EXECUTE format(
+                            'REVOKE SELECT (%s), INSERT (%s), UPDATE (%s), REFERENCES (%s) '
+                            'ON {table} FROM %I',
+                            column_list, column_list, column_list, column_list, unexpected_role
+                        );
+                    END LOOP;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_app') THEN
+                        REVOKE ALL ON {table} FROM brain_app;
+                        EXECUTE format(
+                            'REVOKE SELECT (%s), INSERT (%s), UPDATE (%s), REFERENCES (%s) '
+                            'ON {table} FROM brain_app',
+                            column_list, column_list, column_list, column_list
+                        );
+                        GRANT SELECT, INSERT, DELETE ON {table} TO brain_app;
+                    END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_admin') THEN
+                        REVOKE ALL ON {table} FROM brain_admin;
+                        EXECUTE format(
+                            'REVOKE SELECT (%s), INSERT (%s), UPDATE (%s), REFERENCES (%s) '
+                            'ON {table} FROM brain_admin',
+                            column_list, column_list, column_list, column_list
+                        );
+                        GRANT ALL ON {table} TO brain_admin;
+                    END IF;
+                END
+                $$;
+                """
+            )
+            if table == "graph_enrichment_heads":
+                stmts.append(
+                    "GRANT UPDATE (source_revision_id, batch_id, updated_at) "
+                    "ON graph_enrichment_heads TO brain_app;"
+                )
+            continue
 
         # Grant table access to brain_app role
         stmts.append(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO brain_app;")
@@ -2756,6 +3086,448 @@ def build_rls_sql() -> Sequence[str]:
     Requires the connection user to be a superuser or table owner.
     """
     return _rls_policies()
+
+
+def build_graph_enrichment_schema_validation_sql() -> str:
+    """Fail closed unless migration 0034 installed the terminal job contract."""
+    return """
+        DO $$
+        DECLARE
+            expected_tenant_fence TEXT :=
+                '((tenant_id = current_setting(''app.current_tenant''::text, true)) OR '
+                '(current_setting(''app.current_tenant''::text, true) = ''*''::text))';
+            expected_constraints JSONB := '[
+                ["graph_enrichment_jobs_attempt_check","c",true,"CHECK ((attempt >= 0) AND (attempt <= 4))"],
+                ["graph_enrichment_jobs_claimant_id_check","c",true,"CHECK (((claimant_id IS NULL) OR ((length(claimant_id) >= 1) AND (length(claimant_id) <= 256))))"],
+                ["graph_enrichment_jobs_error_code_check","c",true,"CHECK (((error_code IS NULL) OR (error_code = ANY (ARRAY[''BRAIN_GRAPH_ENRICHMENT_SNAPSHOT_REJECTED''::text, ''BRAIN_GRAPH_ENRICHMENT_EXTRACTOR_REJECTED''::text, ''BRAIN_GRAPH_ENRICHMENT_LEASE_LOST''::text, ''BRAIN_GRAPH_ENRICHMENT_SOURCE_NOT_CURRENT''::text, ''BRAIN_GRAPH_ENRICHMENT_BATCH_REJECTED''::text, ''BRAIN_DOCUMENT_GRAPH_AUTHORITY_REJECTED''::text, ''BRAIN_GRAPH_ENRICHMENT_PUBLICATION_FAILED''::text, ''BRAIN_GRAPH_ENRICHMENT_RETRY_EXHAUSTED''::text]))))"],
+                ["graph_enrichment_jobs_extractor_id_check","c",true,"CHECK ((length(extractor_id) >= 1) AND (length(extractor_id) <= 128))"],
+                ["graph_enrichment_jobs_failed_error_check","c",true,"CHECK ((state <> ''failed''::text) OR (error_code IS NOT NULL))"],
+                ["graph_enrichment_jobs_lease_check","c",true,"CHECK ((((state = ANY (ARRAY[''claimed''::text, ''publishing''::text])) AND (claimant_id IS NOT NULL) AND (lease_expires_at IS NOT NULL) AND (lease_epoch > 0)) OR ((state <> ALL (ARRAY[''claimed''::text, ''publishing''::text])) AND (claimant_id IS NULL) AND (lease_expires_at IS NULL))))"],
+                ["graph_enrichment_jobs_lease_epoch_check","c",true,"CHECK ((lease_epoch >= 0))"],
+                ["graph_enrichment_jobs_pkey","p",true,"PRIMARY KEY (job_id)"],
+                ["graph_enrichment_jobs_retry_limit_check","c",true,"CHECK ((retry_limit >= 0) AND (retry_limit <= 3))"],
+                ["graph_enrichment_jobs_semantic_digest_check","c",true,"CHECK ((semantic_digest ~ ''^[0-9a-f]{64}$''::text))"],
+                ["graph_enrichment_jobs_semantic_identity_key","u",true,"UNIQUE (tenant_id, source_id, source_revision_id, extractor_id, snapshot_digest)"],
+                ["graph_enrichment_jobs_snapshot_digest_check","c",true,"CHECK ((snapshot_digest ~ ''^[0-9a-f]{64}$''::text))"],
+                ["graph_enrichment_jobs_state_check","c",true,"CHECK ((state = ANY (ARRAY[''queued''::text, ''claimed''::text, ''publishing''::text, ''published''::text, ''skipped''::text, ''failed''::text])))"],
+                ["graph_enrichment_jobs_tenant_id_operation_id_key","u",true,"UNIQUE (tenant_id, operation_id)"],
+                ["graph_enrichment_jobs_tenant_id_source_id_source_revision_id_fkey","f",true,"FOREIGN KEY (tenant_id, source_id, source_revision_id) REFERENCES cell_source_revisions(tenant_id, source_id, revision_id) ON DELETE RESTRICT"],
+                ["graph_enrichment_jobs_tenant_id_source_id_source_revision_id_job_id_key","u",true,"UNIQUE (tenant_id, source_id, source_revision_id, job_id)"]
+            ]'::jsonb;
+            expected_indexes JSONB := '[
+                ["graph_enrichment_jobs_claim_idx","CREATE INDEX graph_enrichment_jobs_claim_idx ON graph_enrichment_jobs USING btree (tenant_id, state, lease_expires_at, created_at)",false,true,true,true],
+                ["graph_enrichment_jobs_pkey","CREATE UNIQUE INDEX graph_enrichment_jobs_pkey ON graph_enrichment_jobs USING btree (job_id)",true,true,true,true],
+                ["graph_enrichment_jobs_semantic_identity_key","CREATE UNIQUE INDEX graph_enrichment_jobs_semantic_identity_key ON graph_enrichment_jobs USING btree (tenant_id, source_id, source_revision_id, extractor_id, snapshot_digest)",true,true,true,true],
+                ["graph_enrichment_jobs_tenant_id_operation_id_key","CREATE UNIQUE INDEX graph_enrichment_jobs_tenant_id_operation_id_key ON graph_enrichment_jobs USING btree (tenant_id, operation_id)",true,true,true,true],
+                ["graph_enrichment_jobs_tenant_id_source_id_source_revision_id_job_id_key","CREATE UNIQUE INDEX graph_enrichment_jobs_tenant_id_source_id_source_revision_id_job_id_key ON graph_enrichment_jobs USING btree (tenant_id, source_id, source_revision_id, job_id)",true,true,true,true]
+            ]'::jsonb;
+            expected_policy JSONB;
+            expected_acl JSONB := '[]'::jsonb;
+        BEGIN
+            expected_policy := jsonb_build_array(
+                jsonb_build_array(
+                    'graph_enrichment_jobs_purge_delete_guard', 'RESTRICTIVE',
+                    jsonb_build_array('public'), 'DELETE',
+                    '(current_setting(''app.source_purge_authorized''::text, true) = ''allow''::text)', ''
+                ),
+                jsonb_build_array(
+                    'graph_enrichment_jobs_tenant_isolation', 'PERMISSIVE',
+                    jsonb_build_array('public'), 'ALL', expected_tenant_fence, expected_tenant_fence
+                )
+            );
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_admin') THEN
+                expected_acl := expected_acl || jsonb_build_array(
+                    jsonb_build_array('brain_admin', 'DELETE', FALSE),
+                    jsonb_build_array('brain_admin', 'INSERT', FALSE),
+                    jsonb_build_array('brain_admin', 'REFERENCES', FALSE),
+                    jsonb_build_array('brain_admin', 'SELECT', FALSE),
+                    jsonb_build_array('brain_admin', 'TRIGGER', FALSE),
+                    jsonb_build_array('brain_admin', 'TRUNCATE', FALSE),
+                    jsonb_build_array('brain_admin', 'UPDATE', FALSE)
+                );
+            END IF;
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_app') THEN
+                expected_acl := expected_acl || jsonb_build_array(
+                    jsonb_build_array('brain_app', 'DELETE', FALSE),
+                    jsonb_build_array('brain_app', 'INSERT', FALSE),
+                    jsonb_build_array('brain_app', 'SELECT', FALSE),
+                    jsonb_build_array('brain_app', 'UPDATE', FALSE)
+                );
+            END IF;
+            IF to_regclass(format('%I.%I', current_schema(), 'graph_enrichment_jobs')) IS NULL
+               OR EXISTS (
+                   SELECT 1
+                   FROM pg_class AS table_class
+                   JOIN pg_roles AS owner_role ON owner_role.oid = table_class.relowner
+                   WHERE table_class.oid = 'graph_enrichment_jobs'::regclass
+                     AND owner_role.rolname IN ('brain_app', 'brain_admin')
+               )
+               OR (
+                   SELECT jsonb_object_agg(
+                       column_name,
+                       udt_name || ':' || is_nullable || ':' || COALESCE(column_default, '')
+                   ) <> '{
+                       "job_id":"uuid:NO:",
+                       "tenant_id":"text:NO:",
+                       "source_id":"text:NO:",
+                       "source_revision_id":"uuid:NO:",
+                        "operation_id":"uuid:NO:",
+                        "semantic_digest":"text:NO:",
+                        "extractor_id":"text:NO:",
+                        "snapshot_digest":"text:NO:",
+                       "retry_limit":"int4:NO:",
+                       "state":"text:NO:",
+                       "attempt":"int4:NO:0",
+                       "lease_epoch":"int8:NO:0",
+                       "claimant_id":"text:YES:",
+                       "lease_expires_at":"timestamptz:YES:",
+                       "error_code":"text:YES:",
+                       "created_at":"timestamptz:NO:now()",
+                       "updated_at":"timestamptz:NO:now()"
+                   }'::jsonb
+                   FROM information_schema.columns
+                   WHERE table_schema = current_schema()
+                     AND table_name = 'graph_enrichment_jobs'
+               )
+               OR (
+                   SELECT COALESCE(
+                       jsonb_agg(jsonb_build_array(conname, contype, convalidated,
+                           pg_get_constraintdef(oid, FALSE)) ORDER BY conname),
+                       '[]'::jsonb
+                   )
+                   FROM pg_constraint
+                   WHERE conrelid = 'graph_enrichment_jobs'::regclass
+               ) <> expected_constraints
+                OR (
+                    SELECT COALESCE(
+                        jsonb_agg(jsonb_build_array(
+                            index_class.relname,
+                             replace(pg_get_indexdef(index_row.indexrelid),
+                                 format(' ON %I.', current_schema()), ' ON '),
+                             index_row.indisunique,
+                             index_row.indisvalid,
+                            index_row.indisready,
+                            index_row.indislive
+                        ) ORDER BY index_class.relname),
+                        '[]'::jsonb
+                    )
+                     FROM pg_index index_row
+                     JOIN pg_class index_class ON index_class.oid = index_row.indexrelid
+                     WHERE index_row.indrelid = 'graph_enrichment_jobs'::regclass
+                 ) <> expected_indexes
+               OR NOT EXISTS (
+                   SELECT 1 FROM pg_class
+                   WHERE oid = 'graph_enrichment_jobs'::regclass
+                     AND relrowsecurity
+                     AND relforcerowsecurity
+               )
+               OR (
+                    SELECT COALESCE(
+                        jsonb_agg(jsonb_build_array(policyname, permissive, to_jsonb(roles),
+                            cmd, COALESCE(qual, ''), COALESCE(with_check, '')) ORDER BY policyname),
+                        '[]'::jsonb
+                    )
+                    FROM pg_policies
+                    WHERE schemaname = current_schema()
+                      AND tablename = 'graph_enrichment_jobs'
+                ) <> expected_policy
+                OR (
+                    SELECT COALESCE(
+                        jsonb_agg(jsonb_build_array(
+                            COALESCE(role.rolname, 'PUBLIC'),
+                            privilege.privilege_type,
+                            privilege.is_grantable
+                        ) ORDER BY COALESCE(role.rolname, 'PUBLIC'), privilege.privilege_type,
+                            privilege.is_grantable),
+                        '[]'::jsonb
+                    )
+                    FROM pg_class table_class
+                    CROSS JOIN LATERAL aclexplode(table_class.relacl) AS privilege
+                    LEFT JOIN pg_roles role ON role.oid = privilege.grantee
+                    WHERE table_class.oid = 'graph_enrichment_jobs'::regclass
+                ) <> expected_acl
+                OR (
+                    SELECT COALESCE(
+                        jsonb_agg(jsonb_build_array(
+                            column_def.attname,
+                            COALESCE(role.rolname, 'PUBLIC'),
+                            privilege.privilege_type,
+                            privilege.is_grantable
+                        ) ORDER BY column_def.attname, COALESCE(role.rolname, 'PUBLIC'),
+                            privilege.privilege_type, privilege.is_grantable),
+                        '[]'::jsonb
+                    )
+                    FROM pg_attribute AS column_def
+                    CROSS JOIN LATERAL aclexplode(column_def.attacl) AS privilege
+                    LEFT JOIN pg_roles role ON role.oid = privilege.grantee
+                    WHERE column_def.attrelid = 'graph_enrichment_jobs'::regclass
+                      AND column_def.attnum > 0
+                      AND NOT column_def.attisdropped
+                ) <> '[]'::jsonb
+                THEN
+                RAISE EXCEPTION
+                    'graph enrichment schema requires Alembic 0034 with forced tenant RLS';
+            END IF;
+        END
+        $$;
+    """
+
+
+def build_graph_enrichment_batch_schema_validation_sql() -> str:
+    """Fail closed unless migration 0034 retained the private batch RLS fence."""
+    return """
+        DO $$
+        DECLARE
+            table_name TEXT;
+            expected_columns JSONB := '{
+                "graph_enrichment_batches":{"batch_id":"uuid:NO:","tenant_id":"text:NO:","source_id":"text:NO:","source_revision_id":"uuid:NO:","job_id":"uuid:NO:","batch_digest":"text:NO:","canonical_bytes":"bytea:NO:","extractor_id":"text:NO:","created_at":"timestamptz:NO:now()"},
+                "graph_enrichment_batch_cells":{"tenant_id":"text:NO:","source_id":"text:NO:","source_revision_id":"uuid:NO:","batch_id":"uuid:NO:","source_local_node_key":"text:NO:","cell_id":"text:NO:","content_hash":"text:NO:"},
+                "graph_enrichment_batch_edges":{"tenant_id":"text:NO:","source_id":"text:NO:","source_revision_id":"uuid:NO:","batch_id":"uuid:NO:","source_local_node_key":"text:NO:","target_local_node_key":"text:NO:","relation":"text:NO:","edge_id":"uuid:NO:","revision_id":"uuid:NO:","content_hash":"text:NO:"},
+                "graph_enrichment_heads":{"tenant_id":"text:NO:","source_id":"text:NO:","source_revision_id":"uuid:NO:","batch_id":"uuid:NO:","updated_at":"timestamptz:NO:now()"}
+            }'::jsonb;
+            expected_tenant_fence TEXT := '((tenant_id = current_setting(''app.current_tenant''::text, true)) OR (current_setting(''app.current_tenant''::text, true) = ''*''::text))';
+            expected_purge_guard TEXT := '(current_setting(''app.source_purge_authorized''::text, true) = ''allow''::text)';
+            expected_acl JSONB;
+            expected_column_acl JSONB;
+            expected_policies JSONB;
+            expected_indexes JSONB;
+        BEGIN
+            FOREACH table_name IN ARRAY ARRAY[
+                'graph_enrichment_batches', 'graph_enrichment_batch_cells',
+                'graph_enrichment_batch_edges', 'graph_enrichment_heads'
+            ] LOOP
+                expected_policies := jsonb_build_array(
+                    jsonb_build_array(table_name || '_purge_delete_guard', 'RESTRICTIVE', jsonb_build_array('public'), 'DELETE', expected_purge_guard, ''),
+                    jsonb_build_array(table_name || '_tenant_isolation', 'PERMISSIVE', jsonb_build_array('public'), 'ALL', expected_tenant_fence, expected_tenant_fence)
+                );
+                expected_acl := '[]'::jsonb;
+                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_admin') THEN
+                    expected_acl := expected_acl || '[
+                        ["brain_admin","DELETE",false],["brain_admin","INSERT",false],
+                        ["brain_admin","REFERENCES",false],["brain_admin","SELECT",false],
+                        ["brain_admin","TRIGGER",false],["brain_admin","TRUNCATE",false],
+                        ["brain_admin","UPDATE",false]
+                    ]'::jsonb;
+                END IF;
+                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_app') THEN
+                    expected_acl := expected_acl || '[
+                        ["brain_app","DELETE",false],["brain_app","INSERT",false],
+                        ["brain_app","SELECT",false]
+                    ]'::jsonb;
+                END IF;
+                expected_column_acl := '[]'::jsonb;
+                IF table_name = 'graph_enrichment_heads'
+                   AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brain_app') THEN
+                    expected_column_acl := '[
+                        ["batch_id","brain_app","UPDATE",false],
+                        ["source_revision_id","brain_app","UPDATE",false],
+                        ["updated_at","brain_app","UPDATE",false]
+                    ]'::jsonb;
+                END IF;
+                expected_indexes := CASE table_name
+                    WHEN 'graph_enrichment_batches' THEN '[
+                        ["graph_enrichment_batches_pkey","CREATE UNIQUE INDEX graph_enrichment_batches_pkey ON graph_enrichment_batches USING btree (batch_id)",true,true,true,true],
+                        ["graph_enrichment_batches_source_idx","CREATE INDEX graph_enrichment_batches_source_idx ON graph_enrichment_batches USING btree (tenant_id, source_id, source_revision_id)",false,true,true,true],
+                        ["graph_enrichment_batches_tenant_id_source_id_source_revision_id_batch_digest_key","CREATE UNIQUE INDEX graph_enrichment_batches_tenant_id_source_id_source_revision_id_batch_digest_key ON graph_enrichment_batches USING btree (tenant_id, source_id, source_revision_id, batch_digest)",true,true,true,true],
+                        ["graph_enrichment_batches_tenant_id_source_id_source_revision_id_batch_id_key","CREATE UNIQUE INDEX graph_enrichment_batches_tenant_id_source_id_source_revision_id_batch_id_key ON graph_enrichment_batches USING btree (tenant_id, source_id, source_revision_id, batch_id)",true,true,true,true]
+                    ]'::jsonb
+                    WHEN 'graph_enrichment_batch_cells' THEN '[
+                        ["graph_enrichment_batch_cells_pkey","CREATE UNIQUE INDEX graph_enrichment_batch_cells_pkey ON graph_enrichment_batch_cells USING btree (tenant_id, batch_id, source_local_node_key)",true,true,true,true],
+                        ["graph_enrichment_batch_cells_tenant_id_batch_id_cell_id_key","CREATE UNIQUE INDEX graph_enrichment_batch_cells_tenant_id_batch_id_cell_id_key ON graph_enrichment_batch_cells USING btree (tenant_id, batch_id, cell_id)",true,true,true,true]
+                    ]'::jsonb
+                    WHEN 'graph_enrichment_batch_edges' THEN '[
+                        ["graph_enrichment_batch_edges_pkey","CREATE UNIQUE INDEX graph_enrichment_batch_edges_pkey ON graph_enrichment_batch_edges USING btree (tenant_id, batch_id, source_local_node_key, target_local_node_key, relation)",true,true,true,true],
+                        ["graph_enrichment_batch_edges_tenant_id_batch_id_edge_id_revision_id_key","CREATE UNIQUE INDEX graph_enrichment_batch_edges_tenant_id_batch_id_edge_id_revision_id_key ON graph_enrichment_batch_edges USING btree (tenant_id, batch_id, edge_id, revision_id)",true,true,true,true]
+                    ]'::jsonb
+                    WHEN 'graph_enrichment_heads' THEN '[
+                        ["graph_enrichment_heads_pkey","CREATE UNIQUE INDEX graph_enrichment_heads_pkey ON graph_enrichment_heads USING btree (tenant_id, source_id)",true,true,true,true]
+                    ]'::jsonb
+                END;
+                IF to_regclass(format('%I.%I', current_schema(), table_name)) IS NULL
+                   OR EXISTS (
+                       SELECT 1
+                       FROM pg_class AS table_class
+                       JOIN pg_roles AS owner_role ON owner_role.oid = table_class.relowner
+                       WHERE table_class.oid = to_regclass(
+                                 format('%I.%I', current_schema(), table_name)
+                             )
+                         AND owner_role.rolname IN ('brain_app', 'brain_admin')
+                   )
+                   OR (SELECT jsonb_object_agg(column_name, udt_name || ':' || is_nullable || ':' || COALESCE(column_default, ''))
+                       FROM information_schema.columns AS column_def
+                       WHERE column_def.table_schema = current_schema()
+                         AND column_def.table_name = table_name) <> expected_columns -> table_name
+                   OR (SELECT COUNT(*) FROM pg_constraint AS constraint_def
+                       JOIN pg_class AS owning_table ON owning_table.oid = constraint_def.conrelid
+                       WHERE owning_table.relnamespace = current_schema()::regnamespace
+                         AND owning_table.relname = table_name) <> CASE table_name
+                             WHEN 'graph_enrichment_batches' THEN 7
+                             WHEN 'graph_enrichment_batch_cells' THEN 4
+                             WHEN 'graph_enrichment_batch_edges' THEN 5
+                           WHEN 'graph_enrichment_heads' THEN 2
+                       END
+                   OR EXISTS (
+                       SELECT 1
+                       FROM pg_constraint AS constraint_def
+                       JOIN pg_class AS owning_table ON owning_table.oid = constraint_def.conrelid
+                       WHERE owning_table.relnamespace = current_schema()::regnamespace
+                         AND owning_table.relname = table_name
+                         AND (
+                             (table_name = 'graph_enrichment_batches' AND constraint_def.conname NOT IN (
+                                 'graph_enrichment_batches_batch_digest_check',
+                                   'graph_enrichment_batches_extractor_id_check',
+                                  'graph_enrichment_batches_pkey',
+                                  'graph_enrichment_batches_tenant_id_source_id_source_revision_id_batch_digest_key',
+                                  'graph_enrichment_batches_tenant_id_source_id_source_revision_id_batch_id_key',
+                                  'graph_enrichment_batches_tenant_id_source_id_source_revision_id_fkey',
+                                  'graph_enrichment_batches_tenant_id_source_id_source_revision_id_job_id_fkey'
+                             ))
+                             OR (table_name = 'graph_enrichment_batch_cells' AND constraint_def.conname NOT IN (
+                                 'graph_enrichment_batch_cells_pkey',
+                                 'graph_enrichment_batch_cells_tenant_id_batch_id_cell_id_key',
+                                  'graph_enrichment_batch_cells_tenant_id_source_id_source_revision_id_batch_id_fkey',
+                                 'graph_enrichment_batch_cells_tenant_id_cell_id_fkey'
+                             ))
+                             OR (table_name = 'graph_enrichment_batch_edges' AND constraint_def.conname NOT IN (
+                                 'graph_enrichment_batch_edges_content_hash_check',
+                                 'graph_enrichment_batch_edges_pkey',
+                                 'graph_enrichment_batch_edges_tenant_id_batch_id_edge_id_revision_id_key',
+                                  'graph_enrichment_batch_edges_tenant_id_source_id_source_revision_id_batch_id_fkey',
+                                 'graph_enrichment_batch_edges_tenant_id_edge_id_revision_id_fkey'
+                             ))
+                             OR (table_name = 'graph_enrichment_heads' AND constraint_def.conname NOT IN (
+                                  'graph_enrichment_heads_pkey',
+                                  'graph_enrichment_heads_tenant_id_source_id_source_revision_id_batch_id_fkey'
+                             ))
+                         )
+                   )
+                   OR (SELECT COALESCE(jsonb_agg(jsonb_build_array(constraint_def.conname,
+                           constraint_def.contype, constraint_def.convalidated,
+                           pg_get_constraintdef(constraint_def.oid, FALSE)) ORDER BY constraint_def.conname),
+                           '[]'::jsonb)
+                       FROM pg_constraint AS constraint_def
+                       JOIN pg_class AS owning_table ON owning_table.oid = constraint_def.conrelid
+                       WHERE owning_table.relnamespace = current_schema()::regnamespace
+                         AND owning_table.relname = table_name) <> CASE table_name
+                           WHEN 'graph_enrichment_batches' THEN '[
+                               ["graph_enrichment_batches_batch_digest_check","c",true,"CHECK ((batch_digest ~ ''^[0-9a-f]{64}$''::text))"],
+                                 ["graph_enrichment_batches_extractor_id_check","c",true,"CHECK ((length(extractor_id) >= 1) AND (length(extractor_id) <= 128))"],
+                                ["graph_enrichment_batches_pkey","p",true,"PRIMARY KEY (batch_id)"],
+                                ["graph_enrichment_batches_tenant_id_source_id_source_revision_id_batch_digest_key","u",true,"UNIQUE (tenant_id, source_id, source_revision_id, batch_digest)"],
+                                ["graph_enrichment_batches_tenant_id_source_id_source_revision_id_batch_id_key","u",true,"UNIQUE (tenant_id, source_id, source_revision_id, batch_id)"],
+                                ["graph_enrichment_batches_tenant_id_source_id_source_revision_id_fkey","f",true,"FOREIGN KEY (tenant_id, source_id, source_revision_id) REFERENCES cell_source_revisions(tenant_id, source_id, revision_id) ON DELETE RESTRICT"],
+                                ["graph_enrichment_batches_tenant_id_source_id_source_revision_id_job_id_fkey","f",true,"FOREIGN KEY (tenant_id, source_id, source_revision_id, job_id) REFERENCES graph_enrichment_jobs(tenant_id, source_id, source_revision_id, job_id) ON DELETE RESTRICT"]
+                           ]'::jsonb
+                            WHEN 'graph_enrichment_batch_cells' THEN '[
+                                ["graph_enrichment_batch_cells_pkey","p",true,"PRIMARY KEY (tenant_id, batch_id, source_local_node_key)"],
+                                ["graph_enrichment_batch_cells_tenant_id_batch_id_cell_id_key","u",true,"UNIQUE (tenant_id, batch_id, cell_id)"],
+                                ["graph_enrichment_batch_cells_tenant_id_cell_id_fkey","f",true,"FOREIGN KEY (tenant_id, cell_id) REFERENCES cells(tenant_id, id) ON DELETE RESTRICT"],
+                                ["graph_enrichment_batch_cells_tenant_id_source_id_source_revision_id_batch_id_fkey","f",true,"FOREIGN KEY (tenant_id, source_id, source_revision_id, batch_id) REFERENCES graph_enrichment_batches(tenant_id, source_id, source_revision_id, batch_id) ON DELETE RESTRICT"]
+                           ]'::jsonb
+                           WHEN 'graph_enrichment_batch_edges' THEN '[
+                                ["graph_enrichment_batch_edges_content_hash_check","c",true,"CHECK ((content_hash ~ ''^[0-9a-f]{64}$''::text))"],
+                                ["graph_enrichment_batch_edges_pkey","p",true,"PRIMARY KEY (tenant_id, batch_id, source_local_node_key, target_local_node_key, relation)"],
+                                ["graph_enrichment_batch_edges_tenant_id_batch_id_edge_id_revision_id_key","u",true,"UNIQUE (tenant_id, batch_id, edge_id, revision_id)"],
+                                ["graph_enrichment_batch_edges_tenant_id_edge_id_revision_id_fkey","f",true,"FOREIGN KEY (tenant_id, edge_id, revision_id) REFERENCES cell_edge_revisions(tenant_id, edge_id, revision_id) ON DELETE RESTRICT"],
+                                ["graph_enrichment_batch_edges_tenant_id_source_id_source_revision_id_batch_id_fkey","f",true,"FOREIGN KEY (tenant_id, source_id, source_revision_id, batch_id) REFERENCES graph_enrichment_batches(tenant_id, source_id, source_revision_id, batch_id) ON DELETE RESTRICT"]
+                           ]'::jsonb
+                           WHEN 'graph_enrichment_heads' THEN '[
+                                ["graph_enrichment_heads_pkey","p",true,"PRIMARY KEY (tenant_id, source_id)"],
+                                ["graph_enrichment_heads_tenant_id_source_id_source_revision_id_batch_id_fkey","f",true,"FOREIGN KEY (tenant_id, source_id, source_revision_id, batch_id) REFERENCES graph_enrichment_batches(tenant_id, source_id, source_revision_id, batch_id) ON DELETE RESTRICT"]
+                           ]'::jsonb
+                       END
+                    OR (SELECT COALESCE(jsonb_agg(jsonb_build_array(
+                            index_class.relname,
+                             replace(pg_get_indexdef(index_def.indexrelid),
+                                 format(' ON %I.', current_schema()), ' ON '),
+                             index_def.indisunique,
+                             index_def.indisvalid, index_def.indisready, index_def.indislive
+                        ) ORDER BY index_class.relname), '[]'::jsonb)
+                        FROM pg_index AS index_def
+                        JOIN pg_class AS index_class ON index_class.oid = index_def.indexrelid
+                        WHERE index_def.indrelid = to_regclass(
+                                  format('%I.%I', current_schema(), table_name)
+                              )) <> expected_indexes
+                   OR NOT EXISTS (SELECT 1 FROM pg_class
+                                  WHERE oid = to_regclass(format('%I.%I', current_schema(), table_name))
+                                    AND relrowsecurity AND relforcerowsecurity)
+                   OR (SELECT COALESCE(jsonb_agg(jsonb_build_array(policyname, permissive, to_jsonb(roles), cmd,
+                           COALESCE(qual, ''), COALESCE(with_check, '')) ORDER BY policyname), '[]'::jsonb)
+                       FROM pg_policies AS policy_def
+                       WHERE policy_def.schemaname = current_schema()
+                         AND policy_def.tablename = table_name) <> expected_policies
+                   OR (SELECT COALESCE(jsonb_agg(jsonb_build_array(COALESCE(role.rolname, 'PUBLIC'),
+                           privilege.privilege_type, privilege.is_grantable) ORDER BY COALESCE(role.rolname, 'PUBLIC'),
+                           privilege.privilege_type, privilege.is_grantable), '[]'::jsonb)
+                       FROM pg_class AS table_class
+                       CROSS JOIN LATERAL aclexplode(table_class.relacl) AS privilege
+                       LEFT JOIN pg_roles AS role ON role.oid = privilege.grantee
+                       WHERE table_class.oid = to_regclass(format('%I.%I', current_schema(), table_name))) <> expected_acl
+                   OR (SELECT COALESCE(jsonb_agg(jsonb_build_array(column_def.attname,
+                           COALESCE(role.rolname, 'PUBLIC'), privilege.privilege_type,
+                           privilege.is_grantable) ORDER BY column_def.attname,
+                           COALESCE(role.rolname, 'PUBLIC'), privilege.privilege_type,
+                           privilege.is_grantable), '[]'::jsonb)
+                       FROM pg_attribute AS column_def
+                       CROSS JOIN LATERAL aclexplode(column_def.attacl) AS privilege
+                       LEFT JOIN pg_roles AS role ON role.oid = privilege.grantee
+                       WHERE column_def.attrelid = to_regclass(
+                                 format('%I.%I', current_schema(), table_name)
+                             )
+                         AND column_def.attnum > 0
+                         AND NOT column_def.attisdropped) <> expected_column_acl THEN
+                    RAISE EXCEPTION 'graph enrichment batch schema requires Alembic 0034 with forced tenant RLS';
+                END IF;
+            END LOOP;
+            IF EXISTS (
+                SELECT 1
+                FROM (VALUES
+                    ('graph_enrichment_batches', 'graph_enrichment_batches_no_update'),
+                    ('graph_enrichment_batch_cells', 'graph_enrichment_batch_cells_no_update'),
+                    ('graph_enrichment_batch_edges', 'graph_enrichment_batch_edges_no_update')
+                ) AS expected_trigger(table_name, trigger_name)
+                WHERE NOT EXISTS (
+                    SELECT 1
+                    FROM pg_trigger AS trigger_def
+                    JOIN pg_proc AS function_def ON function_def.oid = trigger_def.tgfoid
+                    WHERE trigger_def.tgrelid = to_regclass(
+                              format('%I.%I', current_schema(), expected_trigger.table_name)
+                          )
+                      AND trigger_def.tgname = expected_trigger.trigger_name
+                      AND NOT trigger_def.tgisinternal AND trigger_def.tgenabled = 'O'
+                      AND trigger_def.tgtype = 19
+                      AND function_def.pronamespace = current_schema()::regnamespace
+                      AND function_def.proname = 'reject_graph_enrichment_immutable_update'
+                      AND function_def.prorettype = 'trigger'::regtype
+                      AND regexp_replace(pg_get_functiondef(function_def.oid), '\\s+', ' ', 'g') =
+                          'CREATE OR REPLACE FUNCTION ' || quote_ident(current_schema()) ||
+                          '.reject_graph_enrichment_immutable_update() RETURNS trigger LANGUAGE plpgsql AS $function$ BEGIN RAISE EXCEPTION ''graph enrichment batches and mappings are immutable''; END $function$ '
+                )
+            )
+               OR (SELECT COUNT(*) FROM pg_trigger AS trigger_def
+                   WHERE trigger_def.tgrelid IN ('graph_enrichment_batches'::regclass,
+                                                  'graph_enrichment_batch_cells'::regclass,
+                                                  'graph_enrichment_batch_edges'::regclass)
+                     AND NOT trigger_def.tgisinternal) <> 3 THEN
+                RAISE EXCEPTION 'graph enrichment batch immutability is incomplete or malformed';
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_policies AS select_policy
+                WHERE schemaname = current_schema() AND tablename = 'cells'
+                  AND policyname = 'cells_tenant_isolation_select'
+                  AND qual LIKE '%graph_enrichment_batch_cells%'
+            ) OR NOT EXISTS (
+                SELECT 1 FROM pg_policies AS update_policy
+                WHERE schemaname = current_schema() AND tablename = 'cells'
+                  AND policyname = 'cells_tenant_isolation_update'
+                  AND qual LIKE '%graph_enrichment_batch_cells%'
+                  AND with_check LIKE '%graph_enrichment_batch_cells%'
+            ) THEN
+                RAISE EXCEPTION 'graph enrichment Cells currentness policy is incomplete or malformed';
+            END IF;
+        END
+        $$;
+    """
 
 
 def build_extension_sql() -> Sequence[str]:
@@ -2837,6 +3609,8 @@ def build_column_backfill_sql() -> Sequence[str]:
 
 __all__ = [
     "build_extension_sql",
+    "build_graph_enrichment_batch_schema_validation_sql",
+    "build_graph_enrichment_schema_validation_sql",
     "build_preflight_rename_sql",
     "build_cell_source_bootstrap_backfill_sql",
     "build_schema_sql",

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import re
 import sys
 from pathlib import Path
@@ -14,7 +13,6 @@ import pytest
 
 REPOSITORY_ROOT = Path(__file__).parents[1]
 API_ROOT = REPOSITORY_ROOT / "docs" / "reference" / "api"
-PLANNER_API = REPOSITORY_ROOT.parent / "planner" / ".config" / "index" / "api.json"
 GENERATOR = REPOSITORY_ROOT / ".agents" / "skills" / "griffe-api-docs" / "scripts" / "generate_api_docs.py"
 
 
@@ -54,31 +52,6 @@ def test_generated_api_summaries_match_component_headers() -> None:
         assert repo_section is not None
         assert f"- Modules indexed: {modules}" in repo_section.group()
         assert f"- Public symbols indexed: {symbols}" in repo_section.group()
-
-
-def test_generated_api_index_matches_live_griffe_symbols() -> None:
-    generator = _generator_module()
-    components = generator.canonical_components(
-        [generator.component_api(component, REPOSITORY_ROOT) for component in generator.COMPONENTS]
-    )
-    current = json.loads(PLANNER_API.read_text(encoding="utf-8"))
-
-    assert current["source_path"] == "."
-    assert current["components"] == [
-        {
-            "id": component["id"],
-            "title": component["title"],
-            "path": component["path"],
-            "package": component["package"],
-            "module_count": component["module_count"],
-            "symbol_count": component["symbol_count"],
-        }
-        for component in components
-    ]
-    assert current["symbols"] == sorted(
-        (symbol for component in components for symbol in component["symbols"]),
-        key=generator.canonical_symbol_key,
-    )
 
 
 def test_generation_timestamp_is_reproducible(

@@ -13,6 +13,8 @@ from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.storage.postgres.schema import (
     build_column_backfill_sql,
     build_document_clean_start_preflight_sql,
+    build_graph_enrichment_batch_schema_validation_sql,
+    build_graph_enrichment_schema_validation_sql,
     build_preflight_rename_sql,
     build_rls_sql,
     build_schema_sql,
@@ -73,6 +75,70 @@ class TestBuildSchemaSql:
             require_canonical_lifecycle=True,
         )
         assert "canonical lifecycle schema must be installed by Alembic migration 0031" in sql
+
+    def test_graph_enrichment_job_validator_returns_full_strict_contract(self) -> None:
+        sql = build_graph_enrichment_schema_validation_sql()
+        assert '"snapshot_digest":"text:NO:"' in sql
+        assert "graph_enrichment_jobs_semantic_digest_check" in sql
+        assert "graph_enrichment_jobs_semantic_identity_key" in sql
+        assert "graph_enrichment_jobs_lease_check" in sql
+        assert "graph_enrichment_jobs_failed_error_check" in sql
+        assert "WHERE index_row.indrelid = 'graph_enrichment_jobs'::regclass" in sql
+        assert "index_class.relname IN" not in sql
+        assert "index_row.indisunique" in sql
+        assert "requires Alembic 0034 with forced tenant RLS" in sql
+        assert "model_profile_id" not in sql
+        assert "policy_digest" not in sql
+        assert "'leased'" not in sql
+        assert "'stale'" not in sql
+        assert "expected_policy" in sql
+        assert "expected_acl" in sql
+        assert "graph_enrichment_jobs_source_revision_uq" not in sql
+
+    def test_graph_enrichment_batch_validator_returns_full_strict_contract(self) -> None:
+        sql = build_graph_enrichment_batch_schema_validation_sql()
+        assert "graph_enrichment_batch_edges_content_hash_check" in sql
+        assert "reject_graph_enrichment_immutable_update" in sql
+        assert "graph_enrichment_batches_no_update" in sql
+        assert "graph enrichment Cells currentness policy is incomplete or malformed" in sql
+        assert "table_name || '_tenant_isolation'" in sql
+        assert "relrowsecurity AND relforcerowsecurity" in sql
+        assert "index_def.indisunique" in sql
+        assert "requires Alembic 0034 with forced tenant RLS" in sql
+        assert "model_profile_id" not in sql
+        assert "idx_graph_enrichment_jobs_source_revision" not in "\n".join(
+            build_schema_sql(vector_dim=768)
+        )
+
+    def test_graph_enrichment_validators_match_0034_replacement_contract(self) -> None:
+        from pathlib import Path
+
+        migration = (
+            Path(__file__).resolve().parents[2]
+            / "migrations"
+            / "versions"
+            / "0034_document_graph_strict_fail_closed.py"
+        ).read_text(encoding="utf-8")
+        validator_sql = "\n".join(
+            (
+                build_graph_enrichment_schema_validation_sql(),
+                build_graph_enrichment_batch_schema_validation_sql(),
+            )
+        )
+
+        assert migration.count("DROP COLUMN model_profile_id") == 2
+        assert migration.count("DROP COLUMN policy_digest") == 1
+        for final_surface in (
+            "snapshot_digest",
+            "graph_enrichment_jobs_state_check",
+            "graph_enrichment_jobs_lease_check",
+            "graph_enrichment_jobs_failed_error_check",
+            "graph_enrichment_jobs_semantic_identity_key",
+        ):
+            assert final_surface in migration
+            assert final_surface in validator_sql
+        assert "graph_enrichment_jobs_tenant_isolation" in validator_sql
+        assert "table_name || '_tenant_isolation'" in validator_sql
 
 
 # ═══════════════════════════════════════════════════════════════════

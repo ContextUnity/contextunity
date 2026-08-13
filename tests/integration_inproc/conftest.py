@@ -11,6 +11,8 @@ import pytest
 from contextunity.core import ContextToken, TokenBuilder
 from contextunity.core.tokens import ProjectBound
 
+from services.brain.tests.postgres_test_store import migrated_postgres_store
+
 
 @pytest.fixture
 def brain_postgres_dsn(brain_test_dsn: str) -> str:
@@ -236,41 +238,20 @@ async def brain_grpc_addr_postgres(
     """
     from contextunity.brain.service.brain_service import BrainService
     from contextunity.brain.service.interceptors import BrainPermissionInterceptor
-    from contextunity.brain.storage.postgres import PostgresBrainStore
     from contextunity.core import brain_pb2_grpc
 
-    storage = PostgresBrainStore(
-        dsn=brain_postgres_dsn,
-        schema=brain_postgres_schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
     server: grpc.aio.Server | None = None
-    try:
-        await storage.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
-        servicer = BrainService(storage=storage)
-        server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="")])
-        brain_pb2_grpc.add_BrainServiceServicer_to_server(servicer, server)
-        port = server.add_insecure_port("127.0.0.1:0")
-        await server.start()
-        yield f"127.0.0.1:{port}"
-    finally:
+    async with migrated_postgres_store(brain_postgres_dsn, brain_postgres_schema) as storage:
         try:
+            servicer = BrainService(storage=storage)
+            server = grpc.aio.server(interceptors=[BrainPermissionInterceptor(shield_url="")])
+            brain_pb2_grpc.add_BrainServiceServicer_to_server(servicer, server)
+            port = server.add_insecure_port("127.0.0.1:0")
+            await server.start()
+            yield f"127.0.0.1:{port}"
+        finally:
             if server is not None:
                 await server.stop(5.0)
-        finally:
-            try:
-                await storage.close()
-            finally:
-                from psycopg import AsyncConnection, sql
-
-                admin = await AsyncConnection.connect(brain_postgres_dsn, autocommit=True)
-                try:
-                    _ = await admin.execute(
-                        sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(brain_postgres_schema))
-                    )
-                finally:
-                    await admin.close()
 
 
 @pytest.fixture

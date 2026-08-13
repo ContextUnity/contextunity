@@ -59,9 +59,14 @@ from contextunity.core.udb import (
     ResolveDebugCase,
     UdbComparisonKey,
 )
+from postgres_test_store import migrated_postgres_store
 
 from contextunity.brain.core.config import reset_core_config, set_core_config
-from contextunity.brain.core.config.main import BrainConfig, SourceLifecycleConfig
+from contextunity.brain.core.config.main import (
+    BrainConfig,
+    GraphEnrichmentConfig,
+    SourceLifecycleConfig,
+)
 from contextunity.brain.core.exceptions import (
     BrainValidationError,
     SourceLifecycleStateError,
@@ -82,7 +87,7 @@ from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.schema import build_rls_sql, build_schema_sql
 from contextunity.brain.storage.postgres.store.helpers import fetch_all
 from contextunity.brain.storage.sqlite import SqliteBrainStore
-from contextunity.brain.storage.sqlite.schema import build_core_ddl
+from contextunity.brain.storage.sqlite.schema import SCHEMA_VERSION, build_core_ddl
 
 _SOURCE_AUTHORITY_TABLES = {
     "cell_sources",
@@ -340,25 +345,9 @@ def sqlite_store(tmp_path: Path) -> SqliteBrainStore:
 
 @pytest_asyncio.fixture
 async def postgres_store(brain_test_dsn: str) -> PostgresBrainStore:
-    dsn = brain_test_dsn
-    from psycopg import AsyncConnection, sql
-
     schema = f"backend_contract_{uuid4().hex}"
-    store = PostgresBrainStore(dsn=dsn, schema=schema, pool_min_size=1, pool_max_size=1)
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         yield store
-    finally:
-        try:
-            await store.close()
-        finally:
-            admin = await AsyncConnection.connect(dsn, autocommit=True)
-            try:
-                _ = await admin.execute(
-                    sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-                )
-            finally:
-                await admin.close()
 
 
 async def _assert_udb_mutation_idempotency(
@@ -1569,6 +1558,80 @@ async def _assert_exact_replay_survives_c0_limit_narrowing(
     assert replay.revision_id == accepted.revision_id
 
 
+async def _assert_accepted_current_enqueues_before_a_following_replacement(
+    store: BrainStorageProtocol,
+    *,
+    tenant_id: str,
+) -> None:
+    source = KnowledgeSourceRef(source_key=f"atomic-graph-{uuid4().hex}")
+    first = CellSourceCommand(
+        operation_id=uuid4(),
+        subject=CellSourceSubject(tenant_id=tenant_id),
+        expected_revision_id=None,
+        source=source,
+        scope_path="atomic.graph",
+        visibility="tenant",
+        normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
+        records=(
+            CellSourceRecord(
+                record_key="one",
+                search_text="first",
+                presentation=KnowledgePresentation(filename="first.txt"),
+            ),
+        ),
+    )
+    reset_core_config()
+    try:
+        set_core_config(BrainConfig(graph_enrichment=GraphEnrichmentConfig(enabled=True)))
+        accepted = await SourceLifecycleUseCase(store).ingest(
+            command=first, producer_source_type="manual"
+        )
+        replacement = await store.apply_cell_source_command(
+            command=first.model_copy(
+                update={"operation_id": uuid4(), "expected_revision_id": accepted.revision_id}
+            ),
+            producer_source_type="manual",
+        )
+        replay = await SourceLifecycleUseCase(store).ingest(
+            command=first,
+            producer_source_type="manual",
+        )
+    finally:
+        reset_core_config()
+
+    claims = await store.claim_graph_enrichment_jobs(
+        tenant_id=tenant_id,
+        limit=1,
+        claimant_id="atomic-enqueue-test",
+        lease_ttl_seconds=60,
+    )
+    assert replacement.revision_id != accepted.revision_id
+    assert replay.replayed is True
+    assert replay.revision_id == accepted.revision_id
+    assert len(claims) == 1
+    assert claims[0].job.ref.source_revision_id == accepted.revision_id
+
+
+@pytest.mark.asyncio
+async def test_sqlite_accepted_current_enqueues_before_a_following_replacement(
+    sqlite_store: SqliteBrainStore,
+) -> None:
+    await _assert_accepted_current_enqueues_before_a_following_replacement(
+        sqlite_store,
+        tenant_id=f"sqlite-atomic-graph-{uuid4().hex}",
+    )
+
+
+@pytest.mark.asyncio
+async def test_postgres_accepted_current_enqueues_before_a_following_replacement(
+    postgres_store: PostgresBrainStore,
+) -> None:
+    await _assert_accepted_current_enqueues_before_a_following_replacement(
+        postgres_store,
+        tenant_id=f"postgres-atomic-graph-{uuid4().hex}",
+    )
+
+
 @pytest.mark.asyncio
 async def test_sqlite_exact_replay_survives_c0_limit_narrowing(
     sqlite_store: SqliteBrainStore,
@@ -1715,7 +1778,7 @@ async def test_sqlite_pre_v16_cells_rebuild_preserves_standalone_cells_and_enfor
         assert any(foreign_key[2] == "cell_source_revisions" for foreign_key in foreign_keys)
         assert db.execute(
             "SELECT value FROM schema_meta WHERE key='schema_version'"
-        ).fetchone() == ("16",)
+        ).fetchone() == (str(SCHEMA_VERSION),)
 
     result = await store.apply_cell_source_command(
         command=CellSourceCommand(

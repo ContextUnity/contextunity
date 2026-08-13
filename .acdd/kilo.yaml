@@ -1,0 +1,129 @@
+schema: acdd/kilo-adapter/v1
+inheritance:
+  baseID: acdd/kilo-base/v1
+  extensions:
+    - .agents/skills/contextunity-acdd/references/architecture-review.md
+    - .agents/skills/contextunity-acdd/references/contract-boundaries.md
+    - .agents/skills/contextunity-acdd/references/evidence-routing.md
+    - .agents/skills/contextunity-acdd/references/testing.md
+    - .agents/skills/contextunity-acdd/references/review.md
+    - .agents/skills/contextunity-acdd/references/handoff.md
+    - .agents/skills/contextunity-acdd/references/security.md
+    - .agents/skills/contextunity-acdd/references/documentation.md
+repository:
+  id: contextunity
+  root: .
+roles:
+  coordinator:
+    agent: acdd
+    model: { providerID: openai, modelID: gpt-5.6-sol }
+    permissions: &coordinator-permissions
+      - { permission: lean-ctx_*, pattern: "*", action: allow }
+      - { permission: codebase-memory-mcp_*, pattern: "*", action: allow }
+      - { permission: contextunity_ast_grep_search, pattern: "*", action: allow }
+      - { permission: contextunity_code_map_query, pattern: "*", action: allow }
+  contractVerifier:
+    agent: codebase-memory-auditor
+    model: { providerID: openai, modelID: gpt-5.6-terra }
+    permissions: &verifier-permissions
+      - { permission: lean-ctx_*, pattern: "*", action: allow }
+      - { permission: codebase-memory-mcp_*, pattern: "*", action: allow }
+      - { permission: contextunity_ast_grep_search, pattern: "*", action: allow }
+      - { permission: contextunity_code_map_query, pattern: "*", action: allow }
+  builder:
+    agent: code
+    permissions:
+      - { permission: edit, pattern: "tests/**", action: deny }
+      - { permission: write, pattern: "tests/**", action: deny }
+      - { permission: apply_patch, pattern: "tests/**", action: deny }
+      - { permission: edit, pattern: "packages/core/tests/**", action: deny }
+      - { permission: write, pattern: "packages/core/tests/**", action: deny }
+      - { permission: apply_patch, pattern: "packages/core/tests/**", action: deny }
+      - { permission: edit, pattern: "packages/cli/tests/**", action: deny }
+      - { permission: write, pattern: "packages/cli/tests/**", action: deny }
+      - { permission: apply_patch, pattern: "packages/cli/tests/**", action: deny }
+      - { permission: edit, pattern: "services/brain/tests/**", action: deny }
+      - { permission: write, pattern: "services/brain/tests/**", action: deny }
+      - { permission: apply_patch, pattern: "services/brain/tests/**", action: deny }
+      - { permission: edit, pattern: "services/forge/tests/**", action: deny }
+      - { permission: write, pattern: "services/forge/tests/**", action: deny }
+      - { permission: apply_patch, pattern: "services/forge/tests/**", action: deny }
+      - { permission: edit, pattern: "services/router/tests/**", action: deny }
+      - { permission: write, pattern: "services/router/tests/**", action: deny }
+      - { permission: apply_patch, pattern: "services/router/tests/**", action: deny }
+      - { permission: edit, pattern: "services/shield/tests/**", action: deny }
+      - { permission: write, pattern: "services/shield/tests/**", action: deny }
+      - { permission: apply_patch, pattern: "services/shield/tests/**", action: deny }
+      - { permission: edit, pattern: "services/worker/tests/**", action: deny }
+      - { permission: write, pattern: "services/worker/tests/**", action: deny }
+      - { permission: apply_patch, pattern: "services/worker/tests/**", action: deny }
+      - { permission: edit, pattern: "extensions/commerce/tests/**", action: deny }
+      - { permission: write, pattern: "extensions/commerce/tests/**", action: deny }
+      - { permission: apply_patch, pattern: "extensions/commerce/tests/**", action: deny }
+      - { permission: edit, pattern: "extensions/rag/tests/**", action: deny }
+      - { permission: write, pattern: "extensions/rag/tests/**", action: deny }
+      - { permission: apply_patch, pattern: "extensions/rag/tests/**", action: deny }
+      - { permission: edit, pattern: "extensions/spatial/tests/**", action: deny }
+      - { permission: write, pattern: "extensions/spatial/tests/**", action: deny }
+      - { permission: apply_patch, pattern: "extensions/spatial/tests/**", action: deny }
+      - { permission: edit, pattern: ".acdd/tests/**", action: deny }
+      - { permission: write, pattern: ".acdd/tests/**", action: deny }
+      - { permission: apply_patch, pattern: ".acdd/tests/**", action: deny }
+      - { permission: lean-ctx_*, pattern: "*", action: allow }
+      - { permission: codebase-memory-mcp_*, pattern: "*", action: allow }
+      - { permission: contextunity_ast_grep_search, pattern: "*", action: allow }
+      - { permission: contextunity_code_map_query, pattern: "*", action: allow }
+  testAuthor:
+    agent: general
+    model: { providerID: openai, modelID: gpt-5.6-luna }
+    permissions: &implementation-permissions
+      - { permission: lean-ctx_*, pattern: "*", action: allow }
+      - { permission: codebase-memory-mcp_*, pattern: "*", action: allow }
+      - { permission: contextunity_ast_grep_search, pattern: "*", action: allow }
+      - { permission: contextunity_code_map_query, pattern: "*", action: allow }
+  finalReviewers:
+    - { agent: review-closure-sol, model: { providerID: openai, modelID: gpt-5.6-sol }, permissions: *implementation-permissions }
+    - { agent: review-closure-terra, model: { providerID: openai, modelID: gpt-5.6-terra }, permissions: *implementation-permissions }
+    - { agent: review-closure-luna, model: { providerID: openai, modelID: gpt-5.6-luna }, permissions: *implementation-permissions }
+  synthesizer: { agent: review-closure-synthesizer, permissions: *verifier-permissions }
+proof:
+  defaultStrategy: deferred-final-test
+  sensitivityRequired: true
+paths:
+  production: [packages, services, extensions, infrastructure, scripts, .acdd/scripts]
+  tests: [tests, packages/core/tests, packages/cli/tests, services/brain/tests, services/forge/tests, services/router/tests, services/shield/tests, services/worker/tests, extensions/commerce/tests, extensions/rag/tests, extensions/spatial/tests, .acdd/tests]
+  documentation: [README.md, AGENTS.md, docs]
+commands:
+  build:
+    - id: focused-tests
+      argv: [uv, run, --all-packages, pytest, "{target}", -q, "--tb=line"]
+      cwd: .
+      timeoutSeconds: 900
+      maxOutputBytes: 200000
+  handoff:
+    - id: pre-push
+      argv: [./scripts/hooks/pre-push]
+      cwd: .
+      timeoutSeconds: 3600
+      maxOutputBytes: 500000
+    - id: live-postgres-rls-pre-push
+      argv: [env, CU_REQUIRE_LIVE=1, ./scripts/hooks/pre-push]
+      cwd: .
+      timeoutSeconds: 3600
+      maxOutputBytes: 500000
+risk:
+  localReviewWhen: [public-contract-or-persistence-change, authorization-tenant-or-identity-change, cross-service-or-dual-runtime-change]
+  liveChecks: [storage-or-postgres-contract, durable-state-or-rls-change]
+guidance:
+  architecture: .agents/skills/contextunity-acdd/references/architecture-review.md
+  contract-boundaries: .agents/skills/contextunity-acdd/references/contract-boundaries.md
+  evidence: .agents/skills/contextunity-acdd/references/evidence-routing.md
+  testing: .agents/skills/contextunity-acdd/references/testing.md
+  review: .agents/skills/contextunity-acdd/references/review.md
+  handoff: .agents/skills/contextunity-acdd/references/handoff.md
+  security: .agents/skills/contextunity-acdd/references/security.md
+  documentation: .agents/skills/contextunity-acdd/references/documentation.md
+capabilities:
+  structured-output: required
+  event-completion: required
+  live-postgres: optional

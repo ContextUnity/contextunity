@@ -294,15 +294,10 @@ class CellSourceCommand(CellSourceWireModel):
                 or record.presentation.source_path != self.source.source_path
                 for record in self.records
             ):
-                raise ValueError(
-                    "documentation records require matching typed documentation presentations"
-                )
+                raise ValueError("documentation records require matching typed documentation presentations")
         else:
             expected_kind = self.source.ingestion_kind
-            if any(
-                record.presentation.kind != expected_kind
-                for record in self.records
-            ):
+            if any(record.presentation.kind != expected_kind for record in self.records):
                 raise ValueError("record presentation kind must match the ingestion source variant")
         return self
 

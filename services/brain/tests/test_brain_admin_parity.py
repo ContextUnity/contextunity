@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from admin_parity_helpers import assert_admin_ops_over_seeded_trace
+from postgres_test_store import migrated_postgres_store
 
 from contextunity.brain.storage.admin_factory import create_admin_ops
 from contextunity.brain.storage.contracts import AdminQueryProtocol
@@ -133,49 +134,20 @@ async def test_create_admin_ops_rejects_unknown_storage() -> None:
 @pytest.mark.asyncio
 async def test_postgres_admin_ops_parity(brain_test_dsn: str) -> None:
     tenant = f"parity-{uuid.uuid4().hex[:8]}"
-    from psycopg import AsyncConnection, sql
-
     schema = f"admin_parity_{uuid.uuid4().hex}"
-    store = PostgresBrainStore(
-        dsn=brain_test_dsn,
-        schema=schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         trace_id = await _seed_trace(store, tenant=tenant)
         _ = await _seed_trace(store, tenant=tenant)
         ops: AdminQueryProtocol = PostgresAdminOps(store)
         await assert_admin_ops_over_seeded_trace(ops, trace_id=trace_id, tenant_id=tenant)
-    finally:
-        try:
-            await store.close()
-        finally:
-            admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-            try:
-                _ = await admin.execute(
-                    sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-                )
-            finally:
-                await admin.close()
 
 
 @pytest.mark.integration_live
 @pytest.mark.asyncio
 async def test_postgres_source_type_stats(brain_test_dsn: str) -> None:
     tenant = f"stats-{uuid.uuid4().hex[:8]}"
-    from psycopg import AsyncConnection, sql
-
     schema = f"admin_stats_{uuid.uuid4().hex}"
-    store = PostgresBrainStore(
-        dsn=brain_test_dsn,
-        schema=schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         for index, source_type in enumerate(("auto_extract", "documentation", "synthesis")):
             await store.upsert_cell(
                 tenant_id=tenant,
@@ -192,14 +164,3 @@ async def test_postgres_source_type_stats(brain_test_dsn: str) -> None:
             "documentation": 1,
             "synthesis": 1,
         }
-    finally:
-        try:
-            await store.close()
-        finally:
-            admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-            try:
-                _ = await admin.execute(
-                    sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-                )
-            finally:
-                await admin.close()

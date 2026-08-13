@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from postgres_test_store import migrated_postgres_store
 
 from contextunity.brain.storage.postgres import PostgresBrainStore, ScopePath
 from contextunity.brain.storage.sqlite import SqliteBrainStore
@@ -53,22 +54,9 @@ async def scope_store(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIt
     dsn = os.environ.get("BRAIN_TEST_DSN")
     if not dsn:
         pytest.skip("BRAIN_TEST_DSN not set — skipping PostgreSQL scope parity")
-    from psycopg import AsyncConnection, sql
-
     schema = f"scope_path_{uuid4().hex}"
-    store = PostgresBrainStore(dsn=dsn, schema=schema)
-    await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
-    try:
+    async with migrated_postgres_store(dsn, schema) as store:
         yield store
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(dsn, autocommit=True)
-        try:
-            await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()
 
 
 @pytest.mark.asyncio

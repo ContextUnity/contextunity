@@ -10,9 +10,9 @@ from uuid import uuid4
 import pytest
 from contextunity.core.cell_edges import CellRelation, TraverseCellGraphInput
 from contextunity.core.search_cells import SearchScope
+from postgres_test_store import migrated_postgres_store
 
 from contextunity.brain.search_cells import AuthorizedSearchScope
-from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
@@ -105,27 +105,9 @@ async def test_sqlite_excludes_entrypoint_beyond_descendant_depth(tmp_path: Path
 async def test_postgres_excludes_entrypoint_beyond_descendant_depth(
     brain_test_dsn: str,
 ) -> None:
-    from psycopg import AsyncConnection, sql
-
     schema = f"cell_edge_scope_depth_{uuid4().hex}"
-    store = PostgresBrainStore(
-        dsn=brain_test_dsn,
-        schema=schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         await _assert_deep_entrypoint_is_excluded(store)
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-        try:
-            await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()
 
 
 @pytest.mark.asyncio
@@ -142,24 +124,6 @@ async def test_sqlite_orders_final_node_projection_by_cell_id(tmp_path: Path) ->
 async def test_postgres_orders_final_node_projection_by_cell_id(
     brain_test_dsn: str,
 ) -> None:
-    from psycopg import AsyncConnection, sql
-
     schema = f"cell_edge_node_order_{uuid4().hex}"
-    store = PostgresBrainStore(
-        dsn=brain_test_dsn,
-        schema=schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         await _assert_node_projection_is_deterministic(store)
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-        try:
-            await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()

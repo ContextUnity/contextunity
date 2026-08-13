@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, TypeGuard
 from uuid import uuid4
 
 from contextunity.core.cell_edges import (
@@ -11,17 +12,21 @@ from contextunity.core.cell_edges import (
     CellEdgeFaultCode,
     CellEdgeProjection,
     CellEdgeRevisionContent,
+    CellRelation,
     CreateCellEdgesInput,
+    UuidCellEdgeEvidenceRef,
     cell_edge_command_bytes,
     cell_edge_command_digest,
     cell_edge_revision_content_hash,
     validate_cell_edge_command_replay,
 )
+from psycopg import AsyncConnection
 from psycopg import Error as PsycopgError
 
-from contextunity.brain.core.exceptions import (
-    BrainCellDataContractError,
-)
+from contextunity.brain.core.exceptions import BrainCellDataContractError, BrainValidationError
+
+if TYPE_CHECKING:
+    from contextunity.brain._cell_edge_contracts import DocumentGraphCellEdgeAuthority
 
 from ._cell_edges_common import (
     acquire_mutation_locks,
@@ -29,10 +34,218 @@ from ._cell_edges_common import (
     reject_faults,
 )
 from ._cell_edges_validation import PostgresCellEdgeValidationLayer
-from .helpers import Json, execute, fetch_all, fetch_cell_edge_command
+from .helpers import Json, PgConnection, execute, fetch_all, fetch_cell_edge_command
+
+
+def _is_postgres_connection(transaction: object) -> TypeGuard[PgConnection]:
+    """Narrow the backend-neutral transaction port to its PostgreSQL implementation."""
+    return isinstance(transaction, AsyncConnection)
 
 
 class PostgresCellEdgeCreateLayer(PostgresCellEdgeValidationLayer):
+    async def create_cell_edges_in_transaction_for_document_graph(
+        self,
+        *,
+        transaction: object,
+        authority: DocumentGraphCellEdgeAuthority,
+        request: CreateCellEdgesInput,
+    ) -> CellEdgeBatchResult:
+        """Create canonical derived edges inside the caller-owned PostgreSQL transaction."""
+        if not _is_postgres_connection(transaction):
+            raise BrainValidationError("document graph transaction is not a PostgreSQL connection")
+        if authority.tenant_id != request.tenant_id or authority.project_id is not None:
+            return reject(len(request.mutations), CellEdgeFaultCode.PERMISSION_DENIED)
+        projections: dict[int, CellEdgeProjection] = {}
+        pending: list[tuple[str, str, CellEdgeRevisionContent, int]] = []
+        faults: dict[int, CellEdgeFaultCode] = {}
+        for index, mutation in enumerate(request.mutations):
+            if (
+                mutation.relation is not CellRelation.RELATED_TO
+                or len(mutation.evidence_refs) != 1
+                or mutation.review.review_state != "not_required"
+                or mutation.review.review_ref is not None
+            ):
+                faults[index] = CellEdgeFaultCode.INVALID_RELATION
+                continue
+            evidence = mutation.evidence_refs[0]
+            if not isinstance(evidence, UuidCellEdgeEvidenceRef):
+                faults[index] = CellEdgeFaultCode.INVALID_EVIDENCE_REF
+                continue
+            endpoints = await fetch_all(
+                transaction,
+                "SELECT id FROM cells WHERE tenant_id = %(tenant_id)s "
+                "AND id = ANY(%(cell_ids)s::uuid[]) AND user_id = %(user_id)s "
+                "AND source_type = 'document_graph' AND source_id = %(source_id)s "
+                "AND source_revision_id = %(source_revision_id)s "
+                "AND source_record_key IS NOT NULL AND scope_path = %(scope_path)s::ltree "
+                "AND visibility = %(visibility)s FOR UPDATE",
+                {
+                    "tenant_id": authority.tenant_id,
+                    "cell_ids": [str(mutation.source_cell_id), str(mutation.target_cell_id)],
+                    "user_id": authority.user_id,
+                    "source_id": str(authority.source_id),
+                    "source_revision_id": str(authority.source_revision_id),
+                    "scope_path": str(authority.source_scope_path),
+                    "visibility": authority.cell_visibility,
+                },
+            )
+            if len(endpoints) != 2:
+                faults[index] = CellEdgeFaultCode.ENDPOINT_NOT_VISIBLE
+                continue
+            manifest = await fetch_all(
+                transaction,
+                "SELECT 1 FROM cell_source_revision_cells AS manifest "
+                "JOIN cells AS cell ON cell.tenant_id = manifest.tenant_id "
+                "AND cell.id = manifest.cell_id "
+                "WHERE manifest.tenant_id = %(tenant_id)s AND manifest.source_id = %(source_id)s "
+                "AND manifest.revision_id = %(source_revision_id)s "
+                "AND manifest.cell_id = %(cell_id)s AND cell.user_id = %(user_id)s FOR SHARE",
+                {
+                    "tenant_id": authority.tenant_id,
+                    "source_id": str(authority.source_id),
+                    "source_revision_id": str(authority.source_revision_id),
+                    "cell_id": str(evidence.id),
+                    "user_id": authority.user_id,
+                },
+            )
+            if (
+                not await self.resolve_cell_edge_evidence(
+                    transaction,
+                    tenant_id=authority.tenant_id,
+                    user_id=authority.user_id,
+                    project_id=None,
+                    refs=mutation.evidence_refs,
+                    lock=True,
+                )
+                or not manifest
+            ):
+                faults[index] = CellEdgeFaultCode.INVALID_EVIDENCE_REF
+                continue
+            command = await fetch_cell_edge_command(
+                transaction, tenant_id=authority.tenant_id, command_id=str(mutation.command_id)
+            )
+            if command is not None:
+                if command.get("semantic_digest") != cell_edge_command_digest(mutation):
+                    faults[index] = CellEdgeFaultCode.IDEMPOTENCY_CONFLICT
+                    continue
+                try:
+                    projections[index] = validate_cell_edge_command_replay(
+                        mutation,
+                        format_version=command.get("format_version"),
+                        canonical_payload_bytes=command.get("canonical_payload_bytes"),
+                        semantic_digest=command.get("semantic_digest"),
+                        decision=command.get("decision"),
+                        result_payload=command.get("result_payload"),
+                    )
+                except ValueError:
+                    faults[index] = CellEdgeFaultCode.INVALID_PAYLOAD
+                continue
+            content = CellEdgeRevisionContent(
+                source_cell_id=mutation.source_cell_id,
+                target_cell_id=mutation.target_cell_id,
+                relation=mutation.relation,
+                weight=mutation.weight,
+                evidence_refs=mutation.evidence_refs,
+                review=mutation.review,
+                origin="ingestion",
+            )
+            existing = await fetch_all(
+                transaction,
+                "SELECT edge_id FROM cell_edges WHERE tenant_id = %(tenant_id)s "
+                "AND source_cell_id = %(source_cell_id)s AND target_cell_id = %(target_cell_id)s "
+                "AND relation = %(relation)s FOR UPDATE",
+                {
+                    "tenant_id": authority.tenant_id,
+                    "source_cell_id": str(mutation.source_cell_id),
+                    "target_cell_id": str(mutation.target_cell_id),
+                    "relation": mutation.relation.value,
+                },
+            )
+            if existing:
+                current = await self._current(
+                    transaction, tenant_id=authority.tenant_id, edge_id=str(existing[0]["edge_id"])
+                )
+                if current is None or current.get(
+                    "content_hash"
+                ) != cell_edge_revision_content_hash(content):
+                    faults[index] = CellEdgeFaultCode.LOGICAL_EDGE_EXISTS
+                    continue
+                projections[index] = self._projection(current)
+                continue
+            pending.append((str(uuid4()), str(uuid4()), content, index))
+        if faults:
+            return reject_faults(len(request.mutations), faults)
+        for edge_id, revision_id, content, index in pending:
+            await execute(
+                transaction,
+                "INSERT INTO cell_edge_revisions (tenant_id, edge_id, revision_id, revision_number, "
+                "source_cell_id, target_cell_id, relation, weight, evidence_refs, review, origin, content_hash) "
+                "VALUES (%(tenant_id)s, %(edge_id)s, %(revision_id)s, 1, %(source_cell_id)s, "
+                "%(target_cell_id)s, %(relation)s, %(weight)s, %(evidence_refs)s, %(review)s, "
+                "'ingestion', %(content_hash)s)",
+                {
+                    "tenant_id": authority.tenant_id,
+                    "edge_id": edge_id,
+                    "revision_id": revision_id,
+                    "source_cell_id": str(content.source_cell_id),
+                    "target_cell_id": str(content.target_cell_id),
+                    "relation": content.relation.value,
+                    "weight": content.weight,
+                    "evidence_refs": Json(
+                        [ref.model_dump(mode="json") for ref in content.evidence_refs]
+                    ),
+                    "review": Json(content.review.model_dump(mode="json")),
+                    "content_hash": cell_edge_revision_content_hash(content),
+                },
+            )
+            await execute(
+                transaction,
+                "INSERT INTO cell_edges (tenant_id, edge_id, source_cell_id, target_cell_id, relation, "
+                "current_revision_id) VALUES (%(tenant_id)s, %(edge_id)s, %(source_cell_id)s, "
+                "%(target_cell_id)s, %(relation)s, %(revision_id)s)",
+                {
+                    "tenant_id": authority.tenant_id,
+                    "edge_id": edge_id,
+                    "source_cell_id": str(content.source_cell_id),
+                    "target_cell_id": str(content.target_cell_id),
+                    "relation": content.relation.value,
+                    "revision_id": revision_id,
+                },
+            )
+            current = await self._current(
+                transaction, tenant_id=authority.tenant_id, edge_id=edge_id
+            )
+            if current is None:
+                raise BrainValidationError("document graph edge was not persisted")
+            projections[index] = self._projection(current)
+        for index, mutation in enumerate(request.mutations):
+            await execute(
+                transaction,
+                "INSERT INTO cell_edge_commands (tenant_id, command_id, semantic_digest, format_version, "
+                "canonical_payload_bytes, decision, result_payload) VALUES (%(tenant_id)s, %(command_id)s, "
+                "%(semantic_digest)s, %(format_version)s, %(canonical_payload_bytes)s, 'applied', %(result_payload)s)",
+                {
+                    "tenant_id": authority.tenant_id,
+                    "command_id": str(mutation.command_id),
+                    "semantic_digest": cell_edge_command_digest(mutation),
+                    "format_version": CELL_EDGE_FORMAT_VERSION,
+                    "canonical_payload_bytes": cell_edge_command_bytes(mutation),
+                    "result_payload": Json(projections[index].model_dump(mode="json")),
+                },
+            )
+        pending_indices = {entry[3] for entry in pending}
+        return CellEdgeBatchResult(
+            decision="applied",
+            items=tuple(
+                CellEdgeBatchItem(
+                    input_index=index,
+                    status="created" if index in pending_indices else "no_change",
+                    edge=projections[index],
+                )
+                for index in range(len(request.mutations))
+            ),
+        )
+
     async def create_cell_edges(
         self,
         *,

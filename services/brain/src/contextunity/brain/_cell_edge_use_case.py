@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TypeGuard
+
 from contextunity.core.cell_edges import (
     CellEdgeBatchResult,
     CellEdgeEvidenceRef,
@@ -23,6 +25,7 @@ from contextunity.brain._cell_edge_contracts import (
     CellEdgeAuthority,
     CellEdgePolicySettings,
     CellEdgeStoragePort,
+    DocumentGraphCellEdgeAuthority,
 )
 from contextunity.brain.core.exceptions import BrainStorageError, CellEdgeUnavailableError
 from contextunity.brain.search_cells import AuthorizedSearchScope
@@ -146,6 +149,50 @@ class CellEdgeUseCase:
             request=request,
         )
 
+    async def create_in_transaction_for_document_graph(
+        self,
+        *,
+        transaction: object,
+        authority: object,
+        request: CreateCellEdgesInput,
+    ) -> CellEdgeBatchResult:
+        """Apply a closed derived-graph create against one caller-owned transaction."""
+        if not _is_document_graph_authority(authority) or (
+            authority.tenant_id != request.tenant_id
+            or authority.principal_id
+            != f"document-graph-source-owner:{authority.source_id}:{authority.source_revision_id}"
+            or authority.project_id is not None
+            or authority.cell_visibility
+            != ("private" if authority.source_visibility == "user" else "tenant")
+        ):
+            return reject_batch(
+                count=len(request.mutations), code=CellEdgeFaultCode.PERMISSION_DENIED
+            )
+        if len(request.mutations) > 1_024:
+            return reject_batch(
+                count=len(request.mutations), code=CellEdgeFaultCode.PERMISSION_DENIED
+            )
+        duplicate_faults = create_duplicate_faults(request)
+        if duplicate_faults:
+            return reject_batch_faults(count=len(request.mutations), faults=duplicate_faults)
+        relation_failures = frozenset(
+            index
+            for index, mutation in enumerate(request.mutations)
+            if mutation.relation is not CellRelation.RELATED_TO
+            or len(self._owner_refs(mutation.evidence_refs, mutation.review.review_ref)) != 1
+        )
+        if relation_failures:
+            return reject_batch(
+                count=len(request.mutations),
+                code=CellEdgeFaultCode.INVALID_RELATION,
+                offending_indices=relation_failures,
+            )
+        return await self._storage.create_cell_edges_in_transaction_for_document_graph(
+            transaction=transaction,
+            authority=authority,
+            request=request,
+        )
+
     async def revise(
         self,
         *,
@@ -248,3 +295,10 @@ class CellEdgeUseCase:
             request=request,
             allowed_relations=requested_relations,
         )
+
+
+def _is_document_graph_authority(
+    authority: object,
+) -> TypeGuard[DocumentGraphCellEdgeAuthority]:
+    """Accept only the resolver-minted private snapshot authority."""
+    return isinstance(authority, DocumentGraphCellEdgeAuthority)

@@ -251,7 +251,9 @@ async def publish_private_ingestion(
             ensure_ascii=False,
         )
         manifest_hash = hashlib.sha256(manifest_payload.encode()).hexdigest()
-        operation_id = uuid5(NAMESPACE_URL, f"contextunity:private-ingestion:{identity_hash}:{manifest_hash}")
+        operation_id = uuid5(
+            NAMESPACE_URL, f"contextunity:private-ingestion:{identity_hash}:{manifest_hash}"
+        )
         receipt_path = _receipt_path(root, identity_hash)
         receipt = PublicationReceipt.load(receipt_path, identity_hash=identity_hash)
         expected_revision_id: UUID | None = receipt.revision_id if receipt is not None else None

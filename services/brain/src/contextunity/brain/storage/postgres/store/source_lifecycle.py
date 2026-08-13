@@ -7,6 +7,8 @@ from abc import ABC
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from hashlib import sha256
+from typing import Literal
+from uuid import UUID
 
 from contextunity.core.cell_source import (
     CELL_SOURCE_RESULT_SCHEMA,
@@ -17,13 +19,27 @@ from contextunity.core.cell_source import (
 )
 from contextunity.core.parsing import json_dumps
 from contextunity.core.types import JsonDict
+from psycopg import AsyncConnection
+from psycopg import Error as PsycopgError
 from psycopg.errors import UniqueViolation
+from psycopg_pool import PoolTimeout
 
 from contextunity.brain.core.exceptions import (
+    BrainGraphError,
+    BrainStorageError,
     BrainValidationError,
     SourceLifecycleStateError,
     SourceOperationConflictError,
     StaleSourceRevisionError,
+)
+from contextunity.brain.graph_enrichment import (
+    DerivedDocumentGraphNode,
+    GraphEnrichmentRequest,
+    ImmutableSourceRevisionSnapshot,
+    SnapshotMember,
+)
+from contextunity.brain.graph_enrichment.errors import (
+    GraphEnrichmentSnapshotRejected,
 )
 from contextunity.brain.source_lifecycle import (
     cell_kind_for_command,
@@ -31,6 +47,7 @@ from contextunity.brain.source_lifecycle import (
     ingestion_kind,
     record_content_hash,
     record_metadata,
+    record_title,
     resolve_normalization_evidence,
     source_family,
     source_identity_hash,
@@ -114,9 +131,84 @@ def _manifest_hash(rows: list[ManifestRow]) -> str:
     )
 
 
-async def _lock_source_lifecycle(
-    conn: PgConnection, *, tenant_id: str, source_id: str
-) -> None:
+def _accepted_snapshot(
+    *,
+    command: CellSourceCommand,
+    source_id: str,
+    revision_id: str,
+    manifest_hash: str,
+    cell_rows: list[ManifestRow],
+) -> ImmutableSourceRevisionSnapshot:
+    """Materialize the just-written current revision before its transaction commits."""
+    scope_path = command.scope_path
+    if scope_path is None:
+        raise GraphEnrichmentSnapshotRejected(
+            "accepted source revision cannot form a graph snapshot"
+        )
+    try:
+        return ImmutableSourceRevisionSnapshot(
+            tenant_id=command.subject.tenant_id,
+            source_id=UUID(source_id),
+            source_revision_id=UUID(revision_id),
+            source_owner_user_id=command.subject.user_id,
+            source_visibility=command.visibility,
+            scope_path=scope_path,
+            manifest_digest=manifest_hash,
+            members=tuple(
+                SnapshotMember(
+                    ordinal=ordinal,
+                    record_key=record.record_key,
+                    content=record.search_text,
+                    content_hash=sha256(record.search_text.encode("utf-8")).hexdigest(),
+                    manifest_cell_id=UUID(cell_id),
+                    scope_path=scope_path,
+                    source_visibility=command.visibility,
+                )
+                for record, (
+                    ordinal,
+                    _key,
+                    cell_id,
+                    _digest,
+                    _label,
+                    _locator,
+                    _anchor,
+                    _detail,
+                ) in zip(command.records, cell_rows, strict=True)
+            ),
+        )
+    except ValueError as exc:
+        raise GraphEnrichmentSnapshotRejected(
+            "accepted source revision cannot form a graph snapshot"
+        ) from exc
+
+
+def _snapshot_required_str(value: object, *, field: str) -> str:
+    if isinstance(value, str):
+        return value
+    raise BrainGraphError(message=f"Source snapshot has an invalid {field}")
+
+
+def _snapshot_optional_str(value: object, *, field: str) -> str | None:
+    if value is None or isinstance(value, str):
+        return value
+    raise BrainGraphError(message=f"Source snapshot has an invalid {field}")
+
+
+def _snapshot_ordinal(value: object) -> int:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    raise BrainGraphError(message="Source snapshot has an invalid manifest ordinal")
+
+
+def _snapshot_visibility(value: object) -> Literal["user", "tenant"]:
+    if value == "user":
+        return "user"
+    if value == "tenant":
+        return "tenant"
+    raise BrainGraphError(message="Source snapshot has an invalid visibility")
+
+
+async def _lock_source_lifecycle(conn: PgConnection, *, tenant_id: str, source_id: str) -> None:
     """Serialize lifecycle replacement with source-backed CellEdge mutation."""
     await execute(
         conn,
@@ -127,6 +219,14 @@ async def _lock_source_lifecycle(
 
 class SourceLifecycleMixin(PostgresStoreBase, ABC):
     """PostgreSQL implementation of source revision CAS, replay, and currentness."""
+
+    async def enqueue_graph_enrichment_in_transaction(
+        self,
+        *,
+        transaction: PgConnection,
+        request: GraphEnrichmentRequest,
+        retry_limit: int,
+    ) -> object: ...
 
     @asynccontextmanager
     async def _source_lifecycle_connection(
@@ -221,6 +321,7 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
         *,
         command: CellSourceCommand,
         producer_source_type: str,
+        graph_enrichment_retry_limit: int | None = None,
     ) -> CellSourceResult:
         adapter_evidence = resolve_normalization_evidence(command)
         tenant_id = command.subject.tenant_id
@@ -259,9 +360,7 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 source_id_value = sources[0].get("source_id")
                 if not isinstance(source_id_value, str):
                     raise BrainValidationError(message="Stored source_id is invalid")
-                await _lock_source_lifecycle(
-                    conn, tenant_id=tenant_id, source_id=source_id_value
-                )
+                await _lock_source_lifecycle(conn, tenant_id=tenant_id, source_id=source_id_value)
                 replay = await self._replay(
                     conn,
                     tenant_id=tenant_id,
@@ -389,13 +488,13 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                     """
                     INSERT INTO cells (
                         id, tenant_id, user_id, cell_kind, source_type, source_id,
-                        source_revision_id, source_record_key, source_ref, content,
+                        source_revision_id, source_record_key, source_ref, title, content,
                         struct_data, scope_path, content_hash, confidence, visibility,
                         updated_at
                     ) VALUES (
                         %(id)s, %(tenant_id)s, %(user_id)s, %(cell_kind)s,
                         %(source_type)s, %(source_id)s, %(source_revision_id)s,
-                        %(source_record_key)s, %(source_ref)s, %(content)s,
+                        %(source_record_key)s, %(source_ref)s, %(title)s, %(content)s,
                         %(struct_data)s, %(scope_path)s::ltree, %(content_hash)s,
                         0.8, %(visibility)s, now()
                     )
@@ -410,6 +509,7 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                         "source_revision_id": revision_id,
                         "source_record_key": record.record_key,
                         "source_ref": stable_key,
+                        "title": record_title(record=record),
                         "content": record.search_text,
                         "struct_data": Json(metadata),
                         "scope_path": command.scope_path,
@@ -535,6 +635,25 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                     "source_id": source_id,
                 },
             )
+            if graph_enrichment_retry_limit is not None:
+                snapshot = _accepted_snapshot(
+                    command=command,
+                    source_id=source_id,
+                    revision_id=revision_id,
+                    manifest_hash=_manifest_hash(cell_rows),
+                    cell_rows=cell_rows,
+                )
+                await self.enqueue_graph_enrichment_in_transaction(
+                    transaction=conn,
+                    request=GraphEnrichmentRequest(
+                        tenant_id=snapshot.tenant_id,
+                        source_id=snapshot.source_id,
+                        source_revision_id=snapshot.source_revision_id,
+                        operation_id=command.operation_id,
+                        snapshot_digest=snapshot.snapshot_digest(),
+                    ),
+                    retry_limit=graph_enrichment_retry_limit,
+                )
             return CellSourceResult(
                 outcome=outcome,
                 source_id=uuid.UUID(source_id),
@@ -545,6 +664,177 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 state="active",
                 record_count=len(cell_rows),
                 embedding_jobs_queued=0,
+            )
+
+    async def read_immutable_source_revision(
+        self,
+        *,
+        tenant_id: str,
+        source_id: UUID,
+        source_revision_id: UUID,
+    ) -> ImmutableSourceRevisionSnapshot:
+        """Read the exact active head and its immutable manifest projection."""
+        try:
+            async with await self.tenant_connection(tenant_id) as conn:
+                sources = await fetch_all(
+                    conn,
+                    """
+                    SELECT user_id, visibility, scope_path, state, current_revision_id
+                    FROM cell_sources
+                    WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
+                    """,
+                    {"tenant_id": tenant_id, "source_id": str(source_id)},
+                )
+
+                if not sources:
+                    raise BrainGraphError(message="Source snapshot was not found")
+                source = sources[0]
+                if source["state"] != "active" or str(source["current_revision_id"]) != str(
+                    source_revision_id
+                ):
+                    raise StaleSourceRevisionError()
+                revisions = await fetch_all(
+                    conn,
+                    """
+                    SELECT manifest_hash
+                    FROM cell_source_revisions
+                    WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
+                      AND revision_id = %(revision_id)s
+                    """,
+                    {
+                        "tenant_id": tenant_id,
+                        "source_id": str(source_id),
+                        "revision_id": source_revision_id,
+                    },
+                )
+                if not revisions:
+                    raise BrainGraphError(message="Source revision snapshot was not found")
+                rows = await fetch_all(
+                    conn,
+                    """
+                    SELECT manifest.ordinal, manifest.record_key, manifest.cell_id,
+                           manifest.reference_label, manifest.reference_locator,
+                           manifest.reference_anchor, cells.title, cells.content
+                    FROM cell_source_revision_cells AS manifest
+                    JOIN cells
+                      ON cells.tenant_id = manifest.tenant_id
+                     AND cells.id = manifest.cell_id
+                     AND cells.source_id = manifest.source_id
+                     AND cells.source_revision_id = manifest.revision_id
+                     AND cells.source_record_key = manifest.record_key
+                     AND cells.content_hash = manifest.content_hash
+                    WHERE manifest.tenant_id = %(tenant_id)s
+                      AND manifest.source_id = %(source_id)s
+                      AND manifest.revision_id = %(revision_id)s
+                    ORDER BY manifest.ordinal
+                    """,
+                    {
+                        "tenant_id": tenant_id,
+                        "source_id": str(source_id),
+                        "revision_id": source_revision_id,
+                    },
+                )
+                if not rows:
+                    raise BrainGraphError(
+                        message="Source revision snapshot has no immutable members"
+                    )
+                visibility = _snapshot_visibility(source["visibility"])
+                scope_path = _snapshot_required_str(source["scope_path"], field="scope path")
+                return ImmutableSourceRevisionSnapshot(
+                    tenant_id=tenant_id,
+                    source_id=source_id,
+                    source_revision_id=source_revision_id,
+                    source_owner_user_id=_snapshot_optional_str(source["user_id"], field="owner"),
+                    source_visibility=visibility,
+                    scope_path=scope_path,
+                    manifest_digest=_snapshot_required_str(
+                        revisions[0]["manifest_hash"], field="manifest hash"
+                    ),
+                    members=tuple(
+                        SnapshotMember(
+                            ordinal=_snapshot_ordinal(row["ordinal"]),
+                            record_key=_snapshot_required_str(
+                                row["record_key"], field="record key"
+                            ),
+                            content=content,
+                            content_hash=sha256(content.encode("utf-8")).hexdigest(),
+                            manifest_cell_id=UUID(
+                                _snapshot_required_str(row["cell_id"], field="cell id")
+                            ),
+                            title=_snapshot_optional_str(row["title"], field="title"),
+                            reference_label=_snapshot_optional_str(
+                                row["reference_label"], field="reference label"
+                            ),
+                            reference_locator=_snapshot_optional_str(
+                                row["reference_locator"], field="reference locator"
+                            ),
+                            reference_anchor=_snapshot_optional_str(
+                                row["reference_anchor"], field="reference anchor"
+                            ),
+                            scope_path=scope_path,
+                            source_visibility=visibility,
+                        )
+                        for row in rows
+                        for content in (_snapshot_required_str(row["content"], field="content"),)
+                    ),
+                )
+        except (PsycopgError, PoolTimeout) as exc:
+            raise BrainStorageError("Source snapshot backend is unavailable") from exc
+
+    async def insert_derived_document_graph_cells_in_transaction(
+        self,
+        *,
+        transaction: object,
+        snapshot: ImmutableSourceRevisionSnapshot,
+        nodes: tuple[DerivedDocumentGraphNode, ...],
+    ) -> None:
+        """Persist graph-owned Cells without changing immutable source manifests."""
+        if not isinstance(transaction, AsyncConnection):
+            raise BrainValidationError("document graph transaction is not a PostgreSQL connection")
+        for node in nodes:
+            if (
+                node.tenant_id != snapshot.tenant_id
+                or node.source_id != snapshot.source_id
+                or node.source_revision_id != snapshot.source_revision_id
+                or node.scope_path != snapshot.scope_path
+            ):
+                raise BrainValidationError("derived Cell does not match its locked source")
+            await transaction.execute(
+                "INSERT INTO cells (id, tenant_id, user_id, cell_kind, source_type, source_id, "
+                "source_revision_id, source_record_key, source_ref, title, "
+                "content, struct_data, scope_path, content_hash, confidence, visibility, updated_at) "
+                "VALUES (%(id)s, %(tenant_id)s, %(user_id)s, %(cell_kind)s, 'document_graph', "
+                "%(source_id)s, %(source_revision_id)s, %(source_record_key)s, %(source_ref)s, %(title)s, "
+                "%(content)s, %(struct_data)s, %(scope_path)s::ltree, "
+                "%(content_hash)s, 1.0, %(visibility)s, now())",
+                {
+                    "id": str(node.cell_id),
+                    "tenant_id": node.tenant_id,
+                    "user_id": snapshot.source_owner_user_id,
+                    "cell_kind": node.cell_kind,
+                    "source_id": str(node.source_id),
+                    "source_revision_id": str(node.source_revision_id),
+                    "source_record_key": node.record_key,
+                    "source_ref": str(snapshot.source_revision_id),
+                    "title": node.title,
+                    "content": node.content,
+                    "struct_data": Json(
+                        {
+                            "source_id": str(node.source_id),
+                            "source_revision_id": str(node.source_revision_id),
+                            "source_record_key": node.record_key,
+                            "source_local_node_key": node.source_local_node_key,
+                            "manifest_cell_id": str(node.manifest_cell_id),
+                            "title": node.title,
+                            "reference_label": node.reference_label,
+                            "reference_locator": node.reference_locator,
+                            "reference_anchor": node.reference_anchor,
+                        }
+                    ),
+                    "scope_path": node.scope_path,
+                    "content_hash": node.content_hash,
+                    "visibility": node.visibility,
+                },
             )
 
     async def delete_cell_source(
@@ -593,9 +883,7 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 source_id_value = sources[0].get("source_id")
                 if not isinstance(source_id_value, str):
                     raise BrainValidationError(message="Stored source_id is invalid")
-                await _lock_source_lifecycle(
-                    conn, tenant_id=tenant_id, source_id=source_id_value
-                )
+                await _lock_source_lifecycle(conn, tenant_id=tenant_id, source_id=source_id_value)
             replay = await self._replay(
                 conn,
                 tenant_id=tenant_id,
@@ -744,9 +1032,7 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 source_id_value = sources[0].get("source_id")
                 if not isinstance(source_id_value, str):
                     raise BrainValidationError(message="Stored source_id is invalid")
-                await _lock_source_lifecycle(
-                    conn, tenant_id=tenant_id, source_id=source_id_value
-                )
+                await _lock_source_lifecycle(conn, tenant_id=tenant_id, source_id=source_id_value)
             replay = await self._replay(
                 conn,
                 tenant_id=tenant_id,
@@ -801,10 +1087,44 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                            WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
                        ))
                     + (SELECT COUNT(*) FROM cell_aliases
-                       WHERE tenant_id = %(tenant_id)s AND node_id IN (
-                           SELECT id FROM cells
-                           WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
-                       )) AS dependency_count
+                        WHERE tenant_id = %(tenant_id)s AND node_id IN (
+                            SELECT id FROM cells
+                            WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
+                        ))
+                     + (SELECT COUNT(*) FROM graph_enrichment_heads
+                         WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s)
+                     + (SELECT COUNT(*) FROM graph_enrichment_jobs
+                         WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s)
+                     + (SELECT COUNT(*) FROM graph_enrichment_batches
+                        WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s)
+                     + (SELECT COUNT(*) FROM graph_enrichment_batch_cells graph_cell
+                         JOIN graph_enrichment_batches batch ON batch.batch_id = graph_cell.batch_id
+                         WHERE batch.tenant_id = %(tenant_id)s AND batch.source_id = %(source_id)s)
+                     + (SELECT COUNT(*) FROM cells
+                        WHERE tenant_id = %(tenant_id)s AND id IN (
+                            SELECT DISTINCT graph_cell.cell_id
+                            FROM graph_enrichment_batch_cells graph_cell
+                            JOIN graph_enrichment_batches batch ON batch.batch_id = graph_cell.batch_id
+                            WHERE batch.tenant_id = %(tenant_id)s AND batch.source_id = %(source_id)s
+                        ) AND (source_id IS NULL OR source_id <> %(source_id)s))
+                     + (SELECT COUNT(*) FROM graph_enrichment_batch_edges graph_edge
+                         JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id
+                         WHERE batch.tenant_id = %(tenant_id)s AND batch.source_id = %(source_id)s)
+                     + (SELECT COUNT(*) FROM cell_edges
+                        WHERE tenant_id = %(tenant_id)s AND edge_id IN (
+                            SELECT DISTINCT graph_edge.edge_id
+                            FROM graph_enrichment_batch_edges graph_edge
+                            JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id
+                            WHERE batch.tenant_id = %(tenant_id)s AND batch.source_id = %(source_id)s
+                        ))
+                     + (SELECT COUNT(*) FROM cell_edge_revisions
+                        WHERE tenant_id = %(tenant_id)s AND edge_id IN (
+                            SELECT DISTINCT graph_edge.edge_id
+                            FROM graph_enrichment_batch_edges graph_edge
+                            JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id
+                            WHERE batch.tenant_id = %(tenant_id)s AND batch.source_id = %(source_id)s
+                        ))
+                    AS dependency_count
                 """,
                 {"tenant_id": tenant_id, "source_id": source_id},
             )
@@ -826,6 +1146,23 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
             )
             source_cell_ids = frozenset(
                 str(row.get("id")) for row in source_cell_rows if isinstance(row.get("id"), str)
+            )
+            graph_rows = await fetch_all_raw(
+                conn,
+                """
+                SELECT graph_cell.cell_id, graph_edge.edge_id
+                FROM graph_enrichment_batches batch
+                LEFT JOIN graph_enrichment_batch_cells graph_cell ON graph_cell.batch_id = batch.batch_id
+                LEFT JOIN graph_enrichment_batch_edges graph_edge ON graph_edge.batch_id = batch.batch_id
+                WHERE batch.tenant_id = %(tenant_id)s AND batch.source_id = %(source_id)s
+                """,
+                {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            graph_cell_ids = frozenset(
+                str(row["cell_id"]) for row in graph_rows if isinstance(row.get("cell_id"), str)
+            )
+            graph_edge_ids = frozenset(
+                str(row["edge_id"]) for row in graph_rows if isinstance(row.get("edge_id"), UUID)
             )
             # CellEdge replay receipts are durable dependents when their
             # canonical command/result names one of these source Cells.
@@ -868,10 +1205,24 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 SELECT
                     (SELECT COUNT(*)::integer FROM cell_edges
                      WHERE tenant_id = %(tenant_id)s
-                       AND edge_id IN (SELECT edge_id FROM affected_edges))
+                       AND edge_id IN (SELECT edge_id FROM affected_edges)
+                       AND edge_id NOT IN (
+                           SELECT graph_edge.edge_id
+                           FROM graph_enrichment_batch_edges graph_edge
+                           JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id
+                           WHERE batch.tenant_id = %(tenant_id)s
+                             AND batch.source_id = %(source_id)s
+                       ))
                     + (SELECT COUNT(*)::integer FROM cell_edge_revisions
                        WHERE tenant_id = %(tenant_id)s
-                         AND edge_id IN (SELECT edge_id FROM affected_edges))
+                         AND edge_id IN (SELECT edge_id FROM affected_edges)
+                         AND edge_id NOT IN (
+                             SELECT graph_edge.edge_id
+                             FROM graph_enrichment_batch_edges graph_edge
+                             JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id
+                             WHERE batch.tenant_id = %(tenant_id)s
+                               AND batch.source_id = %(source_id)s
+                         ))
                     AS dependency_count
                 """,
                 {"tenant_id": tenant_id, "source_id": source_id},
@@ -934,6 +1285,50 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                 """,
                 {"tenant_id": tenant_id, "source_id": source_id},
             )
+            if graph_edge_ids:
+                await conn.execute(
+                    "DELETE FROM cell_edges WHERE tenant_id = %(tenant_id)s AND edge_id = ANY(%(edge_ids)s::uuid[])",
+                    {"tenant_id": tenant_id, "edge_ids": list(graph_edge_ids)},
+                )
+            await conn.execute(
+                "DELETE FROM graph_enrichment_heads WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s",
+                {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            await conn.execute(
+                "DELETE FROM graph_enrichment_batch_edges WHERE tenant_id = %(tenant_id)s AND batch_id IN (SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s)",
+                {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            await conn.execute(
+                "DELETE FROM graph_enrichment_batch_cells WHERE tenant_id = %(tenant_id)s AND batch_id IN (SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s)",
+                {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            await conn.execute(
+                "DELETE FROM graph_enrichment_batches WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s",
+                {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            await conn.execute(
+                "DELETE FROM graph_enrichment_jobs WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s",
+                {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            if graph_edge_ids:
+                await conn.execute(
+                    "DELETE FROM cell_edge_revisions WHERE tenant_id = %(tenant_id)s AND edge_id = ANY(%(edge_ids)s::uuid[])",
+                    {"tenant_id": tenant_id, "edge_ids": list(graph_edge_ids)},
+                )
+            await conn.execute(
+                _EDGE_DEPENDENCY_CTE
+                + """
+                DELETE FROM cell_edge_revisions
+                WHERE tenant_id = %(tenant_id)s
+                  AND edge_id IN (SELECT edge_id FROM affected_edges)
+                """,
+                {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            if graph_cell_ids:
+                await conn.execute(
+                    "DELETE FROM cells WHERE tenant_id = %(tenant_id)s AND id = ANY(%(cell_ids)s::text[])",
+                    {"tenant_id": tenant_id, "cell_ids": list(graph_cell_ids)},
+                )
             if edge_command_ids:
                 await conn.execute(
                     """
@@ -952,15 +1347,6 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
                     """,
                     {"tenant_id": tenant_id, "ingestion_ids": edge_ingestion_ids},
                 )
-            await conn.execute(
-                _EDGE_DEPENDENCY_CTE
-                + """
-                DELETE FROM cell_edge_revisions
-                WHERE tenant_id = %(tenant_id)s
-                  AND edge_id IN (SELECT edge_id FROM affected_edges)
-                """,
-                {"tenant_id": tenant_id, "source_id": source_id},
-            )
             cell_scope = (
                 "SELECT id FROM cells WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s"
             )
@@ -1038,4 +1424,58 @@ class SourceLifecycleMixin(PostgresStoreBase, ABC):
             return frozenset(str(row.get("id")) for row in rows)
 
 
-__all__ = ["SourceLifecycleMixin"]
+async def insert_derived_document_graph_cells_in_transaction(
+    *,
+    transaction: AsyncConnection[object],
+    snapshot: ImmutableSourceRevisionSnapshot,
+    nodes: tuple[DerivedDocumentGraphNode, ...],
+) -> None:
+    """Persist graph-owned Cells through the canonical source-lifecycle adapter."""
+    for node in nodes:
+        if (
+            node.tenant_id != snapshot.tenant_id
+            or node.source_id != snapshot.source_id
+            or node.source_revision_id != snapshot.source_revision_id
+            or node.scope_path != snapshot.scope_path
+        ):
+            raise BrainValidationError("derived Cell does not match its locked source")
+        await transaction.execute(
+            "INSERT INTO cells (id, tenant_id, user_id, cell_kind, source_type, source_id, "
+            "source_revision_id, source_record_key, source_ref, title, "
+            "content, struct_data, scope_path, content_hash, confidence, visibility, updated_at) "
+            "VALUES (%(id)s, %(tenant_id)s, %(user_id)s, %(cell_kind)s, 'document_graph', "
+            "%(source_id)s, %(source_revision_id)s, %(source_record_key)s, %(source_ref)s, %(title)s, "
+            "%(content)s, %(struct_data)s, %(scope_path)s::ltree, "
+            "%(content_hash)s, 1.0, %(visibility)s, now())",
+            {
+                "id": str(node.cell_id),
+                "tenant_id": node.tenant_id,
+                "user_id": snapshot.source_owner_user_id,
+                "cell_kind": node.cell_kind,
+                "source_id": str(node.source_id),
+                "source_revision_id": str(node.source_revision_id),
+                "source_record_key": node.record_key,
+                "source_ref": str(snapshot.source_revision_id),
+                "title": node.title,
+                "content": node.content,
+                "struct_data": Json(
+                    {
+                        "source_id": str(node.source_id),
+                        "source_revision_id": str(node.source_revision_id),
+                        "source_record_key": node.record_key,
+                        "source_local_node_key": node.source_local_node_key,
+                        "manifest_cell_id": str(node.manifest_cell_id),
+                        "title": node.title,
+                        "reference_label": node.reference_label,
+                        "reference_locator": node.reference_locator,
+                        "reference_anchor": node.reference_anchor,
+                    }
+                ),
+                "scope_path": node.scope_path,
+                "content_hash": node.content_hash,
+                "visibility": node.visibility,
+            },
+        )
+
+
+__all__ = ["SourceLifecycleMixin", "insert_derived_document_graph_cells_in_transaction"]

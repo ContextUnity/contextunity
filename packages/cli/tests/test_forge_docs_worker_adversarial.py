@@ -106,9 +106,7 @@ def _patch_spawn(mp: pytest.MonkeyPatch, t: _SpawnTracker) -> None:
 
 
 @pytest.mark.parametrize("caller", ["service", "mcp_supervisor"])
-def test_enabled_http_mcp_callers_spawn_worker_before_mcp(
-    monkeypatch: pytest.MonkeyPatch, caller: str
-) -> None:
+def test_enabled_http_mcp_callers_spawn_worker_before_mcp(monkeypatch: pytest.MonkeyPatch, caller: str) -> None:
     from contextunity.cli.local import forge, mcp_supervisor
 
     t = _SpawnTracker()
@@ -545,6 +543,7 @@ def test_stdio_releases_lease_after_failed_writer_result_is_stopped(
         lambda **_: {"CU_FORGE_MCP_BEARER": "t", "FORGE_DOCS_SERVICE_BEARER": "service-token"},
     )
     monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env: _FakeProcess(pid=7, exit_code=None))
+
     def fail_embedding(*_args: object, **_kwargs: object) -> NoReturn:
         raise mcp._MandatoryWriterExited(
             "embedding thread",
@@ -595,6 +594,7 @@ def test_stdio_observes_dead_docs_worker_before_releasing_lease(
         lambda **_: {"CU_FORGE_MCP_BEARER": "t", "FORGE_DOCS_SERVICE_BEARER": "service-token"},
     )
     monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env: _FakeProcess(pid=8, exit_code=17))
+
     def fail_worker(*_args: object, **_kwargs: object) -> NoReturn:
         raise mcp._MandatoryWriterExited(
             "docs worker",

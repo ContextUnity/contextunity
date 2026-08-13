@@ -409,11 +409,7 @@ class BrainLease:
         try:
             with _RuntimeLock(_lock_path(self.endpoint, runtime_dir=self.runtime_dir)):
                 state = _read_state(state_path)
-                if (
-                    state is None
-                    or self.lease_id not in state["leases"]
-                    or not _managed_process_is_current(state)
-                ):
+                if state is None or self.lease_id not in state["leases"] or not _managed_process_is_current(state):
                     return False
             reachable, _detail = check_endpoint_reachable(self.endpoint)
             return reachable

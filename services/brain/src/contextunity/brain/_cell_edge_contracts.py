@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID
 
 from contextunity.core.cell_edges import (
@@ -17,6 +17,7 @@ from contextunity.core.cell_edges import (
     TraverseCellGraphInput,
 )
 from contextunity.core.sdk.types import StrictPayloadModel
+from contextunity.core.search_cells import ScopePath
 from pydantic import Field
 
 from contextunity.brain.search_cells import AuthorizedSearchScope
@@ -85,6 +86,16 @@ class CellEdgeStoragePort(Protocol):
         """Atomically create validated logical heads and initial revisions."""
         ...
 
+    async def create_cell_edges_in_transaction_for_document_graph(
+        self,
+        *,
+        transaction: object,
+        authority: DocumentGraphCellEdgeAuthority,
+        request: CreateCellEdgesInput,
+    ) -> CellEdgeBatchResult:
+        """Create document-graph edges in the supplied uncommitted transaction only."""
+        ...
+
     async def revise_cell_edges(
         self,
         *,
@@ -116,3 +127,18 @@ class CellEdgeAuthority(StrictPayloadModel):
     principal_id: str = Field(min_length=1, max_length=256)
     user_id: str | None = Field(default=None, min_length=1, max_length=256)
     project_id: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class DocumentGraphCellEdgeAuthority(StrictPayloadModel):
+    """Locked private source authority accepted only by graph publication."""
+
+    tenant_id: str = Field(min_length=1, max_length=128)
+    principal_id: str = Field(min_length=1, max_length=256)
+    user_id: str = Field(min_length=1, max_length=256)
+    project_id: None = None
+    source_id: UUID
+    source_revision_id: UUID
+    source_scope_path: ScopePath
+    source_visibility: Literal["user", "tenant"]
+    cell_visibility: Literal["private", "tenant"]
+    snapshot_digest: str = Field(pattern=r"^[0-9a-f]{64}$")

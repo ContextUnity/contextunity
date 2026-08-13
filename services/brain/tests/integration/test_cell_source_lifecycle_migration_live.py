@@ -22,6 +22,9 @@ from contextunity.core.cell_source import (
     KnowledgeSourceRef,
     NormalizationProfile,
 )
+from postgres_test_store import (  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
+    pre_graph_bootstrap,
+)
 from psycopg import AsyncConnection, sql
 from psycopg.errors import InsufficientPrivilege, RaiseException
 
@@ -96,7 +99,8 @@ async def test_runtime_bootstrap_backfills_pre_wave_cells_before_lifecycle_ddl()
             pool_max_size=1,
             schema=schema,
         )
-        await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+        with pre_graph_bootstrap():
+            await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
 
         result = await store.apply_cell_source_command(
             command=CellSourceCommand(
@@ -193,7 +197,8 @@ async def test_runtime_bootstrap_rejects_legacy_documentation_before_lifecycle_d
             RaiseException,
             match="legacy documentation cells block canonical clean start",
         ):
-            await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+            with pre_graph_bootstrap():
+                await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
 
         source_columns = await (
             await conn.execute(
@@ -332,7 +337,8 @@ async def test_runtime_bootstrap_rejects_legacy_source_inventory_before_lifecycl
             RaiseException,
             match="legacy source inventory blocks canonical clean start",
         ):
-            await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+            with pre_graph_bootstrap():
+                await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
 
         assert await (
             await conn.execute("SELECT to_regclass('cell_source_revisions')")
@@ -396,7 +402,8 @@ async def test_runtime_restart_rejects_noncanonical_force_rls_and_index_shape() 
     )
     conn: AsyncConnection | None = None
     try:
-        await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+        with pre_graph_bootstrap():
+            await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
         await store.close()
         conn = await AsyncConnection.connect(_DSN, autocommit=True)
         _ = await conn.execute(
@@ -565,7 +572,8 @@ async def test_runtime_restart_rejects_defaults_and_physical_index_state() -> No
         )
         conn: AsyncConnection | None = None
         try:
-            await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+            with pre_graph_bootstrap():
+                await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
             await store.close()
             conn = await AsyncConnection.connect(_DSN, autocommit=True)
             _ = await conn.execute(
@@ -605,7 +613,8 @@ async def test_runtime_restart_rejects_missing_cells_currentness_policy() -> Non
     )
     conn: AsyncConnection | None = None
     try:
-        await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+        with pre_graph_bootstrap():
+            await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
         await store.close()
         conn = await AsyncConnection.connect(_DSN, autocommit=True)
         _ = await conn.execute(
@@ -1041,24 +1050,41 @@ async def test_upgrade_adds_source_columns_and_preserves_visibility_mutation_bou
                 )
                 """
             )
-            with pytest.raises(InsufficientPrivilege):
-                _ = await conn.execute(
-                    "UPDATE cell_sources SET state = 'deleted' WHERE source_id = 'source-a'"
+            inserted_source = await conn.execute(
+                """
+                INSERT INTO cell_sources (
+                    source_id, tenant_id, user_id, identity_hash, source_family,
+                    ingestion_kind, source_key, scope_path, visibility,
+                    owner_source_type, state, revision_number
+                ) VALUES (
+                    'source-b', 'tenant-a', 'user-a', 'source-b-hash', 'ingestion',
+                    'knowledge', 'source-b', 'tenant_a.source_b', 'tenant',
+                    'migration-test', 'active', 0
                 )
-            with pytest.raises(InsufficientPrivilege):
-                _ = await conn.execute(
-                    """
-                    INSERT INTO cell_sources (
-                        source_id, tenant_id, identity_hash, source_family,
-                        ingestion_kind, source_key, scope_path, visibility,
-                        owner_source_type, state, revision_number
-                    ) VALUES (
-                        'forged-source', 'tenant-a', 'forged-source-hash', 'ingestion',
-                        'knowledge', 'forged-source', 'tenant_a.forged_source', 'tenant',
-                        'forged', 'active', 0
-                    )
-                    """
+                """
+            )
+            assert inserted_source.rowcount == 1
+            transitioned_source = await conn.execute(
+                """
+                UPDATE cell_sources
+                SET state = 'deleted', deleted_at = now(), updated_at = now()
+                WHERE source_id = 'source-b'
+                """
+            )
+            assert transitioned_source.rowcount == 1
+            assert await (
+                await conn.execute(
+                    "SELECT state, deleted_at IS NOT NULL FROM cell_sources "
+                    "WHERE source_id = 'source-b'"
                 )
+            ).fetchone() == ("deleted", True)
+            for forbidden_update in (
+                "UPDATE cell_sources SET identity_hash = 'rewritten-hash' "
+                "WHERE source_id = 'source-a'",
+                "UPDATE cell_sources SET source_key = 'rewritten-key' WHERE source_id = 'source-a'",
+            ):
+                with pytest.raises(InsufficientPrivilege):
+                    _ = await conn.execute(forbidden_update)
             assert await (
                 await conn.execute("SELECT COUNT(*) FROM cells WHERE id = 'managed-cell'")
             ).fetchone() == (1,)

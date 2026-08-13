@@ -9,9 +9,9 @@ from contextunity.core.cell_edges import (
     CellEdgeFaultCode,
     UuidCellEdgeEvidenceRef,
 )
+from postgres_test_store import migrated_postgres_store
 
 from contextunity.brain.core.exceptions import BrainCellDataContractError
-from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.udb_application import UdbApplication
 from contextunity.brain.udb_reporter import BrainUdbReporter
 
@@ -20,18 +20,9 @@ from contextunity.brain.udb_reporter import BrainUdbReporter
 async def test_postgres_cell_id_collision_cannot_cross_tenant_or_owner_authority(
     brain_test_dsn: str,
 ) -> None:
-    from psycopg import AsyncConnection, sql
-
     schema = f"cell_authority_collision_{uuid4().hex}"
-    store = PostgresBrainStore(
-        dsn=brain_test_dsn,
-        schema=schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
     cell_id = str(uuid4())
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         await store.upsert_cell(
             tenant_id="tenant-a",
             user_id=None,
@@ -73,28 +64,15 @@ async def test_postgres_cell_id_collision_cannot_cross_tenant_or_owner_authority
         )
         assert original is not None
         assert original["content"] == "tenant-owned original"
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-        try:
-            await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()
 
 
 @pytest.mark.asyncio
 async def test_postgres_evidence_lookup_is_tenant_scoped_and_non_oracular(
     brain_test_dsn: str,
 ) -> None:
-    from psycopg import AsyncConnection, sql
-
     schema = f"cell_edge_evidence_{uuid4().hex}"
-    store = PostgresBrainStore(dsn=brain_test_dsn, schema=schema, pool_min_size=1, pool_max_size=1)
     cell_id = str(uuid4())
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         await store.upsert_cell(
             tenant_id="tenant-a",
             cell_id=cell_id,
@@ -122,15 +100,6 @@ async def test_postgres_evidence_lookup_is_tenant_scoped_and_non_oracular(
             project_id=None,
             refs=(UuidCellEdgeEvidenceRef(kind="brain_synapse", id=cell_id),),
         )
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-        try:
-            _ = await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()
 
 
 @pytest.mark.asyncio
@@ -142,9 +111,7 @@ async def test_postgres_locked_trace_evidence_blocks_concurrent_delete(
 
     schema = f"cell_edge_trace_lock_{uuid4().hex}"
     trace_id = uuid4()
-    store = PostgresBrainStore(dsn=brain_test_dsn, schema=schema, pool_min_size=1, pool_max_size=1)
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
         try:
             _ = await admin.execute(
@@ -190,15 +157,6 @@ async def test_postgres_locked_trace_evidence_blocks_concurrent_delete(
             await deleter.commit()
         finally:
             await deleter.close()
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-        try:
-            _ = await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()
 
 
 @pytest.mark.asyncio
@@ -206,10 +164,8 @@ async def test_postgres_cell_edge_rejection_udb_is_ref_only(brain_test_dsn: str)
     from psycopg import AsyncConnection, sql
 
     schema = f"cell_edge_udb_{uuid4().hex}"
-    store = PostgresBrainStore(dsn=brain_test_dsn, schema=schema, pool_min_size=1, pool_max_size=1)
     command_id = "019d4929-0ef1-7e00-9234-000000000001"
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         reporter = BrainUdbReporter(application=UdbApplication(storage=store, enabled=True))
         await reporter.report_cell_edge_rejection(
             tenant_id="tenant-a",
@@ -236,12 +192,3 @@ async def test_postgres_cell_edge_rejection_udb_is_ref_only(brain_test_dsn: str)
             "invalid_evidence_ref",
         )
         assert command_id not in str(row[4])
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-        try:
-            _ = await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()

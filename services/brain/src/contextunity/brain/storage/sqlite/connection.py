@@ -32,9 +32,20 @@ class _ClosingSqliteConnection(sqlite3.Connection):
     ) -> Literal[False]:
         try:
             _ = super().__exit__(exc_type, exc_value, traceback)
-            return False
-        finally:
-            self.close()
+        except BaseException as primary:
+            try:
+                self.close()
+            except BaseException as cleanup:
+                raise primary.with_traceback(primary.__traceback__) from cleanup
+            raise
+        else:
+            try:
+                self.close()
+            except BaseException as cleanup:
+                if exc_value is not None:
+                    raise exc_value.with_traceback(traceback) from cleanup
+                raise
+        return False
 
 
 class SqliteConnectionMixin:
@@ -57,14 +68,21 @@ class SqliteConnectionMixin:
             check_same_thread=False,
             factory=_ClosingSqliteConnection,
         )
-        _ = db.execute("PRAGMA journal_mode=WAL;")
-        _ = db.execute("PRAGMA foreign_keys=ON;")
-        db.enable_load_extension(True)
-        if _sqlite_vec_module is not None:
-            load_ext = getattr(_sqlite_vec_module, "load", None)
-            if callable(load_ext):
-                _ = load_ext(db)
-        db.row_factory = sqlite3.Row
+        try:
+            _ = db.execute("PRAGMA journal_mode=WAL;")
+            _ = db.execute("PRAGMA foreign_keys=ON;")
+            db.enable_load_extension(True)
+            if _sqlite_vec_module is not None:
+                load_ext = getattr(_sqlite_vec_module, "load", None)
+                if callable(load_ext):
+                    _ = load_ext(db)
+            db.row_factory = sqlite3.Row
+        except BaseException as primary:
+            try:
+                db.close()
+            except BaseException as cleanup:
+                raise primary.with_traceback(primary.__traceback__) from cleanup
+            raise
         return db
 
     def get_sqlite_connection(self) -> sqlite3.Connection:
@@ -95,7 +113,13 @@ class SqliteConnectionMixin:
             conn = self._get_connection()
             try:
                 yield conn
-            finally:
+            except BaseException as primary:
+                try:
+                    conn.close()
+                except BaseException as cleanup:
+                    raise primary.with_traceback(primary.__traceback__) from cleanup
+                raise
+            else:
                 conn.close()
 
         return _ctx()

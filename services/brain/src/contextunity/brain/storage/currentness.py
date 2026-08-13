@@ -10,6 +10,12 @@ CELL_CURRENTNESS_SQL: Final = """(
         cells.source_id IS NULL
         AND cells.source_revision_id IS NULL
         AND cells.source_record_key IS NULL
+        AND NOT EXISTS (
+            SELECT 1
+            FROM graph_enrichment_batch_cells AS graph_cell
+            WHERE graph_cell.tenant_id = cells.tenant_id
+              AND graph_cell.cell_id = cells.id
+        )
     )
     OR EXISTS (
         SELECT 1

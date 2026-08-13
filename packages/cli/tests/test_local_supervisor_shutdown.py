@@ -591,7 +591,9 @@ async def test_cancelled_brain_acquisition_reclaims_lease_exactly_once(
     monkeypatch.setattr(mcp_supervisor, "acquire_brain_lease", acquire)
     monkeypatch.setattr(
         "contextunity.cli.config.get_cli_config",
-        lambda: SimpleNamespace(forge=SimpleNamespace(mcp_brain_runtime_dir=Path("/runtime/test"), mcp_brain_port=50151)),
+        lambda: SimpleNamespace(
+            forge=SimpleNamespace(mcp_brain_runtime_dir=Path("/runtime/test"), mcp_brain_port=50151)
+        ),
     )
 
     task = asyncio.create_task(mcp_supervisor.ensure_mcp_brain(owner))

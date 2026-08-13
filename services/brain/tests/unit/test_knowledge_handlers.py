@@ -580,6 +580,7 @@ async def test_document_purge_wires_operator_allow_policy_to_production_handler(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.brain.core import config as brain_config
+    from contextunity.brain.core.config.main import set_core_config
     from contextunity.brain.service.handlers import cell_write
 
     token = ContextToken(
@@ -590,13 +591,8 @@ async def test_document_purge_wires_operator_allow_policy_to_production_handler(
     current_config = brain_config.get_core_config()
     lifecycle_config = current_config.source_lifecycle.model_copy(update={"purge_enabled": True})
     configured = current_config.model_copy(update={"source_lifecycle": lifecycle_config})
+    set_core_config(configured)
     monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
-    monkeypatch.setattr(cell_write, "get_core_config", lambda: configured)
-    monkeypatch.setattr(
-        brain_config,
-        "get_core_config",
-        lambda: configured,
-    )
     request = ContextUnit(
         payload={
             "schema": "contextunity.cell-source-delete/v1",

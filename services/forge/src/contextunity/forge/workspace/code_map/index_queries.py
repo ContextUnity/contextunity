@@ -198,7 +198,9 @@ def _impact_edge_sort_key(edge: sqlite3.Row) -> tuple[int, str, int, int]:
     )
 
 
-def _profile_edge_sort_key(edge: sqlite3.Row, profile: str | None) -> tuple[int, int, str, int, int]:
+def _profile_edge_sort_key(
+    edge: sqlite3.Row, profile: str | None
+) -> tuple[int, int, str, int, int]:
     """Prefer profile boundary evidence only inside composed operations."""
     preferred = _IMPACT_CATEGORY_EDGES.get(profile or "", frozenset())
     return (0 if str(edge["kind"]) in preferred else 1, *_impact_edge_sort_key(edge))

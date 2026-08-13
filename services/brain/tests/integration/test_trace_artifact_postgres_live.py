@@ -13,10 +13,9 @@ from contextunity.core.sdk.execution_trace_artifacts import (
     ExecutionTraceArtifactIdentity,
     ProtectedExecutionTraceArtifactEnvelope,
 )
-from psycopg import AsyncConnection, sql
+from postgres_test_store import migrated_postgres_store
 
 from contextunity.brain.core.exceptions import BrainValidationError
-from contextunity.brain.storage.postgres.store import PostgresBrainStore
 
 pytestmark = [pytest.mark.integration_live, pytest.mark.asyncio]
 _DSN = (os.environ.get("BRAIN_TEST_DSN") or "").strip()
@@ -46,12 +45,6 @@ async def test_postgres_artifact_reserve_finalize_read_purge_cas() -> None:
     if not _DSN:
         pytest.skip("BRAIN_TEST_DSN not set")
     schema = f"trace_artifact_{uuid4().hex}"
-    store = PostgresBrainStore(
-        dsn=_DSN,
-        schema=schema,
-        pool_min_size=1,
-        pool_max_size=2,
-    )
     artifact_id = uuid4()
     request = _envelope(
         artifact_id=artifact_id,
@@ -61,8 +54,7 @@ async def test_postgres_artifact_reserve_finalize_read_purge_cas() -> None:
         artifact_id=artifact_id,
         digest="hmac-sha256:" + "b" * 64,
     )
-    try:
-        await store.ensure_schema(vector_dim=8, allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(_DSN, schema, pool_min_size=1, pool_max_size=2) as store:
         created = await store.reserve_execution_trace_artifact(
             envelope=request,
             lifecycle_profile_id="trace-artifacts-standard",
@@ -189,12 +181,3 @@ async def test_postgres_artifact_reserve_finalize_read_purge_cas() -> None:
                 request_bytes=5,
                 response_bytes=5,
             )
-    finally:
-        await store.close()
-        conn = await AsyncConnection.connect(_DSN, autocommit=True)
-        try:
-            _ = await conn.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await conn.close()

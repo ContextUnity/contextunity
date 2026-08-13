@@ -16,6 +16,10 @@ from contextunity.core.cell_edges import (
     ReviseCellEdgeMutation,
     ReviseCellEdgesInput,
 )
+from postgres_test_store import (  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
+    apply_graph_migrations,
+    bootstrap_pre_graph_schema,
+)
 
 from contextunity.brain.storage.cell_edge_migration import migrate_postgres_legacy_cell_edges
 from contextunity.brain.storage.postgres import PostgresBrainStore
@@ -222,38 +226,23 @@ async def test_postgres_legacy_cell_edges_are_reconciled_offline(
     schema = f"cell_edge_migration_{uuid4().hex}"
     operator_role = f"cell_edge_migrator_{uuid4().hex}"
     source, target = uuid4(), uuid4()
+    bootstrap_store = PostgresBrainStore(
+        dsn=brain_test_dsn,
+        schema=schema,
+        pool_min_size=1,
+        pool_max_size=1,
+    )
+    try:
+        await bootstrap_pre_graph_schema(bootstrap_store)
+    finally:
+        await bootstrap_store.close()
     with connect(brain_test_dsn, autocommit=True) as db:
         with db.cursor() as cur:
             cur.execute(
                 sql.SQL("CREATE ROLE {} NOLOGIN NOBYPASSRLS").format(sql.Identifier(operator_role))
             )
             cur.execute(sql.SQL("GRANT {} TO CURRENT_USER").format(sql.Identifier(operator_role)))
-            cur.execute(sql.SQL("CREATE SCHEMA {} ").format(sql.Identifier(schema)))
             cur.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
-            cur.execute(
-                "CREATE TABLE cells ("
-                "id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NULL, "
-                "cell_kind TEXT NOT NULL, source_type TEXT NULL, source_id TEXT NULL, "
-                "source_revision_id UUID NULL, source_record_key TEXT NULL, source_ref TEXT NULL, "
-                "title TEXT NULL, content TEXT NOT NULL, "
-                "struct_data JSONB NOT NULL DEFAULT '{}'::jsonb, "
-                "scope_path LTREE NULL, content_hash TEXT NOT NULL, "
-                "confidence DOUBLE PRECISION NOT NULL DEFAULT 0.5, "
-                "visibility TEXT NOT NULL DEFAULT 'tenant', "
-                "created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
-                "updated_at TIMESTAMPTZ NOT NULL DEFAULT now())"
-            )
-            cur.execute("CREATE UNIQUE INDEX cells_tenant_id_uq ON cells (tenant_id, id)")
-            cur.execute(
-                "CREATE TABLE cell_sources ("
-                "tenant_id TEXT NOT NULL, source_id TEXT NOT NULL, current_revision_id UUID NULL, "
-                "state TEXT NOT NULL, PRIMARY KEY (tenant_id, source_id))"
-            )
-            cur.execute(
-                "CREATE TABLE cell_source_revision_cells ("
-                "tenant_id TEXT NOT NULL, source_id TEXT NOT NULL, revision_id UUID NOT NULL, "
-                "cell_id TEXT NOT NULL, record_key TEXT NOT NULL, content_hash TEXT NOT NULL)"
-            )
             cur.execute(
                 "SELECT table_name, column_name, udt_name "
                 "FROM information_schema.columns "
@@ -270,9 +259,7 @@ async def test_postgres_legacy_cell_edges_are_reconciled_offline(
                 ("cell_sources", "source_id", "text"),
                 ("cell_source_revision_cells", "source_id", "text"),
             }
-            cur.execute(
-                "CREATE TABLE cell_aliases (tenant_id TEXT, alias TEXT, node_id TEXT, PRIMARY KEY (tenant_id, alias))"
-            )
+            cur.execute("DROP TABLE cell_edge_commands, cell_edges, cell_edge_revisions CASCADE")
             cur.execute(
                 "CREATE TABLE cell_edges (tenant_id TEXT, source_id TEXT, target_id TEXT, relation TEXT, weight DOUBLE PRECISION, metadata JSONB, PRIMARY KEY (tenant_id, source_id, target_id, relation))"
             )
@@ -317,6 +304,11 @@ async def test_postgres_legacy_cell_edges_are_reconciled_offline(
                         "AND current_setting('app.current_user', true) = '*')"
                     ).format(sql.Identifier(f"{table}_migration_operator"), sql.Identifier(table))
                 )
+            cur.execute(
+                sql.SQL("GRANT SELECT ON cell_sources, cell_source_revision_cells TO {}").format(
+                    sql.Identifier(operator_role)
+                )
+            )
     try:
         report = migrate_postgres_legacy_cell_edges(
             dsn=make_conninfo(brain_test_dsn, options=f"-c role={operator_role}"),
@@ -325,6 +317,7 @@ async def test_postgres_legacy_cell_edges_are_reconciled_offline(
             report_path=tmp_path / "report.json",
         )
         assert report["total"] == report["canonicalized"] == 1
+        await apply_graph_migrations(brain_test_dsn, schema)
         with connect(brain_test_dsn, autocommit=True) as db:
             with db.cursor() as cur:
                 cur.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))

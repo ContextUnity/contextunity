@@ -9,6 +9,7 @@ from contextunity.brain._cell_edge_contracts import (
     CellEdgeAuthority,
     CellEdgePolicySettings,
     CellEdgeStoragePort,
+    DocumentGraphCellEdgeAuthority,
 )
 from contextunity.brain._cell_edge_use_case import CellEdgeUseCase
 
@@ -16,5 +17,6 @@ __all__ = [
     "CellEdgeAuthority",
     "CellEdgePolicySettings",
     "CellEdgeStoragePort",
+    "DocumentGraphCellEdgeAuthority",
     "CellEdgeUseCase",
 ]

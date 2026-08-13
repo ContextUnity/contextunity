@@ -383,9 +383,9 @@ def test_generated_router_api_matches_typed_terminal_trace_signature() -> None:
         "Path: `services/router/src/contextunity/router/service/mixins/execution/trace_persistence.py`",
         maxsplit=1,
     )[1]
-    signature = owner.split("### Function `finalize_terminal_trace`", maxsplit=1)[1].split(
-        "### Function", maxsplit=1
-    )[0]
+    signature = owner.split("### Function `finalize_terminal_trace`", maxsplit=1)[1].split("### Function", maxsplit=1)[
+        0
+    ]
 
     assert "terminal_snapshot: TerminalTraceSnapshot" in signature
     assert "-> TraceFinalizationReceipt" in signature
@@ -878,9 +878,7 @@ def test_ansible_deploys_the_canonical_forge_jobs_worker() -> None:
     assert "forge_docs_service_bearer" in variables
     assert "forge_docs_service_bearer, value:" in variables
     assert "primary: false" in variables
-    assert "credential.primary | default(true)" in _text(
-        "infrastructure/ansible/roles/cu_service/tasks/deploy_one.yml"
-    )
+    assert "credential.primary | default(true)" in _text("infrastructure/ansible/roles/cu_service/tasks/deploy_one.yml")
     assert "FORGE_DOCS_SERVICE_BEARER" in compose
 
 
@@ -945,9 +943,7 @@ def test_tracked_kilo_mcp_config_contains_no_literal_credentials() -> None:
 
 
 def test_ansible_inventory_parses_canonical_service_structure() -> None:
-    inventory = yaml.safe_load(
-        _text("infrastructure/ansible/inventory/group_vars/all/vars.yml")
-    )
+    inventory = yaml.safe_load(_text("infrastructure/ansible/inventory/group_vars/all/vars.yml"))
 
     assert "shield" in inventory["cu_service_config"]
     assert "MCP" not in inventory["cu_service_config"]["forge"]["description"]
@@ -980,9 +976,7 @@ def test_ansible_cutover_legacy_writer_preflight_accepts_canonical_source_and_re
         "class DocumentationPresentation:\n    pass\n",
         encoding="utf-8",
     )
-    cutover = yaml.safe_load(
-        _text("infrastructure/ansible/playbooks/canonical_document_cutover.yml")
-    )
+    cutover = yaml.safe_load(_text("infrastructure/ansible/playbooks/canonical_document_cutover.yml"))
     legacy_writer_task = next(
         task
         for play in cutover
@@ -1037,9 +1031,7 @@ def test_ansible_cutover_migration_uses_configured_credential_store(
     tmp_path: Path,
     configured: bool,
 ) -> None:
-    cutover = yaml.safe_load(
-        _text("infrastructure/ansible/playbooks/canonical_document_cutover.yml")
-    )
+    cutover = yaml.safe_load(_text("infrastructure/ansible/playbooks/canonical_document_cutover.yml"))
     migration_task = next(
         task
         for play in cutover
@@ -1053,7 +1045,7 @@ def test_ansible_cutover_migration_uses_configured_credential_store(
     playbook = tmp_path / "cutover-migration.yml"
 
     fake_systemd_run.write_text(
-        "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$*\" > \"$SYSTEMD_RUN_LOG\"\n",
+        '#!/bin/sh\nset -eu\nprintf \'%s\\n\' "$*" > "$SYSTEMD_RUN_LOG"\n',
         encoding="utf-8",
     )
     fake_systemd_run.chmod(0o755)
@@ -1068,9 +1060,7 @@ def test_ansible_cutover_migration_uses_configured_credential_store(
                         "PATH": f"{tmp_path}:{{{{ lookup('env', 'PATH') }}}}",
                         "SYSTEMD_RUN_LOG": str(invocation_log),
                     },
-                    "vars": (
-                        {"cu_credential_store_dir": str(credential_store)} if configured else {}
-                    ),
+                    "vars": ({"cu_credential_store_dir": str(credential_store)} if configured else {}),
                     "tasks": [migration_task],
                 }
             ],
@@ -1096,13 +1086,9 @@ def test_ansible_cutover_migration_uses_configured_credential_store(
 def test_ansible_combined_credentials_fact_redacts_secret_from_verbose_output(
     tmp_path: Path,
 ) -> None:
-    deploy_one = yaml.safe_load(
-        _text("infrastructure/ansible/roles/cu_service/tasks/deploy_one.yml")
-    )
+    deploy_one = yaml.safe_load(_text("infrastructure/ansible/roles/cu_service/tasks/deploy_one.yml"))
     credentials_task = next(
-        task
-        for task in deploy_one
-        if task["name"] == "{{ svc }} - Build combined credentials list"
+        task for task in deploy_one if task["name"] == "{{ svc }} - Build combined credentials list"
     )
     secret = "credential-value-must-not-appear-in-callback-output"
     playbook = tmp_path / "combined-credentials.yml"
@@ -1116,9 +1102,7 @@ def test_ansible_combined_credentials_fact_redacts_secret_from_verbose_output(
                     "vars": {
                         "svc": "brain",
                         "svc_cfg": {"credentials": []},
-                        "cu_shared_credentials": [
-                            {"name": "cu_project_secret", "value": secret}
-                        ],
+                        "cu_shared_credentials": [{"name": "cu_project_secret", "value": secret}],
                     },
                     "tasks": [credentials_task],
                 }
@@ -1155,8 +1139,8 @@ def test_ansible_credential_rotation_restarts_all_declared_running_consumers(
     fake_systemd_creds.write_text(
         "#!/bin/sh\n"
         "set -eu\n"
-        "if [ \"$1\" = decrypt ]; then cat \"$2\"; exit 0; fi\n"
-        "if [ \"$1\" = encrypt ]; then printf \"%s\\n\" \"$2\" >> \"$SYSTEMD_CREDS_LOG\"; cp \"$3\" \"$4\"; exit 0; fi\n"
+        'if [ "$1" = decrypt ]; then cat "$2"; exit 0; fi\n'
+        'if [ "$1" = encrypt ]; then printf "%s\\n" "$2" >> "$SYSTEMD_CREDS_LOG"; cp "$3" "$4"; exit 0; fi\n'
         "exit 2\n",
         encoding="utf-8",
     )
@@ -1167,9 +1151,7 @@ def test_ansible_credential_rotation_restarts_all_declared_running_consumers(
     )
     fake_systemctl.chmod(0o755)
 
-    def run_rotation(
-        bearer: str, *, restart_enabled: bool = True
-    ) -> subprocess.CompletedProcess[str]:
+    def run_rotation(bearer: str, *, restart_enabled: bool = True) -> subprocess.CompletedProcess[str]:
         playbook.write_text(
             f"""---
 - hosts: localhost
@@ -1231,9 +1213,7 @@ def test_ansible_credential_rotation_restarts_all_declared_running_consumers(
 
     restarts = set(restart_log.read_text(encoding="utf-8").splitlines())
     assert restarts == {"try-restart contextunity-forge-jobs"}
-    assert credentials_log.read_text(encoding="utf-8").splitlines() == [
-        "--name=forge_docs_service_bearer"
-    ]
+    assert credentials_log.read_text(encoding="utf-8").splitlines() == ["--name=forge_docs_service_bearer"]
 
     restart_log.write_text("", encoding="utf-8")
     credentials_log.write_text("", encoding="utf-8")
@@ -1241,9 +1221,7 @@ def test_ansible_credential_rotation_restarts_all_declared_running_consumers(
 
     assert disabled.returncode == 0, disabled.stdout + disabled.stderr
     assert restart_log.read_text(encoding="utf-8") == ""
-    assert credentials_log.read_text(encoding="utf-8").splitlines() == [
-        "--name=forge_docs_service_bearer"
-    ]
+    assert credentials_log.read_text(encoding="utf-8").splitlines() == ["--name=forge_docs_service_bearer"]
 
 
 def test_ansible_rejects_conflicting_credential_values_before_provisioning(
@@ -1259,8 +1237,8 @@ def test_ansible_rejects_conflicting_credential_values_before_provisioning(
     fake_systemd_creds.write_text(
         "#!/bin/sh\n"
         "set -eu\n"
-        "if [ \"$1\" = decrypt ]; then cat \"$2\"; exit 0; fi\n"
-        "if [ \"$1\" = encrypt ]; then cp \"$3\" \"$4\"; exit 0; fi\n"
+        'if [ "$1" = decrypt ]; then cat "$2"; exit 0; fi\n'
+        'if [ "$1" = encrypt ]; then cp "$3" "$4"; exit 0; fi\n'
         "exit 2\n",
         encoding="utf-8",
     )
@@ -1354,24 +1332,24 @@ def test_ansible_retired_forge_mcp_unit_state_matrix_converges(
     fake_systemctl.write_text(
         "#!/bin/sh\n"
         "set -eu\n"
-        "printf '%s\\n' \"$*\" >> \"$SYSTEMCTL_LOG\"\n"
-        "case \"$1\" in\n"
+        'printf \'%s\\n\' "$*" >> "$SYSTEMCTL_LOG"\n'
+        'case "$1" in\n'
         "  show)\n"
-        "    case \"$3\" in\n"
-        "      --property=ActiveState) cat \"$SYSTEMD_STATE/active\" ;;\n"
-        "      --property=LoadState) cat \"$SYSTEMD_STATE/load\" ;;\n"
-        "      --property=UnitFileState) cat \"$SYSTEMD_STATE/unit-file\" ;;\n"
+        '    case "$3" in\n'
+        '      --property=ActiveState) cat "$SYSTEMD_STATE/active" ;;\n'
+        '      --property=LoadState) cat "$SYSTEMD_STATE/load" ;;\n'
+        '      --property=UnitFileState) cat "$SYSTEMD_STATE/unit-file" ;;\n'
         "    esac ;;\n"
-        "  stop) printf inactive > \"$SYSTEMD_STATE/active\" ;;\n"
-        "  disable) printf disabled > \"$SYSTEMD_STATE/unit-file\" ;;\n"
+        '  stop) printf inactive > "$SYSTEMD_STATE/active" ;;\n'
+        '  disable) printf disabled > "$SYSTEMD_STATE/unit-file" ;;\n'
         "  mask)\n"
-        "    ln -sf /dev/null \"$SYSTEMD_UNIT_FILE\"\n"
-        "    printf masked > \"$SYSTEMD_STATE/load\"\n"
-        "    printf masked > \"$SYSTEMD_STATE/unit-file\" ;;\n"
+        '    ln -sf /dev/null "$SYSTEMD_UNIT_FILE"\n'
+        '    printf masked > "$SYSTEMD_STATE/load"\n'
+        '    printf masked > "$SYSTEMD_STATE/unit-file" ;;\n'
         "  daemon-reload)\n"
-        "    if [ ! -e \"$SYSTEMD_UNIT_FILE\" ] && [ ! -L \"$SYSTEMD_UNIT_FILE\" ]; then\n"
-        "      printf not-found > \"$SYSTEMD_STATE/load\"\n"
-        "      printf not-found > \"$SYSTEMD_STATE/unit-file\"\n"
+        '    if [ ! -e "$SYSTEMD_UNIT_FILE" ] && [ ! -L "$SYSTEMD_UNIT_FILE" ]; then\n'
+        '      printf not-found > "$SYSTEMD_STATE/load"\n'
+        '      printf not-found > "$SYSTEMD_STATE/unit-file"\n'
         "    fi ;;\n"
         "esac\n",
         encoding="utf-8",

@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 from contextunity.core import ContextUnit, contextunit_pb2
+from postgres_test_store import migrated_postgres_store
 
 from contextunity.brain.service.handlers.embedding import EmbeddingHandlersMixin
 from contextunity.brain.storage.sqlite import SqliteBrainStore
@@ -253,113 +254,100 @@ async def test_live_backend_preserves_reference_lifecycle() -> None:
     dsn = os.environ.get("BRAIN_TEST_DSN")
     if not dsn:
         pytest.skip("BRAIN_TEST_DSN not set")
-    from psycopg import AsyncConnection, sql
-
-    from contextunity.brain.storage.postgres import PostgresBrainStore
-
     schema = f"queue_contract_{uuid4().hex}"
-    store = PostgresBrainStore(dsn=dsn, schema=schema)
-    await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
-    tenant_id = f"queue-contract-{uuid4().hex}"
-    content = f"live reference {uuid4()}"
-    cell = await store.upsert_cell(
-        tenant_id=tenant_id,
-        cell_kind="document",
-        content=content,
-        source_type="manual",
-    )
-    content_hash = str(cell["content_hash"])
-    accepted = await store.enqueue_embedding_job(
-        tenant_id=tenant_id,
-        cell_id=str(cell["id"]),
-        content_hash=content_hash,
-        profile="default",
-        max_pending=10,
-    )
-    jobs = await store.claim_embedding_jobs(tenant_id=tenant_id, limit=1, lease_seconds=60)
-    job = next(iter(jobs), None)
-    assert accepted["status"] == "pending"
-    assert job is not None and job["job_id"] == accepted["job_id"]
-    completed = await store.complete_embedding_job(
-        tenant_id=tenant_id,
-        job_id=str(job["job_id"]),
-        lease_id=str(job["lease_id"]),
-        vector=[0.0] * store.vector_dim,
-    )
-    assert completed["status"] == "ready"
-    status = await store.get_embedding_status(
-        tenant_id=tenant_id,
-        cell_id=str(cell["id"]),
-        content_hash=content_hash,
-        profile="default",
-    )
-    assert status["status"] == "ready"
-    assert status["vector_present"] is True
-
-    superseded_cell_id = str(uuid4())
-    old_cell = await store.upsert_cell(
-        tenant_id=tenant_id,
-        cell_id=superseded_cell_id,
-        cell_kind="document",
-        content="old live revision",
-        source_type="manual",
-    )
-    old_hash = str(old_cell["content_hash"])
-    await store.enqueue_embedding_job(
-        tenant_id=tenant_id,
-        cell_id=superseded_cell_id,
-        content_hash=old_hash,
-        profile="default",
-        max_pending=10,
-    )
-    superseded_job = next(
-        iter(await store.claim_embedding_jobs(tenant_id=tenant_id, limit=1, lease_seconds=60)),
-        None,
-    )
-    assert superseded_job is not None
-    await store.upsert_cell(
-        tenant_id=tenant_id,
-        cell_id=superseded_cell_id,
-        cell_kind="document",
-        content="new live revision",
-        source_type="manual",
-    )
-    superseded_result = await store.complete_embedding_job(
-        tenant_id=tenant_id,
-        job_id=str(superseded_job["job_id"]),
-        lease_id=str(superseded_job["lease_id"]),
-        vector=[0.0] * store.vector_dim,
-    )
-    assert superseded_result == {
-        "status": "skipped",
-        "reason_code": "content_superseded",
-    }
-    await store.upsert_cell(
-        tenant_id=tenant_id,
-        cell_id=superseded_cell_id,
-        cell_kind="document",
-        content="old live revision",
-        source_type="manual",
-    )
-    requeued = await store.enqueue_embedding_job(
-        tenant_id=tenant_id,
-        cell_id=superseded_cell_id,
-        content_hash=old_hash,
-        profile="default",
-        max_pending=10,
-    )
-    assert requeued["job_id"] == superseded_job["job_id"]
-    assert requeued["status"] == "pending"
-    assert requeued["accepted"] is True
-    assert requeued["requeued"] is True
-    await store.close()
-    admin = await AsyncConnection.connect(dsn, autocommit=True)
-    try:
-        _ = await admin.execute(
-            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+    async with migrated_postgres_store(dsn, schema) as store:
+        tenant_id = f"queue-contract-{uuid4().hex}"
+        content = f"live reference {uuid4()}"
+        cell = await store.upsert_cell(
+            tenant_id=tenant_id,
+            cell_kind="document",
+            content=content,
+            source_type="manual",
         )
-    finally:
-        await admin.close()
+        content_hash = str(cell["content_hash"])
+        accepted = await store.enqueue_embedding_job(
+            tenant_id=tenant_id,
+            cell_id=str(cell["id"]),
+            content_hash=content_hash,
+            profile="default",
+            max_pending=10,
+        )
+        jobs = await store.claim_embedding_jobs(tenant_id=tenant_id, limit=1, lease_seconds=60)
+        job = next(iter(jobs), None)
+        assert accepted["status"] == "pending"
+        assert job is not None and job["job_id"] == accepted["job_id"]
+        completed = await store.complete_embedding_job(
+            tenant_id=tenant_id,
+            job_id=str(job["job_id"]),
+            lease_id=str(job["lease_id"]),
+            vector=[0.0] * store.vector_dim,
+        )
+        assert completed["status"] == "ready"
+        status = await store.get_embedding_status(
+            tenant_id=tenant_id,
+            cell_id=str(cell["id"]),
+            content_hash=content_hash,
+            profile="default",
+        )
+        assert status["status"] == "ready"
+        assert status["vector_present"] is True
+
+        superseded_cell_id = str(uuid4())
+        old_cell = await store.upsert_cell(
+            tenant_id=tenant_id,
+            cell_id=superseded_cell_id,
+            cell_kind="document",
+            content="old live revision",
+            source_type="manual",
+        )
+        old_hash = str(old_cell["content_hash"])
+        await store.enqueue_embedding_job(
+            tenant_id=tenant_id,
+            cell_id=superseded_cell_id,
+            content_hash=old_hash,
+            profile="default",
+            max_pending=10,
+        )
+        superseded_job = next(
+            iter(await store.claim_embedding_jobs(tenant_id=tenant_id, limit=1, lease_seconds=60)),
+            None,
+        )
+        assert superseded_job is not None
+        await store.upsert_cell(
+            tenant_id=tenant_id,
+            cell_id=superseded_cell_id,
+            cell_kind="document",
+            content="new live revision",
+            source_type="manual",
+        )
+        superseded_result = await store.complete_embedding_job(
+            tenant_id=tenant_id,
+            job_id=str(superseded_job["job_id"]),
+            lease_id=str(superseded_job["lease_id"]),
+            vector=[0.0] * store.vector_dim,
+        )
+        assert superseded_result == {
+            "status": "skipped",
+            "reason_code": "content_superseded",
+        }
+        await store.upsert_cell(
+            tenant_id=tenant_id,
+            cell_id=superseded_cell_id,
+            cell_kind="document",
+            content="old live revision",
+            source_type="manual",
+        )
+        requeued = await store.enqueue_embedding_job(
+            tenant_id=tenant_id,
+            cell_id=superseded_cell_id,
+            content_hash=old_hash,
+            profile="default",
+            max_pending=10,
+        )
+        assert requeued["job_id"] == superseded_job["job_id"]
+        assert requeued["status"] == "pending"
+        assert requeued["accepted"] is True
+        assert requeued["requeued"] is True
 
 
 class _EmbeddingStorage:

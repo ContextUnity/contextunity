@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from contextunity.core.exceptions import ConfigurationError
 
-from contextunity.brain.service.local import validate_local_vector_support
+from contextunity.brain.service.local import LocalBrainServer, validate_local_vector_support
 
 
 def test_enabled_local_enrichment_rejects_missing_vector_runtime() -> None:
@@ -78,3 +78,64 @@ async def test_local_brain_passes_config_to_permission_interceptor(monkeypatch):
     assert seen["shield_url"] == "shield.local:50054"
     assert seen["config"] is cfg
     assert seen["endpoint"] == "127.0.0.1:55051"
+
+
+class _FailingStopGrpcServer:
+    def __init__(self) -> None:
+        self.stop_calls = 0
+
+    async def start(self) -> None:
+        return None
+
+    async def stop(self, grace: float | None) -> None:
+        _ = grace
+        self.stop_calls += 1
+        if self.stop_calls == 1:
+            raise RuntimeError("grpc stop failed")
+
+    async def wait_for_termination(self, timeout: float | None = None) -> bool:
+        _ = timeout
+        return True
+
+
+class _NoopStorage:
+    async def prune_expired_blackboard(self, *, tenant_id: str | None = None) -> int:
+        _ = tenant_id
+        return 0
+
+
+@pytest.mark.asyncio
+async def test_local_stop_retains_cleanup_ownership_after_grpc_failure() -> None:
+    grpc_server = _FailingStopGrpcServer()
+    server = LocalBrainServer(
+        grpc_server=grpc_server,
+        storage=_NoopStorage(),
+        graph_enrichment_runner=None,
+        prune_interval_seconds=0,
+    )
+    await server.start()
+
+    with pytest.raises(RuntimeError, match="grpc stop failed"):
+        await server.stop()
+    assert server._lifecycle_state == "stopping"
+
+    await server.stop()
+    assert grpc_server.stop_calls == 2
+    assert server._lifecycle_state == "stopped"
+
+
+@pytest.mark.asyncio
+async def test_local_wait_termination_stops_prune_only_server() -> None:
+    grpc_server = _FailingStopGrpcServer()
+    grpc_server.stop_calls = 1
+    server = LocalBrainServer(
+        grpc_server=grpc_server,
+        storage=_NoopStorage(),
+        graph_enrichment_runner=None,
+        prune_interval_seconds=60,
+    )
+    await server.start()
+
+    assert await server.wait_for_termination() is True
+    assert server._prune_task is None
+    assert server._lifecycle_state == "stopped"

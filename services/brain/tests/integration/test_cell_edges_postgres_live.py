@@ -15,8 +15,7 @@ from contextunity.core.cell_edges import (
     ReviseCellEdgeMutation,
     ReviseCellEdgesInput,
 )
-
-from contextunity.brain.storage.postgres import PostgresBrainStore
+from postgres_test_store import migrated_postgres_store
 
 
 def _storage_create_input(
@@ -42,20 +41,12 @@ def _storage_create_input(
 async def test_postgres_tenant_visible_cells_are_readable_but_not_mutable_by_other_user(
     brain_test_dsn: str,
 ) -> None:
-    from psycopg import AsyncConnection, sql
     from psycopg.errors import InsufficientPrivilege
 
     schema = f"cell_edge_visibility_{uuid4().hex}"
-    store = PostgresBrainStore(
-        dsn=brain_test_dsn,
-        schema=schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
     source_id = uuid4()
     target_id = uuid4()
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         for cell_id, visibility in ((source_id, "tenant"), (target_id, "public")):
             await store.upsert_cell(
                 tenant_id="tenant-a",
@@ -118,33 +109,15 @@ async def test_postgres_tenant_visible_cells_are_readable_but_not_mutable_by_oth
                     "UPDATE cells SET content = 'hijacked' WHERE id = %s RETURNING id",
                     (str(source_id),),
                 )
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-        try:
-            _ = await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()
 
 
 @pytest.mark.asyncio
 async def test_postgres_private_cell_without_owner_is_not_visible_to_named_user(
     brain_test_dsn: str,
 ) -> None:
-    from psycopg import AsyncConnection, sql
-
     schema = f"cell_private_null_owner_{uuid4().hex}"
-    store = PostgresBrainStore(
-        dsn=brain_test_dsn,
-        schema=schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
     cell_id = uuid4()
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         await store.upsert_cell(
             tenant_id="tenant-a",
             cell_id=str(cell_id),
@@ -157,15 +130,6 @@ async def test_postgres_private_cell_without_owner_is_not_visible_to_named_user(
         async with await store.tenant_connection("tenant-a", user_id="named-user") as conn:
             cursor = await conn.execute("SELECT id FROM cells WHERE id = %s", (str(cell_id),))
             assert await cursor.fetchall() == []
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-        try:
-            await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()
 
 
 @pytest.mark.asyncio
@@ -175,16 +139,9 @@ async def test_postgres_revise_closes_corrupt_persisted_relation(
     from psycopg import AsyncConnection, sql
 
     schema = f"cell_edge_corrupt_relation_{uuid4().hex}"
-    store = PostgresBrainStore(
-        dsn=brain_test_dsn,
-        schema=schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
     source_id = uuid4()
     target_id = uuid4()
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         for cell_id in (source_id, target_id):
             await store.upsert_cell(
                 tenant_id="tenant-a",
@@ -244,33 +201,17 @@ async def test_postgres_revise_closes_corrupt_persisted_relation(
         fault = revised.items[0].fault
         assert fault is not None
         assert fault.code is CellEdgeFaultCode.BACKEND_UNAVAILABLE
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-        try:
-            _ = await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()
 
 
 @pytest.mark.asyncio
 async def test_postgres_concurrent_create_conflicts_remain_typed(
     brain_test_dsn: str,
 ) -> None:
-    from psycopg import AsyncConnection, sql
-
     schema = f"cell_edge_concurrency_{uuid4().hex}"
-    store = PostgresBrainStore(
-        dsn=brain_test_dsn,
-        schema=schema,
-        pool_min_size=1,
-        pool_max_size=4,
-    )
     cell_ids = tuple(uuid4() for _ in range(4))
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(
+        brain_test_dsn, schema, pool_min_size=1, pool_max_size=4
+    ) as store:
         for cell_id in cell_ids:
             await store.upsert_cell(
                 tenant_id="tenant-a",
@@ -356,33 +297,15 @@ async def test_postgres_concurrent_create_conflicts_remain_typed(
         fault = rejected[0].items[0].fault
         assert fault is not None
         assert fault.code is CellEdgeFaultCode.IDEMPOTENCY_CONFLICT
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-        try:
-            _ = await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()
 
 
 @pytest.mark.asyncio
 async def test_postgres_exact_create_and_revise_replay_preserve_command_bytes(
     brain_test_dsn: str,
 ) -> None:
-    from psycopg import AsyncConnection, sql
-
     schema = f"cell_edge_exact_replay_{uuid4().hex}"
-    store = PostgresBrainStore(
-        dsn=brain_test_dsn,
-        schema=schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
     source_id, target_id = uuid4(), uuid4()
-    try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
         for cell_id in (source_id, target_id):
             await store.upsert_cell(
                 tenant_id="tenant-a",
@@ -433,12 +356,3 @@ async def test_postgres_exact_create_and_revise_replay_preserve_command_bytes(
             allowed_relations=tuple(CellRelation),
         )
         assert revise_replay.items[0].status == "no_change"
-    finally:
-        await store.close()
-        admin = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
-        try:
-            _ = await admin.execute(
-                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-            )
-        finally:
-            await admin.close()

@@ -37,7 +37,6 @@ fi
 
 echo "▶ basedpyright (0 errors, 0 warnings; types/django/stubs)"
 _agent_hint_pyright_before
-_agent_hint_exceptions_before
 if ! $UV basedpyright --project pyrightconfig.json --warnings; then
   COMBINED=$((COMBINED + 4))
 fi

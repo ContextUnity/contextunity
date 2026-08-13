@@ -296,7 +296,9 @@ def test_router_has_no_legacy_brain_log_trace_transport() -> None:
             if _call_basename(call) == "log_trace":
                 calls.append((path, call))
 
-    assert not calls, f"Router must not call legacy BrainClient.log_trace; found {_locations(calls)}"
+    assert not calls, (
+        f"Router must not call legacy BrainClient.log_trace; found {_locations(calls)}"
+    )
 
 
 def test_graph_nodes_have_no_dynamic_terminal_trace_writer() -> None:

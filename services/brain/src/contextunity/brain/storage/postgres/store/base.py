@@ -20,6 +20,8 @@ from ..schema import (
     build_column_backfill_sql,
     build_document_clean_start_preflight_sql,
     build_extension_sql,
+    build_graph_enrichment_batch_schema_validation_sql,
+    build_graph_enrichment_schema_validation_sql,
     build_preflight_rename_sql,
     build_rls_sql,
     build_schema_sql,
@@ -149,12 +151,23 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
 
                 try:
                     yield conn
+                except BaseException as primary:
                     if not conn.closed:
-                        await conn.commit()
-                except Exception:
-                    if not conn.closed:
-                        await conn.rollback()
+                        try:
+                            await conn.rollback()
+                        except BaseException as cleanup:
+                            raise primary.with_traceback(primary.__traceback__) from cleanup
                     raise
+                if not conn.closed:
+                    try:
+                        await conn.commit()
+                    except BaseException as primary:
+                        if not conn.closed:
+                            try:
+                                await conn.rollback()
+                            except BaseException as cleanup:
+                                raise primary.with_traceback(primary.__traceback__) from cleanup
+                        raise
 
         return _ctx()
 
@@ -205,8 +218,12 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
                 )
 
                 if not allow_canonical_lifecycle_bootstrap:
+                    _ = await conn.execute(build_graph_enrichment_schema_validation_sql().encode())
+                    _ = await conn.execute(
+                        build_graph_enrichment_batch_schema_validation_sql().encode()
+                    )
                     logger.info(
-                        "Schema verification complete: canonical lifecycle is owned by Alembic 0031"
+                        "Schema verification complete: canonical lifecycle and graph jobs are migrated"
                     )
                     return
 
@@ -281,6 +298,11 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
                 # bypassed, PostgreSQL blocks cross-tenant data access.
                 for stmt in build_rls_sql():
                     _ = await conn.execute(stmt.encode())
+
+                _ = await conn.execute(build_graph_enrichment_schema_validation_sql().encode())
+                _ = await conn.execute(
+                    build_graph_enrichment_batch_schema_validation_sql().encode()
+                )
 
                 logger.info(
                     "Schema ensured: %s (core=yes, rls=yes)",

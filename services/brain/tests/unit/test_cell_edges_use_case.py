@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from contextunity.core.cell_edges import (
@@ -24,6 +24,7 @@ from contextunity.brain.cell_edges import (
     CellEdgeAuthority,
     CellEdgePolicySettings,
     CellEdgeUseCase,
+    DocumentGraphCellEdgeAuthority,
 )
 from contextunity.brain.core.exceptions import (
     BrainStorageError,
@@ -217,3 +218,50 @@ async def test_evidence_gate_uses_user_visibility_and_validates_review_ref() -> 
             "refs": (evidence_ref, review_ref),
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_document_graph_create_bypasses_config_but_rejects_noncanonical_relation() -> None:
+    storage = _Storage()
+    use_case = CellEdgeUseCase(storage=storage, settings=CellEdgePolicySettings(enabled=False))
+
+    result = await use_case.create_in_transaction_for_document_graph(
+        transaction=object(),
+        authority=DocumentGraphCellEdgeAuthority(
+            tenant_id="tenant-a",
+            principal_id=(
+                "document-graph-source-owner:11111111-1111-4111-8111-111111111111:"
+                "22222222-2222-4222-8222-222222222222"
+            ),
+            user_id="user-a",
+            source_id=UUID("11111111-1111-4111-8111-111111111111"),
+            source_revision_id=UUID("22222222-2222-4222-8222-222222222222"),
+            source_scope_path="documents.private",
+            source_visibility="user",
+            cell_visibility="private",
+            snapshot_digest="0" * 64,
+        ),
+        request=_request(),
+    )
+
+    assert result.decision == "rejected"
+    assert result.items[0].fault is not None
+    assert result.items[0].fault.code is CellEdgeFaultCode.INVALID_RELATION
+    assert storage.transaction_create_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_document_graph_create_rejects_generic_authority() -> None:
+    storage = _Storage()
+    use_case = CellEdgeUseCase(storage=storage, settings=CellEdgePolicySettings(enabled=False))
+
+    result = await use_case.create_in_transaction_for_document_graph(
+        transaction=object(),
+        authority=CellEdgeAuthority(tenant_id="tenant-a", principal_id="user-a", user_id="user-a"),
+        request=_request(),
+    )
+
+    assert result.decision == "rejected"
+    assert result.items[0].fault is not None
+    assert result.items[0].fault.code is CellEdgeFaultCode.PERMISSION_DENIED
+    assert storage.transaction_create_calls == 0

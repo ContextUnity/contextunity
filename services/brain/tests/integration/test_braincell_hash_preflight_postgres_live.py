@@ -5,6 +5,9 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
+from postgres_test_store import (  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
+    pre_graph_bootstrap,
+)
 
 from contextunity.brain.storage.postgres import PostgresBrainStore
 
@@ -23,7 +26,8 @@ async def test_postgres_startup_rejects_content_hash_schema_tampering_without_re
         pool_max_size=1,
     )
     try:
-        await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+        with pre_graph_bootstrap():
+            await store.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
     finally:
         await store.close()
 
@@ -55,7 +59,8 @@ async def test_postgres_startup_rejects_content_hash_schema_tampering_without_re
             errors.RaiseException,
             match="malformed canonical lifecycle blocks runtime bootstrap",
         ):
-            await restarted.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
+            with pre_graph_bootstrap():
+                await restarted.ensure_schema(allow_canonical_lifecycle_bootstrap=True)
     finally:
         await restarted.close()
 

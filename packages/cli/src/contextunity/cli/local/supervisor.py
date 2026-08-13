@@ -417,6 +417,7 @@ class LocalSupervisor:
         self.reader_tasks.clear()
 
         if self.grpc_servers:
+
             async def _stop_server(server: ManagedGrpcServer) -> object:
                 return await server.stop(grace=3)
 

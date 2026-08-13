@@ -112,9 +112,7 @@ def test_write_contract_fingerprint_covers_document_normalization_dependencies(
 
     documentation_module = "contextunity.forge.documentation"
     signatures = {
-        module_name: [
-            (module_name, path, "baseline") for path in relative_paths or ("module.py",)
-        ]
+        module_name: [(module_name, path, "baseline") for path in relative_paths or ("module.py",)]
         for module_name, relative_paths in runtime._WRITE_CONTRACT_SOURCES
     }
 

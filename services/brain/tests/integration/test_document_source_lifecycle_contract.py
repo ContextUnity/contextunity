@@ -249,7 +249,11 @@ async def test_every_allowlisted_profile_kind_pair_reaches_sqlite_lifecycle(
     cases = (
         (
             "knowledge",
-            {"source_family": "ingestion", "ingestion_kind": "knowledge", "source_key": "proof-knowledge"},
+            {
+                "source_family": "ingestion",
+                "ingestion_kind": "knowledge",
+                "source_key": "proof-knowledge",
+            },
             {"kind": "knowledge", "filename": "knowledge.md"},
         ),
         (

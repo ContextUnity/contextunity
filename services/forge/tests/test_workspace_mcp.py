@@ -26,11 +26,38 @@ from contextunity.forge.workspace.exceptions import (
 
 
 def _run_git(root: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+    env = os.environ.copy()
+    for name in (
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_CONFIG",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_DIR",
+        "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+        "GIT_GRAFT_FILE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_INTERNAL_SUPER_PREFIX",
+        "GIT_NAMESPACE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_PREFIX",
+        "GIT_QUARANTINE_PATH",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_SHALLOW_FILE",
+        "GIT_WORK_TREE",
+    ):
+        env.pop(name, None)
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env=env)
 
 
 def _commit_initial_worktree(root: Path) -> None:
+    empty_hooks = root / ".empty-git-hooks"
+    empty_hooks.mkdir(exist_ok=True)
     _run_git(root, "init")
+    _run_git(root, "config", "core.hooksPath", str(empty_hooks.resolve()))
     _run_git(root, "config", "user.email", "tests@example.invalid")
     _run_git(root, "config", "user.name", "ContextUnity tests")
     (root / "README.md").write_text("fixture\n", encoding="utf-8")

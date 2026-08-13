@@ -29,6 +29,7 @@ from contextunity.core.search_cells import CellKind, CellVisibility
 from contextunity.core.tenant_policy import canonical_cell_kind_for_tenant
 from contextunity.core.types import JsonDict
 
+from contextunity.brain.core.config.main import get_core_config
 from contextunity.brain.core.exceptions import BrainValidationError, SourceLifecycleStateError
 from contextunity.brain.storage.contracts import BrainStorageProtocol
 
@@ -210,6 +211,24 @@ def record_metadata(
     return metadata
 
 
+def record_title(*, record: CellSourceRecord) -> str | None:
+    """Project the declared presentation label into the canonical Cell title."""
+    presentation = record.presentation.model_dump(mode="json")
+    for field in (
+        "title",
+        "book_title",
+        "source_title",
+        "session_title",
+        "video_name",
+        "filename",
+        "symbol",
+    ):
+        value = presentation.get(field)
+        if isinstance(value, str):
+            return value
+    return None
+
+
 def record_content_hash(
     *,
     command: CellSourceCommand,
@@ -254,15 +273,15 @@ class SourceLifecycleUseCase:
         *,
         purge_policy: SourcePurgePolicy | None = None,
     ) -> None:
-        from contextunity.brain.core.config import get_core_config
-
         self._storage = storage
-        config = get_core_config().source_lifecycle
-        self._max_records = config.max_records
-        self._max_record_bytes = config.max_record_bytes
-        self._max_revision_bytes = config.max_revision_bytes
-        self._purge_enabled = config.purge_enabled
-        self._max_dependency_rows = config.max_dependency_rows
+        config = get_core_config()
+        self._max_records = config.source_lifecycle.max_records
+        self._max_record_bytes = config.source_lifecycle.max_record_bytes
+        self._max_revision_bytes = config.source_lifecycle.max_revision_bytes
+        self._purge_enabled = config.source_lifecycle.purge_enabled
+        self._max_dependency_rows = config.source_lifecycle.max_dependency_rows
+        self._graph_enrichment_enabled = config.graph_enrichment.enabled
+        self._graph_enrichment_retry_limit = config.graph_enrichment.retry_limit
         self._purge_policy = purge_policy or _UnknownSourcePurgePolicy()
 
     async def ingest(
@@ -287,9 +306,15 @@ class SourceLifecycleUseCase:
             max_record_bytes=self._max_record_bytes,
             max_revision_bytes=self._max_revision_bytes,
         )
+        if not self._graph_enrichment_enabled:
+            return await self._storage.apply_cell_source_command(
+                command=command,
+                producer_source_type=producer_source_type,
+            )
         return await self._storage.apply_cell_source_command(
             command=command,
             producer_source_type=producer_source_type,
+            graph_enrichment_retry_limit=self._graph_enrichment_retry_limit,
         )
 
     async def delete(
