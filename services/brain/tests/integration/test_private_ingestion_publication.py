@@ -11,6 +11,7 @@ from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
 from contextunity.brain.ingestion.publisher import publish_private_ingestion
 from contextunity.brain.service.handlers import cell_write
 from contextunity.brain.service.handlers.cell_write import CellWriteHandlersMixin
+from contextunity.brain.source_lifecycle import compose_source_lifecycle_use_case
 from contextunity.brain.storage.sqlite.store import SqliteBrainStore
 
 
@@ -76,6 +77,7 @@ async def test_private_ingestion_publishes_through_sdk_handler_and_sqlite(
     store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"))
     service = _Service.__new__(_Service)
     service.storage = store
+    service.source_lifecycle_use_case = compose_source_lifecycle_use_case(store)
     service.embedder = None
     token = ContextToken(
         token_id="private-ingestion-proof",

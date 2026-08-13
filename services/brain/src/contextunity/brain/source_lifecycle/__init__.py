@@ -31,7 +31,10 @@ from contextunity.core.types import JsonDict
 
 from contextunity.brain.core.config.main import get_core_config
 from contextunity.brain.core.exceptions import BrainValidationError, SourceLifecycleStateError
+from contextunity.brain.source_lifecycle._graph_snapshot import record_title as _record_title
 from contextunity.brain.storage.contracts import BrainStorageProtocol
+
+record_title = _record_title
 
 
 @dataclass(frozen=True)
@@ -211,24 +214,6 @@ def record_metadata(
     return metadata
 
 
-def record_title(*, record: CellSourceRecord) -> str | None:
-    """Project the declared presentation label into the canonical Cell title."""
-    presentation = record.presentation.model_dump(mode="json")
-    for field in (
-        "title",
-        "book_title",
-        "source_title",
-        "session_title",
-        "video_name",
-        "filename",
-        "symbol",
-    ):
-        value = presentation.get(field)
-        if isinstance(value, str):
-            return value
-    return None
-
-
 def record_content_hash(
     *,
     command: CellSourceCommand,
@@ -352,6 +337,16 @@ class SourceLifecycleUseCase:
             producer_source_type=producer_source_type,
             max_dependency_rows=self._max_dependency_rows,
         )
+
+
+def compose_source_lifecycle_use_case(storage: BrainStorageProtocol) -> SourceLifecycleUseCase:
+    """Build the single graph-aware source-lifecycle application for a composition root."""
+    return SourceLifecycleUseCase(
+        storage,
+        purge_policy=OperatorGateSourcePurgePolicy(
+            enabled=get_core_config().source_lifecycle.purge_enabled
+        ),
+    )
 
 
 __all__ = [

@@ -6,6 +6,7 @@ from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSett
 
 from contextunity.brain.cell_edges import CellEdgeUseCase
 from contextunity.brain.search_cells import SearchCellsUseCase
+from contextunity.brain.source_lifecycle import SourceLifecycleUseCase
 from contextunity.brain.storage.admin_factory import create_admin_ops
 from contextunity.brain.storage.contracts import AdminQueryProtocol, BrainStorageProtocol
 from contextunity.brain.storage.duckdb_store import DuckDBStore
@@ -24,6 +25,7 @@ class BrainHandlerBase:
     embedder: Embedder
     search_cells_use_case: SearchCellsUseCase
     cell_edge_use_case: CellEdgeUseCase
+    source_lifecycle_use_case: SourceLifecycleUseCase
     trace_artifact_protector: SensitivePayloadProtector | None
     trace_artifact_archive: TraceArtifactArchive | None
     trace_artifact_settings: ProtectedModelIOSettings
@@ -36,6 +38,7 @@ class BrainHandlerBase:
         embedder: Embedder,
         search_cells_use_case: SearchCellsUseCase,
         cell_edge_use_case: CellEdgeUseCase,
+        source_lifecycle_use_case: SourceLifecycleUseCase,
         trace_artifact_protector: SensitivePayloadProtector | None = None,
         trace_artifact_archive: TraceArtifactArchive | None = None,
         trace_artifact_settings: ProtectedModelIOSettings | None = None,
@@ -46,6 +49,7 @@ class BrainHandlerBase:
         self.embedder = embedder
         self.search_cells_use_case = search_cells_use_case
         self.cell_edge_use_case = cell_edge_use_case
+        self.source_lifecycle_use_case = source_lifecycle_use_case
         self.trace_artifact_protector = trace_artifact_protector
         self.trace_artifact_archive = trace_artifact_archive
         self.trace_artifact_settings = trace_artifact_settings or ProtectedModelIOSettings()

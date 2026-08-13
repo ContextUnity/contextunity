@@ -4,19 +4,45 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from contextunity.core import ContextToken, ContextUnit, contextunit_pb2
+from contextunity.core.cell_source import (
+    CellSourceCommand,
+    CellSourceRecord,
+    CellSourceSubject,
+    KnowledgePresentation,
+    KnowledgeSourceRef,
+    NormalizationProfile,
+)
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
 
+from contextunity.brain.service.brain_service import BrainService
 from contextunity.brain.service.handlers import cell_write
 from contextunity.brain.service.handlers.cell_write import CellWriteHandlersMixin
+from contextunity.brain.source_lifecycle import compose_source_lifecycle_use_case
 from contextunity.brain.storage.sqlite.store import SqliteBrainStore
 
 
 class _Service(CellWriteHandlersMixin):
     pass
+
+
+class _CompositionEmbedder:
+    def embed(self, text: str) -> list[float]:
+        del text
+        return [0.0] * 8
+
+    async def embed_async(self, text: str) -> list[float]:
+        return self.embed(text)
+
+    async def embed_query_async(self, text: str) -> list[float]:
+        return self.embed(text)
+
+    async def embed_document_async(self, text: str) -> list[float]:
+        return self.embed(text)
 
 
 class _AbortContext:
@@ -40,7 +66,7 @@ class _AbortContext:
 
 
 class _Stub:
-    def __init__(self, service: _Service) -> None:
+    def __init__(self, service: CellWriteHandlersMixin) -> None:
         self._service = service
 
     async def IngestDocument(self, request: object, metadata: object = ()) -> object:
@@ -59,6 +85,50 @@ class _Client(KnowledgeMixin):
 
     def _get_metadata(self) -> tuple[tuple[str, str], ...]:
         return ()
+
+
+@pytest.mark.asyncio
+async def test_brain_service_composes_source_lifecycle_for_its_storage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real BrainService routes document writes through its resolved storage."""
+    store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
+    service = BrainService(storage=store, embedder=_CompositionEmbedder())
+    assert service.source_lifecycle_use_case is not None
+    assert service.storage is store
+    token = ContextToken(
+        token_id="composition-proof",
+        permissions=(Permissions.BRAIN_WRITE,),
+        allowed_tenants=("tenant-composition",),
+    )
+    monkeypatch.setattr(cell_write, "extract_token_from_context", lambda _context: token)
+
+    result = await _Client(_Stub(service)).ingest_document(
+        command=CellSourceCommand(
+            operation_id=UUID("88888888-8888-4888-8888-888888888888"),
+            subject=CellSourceSubject(tenant_id="tenant-composition"),
+            expected_revision_id=None,
+            reactivate_deleted=False,
+            source=KnowledgeSourceRef(source_key="composition-proof"),
+            scope_path="composition.proof",
+            visibility="tenant",
+            normalization_profile=NormalizationProfile(
+                profile_id="knowledge", profile_version="1.0.0"
+            ),
+            records=(
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="real service composition proof",
+                    presentation=KnowledgePresentation(filename="proof.md"),
+                ),
+            ),
+        )
+    )
+
+    assert result.outcome == "created"
+    [cell] = await store.query_cells(tenant_id="tenant-composition", scope_path="composition.proof")
+    assert cell["content"] == "real service composition proof"
 
 
 @pytest.mark.asyncio
@@ -101,6 +171,7 @@ async def test_document_source_lifecycle_roundtrip(
     store = SqliteBrainStore(db_path=str(db_path))
     service = _Service.__new__(_Service)
     service.storage = store
+    service.source_lifecycle_use_case = compose_source_lifecycle_use_case(store)
     service.embedder = None
     token = ContextToken(
         token_id="contract-proof",
@@ -295,6 +366,7 @@ async def test_every_allowlisted_profile_kind_pair_reaches_sqlite_lifecycle(
     store = SqliteBrainStore(db_path=str(db_path))
     service = _Service.__new__(_Service)
     service.storage = store
+    service.source_lifecycle_use_case = compose_source_lifecycle_use_case(store)
     service.embedder = None
     token = ContextToken(
         token_id="allowlisted-profile-contract-proof",
@@ -375,6 +447,7 @@ async def test_unknown_normalization_profile_rejects_before_storage(
     store = SqliteBrainStore(db_path=str(db_path))
     service = _Service.__new__(_Service)
     service.storage = store
+    service.source_lifecycle_use_case = compose_source_lifecycle_use_case(store)
     service.embedder = None
     token = ContextToken(
         token_id="unknown-profile-contract-proof",
@@ -444,6 +517,7 @@ async def test_forged_adapter_detail_rejects_at_sdk_and_grpc_boundaries_before_s
     store = SqliteBrainStore(db_path=str(db_path))
     service = _Service.__new__(_Service)
     service.storage = store
+    service.source_lifecycle_use_case = compose_source_lifecycle_use_case(store)
     service.embedder = None
     token = ContextToken(
         token_id="generic-detail-contract-proof",
@@ -509,6 +583,7 @@ async def test_profile_kind_mismatch_rejects_before_storage(
     store = SqliteBrainStore(db_path=str(db_path))
     service = _Service.__new__(_Service)
     service.storage = store
+    service.source_lifecycle_use_case = compose_source_lifecycle_use_case(store)
     service.embedder = None
     token = ContextToken(
         token_id="profile-kind-mismatch-contract-proof",
@@ -566,6 +641,7 @@ async def test_active_source_replacement_cannot_widen_visibility(
     store = SqliteBrainStore(db_path=str(db_path))
     service = _Service.__new__(_Service)
     service.storage = store
+    service.source_lifecycle_use_case = compose_source_lifecycle_use_case(store)
     service.embedder = None
     token = ContextToken(
         token_id="visibility-contract-proof",

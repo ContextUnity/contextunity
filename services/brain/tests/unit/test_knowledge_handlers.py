@@ -157,8 +157,10 @@ class _CellService(CellSearchHandlersMixin, CellWriteHandlersMixin):
         from contextunity.brain.core.config import get_core_config
         from contextunity.brain.search_cells import build_search_cells_use_case
         from contextunity.brain.service.read_bulkhead import get_brain_read_bulkhead
+        from contextunity.brain.source_lifecycle import compose_source_lifecycle_use_case
 
         self.storage = storage or _CellStorage()
+        self.source_lifecycle_use_case = compose_source_lifecycle_use_case(self.storage)
         self.embedder = object()
         self.search_cells_use_case = build_search_cells_use_case(
             storage=self.storage,

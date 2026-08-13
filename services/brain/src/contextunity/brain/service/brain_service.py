@@ -10,6 +10,7 @@ from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSett
 
 from ..cell_edges import CellEdgePolicySettings, CellEdgeUseCase
 from ..search_cells import build_search_cells_use_case
+from ..source_lifecycle import compose_source_lifecycle_use_case
 from ..storage.contracts import BrainStorageProtocol
 from ..storage.duckdb_store import DuckDBStore
 from ..storage.postgres import PostgresBrainStore
@@ -128,6 +129,7 @@ class BrainService(
                 config=config,
             ),
             cell_edge_use_case=cell_edge_use_case,
+            source_lifecycle_use_case=compose_source_lifecycle_use_case(resolved_storage),
             trace_artifact_protector=resolved_protector,
             trace_artifact_archive=resolved_archive,
             trace_artifact_settings=trace_artifact_settings or config.trace_artifacts,

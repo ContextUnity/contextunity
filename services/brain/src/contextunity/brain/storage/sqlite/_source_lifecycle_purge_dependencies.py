@@ -1,0 +1,222 @@
+"""SQLite source-purge dependency accounting and deletion."""
+
+from __future__ import annotations
+
+import sqlite3
+
+from contextunity.brain.storage.source_purge_receipts import receipt_payloads_contain_cell_ids
+
+_EDGE_DEPENDENCY_CTE = """
+    WITH source_cells AS (SELECT id FROM cells WHERE tenant_id = ? AND source_id = ?),
+    affected_edges AS (
+        SELECT edge_id FROM cell_edges WHERE tenant_id = ? AND (
+            source_cell_id IN (SELECT id FROM source_cells) OR target_cell_id IN (SELECT id FROM source_cells)
+        ) UNION SELECT revision.edge_id FROM cell_edge_revisions AS revision
+        WHERE revision.tenant_id = ? AND (
+            revision.source_cell_id IN (SELECT id FROM source_cells)
+            OR revision.target_cell_id IN (SELECT id FROM source_cells)
+            OR EXISTS (SELECT 1 FROM json_each(revision.evidence_refs) AS evidence
+                WHERE json_extract(evidence.value, '$.kind') = 'brain_cell'
+                AND json_extract(evidence.value, '$.id') IN (SELECT id FROM source_cells))
+        )
+    )
+"""
+
+
+def has_vector_table(cursor: sqlite3.Cursor) -> bool:
+    return (
+        cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vec_cells'"
+        ).fetchone()
+        is not None
+    )
+
+
+def base_dependency_count(cursor: sqlite3.Cursor, tenant_id: str, source_id: str) -> int:
+    row = cursor.execute(
+        """SELECT
+        (SELECT COUNT(*) FROM cells WHERE tenant_id = ? AND source_id = ?) +
+        (SELECT COUNT(*) FROM cell_source_revision_cells WHERE tenant_id = ? AND source_id = ?) +
+        (SELECT COUNT(*) FROM cell_source_revisions WHERE tenant_id = ? AND source_id = ?) +
+        (SELECT COUNT(*) FROM cell_embedding_jobs WHERE tenant_id = ? AND cell_id IN (SELECT id FROM cells WHERE tenant_id = ? AND source_id = ?)) +
+        (SELECT COUNT(*) FROM cell_aliases WHERE tenant_id = ? AND node_id IN (SELECT id FROM cells WHERE tenant_id = ? AND source_id = ?)) +
+        (SELECT COUNT(*) FROM graph_enrichment_heads WHERE tenant_id = ? AND source_id = ?) +
+        (SELECT COUNT(*) FROM graph_enrichment_jobs WHERE tenant_id = ? AND source_id = ?) +
+        (SELECT COUNT(*) FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?) +
+        (SELECT COUNT(*) FROM graph_enrichment_batch_cells WHERE tenant_id = ? AND batch_id IN (SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?)) +
+        (SELECT COUNT(*) FROM cells WHERE tenant_id = ? AND id IN (SELECT DISTINCT cell_id FROM graph_enrichment_batch_cells WHERE tenant_id = ? AND batch_id IN (SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?)) AND (source_id IS NULL OR source_id <> ?)) +
+        (SELECT COUNT(*) FROM graph_enrichment_batch_edges WHERE tenant_id = ? AND batch_id IN (SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?)) +
+        (SELECT COUNT(*) FROM cell_edges WHERE tenant_id = ? AND edge_id IN (SELECT DISTINCT edge_id FROM graph_enrichment_batch_edges WHERE tenant_id = ? AND batch_id IN (SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?))) +
+        (SELECT COUNT(*) FROM cell_edge_revisions WHERE tenant_id = ? AND edge_id IN (SELECT DISTINCT edge_id FROM graph_enrichment_batch_edges WHERE tenant_id = ? AND batch_id IN (SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?))) AS dependency_count""",
+        (
+            tenant_id,
+            source_id,
+            tenant_id,
+            source_id,
+            tenant_id,
+            source_id,
+            tenant_id,
+            tenant_id,
+            source_id,
+            tenant_id,
+            tenant_id,
+            source_id,
+            tenant_id,
+            source_id,
+            tenant_id,
+            source_id,
+            tenant_id,
+            source_id,
+            tenant_id,
+            tenant_id,
+            source_id,
+            tenant_id,
+            tenant_id,
+            tenant_id,
+            source_id,
+            source_id,
+            tenant_id,
+            tenant_id,
+            source_id,
+            tenant_id,
+            tenant_id,
+            tenant_id,
+            source_id,
+            tenant_id,
+            tenant_id,
+            tenant_id,
+            source_id,
+        ),
+    ).fetchone()
+    return int(row["dependency_count"])
+
+
+def receipt_dependents(
+    cursor: sqlite3.Cursor, tenant_id: str, source_cell_ids: frozenset[str]
+) -> tuple[list[str], list[str]]:
+    commands = [
+        str(row["command_id"])
+        for row in cursor.execute(
+            "SELECT command_id, canonical_payload_bytes, result_payload FROM cell_edge_commands WHERE tenant_id = ?",
+            (tenant_id,),
+        ).fetchall()
+        if receipt_payloads_contain_cell_ids(
+            (row["canonical_payload_bytes"], row["result_payload"]), source_cell_ids
+        )
+    ]
+    ingestions = [
+        str(row["ingestion_id"])
+        for row in cursor.execute(
+            "SELECT ingestion_id, result_payload FROM cell_edge_ingestions WHERE tenant_id = ?",
+            (tenant_id,),
+        ).fetchall()
+        if receipt_payloads_contain_cell_ids((row["result_payload"],), source_cell_ids)
+    ]
+    return commands, ingestions
+
+
+def edge_dependency_count(cursor: sqlite3.Cursor, tenant_id: str, source_id: str) -> int:
+    row = cursor.execute(
+        _EDGE_DEPENDENCY_CTE
+        + """SELECT (SELECT COUNT(*) FROM cell_edges WHERE tenant_id = ? AND edge_id IN (SELECT edge_id FROM affected_edges) AND edge_id NOT IN (SELECT graph_edge.edge_id FROM graph_enrichment_batch_edges graph_edge JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id WHERE batch.tenant_id = ? AND batch.source_id = ?)) + (SELECT COUNT(*) FROM cell_edge_revisions WHERE tenant_id = ? AND edge_id IN (SELECT edge_id FROM affected_edges) AND edge_id NOT IN (SELECT graph_edge.edge_id FROM graph_enrichment_batch_edges graph_edge JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id WHERE batch.tenant_id = ? AND batch.source_id = ?)) AS dependency_count""",
+        (
+            tenant_id,
+            source_id,
+            tenant_id,
+            tenant_id,
+            tenant_id,
+            tenant_id,
+            source_id,
+            tenant_id,
+            tenant_id,
+            source_id,
+        ),
+    ).fetchone()
+    return int(row["dependency_count"])
+
+
+def delete_source_dependents(
+    cursor: sqlite3.Cursor,
+    tenant_id: str,
+    source_id: str,
+    graph_cell_ids: frozenset[str],
+    graph_edge_ids: frozenset[str],
+    vector_cell_ids: frozenset[str],
+    edge_command_ids: list[str],
+    edge_ingestion_ids: list[str],
+) -> None:
+    cursor.execute(
+        _EDGE_DEPENDENCY_CTE
+        + "DELETE FROM cell_edges WHERE tenant_id = ? AND edge_id IN (SELECT edge_id FROM affected_edges)",
+        (tenant_id, source_id, tenant_id, tenant_id, tenant_id),
+    )
+    if graph_edge_ids:
+        placeholders = ", ".join("?" for _ in graph_edge_ids)
+        cursor.execute(
+            f"DELETE FROM cell_edges WHERE tenant_id = ? AND edge_id IN ({placeholders})",
+            (tenant_id, *sorted(graph_edge_ids)),
+        )
+    cursor.execute(
+        "DELETE FROM graph_enrichment_heads WHERE tenant_id = ? AND source_id = ?",
+        (tenant_id, source_id),
+    )
+    cursor.execute(
+        "DELETE FROM graph_enrichment_batch_edges WHERE tenant_id = ? "
+        "AND batch_id IN (SELECT batch_id FROM graph_enrichment_batches "
+        "WHERE tenant_id = ? AND source_id = ?)",
+        (tenant_id, tenant_id, source_id),
+    )
+    cursor.execute(
+        "DELETE FROM graph_enrichment_batch_cells WHERE tenant_id = ? "
+        "AND batch_id IN (SELECT batch_id FROM graph_enrichment_batches "
+        "WHERE tenant_id = ? AND source_id = ?)",
+        (tenant_id, tenant_id, source_id),
+    )
+    cursor.execute(
+        "DELETE FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ?",
+        (tenant_id, source_id),
+    )
+    cursor.execute(
+        "DELETE FROM graph_enrichment_jobs WHERE tenant_id = ? AND source_id = ?",
+        (tenant_id, source_id),
+    )
+    if graph_edge_ids:
+        placeholders = ", ".join("?" for _ in graph_edge_ids)
+        cursor.execute(
+            f"DELETE FROM cell_edge_revisions WHERE tenant_id = ? AND edge_id IN ({placeholders})",
+            (tenant_id, *sorted(graph_edge_ids)),
+        )
+    cursor.execute(
+        _EDGE_DEPENDENCY_CTE
+        + "DELETE FROM cell_edge_revisions WHERE tenant_id = ? AND edge_id IN (SELECT edge_id FROM affected_edges)",
+        (tenant_id, source_id, tenant_id, tenant_id, tenant_id),
+    )
+    if vector_cell_ids and has_vector_table(cursor):
+        placeholders = ", ".join("?" for _ in vector_cell_ids)
+        cursor.execute(
+            f"DELETE FROM vec_cells WHERE node_id IN ({placeholders})",
+            tuple(sorted(vector_cell_ids)),
+        )
+    if graph_cell_ids:
+        placeholders = ", ".join("?" for _ in graph_cell_ids)
+        cursor.execute(
+            f"DELETE FROM cells WHERE tenant_id = ? AND id IN ({placeholders})",
+            (tenant_id, *sorted(graph_cell_ids)),
+        )
+    cursor.executemany(
+        "DELETE FROM cell_edge_commands WHERE tenant_id = ? AND command_id = ?",
+        [(tenant_id, command_id) for command_id in edge_command_ids],
+    )
+    cursor.executemany(
+        "DELETE FROM cell_edge_ingestions WHERE tenant_id = ? AND ingestion_id = ?",
+        [(tenant_id, ingestion_id) for ingestion_id in edge_ingestion_ids],
+    )
+    cell_scope = "SELECT id FROM cells WHERE tenant_id = ? AND source_id = ?"
+    cursor.execute(
+        f"DELETE FROM cell_aliases WHERE tenant_id = ? AND node_id IN ({cell_scope})",
+        (tenant_id, tenant_id, source_id),
+    )
+    cursor.execute(
+        f"DELETE FROM cell_embedding_jobs WHERE tenant_id = ? AND cell_id IN ({cell_scope})",
+        (tenant_id, tenant_id, source_id),
+    )

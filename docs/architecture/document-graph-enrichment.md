@@ -9,8 +9,9 @@ revision, currentness, deletion, and purge.
 
 Only an enabled, non-replayed accepted result from
 `SourceLifecycleUseCase.ingest` enqueues work. The enqueue is bound to an exact
-immutable source revision obtained through
-`read_immutable_source_revision`; it is not a mutable source-head lookup.
+accepted-revision projection formed in the source write transaction; it is not
+a mutable source-head lookup. The worker later obtains the same revision through
+`read_immutable_source_revision` before extraction and publication.
 
 ```text
 accepted current source revision
@@ -111,6 +112,11 @@ scope/visibility/provenance-invalid, or RLS-failed reads return `GraphUnavailabl
 They do not disclose existence and never serve a prior graph. Source replacement,
 logical delete, and purge therefore make an old graph unavailable; no stale
 projection is a CU-489 behavior.
+
+CU-489 deliberately provides no production consumer for this private reader.
+The first authenticated consumer is deferred to the named BrainEngram / Graph-First
+successor. This slice proves the storage boundary and its current-or-unavailable
+behavior only; it adds no public read API, SDK, Router, Worker, or Forge path.
 
 ## Explicit exclusions
 

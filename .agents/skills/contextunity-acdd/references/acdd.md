@@ -16,7 +16,7 @@ contract names the audience, canonical source, behavior to explain, and refresh
 or validation proof. The architecture matrices, production caller, fail-closed
 paths, and gates make those contracts real in ContextUnity.
 
-Gate procedure (host-neutral): [`acdd/AGENTS.md`](../../../../../acdd/AGENTS.md).
+Gate procedure: global `acdd-flow` plus [`.acdd/kilo.yaml`](../../../.acdd/kilo.yaml).
 Profile: `design/v1` → `contract/v1` → `build/v1` → `review/v1` → `handoff/v1`.
 
 ## Design / contract before implementation

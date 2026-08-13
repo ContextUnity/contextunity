@@ -21,7 +21,6 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.tenant_policy import canonical_cell_kind_for_tenant
 from contextunity.core.types import JsonDict
 
-from ...core.config import get_core_config
 from ...core.exceptions import BrainCellNotFoundError, BrainValidationError
 from ...payloads import GetCellPayload, QueryCellsPayload, UpsertCellPayload
 from ...search_cells import (
@@ -30,8 +29,6 @@ from ...search_cells import (
     project_cell_visibility,
 )
 from ...source_lifecycle import (
-    OperatorGateSourcePurgePolicy,
-    SourceLifecycleUseCase,
     cell_kind_for_command,
     cell_visibility_for_command,
 )
@@ -121,7 +118,7 @@ class CellWriteHandlersMixin(BrainHandlerBase):
                 visibility=visibility,
             )
         validate_user_access(token, command.subject.user_id, context)
-        result = await SourceLifecycleUseCase(self.storage).ingest(
+        result = await self.source_lifecycle_use_case.ingest(
             command=command,
             producer_source_type=producer_source_type,
         )
@@ -323,13 +320,7 @@ class CellWriteHandlersMixin(BrainHandlerBase):
             visibility="tenant",
         )
         validate_user_access(token, command.subject.user_id, context)
-        purge_policy = OperatorGateSourcePurgePolicy(
-            enabled=get_core_config().source_lifecycle.purge_enabled
-        )
-        result = await SourceLifecycleUseCase(
-            self.storage,
-            purge_policy=purge_policy,
-        ).delete(
+        result = await self.source_lifecycle_use_case.delete(
             command=command,
             producer_source_type=producer_source_type,
         )

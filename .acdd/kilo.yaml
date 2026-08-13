@@ -2,14 +2,16 @@ schema: acdd/kilo-adapter/v1
 inheritance:
   baseID: acdd/kilo-base/v1
   extensions:
-    - .agents/skills/contextunity-acdd/references/architecture-review.md
-    - .agents/skills/contextunity-acdd/references/contract-boundaries.md
-    - .agents/skills/contextunity-acdd/references/evidence-routing.md
-    - .agents/skills/contextunity-acdd/references/testing.md
-    - .agents/skills/contextunity-acdd/references/review.md
-    - .agents/skills/contextunity-acdd/references/handoff.md
-    - .agents/skills/contextunity-acdd/references/security.md
-    - .agents/skills/contextunity-acdd/references/documentation.md
+    - .acdd/guidance/acdd.md
+    - .acdd/guidance/architecture-review.md
+    - .acdd/guidance/contract-boundaries.md
+    - .acdd/guidance/evidence-routing.md
+    - .acdd/guidance/testing.md
+    - .acdd/guidance/review.md
+    - .acdd/guidance/handoff.md
+    - .acdd/guidance/security.md
+    - .acdd/guidance/documentation.md
+    - .agents/skills/test-contract-seam/ADDON.md
 repository:
   id: contextunity
   root: .
@@ -17,14 +19,35 @@ roles:
   coordinator:
     agent: acdd
     model: { providerID: openai, modelID: gpt-5.6-sol }
+    prompt: |
+      You coordinate ContextUnity ACDD through `acdd-flow` and this `.acdd/kilo.yaml`.
+      `acdd-kilo` owns Contract reservation, verify, and digest-bound admission only.
+      After `ADMITTED`, launch native builder, testAuthor, reviewer, and synthesizer
+      roles; do not implement the slice yourself.
+      Block admission when the candidate lacks a production caller or an explicit
+      owner-linked defer, composition-root wiring, persist+reread identity, or
+      prove-unchanged documentation honesty. `deferred-final-test` does not replace
+      those proofs.
     permissions: &coordinator-permissions
       - { permission: lean-ctx_*, pattern: "*", action: allow }
       - { permission: codebase-memory-mcp_*, pattern: "*", action: allow }
       - { permission: contextunity_ast_grep_search, pattern: "*", action: allow }
       - { permission: contextunity_code_map_query, pattern: "*", action: allow }
+      - { permission: mempalace-cu_mempalace_search, pattern: "*", action: allow }
+      - { permission: mempalace-cu_mempalace_kg_query, pattern: "*", action: allow }
+      - { permission: mempalace-cu_mempalace_diary_read, pattern: "*", action: allow }
+      - { permission: mempalace-cu_mempalace_diary_write, pattern: "*", action: allow }
   contractVerifier:
-    agent: codebase-memory-auditor
-    model: { providerID: openai, modelID: gpt-5.6-terra }
+    agent: contextunity-contract-verifier
+    prompt: |
+      You independently verify the ContextUnity Contract candidate. Load `acdd-flow`
+      Contract rules, then `.acdd/guidance/acdd.md`. Reject when a schema, helper,
+      reader, or use case has no production caller and no owner-linked defer; when
+      handlers construct domain use cases from raw storage instead of the composed
+      root; when persist and reread projections are not the same canonical snapshot;
+      when prove-unchanged documentation (including `README.md`) is not named or is
+      treated as a test fixture; or when a green unit lane is offered as durable,
+      RLS, or composition proof. Do not implement, admit, or write tests.
     permissions: &verifier-permissions
       - { permission: lean-ctx_*, pattern: "*", action: allow }
       - { permission: codebase-memory-mcp_*, pattern: "*", action: allow }
@@ -32,7 +55,14 @@ roles:
       - { permission: contextunity_code_map_query, pattern: "*", action: allow }
   builder:
     agent: code
-    permissions:
+    prompt: |
+      You implement admitted Build work only for ContextUnity. Load `acdd-flow`, then
+      this `.acdd/kilo.yaml`. Follow the admitted Contract exactly. Wire production
+      through the composition root; do not construct use cases from `self.storage`
+      in handlers. Keep persist and reread on one canonical snapshot. Do not mutate
+      prove-unchanged documentation into fixtures. Do not author new tests, alter
+      authority, admit a candidate, or launch review/test/synthesis agents.
+    permissions: &builder-permissions
       - { permission: edit, pattern: "tests/**", action: deny }
       - { permission: write, pattern: "tests/**", action: deny }
       - { permission: apply_patch, pattern: "tests/**", action: deny }
@@ -76,29 +106,121 @@ roles:
   testAuthor:
     agent: general
     model: { providerID: openai, modelID: gpt-5.6-luna }
-    permissions: &implementation-permissions
-      - { permission: lean-ctx_*, pattern: "*", action: allow }
-      - { permission: codebase-memory-mcp_*, pattern: "*", action: allow }
-      - { permission: contextunity_ast_grep_search, pattern: "*", action: allow }
-      - { permission: contextunity_code_map_query, pattern: "*", action: allow }
+    prompt: |
+      You author independent late Contract-seam tests only for ContextUnity. Load
+      `acdd-flow`, then this `.acdd/kilo.yaml` and
+      `.agents/skills/test-contract-seam/ADDON.md`. Prove production-caller
+      reachability, composition-root wiring, persist+reread identity with non-null
+      presentation metadata, and documentation honesty where claimed. A green unit
+      lane is not durable-claim evidence. Return production defects to Build;
+      never repair production yourself.
+    permissions: &test-author-permissions
+      - permission: edit
+        pattern: "packages/**"
+        action: deny
+      - permission: write
+        pattern: "packages/**"
+        action: deny
+      - permission: apply_patch
+        pattern: "packages/**"
+        action: deny
+      - permission: edit
+        pattern: "services/**"
+        action: deny
+      - permission: write
+        pattern: "services/**"
+        action: deny
+      - permission: apply_patch
+        pattern: "services/**"
+        action: deny
+      - permission: edit
+        pattern: "extensions/**"
+        action: deny
+      - permission: write
+        pattern: "extensions/**"
+        action: deny
+      - permission: apply_patch
+        pattern: "extensions/**"
+        action: deny
+      - permission: edit
+        pattern: "infrastructure/**"
+        action: deny
+      - permission: write
+        pattern: "infrastructure/**"
+        action: deny
+      - permission: apply_patch
+        pattern: "infrastructure/**"
+        action: deny
+      - permission: edit
+        pattern: "scripts/**"
+        action: deny
+      - permission: write
+        pattern: "scripts/**"
+        action: deny
+      - permission: apply_patch
+        pattern: "scripts/**"
+        action: deny
+      - permission: edit
+        pattern: ".acdd/scripts/**"
+        action: deny
+      - permission: write
+        pattern: ".acdd/scripts/**"
+        action: deny
+      - permission: apply_patch
+        pattern: ".acdd/scripts/**"
+        action: deny
+      - permission: lean-ctx_*
+        pattern: "*"
+        action: allow
+      - permission: codebase-memory-mcp_*
+        pattern: "*"
+        action: allow
+      - permission: contextunity_ast_grep_search
+        pattern: "*"
+        action: allow
+      - permission: contextunity_code_map_query
+        pattern: "*"
+        action: allow
   finalReviewers:
-    - { agent: review-closure-sol, model: { providerID: openai, modelID: gpt-5.6-sol }, permissions: *implementation-permissions }
-    - { agent: review-closure-terra, model: { providerID: openai, modelID: gpt-5.6-terra }, permissions: *implementation-permissions }
-    - { agent: review-closure-luna, model: { providerID: openai, modelID: gpt-5.6-luna }, permissions: *implementation-permissions }
-  synthesizer: { agent: review-closure-synthesizer, permissions: *verifier-permissions }
+    - agent: contextunity-review-sol
+      permissions: &implementation-permissions
+        - { permission: lean-ctx_*, pattern: "*", action: allow }
+        - { permission: codebase-memory-mcp_*, pattern: "*", action: allow }
+        - { permission: contextunity_ast_grep_search, pattern: "*", action: allow }
+        - { permission: contextunity_code_map_query, pattern: "*", action: allow }
+    - { agent: contextunity-review-terra, permissions: *implementation-permissions }
+    - { agent: contextunity-review-luna, permissions: *implementation-permissions }
+  synthesizer: { agent: contextunity-review-synthesizer, permissions: *verifier-permissions }
 proof:
   defaultStrategy: deferred-final-test
   sensitivityRequired: true
 paths:
   production: [packages, services, extensions, infrastructure, scripts, .acdd/scripts]
-  tests: [tests, packages/core/tests, packages/cli/tests, services/brain/tests, services/forge/tests, services/router/tests, services/shield/tests, services/worker/tests, extensions/commerce/tests, extensions/rag/tests, extensions/spatial/tests, .acdd/tests]
-  documentation: [README.md, AGENTS.md, docs]
+  tests:
+    - tests
+    - packages/core/tests
+    - packages/cli/tests
+    - services/brain/tests
+    - services/forge/tests
+    - services/router/tests
+    - services/shield/tests
+    - services/worker/tests
+    - extensions/commerce/tests
+    - extensions/rag/tests
+    - extensions/spatial/tests
+    - .acdd/tests
+  documentation: [README.md, AGENTS.md, docs, .acdd/guidance]
 commands:
   build:
     - id: focused-tests
       argv: [uv, run, --all-packages, pytest, "{target}", -q, "--tb=line"]
       cwd: .
       timeoutSeconds: 900
+      maxOutputBytes: 200000
+    - id: adapter-tooling-tests
+      argv: [uv, run, --all-packages, pytest, .acdd/tests, -q, "--tb=line"]
+      cwd: .
+      timeoutSeconds: 300
       maxOutputBytes: 200000
   handoff:
     - id: pre-push
@@ -112,17 +234,22 @@ commands:
       timeoutSeconds: 3600
       maxOutputBytes: 500000
 risk:
-  localReviewWhen: [public-contract-or-persistence-change, authorization-tenant-or-identity-change, cross-service-or-dual-runtime-change]
+  localReviewWhen:
+    - public-contract-or-persistence-change
+    - authorization-tenant-or-identity-change
+    - cross-service-or-dual-runtime-change
   liveChecks: [storage-or-postgres-contract, durable-state-or-rls-change]
 guidance:
-  architecture: .agents/skills/contextunity-acdd/references/architecture-review.md
-  contract-boundaries: .agents/skills/contextunity-acdd/references/contract-boundaries.md
-  evidence: .agents/skills/contextunity-acdd/references/evidence-routing.md
-  testing: .agents/skills/contextunity-acdd/references/testing.md
-  review: .agents/skills/contextunity-acdd/references/review.md
-  handoff: .agents/skills/contextunity-acdd/references/handoff.md
-  security: .agents/skills/contextunity-acdd/references/security.md
-  documentation: .agents/skills/contextunity-acdd/references/documentation.md
+  repository: .acdd/guidance/acdd.md
+  architecture: .acdd/guidance/architecture-review.md
+  contract-boundaries: .acdd/guidance/contract-boundaries.md
+  evidence: .acdd/guidance/evidence-routing.md
+  testing: .acdd/guidance/testing.md
+  review: .acdd/guidance/review.md
+  handoff: .acdd/guidance/handoff.md
+  security: .acdd/guidance/security.md
+  documentation: .acdd/guidance/documentation.md
+  final-tests: .agents/skills/test-contract-seam/ADDON.md
 capabilities:
   structured-output: required
   event-completion: required

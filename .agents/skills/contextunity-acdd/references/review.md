@@ -3,76 +3,12 @@
 Load only after the intended diff and required pre-review gates are stable.
 Review never substitutes for runtime, negative, parity, or exact-gate evidence.
 
-## Launch (read the adapter — do not search)
+Compatibility copy. Canonical launch is [`.acdd/guidance/review.md`](../../../.acdd/guidance/review.md).
 
-1. Open [`.acdd/review.yaml`](../../../.acdd/review.yaml). That file is the
-   **only** `review/v1` host launch template. Do not codebase-search for
-   `pi`, `pi-review`, or another adapter.
-2. **Shell transport (mandatory):** do **not** start or wait for review under
-   the lean-ctx shell wrapper (`lean_ctx_ctx_shell` / shadow-wrapped shell with
-   the default ~120s timeout). That kill → re-launch loop is a process failure,
-   not a contract finding. Use host native Shell, or `ctx_shell` only with an
-   explicit large `timeout_ms`.    Prefer the adapter's `--no-wait` so the launcher
-   returns immediately; then **poll `status` every 60–120 seconds** (short
-   commands only — not a tight loop, not multi-minute silence) until the
-   lifecycle is terminal or a clear startup/recovery failure.
-3. Build the plugin once from its checkout (not while a review is active):
+## Launch
 
-   ```bash
-   cd ../plugins/pi-review-agents && npm run build
-   ```
-
-4. Write `.acdd/artifacts/pi-review-request.json` (path fixed by the adapter):
-
-   ```json
-   {
-     "launchMode": "review-only",
-     "uiMode": "tui",
-     "intent": {
-       "kind": "prompt",
-       "text": "<composed CODE REVIEW ONLY prompt + SCOPE>"
-     },
-     "invocation": {
-       "mode": "standard",
-       "scope": { "paths": ["."], "includeUntracked": true }
-     }
-   }
-   ```
-
-   Narrow `scope.paths` when the settled Build write-set is smaller than `.`.
-   Use `uiMode: "headless"` only when the user or owner adapter requires it.
-5. From **this** git root, run the adapter `argv` exactly (expand nothing else):
-
-   ```bash
-   node ../plugins/pi-review-agents/bin/pi-review.mjs start \
-     --cwd . \
-     --json .acdd/artifacts/pi-review-request.json \
-     --no-wait --human
-   ```
-
-   Do **not** substitute “resident Pi” / interactive Pi session for this argv,
-   and do not re-run the same wrapped launch after a 120s wrapper kill — recover
-   the existing `reviewId` from status artifacts instead.
-6. Capture `reviewId`. Before claiming review started, read
-   `request/resolved.json`, `repository/review-workspace.json`, and
-   `status/current.json` under the plugin state for that id. Then keep
-   polling those / `pi-review status` on a **60–120s** cadence until terminal.
-   Unavailable reviewers are degraded coverage, never a clean pass.
-7. When the host is terminal, preserve raw responses and register with
-   `acdd review` (create author/reviewer UUIDs for the transcript). Do not
-   require a Pi scope that also covers `../planner/`.
-
-Dead templates — do **not** use:
-
-- `pi --print …` (that is Planner `contract-verify`, not Code review)
-- `node …/pi-review.mjs --print …` (CLI has no `--print` mode)
-- Searching the workspace for “how to run pi”
-- Launching or waiting on review inside lean-ctx’s default shell timeout
-
-Full CLI/lifecycle detail: workspace
-[`pi-review-agents`](../../../../plugins/pi-review-agents/skills/pi-review-agents/SKILL.md)
-skill (Reliable CLI → TUI). Prefer the adapter argv above when delivering
-`review/v1`.
+The `acdd-flow` coordinator launches the adapter's final-review roles natively
+in Kilo.
 
 ## Scope
 

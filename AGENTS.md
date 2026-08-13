@@ -46,17 +46,15 @@ Rules:
 
 ## Development workflow
 
-Method: [`acdd/AGENTS.md`](../acdd/AGENTS.md).
-ContextUnity procedure: [`contextunity-acdd`](.agents/skills/contextunity-acdd/SKILL.md)
-(pre-code evidence, testing, review, indexing, handoff).
+Method: global `acdd-flow` plus [`.acdd/kilo.yaml`](.acdd/kilo.yaml).
+ContextUnity guidance under [`.acdd/guidance/`](.acdd/guidance/) supplies
+pre-code evidence, testing, review, indexing, and handoff bindings.
 
-`review/v1` — open [`.acdd/review.yaml`](.acdd/review.yaml) first (do not search
-the repo for how to run Pi). Write `.acdd/artifacts/pi-review-request.json`, run
-that adapter `argv` from this git root **outside** the lean-ctx default shell
-timeout (native Shell / explicit `timeout_ms`; always `--no-wait`), poll
-`status` every 60–120s until terminal, verify status artifacts, then register
-with `acdd review`. Details:
-[`references/review.md`](.agents/skills/contextunity-acdd/references/review.md).
+`acdd-flow`'s coordinator orchestrates Build, Review, Test, Synthesis, and
+Handoff through the adapter's native Kilo role launches. The `acdd-kilo` plugin
+owns only the independent Contract verifier; it does not launch final
+reviewers or synthesis. Preserve each native review report and its
+single synthesized disposition. Details: [`.acdd/guidance/review.md`](.acdd/guidance/review.md).
 Do not require one Pi scope that also covers `../planner/` — that is
 `contract-verify` on the Planner side. Build write-set checks use this repo's
 git dirty paths under declared Inputs.
@@ -64,6 +62,11 @@ git dirty paths under declared Inputs.
 Planner status and gates follow the workspace Planner routine. Do not broad-grep
 Planner for orientation. Never mine or sync ContextUnity source/docs into
 MemPalace; Planner-only corpus sync uses the Planner `mempalace` skill.
+`mempalace-cu` is the repository-local ContextUnity palace view. Use search,
+KG queries, diary reads, and concise diary notes only. Treat retrieval as
+candidate historical/planning context and validate it against live Planner
+authority and source before relying on it. Do not treat it as Contract, review,
+or runtime evidence; do not mine, sync, mutate the KG, or add corpus drawers.
 
 Keep ordinary implementation and verification in the primary session. When
 staging or committing is explicitly authorized, load the shared
@@ -71,6 +74,9 @@ staging or committing is explicitly authorized, load the shared
 closing review findings, then load
 `.agents/skills/close-review-findings/ADDON.md`. Load `agent-instructions`
 before changing agent guidance.
+For `deferred-final-test`, after implementation review converges load global
+`test-contract-seam`, then
+[`.agents/skills/test-contract-seam/ADDON.md`](.agents/skills/test-contract-seam/ADDON.md).
 Repository-specific additions belong in `.agents/skills/<skill>/ADDON.md`; they
 must extend, not shadow, the global base skill.
 Run `./scripts/collect-llm-context.sh` after code/docs stabilize and before final

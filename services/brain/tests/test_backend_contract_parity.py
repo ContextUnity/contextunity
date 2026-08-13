@@ -5,6 +5,9 @@ from __future__ import annotations
 import asyncio
 import re
 import sqlite3
+import sys
+import threading
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -50,6 +53,7 @@ from contextunity.core.cell_source import (
 )
 from contextunity.core.permissions import Permissions
 from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
+from contextunity.core.types import JsonDict
 from contextunity.core.udb import (
     DebugCaseQuery,
     FaultOccurrence,
@@ -68,11 +72,13 @@ from contextunity.brain.core.config.main import (
     SourceLifecycleConfig,
 )
 from contextunity.brain.core.exceptions import (
+    BrainGraphError,
     BrainValidationError,
     SourceLifecycleStateError,
     SourceOperationConflictError,
     StaleSourceRevisionError,
 )
+from contextunity.brain.graph_enrichment import ImmutableSourceRevisionSnapshot
 from contextunity.brain.search_cells import (
     AuthorizedSearchScope,
     BrainSearchCellsStore,
@@ -80,12 +86,15 @@ from contextunity.brain.search_cells import (
 )
 from contextunity.brain.service.handlers import cell_write
 from contextunity.brain.service.handlers.cell_write import CellWriteHandlersMixin
-from contextunity.brain.source_lifecycle import SourceLifecycleUseCase
+from contextunity.brain.source_lifecycle import (
+    SourceLifecycleUseCase,
+    compose_source_lifecycle_use_case,
+)
 from contextunity.brain.storage.admin_factory import create_admin_ops
 from contextunity.brain.storage.contracts import BrainStorageProtocol
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.schema import build_rls_sql, build_schema_sql
-from contextunity.brain.storage.postgres.store.helpers import fetch_all
+from contextunity.brain.storage.postgres.store.helpers import PgConnection, fetch_all
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.brain.storage.sqlite.schema import SCHEMA_VERSION, build_core_ddl
 
@@ -207,7 +216,6 @@ async def _assert_production_handler_purge(
         )
     )
     set_core_config(configured)
-    monkeypatch.setattr(cell_write, "get_core_config", lambda: configured)
     monkeypatch.setattr(
         cell_write,
         "extract_token_from_context",
@@ -219,6 +227,7 @@ async def _assert_production_handler_purge(
     )
     service = _CellWriteService.__new__(_CellWriteService)
     service.storage = store
+    service.source_lifecycle_use_case = compose_source_lifecycle_use_case(store)
     service.embedder = None
     request = ContextUnit(
         payload={
@@ -1241,6 +1250,847 @@ async def test_sqlite_source_managed_cell_payload_is_immutable_but_embedding_is_
         connection.close()
 
 
+async def _create_snapshot_tamper_fixture(
+    store: SqliteBrainStore | PostgresBrainStore,
+    *,
+    tenant_id: str,
+) -> tuple[CellSourceResult, str | None, str, str, str]:
+    created = await store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=CellSourceSubject(tenant_id=tenant_id),
+            expected_revision_id=None,
+            source=KnowledgeSourceRef(source_key=f"tamper-source-{uuid4().hex}"),
+            scope_path="tamper.source",
+            visibility="tenant",
+            normalization_profile=NormalizationProfile(
+                profile_id="knowledge", profile_version="1.0.0"
+            ),
+            records=(
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="durable snapshot tamper proof",
+                    presentation=KnowledgePresentation(filename="tamper.txt"),
+                ),
+            ),
+        ),
+        producer_source_type="manual",
+    )
+    [cell] = await store.query_cells(tenant_id=tenant_id, scope_path="tamper.source")
+    if isinstance(store, SqliteBrainStore):
+        with store.get_sqlite_connection() as connection:
+            revision = connection.execute(
+                "SELECT manifest_hash FROM cell_source_revisions WHERE revision_id = ?",
+                (str(created.revision_id),),
+            ).fetchone()
+            manifest = connection.execute(
+                "SELECT reference_label FROM cell_source_revision_cells WHERE revision_id = ?",
+                (str(created.revision_id),),
+            ).fetchone()
+        assert revision is not None and isinstance(revision[0], str)
+        assert manifest is not None and (manifest[0] is None or isinstance(manifest[0], str))
+        assert isinstance(cell["content"], str)
+        assert isinstance(cell["scope_path"], str)
+        return created, manifest[0], revision[0], cell["content"], cell["scope_path"]
+
+    assert isinstance(store, PostgresBrainStore)
+    async with await store.tenant_connection(tenant_id) as connection:
+        rows = await fetch_all(
+            connection,
+            """
+            SELECT manifest.reference_label, revision.manifest_hash,
+                   cells.content, cells.scope_path::text AS scope_path
+            FROM cell_source_revision_cells AS manifest
+            JOIN cell_source_revisions AS revision ON revision.revision_id = manifest.revision_id
+            JOIN cells ON cells.id = manifest.cell_id
+            WHERE manifest.tenant_id = %(tenant_id)s
+              AND manifest.revision_id = %(revision_id)s
+            """,
+            {"tenant_id": tenant_id, "revision_id": str(created.revision_id)},
+        )
+    assert len(rows) == 1
+    reference_label = rows[0]["reference_label"]
+    manifest_hash = rows[0]["manifest_hash"]
+    content = rows[0]["content"]
+    scope_path = rows[0]["scope_path"]
+    assert reference_label is None or isinstance(reference_label, str)
+    assert isinstance(manifest_hash, str)
+    assert isinstance(content, str)
+    assert isinstance(scope_path, str)
+    return created, reference_label, manifest_hash, content, scope_path
+
+
+def _sqlite_lifecycle_trigger(name: str) -> str:
+    statement = next(
+        statement
+        for statement in build_core_ddl()
+        if f"CREATE TRIGGER IF NOT EXISTS {name}" in statement
+    )
+    return statement
+
+
+def _apply_sqlite_snapshot_tamper(
+    store: SqliteBrainStore,
+    *,
+    revision_id: UUID,
+    cell_id: str,
+    tamper: str,
+) -> None:
+    connection = store._get_connection()
+    try:
+        if tamper == "manifest_reference":
+            connection.execute("DROP TRIGGER IF EXISTS cell_source_revision_cells_no_update")
+            connection.execute(
+                "UPDATE cell_source_revision_cells SET reference_label = ? WHERE revision_id = ?",
+                ("tampered-reference", str(revision_id)),
+            )
+        elif tamper == "manifest_hash":
+            connection.execute("DROP TRIGGER IF EXISTS cell_source_revisions_no_update")
+            connection.execute(
+                "UPDATE cell_source_revisions SET manifest_hash = ? WHERE revision_id = ?",
+                ("tampered-manifest-hash", str(revision_id)),
+            )
+        elif tamper == "cell_content":
+            connection.execute("DROP TRIGGER IF EXISTS cells_source_managed_immutable_guard")
+            connection.execute(
+                "UPDATE cells SET content = ? WHERE id = ?",
+                ("tampered durable content", cell_id),
+            )
+        elif tamper == "cell_provenance":
+            connection.execute("DROP TRIGGER IF EXISTS cells_source_managed_immutable_guard")
+            connection.execute(
+                "UPDATE cells SET scope_path = ? WHERE id = ?",
+                ("tampered.scope", cell_id),
+            )
+        else:
+            raise AssertionError(f"Unknown snapshot tamper: {tamper}")
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def _restore_sqlite_snapshot_tamper(
+    store: SqliteBrainStore,
+    *,
+    revision_id: UUID,
+    cell_id: str,
+    reference_label: str | None,
+    manifest_hash: str,
+    content: str,
+    scope_path: str,
+    tamper: str,
+) -> None:
+    connection = store._get_connection()
+    try:
+        if tamper == "manifest_reference":
+            connection.execute("DROP TRIGGER IF EXISTS cell_source_revision_cells_no_update")
+            connection.execute(
+                "UPDATE cell_source_revision_cells SET reference_label = ? WHERE revision_id = ?",
+                (reference_label, str(revision_id)),
+            )
+            connection.execute(_sqlite_lifecycle_trigger("cell_source_revision_cells_no_update"))
+        elif tamper == "manifest_hash":
+            connection.execute("DROP TRIGGER IF EXISTS cell_source_revisions_no_update")
+            connection.execute(
+                "UPDATE cell_source_revisions SET manifest_hash = ? WHERE revision_id = ?",
+                (manifest_hash, str(revision_id)),
+            )
+            connection.execute(_sqlite_lifecycle_trigger("cell_source_revisions_no_update"))
+        elif tamper in {"cell_content", "cell_provenance"}:
+            connection.execute("DROP TRIGGER IF EXISTS cells_source_managed_immutable_guard")
+            connection.execute(
+                "UPDATE cells SET content = ?, scope_path = ? WHERE id = ?",
+                (content, scope_path, cell_id),
+            )
+            connection.execute(_sqlite_lifecycle_trigger("cells_source_managed_immutable_guard"))
+        else:
+            raise AssertionError(f"Unknown snapshot tamper: {tamper}")
+        connection.commit()
+        if tamper in {
+            "manifest_reference",
+            "manifest_hash",
+            "cell_content",
+            "cell_provenance",
+        }:
+            trigger_name = (
+                "cell_source_revision_cells_no_update"
+                if tamper == "manifest_reference"
+                else "cell_source_revisions_no_update"
+                if tamper == "manifest_hash"
+                else "cells_source_managed_immutable_guard"
+            )
+            assert (
+                connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = ?",
+                    (trigger_name,),
+                ).fetchone()[0]
+                == trigger_name
+            )
+    finally:
+        connection.close()
+
+
+async def _postgres_snapshot_mutation(
+    store: PostgresBrainStore,
+    *,
+    tenant_id: str,
+    statement: str,
+    params: dict[str, object],
+    disable_cell_guard: bool,
+) -> None:
+    from psycopg import AsyncConnection, sql
+
+    connection = await AsyncConnection.connect(store._dsn)
+    try:
+        await connection.execute(
+            sql.SQL("SET search_path TO {}, public").format(sql.Identifier(store.schema))
+        )
+        await connection.execute(
+            "SELECT set_config('app.current_tenant', %(tenant_id)s, true)",
+            {"tenant_id": tenant_id},
+        )
+        await connection.execute("SELECT set_config('app.current_user', '*', true)")
+        try:
+            if disable_cell_guard:
+                await connection.execute(
+                    "ALTER TABLE cells DISABLE TRIGGER cells_source_managed_immutable_guard"
+                )
+            mutation = await connection.execute(statement, params)
+            assert mutation.rowcount == 1
+            if disable_cell_guard:
+                await connection.execute(
+                    "ALTER TABLE cells ENABLE TRIGGER cells_source_managed_immutable_guard"
+                )
+            await connection.commit()
+        except BaseException:
+            await connection.rollback()
+            raise
+        if disable_cell_guard:
+            trigger = await connection.execute(
+                """
+                SELECT tgenabled FROM pg_trigger
+                WHERE tgname = 'cells_source_managed_immutable_guard'
+                """
+            )
+            assert await trigger.fetchone() == ("O",)
+    finally:
+        await connection.close()
+
+
+async def _assert_snapshot_tamper_rejected(
+    store: SqliteBrainStore | PostgresBrainStore,
+    *,
+    tenant_id: str,
+    tamper: str,
+) -> None:
+    (
+        created,
+        reference_label,
+        manifest_hash,
+        content,
+        scope_path,
+    ) = await _create_snapshot_tamper_fixture(store, tenant_id=tenant_id)
+    [cell] = await store.query_cells(tenant_id=tenant_id, scope_path="tamper.source")
+    cell_id = str(cell["id"])
+    if isinstance(store, SqliteBrainStore):
+        try:
+            _apply_sqlite_snapshot_tamper(
+                store,
+                revision_id=created.revision_id,
+                cell_id=cell_id,
+                tamper=tamper,
+            )
+            with pytest.raises(BrainGraphError, match=_snapshot_tamper_message(tamper)):
+                await store.read_immutable_source_revision(
+                    tenant_id=tenant_id,
+                    source_id=created.source_id,
+                    source_revision_id=created.revision_id,
+                )
+        finally:
+            _restore_sqlite_snapshot_tamper(
+                store,
+                revision_id=created.revision_id,
+                cell_id=cell_id,
+                reference_label=reference_label,
+                manifest_hash=manifest_hash,
+                content=content,
+                scope_path=scope_path,
+                tamper=tamper,
+            )
+        return
+
+    assert isinstance(store, PostgresBrainStore)
+    if tamper == "manifest_reference":
+        statement = (
+            "UPDATE cell_source_revision_cells SET reference_label = %(value)s "
+            "WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
+        )
+        params = {
+            "value": "tampered-reference",
+            "tenant_id": tenant_id,
+            "revision_id": str(created.revision_id),
+        }
+        disable_cell_guard = False
+    elif tamper == "manifest_hash":
+        statement = (
+            "UPDATE cell_source_revisions SET manifest_hash = %(value)s "
+            "WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
+        )
+        params = {
+            "value": "tampered-manifest-hash",
+            "tenant_id": tenant_id,
+            "revision_id": str(created.revision_id),
+        }
+        disable_cell_guard = False
+    elif tamper == "cell_content":
+        statement = "UPDATE cells SET content = %(value)s WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
+        params = {"value": "tampered durable content", "tenant_id": tenant_id, "cell_id": cell_id}
+        disable_cell_guard = True
+    elif tamper == "cell_provenance":
+        statement = "UPDATE cells SET scope_path = %(value)s::ltree WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
+        params = {"value": "tampered.scope", "tenant_id": tenant_id, "cell_id": cell_id}
+        disable_cell_guard = True
+    else:
+        raise AssertionError(f"Unknown snapshot tamper: {tamper}")
+    await _postgres_snapshot_mutation(
+        store,
+        tenant_id=tenant_id,
+        statement=statement,
+        params=params,
+        disable_cell_guard=disable_cell_guard,
+    )
+    try:
+        with pytest.raises(BrainGraphError, match=_snapshot_tamper_message(tamper)):
+            await store.read_immutable_source_revision(
+                tenant_id=tenant_id,
+                source_id=created.source_id,
+                source_revision_id=created.revision_id,
+            )
+    finally:
+        if tamper == "manifest_reference":
+            statement = (
+                "UPDATE cell_source_revision_cells SET reference_label = %(value)s "
+                "WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
+            )
+            params = {
+                "value": reference_label,
+                "tenant_id": tenant_id,
+                "revision_id": str(created.revision_id),
+            }
+            disable_cell_guard = False
+        elif tamper == "manifest_hash":
+            statement = (
+                "UPDATE cell_source_revisions SET manifest_hash = %(value)s "
+                "WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
+            )
+            params = {
+                "value": manifest_hash,
+                "tenant_id": tenant_id,
+                "revision_id": str(created.revision_id),
+            }
+            disable_cell_guard = False
+        elif tamper == "cell_content":
+            statement = "UPDATE cells SET content = %(value)s WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
+            params = {"value": content, "tenant_id": tenant_id, "cell_id": cell_id}
+            disable_cell_guard = True
+        else:
+            statement = "UPDATE cells SET scope_path = %(value)s::ltree WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
+            params = {"value": scope_path, "tenant_id": tenant_id, "cell_id": cell_id}
+            disable_cell_guard = True
+        await _postgres_snapshot_mutation(
+            store,
+            tenant_id=tenant_id,
+            statement=statement,
+            params=params,
+            disable_cell_guard=disable_cell_guard,
+        )
+
+
+def _snapshot_tamper_message(tamper: str) -> str:
+    if tamper in {"manifest_reference", "manifest_hash"}:
+        return r"^Source snapshot manifest hash is invalid$"
+    if tamper == "cell_content":
+        return r"^Source snapshot Cell content hash is invalid$"
+    if tamper == "cell_provenance":
+        return r"^Source snapshot Cell provenance is invalid$"
+    raise AssertionError(f"Unknown snapshot tamper: {tamper}")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tamper",
+    ("manifest_reference", "manifest_hash", "cell_content", "cell_provenance"),
+)
+async def test_sqlite_immutable_source_reread_rejects_durable_tamper(
+    sqlite_store: SqliteBrainStore,
+    tamper: str,
+) -> None:
+    await _assert_snapshot_tamper_rejected(
+        sqlite_store,
+        tenant_id=f"sqlite-tamper-{uuid4().hex}",
+        tamper=tamper,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tamper",
+    ("manifest_reference", "manifest_hash", "cell_content", "cell_provenance"),
+)
+async def test_postgres_immutable_source_reread_rejects_durable_tamper(
+    postgres_store: PostgresBrainStore,
+    tamper: str,
+) -> None:
+    await _assert_snapshot_tamper_rejected(
+        postgres_store,
+        tenant_id=f"postgres-tamper-{uuid4().hex}",
+        tamper=tamper,
+    )
+
+
+@pytest.mark.asyncio
+async def test_postgres_immutable_source_reread_holds_replacement_lock(
+    brain_test_dsn: str,
+    postgres_store: PostgresBrainStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from psycopg import AsyncConnection
+
+    from contextunity.brain.storage.postgres.store import (
+        source_lifecycle_ingest,
+        source_lifecycle_snapshot,
+    )
+
+    tenant_id = f"postgres-snapshot-lock-{uuid4().hex}"
+    source = KnowledgeSourceRef(source_key=f"snapshot-lock-{uuid4().hex}")
+    first_command = CellSourceCommand(
+        operation_id=uuid4(),
+        subject=CellSourceSubject(tenant_id=tenant_id),
+        expected_revision_id=None,
+        source=source,
+        scope_path="snapshot.lock",
+        visibility="tenant",
+        normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
+        records=(
+            CellSourceRecord(
+                record_key="root",
+                search_text="snapshot lock A",
+                presentation=KnowledgePresentation(filename="snapshot-lock.txt"),
+            ),
+        ),
+    )
+    accepted = await postgres_store.apply_cell_source_command(
+        command=first_command,
+        producer_source_type="manual",
+    )
+    replacement = first_command.model_copy(
+        update={
+            "operation_id": uuid4(),
+            "expected_revision_id": accepted.revision_id,
+            "records": (
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="snapshot lock B",
+                    presentation=KnowledgePresentation(filename="snapshot-lock.txt"),
+                ),
+            ),
+        }
+    )
+    contender = PostgresBrainStore(
+        dsn=brain_test_dsn,
+        schema=postgres_store.schema,
+        pool_min_size=1,
+        pool_max_size=1,
+    )
+    monitor = await AsyncConnection.connect(brain_test_dsn, autocommit=True)
+    reader_lookup = asyncio.Event()
+    contender_lookup = asyncio.Event()
+    release_reader = asyncio.Event()
+    reader_backend_pid: int | None = None
+    contender_backend_pid: int | None = None
+    original_fetch_all = source_lifecycle_snapshot.fetch_all
+    original_contender_fetch_all = source_lifecycle_ingest.fetch_all
+
+    async def paused_snapshot_source_lookup(
+        conn: PgConnection,
+        query: str,
+        params: Mapping[str, object],
+    ) -> list[JsonDict]:
+        nonlocal reader_backend_pid
+        result = await original_fetch_all(conn, query, params)
+        statement = query
+        if "FROM cell_sources" in statement and "FOR NO KEY UPDATE" in statement:
+            pid_result = await conn.execute("SELECT pg_backend_pid()")
+            pid_row = await pid_result.fetchone()
+            if not pid_row or not isinstance(pid_row[0], int):
+                raise AssertionError("reader backend PID was not reported by PostgreSQL")
+            reader_backend_pid = pid_row[0]
+            reader_lookup.set()
+            await release_reader.wait()
+        return result
+
+    async def captured_contender_source_lookup(
+        conn: PgConnection,
+        query: str,
+        params: Mapping[str, object],
+    ) -> list[JsonDict]:
+        nonlocal contender_backend_pid
+        statement = query
+        if "FROM cell_sources" in statement and "FOR UPDATE" in statement:
+            pid_result = await conn.execute("SELECT pg_backend_pid()")
+            pid_row = await pid_result.fetchone()
+            if not pid_row or not isinstance(pid_row[0], int):
+                raise AssertionError("contender backend PID was not reported by PostgreSQL")
+            contender_backend_pid = pid_row[0]
+            contender_lookup.set()
+        return await original_contender_fetch_all(conn, query, params)
+
+    monkeypatch.setattr(
+        source_lifecycle_snapshot,
+        "fetch_all",
+        paused_snapshot_source_lookup,
+    )
+    monkeypatch.setattr(source_lifecycle_ingest, "fetch_all", captured_contender_source_lookup)
+    reader_task = asyncio.create_task(
+        postgres_store.read_immutable_source_revision(
+            tenant_id=tenant_id,
+            source_id=accepted.source_id,
+            source_revision_id=accepted.revision_id,
+        )
+    )
+    replacement_task: asyncio.Task[CellSourceResult] | None = None
+    try:
+        await asyncio.wait_for(reader_lookup.wait(), timeout=5)
+        replacement_task = asyncio.create_task(
+            contender.apply_cell_source_command(
+                command=replacement,
+                producer_source_type="manual",
+            )
+        )
+        try:
+            await asyncio.wait_for(asyncio.shield(replacement_task), timeout=0.2)
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("replacement committed before the snapshot lock was released")
+
+        await asyncio.wait_for(contender_lookup.wait(), timeout=5)
+        assert reader_backend_pid is not None
+        assert contender_backend_pid is not None
+        blocked = False
+        async with asyncio.timeout(5):
+            while not blocked:
+                cursor = await monitor.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM pg_stat_activity AS activity
+                        WHERE activity.pid = %(contender_pid)s
+                          AND activity.wait_event_type = 'Lock'
+                          AND activity.state = 'active'
+                          AND activity.query ILIKE '%%FROM cell_sources%%'
+                          AND activity.query ILIKE '%%FOR UPDATE%%'
+                          AND %(reader_pid)s = ANY(pg_blocking_pids(activity.pid))
+                    )
+                    """,
+                    {
+                        "contender_pid": contender_backend_pid,
+                        "reader_pid": reader_backend_pid,
+                    },
+                )
+                row = await cursor.fetchone()
+                blocked = bool(row and row[0])
+                if not blocked:
+                    await asyncio.sleep(0)
+        assert not replacement_task.done()
+
+        release_reader.set()
+        snapshot, replaced = await asyncio.wait_for(
+            asyncio.gather(reader_task, replacement_task), timeout=5
+        )
+        assert snapshot.members[0].content == "snapshot lock A"
+        assert replaced.revision_id != accepted.revision_id
+        current = await postgres_store.query_cells(
+            tenant_id=tenant_id,
+            scope_path="snapshot.lock",
+        )
+        assert [row["content"] for row in current] == ["snapshot lock B"]
+    finally:
+        release_reader.set()
+        tasks = (reader_task, replacement_task)
+        for task in tasks:
+            if task is not None and not task.done():
+                task.cancel()
+        await asyncio.gather(*(task for task in tasks if task is not None), return_exceptions=True)
+        monkeypatch.setattr(source_lifecycle_snapshot, "fetch_all", original_fetch_all)
+        await monitor.close()
+        await contender.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_immutable_source_reread_holds_replacement_lock(
+    sqlite_store: SqliteBrainStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SQLite rereads hold the source head stable until their transaction commits.
+
+    Sensitivity mutation: changing the reader's ``BEGIN IMMEDIATE`` to deferred
+    ``BEGIN`` lets the replacement commit while the reader is paused.
+    """
+
+    class CursorProxy:
+        def __init__(
+            self,
+            cursor: sqlite3.Cursor,
+            *,
+            after_begin: threading.Event | None = None,
+            before_begin: threading.Event | None = None,
+            release: threading.Event | None = None,
+        ) -> None:
+            self._cursor = cursor
+            self._after_begin = after_begin
+            self._before_begin = before_begin
+            self._release = release
+
+        def execute(
+            self,
+            statement: str,
+            parameters: tuple[object, ...] = (),
+        ) -> sqlite3.Cursor:
+            normalized = " ".join(statement.split()).upper()
+            if normalized in {"BEGIN", "BEGIN IMMEDIATE"}:
+                if self._before_begin is not None:
+                    self._before_begin.set()
+                result = self._cursor.execute(statement, parameters)
+                if self._after_begin is not None:
+                    self._after_begin.set()
+                if self._release is not None:
+                    self._release.wait()
+                return result
+            return self._cursor.execute(statement, parameters)
+
+        def executemany(
+            self,
+            statement: str,
+            parameters: list[tuple[object, ...]],
+        ) -> sqlite3.Cursor:
+            return self._cursor.executemany(statement, parameters)
+
+        def fetchone(self) -> sqlite3.Row | None:
+            return self._cursor.fetchone()
+
+        def fetchall(self) -> list[sqlite3.Row]:
+            return self._cursor.fetchall()
+
+    class ConnectionProxy:
+        def __init__(self, connection: sqlite3.Connection, cursor: CursorProxy) -> None:
+            self._connection = connection
+            self._cursor = cursor
+
+        def cursor(self) -> CursorProxy:
+            return self._cursor
+
+        def execute(
+            self,
+            statement: str,
+            parameters: tuple[object, ...] = (),
+        ) -> sqlite3.Cursor:
+            return self._connection.execute(statement, parameters)
+
+        def commit(self) -> None:
+            self._connection.commit()
+
+        def rollback(self) -> None:
+            self._connection.rollback()
+
+        def close(self) -> None:
+            self._connection.close()
+
+    tenant_id = f"sqlite-snapshot-lock-{uuid4().hex}"
+    source = KnowledgeSourceRef(source_key=f"snapshot-lock-{uuid4().hex}")
+    first_command = CellSourceCommand(
+        operation_id=uuid4(),
+        subject=CellSourceSubject(tenant_id=tenant_id),
+        expected_revision_id=None,
+        source=source,
+        scope_path="snapshot.lock",
+        visibility="tenant",
+        normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
+        records=(
+            CellSourceRecord(
+                record_key="root",
+                search_text="snapshot lock A",
+                presentation=KnowledgePresentation(filename="snapshot-lock.txt"),
+            ),
+        ),
+    )
+    accepted = await asyncio.to_thread(
+        asyncio.run,
+        sqlite_store.apply_cell_source_command(
+            command=first_command,
+            producer_source_type="manual",
+        ),
+    )
+    replacement = first_command.model_copy(
+        update={
+            "operation_id": uuid4(),
+            "expected_revision_id": accepted.revision_id,
+            "records": (
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="snapshot lock B",
+                    presentation=KnowledgePresentation(filename="snapshot-lock.txt"),
+                ),
+            ),
+        }
+    )
+    contender = await asyncio.to_thread(
+        SqliteBrainStore,
+        db_path=str(sqlite_store.db_path),
+        vector_dim=sqlite_store.vector_dim,
+    )
+    reader_after_begin = threading.Event()
+    contender_before_begin = threading.Event()
+    contender_after_begin = threading.Event()
+    release_reader = threading.Event()
+    reader_connection: sqlite3.Connection | None = None
+    contender_connection: sqlite3.Connection | None = None
+    reader_task: asyncio.Task[ImmutableSourceRevisionSnapshot] | None = None
+    replacement_task: asyncio.Task[CellSourceResult] | None = None
+    original_reader_connection = sqlite_store._get_connection
+    original_contender_connection = contender._get_connection
+
+    def open_with_busy_timeout(
+        opener: Callable[[], sqlite3.Connection],
+    ) -> sqlite3.Connection:
+        connection = opener()
+        connection.execute("PRAGMA busy_timeout = 5000")
+        return connection
+
+    try:
+        reader_connection = await asyncio.to_thread(
+            open_with_busy_timeout,
+            original_reader_connection,
+        )
+        contender_connection = await asyncio.to_thread(
+            open_with_busy_timeout,
+            original_contender_connection,
+        )
+        reader_cursor = CursorProxy(
+            reader_connection.cursor(),
+            after_begin=reader_after_begin,
+            release=release_reader,
+        )
+        contender_cursor = CursorProxy(
+            contender_connection.cursor(),
+            before_begin=contender_before_begin,
+            after_begin=contender_after_begin,
+        )
+        assert reader_connection is not None
+        assert contender_connection is not None
+        monkeypatch.setattr(
+            sqlite_store,
+            "_get_connection",
+            lambda: ConnectionProxy(reader_connection, reader_cursor),
+        )
+        monkeypatch.setattr(
+            contender,
+            "_get_connection",
+            lambda: ConnectionProxy(contender_connection, contender_cursor),
+        )
+
+        reader_task = asyncio.create_task(
+            asyncio.to_thread(
+                asyncio.run,
+                sqlite_store.read_immutable_source_revision(
+                    tenant_id=tenant_id,
+                    source_id=accepted.source_id,
+                    source_revision_id=accepted.revision_id,
+                ),
+            )
+        )
+        reader_acquired = await asyncio.wait_for(
+            asyncio.to_thread(reader_after_begin.wait, 5),
+            timeout=6,
+        )
+        assert reader_acquired, "reader did not acquire its transaction before timeout"
+        replacement_task = asyncio.create_task(
+            asyncio.to_thread(
+                asyncio.run,
+                contender.apply_cell_source_command(
+                    command=replacement,
+                    producer_source_type="manual",
+                ),
+            )
+        )
+        contender_reached_begin = await asyncio.wait_for(
+            asyncio.to_thread(contender_before_begin.wait, 5),
+            timeout=6,
+        )
+        assert contender_reached_begin, "contender did not reach its begin before timeout"
+        assert not contender_after_begin.is_set()
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(replacement_task), timeout=0.2)
+        assert not replacement_task.done()
+
+        release_reader.set()
+        snapshot, replaced = await asyncio.wait_for(
+            asyncio.shield(asyncio.gather(reader_task, replacement_task)),
+            timeout=5,
+        )
+        assert snapshot.members[0].content == "snapshot lock A"
+        assert snapshot.source_revision_id == accepted.revision_id
+        assert replaced.revision_id != accepted.revision_id
+        assert replaced.previous_revision_id == accepted.revision_id
+        monkeypatch.undo()
+        current = await asyncio.to_thread(
+            asyncio.run,
+            sqlite_store.query_cells(tenant_id=tenant_id, scope_path="snapshot.lock"),
+        )
+        assert [row["content"] for row in current] == ["snapshot lock B"]
+    finally:
+        release_reader.set()
+        primary_error = sys.exc_info()[1]
+        tasks = tuple(task for task in (reader_task, replacement_task) if task is not None)
+        cleanup_errors: list[BaseException] = []
+        pending_tasks = set(tasks)
+        if tasks:
+            _, pending_tasks = await asyncio.wait(tasks, timeout=5)
+            if pending_tasks:
+                cleanup_errors.append(
+                    TimeoutError("SQLite lock worker cleanup did not finish before timeout")
+                )
+                _, pending_tasks = await asyncio.wait(tasks)
+            for task in tasks:
+                try:
+                    task.result()
+                except BaseException as error:
+                    if error is not primary_error:
+                        cleanup_errors.append(error)
+
+        if not pending_tasks:
+            if reader_connection is not None:
+                try:
+                    reader_connection.close()
+                except BaseException as error:
+                    cleanup_errors.append(error)
+            if contender_connection is not None:
+                try:
+                    contender_connection.close()
+                except BaseException as error:
+                    cleanup_errors.append(error)
+            try:
+                await contender.close()
+            except BaseException as error:
+                cleanup_errors.append(error)
+
+        if cleanup_errors:
+            errors = [error for error in (primary_error, *cleanup_errors) if error is not None]
+            if len(errors) == 1:
+                raise errors[0]
+            raise BaseExceptionGroup("SQLite lock regression cleanup failed", errors)
+
+
 @pytest.mark.asyncio
 async def test_postgres_concurrent_first_create_replays_exact_operation(
     brain_test_dsn: str,
@@ -1248,7 +2098,7 @@ async def test_postgres_concurrent_first_create_replays_exact_operation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Concurrent first creation with one operation returns one applied receipt and replay."""
-    from contextunity.brain.storage.postgres.store import source_lifecycle
+    from contextunity.brain.storage.postgres.store import source_lifecycle_ingest
 
     tenant_id = f"postgres-concurrent-{uuid4().hex}"
     command = CellSourceCommand(
@@ -1277,7 +2127,7 @@ async def test_postgres_concurrent_first_create_replays_exact_operation(
         pool_max_size=1,
     )
     barrier = asyncio.Barrier(2)
-    original_fetch_all = source_lifecycle.fetch_all
+    original_fetch_all = source_lifecycle_ingest.fetch_all
 
     async def synchronized_source_lookup(*args: object, **kwargs: object) -> object:
         statement = str(args[1])
@@ -1289,7 +2139,7 @@ async def test_postgres_concurrent_first_create_replays_exact_operation(
             await barrier.wait()
         return await original_fetch_all(*args, **kwargs)
 
-    monkeypatch.setattr(source_lifecycle, "fetch_all", synchronized_source_lookup)
+    monkeypatch.setattr(source_lifecycle_ingest, "fetch_all", synchronized_source_lookup)
     try:
         first, second = await asyncio.gather(
             postgres_store.apply_cell_source_command(
@@ -1352,7 +2202,7 @@ async def test_postgres_concurrent_operation_reuse_with_different_commands_is_ty
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Different commands sharing an operation UUID conflict without partial state."""
-    from contextunity.brain.storage.postgres.store import source_lifecycle
+    from contextunity.brain.storage.postgres.store import source_lifecycle_ingest
 
     tenant_id = f"postgres-operation-conflict-{uuid4().hex}"
     operation_id = uuid4()
@@ -1385,7 +2235,7 @@ async def test_postgres_concurrent_operation_reuse_with_different_commands_is_ty
         pool_max_size=1,
     )
     barrier = asyncio.Barrier(2)
-    original_fetch_all = source_lifecycle.fetch_all
+    original_fetch_all = source_lifecycle_ingest.fetch_all
 
     async def synchronized_source_lookup(*args: object, **kwargs: object) -> object:
         statement = str(args[1])
@@ -1397,7 +2247,7 @@ async def test_postgres_concurrent_operation_reuse_with_different_commands_is_ty
             await barrier.wait()
         return await original_fetch_all(*args, **kwargs)
 
-    monkeypatch.setattr(source_lifecycle, "fetch_all", synchronized_source_lookup)
+    monkeypatch.setattr(source_lifecycle_ingest, "fetch_all", synchronized_source_lookup)
     try:
         results = await asyncio.gather(
             postgres_store.apply_cell_source_command(
@@ -1437,7 +2287,7 @@ async def test_postgres_concurrent_delete_replays_exact_operation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Concurrent DeleteDocument CAS calls return one deletion receipt and one replay."""
-    from contextunity.brain.storage.postgres.store import source_lifecycle
+    from contextunity.brain.storage.postgres.store import source_lifecycle_delete
 
     tenant_id = f"postgres-delete-replay-{uuid4().hex}"
     source = KnowledgeSourceRef(source_key=f"delete-replay-{uuid4().hex}")
@@ -1478,7 +2328,7 @@ async def test_postgres_concurrent_delete_replays_exact_operation(
         pool_max_size=1,
     )
     barrier = asyncio.Barrier(2)
-    original_fetch_all = source_lifecycle.fetch_all
+    original_fetch_all = source_lifecycle_delete.fetch_all
 
     async def synchronized_delete_lookup(*args: object, **kwargs: object) -> object:
         statement = str(args[1])
@@ -1490,7 +2340,7 @@ async def test_postgres_concurrent_delete_replays_exact_operation(
             await barrier.wait()
         return await original_fetch_all(*args, **kwargs)
 
-    monkeypatch.setattr(source_lifecycle, "fetch_all", synchronized_delete_lookup)
+    monkeypatch.setattr(source_lifecycle_delete, "fetch_all", synchronized_delete_lookup)
     try:
         first, second = await asyncio.gather(
             postgres_store.delete_cell_source(
@@ -1610,6 +2460,87 @@ async def _assert_accepted_current_enqueues_before_a_following_replacement(
     assert replay.revision_id == accepted.revision_id
     assert len(claims) == 1
     assert claims[0].job.ref.source_revision_id == accepted.revision_id
+
+
+async def _assert_graph_job_binds_to_reread_snapshot(
+    store: BrainStorageProtocol,
+    *,
+    tenant_id: str,
+) -> None:
+    command = CellSourceCommand(
+        operation_id=uuid4(),
+        subject=CellSourceSubject(tenant_id=tenant_id),
+        expected_revision_id=None,
+        source=VideoSourceRef(video_id=f"video-{uuid4().hex}"),
+        scope_path="graph.snapshot_digest",
+        visibility="tenant",
+        normalization_profile=NormalizationProfile(profile_id="video", profile_version="1.0.0"),
+        records=(
+            CellSourceRecord(
+                record_key="presentation",
+                search_text="revision-bound video source",
+                presentation=VideoPresentation(
+                    video_id="video-proof",
+                    video_name="Presentation title",
+                    video_url="https://video.example/presentation",
+                    timestamp="12:34",
+                ),
+            ),
+        ),
+    )
+    reset_core_config()
+    try:
+        set_core_config(BrainConfig(graph_enrichment=GraphEnrichmentConfig(enabled=True)))
+        accepted = await SourceLifecycleUseCase(store).ingest(
+            command=command,
+            producer_source_type="manual",
+        )
+    finally:
+        reset_core_config()
+
+    claims = await store.claim_graph_enrichment_jobs(
+        tenant_id=tenant_id,
+        limit=1,
+        claimant_id="snapshot-digest-test",
+        lease_ttl_seconds=60,
+    )
+    assert len(claims) == 1
+    snapshot = await store.read_immutable_source_revision(
+        tenant_id=tenant_id,
+        source_id=accepted.source_id,
+        source_revision_id=accepted.revision_id,
+    )
+    assert claims[0].job.ref.snapshot_digest == snapshot.snapshot_digest()
+    [member] = snapshot.members
+    assert (
+        member.title,
+        member.reference_label,
+        member.reference_locator,
+        member.reference_anchor,
+    ) == (
+        "Presentation title",
+        "Presentation title",
+        "https://video.example/presentation",
+        "12:34",
+    )
+
+
+@pytest.mark.asyncio
+async def test_sqlite_graph_job_binds_to_reread_snapshot(sqlite_store: SqliteBrainStore) -> None:
+    await _assert_graph_job_binds_to_reread_snapshot(
+        sqlite_store,
+        tenant_id=f"sqlite-snapshot-digest-{uuid4().hex}",
+    )
+
+
+@pytest.mark.asyncio
+async def test_postgres_graph_job_binds_to_reread_snapshot(
+    postgres_store: PostgresBrainStore,
+) -> None:
+    await _assert_graph_job_binds_to_reread_snapshot(
+        postgres_store,
+        tenant_id=f"postgres-snapshot-digest-{uuid4().hex}",
+    )
 
 
 @pytest.mark.asyncio
