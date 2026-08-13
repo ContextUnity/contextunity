@@ -4,9 +4,9 @@ Use this workflow before starting any new feature design or large refactor to st
 
 ## Core Rules
 
-1.  **Read Before Grilling**: Always run `contextunity-rescan-rule` first to ensure you have the most up-to-date context on the codebase state, active ADRs, and plans.
+1.  **Read Before Grilling**: Read the approved Planner architecture plan, affected ADRs, the nearest `AGENTS.md`, and use `contextunity-code-map` for bounded source orientation before assessing a design.
 2.  **Socratic Review**: Ask yourself (or the user) pointed, one-at-a-time questions to stress-test the proposal. Do not proceed until you have explicit answers.
-3.  **Durable Documentation**: As decisions are made, immediately update the glossary in `CONTEXT.md` or create a new ADR under `docs/architecture/adr/`.
+3.  **Durable Documentation**: Record durable decisions in the authoritative Planner task or create a new ADR under `docs/adr/`.
 
 ## Grilling Checklist
 
@@ -16,9 +16,9 @@ Use this workflow before starting any new feature design or large refactor to st
 *   How should the system behave under each failure mode (e.g., fail closed, retry, fallback)?
 
 ### 2. Domain & Language Alignment
-*   Does this introduction match the existing vocabulary in `CONTEXT.md`?
+*   Does this introduction match the existing Planner and ADR vocabulary?
 *   Are we introducing overlapping concepts (e.g., using "account" instead of the repository's standard "tenant")?
-*   If new domain concepts are introduced, write them to `CONTEXT.md` first.
+*   If new domain concepts are introduced, record them in the authoritative Planner task or ADR.
 
 ### 3. Boundary & Security Check
 *   How does the `ContextToken` authorize this execution path?

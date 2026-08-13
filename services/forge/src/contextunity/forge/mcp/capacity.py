@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import fcntl
 import os
 import stat
@@ -16,6 +17,14 @@ import mcp.types as mt
 from contextunity.core.exceptions import ContextUnityError, register_error
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import ToolResult
+
+from contextunity.forge.mcp.admission_queue import (
+    acquire_generic_global,
+    claim_snapshot_global,
+    complete_snapshot_ticket_cleanup,
+    discard_snapshot_ticket,
+    enqueue_snapshot_ticket,
+)
 
 if TYPE_CHECKING:
     from contextunity.forge.config import ForgeConfig
@@ -50,6 +59,19 @@ TOOL_RESOURCE_CLASSES = MappingProxyType(
         "subscribe_workspace_job": ToolResourceClass.STANDARD,
         "read_workspace_job_events": ToolResourceClass.LONG_POLL,
         "acknowledge_workspace_job_events": ToolResourceClass.STANDARD,
+        "worktree": ToolResourceClass.HEAVY,
+    }
+)
+
+
+SNAPSHOT_QUERY_TOOLS: Final = frozenset(
+    {
+        "code_map_query",
+        "code_map_explain",
+        "code_map_inspect",
+        "code_map_impact",
+        "code_map_overview",
+        "code_map_analyze",
     }
 )
 
@@ -262,28 +284,88 @@ class McpCapacityAdmission:
         descriptors: list[int] = []
         try:
             _assert_capacity_profile(directory_fd, self.settings)
-            global_descriptor = _acquire_slot(directory_fd, "global", self.settings.global_limit)
+            global_descriptor = acquire_generic_global(
+                directory_fd,
+                lambda: _acquire_slot(directory_fd, "global", self.settings.global_limit),
+                ForgeMcpAdmissionStateError,
+            )
             if global_descriptor is None:
                 raise ForgeMcpCapacityError()
             descriptors.append(global_descriptor)
             if resource_class is ToolResourceClass.STANDARD:
                 return AdmissionLease(descriptors)
-            prefix, limit = (
-                ("heavy", self.settings.heavy_limit)
-                if resource_class is ToolResourceClass.HEAVY
-                else ("long-poll", self.settings.long_poll_limit)
-            )
-            class_descriptor = _acquire_slot(directory_fd, prefix, limit)
-            if class_descriptor is None:
-                AdmissionLease(descriptors).release()
-                raise ForgeMcpCapacityError()
-            descriptors.append(class_descriptor)
+            if resource_class is ToolResourceClass.HEAVY:
+                class_descriptor = _acquire_slot(directory_fd, "heavy", self.settings.heavy_limit)
+                if class_descriptor is None:
+                    AdmissionLease(descriptors).release()
+                    raise ForgeMcpCapacityError()
+                descriptors.append(class_descriptor)
+            elif resource_class is ToolResourceClass.LONG_POLL:
+                class_descriptor = _acquire_slot(
+                    directory_fd,
+                    "long-poll",
+                    self.settings.long_poll_limit,
+                )
+                if class_descriptor is None:
+                    AdmissionLease(descriptors).release()
+                    raise ForgeMcpCapacityError()
+                descriptors.append(class_descriptor)
             return AdmissionLease(descriptors)
         except BaseException:
             AdmissionLease(descriptors).release()
             raise
         finally:
             os.close(directory_fd)
+
+    async def acquire_for_request(self, tool_name: str) -> AdmissionLease:
+        if tool_name not in SNAPSHOT_QUERY_TOOLS:
+            return self.acquire(tool_name)
+        if sys.platform != "linux":
+            raise ForgeMcpAdmissionStateError()
+        delay = 0.01
+        ticket: str | None = None
+        try:
+            while True:
+                directory_fd = _open_admission_directory(self.settings.runtime_dir)
+                try:
+                    _assert_capacity_profile(directory_fd, self.settings)
+                    if ticket is None:
+                        ticket = enqueue_snapshot_ticket(directory_fd, ForgeMcpAdmissionStateError)
+                    if ticket is not None:
+                        global_descriptor = claim_snapshot_global(
+                            directory_fd,
+                            ticket,
+                            lambda: _acquire_slot(
+                                directory_fd,
+                                "global",
+                                self.settings.global_limit,
+                            ),
+                            ForgeMcpAdmissionStateError,
+                        )
+                        if global_descriptor is not None:
+                            ticket = None
+                            return AdmissionLease([global_descriptor])
+                finally:
+                    os.close(directory_fd)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 0.1)
+        finally:
+            if ticket is not None:
+                ticket_name = ticket
+
+                def discard() -> bool:
+                    directory_fd = _open_admission_directory(self.settings.runtime_dir)
+                    try:
+                        _assert_capacity_profile(directory_fd, self.settings)
+                        return discard_snapshot_ticket(
+                            directory_fd,
+                            ticket_name,
+                            ForgeMcpAdmissionStateError,
+                        )
+                    finally:
+                        os.close(directory_fd)
+
+                await complete_snapshot_ticket_cleanup(discard)
 
 
 class ForgeMcpCapacityMiddleware(Middleware):
@@ -298,7 +380,7 @@ class ForgeMcpCapacityMiddleware(Middleware):
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
         tool_name = getattr(context.message, "name", "") or ""
-        lease = self.admission.acquire(tool_name)
+        lease = await self.admission.acquire_for_request(tool_name)
         try:
             return await call_next(context)
         finally:
@@ -312,6 +394,7 @@ __all__ = [
     "ForgeMcpCapacityProfileError",
     "ForgeMcpCapacityMiddleware",
     "McpCapacityAdmission",
+    "SNAPSHOT_QUERY_TOOLS",
     "TOOL_RESOURCE_CLASSES",
     "ToolResourceClass",
 ]

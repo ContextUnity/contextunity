@@ -16,6 +16,18 @@ from typing import NoReturn
 import pytest
 
 
+def _forge_document_contract_symbols_available() -> bool:
+    from contextunity.forge.documentation import models
+
+    return all(
+        hasattr(models, name)
+        for name in (
+            "DOCUMENTATION_NORMALIZATION_PROFILE_ID",
+            "DOCUMENTATION_NORMALIZATION_PROFILE_VERSION",
+        )
+    )
+
+
 def _disabled_secret_config() -> SimpleNamespace:
     return SimpleNamespace(
         shield=SimpleNamespace(enabled=False, url=""),
@@ -265,10 +277,15 @@ def test_dedicated_local_mcp_disables_shared_redis_dependency(
     )
     monkeypatch.setattr("contextunity.cli.config.get_cli_config", lambda: config)
     monkeypatch.setattr("contextunity.cli.local.dev_mode.dev_mode_enabled", lambda: False)
+    workspace_root = Path("/canonical/contextunity-worktree")
+    monkeypatch.setattr(
+        "contextunity.cli.local.runtime_env.resolve_local_mcp_workspace_root",
+        lambda: workspace_root,
+    )
 
     from contextunity.cli.local.runtime_env import build_mcp_runtime_env_overrides
 
-    overrides = build_mcp_runtime_env_overrides()
+    overrides = build_mcp_runtime_env_overrides(workspace_root=workspace_root)
 
     assert overrides["REDIS_ENABLED"] == "0"
     assert overrides["REDIS_URL"] == ""
@@ -280,7 +297,219 @@ def test_dedicated_local_mcp_disables_shared_redis_dependency(
     assert overrides["CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS"] == "2000"
     assert overrides["CU_FORGE_JOBS_IDLE_POLL_MS"] == "100"
     assert overrides["CU_FORGE_MCP_RUNTIME_DIR"] == "/tmp/contextunity-test-mcp-runtime"
+    assert overrides["MONOREPO_ROOT"] == str(workspace_root)
+    assert overrides["FORGE_WORKSPACE_ROOT"] == str(workspace_root)
     assert "CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED" not in overrides
+
+
+def test_dedicated_local_mcp_worktree_overrides_configured_forge_monorepo_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The validated invocation root wins over Forge's configured containment root."""
+    config = SimpleNamespace(
+        shield=SimpleNamespace(enabled=False, url=""),
+        redis=SimpleNamespace(enabled=False, url=""),
+        security=SimpleNamespace(platform_secret="local-platform-secret", project_secret=""),
+        forge=SimpleNamespace(
+            mcp_brain_port=50151,
+            mcp_brain_runtime_dir=Path("/tmp/contextunity-test-mcp-runtime"),
+            mcp_capacity_global=12,
+            mcp_capacity_heavy=2,
+            mcp_capacity_long_poll=4,
+            code_map_refresh_quiet_delay_ms=300,
+            code_map_refresh_max_delay_ms=2000,
+            jobs_idle_poll_ms=100,
+            code_map_cache_reuse_enabled=False,
+        ),
+    )
+    workspace_root = Path("/validated/invocation-worktree")
+    monkeypatch.setattr("contextunity.cli.config.get_cli_config", lambda: config)
+    monkeypatch.setattr("contextunity.cli.local.dev_mode.dev_mode_enabled", lambda: False)
+    monkeypatch.setenv("MONOREPO_ROOT", "/configured/other-worktree")
+
+    from contextunity.cli.local.runtime_env import build_mcp_runtime_env_overrides
+
+    overrides = build_mcp_runtime_env_overrides(workspace_root=workspace_root)
+
+    assert overrides["MONOREPO_ROOT"] == str(workspace_root)
+    assert overrides["FORGE_WORKSPACE_ROOT"] == str(workspace_root)
+
+
+def test_stdio_forge_environment_requires_validated_workspace_root() -> None:
+    from contextunity.cli.local.forge import build_forge_subprocess_env
+
+    with pytest.raises(RuntimeError, match="requires a validated Git worktree"):
+        build_forge_subprocess_env(include_operator_credentials=False)
+
+
+def test_local_mcp_workspace_root_requires_a_git_worktree(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import runtime_env
+
+    monkeypatch.setattr(
+        runtime_env.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=128, stdout="", stderr="not a repository"),
+    )
+
+    with pytest.raises(RuntimeError, match="readable Git worktree"):
+        runtime_env.resolve_local_mcp_workspace_root()
+
+
+def test_local_mcp_workspace_root_is_canonical_git_worktree(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from contextunity.cli.local import runtime_env
+
+    workspace = tmp_path / "arbitrary-repository"
+    workspace.mkdir()
+    subprocess.run(["git", "init", "--quiet", str(workspace)], check=True)
+    monkeypatch.chdir(workspace)
+
+    assert runtime_env.resolve_local_mcp_workspace_root() == workspace.resolve()
+
+
+def test_local_mcp_workspace_root_accepts_linked_git_worktree(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from contextunity.cli.local import runtime_env
+
+    primary = tmp_path / "primary"
+    linked = tmp_path / "linked"
+    primary.mkdir()
+    subprocess.run(["git", "init", "--quiet", str(primary)], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(primary),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.test",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "initial",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(["git", "-C", str(primary), "worktree", "add", "--detach", str(linked), "HEAD"], check=True)
+    monkeypatch.chdir(linked)
+
+    assert runtime_env.resolve_local_mcp_workspace_root() == linked.resolve()
+
+
+def test_local_mcp_workspace_root_does_not_trust_contextunity_skeleton(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from contextunity.cli.local import runtime_env
+
+    lookalike = tmp_path / "lookalike"
+    (lookalike / "packages" / "cli").mkdir(parents=True)
+    (lookalike / "services" / "forge").mkdir(parents=True)
+    (lookalike / "pyproject.toml").touch()
+    (lookalike / "packages" / "cli" / "pyproject.toml").touch()
+    monkeypatch.chdir(lookalike)
+
+    with pytest.raises(RuntimeError, match="readable Git worktree"):
+        runtime_env.resolve_local_mcp_workspace_root()
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    ["true\nrelative\n/common\n", "true\n"],
+)
+def test_local_mcp_workspace_root_rejects_malformed_git_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    stdout: str,
+) -> None:
+    from contextunity.cli.local import runtime_env
+
+    invocation = tmp_path / "invocation"
+    invocation.mkdir()
+    (tmp_path / "common").mkdir()
+    monkeypatch.chdir(invocation)
+    monkeypatch.setattr(
+        runtime_env.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout=stdout, stderr=""),
+    )
+
+    with pytest.raises(RuntimeError, match="Git worktree"):
+        runtime_env.resolve_local_mcp_workspace_root()
+
+
+def test_local_mcp_workspace_root_rejects_path_escaped_git_root(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from contextunity.cli.local import runtime_env
+
+    invocation = tmp_path / "invocation"
+    escaped_root = tmp_path / "escaped-root"
+    common_dir = tmp_path / "common"
+    for path in (invocation, escaped_root, common_dir):
+        path.mkdir()
+    monkeypatch.chdir(invocation)
+    monkeypatch.setattr(
+        runtime_env.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0,
+            stdout=f"true\n{escaped_root}\n{common_dir}\n",
+            stderr="",
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="escaped the invocation"):
+        runtime_env.resolve_local_mcp_workspace_root()
+
+
+def test_local_mcp_workspace_root_rejects_unreadable_invocation_before_git(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from contextunity.cli.local import runtime_env
+
+    invocation = tmp_path / "invocation"
+    invocation.mkdir()
+    monkeypatch.chdir(invocation)
+    monkeypatch.setattr(runtime_env.os, "access", lambda _path, _mode: False)
+    monkeypatch.setattr(
+        runtime_env.subprocess,
+        "run",
+        lambda *_args, **_kwargs: pytest.fail("Git must not start for an unreadable invocation root"),
+    )
+
+    with pytest.raises(RuntimeError, match="readable Git worktree"):
+        runtime_env.resolve_local_mcp_workspace_root()
+
+
+def test_local_mcp_rejects_invalid_worktree_before_child_startup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp
+
+    monkeypatch.setattr(
+        "contextunity.cli.local.runtime_env.resolve_local_mcp_workspace_root",
+        lambda: (_ for _ in ()).throw(RuntimeError("invalid worktree")),
+    )
+    monkeypatch.setattr(
+        "contextunity.cli.local.mcp_brain_runtime.acquire_brain_lease",
+        lambda *_args, **_kwargs: pytest.fail("children must not start before root validation"),
+    )
+    monkeypatch.setattr(mcp.subprocess, "Popen", lambda *_args, **_kwargs: pytest.fail("Popen must not run"))
+
+    with pytest.raises(RuntimeError, match="invalid worktree"):
+        mcp.run_local_mcp_stdio()
 
 
 def test_http_mcp_child_clears_inherited_credentials_without_mutating_parent(
@@ -348,10 +577,10 @@ def test_http_mcp_child_clears_inherited_credentials_without_mutating_parent(
     assert dict(os.environ) == parent_env
 
 
-def test_stdio_mcp_child_clears_inherited_credentials_and_restores_parent_after_failure(
+def test_stdio_mcp_children_confine_runtime_platform_secret_and_restore_parent_after_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from contextunity.cli.local import mcp
+    from contextunity.cli.local import mcp, mcp_brain_runtime
 
     config = _disabled_secret_config()
     config.redis = SimpleNamespace(enabled=True, url="redis://localhost:6379/0")
@@ -373,10 +602,12 @@ def test_stdio_mcp_child_clears_inherited_credentials_and_restores_parent_after_
         _endpoint: str,
         *,
         runtime_dir: Path,
+        workspace_root: Path,
         brain_env_overrides: dict[str, str],
     ) -> SimpleNamespace:
         nonlocal acquired_overrides
         assert runtime_dir == config.forge.mcp_brain_runtime_dir
+        assert workspace_root == Path.cwd().resolve()
         acquired_overrides = brain_env_overrides
         return lease
 
@@ -384,13 +615,28 @@ def test_stdio_mcp_child_clears_inherited_credentials_and_restores_parent_after_
         return ["forge-mcp"], None
 
     monkeypatch.setattr("contextunity.cli.local.mcp_brain_runtime.acquire_brain_lease", acquire_lease)
-    monkeypatch.setattr(mcp, "build_service_command", build_command)
+    monkeypatch.setattr(
+        mcp_brain_runtime,
+        "runtime_operational_env",
+        lambda *_args, **_kwargs: {
+            "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
+            "CU_FORGE_MCP_CAPACITY_HEAVY": "2",
+            "CU_FORGE_MCP_CAPACITY_LONG_POLL": "4",
+            "CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS": "300",
+            "CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS": "2000",
+            "CU_FORGE_JOBS_IDLE_POLL_MS": "100",
+            "CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED": "0",
+        },
+    )
+    child_envs: list[dict[str, str]] = []
+    worker_envs: list[dict[str, str]] = []
     monkeypatch.setattr(
         mcp,
         "_start_docs_worker",
-        lambda _env: (SimpleNamespace(poll=lambda: 0), "active"),
+        lambda env, **_kwargs: (worker_envs.append(dict(env)) or (SimpleNamespace(poll=lambda: 0), "active")),
     )
-    child_envs: list[dict[str, str]] = []
+    worker_cleanup: list[object] = []
+    monkeypatch.setattr(mcp, "_terminate_docs_worker", worker_cleanup.append)
 
     def capture_run(
         _args: list[str],
@@ -404,18 +650,7 @@ def test_stdio_mcp_child_clears_inherited_credentials_and_restores_parent_after_
     ) -> NoReturn:
         _ = cwd, docs_worker, embedding_thread, runtime_alive
         assert pass_fds
-        child_envs.append(
-            {
-                "CU_PLATFORM_SECRET": env.get("CU_PLATFORM_SECRET", ""),
-                "CU_PROJECT_SECRET": env.get("CU_PROJECT_SECRET", ""),
-                "REDIS_ENABLED": env.get("REDIS_ENABLED", ""),
-                "REDIS_URL": env.get("REDIS_URL", ""),
-                "CU_FORGE_MCP_CAPACITY_GLOBAL": env.get("CU_FORGE_MCP_CAPACITY_GLOBAL", ""),
-                "CU_FORGE_MCP_CAPACITY_HEAVY": env.get("CU_FORGE_MCP_CAPACITY_HEAVY", ""),
-                "CU_FORGE_MCP_CAPACITY_LONG_POLL": env.get("CU_FORGE_MCP_CAPACITY_LONG_POLL", ""),
-                "CU_FORGE_MCP_RUNTIME_DIR": env.get("CU_FORGE_MCP_RUNTIME_DIR", ""),
-            }
-        )
+        child_envs.append(dict(env))
         raise RuntimeError("simulated Forge MCP launch failure")
 
     monkeypatch.setattr(mcp, "_run_forge_with_supervision", capture_run)
@@ -426,16 +661,24 @@ def test_stdio_mcp_child_clears_inherited_credentials_and_restores_parent_after_
 
     assert released == [True]
     assert len(child_envs) == 1
-    assert child_envs[0]["CU_PLATFORM_SECRET"] == ""
-    assert child_envs[0]["CU_PROJECT_SECRET"] == ""
+    assert len(worker_envs) == 1
+    assert len(worker_cleanup) == 1
+    assert acquired_overrides is not None
+    runtime_secret = acquired_overrides["CU_PLATFORM_SECRET"]
+    assert "CU_PLATFORM_SECRET" not in child_envs[0]
+    assert "CU_PLATFORM_SECRET" not in worker_envs[0]
+    assert "CU_PROJECT_SECRET" not in child_envs[0]
     assert child_envs[0]["REDIS_ENABLED"] == "0"
-    assert child_envs[0]["REDIS_URL"] == ""
+    assert "REDIS_URL" not in child_envs[0]
     assert child_envs[0]["CU_FORGE_MCP_CAPACITY_GLOBAL"] == "12"
     assert child_envs[0]["CU_FORGE_MCP_CAPACITY_HEAVY"] == "2"
     assert child_envs[0]["CU_FORGE_MCP_CAPACITY_LONG_POLL"] == "4"
+    assert child_envs[0]["CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS"] == "300"
+    assert child_envs[0]["CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS"] == "2000"
+    assert child_envs[0]["CU_FORGE_JOBS_IDLE_POLL_MS"] == "100"
+    assert child_envs[0]["CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED"] == "0"
     assert child_envs[0]["CU_FORGE_MCP_RUNTIME_DIR"] == "/tmp/contextunity-test-mcp-runtime"
-    assert acquired_overrides is not None
-    assert acquired_overrides["CU_PLATFORM_SECRET"]
+    assert runtime_secret
     assert acquired_overrides["CU_BRAIN_READ_BULKHEAD_DEADLINE_MS"] == "30000"
     assert dict(os.environ) == parent_env
 
@@ -443,13 +686,18 @@ def test_stdio_mcp_child_clears_inherited_credentials_and_restores_parent_after_
 def test_stdio_forge_and_worker_children_receive_exact_role_environments(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from contextunity.cli.local import mcp
+    from contextunity.cli.local import mcp, mcp_brain_runtime
 
     config = _disabled_secret_config()
     monkeypatch.setattr("contextunity.cli.config.get_cli_config", lambda: config)
     monkeypatch.setattr("contextunity.cli.local.dev_mode.dev_mode_enabled", lambda: False)
     monkeypatch.setattr("contextunity.worker.config.reset_config", lambda: None)
     monkeypatch.setattr("contextunity.cli.local.runtime_env.local_mcp_brain_url", lambda: "brain:50151")
+    workspace_root = Path("/canonical/nested/contextunity-worktree")
+    monkeypatch.setattr(
+        "contextunity.cli.local.runtime_env.resolve_local_mcp_workspace_root",
+        lambda: workspace_root,
+    )
 
     def runtime_secret(_endpoint: str, *, runtime_dir: Path) -> str:
         _ = runtime_dir
@@ -470,8 +718,10 @@ def test_stdio_forge_and_worker_children_receive_exact_role_environments(
         _endpoint: str,
         *,
         runtime_dir: Path,
+        workspace_root: Path,
         brain_env_overrides: dict[str, str],
     ) -> SimpleNamespace:
+        assert workspace_root == Path("/canonical/nested/contextunity-worktree")
         _ = runtime_dir, brain_env_overrides
         return lease
 
@@ -481,6 +731,15 @@ def test_stdio_forge_and_worker_children_receive_exact_role_environments(
 
     monkeypatch.setattr("contextunity.cli.local.mcp_brain_runtime.acquire_brain_lease", acquire_lease)
     monkeypatch.setattr("contextunity.cli.local.mcp_brain_runtime.runtime_state_path", state_path)
+    monkeypatch.setattr(
+        mcp_brain_runtime,
+        "runtime_operational_env",
+        lambda *_args, **_kwargs: {
+            "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
+            "CU_FORGE_MCP_CAPACITY_HEAVY": "2",
+            "CU_FORGE_MCP_CAPACITY_LONG_POLL": "4",
+        },
+    )
 
     def read_bearer(*, platform_secret: str) -> str:
         _ = platform_secret
@@ -499,13 +758,17 @@ def test_stdio_forge_and_worker_children_receive_exact_role_environments(
     monkeypatch.setattr(mcp, "mint_local_forge_docs_read_bearer", read_bearer)
     monkeypatch.setattr(mcp, "mint_local_forge_docs_service_bearer", write_bearer)
     monkeypatch.setattr(mcp, "_credential_restart_delay", restart_delay)
-    monkeypatch.setattr(mcp, "build_service_command", service_command)
     canonical_runtime = {
         "PATH": "/usr/bin",
         "CU_BRAIN_GRPC_URL": "brain:50151",
         "CU_BRAIN_SQLITE_PATH": "/runtime/brain.sqlite3",
         "CU_CONTEXTUNITY_CONFIG_FILE": "/runtime/contextunity.yml",
         "CU_FORGE_MCP_RUNTIME_DIR": "/runtime/mcp",
+        "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
+        "CU_FORGE_MCP_CAPACITY_HEAVY": "2",
+        "CU_FORGE_MCP_CAPACITY_LONG_POLL": "4",
+        "MONOREPO_ROOT": "/canonical/nested/contextunity-worktree",
+        "FORGE_WORKSPACE_ROOT": "/canonical/nested/contextunity-worktree",
     }
 
     def build_env(
@@ -513,7 +776,9 @@ def test_stdio_forge_and_worker_children_receive_exact_role_environments(
         mode: str = "subprocess",
         env_overrides: dict[str, str] | None = None,
         include_operator_credentials: bool = True,
+        workspace_root: Path | None = None,
     ) -> dict[str, str]:
+        assert workspace_root == Path("/canonical/nested/contextunity-worktree")
         _ = mode, env_overrides, include_operator_credentials
         return canonical_runtime
 
@@ -528,14 +793,18 @@ def test_stdio_forge_and_worker_children_receive_exact_role_environments(
         "OPENAI_API_KEY",
     ):
         monkeypatch.setenv(name, f"ambient-{name}")
+    parent_env = dict(os.environ)
 
     child_envs: dict[str, dict[str, str]] = {}
 
-    def capture_worker(env: dict[str, str]) -> tuple[SimpleNamespace, str]:
+    def capture_worker(env: dict[str, str], *, workspace_root: Path) -> tuple[SimpleNamespace, str]:
+        assert workspace_root == Path("/canonical/nested/contextunity-worktree")
         child_envs["worker"] = dict(env)
         return SimpleNamespace(poll=lambda: 0), "active"
 
     monkeypatch.setattr(mcp, "_start_docs_worker", capture_worker)
+    worker_cleanup: list[object] = []
+    monkeypatch.setattr(mcp, "_terminate_docs_worker", worker_cleanup.append)
 
     def capture_forge(
         _args: list[str],
@@ -543,6 +812,7 @@ def test_stdio_forge_and_worker_children_receive_exact_role_environments(
         env: dict[str, str],
         **_kwargs: object,
     ) -> int:
+        assert _kwargs["cwd"] == "/canonical/nested/contextunity-worktree"
         child_envs["forge"] = dict(env)
         return 0
 
@@ -558,15 +828,22 @@ def test_stdio_forge_and_worker_children_receive_exact_role_environments(
         **canonical_runtime,
         **lease_fields,
         "FORGE_DOCS_READ_BEARER": "reader",
+        "FORGE_DOCS_SERVICE_BEARER": "writer",
     }
     assert child_envs["worker"] == {
         **canonical_runtime,
         **lease_fields,
         "FORGE_DOCS_SERVICE_BEARER": "writer",
     }
+    assert len(worker_cleanup) == 1
+    assert dict(os.environ) == parent_env
 
 
-def test_stdio_mcp_sessions_reject_incompatible_sqlite_authority_and_reap_children(
+@pytest.mark.skipif(
+    not _forge_document_contract_symbols_available(),
+    reason="Forge writer-owned document contract symbols are unavailable",
+)
+def test_stdio_mcp_sessions_share_persisted_document_authority_and_reap_children(
     tmp_path: Path,
 ) -> None:
     """A live writer keeps its SQLite-bound lease and rejects a mismatched borrower."""
@@ -577,6 +854,9 @@ def test_stdio_mcp_sessions_reject_incompatible_sqlite_authority_and_reap_childr
         port = listener.getsockname()[1]
     runtime_base = tmp_path / "runtime"
     config_path = tmp_path / "contextunity.yml"
+    configured_root = tmp_path / "configured-other-worktree"
+    configured_root.mkdir()
+    invocation_root = Path.cwd().resolve()
     endpoint = f"127.0.0.1:{port}"
     state_path = runtime_state_path(endpoint, runtime_dir=runtime_base / f"contextunity-{os.getuid()}")
 
@@ -591,6 +871,7 @@ def test_stdio_mcp_sessions_reject_incompatible_sqlite_authority_and_reap_childr
             "CU_CONTEXTUNITY_CONFIG_FILE": str(config_path),
             "CU_BRAIN_SQLITE_PATH": str(sqlite_path),
             "FORGE_WORKSPACE_CACHE_ROOT": str(tmp_path / "workspace-cache"),
+            "MONOREPO_ROOT": str(configured_root),
             "UV_CACHE_DIR": "/tmp/contextunity-uv-cache",
         }
         return subprocess.Popen(
@@ -622,15 +903,21 @@ def test_stdio_mcp_sessions_reject_incompatible_sqlite_authority_and_reap_childr
         )
         assert child_identities.keys() == {"Forge MCP", "docs worker"}
         assert all(
+            _process_environment(identity)["MONOREPO_ROOT"] == str(invocation_root)
+            for identity in child_identities.values()
+        )
+        assert all(
             identity.partition(":")[0].isdecimal() and identity.partition(":")[2]
             for identity in child_identities.values()
         )
 
         second = launch(tmp_path / "second.sqlite3")
         try:
-            assert second.wait(timeout=20) != 0
-            stderr = second.stderr.read() if second.stderr is not None else b""
-            assert b"write contract is incompatible" in stderr, stderr.decode()
+            deadline = time.monotonic() + 20
+            while len(json.loads(state_path.read_text())["leases"]) != 2 and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert second.poll() is None
+            assert len(json.loads(state_path.read_text())["leases"]) == 2
         finally:
             if second.poll() is None:
                 _terminate_launcher_boundedly(second)
@@ -649,6 +936,10 @@ def test_stdio_mcp_sessions_reject_incompatible_sqlite_authority_and_reap_childr
                 _terminate_process_identity_boundedly(identity)
 
 
+@pytest.mark.skipif(
+    not _forge_document_contract_symbols_available(),
+    reason="Forge writer-owned document contract symbols are unavailable",
+)
 def test_platform_brain_and_forge_mcp_run_in_parallel_with_isolated_lifecycles(
     tmp_path: Path,
 ) -> None:
@@ -779,29 +1070,31 @@ def test_mcp_brain_child_preserves_dedicated_runtime_overrides(
     redis_enabled: bool,
     redis_url: str,
 ) -> None:
-    from contextunity.cli.local import mcp_brain_runtime
+    from contextunity.cli.local import mcp_brain_process
 
     config = _disabled_secret_config()
     config.redis = SimpleNamespace(enabled=redis_enabled, url=redis_url)
     monkeypatch.setattr("contextunity.cli.config.get_cli_config", lambda: config)
     monkeypatch.setattr("contextunity.cli.local.dev_mode.dev_mode_enabled", lambda: False)
-    monkeypatch.setattr(mcp_brain_runtime, "build_service_command", lambda _service: (["brain"], None))
-    spawned: list[dict[str, str]] = []
+    spawned: list[tuple[dict[str, str], str | None]] = []
     process = SimpleNamespace(pid=1)
     monkeypatch.setattr(
-        mcp_brain_runtime.subprocess,
+        mcp_brain_process.subprocess,
         "Popen",
-        lambda *_args, env, **_kwargs: spawned.append(env) or process,
+        lambda *_args, env, cwd=None, **_kwargs: spawned.append((env, cwd)) or process,
     )
 
     assert (
-        mcp_brain_runtime._start_brain(
+        mcp_brain_process.start_brain(
             tmp_path / "brain.log",
+            workspace_root=tmp_path,
             env_overrides={"CU_PLATFORM_SECRET": "private-runtime-secret"},
         )
         is process
     )
-    assert spawned[0]["REDIS_ENABLED"] == "0"
-    assert spawned[0]["REDIS_URL"] == ""
-    assert spawned[0]["BRAIN_PORT"] == "50151"
-    assert spawned[0]["CU_PLATFORM_SECRET"] == "private-runtime-secret"
+    assert spawned[0][0]["REDIS_ENABLED"] == "0"
+    assert spawned[0][0]["REDIS_URL"] == ""
+    assert spawned[0][0]["BRAIN_PORT"] == "50151"
+    assert spawned[0][0]["MONOREPO_ROOT"] == str(tmp_path)
+    assert spawned[0][0]["CU_PLATFORM_SECRET"] == "private-runtime-secret"
+    assert spawned[0][1] == str(tmp_path)

@@ -199,26 +199,42 @@ def architecture_overview(
     hotspot_clauses = [*scope, "n.kind IN ('function', 'test')"]
     hotspot_where = f"WHERE {' AND '.join(hotspot_clauses)}"
     hotspot_rows = connection.execute(
-        "SELECT n.*, "
-        f"(SELECT count(*) FROM edge_relations e WHERE e.dst = n.id AND e.kind IN ({marks}) "
-        "AND e.confidence IN ('exact', 'high')) AS fan_in, "
-        f"(SELECT count(*) FROM edge_relations e WHERE e.src = n.id AND e.kind IN ({marks}) "
-        "AND e.confidence IN ('exact', 'high')) AS fan_out, "
-        "(SELECT count(*) FROM edge_relations e WHERE (e.src = n.id OR e.dst = n.id) "
-        "AND e.confidence = 'heuristic') AS heuristic_edges "
-        f"FROM nodes n {hotspot_where} "
+        "WITH scoped_nodes AS ("
+        f"SELECT n.* FROM nodes n {hotspot_where}"
+        "), profile_edges AS ("
+        f"SELECT src, dst FROM edge_relations WHERE kind IN ({marks}) "
+        "AND confidence IN ('exact', 'high')"
+        "), node_metrics AS ("
+        "SELECT node_id, sum(fan_in) AS fan_in, sum(fan_out) AS fan_out, "
+        "sum(heuristic_edges) AS heuristic_edges, sum(direct_tests) AS direct_test_count FROM ("
+        "SELECT e.dst AS node_id, count(*) AS fan_in, 0 AS fan_out, 0 AS heuristic_edges, "
+        "0 AS direct_tests FROM profile_edges e JOIN scoped_nodes n ON n.id = e.dst GROUP BY e.dst "
+        "UNION ALL "
+        "SELECT e.src AS node_id, 0 AS fan_in, count(*) AS fan_out, 0 AS heuristic_edges, "
+        "0 AS direct_tests FROM profile_edges e JOIN scoped_nodes n ON n.id = e.src GROUP BY e.src "
+        "UNION ALL "
+        "SELECT e.dst AS node_id, 0 AS fan_in, 0 AS fan_out, count(*) AS heuristic_edges, "
+        "0 AS direct_tests FROM edge_relations e JOIN scoped_nodes n ON n.id = e.dst "
+        "WHERE e.confidence = 'heuristic' GROUP BY e.dst "
+        "UNION ALL "
+        "SELECT e.src AS node_id, 0 AS fan_in, 0 AS fan_out, count(*) AS heuristic_edges, "
+        "0 AS direct_tests FROM edge_relations e JOIN scoped_nodes n ON n.id = e.src "
+        "WHERE e.confidence = 'heuristic' AND e.src != e.dst GROUP BY e.src "
+        "UNION ALL "
+        "SELECT e.dst AS node_id, 0 AS fan_in, 0 AS fan_out, 0 AS heuristic_edges, "
+        "count(*) AS direct_tests FROM edge_relations e JOIN scoped_nodes n ON n.id = e.dst "
+        "WHERE e.kind = 'tests' AND e.confidence IN ('exact', 'high') GROUP BY e.dst"
+        ") GROUP BY node_id"
+        ") SELECT n.*, coalesce(m.fan_in, 0) AS fan_in, coalesce(m.fan_out, 0) AS fan_out, "
+        "coalesce(m.heuristic_edges, 0) AS heuristic_edges, "
+        "coalesce(m.direct_test_count, 0) AS direct_test_count "
+        "FROM scoped_nodes n LEFT JOIN node_metrics m ON m.node_id = n.id "
         "ORDER BY fan_in DESC, fan_out DESC, n.path, n.line LIMIT ?",
-        (*edge_kinds, *edge_kinds, *scope_values, limit + 1),
+        (*scope_values, *edge_kinds, limit + 1),
     ).fetchall()
     hotspots: list[JsonDict] = []
     for row in hotspot_rows[:limit]:
-        direct_test_count = int(
-            connection.execute(
-                "SELECT count(*) FROM edge_relations WHERE dst = ? AND kind = 'tests' "
-                "AND confidence IN ('exact', 'high')",
-                (str(row["id"]),),
-            ).fetchone()[0]
-        )
+        direct_test_count = int(row["direct_test_count"])
         hotspots.append(
             {
                 **_node_summary(row),

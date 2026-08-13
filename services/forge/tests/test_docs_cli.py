@@ -168,7 +168,7 @@ async def test_run_worker_once_delegates_only_to_generic_runner(
 
     monkeypatch.setattr(jobs_worker, "run_forge_job_once", run_once)
     cache = tmp_path / "cache"
-    cache.mkdir()
+    cache.mkdir(mode=0o700)
     repository = ForgeJobRepository(cache / "jobs.sqlite3")
     workspace = LocalWorkspace(tmp_path, tmp_path, cache, "workspace-1")
     registry = ForgeJobRegistry()
@@ -205,7 +205,7 @@ async def test_once_worker_exits_with_typed_failure_when_canonical_lock_is_held(
     from contextunity.forge.workspace.identity import LocalWorkspace
 
     cache = tmp_path / "cache"
-    cache.mkdir()
+    cache.mkdir(mode=0o700)
     workspace = LocalWorkspace(tmp_path, tmp_path, cache, "workspace-1")
     repository = ForgeJobRepository(cache / "jobs.sqlite3")
     monkeypatch.setattr(jobs_worker, "resolve_job_workspace", lambda: workspace)
@@ -267,7 +267,7 @@ async def test_generic_worker_failure_uses_poll_backoff_and_preserves_rollout_lo
     from contextunity.forge.workspace.identity import LocalWorkspace
 
     cache = tmp_path / "cache"
-    cache.mkdir()
+    cache.mkdir(mode=0o700)
     workspace = LocalWorkspace(
         root=tmp_path,
         workspace_root=tmp_path,
@@ -332,7 +332,7 @@ async def test_worker_sleeps_until_next_durable_readiness_deadline(
     from contextunity.forge.workspace.identity import LocalWorkspace
 
     cache = tmp_path / "cache"
-    cache.mkdir()
+    cache.mkdir(mode=0o700)
     workspace = LocalWorkspace(tmp_path, tmp_path, cache, "workspace-1")
     repository = ForgeJobRepository(cache / "jobs.sqlite3")
     monkeypatch.setattr(jobs_worker, "resolve_job_workspace", lambda: workspace)
@@ -393,7 +393,7 @@ async def test_worker_reports_ready_only_after_lock_ownership_and_activation(
     from contextunity.forge.workspace.identity import LocalWorkspace
 
     cache = tmp_path / "cache"
-    cache.mkdir()
+    cache.mkdir(mode=0o700)
     workspace = LocalWorkspace(tmp_path, tmp_path, cache, "workspace-1")
     repository = ForgeJobRepository(cache / "jobs.sqlite3")
     monkeypatch.setattr(jobs_worker, "resolve_job_workspace", lambda: workspace)
@@ -480,7 +480,7 @@ async def test_uncontended_worker_reports_active_only_after_internal_activation(
     from contextunity.forge.workspace.identity import LocalWorkspace
 
     cache = tmp_path / "cache"
-    cache.mkdir()
+    cache.mkdir(mode=0o700)
     workspace = LocalWorkspace(tmp_path, tmp_path, cache, "workspace-1")
     repository = ForgeJobRepository(cache / "jobs.sqlite3")
     monkeypatch.setattr(jobs_worker, "resolve_job_workspace", lambda: workspace)

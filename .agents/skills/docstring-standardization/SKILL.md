@@ -11,7 +11,7 @@ Use this skill when writing new code or refactoring existing code to ensure all 
 
 Do not rewrite, shorten, or standardize an existing docstring in a
 behavior-preserving file split. Move it verbatim with its function, method, or
-class. Docstring cleanup changes generated API documentation and review
+class. Docstring cleanup changes Griffe-backed repository-map counts and review
 evidence, so it must be an explicitly scoped documentation change or a separate
 commit after split parity. This skill applies immediately only to genuinely new
 public interfaces.
@@ -59,7 +59,7 @@ Example::
 1. **Accurate Types**: Double-check parameters and return types in docstrings against the actual Python type annotations (e.g. `dict[str, Any]`, `str | None`).
 2. **Document Exceptions**: Read the body of the function/method and identify all `raise` statements. Ensure each of them is documented in the `Raises:` section.
 3. **No Redundancy**: Avoid generic docstrings like "Init method" or "Setter function". Describe the actual side effects, constraints, or invariants.
-4. **Regenerate API Docs**: After public docstring or signature changes, run:
+4. **Regenerate Repo Map**: After public docstring or signature changes, run:
    ```bash
-   python .agents/skills/griffe-api-docs/scripts/generate_api_docs.py
+   python .agents/skills/repo-map/scripts/generate_repo_map.py
    ```

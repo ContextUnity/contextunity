@@ -52,5 +52,5 @@ reject-path tests.
   credentials in logs or generated docs.
 - Keep optional provider SDKs behind narrow adapters and extras.
 
-Generated API details are in `docs/reference/api/packages-core.md`. The source
-and tests remain authoritative when generated prose is stale.
+Inspect `packages/core/src/contextunity/core/`, `packages/core/protos/`, and
+their tests for exact contract details; `docs/repo_map.txt` is navigation only.

@@ -52,7 +52,7 @@ MCP tools.
 After documentation edits settle:
 
 1. Added/changed supported document sources: `enqueue_doc_refresh(paths=[...])` with the
-   smallest affected paths under `FORGE_WORKSPACE_ROOT`.
+   smallest affected paths under the launcher-validated, server-owned workspace.
 2. Deleted supported document sources: `enqueue_doc_delete(source_paths=[...])`.
 3. Renamed supported document sources: `enqueue_doc_rename(from_source_path, replacement_path)`.
 4. Accepted enqueue: continue work. Do not poll routinely.

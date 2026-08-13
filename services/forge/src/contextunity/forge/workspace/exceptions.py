@@ -45,6 +45,15 @@ class LocalEvidenceUnavailableError(LocalEvidenceError):
     remedy = "Retry after restoring the reported local dependency."
 
 
+@register_error("FORGE_LOCAL_EVIDENCE_QUERY_TIMEOUT")
+class LocalEvidenceQueryTimeoutError(LocalEvidenceUnavailableError):
+    """One bounded local Code Map request exceeded its execution deadline."""
+
+    code = "FORGE_LOCAL_EVIDENCE_QUERY_TIMEOUT"
+    message = "Local Code Map query exceeded its execution deadline"
+    remedy = "Retry with a narrower selector, depth, or limit."
+
+
 @register_error("FORGE_LOCAL_EVIDENCE_INVARIANT")
 class LocalEvidenceInvariantError(LocalEvidenceError):
     """Derived evidence violated an internal closed schema or path invariant."""

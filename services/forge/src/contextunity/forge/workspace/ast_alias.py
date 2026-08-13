@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from .contracts import AstGrepResult
-from .identity import LocalWorkspace
+from .worktree_contracts import LocalWorkspace
 
 _workspace_provider: Callable[[], LocalWorkspace] | None = None
 _runner: Callable[..., tuple[bytes, bytes]] | None = None
@@ -57,11 +57,6 @@ def ast_grep_search(
     if _workspace_provider is not None and _runner is not None:
         ast_search._workspace = _workspace_provider
         ast_search._run_ast_grep = _runner
-    else:
-        from . import service
-
-        ast_search._workspace = service._workspace
-        ast_search._run_ast_grep = service._run_ast_grep
 
     return search(pattern, language, paths, limit, timeout_seconds, construct, name)
 

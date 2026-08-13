@@ -9,11 +9,11 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
+from pathlib import Path
 from types import FrameType
 from typing import Generator, NoReturn
 
-from contextunity.cli.local.env import build_service_command
 from contextunity.cli.local.forge import (
     FORGE_JOBS_WORKER_COMMAND,
     ForgeJobsReadiness,
@@ -24,6 +24,7 @@ from contextunity.cli.local.forge import (
     mint_local_forge_docs_service_bearer,
     read_forge_jobs_worker_readiness,
 )
+from contextunity.cli.local.supervisor_process import terminate_process
 
 
 class _TerminationRequested(BaseException):
@@ -62,6 +63,8 @@ class _TerminationSignalState:
 
 def _start_docs_worker(
     env: dict[str, str],
+    *,
+    workspace_root: Path,
 ) -> tuple[subprocess.Popen[bytes], ForgeJobsReadiness]:
     """Start the stdio launcher's independently owned queue consumer."""
     read_fd, write_fd = os.pipe()
@@ -70,6 +73,7 @@ def _start_docs_worker(
     try:
         proc = subprocess.Popen(
             list(FORGE_JOBS_WORKER_COMMAND),
+            cwd=str(workspace_root),
             env=worker_env,
             stdout=sys.stderr,
             stderr=subprocess.STDOUT,
@@ -91,32 +95,11 @@ def _start_docs_worker(
     return proc, readiness
 
 
-def _signal_docs_worker(proc: subprocess.Popen[bytes], signum: signal.Signals) -> None:
-    try:
-        os.killpg(proc.pid, signum)
-    except ProcessLookupError:
-        return
-    except OSError:
-        try:
-            proc.send_signal(signum)
-        except OSError:
-            return
-
-
 def _terminate_owned_process(proc: subprocess.Popen[bytes], *, owner: str) -> None:
     """Boundedly terminate and reap one owned process group."""
-    if proc.poll() is not None:
-        return
-    _signal_docs_worker(proc, signal.SIGTERM)
-    try:
-        _ = proc.wait(timeout=5)
-        return
-    except subprocess.TimeoutExpired:
-        _signal_docs_worker(proc, signal.SIGKILL)
-    try:
-        _ = proc.wait(timeout=2)
-    except subprocess.TimeoutExpired as error:
-        raise RuntimeError(f"Local MCP {owner} pid {proc.pid} is still running") from error
+    # FastMCP reserves stdout for JSON-RPC frames, including during teardown.
+    with redirect_stdout(sys.stderr):
+        terminate_process(f"Local MCP {owner}", proc)
 
 
 def _terminate_docs_worker(proc: subprocess.Popen[bytes]) -> None:
@@ -148,6 +131,7 @@ def _run_forge_with_supervision(
         while True:
             forge_status = forge.poll()
             if forge_status is not None:
+                _terminate_owned_process(forge, owner="Forge MCP")
                 return forge_status
             if docs_worker is not None:
                 worker_status = docs_worker.poll()
@@ -188,23 +172,23 @@ def run_local_mcp_stdio() -> int:
     """Run Forge MCP over stdio, reusing Brain or owning one temporary Brain process."""
     from contextunity.cli.local.runtime_env import mcp_runtime_environment
 
-    with mcp_runtime_environment():
-        return _run_local_mcp_stdio()
+    with mcp_runtime_environment() as workspace_root:
+        return _run_local_mcp_stdio(workspace_root=workspace_root)
 
 
-def _run_local_mcp_stdio() -> int:
+def _run_local_mcp_stdio(*, workspace_root: Path) -> int:
     """Run the MCP subprocesses with resolved environment already applied."""
     from contextunity.cli.config import get_cli_config
     from contextunity.cli.local.runtime_env import local_mcp_brain_url
     from contextunity.worker.config import reset_config as reset_worker_config
 
     reset_worker_config()
-
     config = get_cli_config()
     brain_url = local_mcp_brain_url()
     from contextunity.cli.local.mcp_brain_runtime import (
         acquire_brain_lease,
         local_mcp_platform_secret,
+        runtime_operational_env,
         runtime_state_path,
     )
     from contextunity.forge.mcp.write_contract import (
@@ -223,7 +207,11 @@ def _run_local_mcp_stdio() -> int:
     with _termination_signals_as_exceptions() as termination:
         try:
             runtime_env = build_stdio_mcp_read_env(
-                build_forge_subprocess_env(mode="subprocess", include_operator_credentials=False)
+                build_forge_subprocess_env(
+                    mode="subprocess",
+                    include_operator_credentials=False,
+                    workspace_root=workspace_root,
+                )
             )
             runtime_secret = local_mcp_platform_secret(
                 brain_url,
@@ -239,6 +227,7 @@ def _run_local_mcp_stdio() -> int:
             brain_lease = acquire_brain_lease(
                 brain_url,
                 runtime_dir=config.forge.mcp_brain_runtime_dir,
+                workspace_root=workspace_root,
                 brain_env_overrides={
                     "CU_PLATFORM_SECRET": runtime_secret,
                     "CU_BRAIN_READ_BULKHEAD_DEADLINE_MS": str(config.forge.mcp_brain_read_deadline_ms),
@@ -263,6 +252,12 @@ def _run_local_mcp_stdio() -> int:
                 LOCAL_MCP_LEASE_ID_ENV: write_contract_context.lease_id,
                 LOCAL_MCP_WRITE_ENABLED_ENV: "1" if write_enabled else "0",
             }
+            runtime_env.update(
+                runtime_operational_env(
+                    brain_url,
+                    runtime_dir=config.forge.mcp_brain_runtime_dir,
+                )
+            )
             forge_env = {
                 **runtime_env,
                 **lease_env,
@@ -270,14 +265,16 @@ def _run_local_mcp_stdio() -> int:
             }
             if write_enabled:
                 docs_write_bearer = mint_local_forge_docs_service_bearer(platform_secret=runtime_secret)
+                # Orphan purge runs synchronously in the guarded stdio Forge process.
+                forge_env["FORGE_DOCS_SERVICE_BEARER"] = docs_write_bearer
                 worker_env = {
                     **runtime_env,
                     **lease_env,
                     "FORGE_DOCS_SERVICE_BEARER": docs_write_bearer,
                 }
-                docs_worker, _readiness = _start_docs_worker(worker_env)
-            forge_cmd, forge_cwd = build_service_command("forge-mcp")
-            forge_cmd = [arg for arg in forge_cmd if arg != "--http"]
+                docs_worker, _readiness = _start_docs_worker(worker_env, workspace_root=workspace_root)
+            forge_cmd = [sys.executable, "-m", "contextunity.cli.local.forge_process", "mcp"]
+            forge_cwd = str(workspace_root)
             read_fd, write_fd = os.pipe()
             try:
                 try:
@@ -299,7 +296,6 @@ def _run_local_mcp_stdio() -> int:
         except _TerminationRequested as exc:
             result = 128 + exc.signum
         except _MandatoryWriterExited as exc:
-            docs_worker = None
             failure = exc
         except BaseException as exc:
             failure = exc
@@ -309,22 +305,10 @@ def _run_local_mcp_stdio() -> int:
         surviving_writers: list[str] = []
         if docs_worker is not None:
             try:
-                worker_status = docs_worker.poll()
+                _terminate_docs_worker(docs_worker)
             except BaseException as exc:
                 cleanup_errors.append(exc)
                 surviving_writers.append("docs worker")
-            else:
-                if worker_status is None:
-                    try:
-                        _terminate_docs_worker(docs_worker)
-                    except BaseException as exc:
-                        cleanup_errors.append(exc)
-                        try:
-                            if docs_worker.poll() is None:
-                                surviving_writers.append("docs worker")
-                        except BaseException as poll_error:
-                            cleanup_errors.append(poll_error)
-                            surviving_writers.append("docs worker")
         if credential_timer is not None:
             credential_timer.cancel()
         if brain_lease is not None:

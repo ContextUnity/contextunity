@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import json
 import multiprocessing
 import os
+import signal
 import sys
 import threading
 import time
@@ -18,6 +20,7 @@ import pytest
 from fastmcp import FastMCP
 from fastmcp.client import Client, PythonStdioTransport
 from fastmcp.exceptions import ToolError
+from mcp.shared.exceptions import McpError
 
 from contextunity.forge.mcp.capacity import (
     TOOL_RESOURCE_CLASSES,
@@ -56,6 +59,14 @@ class _ProcessEvent(Protocol):
 
 class _ProcessBarrier(Protocol):
     def wait(self, timeout: float | None = None) -> int: ...
+
+
+def _runtime_request_id(client: object) -> int:
+    session = getattr(client, "session", None)
+    request_id = getattr(session, "_request_id", None)
+    if not isinstance(request_id, int):
+        raise RuntimeError("FastMCP client session does not expose an integer request ID")
+    return request_id
 
 
 def _hold_process_slot(runtime_dir: str, ready: _ProcessEvent) -> None:
@@ -149,12 +160,76 @@ def _hold_first_use_heavy_slot(
 ) -> None:
     assert barrier.wait(timeout=5) >= 0
     admission = McpCapacityAdmission(
-        CapacitySettings(Path(runtime_dir), global_limit=2, heavy_limit=2, long_poll_limit=1)
+        CapacitySettings(
+            Path(runtime_dir),
+            global_limit=2,
+            heavy_limit=2,
+            long_poll_limit=1,
+        )
     )
-    lease = admission.acquire("ast_grep_search")
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            lease = admission.acquire("ast_grep_search")
+        except ForgeMcpCapacityError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+            continue
+        break
     acquired.set()
     assert release.wait(timeout=5)
     lease.release()
+
+
+def _wait_for_snapshot_slot(
+    runtime_dir: str,
+    acquired: _ProcessEvent,
+    release: _ProcessEvent,
+) -> None:
+    admission = McpCapacityAdmission(_settings(Path(runtime_dir)))
+    lease = asyncio.run(admission.acquire_for_request("code_map_query"))
+    acquired.set()
+    assert release.wait(timeout=5)
+    lease.release()
+
+
+def _hold_snapshot_queue_lock(
+    runtime_dir: str,
+    ready: _ProcessEvent,
+    release: _ProcessEvent,
+) -> None:
+    path = Path(runtime_dir) / "mcp-admission" / "snapshot-queue.lock"
+    descriptor = os.open(path, os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        ready.set()
+        assert release.wait(timeout=5)
+    finally:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
+
+def _probe_generic_admission(runtime_dir: str, result: multiprocessing.Queue[str]) -> None:
+    try:
+        lease = McpCapacityAdmission(_settings(Path(runtime_dir))).acquire("get_doc_job_status")
+    except ForgeMcpCapacityError:
+        result.put("capacity")
+        return
+    lease.release()
+    result.put("acquired")
+
+
+async def _wait_for_snapshot_tickets(runtime_dir: Path, expected: int) -> None:
+    deadline = time.monotonic() + 5
+    tickets = runtime_dir / "mcp-admission"
+    while time.monotonic() < deadline:
+        if len(list(tickets.glob("snapshot-ticket-*"))) == expected:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"expected {expected} snapshot tickets")
 
 
 def test_concurrent_first_use_creates_shared_admission_directory(tmp_path: Path) -> None:
@@ -189,8 +264,44 @@ def test_concurrent_first_use_creates_shared_admission_directory(tmp_path: Path)
         "heavy-00.lock",
         "heavy-01.lock",
         "profile.lock",
+        "snapshot-queue.lock",
     }
     assert all(path.read_bytes() == b"" for path in slot_files if path.name != "profile.lock")
+
+
+def test_generic_admission_rejects_while_another_process_holds_queue_lock(tmp_path: Path) -> None:
+    runtime_dir = tmp_path / "runtime"
+    admission = McpCapacityAdmission(_settings(runtime_dir))
+    lease = admission.acquire("get_doc_job_status")
+    lease.release()
+    context = multiprocessing.get_context("spawn")
+    ready = context.Event()
+    release = context.Event()
+    result = context.Queue()
+    holder = context.Process(
+        target=_hold_snapshot_queue_lock,
+        args=(str(runtime_dir), ready, release),
+    )
+    probe = context.Process(target=_probe_generic_admission, args=(str(runtime_dir), result))
+    try:
+        holder.start()
+        assert ready.wait(timeout=5)
+        assert holder.pid is not None
+        os.kill(holder.pid, signal.SIGSTOP)
+        probe.start()
+        assert result.get(timeout=2) == "capacity"
+        probe.join(timeout=5)
+        assert probe.exitcode == 0
+    finally:
+        if holder.is_alive() and holder.pid is not None:
+            os.kill(holder.pid, signal.SIGCONT)
+        release.set()
+        for process in (holder, probe):
+            if process.is_alive():
+                process.join(timeout=5)
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=5)
 
 
 @pytest.mark.parametrize("first_transport,second_transport", [("http", "stdio"), ("stdio", "http")])
@@ -448,6 +559,304 @@ async def test_capacity_error_is_typed_retryable_and_connection_safe(tmp_path: P
 
 
 @pytest.mark.asyncio
+async def test_code_map_global_wait_cancellation_never_invokes_handler(tmp_path: Path) -> None:
+    admission = McpCapacityAdmission(_settings(tmp_path / "runtime"))
+    held = admission.acquire("get_doc_job_status")
+    middleware = ForgeMcpCapacityMiddleware(admission)
+    context = SimpleNamespace(message=SimpleNamespace(name="code_map_query"))
+    invoked = False
+
+    async def handler(_context: object) -> object:
+        nonlocal invoked
+        invoked = True
+        return object()
+
+    waiting = asyncio.create_task(middleware.on_call_tool(context, handler))  # type: ignore[arg-type]
+    await asyncio.sleep(0)
+    waiting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    assert invoked is False
+    held.release()
+    lease = admission.acquire("get_doc_job_status")
+    lease.release()
+    lease = admission.acquire("code_map_query")
+    lease.release()
+
+
+@pytest.mark.asyncio
+async def test_snapshot_waiter_receives_next_global_slot_before_sustained_generic_arrivals(
+    tmp_path: Path,
+) -> None:
+    admission = McpCapacityAdmission(_settings(tmp_path / "runtime"))
+    held = admission.acquire("get_doc_job_status")
+    waiting = asyncio.create_task(admission.acquire_for_request("code_map_query"))
+    await _wait_for_snapshot_tickets(tmp_path / "runtime", 1)
+
+    for _ in range(20):
+        with pytest.raises(ForgeMcpCapacityError):
+            admission.acquire("get_doc_job_status")
+        with pytest.raises(ForgeMcpCapacityError):
+            admission.acquire("ast_grep_search")
+
+    held.release()
+    snapshot = await asyncio.wait_for(waiting, timeout=2)
+    with pytest.raises(ForgeMcpCapacityError):
+        admission.acquire("get_doc_job_status")
+    snapshot.release()
+    lease = admission.acquire("get_doc_job_status")
+    lease.release()
+
+
+@pytest.mark.asyncio
+async def test_cancelling_head_snapshot_ticket_unblocks_the_next_waiter(tmp_path: Path) -> None:
+    admission = McpCapacityAdmission(_settings(tmp_path / "runtime"))
+    held = admission.acquire("get_doc_job_status")
+    head = asyncio.create_task(admission.acquire_for_request("code_map_query"))
+    await _wait_for_snapshot_tickets(tmp_path / "runtime", 1)
+    next_waiter = asyncio.create_task(admission.acquire_for_request("code_map_query"))
+    await _wait_for_snapshot_tickets(tmp_path / "runtime", 2)
+
+    head.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await head
+    await _wait_for_snapshot_tickets(tmp_path / "runtime", 1)
+    held.release()
+    lease = await asyncio.wait_for(next_waiter, timeout=2)
+    lease.release()
+    await _wait_for_snapshot_tickets(tmp_path / "runtime", 0)
+
+
+@pytest.mark.asyncio
+async def test_cancelling_middle_snapshot_ticket_preserves_fifo_order(tmp_path: Path) -> None:
+    admission = McpCapacityAdmission(_settings(tmp_path / "runtime"))
+    held = admission.acquire("get_doc_job_status")
+    first = asyncio.create_task(admission.acquire_for_request("code_map_query"))
+    await _wait_for_snapshot_tickets(tmp_path / "runtime", 1)
+    middle = asyncio.create_task(admission.acquire_for_request("code_map_query"))
+    await _wait_for_snapshot_tickets(tmp_path / "runtime", 2)
+    last = asyncio.create_task(admission.acquire_for_request("code_map_query"))
+    await _wait_for_snapshot_tickets(tmp_path / "runtime", 3)
+
+    middle.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await middle
+    held.release()
+    first_lease = await asyncio.wait_for(first, timeout=2)
+    assert not last.done()
+    first_lease.release()
+    last_lease = await asyncio.wait_for(last, timeout=2)
+    last_lease.release()
+    await _wait_for_snapshot_tickets(tmp_path / "runtime", 0)
+
+
+@pytest.mark.asyncio
+async def test_repeated_snapshot_cancellation_cleans_head_and_middle_tickets(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.mcp import capacity
+
+    runtime_dir = tmp_path / "runtime"
+    admission = McpCapacityAdmission(_settings(runtime_dir))
+    held = admission.acquire("get_doc_job_status")
+    head = asyncio.create_task(admission.acquire_for_request("code_map_query"))
+    await _wait_for_snapshot_tickets(runtime_dir, 1)
+    middle = asyncio.create_task(admission.acquire_for_request("code_map_query"))
+    await _wait_for_snapshot_tickets(runtime_dir, 2)
+    last = asyncio.create_task(admission.acquire_for_request("code_map_query"))
+    await _wait_for_snapshot_tickets(runtime_dir, 3)
+    head_ticket, middle_ticket, _last_ticket = sorted(
+        path.name for path in (runtime_dir / "mcp-admission").glob("snapshot-ticket-*")
+    )
+    head_cleanup_started = threading.Event()
+    middle_cleanup_started = threading.Event()
+    discard_ticket = capacity.discard_snapshot_ticket
+
+    def observed_discard(*args: object) -> bool:
+        ticket_name = args[1]
+        assert isinstance(ticket_name, str)
+        if ticket_name == head_ticket:
+            head_cleanup_started.set()
+        if ticket_name == middle_ticket:
+            middle_cleanup_started.set()
+        return discard_ticket(*args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(capacity, "discard_snapshot_ticket", observed_discard)
+    context = multiprocessing.get_context("spawn")
+    lock_ready = context.Event()
+    lock_release = context.Event()
+    lock_holder = context.Process(
+        target=_hold_snapshot_queue_lock,
+        args=(str(runtime_dir), lock_ready, lock_release),
+    )
+    try:
+        lock_holder.start()
+        assert lock_ready.wait(timeout=5)
+        head.cancel()
+        assert await asyncio.to_thread(head_cleanup_started.wait, 2)
+        head.cancel()
+        middle.cancel()
+        assert await asyncio.to_thread(middle_cleanup_started.wait, 2)
+        middle.cancel()
+        await asyncio.sleep(0)
+        assert not head.done()
+        assert not middle.done()
+        lock_release.set()
+        lock_holder.join(timeout=5)
+        assert lock_holder.exitcode == 0
+        with pytest.raises(asyncio.CancelledError):
+            await head
+        with pytest.raises(asyncio.CancelledError):
+            await middle
+        await _wait_for_snapshot_tickets(runtime_dir, 1)
+        held.release()
+        last_lease = await asyncio.wait_for(last, timeout=2)
+        last_lease.release()
+        lease = admission.acquire("get_doc_job_status")
+        lease.release()
+        snapshot = await admission.acquire_for_request("code_map_query")
+        snapshot.release()
+    finally:
+        lock_release.set()
+        if lock_holder.is_alive():
+            lock_holder.terminate()
+            lock_holder.join(timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_snapshot_ticket_owner_death_is_reaped_before_global_admission(
+    tmp_path: Path,
+) -> None:
+    runtime_dir = tmp_path / "runtime"
+    admission = McpCapacityAdmission(_settings(runtime_dir))
+    held = admission.acquire("get_doc_job_status")
+    context = multiprocessing.get_context("spawn")
+    acquired = context.Event()
+    release = context.Event()
+    process = context.Process(
+        target=_wait_for_snapshot_slot,
+        args=(str(runtime_dir), acquired, release),
+    )
+    try:
+        process.start()
+        await _wait_for_snapshot_tickets(runtime_dir, 1)
+        process.terminate()
+        process.join(timeout=5)
+        assert process.exitcode is not None and not process.is_alive()
+        held.release()
+        lease = await asyncio.wait_for(admission.acquire_for_request("code_map_query"), timeout=2)
+        lease.release()
+        await _wait_for_snapshot_tickets(runtime_dir, 0)
+    finally:
+        release.set()
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_two_process_snapshot_waiter_precedes_later_generic_admission(tmp_path: Path) -> None:
+    runtime_dir = tmp_path / "runtime"
+    admission = McpCapacityAdmission(_settings(runtime_dir))
+    held = admission.acquire("get_doc_job_status")
+    context = multiprocessing.get_context("spawn")
+    acquired = context.Event()
+    release = context.Event()
+    process = context.Process(
+        target=_wait_for_snapshot_slot,
+        args=(str(runtime_dir), acquired, release),
+    )
+    try:
+        process.start()
+        await _wait_for_snapshot_tickets(runtime_dir, 1)
+        for _ in range(10):
+            with pytest.raises(ForgeMcpCapacityError):
+                admission.acquire("get_doc_job_status")
+        held.release()
+        assert await asyncio.to_thread(acquired.wait, 2)
+        with pytest.raises(ForgeMcpCapacityError):
+            admission.acquire("get_doc_job_status")
+        release.set()
+        process.join(timeout=5)
+        assert process.exitcode == 0
+        lease = admission.acquire("get_doc_job_status")
+        lease.release()
+    finally:
+        release.set()
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_snapshot_waiters_do_not_leak_descriptors(tmp_path: Path) -> None:
+    runtime_dir = tmp_path / "runtime"
+    admission = McpCapacityAdmission(_settings(runtime_dir))
+    held = admission.acquire("get_doc_job_status")
+    before = len(os.listdir("/proc/self/fd"))
+    for _ in range(10):
+        waiting = asyncio.create_task(admission.acquire_for_request("code_map_query"))
+        await _wait_for_snapshot_tickets(runtime_dir, 1)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        await _wait_for_snapshot_tickets(runtime_dir, 0)
+    assert len(os.listdir("/proc/self/fd")) == before
+    held.release()
+
+
+@pytest.mark.asyncio
+async def test_code_map_stdio_calls_wait_for_existing_global_slots(tmp_path: Path) -> None:
+    runtime_dir = tmp_path / "runtime"
+    ready_dir = tmp_path / "ready"
+    release_path = tmp_path / "release"
+    helper = Path(__file__).parent / "support" / "mcp_capacity_stdio_server.py"
+    environment = dict(os.environ)
+    environment.update(
+        {
+            "CU_FORGE_MCP_RUNTIME_DIR": str(runtime_dir),
+            "CU_FORGE_MCP_CAPACITY_GLOBAL": "1",
+            "CU_FORGE_MCP_CAPACITY_HEAVY": "1",
+            "CU_FORGE_MCP_CAPACITY_LONG_POLL": "1",
+        }
+    )
+    async with AsyncExitStack() as stack:
+        clients = [
+            await stack.enter_async_context(
+                Client(
+                    PythonStdioTransport(
+                        helper,
+                        python_cmd=sys.executable,
+                        env=environment,
+                    ),
+                    timeout=10,
+                )
+            )
+            for _ in range(5)
+        ]
+        calls = [
+            asyncio.create_task(
+                client.call_tool(
+                    "code_map_query",
+                    {
+                        "call_id": f"map-{index}",
+                        "ready_dir": str(ready_dir),
+                        "release_path": str(release_path),
+                    },
+                )
+            )
+            for index, client in enumerate(clients)
+        ]
+        while len(list(ready_dir.glob("*"))) < 1:
+            await asyncio.sleep(0.01)
+        assert len(list(ready_dir.glob("*"))) == 1
+        release_path.write_text("release", encoding="utf-8")
+        results = await asyncio.gather(*calls)
+    assert {result.data["call_id"] for result in results} == {f"map-{index}" for index in range(5)}
+
+
+@pytest.mark.asyncio
 async def test_cancellation_holds_slot_until_inflight_thread_finishes(tmp_path: Path) -> None:
     from contextunity.forge.workspace.jobs_api import (
         _run_sync,  # pyright: ignore[reportPrivateUsage]
@@ -553,7 +962,7 @@ async def test_resource_registry_exactly_matches_remote_and_local_catalogs() -> 
         name
         for name, resource in TOOL_RESOURCE_CLASSES.items()
         if resource is ToolResourceClass.HEAVY
-    } == {"ast_grep_search", "code_map_prove_removal"}
+    } == {"ast_grep_search", "code_map_prove_removal", "worktree"}
     assert {
         name
         for name, resource in TOOL_RESOURCE_CLASSES.items()
@@ -642,17 +1051,25 @@ async def test_three_stdio_clients_share_twelve_slots_and_survive_thirteenth_rej
             for client_index in range(3)
             for call_index in range(4)
         ]
+        async def held_call(client_index: int, call_id: str):
+            deadline = time.monotonic() + 5
+            while True:
+                try:
+                    return await clients[client_index].call_tool(
+                        "get_doc_job_status",
+                        {
+                            "call_id": call_id,
+                            "ready_dir": str(ready_dir),
+                            "release_path": str(release_path),
+                        },
+                    )
+                except ToolError as error:
+                    if "FORGE_MCP_CAPACITY" not in str(error) or time.monotonic() >= deadline:
+                        raise
+                    await asyncio.sleep(0.01)
+
         calls = [
-            asyncio.create_task(
-                clients[index // 4].call_tool(
-                    "get_doc_job_status",
-                    {
-                        "call_id": call_id,
-                        "ready_dir": str(ready_dir),
-                        "release_path": str(release_path),
-                    },
-                )
-            )
+            asyncio.create_task(held_call(index // 4, call_id))
             for index, call_id in enumerate(call_ids)
         ]
         deadline = time.monotonic() + 5
@@ -690,6 +1107,73 @@ async def test_three_stdio_clients_share_twelve_slots_and_survive_thirteenth_rej
 
 
 @pytest.mark.asyncio
+async def test_cancelled_stdio_call_reuses_its_same_channel(tmp_path: Path) -> None:
+    """Keep a cancellation notification local to its request, not the stdio transport."""
+    runtime_dir = tmp_path / "runtime"
+    ready_dir = tmp_path / "ready"
+    release_path = tmp_path / "release"
+    immediate_release = tmp_path / "immediate-release"
+    immediate_release.write_text("release", encoding="utf-8")
+    helper = Path(__file__).parent / "support" / "mcp_capacity_stdio_server.py"
+    environment = dict(os.environ)
+    environment.update(
+        {
+            "CU_FORGE_MCP_RUNTIME_DIR": str(runtime_dir),
+            "CU_FORGE_MCP_CAPACITY_GLOBAL": "1",
+            "CU_FORGE_MCP_CAPACITY_HEAVY": "1",
+            "CU_FORGE_MCP_CAPACITY_LONG_POLL": "1",
+        }
+    )
+
+    async with Client(
+        PythonStdioTransport(
+            helper,
+            python_cmd=sys.executable,
+            env=environment,
+            cwd=str(Path(__file__).parents[3]),
+        ),
+        timeout=5,
+    ) as client:
+        request_id = _runtime_request_id(client)
+        cancelled = asyncio.create_task(
+            client.call_tool(
+                "get_doc_job_status",
+                {
+                    "call_id": "cancelled",
+                    "ready_dir": str(ready_dir),
+                    "release_path": str(release_path),
+                },
+            )
+        )
+        deadline = time.monotonic() + 5
+        while not (ready_dir / "cancelled").exists() and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        assert (ready_dir / "cancelled").exists()
+        await client.cancel(request_id, reason="test cancellation")
+        with pytest.raises(McpError, match="Request cancelled"):
+            await cancelled
+
+        while True:
+            try:
+                follow_up = await client.call_tool(
+                    "get_doc_job_status",
+                    {
+                        "call_id": "follow-up",
+                        "ready_dir": str(ready_dir),
+                        "release_path": str(immediate_release),
+                    },
+                )
+            except ToolError as error:
+                if time.monotonic() >= deadline:
+                    raise error
+                await asyncio.sleep(0.01)
+                continue
+            break
+
+    assert follow_up.data == {"call_id": "follow-up"}
+
+
+@pytest.mark.asyncio
 async def test_stdio_clients_isolate_heavy_and_long_poll_capacity(tmp_path: Path) -> None:
     runtime_dir = tmp_path / "runtime"
     ready_dir = tmp_path / "ready"
@@ -723,15 +1207,22 @@ async def test_stdio_clients_isolate_heavy_and_long_poll_capacity(tmp_path: Path
             for _ in range(3)
         ]
 
-        async def held_call(client_index: int, tool_name: str, call_id: str) -> object:
-            return await clients[client_index].call_tool(
-                tool_name,
-                {
-                    "call_id": call_id,
-                    "ready_dir": str(ready_dir),
-                    "release_path": str(release_path),
-                },
-            )
+        async def held_call(client_index: int, tool_name: str, call_id: str):
+            deadline = time.monotonic() + 5
+            while True:
+                try:
+                    return await clients[client_index].call_tool(
+                        tool_name,
+                        {
+                            "call_id": call_id,
+                            "ready_dir": str(ready_dir),
+                            "release_path": str(release_path),
+                        },
+                    )
+                except ToolError as error:
+                    if "FORGE_MCP_CAPACITY" not in str(error) or time.monotonic() >= deadline:
+                        raise
+                    await asyncio.sleep(0.01)
 
         async def wait_until_ready(expected: set[str]) -> None:
             deadline = time.monotonic() + 5
@@ -799,4 +1290,4 @@ async def test_stdio_clients_isolate_heavy_and_long_poll_capacity(tmp_path: Path
                 "release_path": str(release_path),
             },
         )
-        assert follow_up.data == {"call_id": "long-poll-follow-up"}
+    assert follow_up.data == {"call_id": "long-poll-follow-up"}

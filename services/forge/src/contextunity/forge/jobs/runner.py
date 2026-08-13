@@ -11,9 +11,11 @@ from contextlib import suppress
 from contextunity.core.logging import get_contextunit_logger
 
 from .errors import (
+    ForgeJobCapacityError,
     ForgeJobConflictError,
     ForgeJobHandlerError,
     ForgeJobInvalidArgumentError,
+    ForgeJobStorageError,
 )
 from .registry import ForgeJobRegistry
 from .repository import ForgeJobRepository
@@ -39,16 +41,28 @@ async def run_forge_job_once(
     registry: ForgeJobRegistry,
     *,
     owner: str | None = None,
+    job_id: str | None = None,
     active_guard: Callable[[], bool] | None = None,
+    effect_guard: Callable[[], None] | None = None,
     inactive_error_code: str = "workspace_changed",
     inactive_retryable: bool = False,
 ) -> bool:
     """Claim and execute one job, cancelling effects after lease/identity loss."""
+    if effect_guard is not None:
+        effect_guard()
     if active_guard is not None and not active_guard():
         return False
-    claim = repository.claim(
-        workspace_id=workspace_id,
-        owner=owner or _owner_identity(),
+    claim = (
+        repository.claim_job(
+            job_id=job_id,
+            workspace_id=workspace_id,
+            owner=owner or _owner_identity(),
+        )
+        if job_id is not None
+        else repository.claim(
+            workspace_id=workspace_id,
+            owner=owner or _owner_identity(),
+        )
     )
     if claim is None:
         return False
@@ -73,6 +87,8 @@ async def run_forge_job_once(
                 remaining = HEARTBEAT_INTERVAL_SECONDS
 
     async def invoke_handler() -> None:
+        if effect_guard is not None:
+            effect_guard()
         await handler(claim)
 
     handler_task = asyncio.create_task(invoke_handler())
@@ -110,6 +126,12 @@ async def run_forge_job_once(
         except ForgeJobInvalidArgumentError:
             with suppress(ForgeJobConflictError):
                 repository.fail(claim, error_code="invalid_job_contract", retryable=False)
+        except ForgeJobStorageError:
+            with suppress(ForgeJobConflictError):
+                repository.fail(claim, error_code="job_storage_invalid", retryable=False)
+        except ForgeJobCapacityError:
+            with suppress(ForgeJobConflictError):
+                repository.fail(claim, error_code="job_capacity_exceeded", retryable=False)
         except Exception:
             logger.exception(
                 "Forge job handler failed",

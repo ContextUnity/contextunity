@@ -3,37 +3,15 @@
 from __future__ import annotations
 
 import ast
-import re
 import unicodedata
 from pathlib import PurePosixPath
 
-from contextunity.core.cell_source import CellSourceRecord, DocumentationPresentation
-
-from .models import (
-    FORGE_DOCUMENT_RECORD_SCHEMA,
-    ApiDocumentDetail,
-    ApiDocumentRecord,
-    ConfigDocumentDetail,
-    ConfigDocumentRecord,
-    MarkdownDocumentDetail,
-    MarkdownDocumentRecord,
-    ProtoDocumentDetail,
-    ProtoDocumentRecord,
-    RunbookDocumentDetail,
-    RunbookDocumentRecord,
-)
+from . import normalization_contract as contract
+from .normalization_contract import CellSourceRecord
 from .sources import chunk_markdown
 
-_DOC_COMMENT = re.compile(r"^\s*#\s*\[DOC:([^\]]+)\]\s*(.+?)\s*$")
-_PROTO_SERVICE = re.compile(r"^\s*service\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{", re.MULTILINE)
-_PROTO_RPC = re.compile(
-    r"^\s*rpc\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(?:stream\s+)?"
-    r"([A-Za-z_][A-Za-z0-9_.]*)\s*\)\s+returns\s*\(\s*(?:stream\s+)?"
-    r"([A-Za-z_][A-Za-z0-9_.]*)\s*\)\s*(?=;|\{)",
-    re.MULTILINE,
-)
-_PROTO_RPC_START = re.compile(r"^\s*rpc\b", re.MULTILINE)
-_YAML_KEY = re.compile(r"^(\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.*)$")
+DOCUMENTATION_NORMALIZATION_PROFILE_ID = contract.DOCUMENTATION_NORMALIZATION_PROFILE_ID
+DOCUMENTATION_NORMALIZATION_PROFILE_VERSION = contract.DOCUMENTATION_NORMALIZATION_PROFILE_VERSION
 
 
 def _normalized_text(raw: bytes) -> str:
@@ -54,11 +32,11 @@ def _cell_record(
     label: str,
     source_path: str,
     detail: object,
-) -> CellSourceRecord:
-    return CellSourceRecord(
+) -> contract.CellSourceRecord:
+    return contract.CellSourceRecord(
         record_key=record_key,
         search_text=search_text,
-        presentation=DocumentationPresentation(
+        presentation=contract.DocumentationPresentation(
             source_path=source_path,
             symbol=label,
             doc_type=type(detail).__name__.removesuffix("DocumentDetail").lower(),
@@ -66,16 +44,11 @@ def _cell_record(
     )
 
 
-def _line_end(start: int, text: str) -> int:
-    return start + text.rstrip("\n").count("\n")
-
-
 def _proto_block_end(text: str, opening_brace: int) -> int:
     depth = 0
     offset = opening_brace
     quote: str | None = None
-    line_comment = False
-    block_comment = False
+    line_comment = block_comment = False
     while offset < len(text):
         character = text[offset]
         following = text[offset + 1] if offset + 1 < len(text) else ""
@@ -91,11 +64,8 @@ def _proto_block_end(text: str, opening_brace: int) -> int:
                 offset += 1
             elif character == quote:
                 quote = None
-        elif character == "/" and following == "/":
-            line_comment = True
-            offset += 1
-        elif character == "/" and following == "*":
-            block_comment = True
+        elif character == "/" and following in {"/", "*"}:
+            line_comment, block_comment = following == "/", following == "*"
             offset += 1
         elif character in {'"', "'"}:
             quote = character
@@ -110,9 +80,9 @@ def _proto_block_end(text: str, opening_brace: int) -> int:
 
 
 def _markdown_records(
-    *, source_path: str, text: str, input_revision: str, document_key: str
-) -> list[CellSourceRecord]:
-    records: list[CellSourceRecord] = []
+    *, source_path: str, text: str, input_revision: str
+) -> list[contract.CellSourceRecord]:
+    records: list[contract.CellSourceRecord] = []
     cursor = 0
     for ordinal, chunk in enumerate(chunk_markdown(text), start=1):
         content = unicodedata.normalize("NFC", chunk["content"])
@@ -120,23 +90,23 @@ def _markdown_records(
         if offset < cursor:
             raise ValueError("non_deterministic_markdown_chunk")
         line_start = text.count("\n", 0, offset) + 1
-        line_end = _line_end(line_start, content)
+        line_end = line_start + content.rstrip("\n").count("\n")
         cursor = offset + len(content)
-        heading = re.search(r"^(#{1,6})\s+", content, flags=re.MULTILINE)
+        heading = contract.MARKDOWN_HEADING.search(content)
         heading_level = len(heading.group(1)) if heading else 0
         section_path = [part.strip() for part in chunk["section"].split(" > ") if part.strip()]
         if not section_path:
             section_path = ["Introduction"]
         record_key = f"markdown:{ordinal}"
-        detail = MarkdownDocumentRecord(
-            schema_version=FORGE_DOCUMENT_RECORD_SCHEMA,
+        detail = contract.MarkdownDocumentRecord(
+            schema_version=contract.FORGE_DOCUMENT_RECORD_SCHEMA,
             kind="markdown",
             workspace_path=source_path,
             input_revision=input_revision,
             record_key=record_key,
             line_start=line_start,
             line_end=line_end,
-            detail=MarkdownDocumentDetail(
+            detail=contract.MarkdownDocumentDetail(
                 section_path=section_path,
                 heading_level=heading_level,
             ),
@@ -154,19 +124,19 @@ def _markdown_records(
 
 
 def _runbook_record(
-    *, source_path: str, text: str, input_revision: str, document_key: str, test: bool
-) -> CellSourceRecord:
+    *, source_path: str, text: str, input_revision: str, test: bool
+) -> contract.CellSourceRecord:
     step_key = PurePosixPath(source_path).stem
     record_key = f"runbook:{step_key}"
-    detail = RunbookDocumentRecord(
-        schema_version=FORGE_DOCUMENT_RECORD_SCHEMA,
+    detail = contract.RunbookDocumentRecord(
+        schema_version=contract.FORGE_DOCUMENT_RECORD_SCHEMA,
         kind="runbook",
         workspace_path=source_path,
         input_revision=input_revision,
         record_key=record_key,
         line_start=1,
-        line_end=_line_end(1, text),
-        detail=RunbookDocumentDetail(
+        line_end=1 + text.rstrip("\n").count("\n"),
+        detail=contract.RunbookDocumentDetail(
             runbook_kind="test_runbook" if test else "runbook",
             step_key=step_key,
         ),
@@ -180,26 +150,24 @@ def _runbook_record(
     )
 
 
-def _proto_records(
-    *, source_path: str, text: str, input_revision: str, document_key: str
-) -> list[CellSourceRecord]:
-    records: list[CellSourceRecord] = []
-    for service_match in _PROTO_SERVICE.finditer(text):
+def _proto_records(*, source_path: str, text: str, input_revision: str) -> list[CellSourceRecord]:
+    records: list[contract.CellSourceRecord] = []
+    for service_match in contract.PROTO_SERVICE.finditer(text):
         matched_service = service_match.group(1)
         service_line = text.count("\n", 0, service_match.start()) + 1
         opening_brace = service_match.end() - 1
         closing_brace = _proto_block_end(text, opening_brace)
         service_text = text[service_match.start() : closing_brace + 1]
         record_key = f"proto:{matched_service}"
-        detail = ProtoDocumentRecord(
-            schema_version=FORGE_DOCUMENT_RECORD_SCHEMA,
+        detail = contract.ProtoDocumentRecord(
+            schema_version=contract.FORGE_DOCUMENT_RECORD_SCHEMA,
             kind="proto",
             workspace_path=source_path,
             input_revision=input_revision,
             record_key=record_key,
             line_start=service_line,
             line_end=service_line,
-            detail=ProtoDocumentDetail(
+            detail=contract.ProtoDocumentDetail(
                 member_kind="service",
                 service=matched_service,
                 rpc=None,
@@ -216,9 +184,9 @@ def _proto_records(
                 detail=detail,
             )
         )
-        rpc_matches = tuple(_PROTO_RPC.finditer(service_text))
+        rpc_matches = tuple(contract.PROTO_RPC.finditer(service_text))
         if {match.start() for match in rpc_matches} != {
-            match.start() for match in _PROTO_RPC_START.finditer(service_text)
+            match.start() for match in contract.PROTO_RPC_START.finditer(service_text)
         }:
             raise ValueError("invalid_proto_rpc_declaration")
         for rpc_match in rpc_matches:
@@ -226,15 +194,15 @@ def _proto_records(
             rpc_end_line = service_line + service_text.count("\n", 0, rpc_match.end())
             rpc, request_type, response_type = rpc_match.groups()
             record_key = f"proto:{matched_service}.{rpc}"
-            detail = ProtoDocumentRecord(
-                schema_version=FORGE_DOCUMENT_RECORD_SCHEMA,
+            detail = contract.ProtoDocumentRecord(
+                schema_version=contract.FORGE_DOCUMENT_RECORD_SCHEMA,
                 kind="proto",
                 workspace_path=source_path,
                 input_revision=input_revision,
                 record_key=record_key,
                 line_start=rpc_line,
                 line_end=rpc_end_line,
-                detail=ProtoDocumentDetail(
+                detail=contract.ProtoDocumentDetail(
                     member_kind="rpc",
                     service=matched_service,
                     rpc=rpc,
@@ -255,13 +223,12 @@ def _proto_records(
 
 
 def _yaml_records(
-    *, source_path: str, text: str, input_revision: str, document_key: str
-) -> list[CellSourceRecord]:
-    records: list[CellSourceRecord] = []
+    *, source_path: str, text: str, input_revision: str
+) -> list[contract.CellSourceRecord]:
+    records: list[contract.CellSourceRecord] = []
     parents: list[tuple[int, str]] = []
     for line_number, line in enumerate(text.splitlines(), start=1):
-        match = _YAML_KEY.match(line)
-        if match is None or line.lstrip().startswith("#"):
+        if (match := contract.YAML_KEY.match(line)) is None or line.lstrip().startswith("#"):
             continue
         indent = len(match.group(1).expandtabs(2))
         key = match.group(2)
@@ -269,15 +236,15 @@ def _yaml_records(
             parents.pop()
         dotted = ".".join([parent for _depth, parent in parents] + [key])
         record_key = f"config:{dotted}"
-        detail = ConfigDocumentRecord(
-            schema_version=FORGE_DOCUMENT_RECORD_SCHEMA,
+        detail = contract.ConfigDocumentRecord(
+            schema_version=contract.FORGE_DOCUMENT_RECORD_SCHEMA,
             kind="config",
             workspace_path=source_path,
             input_revision=input_revision,
             record_key=record_key,
             line_start=line_number,
             line_end=line_number,
-            detail=ConfigDocumentDetail(
+            detail=contract.ConfigDocumentDetail(
                 config_kind="yaml_key",
                 key=dotted,
                 owner=None,
@@ -299,9 +266,9 @@ def _yaml_records(
 
 
 def _python_records(
-    *, source_path: str, text: str, input_revision: str, document_key: str
-) -> list[CellSourceRecord]:
-    records: list[CellSourceRecord] = []
+    *, source_path: str, text: str, input_revision: str
+) -> list[contract.CellSourceRecord]:
+    records: list[contract.CellSourceRecord] = []
     try:
         module = ast.parse(text, filename=source_path)
     except SyntaxError as error:
@@ -315,10 +282,8 @@ def _python_records(
             if isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name):
                 field_name = member.target.id
                 annotation = ast.unparse(member.annotation)
-            elif (
-                isinstance(member, ast.Assign)
-                and len(member.targets) == 1
-                and isinstance(member.targets[0], ast.Name)
+            elif isinstance(member, ast.Assign) and (
+                len(member.targets) == 1 and isinstance(member.targets[0], ast.Name)
             ):
                 field_name = member.targets[0].id
             if field_name is None or field_name.startswith("_") or field_name == "model_config":
@@ -327,15 +292,15 @@ def _python_records(
             record_key = f"config:{key}"
             line_end = getattr(member, "end_lineno", member.lineno)
             source_segment = ast.get_source_segment(text, member) or key
-            detail = ConfigDocumentRecord(
-                schema_version=FORGE_DOCUMENT_RECORD_SCHEMA,
+            detail = contract.ConfigDocumentRecord(
+                schema_version=contract.FORGE_DOCUMENT_RECORD_SCHEMA,
                 kind="config",
                 workspace_path=source_path,
                 input_revision=input_revision,
                 record_key=record_key,
                 line_start=member.lineno,
                 line_end=line_end,
-                detail=ConfigDocumentDetail(
+                detail=contract.ConfigDocumentDetail(
                     config_kind="pydantic_field",
                     key=key,
                     owner=node.name,
@@ -352,21 +317,21 @@ def _python_records(
                 )
             )
     for line_number, line in enumerate(text.splitlines(), start=1):
-        match = _DOC_COMMENT.match(line)
+        match = contract.DOC_COMMENT.match(line)
         if match is None:
             continue
         symbol = match.group(1).strip()
         search_text = match.group(2).strip()
         record_key = f"api:line:{line_number}"
-        detail = ApiDocumentRecord(
-            schema_version=FORGE_DOCUMENT_RECORD_SCHEMA,
+        detail = contract.ApiDocumentRecord(
+            schema_version=contract.FORGE_DOCUMENT_RECORD_SCHEMA,
             kind="api",
             workspace_path=source_path,
             input_revision=input_revision,
             record_key=record_key,
             line_start=line_number,
             line_end=line_number,
-            detail=ApiDocumentDetail(api_kind="comment", symbol=symbol, signature=None),
+            detail=contract.ApiDocumentDetail(api_kind="comment", symbol=symbol, signature=None),
         )
         records.append(
             _cell_record(
@@ -387,28 +352,7 @@ def normalize_document_records(
     text = _normalized_text(raw)
     suffix = PurePosixPath(source_path).suffix.lower()
     parts = PurePosixPath(source_path).parts
-    if suffix == ".proto":
-        records = _proto_records(
-            source_path=source_path,
-            text=text,
-            input_revision=input_revision,
-            document_key=document_key,
-        )
-    elif suffix in {".yaml", ".yml"}:
-        records = _yaml_records(
-            source_path=source_path,
-            text=text,
-            input_revision=input_revision,
-            document_key=document_key,
-        )
-    elif suffix == ".py":
-        records = _python_records(
-            source_path=source_path,
-            text=text,
-            input_revision=input_revision,
-            document_key=document_key,
-        )
-    elif suffix == ".md" and (
+    if suffix == ".md" and (
         parts[:2] == ("docs", "runbooks")
         or (bool(parts) and parts[0] == "tests" and "runbooks" in parts[1:-1])
     ):
@@ -417,7 +361,6 @@ def normalize_document_records(
                 source_path=source_path,
                 text=text,
                 input_revision=input_revision,
-                document_key=document_key,
                 test=bool(parts and parts[0] == "tests"),
             )
         ]
@@ -426,14 +369,29 @@ def normalize_document_records(
             source_path=source_path,
             text=text,
             input_revision=input_revision,
-            document_key=document_key,
         )
     else:
-        raise ValueError("unsupported_document_extension")
+        extractor = {
+            ".proto": _proto_records,
+            ".py": _python_records,
+            ".yaml": _yaml_records,
+            ".yml": _yaml_records,
+        }.get(suffix)
+        if extractor is None:
+            raise ValueError("unsupported_document_extension")
+        records = extractor(
+            source_path=source_path,
+            text=text,
+            input_revision=input_revision,
+        )
     ordered = sorted(records, key=lambda record: record.record_key)
     if not ordered or len({record.record_key for record in ordered}) != len(ordered):
         raise ValueError("document source produced no unique admissible records")
     return tuple(ordered)
 
 
-__all__ = ["normalize_document_records"]
+__all__ = [
+    "DOCUMENTATION_NORMALIZATION_PROFILE_ID",
+    "DOCUMENTATION_NORMALIZATION_PROFILE_VERSION",
+    "normalize_document_records",
+]

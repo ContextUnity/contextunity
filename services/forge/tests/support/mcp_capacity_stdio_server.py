@@ -62,6 +62,12 @@ async def ast_grep_search(call_id: str, ready_dir: str, release_path: str) -> di
 
 
 @server.tool
+async def code_map_query(call_id: str, ready_dir: str, release_path: str) -> dict[str, str]:
+    """Hold one snapshot-query-shaped request for global admission sequencing tests."""
+    return await _hold(call_id, ready_dir, release_path)
+
+
+@server.tool
 async def read_workspace_job_events(
     call_id: str,
     ready_dir: str,

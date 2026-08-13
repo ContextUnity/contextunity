@@ -24,7 +24,7 @@ never open that SQLite file; the Brain process owns storage and exposes gRPC.
 
 ## RPC families
 
-The generated API reference is the exact method inventory. The implemented
+`packages/core/protos/brain.proto` is the exact method inventory. The implemented
 families include:
 
 - semantic and graph search, KG relation creation, and general upsert;

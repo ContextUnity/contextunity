@@ -136,6 +136,7 @@ def test_isolated_supervisor_mcp_spawns_independently_sanitized_children(
     assert spawned["forge-mcp"] == {
         "PATH": "/usr/bin",
         "CU_BRAIN_GRPC_URL": "127.0.0.1:50151",
+        "FORGE_DOCS_READ_BEARER": "reader",
         "CU_FORGE_MCP_BEARER": "reader",
     }
     readiness_fd = spawned["forge-jobs-worker"].pop("CU_FORGE_JOBS_READINESS_FD")
@@ -151,6 +152,7 @@ def test_isolated_supervisor_mcp_spawns_independently_sanitized_children(
     for forbidden in (
         "CU_FORGE_MCP_BEARER",
         "CU_FORGE_BOOTSTRAP_BEARER",
+        "FORGE_DOCS_READ_BEARER",
         "CU_PLATFORM_SECRET",
         "OPENAI_API_KEY",
         "POSTGRES_DSN",
@@ -337,169 +339,3 @@ def test_local_jobs_worker_guard_detects_loaded_source_drift(
 
     assert guard() is True
     assert guard() is False
-
-
-def test_local_jobs_worker_subprocess_fails_fast_without_inherited_contract() -> None:
-    from contextunity.forge.mcp.write_contract import (
-        LOCAL_MCP_LEASE_ID_ENV,
-        LOCAL_MCP_RUNTIME_STATE_ENV,
-        LOCAL_MCP_WRITE_ENABLED_ENV,
-    )
-
-    env = os.environ.copy()
-    for name in (
-        LOCAL_MCP_LEASE_ID_ENV,
-        LOCAL_MCP_RUNTIME_STATE_ENV,
-        LOCAL_MCP_WRITE_ENABLED_ENV,
-    ):
-        env.pop(name, None)
-
-    completed = subprocess.run(
-        [sys.executable, "-m", "contextunity.cli.local.forge_jobs_worker"],
-        env=env,
-        capture_output=True,
-        check=False,
-        timeout=10,
-    )
-
-    assert completed.returncode != 0
-    assert b"RuntimeWarning" not in completed.stderr
-
-
-@pytest.mark.asyncio
-async def test_embedding_worker_rejects_missing_bearer_without_runtime_warning(
-    monkeypatch: pytest.MonkeyPatch,
-    recwarn: pytest.WarningsRecorder,
-) -> None:
-    from contextunity.cli.local import forge_jobs_worker
-    from contextunity.core.exceptions import ConfigurationError
-
-    expected_contract = f"sha256:{'a' * 64}"
-    worker_started = False
-
-    async def run_worker(**_kwargs: object) -> None:
-        nonlocal worker_started
-        worker_started = True
-
-    monkeypatch.setenv("CU_BRAIN_GRPC_URL", "127.0.0.1:50151")
-    monkeypatch.delenv("FORGE_DOCS_SERVICE_BEARER", raising=False)
-    monkeypatch.setattr(forge_jobs_worker, "require_inherited_local_mcp_write_contract", lambda: expected_contract)
-    monkeypatch.setattr(forge_jobs_worker, "LocalForgeJobsWorkerGuard", lambda _contract: lambda: True)
-    monkeypatch.setattr("contextunity.cli.local.activation.activate_local_service_config", lambda _service: None)
-    monkeypatch.setattr("contextunity.forge.jobs.worker.run_worker", run_worker)
-
-    with pytest.raises(ConfigurationError, match="bounded service configuration"):
-        await forge_jobs_worker._run_local_forge_jobs_worker(
-            once=False,
-            poll_seconds=1.0,
-            readiness=forge_jobs_worker._ReadinessReporter(),
-        )
-
-    assert worker_started is False
-    assert not [warning for warning in recwarn if issubclass(warning.category, RuntimeWarning)]
-
-
-@pytest.mark.asyncio
-async def test_local_jobs_worker_runs_embeddings_in_its_sanitized_child(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.cli.local import forge_jobs_worker
-
-    expected_contract = f"sha256:{'a' * 64}"
-    calls: list[tuple[str, object]] = []
-
-    async def run_worker(**kwargs: object) -> None:
-        calls.append(("jobs", kwargs["worker_contract"]))
-        readiness = kwargs["readiness"]
-        on_active = kwargs["on_active"]
-        assert callable(readiness)
-        assert callable(on_active)
-        readiness("active")
-        on_active()
-
-    async def run_embeddings(**kwargs: object) -> None:
-        calls.append(("embeddings", kwargs))
-
-    monkeypatch.setenv("FORGE_DOCS_SERVICE_BEARER", "bounded-writer")
-    monkeypatch.setenv("CU_BRAIN_GRPC_URL", "127.0.0.1:50151")
-    monkeypatch.setenv("CU_FORGE_LOCAL_MCP_RUNTIME_STATE", "/runtime/state.json")
-    monkeypatch.setenv("CU_FORGE_LOCAL_MCP_LEASE_ID", "lease-1")
-    monkeypatch.setattr(forge_jobs_worker, "require_inherited_local_mcp_write_contract", lambda: expected_contract)
-    monkeypatch.setattr(forge_jobs_worker, "LocalForgeJobsWorkerGuard", lambda _contract: lambda: True)
-    monkeypatch.setattr("contextunity.cli.local.activation.activate_local_service_config", lambda _service: None)
-    monkeypatch.setattr("contextunity.forge.jobs.worker.run_worker", run_worker)
-    monkeypatch.setattr("contextunity.cli.local.doc_embeddings.run_doc_embedding_loop", run_embeddings)
-
-    await forge_jobs_worker._run_local_forge_jobs_worker(
-        once=False,
-        poll_seconds=1.0,
-        readiness=forge_jobs_worker._ReadinessReporter(),
-    )
-
-    assert calls[0] == ("jobs", expected_contract)
-    assert calls[1][0] == "embeddings"
-    embedding_kwargs = calls[1][1]
-    assert isinstance(embedding_kwargs, dict)
-    assert embedding_kwargs["brain_url"] == "127.0.0.1:50151"
-    assert embedding_kwargs["service_bearer"] == "bounded-writer"
-    assert embedding_kwargs["write_contract_context"].lease_id == "lease-1"
-
-
-def test_stdio_launcher_terminates_and_reaps_owned_docs_worker_group(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.cli.local import mcp
-
-    events: list[str] = []
-    monkeypatch.setattr(
-        mcp.os,
-        "killpg",
-        lambda pid, sig: events.append(f"killpg:{pid}:{sig.name}"),
-    )
-
-    class WorkerProcess:
-        pid = 42
-
-        def poll(self) -> int | None:
-            return None
-
-        def wait(self, timeout: float | None = None) -> int:
-            events.append(f"wait:{timeout}")
-            return 0
-
-    mcp._terminate_docs_worker(WorkerProcess())
-
-    assert events == ["killpg:42:SIGTERM", "wait:5"]
-
-
-def test_stdio_launcher_reports_worker_that_survives_escalation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.cli.local import mcp
-
-    events: list[str] = []
-    monkeypatch.setattr(
-        mcp.os,
-        "killpg",
-        lambda pid, sig: events.append(f"killpg:{pid}:{sig.name}"),
-    )
-
-    class StuckWorkerProcess:
-        pid = 43
-
-        def poll(self) -> int | None:
-            return None
-
-        def wait(self, timeout: float | None = None) -> int:
-            events.append(f"wait:{timeout}")
-            raise subprocess.TimeoutExpired("forge docs worker", timeout)
-
-    with pytest.raises(RuntimeError, match="still running"):
-        mcp._terminate_docs_worker(StuckWorkerProcess())
-
-    assert events == [
-        "killpg:43:SIGTERM",
-        "wait:5",
-        "killpg:43:SIGKILL",
-        "wait:2",
-    ]

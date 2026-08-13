@@ -44,6 +44,8 @@ class RepositoryFencingMixin(RepositoryReceiptsMixin):
                 ):
                     raise ForgeJobConflictError()
                 try:
+                    # The physical replacement and success receipt share the
+                    # live claim's SQLite writer fence.
                     effect()
                 except BaseException as primary_error:
                     try:

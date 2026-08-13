@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import selectors
-import signal
 import subprocess
 import time
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Literal, cast
 
 from contextunity.cli.local.env import (
@@ -18,244 +19,43 @@ from contextunity.cli.local.env import (
     FORGE_PORT,
     build_service_command,
 )
+from contextunity.cli.local.forge_credentials import (
+    build_forge_env,
+    build_forge_jobs_worker_env,
+    build_forge_subprocess_env,
+    build_isolated_docs_worker_env,
+    build_stdio_mcp_read_env,
+    credential_restart_delay,
+    mint_local_forge_docs_read_bearer,
+    mint_local_forge_docs_service_bearer,
+    require_forge_docs_service_bearer,
+    require_forge_operator_bearer,
+)
+from contextunity.cli.local.supervisor_process import terminate_process
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.logging import redact_secrets
 from rich.console import Console
 
 console = Console()
 
+# Preserve the existing private test seam while process startup stays here.
+_build_forge_env = build_forge_env
+
 _FORGE_JOBS_READINESS_FD_ENV = "CU_FORGE_JOBS_READINESS_FD"
 _FORGE_JOBS_READINESS_LIMIT = 512
 _FORGE_JOBS_READINESS_TIMEOUT_SECONDS = 10.0
+_FORGE_JOBS_FAILURE_CODE_LIMIT = 80
+_FORGE_JOBS_FAILURE_MESSAGE_LIMIT = 240
+_SAFE_FORGE_JOBS_FAILURE_CODE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,79}\Z")
+_SAFE_FORGE_JOBS_FAILURE_MESSAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ,.()'/-]{0,239}\Z")
+_SENSITIVE_FORGE_JOBS_FAILURE_MESSAGE = re.compile(
+    r"\b(?:bearer|secret|token|password|key|credential|authorization|environment)\b",
+    re.IGNORECASE,
+)
+_COMPACT_JWT_SHAPED_CREDENTIAL = re.compile(
+    r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_-])"
+)
 ForgeJobsReadiness = Literal["active", "standby"]
-
-
-def credential_restart_delay(bearer: str) -> float:
-    """Return the fail-closed restart delay before a managed credential expires."""
-    from contextunity.core.token_utils import parse_token_string
-
-    token = parse_token_string(bearer)
-    if token is None or token.exp_unix is None:
-        raise RuntimeError("Local MCP documentation credential has no bounded expiry")
-    return max(1.0, token.exp_unix - time.time() - 300.0)
-
-
-_LOCAL_MCP_PROCESS_ENV = frozenset(
-    {
-        "BRAIN_PORT",
-        "CU_BRAIN_GRPC_URL",
-        "CU_BRAIN_SQLITE_PATH",
-        "CU_CONFIG_DIR",
-        "CU_CONTEXTUNITY_CONFIG_FILE",
-        "CU_FORGE_CONFIG_FILE",
-        "CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS",
-        "CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS",
-        "CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED",
-        "CU_FORGE_JOBS_IDLE_POLL_MS",
-        "CU_FORGE_MCP_CAPACITY_GLOBAL",
-        "CU_FORGE_MCP_CAPACITY_HEAVY",
-        "CU_FORGE_MCP_CAPACITY_LONG_POLL",
-        "CU_FORGE_MCP_RUNTIME_DIR",
-        "CU_WORKER_CONFIG_FILE",
-        "CONTEXTUNITY_CONFIG_DIR",
-        "FORGE_DATA_DIR",
-        "FORGE_DOC_ROOTS",
-        "FORGE_LIBRARIAN_MAX_FILE_BYTES",
-        "FORGE_LOCAL_EVIDENCE_CACHE_ROOT",
-        "FORGE_LOCAL_EVIDENCE_ENABLED",
-        "FORGE_WORKSPACE_CACHE_ROOT",
-        "FORGE_WORKSPACE_ROOT",
-        "FORGE_WORKSPACE_TOOLS_ENABLED",
-        "HOME",
-        "LANG",
-        "LC_ALL",
-        "LC_CTYPE",
-        "MONOREPO_ROOT",
-        "PATH",
-        "PYTHONUNBUFFERED",
-        "REDIS_ENABLED",
-        "TMPDIR",
-        "TZ",
-        "XDG_CACHE_HOME",
-        "XDG_CONFIG_HOME",
-        "XDG_RUNTIME_DIR",
-    }
-)
-
-_FORGE_DOCS_WORKER_PROCESS_ENV = _LOCAL_MCP_PROCESS_ENV | frozenset(
-    {
-        "CU_BRAIN_URL",
-        "CU_EMBEDDED",
-        "CU_FORGE_LOCAL_MCP_LEASE_ID",
-        "CU_FORGE_LOCAL_MCP_RUNTIME_STATE",
-        "CU_FORGE_LOCAL_MCP_WRITE_ENABLED",
-        "CU_SHIELD_GRPC_URL",
-        "DEV_MODE",
-        "FORGE_BRAIN_TENANT",
-        "FORGE_DOCS_SERVICE_BEARER",
-        "FORGE_PROJECT_ID",
-        "MCP_PORT",
-        "REDIS_ENABLED",
-        "REDIS_URL",
-    }
-)
-
-_ISOLATED_DOCS_WORKER_PROCESS_ENV = _LOCAL_MCP_PROCESS_ENV | frozenset(
-    {
-        "CU_BRAIN_GRPC_URL",
-        "CU_FORGE_LOCAL_MCP_LEASE_ID",
-        "CU_FORGE_LOCAL_MCP_RUNTIME_STATE",
-        "CU_FORGE_LOCAL_MCP_WRITE_ENABLED",
-        "FORGE_DOCS_SERVICE_BEARER",
-    }
-)
-
-
-def require_forge_operator_bearer(env: dict[str, str], *, purpose: str) -> None:
-    """Fail before spawning a Forge process that must authenticate to Brain."""
-    if any(env.get(key, "").strip() for key in ("CU_FORGE_BOOTSTRAP_BEARER", "CU_FORGE_MCP_BEARER")):
-        return
-    raise ConfigurationError(
-        f"{purpose} requires local operator credentials; run `contextunity local auth login` first"
-    )
-
-
-def require_forge_docs_service_bearer(env: dict[str, str]) -> None:
-    """Fail before spawning the document writer without its bounded service credential."""
-    if env.get("FORGE_DOCS_SERVICE_BEARER", "").strip():
-        return
-    raise ConfigurationError("Forge jobs worker requires FORGE_DOCS_SERVICE_BEARER")
-
-
-def mint_local_forge_docs_service_bearer(
-    *,
-    platform_secret: str,
-) -> str:
-    """Mint the bounded service credential owned by one local Forge runtime."""
-    from contextunity.core.operator_auth import LOCAL_PLATFORM_ADMIN_TTL_S
-    from contextunity.core.permissions import FORGE_DOCS_WRITER_AGENT_ID, brain_caller_permissions
-    from contextunity.core.signing import HmacBackend
-    from contextunity.core.tenant_policy import DOC_TENANT_ID
-    from contextunity.core.token_utils import serialize_token
-    from contextunity.core.tokens import PlatformBound, TokenBuilder
-
-    secret = platform_secret.strip()
-    if not secret:
-        raise ConfigurationError("Local Forge docs worker requires CU_PLATFORM_SECRET")
-    token = TokenBuilder().mint_root(
-        user_ctx={},
-        permissions=brain_caller_permissions("forge_docs_writer"),
-        project_binding=PlatformBound(),
-        allowed_tenants=(DOC_TENANT_ID,),
-        ttl_s=LOCAL_PLATFORM_ADMIN_TTL_S,
-        agent_id=FORGE_DOCS_WRITER_AGENT_ID,
-    )
-    return serialize_token(token, backend=HmacBackend("platform", secret))
-
-
-def mint_local_forge_docs_read_bearer(
-    *,
-    platform_secret: str,
-) -> str:
-    """Mint the read-only credential owned by one local stdio Forge MCP."""
-    from contextunity.core.operator_auth import LOCAL_PLATFORM_ADMIN_TTL_S
-    from contextunity.core.permissions import FORGE_DOCS_READER_AGENT_ID, brain_caller_permissions
-    from contextunity.core.signing import HmacBackend
-    from contextunity.core.tenant_policy import DOC_TENANT_ID
-    from contextunity.core.token_utils import serialize_token
-    from contextunity.core.tokens import PlatformBound, TokenBuilder
-
-    secret = platform_secret.strip()
-    if not secret:
-        raise ConfigurationError("Local Forge docs reader requires CU_PLATFORM_SECRET")
-    token = TokenBuilder().mint_root(
-        user_ctx={},
-        permissions=brain_caller_permissions("forge_docs_reader"),
-        project_binding=PlatformBound(),
-        allowed_tenants=(DOC_TENANT_ID,),
-        ttl_s=LOCAL_PLATFORM_ADMIN_TTL_S,
-        agent_id=FORGE_DOCS_READER_AGENT_ID,
-    )
-    return serialize_token(token, backend=HmacBackend("platform", secret))
-
-
-def build_stdio_mcp_read_env(env: dict[str, str]) -> dict[str, str]:
-    """Return the fixed non-secret runtime environment for local MCP children."""
-    return {name: value for name, value in env.items() if name in _LOCAL_MCP_PROCESS_ENV}
-
-
-def build_forge_subprocess_env(
-    *,
-    mode: str = "subprocess",
-    env_overrides: dict[str, str] | None = None,
-    include_operator_credentials: bool = True,
-) -> dict[str, str]:
-    """Public env builder for Forge HTTP + MCP subprocesses (incl. hot-reload restarts)."""
-    from contextunity.cli.local.runtime_env import (
-        build_mcp_runtime_env_overrides,
-        build_runtime_env_overrides,
-    )
-
-    if env_overrides is None:
-        env_overrides = (
-            build_runtime_env_overrides() if include_operator_credentials else build_mcp_runtime_env_overrides()
-        )
-
-    return _build_forge_env(
-        mode=mode,
-        env_overrides=env_overrides,
-        include_operator_credentials=include_operator_credentials,
-    )
-
-
-def _build_forge_env(
-    *,
-    mode: str,
-    env_overrides: dict[str, str],
-    include_operator_credentials: bool = True,
-) -> dict[str, str]:
-    """Shared env for Forge HTTP and MCP subprocesses."""
-    env = os.environ.copy()
-    env.update(env_overrides)
-    if not include_operator_credentials:
-        env = build_stdio_mcp_read_env(env)
-
-    from contextunity.core.operator_credentials import load_profile_token
-
-    bearer = (load_profile_token() or "").strip() if include_operator_credentials else ""
-    if bearer:
-        env["CU_FORGE_BOOTSTRAP_BEARER"] = bearer
-        env["CU_FORGE_MCP_BEARER"] = bearer
-
-    from contextunity.cli.config import get_cli_config
-
-    cli_config = get_cli_config()
-    if bearer and not env.get("FORGE_DOCS_SERVICE_BEARER", "").strip():
-        env["FORGE_DOCS_SERVICE_BEARER"] = mint_local_forge_docs_service_bearer(
-            platform_secret=cli_config.security.platform_secret,
-        )
-    env["CU_EMBEDDED"] = "0" if mode == "subprocess" else "1"
-    env["MCP_PORT"] = str(cli_config.forge.mcp_port)
-    return env
-
-
-def _build_forge_jobs_worker_env(*, mode: str, env_overrides: dict[str, str]) -> dict[str, str]:
-    """Build the least-privilege environment for the bounded document writer."""
-    env = _build_forge_env(mode=mode, env_overrides=env_overrides)
-    env = {name: value for name, value in env.items() if name in _FORGE_DOCS_WORKER_PROCESS_ENV}
-    require_forge_docs_service_bearer(env)
-    return env
-
-
-def _build_isolated_docs_worker_env(
-    *,
-    env_overrides: dict[str, str],
-    service_bearer: str,
-) -> dict[str, str]:
-    """Build a worker env without consulting ambient process credentials."""
-    env = {name: value for name, value in env_overrides.items() if name in _ISOLATED_DOCS_WORKER_PROCESS_ENV}
-    env["FORGE_DOCS_SERVICE_BEARER"] = service_bearer.strip()
-    require_forge_docs_service_bearer(env)
-    return env
 
 
 def _spawn_forge_subprocess(
@@ -284,31 +84,36 @@ def _spawn_forge_subprocess(
 
 def _stop_failed_worker(proc: subprocess.Popen[bytes]) -> None:
     """Boundedly reap a worker that failed its pre-Forge readiness contract."""
-    if proc.poll() is not None:
-        return
-    pid = getattr(proc, "pid", None)
-    process_group = pid if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 else None
-    if process_group is not None:
-        try:
-            os.killpg(process_group, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-    else:
-        proc.terminate()
-    try:
-        proc.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        if process_group is not None:
-            try:
-                os.killpg(process_group, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        else:
-            proc.kill()
-        try:
-            proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            raise RuntimeError("Forge jobs worker did not stop after kill") from None
+    terminate_process("Forge jobs worker", proc)
+
+
+def _is_safe_forge_jobs_failure_code(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) <= _FORGE_JOBS_FAILURE_CODE_LIMIT
+        and _SAFE_FORGE_JOBS_FAILURE_CODE.fullmatch(value) is not None
+    )
+
+
+def _is_safe_forge_jobs_failure_message(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) <= _FORGE_JOBS_FAILURE_MESSAGE_LIMIT
+        and _SAFE_FORGE_JOBS_FAILURE_MESSAGE.fullmatch(value) is not None
+        and _SENSITIVE_FORGE_JOBS_FAILURE_MESSAGE.search(value) is None
+        and _COMPACT_JWT_SHAPED_CREDENTIAL.search(value) is None
+        and redact_secrets(value) == value
+    )
+
+
+def _reject_duplicate_json_object_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build one JSON object only when every property name is unique."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
 
 
 def read_forge_jobs_worker_readiness(
@@ -335,8 +140,8 @@ def read_forge_jobs_worker_readiness(
     if trailing:
         raise RuntimeError("Forge jobs worker emitted multiple readiness results")
     try:
-        decoded: object = json.loads(frame)
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        decoded: object = json.loads(frame, object_pairs_hook=_reject_duplicate_json_object_pairs)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
         raise RuntimeError("Forge jobs worker emitted malformed readiness") from error
     if not isinstance(decoded, dict):
         raise RuntimeError("Forge jobs worker emitted malformed readiness")
@@ -344,14 +149,35 @@ def read_forge_jobs_worker_readiness(
     if any(not isinstance(key, str) for key in raw_result):
         raise RuntimeError("Forge jobs worker emitted malformed readiness")
     result = cast(dict[str, object], raw_result)
-    if result.get("schema") != 1:
+    if type(result.get("schema")) is not int or result.get("schema") != 1:
         raise RuntimeError("Forge jobs worker emitted malformed readiness")
     state = result.get("state")
     if state == "failure":
         code = result.get("code")
-        detail = code if isinstance(code, str) and code else "unknown_failure"
-        raise RuntimeError(f"Forge jobs worker startup failed: {detail}")
-    if state not in {"active", "standby"} or set(result) != {"schema", "state"}:
+        if not _is_safe_forge_jobs_failure_code(code):
+            raise RuntimeError("Forge jobs worker emitted malformed readiness")
+        if set(result) == {"schema", "state", "code"}:
+            raise RuntimeError(f"Forge jobs worker startup failed: {code}")
+        if set(result) != {"schema", "state", "code", "diagnostic"}:
+            raise RuntimeError("Forge jobs worker emitted malformed readiness")
+        diagnostic = result.get("diagnostic")
+        if not isinstance(diagnostic, dict):
+            raise RuntimeError("Forge jobs worker emitted malformed readiness")
+        raw_diagnostic = cast(dict[object, object], diagnostic)
+        if any(not isinstance(key, str) for key in raw_diagnostic):
+            raise RuntimeError("Forge jobs worker emitted malformed readiness")
+        safe_diagnostic = cast(dict[str, object], raw_diagnostic)
+        diagnostic_code = safe_diagnostic.get("code")
+        diagnostic_message = safe_diagnostic.get("message")
+        if (
+            set(safe_diagnostic) != {"code", "message"}
+            or diagnostic_code != code
+            or not _is_safe_forge_jobs_failure_code(diagnostic_code)
+            or not _is_safe_forge_jobs_failure_message(diagnostic_message)
+        ):
+            raise RuntimeError("Forge jobs worker emitted malformed readiness")
+        raise RuntimeError(f"Forge jobs worker startup failed: {code}: {diagnostic_message}")
+    if not isinstance(state, str) or state not in {"active", "standby"} or set(result) != {"schema", "state"}:
         raise RuntimeError("Forge jobs worker emitted malformed readiness")
     return cast(ForgeJobsReadiness, state)
 
@@ -397,14 +223,12 @@ def start_forge_mcp_service(
     from contextunity.cli.config import get_cli_config
 
     cli_config = get_cli_config()
-
     if isolated_local_mcp:
         reader_bearer = (docs_read_bearer or "").strip()
         if not reader_bearer:
             raise ConfigurationError("Isolated Forge MCP requires FORGE_DOCS_READ_BEARER")
         env = build_stdio_mcp_read_env(env_overrides)
-        # Forge's HTTP MCP runtime resolves this bearer for both its startup
-        # guard and request-scoped Brain client fallback.
+        env["FORGE_DOCS_READ_BEARER"] = reader_bearer
         env["CU_FORGE_MCP_BEARER"] = reader_bearer
         if start_worker:
             start_forge_jobs_worker_service(
@@ -451,15 +275,20 @@ def start_forge_jobs_worker_service(
     stream_output_fn: Callable[[str, subprocess.Popen[bytes]], Awaitable[None]],
     isolated_local_mcp: bool = False,
     service_bearer: str | None = None,
+    workspace_root: Path | None = None,
 ) -> ForgeJobsReadiness:
     """Spawn the queue consumer owned by this local MCP supervisor."""
     if isolated_local_mcp:
-        env = _build_isolated_docs_worker_env(
+        env = build_isolated_docs_worker_env(
             env_overrides=env_overrides,
             service_bearer=service_bearer or "",
         )
     else:
-        env = _build_forge_jobs_worker_env(mode=mode, env_overrides=env_overrides)
+        env = build_forge_jobs_worker_env(
+            mode=mode,
+            env_overrides=env_overrides,
+            base_env=_build_forge_env(mode=mode, env_overrides=env_overrides),
+        )
     read_fd, write_fd = os.pipe()
     env[_FORGE_JOBS_READINESS_FD_ENV] = str(write_fd)
     console.print("[cyan]Starting ContextForge maintenance jobs worker...[/cyan]")
@@ -467,7 +296,7 @@ def start_forge_jobs_worker_service(
         _spawn_forge_subprocess(
             name=FORGE_JOBS_WORKER_NAME,
             cmd=list(FORGE_JOBS_WORKER_COMMAND),
-            cwd=None,
+            cwd=str(workspace_root) if workspace_root is not None else None,
             env=env,
             subprocesses=subprocesses,
             reader_tasks=reader_tasks,
@@ -495,3 +324,19 @@ def start_forge_jobs_worker_service(
         os.close(read_fd)
     console.print(f"[green]✓ ContextForge maintenance jobs worker {readiness}[/green]")
     return readiness
+
+
+__all__ = [
+    "ForgeJobsReadiness",
+    "build_forge_subprocess_env",
+    "build_stdio_mcp_read_env",
+    "credential_restart_delay",
+    "mint_local_forge_docs_read_bearer",
+    "mint_local_forge_docs_service_bearer",
+    "read_forge_jobs_worker_readiness",
+    "require_forge_docs_service_bearer",
+    "require_forge_operator_bearer",
+    "start_forge_jobs_worker_service",
+    "start_forge_mcp_service",
+    "start_forge_service",
+]

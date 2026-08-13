@@ -6,6 +6,7 @@ import hashlib
 import io
 import tarfile
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
@@ -20,6 +21,7 @@ _IGNORED_DIRECTORY_NAMES: Final = frozenset(
 _PATCH_TARGETS: Final = (
     "contextunity.forge.workspace.identity.run_git",
     "contextunity.forge.workspace.code_map.index_model.run_git",
+    "contextunity.forge.workspace.code_map_request.run_git",
     "contextunity.forge.workspace.checkpoint_admission.run_git",
     "contextunity.forge.workspace.removal_proof.run_git",
 )
@@ -58,6 +60,7 @@ class CanonicalGit:
 
         from contextunity.forge.workspace import (
             checkpoint_admission,
+            code_map_request,
             identity,
             removal_proof,
             service,
@@ -65,7 +68,14 @@ class CanonicalGit:
         from contextunity.forge.workspace.code_map import index_model
 
         git._real_run_git = identity.run_git
-        git._patch_modules = (identity, service, checkpoint_admission, index_model, removal_proof)
+        git._patch_modules = (
+            identity,
+            service,
+            checkpoint_admission,
+            code_map_request,
+            index_model,
+            removal_proof,
+        )
         for module in git._patch_modules:
             monkeypatch.setattr(module, "run_git", runner)
         _REGISTRY[str(git.root)] = git
@@ -86,8 +96,11 @@ class CanonicalGit:
         *args: str,
         max_output_bytes: int = 4 * 1024 * 1024,
         timeout_seconds: float = 10,
+        check: Callable[[], None] | None = None,
     ) -> bytes:
         del timeout_seconds
+        if check is not None:
+            check()
         if Path(path).resolve() != self.root:
             raise LocalEvidenceUnavailableError(
                 "Local evidence requires a bounded readable canonical Git worktree"
@@ -105,7 +118,7 @@ class CanonicalGit:
         """Give a child process a real Git dir without inheriting GIT_DIR."""
         import subprocess
 
-        from contextunity.forge.workspace.identity import _git_environment
+        from contextunity.forge.workspace.workspace_git import _git_environment
 
         env = _git_environment()
         subprocess.run(

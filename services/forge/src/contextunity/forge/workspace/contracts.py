@@ -1,4 +1,3 @@
-# pyright: reportUnusedClass=false
 """Strict public and internal models for Forge workspace tools."""
 
 from __future__ import annotations
@@ -11,7 +10,28 @@ from contextunity.core.types import JsonDict
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from contextunity.forge.jobs.contracts import JobState
+from contextunity.forge.workspace.worktree_contracts import (
+    SnapshotDiffSummary,
+    SnapshotFingerprint,
+    WorktreeDiffResponse,
+    WorktreeEntry,
+    WorktreeInitResponse,
+    WorktreeListResponse,
+    WorktreePurgeResponse,
+    WorktreeRequest,
+    WorktreeResponse,
+    WorktreeStore,
+)
 
+__all__ = [
+    "SnapshotDiffSummary", "SnapshotFingerprint", "WorktreeDiffResponse",
+    "WorktreeEntry", "WorktreeInitResponse", "WorktreeListResponse", "WorktreePurgeResponse",
+    "WorktreeRequest", "WorktreeResponse", "WorktreeStore",
+    "_ChangedPath", "_DocumentationQueueOperation",
+]
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 CodeMapIndexState = Literal["current", "stale", "missing", "invalid"]
 
 _SELECTOR_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"
@@ -24,12 +44,6 @@ _REPLACEMENT_SELECTOR_TOKEN_PATTERNS = {
     "entrypoint": _SELECTOR_NAME_TOKEN,
     "config": _SELECTOR_NAME_TOKEN,
 }
-
-
-class _StrictModel(BaseModel):
-    """Forbid uncontracted local MCP response fields."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class CodeMapRefreshRequest(_StrictModel):
@@ -364,14 +378,14 @@ class SessionCheckpointReceipt(_StrictModel):
 
 
 @dataclass(frozen=True)
-class _ChangedPath:
+class ChangedPath:
     status: str
     path: str
     original_path: str | None = None
 
 
 @dataclass(frozen=True)
-class _DocumentationQueueOperation:
+class DocumentationQueueOperation:
     """One indivisible refresh/delete unit for checkpoint queue batching."""
 
     paths: tuple[str, ...]
@@ -380,3 +394,7 @@ class _DocumentationQueueOperation:
     @property
     def item_count(self) -> int:
         return len(self.paths) + len(self.deleted_source_paths)
+
+
+_ChangedPath = ChangedPath
+_DocumentationQueueOperation = DocumentationQueueOperation

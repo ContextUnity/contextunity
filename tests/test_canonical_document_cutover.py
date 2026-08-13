@@ -1,6 +1,7 @@
 """Static release-boundary regressions for the Wave 3 hard cutover."""
 
 import asyncio
+import ast
 import json
 import os
 import sqlite3
@@ -336,17 +337,22 @@ def test_canonical_cutover_has_no_backup_or_legacy_adoption_path() -> None:
 
 
 def test_generated_router_api_matches_typed_terminal_trace_signature() -> None:
-    api_reference = _text("docs/reference/api/services-router.md")
-    owner = api_reference.split(
-        "Path: `services/router/src/contextunity/router/service/mixins/execution/trace_persistence.py`",
-        maxsplit=1,
-    )[1]
-    signature = owner.split("### Function `finalize_terminal_trace`", maxsplit=1)[1].split("### Function", maxsplit=1)[
-        0
-    ]
+    source = _text("services/router/src/contextunity/router/service/mixins/execution/trace_persistence.py")
+    function = next(
+        node
+        for node in ast.parse(source).body
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "finalize_terminal_trace"
+    )
+    parameters = [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
+    annotations = {
+        argument.arg: ast.unparse(argument.annotation)
+        for argument in parameters
+        if argument.annotation is not None
+    }
 
-    assert "terminal_snapshot: TerminalTraceSnapshot" in signature
-    assert "-> TraceFinalizationReceipt" in signature
+    assert annotations["terminal_snapshot"] == "TerminalTraceSnapshot"
+    assert function.returns is not None
+    assert ast.unparse(function.returns) == "TraceFinalizationReceipt"
     for removed_parameter in (
         "auto_tracer:",
         "result:",
@@ -355,7 +361,7 @@ def test_generated_router_api_matches_typed_terminal_trace_signature() -> None:
         "execution_input:",
         "error:",
     ):
-        assert removed_parameter not in signature
+        assert removed_parameter.removesuffix(":") not in {argument.arg for argument in parameters}
 
 
 def test_sqlite_clean_start_allows_standalone_manual_document_cell() -> None:

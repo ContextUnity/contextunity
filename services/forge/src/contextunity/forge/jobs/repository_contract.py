@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS forge_document_lifecycle_receipts (
 );
 CREATE INDEX IF NOT EXISTS forge_document_lifecycle_receipts_newest
 ON forge_document_lifecycle_receipts(workspace_id, document_key, receipt_sequence DESC);
+
 PRAGMA user_version=1;
 """
 

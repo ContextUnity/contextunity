@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from typing import Literal
 
 from contextunity.core.types import JsonArray, JsonDict
@@ -13,6 +14,7 @@ from contextunity.forge.workspace.code_map import index_queries
 from .code_map_analysis import analyze_graph
 from .code_map_inspection import attach_source
 from .code_map_overview import architecture_overview, validate_overview_scope
+from .code_map_request import collect_changed_set, is_code_map_source_path
 from .code_map_response import as_json_dict
 from .constants import MAX_QUERY_SELECTOR_CHARS
 from .exceptions import LocalEvidenceInvalidArgumentError
@@ -135,6 +137,9 @@ def execute_query(
     source_class: str | None = None,
     cursor: str | None = None,
     analysis_sql: str | None = None,
+    progress_handler: Callable[[], int] | None = None,
+    progress_opcodes: int = 1_000,
+    deadline_exceeded: Callable[[], bool] | None = None,
 ) -> JsonDict:
     """Dispatch one validated operation against an open read connection."""
     if operation == "doctor":
@@ -166,7 +171,16 @@ def execute_query(
             )
         )
     if operation == "analyze":
-        return as_json_dict(analyze_graph(connection, analysis_sql or "", limit=limit))
+        return as_json_dict(
+            analyze_graph(
+                connection,
+                analysis_sql or "",
+                limit=limit,
+                progress_handler=progress_handler,
+                progress_opcodes=progress_opcodes,
+                deadline_exceeded=deadline_exceeded,
+            )
+        )
     if operation == "query":
         return as_json_dict(
             index_queries.query(
@@ -233,10 +247,7 @@ def execute_query(
             )
         )
     if operation == "diff-impact":
-        from .checkpoint_admission import collect_checkpoint_selection
-        from .checkpoint_support import _is_source_path
-
-        selection = collect_checkpoint_selection(
+        selection = collect_changed_set(
             workspace,
             expected=set(),
             include_untracked=True,
@@ -244,7 +255,7 @@ def execute_query(
         result = as_json_dict(
             index_queries.diff_impact(
                 connection,
-                [path for path in selection.selected_paths if _is_source_path(path)],
+                [path for path in selection.selected_paths if is_code_map_source_path(path)],
                 depth=depth,
                 limit=limit,
                 profile=profile,

@@ -128,7 +128,6 @@ def attach_source(
     end_line = min(
         len(lines),
         symbol_end + context_lines,
-        natural_end,
         start_line + _MAX_SOURCE_LINES - 1,
     )
     selected = lines[start_line - 1 : end_line]

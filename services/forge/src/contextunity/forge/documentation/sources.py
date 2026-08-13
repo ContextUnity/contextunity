@@ -65,14 +65,6 @@ def _component_for_source(source_path: str) -> str:
     parts = relative.parts
     if len(parts) >= 2 and parts[0] in {"services", "packages", "extensions"}:
         return parts[1]
-    if len(parts) >= 4 and parts[:3] in {
-        ("docs", "reference", "api"),
-        ("docs", "ref", "api"),
-    }:
-        stem = relative.stem
-        for prefix in ("services-", "packages-", "extensions-"):
-            if stem.startswith(prefix) and len(stem) > len(prefix):
-                return stem.removeprefix(prefix)
     return "contextunity"
 
 
@@ -229,9 +221,7 @@ def discover_docs(
         if _secret_like_path(relative):
             return
         source_path = relative.as_posix()
-        if "reference/api" in source_path or "ref/api" in source_path:
-            source_group = "contextunity.api"
-        elif path.name == "AGENTS.md":
+        if path.name == "AGENTS.md":
             source_group = "contextunity.workspace"
         elif source_path.startswith("docs/"):
             source_group = "contextunity.docs"

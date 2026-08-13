@@ -1,6 +1,6 @@
 ---
 name: repo-map
-description: "Regenerate ContextUnity docs/repo_map.txt and docs/reference/api from source after structural, public API, or docstring changes."
+description: "Regenerate ContextUnity docs/repo_map.txt from source after structural, public API, or docstring changes."
 ---
 
 # Repo Map
@@ -11,29 +11,22 @@ Use this skill when `docs/repo_map.txt` is stale, missing, too noisy, or when pu
 
 `docs/repo_map.txt` is a compact navigation index for agents. It is not a proof source. Use it to choose likely files, then verify claims in source.
 
-Generated companion artifacts:
-
-- `docs/reference/api/index.md`
-- `docs/reference/api/{packages-core,packages-cli,services-brain,services-router,services-shield,services-forge,services-worker}.md`
+Generated artifact: `docs/repo_map.txt`.
 
 ## Regenerate
 
-Run from `/home/oleksii/ContextUnity/contextunity`:
+Run from the current ContextUnity checkout:
 
 ```bash
-python .agents/skills/griffe-api-docs/scripts/generate_api_docs.py
-```
-
-Run from `/home/oleksii/ContextUnity`:
-
-```bash
-python contextunity/.agents/skills/griffe-api-docs/scripts/generate_api_docs.py
+python .agents/skills/repo-map/scripts/generate_repo_map.py
+python .agents/skills/repo-map/scripts/generate_repo_map.py --check
 ```
 
 ## Rules
 
 - Keep `docs/repo_map.txt` short and component-oriented.
 - Do not use ad-hoc LLM-generated repo maps as canonical artifacts.
-- Keep generated API reference in `docs/reference/api`, because it documents this repository.
+- Do not generate API pages or write into Planner.
 - Exclude generated protobuf stubs, migrations, egg-info, caches, static/vendor assets, and minified bundles.
-- After regeneration, sanity-check `docs/repo_map.txt` and `docs/reference/api/index.md`.
+- After regeneration, sanity-check `docs/repo_map.txt` and run `--check` to
+  confirm it is current without modifying the checkout.

@@ -11,6 +11,22 @@ import pytest
 from contextunity.cli.local.supervisor import LocalSupervisor
 
 
+@pytest.fixture(autouse=True)
+def _runtime_operational_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "contextunity.cli.local.mcp_brain_runtime.runtime_operational_env",
+        lambda *_args, **_kwargs: {
+            "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
+            "CU_FORGE_MCP_CAPACITY_HEAVY": "2",
+            "CU_FORGE_MCP_CAPACITY_LONG_POLL": "4",
+            "CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS": "300",
+            "CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS": "2000",
+            "CU_FORGE_JOBS_IDLE_POLL_MS": "100",
+            "CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED": "0",
+        },
+    )
+
+
 @pytest.mark.asyncio
 async def test_run_forever_shutdowns_on_cancellation(monkeypatch: pytest.MonkeyPatch) -> None:
     supervisor = LocalSupervisor.__new__(LocalSupervisor)
@@ -102,6 +118,7 @@ async def test_mcp_mode_reuses_reachable_brain(monkeypatch: pytest.MonkeyPatch) 
 
     supervisor = LocalSupervisor.__new__(LocalSupervisor)
     supervisor.grpc_servers = []
+    supervisor._workspace_root = Path("/validated/contextunity")
     monkeypatch.setattr(
         "contextunity.cli.config.get_cli_config",
         lambda: SimpleNamespace(
@@ -118,9 +135,10 @@ async def test_mcp_mode_reuses_reachable_brain(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(
         mcp_supervisor,
         "acquire_brain_lease",
-        lambda _endpoint, *, runtime_dir, brain_env_overrides: (
+        lambda _endpoint, *, runtime_dir, workspace_root, brain_env_overrides: (
             lease
             if runtime_dir == Path("/runtime/contextunity-test")
+            and workspace_root == Path("/validated/contextunity")
             and brain_env_overrides["CU_PLATFORM_SECRET"] == "s" * 64
             else None
         ),
@@ -297,7 +315,7 @@ async def test_mcp_mode_confines_runtime_secret_to_brain_lease(
 ) -> None:
     from contextunity.cli.local import mcp_supervisor
 
-    owner = SimpleNamespace(mcp_brain_lease=None)
+    owner = SimpleNamespace(mcp_brain_lease=None, workspace_root=Path("/validated/contextunity"))
     runtime_dir = Path("/runtime/contextunity-test")
     captured: dict[str, object] = {}
     monkeypatch.setattr(
@@ -322,6 +340,7 @@ async def test_mcp_mode_confines_runtime_secret_to_brain_lease(
     assert captured == {
         "endpoint": "127.0.0.1:50151",
         "runtime_dir": runtime_dir,
+        "workspace_root": Path("/validated/contextunity"),
         "brain_env_overrides": {
             "CU_PLATFORM_SECRET": "s" * 64,
             "CU_BRAIN_READ_BULKHEAD_DEADLINE_MS": "30000",
@@ -517,7 +536,7 @@ async def test_cancelled_brain_acquisition_reclaims_lease_once(
     started = threading.Event()
     complete = threading.Event()
     released: list[str] = []
-    owner = SimpleNamespace(mcp_brain_lease=None)
+    owner = SimpleNamespace(mcp_brain_lease=None, workspace_root=Path("/validated/contextunity"))
 
     class Lease:
         started = False

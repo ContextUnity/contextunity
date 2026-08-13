@@ -10,6 +10,8 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 FORGE_DOCUMENT_RECORD_SCHEMA = "forge-document-record/v1"
+DOCUMENTATION_NORMALIZATION_PROFILE_ID = "documentation-symbols"
+DOCUMENTATION_NORMALIZATION_PROFILE_VERSION = "1.0.0"
 _HEX_SHA256 = re.compile(r"[0-9a-f]{64}")
 _DOTTED_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 
@@ -199,6 +201,8 @@ __all__ = [
     "ApiDocumentRecord",
     "ConfigDocumentDetail",
     "ConfigDocumentRecord",
+    "DOCUMENTATION_NORMALIZATION_PROFILE_ID",
+    "DOCUMENTATION_NORMALIZATION_PROFILE_VERSION",
     "FORGE_DOCUMENT_RECORD_SCHEMA",
     "ForgeDocumentRecord",
     "MarkdownDocumentDetail",

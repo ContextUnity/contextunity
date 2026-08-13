@@ -20,6 +20,23 @@ from types import SimpleNamespace
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _runtime_operational_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "contextunity.cli.local.mcp_brain_runtime.runtime_operational_env",
+        lambda *_args, **_kwargs: {
+            "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
+            "CU_FORGE_MCP_CAPACITY_HEAVY": "2",
+            "CU_FORGE_MCP_CAPACITY_LONG_POLL": "4",
+            "CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS": "300",
+            "CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS": "2000",
+            "CU_FORGE_JOBS_IDLE_POLL_MS": "100",
+            "CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED": "0",
+        },
+    )
+
+
 StreamFn = Callable[[str, subprocess.Popen[bytes]], Awaitable[None]]
 WaitOutcome = int | type[BaseException]
 
@@ -104,6 +121,13 @@ def test_readiness_pipe_accepts_one_valid_state(state: str) -> None:
         (b"not-json\n", "malformed readiness"),
         (b'{"schema":1,"state":"active"}\nextra', "multiple readiness"),
         (b"", "ended before a result"),
+        (b'{"schema":1,"schema":1,"state":"active"}\n', "malformed readiness"),
+        (
+            b'{"schema":1,"state":"failure","code":"lock_failed",'
+            b'"diagnostic":{"code":"lock_failed","message":"Worker unavailable",'
+            b'"message":"Worker unavailable"}}\n',
+            "malformed readiness",
+        ),
     ],
 )
 def test_readiness_pipe_rejects_failure_malformed_and_eof(payload: bytes, message: str) -> None:
@@ -117,6 +141,224 @@ def test_readiness_pipe_rejects_failure_malformed_and_eof(payload: bytes, messag
         write_fd = -1
         with pytest.raises(RuntimeError, match=message):
             read_forge_jobs_worker_readiness(read_fd, _FakeProcess(exit_code=7))
+    finally:
+        os.close(read_fd)
+        if write_fd >= 0:
+            os.close(write_fd)
+
+
+def test_readiness_pipe_accepts_safe_failure_diagnostic() -> None:
+    from contextunity.cli.local.forge import read_forge_jobs_worker_readiness
+
+    read_fd, write_fd = os.pipe()
+    try:
+        os.write(
+            write_fd,
+            b'{"schema":1,"state":"failure","code":"CONFIGURATION_ERROR",'
+            b'"diagnostic":{"code":"CONFIGURATION_ERROR",'
+            b'"message":"Forge workspace manifest has an invalid schema"}}\n',
+        )
+        os.close(write_fd)
+        write_fd = -1
+        with pytest.raises(RuntimeError) as raised:
+            read_forge_jobs_worker_readiness(read_fd, _FakeProcess(exit_code=7))
+        assert str(raised.value) == (
+            "Forge jobs worker startup failed: CONFIGURATION_ERROR: "
+            "Forge workspace manifest has an invalid schema"
+        )
+    finally:
+        os.close(read_fd)
+        if write_fd >= 0:
+            os.close(write_fd)
+
+
+@pytest.mark.parametrize(
+    "message",
+    (
+        "Bearer boundedreader",
+        "token material rejected",
+        "upstream returned sk-" + ("a" * 32),
+        "upstream returned " + ("a" * 32),
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmb3JnZSJ9.dGVzdHNpZ25hdHVyZQ",
+    ),
+)
+def test_readiness_pipe_rejects_secret_shaped_diagnostic(message: str) -> None:
+    from contextunity.cli.local.forge import read_forge_jobs_worker_readiness
+
+    read_fd, write_fd = os.pipe()
+    try:
+        os.write(
+            write_fd,
+            (
+                '{"schema":1,"state":"failure","code":"CONFIGURATION_ERROR",'
+                '"diagnostic":{"code":"CONFIGURATION_ERROR","message":"'
+                f"{message}" + '"}}\n'
+            ).encode(),
+        )
+        os.close(write_fd)
+        write_fd = -1
+        with pytest.raises(RuntimeError, match="malformed readiness") as raised:
+            read_forge_jobs_worker_readiness(read_fd, _FakeProcess(exit_code=7))
+        assert message not in str(raised.value)
+    finally:
+        os.close(read_fd)
+        if write_fd >= 0:
+            os.close(write_fd)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b'{"schema":1,"state":"failure","code":"lock_failed","details":"unexpected"}\n',
+        b'{"schema":1,"state":"failure","code":"lock_failed",'
+        b'"diagnostic":{"code":"lock_failed","message":"Worker unavailable","details":"unexpected"}}\n',
+        b'{"schema":1,"state":"failure","code":"lock_failed",'
+        b'"diagnostic":{"code":"other_failure","message":"Worker unavailable"}}\n',
+        b'{"schema":true,"state":"failure","code":"lock_failed"}\n',
+    ],
+)
+def test_readiness_pipe_rejects_unexpected_failure_diagnostic_fields(payload: bytes) -> None:
+    from contextunity.cli.local.forge import read_forge_jobs_worker_readiness
+
+    read_fd, write_fd = os.pipe()
+    try:
+        os.write(write_fd, payload)
+        os.close(write_fd)
+        write_fd = -1
+        with pytest.raises(RuntimeError, match="malformed readiness"):
+            read_forge_jobs_worker_readiness(read_fd, _FakeProcess(exit_code=7))
+    finally:
+        os.close(read_fd)
+        if write_fd >= 0:
+            os.close(write_fd)
+
+
+def test_worker_failure_preserves_only_safe_contextunity_diagnostic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import forge, forge_jobs_worker
+    from contextunity.core.exceptions import ConfigurationError
+
+    secret = "Bearer local-mcp-secret-never-forward"
+    read_fd, write_fd = os.pipe()
+
+    def fail_activation(_service: str) -> None:
+        raise ConfigurationError(
+            "Forge workspace manifest has an invalid schema",
+            bearer=secret,
+            environment={"FORGE_DOCS_SERVICE_BEARER": secret},
+        )
+
+    try:
+        monkeypatch.setenv("CU_FORGE_JOBS_READINESS_FD", str(write_fd))
+        monkeypatch.setattr(
+            forge_jobs_worker,
+            "require_inherited_local_mcp_write_contract",
+            lambda: f"sha256:{'a' * 64}",
+        )
+        monkeypatch.setattr(
+            "contextunity.cli.local.activation.activate_local_service_config",
+            fail_activation,
+        )
+
+        with pytest.raises(ConfigurationError, match="workspace manifest"):
+            forge_jobs_worker.run_local_forge_jobs_worker()
+        write_fd = -1  # The reporter owns and closes the inherited worker descriptor.
+
+        with pytest.raises(RuntimeError) as raised:
+            forge.read_forge_jobs_worker_readiness(read_fd, _FakeProcess(exit_code=7))
+
+        diagnosis = str(raised.value)
+        assert "CONFIGURATION_ERROR" in diagnosis
+        assert "workspace manifest" in diagnosis
+        assert secret not in diagnosis
+        assert "bearer" not in diagnosis.lower()
+        assert "secret" not in diagnosis.lower()
+        assert "environment" not in diagnosis
+    finally:
+        os.close(read_fd)
+        if write_fd >= 0:
+            os.close(write_fd)
+
+
+@pytest.mark.parametrize(
+    "message",
+    (
+        "Bearer boundedreader",
+        "token material rejected",
+        "upstream returned sk-" + ("a" * 32),
+        "upstream returned " + ("a" * 32),
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmb3JnZSJ9.dGVzdHNpZ25hdHVyZQ",
+    ),
+)
+def test_worker_rejects_secret_shaped_contextunity_diagnostic(
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+) -> None:
+    from contextunity.cli.local import forge, forge_jobs_worker
+    from contextunity.core.exceptions import ConfigurationError
+
+    read_fd, write_fd = os.pipe()
+
+    def fail_activation(_service: str) -> None:
+        raise ConfigurationError(message)
+
+    try:
+        monkeypatch.setenv("CU_FORGE_JOBS_READINESS_FD", str(write_fd))
+        monkeypatch.setattr(
+            forge_jobs_worker,
+            "require_inherited_local_mcp_write_contract",
+            lambda: f"sha256:{'a' * 64}",
+        )
+        monkeypatch.setattr(
+            "contextunity.cli.local.activation.activate_local_service_config",
+            fail_activation,
+        )
+
+        with pytest.raises(ConfigurationError) as raised:
+            forge_jobs_worker.run_local_forge_jobs_worker()
+        assert raised.value.message == message
+        write_fd = -1
+
+        with pytest.raises(RuntimeError) as raised:
+            forge.read_forge_jobs_worker_readiness(read_fd, _FakeProcess(exit_code=7))
+
+        assert str(raised.value) == "Forge jobs worker startup failed: CONFIGURATION_ERROR"
+        assert message not in str(raised.value)
+    finally:
+        os.close(read_fd)
+        if write_fd >= 0:
+            os.close(write_fd)
+
+
+def test_worker_unknown_failure_reports_only_its_class_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import forge, forge_jobs_worker
+
+    secret = "unknown-exception-secret-never-forward"
+    read_fd, write_fd = os.pipe()
+
+    def fail_contract() -> str:
+        raise RuntimeError(secret)
+
+    try:
+        monkeypatch.setenv("CU_FORGE_JOBS_READINESS_FD", str(write_fd))
+        monkeypatch.setattr(
+            forge_jobs_worker,
+            "require_inherited_local_mcp_write_contract",
+            fail_contract,
+        )
+
+        with pytest.raises(RuntimeError, match=secret):
+            forge_jobs_worker.run_local_forge_jobs_worker()
+        write_fd = -1  # The reporter owns and closes the inherited worker descriptor.
+
+        with pytest.raises(RuntimeError) as raised:
+            forge.read_forge_jobs_worker_readiness(read_fd, _FakeProcess(exit_code=7))
+
+        assert str(raised.value) == "Forge jobs worker startup failed: RuntimeError"
+        assert secret not in str(raised.value)
     finally:
         os.close(read_fd)
         if write_fd >= 0:
@@ -329,6 +571,7 @@ def test_isolated_http_mcp_preserves_runtime_contract_without_ambient_credential
     )
 
     assert spawned["forge-mcp"] == {
+        "FORGE_DOCS_READ_BEARER": "reader",
         "CU_FORGE_MCP_BEARER": "reader",
         **runtime_env,
     }
@@ -348,7 +591,14 @@ def test_mcp_supervisor_routes_embeddings_to_the_worker_environment(
 
     captured: dict[str, object] = {}
     monkeypatch.setattr(mcp_supervisor, "is_forge_available", lambda: True)
-    monkeypatch.setattr(mcp_supervisor, "build_mcp_runtime_env_overrides", lambda: {})
+    config_locators = {
+        "CU_CONTEXTUNITY_CONFIG_FILE": "/config/contextunity.yml",
+        "CU_CONFIG_DIR": "/config",
+        "CU_FORGE_CONFIG_FILE": "/config/forge.yml",
+        "CU_WORKER_CONFIG_FILE": "/config/worker.yml",
+        "CONTEXTUNITY_CONFIG_DIR": "/config",
+    }
+    monkeypatch.setattr(mcp_supervisor, "build_mcp_runtime_env_overrides", lambda **_kwargs: dict(config_locators))
     monkeypatch.setattr(mcp_supervisor, "local_mcp_platform_secret", lambda *_a, **_k: "s" * 64)
     monkeypatch.setattr(mcp_supervisor, "mint_local_forge_docs_read_bearer", lambda **_k: "reader")
     monkeypatch.setattr(mcp_supervisor, "mint_local_forge_docs_service_bearer", lambda **_k: "writer")
@@ -384,7 +634,12 @@ def test_mcp_supervisor_routes_embeddings_to_the_worker_environment(
     monkeypatch.setattr(mcp_supervisor.asyncio, "ensure_future", consume)
 
     mcp_supervisor.start_forge_mcp(
-        SimpleNamespace(subprocesses={}, reader_tasks={}, stream_output=_noop),
+        SimpleNamespace(
+            subprocesses={},
+            reader_tasks={},
+            stream_output=_noop,
+            workspace_root=Path("/linked/worktrees/contextunity"),
+        ),
         mode="embedded",
         write_contract_context=LocalMcpWriteContractContext(
             runtime_state_path=Path("/runtime/state.json"), lease_id="writer-lease"
@@ -394,11 +649,20 @@ def test_mcp_supervisor_routes_embeddings_to_the_worker_environment(
 
     assert captured["isolated_local_mcp"] is True
     assert captured["service_bearer"] == "writer"
+    assert captured["workspace_root"] == Path("/linked/worktrees/contextunity")
     assert captured["env_overrides"] == {
         "CU_BRAIN_GRPC_URL": "127.0.0.1:50151",
         "CU_FORGE_LOCAL_MCP_LEASE_ID": "writer-lease",
         "CU_FORGE_LOCAL_MCP_RUNTIME_STATE": "/runtime/state.json",
         "CU_FORGE_LOCAL_MCP_WRITE_ENABLED": "1",
+        "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
+        "CU_FORGE_MCP_CAPACITY_HEAVY": "2",
+        "CU_FORGE_MCP_CAPACITY_LONG_POLL": "4",
+        "CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS": "300",
+        "CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS": "2000",
+        "CU_FORGE_JOBS_IDLE_POLL_MS": "100",
+        "CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED": "0",
+        **config_locators,
     }
 
 
@@ -409,6 +673,7 @@ def test_mcp_supervisor_confines_reader_environment(
     from contextunity.forge.mcp.write_contract import LocalMcpWriteContractContext
 
     spawned: dict[str, str] = {}
+    spawn_cwds: list[str] = []
     monkeypatch.setenv("CU_PLATFORM_SECRET", "platform-secret")
     monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", "operator")
     monkeypatch.setenv("FORGE_DOCS_SERVICE_BEARER", "writer")
@@ -417,7 +682,10 @@ def test_mcp_supervisor_confines_reader_environment(
     monkeypatch.setattr(
         mcp_supervisor,
         "build_mcp_runtime_env_overrides",
-        lambda: {"CU_BRAIN_GRPC_URL": "127.0.0.1:50151"},
+        lambda **_kwargs: {
+            "CU_BRAIN_GRPC_URL": "127.0.0.1:50151",
+            "CU_CONTEXTUNITY_CONFIG_FILE": "/config/contextunity.yml",
+        },
     )
     monkeypatch.setattr(mcp_supervisor, "local_mcp_platform_secret", lambda *_a, **_k: "s" * 64)
     monkeypatch.setattr(mcp_supervisor, "mint_local_forge_docs_read_bearer", lambda **_k: "reader")
@@ -441,13 +709,21 @@ def test_mcp_supervisor_confines_reader_environment(
         environment = kwargs["env"]
         assert isinstance(environment, dict)
         spawned.update(environment)
+        cwd = kwargs["cwd"]
+        assert isinstance(cwd, str)
+        spawn_cwds.append(cwd)
         return _FakeProcess()
 
     monkeypatch.setattr(mcp_supervisor.subprocess, "Popen", popen)
     monkeypatch.setattr(mcp_supervisor.asyncio, "ensure_future", lambda awaitable: getattr(awaitable, "close")())
 
     mcp_supervisor.start_forge_mcp(
-        SimpleNamespace(subprocesses={}, reader_tasks={}, stream_output=_noop),
+        SimpleNamespace(
+            subprocesses={},
+            reader_tasks={},
+            stream_output=_noop,
+            workspace_root=Path("/nested/contextunity"),
+        ),
         mode="embedded",
         write_contract_context=LocalMcpWriteContractContext(
             runtime_state_path=Path("/runtime/state.json"), lease_id="writer-lease"
@@ -460,8 +736,18 @@ def test_mcp_supervisor_confines_reader_environment(
         "CU_FORGE_LOCAL_MCP_LEASE_ID": "writer-lease",
         "CU_FORGE_LOCAL_MCP_RUNTIME_STATE": "/runtime/state.json",
         "CU_FORGE_LOCAL_MCP_WRITE_ENABLED": "1",
+        "FORGE_DOCS_READ_BEARER": "reader",
         "CU_FORGE_MCP_BEARER": "reader",
+        "CU_CONTEXTUNITY_CONFIG_FILE": "/config/contextunity.yml",
+        "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
+        "CU_FORGE_MCP_CAPACITY_HEAVY": "2",
+        "CU_FORGE_MCP_CAPACITY_LONG_POLL": "4",
+        "CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS": "300",
+        "CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS": "2000",
+        "CU_FORGE_JOBS_IDLE_POLL_MS": "100",
+        "CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED": "0",
     }
+    assert spawn_cwds == ["/nested/contextunity"]
 
 
 def test_mcp_supervisor_starts_read_only_forge_with_rejection_context(
@@ -471,9 +757,14 @@ def test_mcp_supervisor_starts_read_only_forge_with_rejection_context(
     from contextunity.forge.mcp.write_contract import LocalMcpWriteContractContext
 
     spawned: dict[str, str] = {}
-    owner = SimpleNamespace(subprocesses={}, reader_tasks={}, stream_output=_noop)
+    owner = SimpleNamespace(
+        subprocesses={},
+        reader_tasks={},
+        stream_output=_noop,
+        workspace_root=Path("/nested/contextunity"),
+    )
     monkeypatch.setattr(mcp_supervisor, "is_forge_available", lambda: True)
-    monkeypatch.setattr(mcp_supervisor, "build_mcp_runtime_env_overrides", lambda: {})
+    monkeypatch.setattr(mcp_supervisor, "build_mcp_runtime_env_overrides", lambda **_kwargs: {})
     monkeypatch.setattr(mcp_supervisor, "local_mcp_platform_secret", lambda *_a, **_k: "s" * 64)
     monkeypatch.setattr(mcp_supervisor, "mint_local_forge_docs_read_bearer", lambda **_k: "reader")
     monkeypatch.setattr(mcp_supervisor, "mint_local_forge_docs_service_bearer", lambda **_k: "writer")
@@ -541,9 +832,9 @@ async def test_reload_uses_exact_worker_command_and_forge_env(
         got_cwd, got_env = cwd, (dict(env) if env is not None else None)
         return restarted
 
-    monkeypatch.setattr("contextunity.cli.local.forge.build_forge_subprocess_env", lambda **_: dict(expected))
-    monkeypatch.setattr("contextunity.cli.local.supervisor.subprocess.Popen", fake_popen)
-    monkeypatch.setattr("contextunity.cli.local.supervisor.time.sleep", lambda _: None)
+    monkeypatch.setattr("contextunity.cli.local.supervisor_process.build_forge_subprocess_env", lambda **_: dict(expected))
+    monkeypatch.setattr("contextunity.cli.local.supervisor_process.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("contextunity.cli.local.supervisor_process.time.sleep", lambda _: None)
     s = LocalSupervisor.__new__(LocalSupervisor)
     s.subprocesses = {FORGE_JOBS_WORKER_NAME: _dead()}
     s.reader_tasks = {}
@@ -599,7 +890,6 @@ def _patch_stdio(mp: pytest.MonkeyPatch) -> None:
     )
     mp.setattr("contextunity.cli.local.runtime_env.local_mcp_brain_url", lambda: "127.0.0.1:50151")
     mp.setattr(worker_config, "reset_config", lambda: None)
-    mp.setattr(mcp, "build_service_command", lambda _n: (["forge-mcp"], None))
     mp.setattr(mcp_brain_runtime, "local_mcp_platform_secret", lambda *_a, **_k: "s" * 64)
     mp.setattr(mcp, "mint_local_forge_docs_service_bearer", lambda **_k: "generated-service-token")
     mp.setattr(mcp, "mint_local_forge_docs_read_bearer", lambda **_k: "generated-read-token")
@@ -637,7 +927,8 @@ def test_stdio_generates_bearer_and_starts_all_local_document_workers(
         assert isinstance(environment, dict)
         assert isinstance(command, list)
         assert environment["FORGE_DOCS_READ_BEARER"] == "generated-read-token"
-        assert "FORGE_DOCS_SERVICE_BEARER" not in environment
+        assert "CU_FORGE_MCP_BEARER" not in environment
+        assert environment["FORGE_DOCS_SERVICE_BEARER"] == "generated-service-token"
         assert environment["CU_FORGE_LOCAL_MCP_WRITE_ENABLED"] == "1"
         assert environment["CU_FORGE_LOCAL_MCP_LEASE_ID"] == "local-stdio-lease"
         assert environment["CU_FORGE_LOCAL_MCP_RUNTIME_STATE"].endswith(".json")
@@ -652,17 +943,18 @@ def test_stdio_generates_bearer_and_starts_all_local_document_workers(
     monkeypatch.setattr(
         mcp,
         "_start_docs_worker",
-        lambda env: (
+        lambda env, **_kwargs: (
             worker_envs.append(dict(env)) or events.append("jobs_worker_start") or (_FakeProcess(pid=9), "active")
         ),
     )
     monkeypatch.setattr(mcp, "_terminate_docs_worker", lambda _worker: events.append("jobs_worker_stop"))
     monkeypatch.setattr(mcp, "_run_forge_with_supervision", forge_run)
 
-    assert mcp._run_local_mcp_stdio() == 0
+    assert mcp._run_local_mcp_stdio(workspace_root=Path("/validated/contextunity")) == 0
     assert len(worker_envs) == 1
     assert worker_envs[0]["FORGE_DOCS_SERVICE_BEARER"] == "generated-service-token"
-    assert "FORGE_DOCS_READ_BEARER" not in worker_envs[0]
+    assert "CU_FORGE_MCP_BEARER" not in worker_envs[0]
+    assert "CU_PLATFORM_SECRET" not in worker_envs[0]
     assert worker_envs[0]["CU_FORGE_LOCAL_MCP_WRITE_ENABLED"] == "1"
     assert events == [
         "brain_acquire",
@@ -694,6 +986,7 @@ def test_stdio_success_releases_owned_resources_in_order(monkeypatch: pytest.Mon
         endpoint: str,
         *,
         runtime_dir: Path,
+        workspace_root: Path | None = None,
         brain_env_overrides: dict[str, str] | None = None,
     ) -> _Lease:
         assert endpoint == "127.0.0.1:50151"
@@ -705,9 +998,9 @@ def test_stdio_success_releases_owned_resources_in_order(monkeypatch: pytest.Mon
         events.append("brain_acquire")
         return _Lease()
 
-    def worker(_e: dict[str, str]) -> _FakeProcess:
+    def worker(_e: dict[str, str], **_kwargs: object) -> _FakeProcess:
         events.append("docs_worker_spawn")
-        return _FakeProcess(pid=9), "active"
+        return _FakeProcess(pid=9, exit_code=0), "active"
 
     def run(*_a: object, **_k: object) -> int:
         events.append("forge_spawn")
@@ -725,7 +1018,7 @@ def test_stdio_success_releases_owned_resources_in_order(monkeypatch: pytest.Mon
     monkeypatch.setattr(mcp, "_start_docs_worker", worker)
     monkeypatch.setattr(mcp, "_terminate_docs_worker", lambda _w: events.append("docs_worker_stop"))
     monkeypatch.setattr(mcp, "_run_forge_with_supervision", run)
-    assert mcp._run_local_mcp_stdio() == 0
+    assert mcp._run_local_mcp_stdio(workspace_root=Path("/validated/contextunity")) == 0
     assert events == [
         "brain_acquire",
         "docs_worker_spawn",
@@ -754,7 +1047,13 @@ def test_stdio_mismatched_writer_exits_before_forge_initialization(
         def release(self) -> None:
             events.append("brain_release")
 
-    def acquire(endpoint: str, *, runtime_dir: Path, brain_env_overrides: dict[str, str] | None = None) -> _Lease:
+    def acquire(
+        endpoint: str,
+        *,
+        runtime_dir: Path,
+        workspace_root: Path | None = None,
+        brain_env_overrides: dict[str, str] | None = None,
+    ) -> _Lease:
         assert endpoint == "127.0.0.1:50151"
         assert runtime_dir == Path("/runtime/contextunity-adversarial")
         assert brain_env_overrides == {
@@ -769,7 +1068,7 @@ def test_stdio_mismatched_writer_exits_before_forge_initialization(
     monkeypatch.setattr(
         mcp,
         "_start_docs_worker",
-        lambda _env: pytest.fail("mismatched client must not start a docs worker"),
+        lambda _env, **_kwargs: pytest.fail("mismatched client must not start a docs worker"),
     )
     monkeypatch.setattr(
         mcp,
@@ -778,7 +1077,7 @@ def test_stdio_mismatched_writer_exits_before_forge_initialization(
     )
 
     with pytest.raises(RuntimeError, match="write contract is incompatible"):
-        mcp._run_local_mcp_stdio()
+        mcp._run_local_mcp_stdio(workspace_root=Path("/validated/contextunity"))
     assert events == ["brain_acquire", "brain_release"]
 
 
@@ -800,7 +1099,13 @@ def test_stdio_lease_without_write_capability_starts_no_background_writers(
         def release(self) -> None:
             events.append("brain_release")
 
-    def acquire(endpoint: str, *, runtime_dir: Path, brain_env_overrides: dict[str, str] | None = None) -> _Lease:
+    def acquire(
+        endpoint: str,
+        *,
+        runtime_dir: Path,
+        workspace_root: Path | None = None,
+        brain_env_overrides: dict[str, str] | None = None,
+    ) -> _Lease:
         assert endpoint == "127.0.0.1:50151"
         assert runtime_dir == Path("/runtime/contextunity-adversarial")
         assert brain_env_overrides == {
@@ -815,7 +1120,7 @@ def test_stdio_lease_without_write_capability_starts_no_background_writers(
     monkeypatch.setattr(
         mcp,
         "_start_docs_worker",
-        lambda _env: pytest.fail("unknown capability must not start a docs worker"),
+        lambda _env, **_kwargs: pytest.fail("unknown capability must not start a docs worker"),
     )
     monkeypatch.setattr(
         mcp,
@@ -824,18 +1129,18 @@ def test_stdio_lease_without_write_capability_starts_no_background_writers(
     )
 
     with pytest.raises(RuntimeError, match="write contract is incompatible"):
-        mcp._run_local_mcp_stdio()
+        mcp._run_local_mcp_stdio(workspace_root=Path("/validated/contextunity"))
     assert events == ["brain_acquire", "brain_release"]
 
 
 @pytest.mark.parametrize(
-    ("exit_code", "waits", "raise_on", "sigs", "timeouts"),
+    ("exit_code", "waits", "raise_on", "escalates", "timeouts"),
     [
-        (0, (), frozenset(), (), ()),
-        (None, (0,), frozenset(), ("SIGTERM",), (5,)),
-        (None, (0,), frozenset({signal.SIGTERM}), ("SIGTERM",), (5,)),
-        (None, (subprocess.TimeoutExpired, 0), frozenset(), ("SIGTERM", "SIGKILL"), (5, 2)),
-        (None, (subprocess.TimeoutExpired, 0), frozenset({signal.SIGKILL}), ("SIGTERM", "SIGKILL"), (5, 2)),
+        (0, (), frozenset(), False, (0.01,)),
+        (None, (0,), frozenset(), False, (0.01,)),
+        (None, (0,), frozenset({signal.SIGTERM}), False, (0.01,)),
+        (None, (subprocess.TimeoutExpired, 0), frozenset(), True, (0.01, 0.01)),
+        (None, (subprocess.TimeoutExpired, 0), frozenset({signal.SIGKILL}), True, (0.01, 0.01)),
     ],
     ids=["exited", "term-ok", "term-race", "escalate", "kill-race"],
 )
@@ -844,22 +1149,38 @@ def test_terminate_docs_worker_process_group_is_bounded(
     exit_code: int | None,
     waits: Sequence[WaitOutcome],
     raise_on: frozenset[signal.Signals],
-    sigs: tuple[str, ...],
-    timeouts: tuple[int, ...],
+    escalates: bool,
+    timeouts: tuple[float, ...],
 ) -> None:
-    from contextunity.cli.local import mcp
+    from contextunity.cli.local import mcp, supervisor_process
 
     events: list[str] = []
+    group_alive = exit_code is None
 
-    def killpg(pid: int, sig: signal.Signals) -> None:
-        events.append(f"killpg:{pid}:{sig.name}")
-        if sig in raise_on:
+    def killpg(pid: int, sig: signal.Signals | int) -> None:
+        nonlocal group_alive
+        name = sig.name if isinstance(sig, signal.Signals) else str(sig)
+        events.append(f"killpg:{pid}:{name}")
+        if sig == 0:
+            if group_alive:
+                return
             raise ProcessLookupError(pid)
+        if sig in raise_on:
+            group_alive = False
+            raise ProcessLookupError(pid)
+        if sig is signal.SIGTERM and not escalates:
+            group_alive = False
+        if sig is signal.SIGKILL:
+            group_alive = False
 
     monkeypatch.setattr(mcp.os, "killpg", killpg)
+    monkeypatch.setattr(supervisor_process, "_PROCESS_GROUP_TERMINATE_GRACE_SECONDS", 0.01)
+    monkeypatch.setattr(supervisor_process, "_PROCESS_GROUP_KILL_GRACE_SECONDS", 0.01)
     w = _FakeProcess(pid=42, exit_code=exit_code, wait_behavior=list(waits))
     mcp._terminate_docs_worker(w)  # must not raise
-    assert events == [f"killpg:42:{s}" for s in sigs]
+    assert events[0] == "killpg:42:SIGTERM"
+    assert "killpg:42:0" in events
+    assert ("killpg:42:SIGKILL" in events) is escalates
     assert w.wait_timeouts == list(timeouts)
 
 
@@ -873,7 +1194,14 @@ def test_stdio_terminates_forge_when_jobs_worker_exits(
     worker = _FakeProcess(pid=12, exit_code=7)
 
     monkeypatch.setattr(mcp.subprocess, "Popen", lambda *_args, **_kwargs: forge)
-    monkeypatch.setattr(mcp.os, "killpg", lambda pid, sig: events.append(f"killpg:{pid}:{sig.name}"))
+
+    def killpg(pid: int, sig: signal.Signals | int) -> None:
+        name = sig.name if isinstance(sig, signal.Signals) else str(sig)
+        events.append(f"killpg:{pid}:{name}")
+        if sig == 0:
+            raise ProcessLookupError(pid)
+
+    monkeypatch.setattr(mcp.os, "killpg", killpg)
 
     with pytest.raises(mcp._MandatoryWriterExited, match="status 7"):
         mcp._run_forge_with_supervision(
@@ -884,7 +1212,7 @@ def test_stdio_terminates_forge_when_jobs_worker_exits(
             runtime_alive=lambda: True,
         )
 
-    assert events == ["killpg:11:SIGTERM"]
+    assert events == ["killpg:11:SIGTERM", "killpg:11:0"]
     assert forge.wait_timeouts == [5]
 
 
@@ -914,12 +1242,12 @@ def test_stdio_retains_brain_lease_when_jobs_worker_survives_cleanup(
     )
     monkeypatch.setattr(mcp, "build_forge_subprocess_env", lambda **_kwargs: {})
     monkeypatch.setattr(mcp_brain_runtime, "acquire_brain_lease", lambda *_a, **_k: _Lease())
-    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env: (worker, "active"))
+    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env, **_kwargs: (worker, "active"))
     monkeypatch.setattr(mcp.subprocess, "Popen", lambda *_args, **_kwargs: _FakeProcess(pid=11, exit_code=0))
     monkeypatch.setattr(mcp.os, "killpg", lambda *_args: None)
 
     with pytest.raises(BaseExceptionGroup, match="lifecycle and cleanup failed"):
-        mcp._run_local_mcp_stdio()
+        mcp._run_local_mcp_stdio(workspace_root=Path("/validated/contextunity"))
 
     assert released is False
     assert worker.wait_timeouts == [5, 2]

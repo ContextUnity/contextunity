@@ -2,17 +2,28 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated, Literal
 
 from pydantic import Field
 
+from .constants import MAX_INSPECT_SOURCE_CONTEXT_LINES
 from .contracts import CodeMapQueryResponse
+
+_query_owner: Callable[..., CodeMapQueryResponse] | None = None
+
+
+def configure(*, query: Callable[..., CodeMapQueryResponse]) -> None:
+    """Inject the facade-owned generic query dispatcher."""
+    global _query_owner
+    _query_owner = query
 
 
 def _query(**kwargs: object) -> CodeMapQueryResponse:
-    from .service import code_map_query
+    if _query_owner is None:
+        raise RuntimeError("Code Map aliases require their facade dispatcher")
 
-    return code_map_query(**kwargs)  # pyright: ignore[reportArgumentType]
+    return _query_owner(**kwargs)
 
 
 def code_map_explain(
@@ -50,7 +61,12 @@ def code_map_inspect(
         ),
     ],
     context_lines: Annotated[
-        int, Field(ge=1, le=8, description="Source context lines before and after the symbol.")
+        int,
+        Field(
+            ge=1,
+            le=MAX_INSPECT_SOURCE_CONTEXT_LINES,
+            description="Source context lines before and after the symbol.",
+        ),
     ] = 2,
     limit: Annotated[
         int, Field(ge=1, le=100, description="Maximum direct relationships and related nodes.")
@@ -160,4 +176,5 @@ __all__ = [
     "code_map_impact",
     "code_map_inspect",
     "code_map_overview",
+    "configure",
 ]

@@ -99,5 +99,6 @@ contextrouter serve
 uv run pytest services/router/tests
 ```
 
-Manifest/API detail is documented in the current manifest reference and
-generated API docs. Roadmap claims belong to `../planner/`, not this page.
+Manifest and API detail are documented in the current manifest reference,
+protobuf contracts, and Code Map selectors. Roadmap claims belong to
+`../planner/`, not this page.

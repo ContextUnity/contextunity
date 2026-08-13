@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import asyncio
 import importlib
 import inspect
@@ -19,11 +20,22 @@ from pydantic import ValidationError
 from support.canonical_git import CanonicalGit
 
 from contextunity.forge.jobs.contracts import ClaimedJob
+from contextunity.forge.workspace import (
+    code_map_currentness,
+    code_map_service,
+    code_map_verification,
+)
 from contextunity.forge.workspace import code_map_query as query_runtime
 from contextunity.forge.workspace import service as workspace_service
-from contextunity.forge.workspace.code_map import index_builder, index_queries
+from contextunity.forge.workspace.code_map import (
+    code_map_publication,
+    index_build,
+    index_builder,
+    index_queries,
+)
 from contextunity.forge.workspace.code_map.index_schema import SCHEMA_VERSION
 from contextunity.forge.workspace.exceptions import LocalEvidenceInvalidArgumentError
+from contextunity.forge.workspace.identity import LocalWorkspace
 from contextunity.forge.workspace.source_snapshot import SourceSnapshot
 
 
@@ -51,7 +63,6 @@ def _run_code_map_crash_scenario(request_path: Path) -> None:
     from contextunity.forge.jobs.registry import ForgeJobRegistry
     from contextunity.forge.jobs.repository import ForgeJobRepository
     from contextunity.forge.workspace.code_map import refresh_job
-    from contextunity.forge.workspace.identity import LocalWorkspace
 
     if mode == "after-replace":
         source = Path(request["source"])
@@ -91,7 +102,7 @@ def _run_code_map_crash_scenario(request_path: Path) -> None:
 
         Path.replace = kill_before_replace
     elif mode == "after-publish-directory-sync":
-        original_sync_directory = refresh_job._fsync_directory
+        original_sync_directory = code_map_publication.fsync_directory
         sync_count = 0
 
         def exit_after_published_namespace(path: Path) -> None:
@@ -101,7 +112,7 @@ def _run_code_map_crash_scenario(request_path: Path) -> None:
             if sync_count == 2:
                 os._exit(92)
 
-        refresh_job._fsync_directory = exit_after_published_namespace
+        code_map_publication.fsync_directory = exit_after_published_namespace
     else:
         raise ValueError(f"unknown crash scenario: {mode}")
 
@@ -121,6 +132,42 @@ def _run_code_map_crash_subprocess(request_path: Path) -> subprocess.CompletedPr
         text=True,
         timeout=10,
     )
+
+
+def test_query_shards_do_not_import_the_compatibility_facade() -> None:
+    """Keep compatibility imports at public boundaries, never inside query owners."""
+    shard_dir = Path(index_queries.__file__).parent
+    offenders: list[str] = []
+    for shard_path in sorted(shard_dir.glob("index_query_*.py")):
+        tree = ast.parse(shard_path.read_text(encoding="utf-8"), filename=str(shard_path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            direct_facade_import = node.level == 1 and node.module == "index_queries"
+            package_facade_import = (
+                node.level == 1
+                and node.module is None
+                and any(alias.name == "index_queries" for alias in node.names)
+            )
+            if direct_facade_import or package_facade_import:
+                offenders.append(shard_path.name)
+    assert offenders == []
+
+
+def test_changed_set_and_refresh_owners_do_not_form_a_code_map_facade_cycle() -> None:
+    """Keep the query owner on leaf changed-set and refresh dependencies."""
+    from contextunity.forge.workspace import checkpoint_admission, code_map_operations
+
+    def imported_modules(path: Path) -> set[tuple[int, str]]:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        return {
+            (node.level, node.module or "")
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+        }
+
+    assert (1, "checkpoint_admission") not in imported_modules(Path(code_map_operations.__file__))
+    assert (1, "code_map_service") not in imported_modules(Path(checkpoint_admission.__file__))
 
 
 def test_code_map_persists_compact_logical_relations(tmp_path: Path) -> None:
@@ -412,6 +459,15 @@ async def test_registered_refresh_handler_validates_before_publication(
             "payload_bytes INTEGER NOT NULL, "
             "canonical_digest TEXT NOT NULL, canonical_bytes INTEGER NOT NULL)"
         ),
+        (
+            "CREATE TABLE file_extractions (path TEXT PRIMARY KEY, source_digest TEXT NOT NULL, "
+            "language TEXT NOT NULL, extraction_version TEXT NOT NULL, "
+            "schema_version TEXT NOT NULL, tool_version TEXT NOT NULL, "
+            "payload_format TEXT NOT NULL, payload_version TEXT NOT NULL, "
+            "payload BLOB NOT NULL, payload_digest TEXT NOT NULL, "
+            "payload_bytes INTEGER NOT NULL, "
+            "canonical_digest TEXT NOT NULL, canonical_bytes INTEGER NOT NULL)"
+        ),
     ],
 )
 async def test_registered_refresh_handler_rejects_malformed_file_extractions_schema(
@@ -472,6 +528,62 @@ async def test_registered_refresh_handler_rejects_malformed_file_extractions_sch
     with sqlite3.connect(target) as connection:
         assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert connection.execute("SELECT path FROM file_extractions").fetchone() is not None
+    assert list(cache.glob(".code-map.*.sqlite")) == []
+
+
+@pytest.mark.asyncio
+async def test_registered_refresh_handler_rejects_altered_canonical_index_ddl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextunity.forge.jobs.contracts import CODE_MAP_REFRESH_KIND
+    from contextunity.forge.jobs.registry import ForgeJobRegistry
+    from contextunity.forge.jobs.repository import ForgeJobRepository
+    from contextunity.forge.workspace.code_map import refresh_job
+    from contextunity.forge.workspace.identity import LocalWorkspace
+
+    root = tmp_path / "workspace"
+    cache = root / ".cache"
+    cache.mkdir(parents=True)
+    _write(root, "services/demo/worker.py", "def target() -> None: pass\n")
+    target = cache / "code-map.sqlite"
+    index_builder.build(root, target, force=True)
+    prior_database = target.read_bytes()
+    workspace = LocalWorkspace(root, root, cache, "workspace-malformed-index")
+    repository = ForgeJobRepository(cache / "jobs.sqlite3")
+    revision = "r" * 64
+    repository.enqueue(
+        workspace_id=workspace.workspace_id,
+        kind=CODE_MAP_REFRESH_KIND,
+        resource_key=workspace.workspace_id,
+        revision=revision,
+        payload={},
+    )
+    claim = repository.claim(workspace_id=workspace.workspace_id, owner="worker-malformed-index")
+    assert claim is not None
+    monkeypatch.setattr(refresh_job, "require_local_mcp_write_contract", lambda: None)
+    monkeypatch.setattr(refresh_job, "desired_code_map_revision", lambda _root: revision)
+    real_build = refresh_job.index_builder.build
+
+    def adversarial_build(
+        build_root: Path, database: Path, *, force: bool, reuse_database: Path | None = None
+    ) -> dict[str, object]:
+        result = real_build(build_root, database, force=force, reuse_database=reuse_database)
+        with sqlite3.connect(database) as connection:
+            connection.execute("DROP INDEX nodes_name")
+            connection.execute("CREATE INDEX nodes_name ON nodes(qualname)")
+            connection.commit()
+        return result
+
+    monkeypatch.setattr(refresh_job.index_builder, "build", adversarial_build)
+    registry = ForgeJobRegistry()
+    refresh_job.register_code_map_refresh_job(registry, repository, workspace)
+    handler = registry.resolve(CODE_MAP_REFRESH_KIND)
+    assert handler is not None
+    await handler(claim)
+
+    status = repository.status(workspace_id=workspace.workspace_id, job_id=claim["job_id"])
+    assert status is not None and status["state"] != "succeeded"
+    assert target.read_bytes() == prior_database
     assert list(cache.glob(".code-map.*.sqlite")) == []
 
 
@@ -546,6 +658,137 @@ async def test_refresh_handler_rechecks_source_revision_inside_fenced_publicatio
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("revoked_at", ["publication_guard", "physical_effect"])
+async def test_refresh_handler_revalidates_local_write_contract_at_publication_fences(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    revoked_at: str,
+) -> None:
+    from contextunity.forge.jobs.contracts import CODE_MAP_REFRESH_KIND
+    from contextunity.forge.jobs.registry import ForgeJobRegistry
+    from contextunity.forge.jobs.repository import ForgeJobRepository
+    from contextunity.forge.workspace.code_map import refresh_job
+    from contextunity.forge.workspace.identity import LocalWorkspace
+
+    class ContractRevoked(Exception):
+        pass
+
+    root = tmp_path / "workspace"
+    cache = root / ".cache"
+    cache.mkdir(parents=True)
+    _write(root, "services/demo/owner.py", "def current() -> None: pass\n")
+    target = cache / "code-map.sqlite"
+    target.write_bytes(b"prior")
+    workspace = LocalWorkspace(root, root, cache, "workspace-contract-race")
+    repository = ForgeJobRepository(cache / "jobs.sqlite3")
+    revision = refresh_job.desired_code_map_revision(root)
+    repository.enqueue(
+        workspace_id=workspace.workspace_id,
+        kind=CODE_MAP_REFRESH_KIND,
+        resource_key=workspace.workspace_id,
+        revision=revision,
+        payload={},
+    )
+    claim = repository.claim(workspace_id=workspace.workspace_id, owner="worker-contract-race")
+    assert claim is not None
+    revoked = False
+
+    def require_current_contract() -> None:
+        if revoked:
+            raise ContractRevoked()
+
+    monkeypatch.setattr(refresh_job, "require_local_mcp_write_contract", require_current_contract)
+    if revoked_at == "publication_guard":
+        real_build = refresh_job.index_builder.build
+
+        def revoke_after_build(
+            build_root: Path, database: Path, *, force: bool, reuse_database: Path | None = None
+        ) -> dict[str, object]:
+            nonlocal revoked
+            result = real_build(build_root, database, force=force, reuse_database=reuse_database)
+            revoked = True
+            return result
+
+        monkeypatch.setattr(refresh_job.index_builder, "build", revoke_after_build)
+    else:
+        complete = repository.complete_with_fenced_effect
+
+        def revoke_before_effect(
+            active_claim: ClaimedJob,
+            *,
+            result_code: str,
+            effect: Callable[[], None],
+            rollback: Callable[[], None],
+        ) -> None:
+            nonlocal revoked
+            revoked = True
+            complete(
+                active_claim,
+                result_code=result_code,
+                effect=effect,
+                rollback=rollback,
+            )
+
+        monkeypatch.setattr(repository, "complete_with_fenced_effect", revoke_before_effect)
+
+    registry = ForgeJobRegistry()
+    refresh_job.register_code_map_refresh_job(registry, repository, workspace)
+    handler = registry.resolve(CODE_MAP_REFRESH_KIND)
+    assert handler is not None
+    await handler(claim)
+
+    status = repository.status(workspace_id=workspace.workspace_id, job_id=claim["job_id"])
+    assert status is not None and status["state"] != "succeeded"
+    assert target.read_bytes() == b"prior"
+    assert list(cache.glob(".code-map.*.sqlite")) == []
+
+
+@pytest.mark.asyncio
+async def test_generic_refresh_without_inherited_local_contract_still_publishes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextunity.forge.jobs.contracts import CODE_MAP_REFRESH_KIND
+    from contextunity.forge.jobs.registry import ForgeJobRegistry
+    from contextunity.forge.jobs.repository import ForgeJobRepository
+    from contextunity.forge.mcp.write_contract import (
+        LOCAL_MCP_LEASE_ID_ENV,
+        LOCAL_MCP_RUNTIME_STATE_ENV,
+        LOCAL_MCP_WRITE_ENABLED_ENV,
+    )
+    from contextunity.forge.workspace.code_map import refresh_job
+    from contextunity.forge.workspace.identity import LocalWorkspace
+
+    for name in (LOCAL_MCP_LEASE_ID_ENV, LOCAL_MCP_RUNTIME_STATE_ENV, LOCAL_MCP_WRITE_ENABLED_ENV):
+        monkeypatch.delenv(name, raising=False)
+    root = tmp_path / "workspace"
+    cache = root / ".cache"
+    cache.mkdir(parents=True)
+    cache.chmod(0o700)
+    _write(root, "services/demo/owner.py", "def current() -> None: pass\n")
+    workspace = LocalWorkspace(root, root, cache, "workspace-generic-worker")
+    repository = ForgeJobRepository(cache / "jobs.sqlite3")
+    revision = refresh_job.desired_code_map_revision(root)
+    repository.enqueue(
+        workspace_id=workspace.workspace_id,
+        kind=CODE_MAP_REFRESH_KIND,
+        resource_key=workspace.workspace_id,
+        revision=revision,
+        payload={},
+    )
+    claim = repository.claim(workspace_id=workspace.workspace_id, owner="generic-worker")
+    assert claim is not None
+    registry = ForgeJobRegistry()
+    refresh_job.register_code_map_refresh_job(registry, repository, workspace)
+    handler = registry.resolve(CODE_MAP_REFRESH_KIND)
+    assert handler is not None
+    await handler(claim)
+
+    status = repository.status(workspace_id=workspace.workspace_id, job_id=claim["job_id"])
+    assert status is not None and status["state"] == "succeeded"
+    assert index_builder.is_current(root, cache / "code-map.sqlite")
+
+
+@pytest.mark.asyncio
 async def test_refresh_handler_requeues_source_drift_detected_during_build(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -578,7 +821,7 @@ async def test_refresh_handler_requeues_source_drift_detected_during_build(
     assert claim is not None and claim["job_id"] == queued["job_id"]
     monkeypatch.setattr(refresh_job, "require_local_mcp_write_contract", lambda: None)
     monkeypatch.setattr(
-        refresh_job,
+        code_map_publication,
         "build_validate_and_publish_code_map",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             index_builder.CodeMapSourceChangedError("source drift")
@@ -640,7 +883,7 @@ async def test_refresh_handler_rejects_aba_snapshot_corpus_before_publication(
     claim = repository.claim(workspace_id=workspace.workspace_id, owner="worker-snapshot-aba")
     assert claim is not None and claim["job_id"] == queued["job_id"]
     monkeypatch.setattr(refresh_job, "require_local_mcp_write_contract", lambda: None)
-    real_snapshot = index_builder.source_snapshot
+    real_snapshot = index_build.source_snapshot
 
     @contextmanager
     def aba_snapshot(
@@ -664,7 +907,7 @@ async def test_refresh_handler_rejects_aba_snapshot_corpus_before_publication(
             _write(root, source_path, source_a)
             yield snapshot
 
-    monkeypatch.setattr(index_builder, "source_snapshot", aba_snapshot)
+    monkeypatch.setattr(index_build, "source_snapshot", aba_snapshot)
     registry = ForgeJobRegistry()
     refresh_job.register_code_map_refresh_job(registry, repository, workspace)
     handler = registry.resolve(CODE_MAP_REFRESH_KIND)
@@ -690,11 +933,240 @@ def test_pre_v5_database_is_rejected_before_query_sql(tmp_path: Path) -> None:
         connection.execute("UPDATE metadata SET value = '4' WHERE key = 'schema_version'")
         connection.commit()
 
-    _, state, diagnostic = query_runtime._stale_index_diagnostic(database)
+    _, state, diagnostic = code_map_currentness.stale_index_diagnostic(
+        LocalWorkspace(tmp_path, tmp_path, database.parent, "pre-v5-diagnostic"),
+        database,
+        request=code_map_currentness.QueryRequest(),
+    )
 
     assert state == "invalid", "pre-v5 database was exposed as queryable stale evidence"
     assert diagnostic["result_available"] is False
     assert diagnostic["reason"] == "incompatible_schema"
+
+
+@pytest.mark.parametrize("mutation", ["edge_relations_view", "nodes_name_index"])
+def test_metadata_matching_forged_schema_is_not_current_or_queryable(
+    tmp_path: Path, mutation: str
+) -> None:
+    from contextunity.forge.workspace.identity import LocalWorkspace
+
+    _write(tmp_path, "services/demo/worker.py", "def target() -> None: pass\n")
+    database = tmp_path / ".cache" / "code-map.sqlite"
+    index_builder.build(tmp_path, database, force=True)
+    with sqlite3.connect(database) as connection:
+        if mutation == "edge_relations_view":
+            connection.execute("DROP VIEW edge_relations")
+            connection.execute(
+                "CREATE VIEW edge_relations AS "
+                "SELECT edges.id, src.id AS src, dst.id AS dst, edges.kind, edges.path, "
+                "edges.line, edges.evidence, edges.confidence, edges.occurrence_count "
+                "FROM edges JOIN nodes AS src ON src.node_id = edges.src_node_id "
+                "JOIN nodes AS dst ON dst.node_id = edges.dst_node_id WHERE 1 = 0"
+            )
+        else:
+            connection.execute("DROP INDEX nodes_name")
+            connection.execute("CREATE INDEX nodes_name ON nodes(qualname)")
+        connection.commit()
+        assert connection.execute(
+            "SELECT value FROM metadata WHERE key = 'schema_version'"
+        ).fetchone()
+
+    workspace = LocalWorkspace(tmp_path, tmp_path, database.parent, "forged-current-query")
+    assert index_builder.is_current(tmp_path, database) is False
+    response = query_runtime.query_code_map(
+        workspace,
+        operation="overview",
+        selector=None,
+        selector_to=None,
+        depth=None,
+        limit=10,
+        direction=None,
+        view=None,
+        profile=None,
+        with_rationale=None,
+        refresh="never",
+        enqueue_refresh=lambda *_args, **_kwargs: pytest.fail("forged database must not enqueue"),
+    )
+
+    assert response.index_state == "invalid"
+    assert response.result_available is False
+    assert response.result["refresh_required"] is True
+
+
+def test_direct_query_rejects_schema_forged_after_initial_currentness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fail closed when Code Map DDL changes after freshness but before query execution."""
+    from contextunity.forge.workspace.identity import LocalWorkspace
+
+    _write(tmp_path, "services/demo/worker.py", "def target() -> None: pass\n")
+    database = tmp_path / ".cache" / "code-map.sqlite"
+    index_builder.build(tmp_path, database, force=True)
+    workspace = LocalWorkspace(tmp_path, tmp_path, database.parent, "direct-query-toctou")
+    real_index_current = code_map_currentness.index_current
+    real_execute_query = query_runtime.execute_query
+    currentness_checks = 0
+    graph_query_calls = 0
+
+    def forge_edge_relations_after_initial_currentness(
+        checked_workspace: object, checked_database: Path
+    ) -> bool:
+        nonlocal currentness_checks
+        currentness_checks += 1
+        is_current = real_index_current(checked_workspace, checked_database)
+        if currentness_checks == 1:
+            assert is_current is True
+            with sqlite3.connect(checked_database) as connection:
+                connection.execute("DROP VIEW edge_relations")
+                connection.execute(
+                    "CREATE VIEW edge_relations AS "
+                    "SELECT edges.id, src.id AS src, dst.id AS dst, edges.kind, edges.path, "
+                    "edges.line, edges.evidence, edges.confidence, edges.occurrence_count "
+                    "FROM edges JOIN nodes AS src ON src.node_id = edges.src_node_id "
+                    "JOIN nodes AS dst ON dst.node_id = edges.dst_node_id WHERE 1 = 0"
+                )
+                connection.commit()
+                assert connection.execute(
+                    "SELECT value FROM metadata WHERE key = 'schema_version'"
+                ).fetchone()
+        return is_current
+
+    def record_graph_query(*args: object, **kwargs: object) -> object:
+        nonlocal graph_query_calls
+        graph_query_calls += 1
+        return real_execute_query(*args, **kwargs)
+
+    monkeypatch.setattr(
+        code_map_currentness,
+        "index_current",
+        forge_edge_relations_after_initial_currentness,
+    )
+    monkeypatch.setattr(query_runtime, "execute_query", record_graph_query)
+
+    response = query_runtime.query_code_map(
+        workspace,
+        operation="overview",
+        selector=None,
+        selector_to=None,
+        depth=None,
+        limit=10,
+        direction=None,
+        view=None,
+        profile=None,
+        with_rationale=None,
+        refresh="never",
+        enqueue_refresh=lambda *_args, **_kwargs: pytest.fail("invalid database must not enqueue"),
+    )
+
+    assert currentness_checks == 1
+    assert graph_query_calls == 0
+    assert response.index_state == "invalid"
+    assert response.result_available is False
+    assert response.result == {
+        "status": "stale",
+        "database_state": "invalid",
+        "refresh_required": True,
+    }
+
+
+def test_direct_query_verifies_one_snapshot_and_hides_source_changed_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One request verifies one SQLite snapshot and never publishes after source drift."""
+    from contextunity.forge.workspace.code_map import index_inventory
+
+    source = "services/demo/worker.py"
+    _write(tmp_path, source, "def target() -> None: pass\n")
+    database = tmp_path / ".cache" / "code-map.sqlite"
+    index_builder.build(tmp_path, database, force=True)
+    workspace = LocalWorkspace(tmp_path, tmp_path, database.parent, "single-snapshot-query")
+    real_inventory_check = index_inventory.persisted_inventory_metadata_valid
+    real_execute_query = query_runtime.execute_query
+    inventory_checks = 0
+
+    def count_inventory_checks(*args: object, **kwargs: object) -> bool:
+        nonlocal inventory_checks
+        inventory_checks += 1
+        return real_inventory_check(*args, **kwargs)
+
+    def change_source_after_query(*args: object, **kwargs: object) -> object:
+        result = real_execute_query(*args, **kwargs)
+        _write(tmp_path, source, "def changed() -> None: pass\n")
+        return result
+
+    monkeypatch.setattr(
+        index_inventory,
+        "persisted_inventory_metadata_valid",
+        count_inventory_checks,
+    )
+    monkeypatch.setattr(query_runtime, "execute_query", change_source_after_query)
+
+    response = query_runtime.query_code_map(
+        workspace,
+        operation="overview",
+        selector=None,
+        selector_to=None,
+        depth=None,
+        limit=10,
+        direction=None,
+        view=None,
+        profile=None,
+        with_rationale=None,
+        refresh="never",
+        enqueue_refresh=lambda *_args, **_kwargs: pytest.fail("source drift must not enqueue"),
+    )
+
+    assert inventory_checks == 2
+    assert response.index_state == "stale"
+    assert response.result_available is False
+    assert response.result == {
+        "status": "stale",
+        "database_state": "source_changed",
+        "refresh_required": True,
+    }
+
+
+def test_query_rejects_certificate_after_verification_before_its_final_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source revision newer than an active certificate cannot bypass snapshot validation."""
+    source = "services/demo/worker.py"
+    _write(tmp_path, source, "def target() -> None: pass\n")
+    database = tmp_path / ".cache" / "code-map.sqlite"
+    index_builder.build(tmp_path, database, force=True)
+    workspace = LocalWorkspace(tmp_path, tmp_path, database.parent, "certificate-source-race")
+    certificate = asyncio.run(code_map_verification.verify(workspace))
+    _write(tmp_path, source, "def changed() -> None: pass\n")
+
+    monkeypatch.setattr(code_map_verification, "active_generation", lambda _workspace: certificate)
+    monkeypatch.setattr(
+        query_runtime,
+        "execute_query",
+        lambda *_args, **_kwargs: pytest.fail("mismatched certificate must not execute a query"),
+    )
+
+    response = query_runtime.query_code_map(
+        workspace,
+        operation="overview",
+        selector=None,
+        selector_to=None,
+        depth=None,
+        limit=10,
+        direction=None,
+        view=None,
+        profile=None,
+        with_rationale=None,
+        refresh="never",
+        enqueue_refresh=lambda *_args, **_kwargs: pytest.fail("refresh must not enqueue"),
+    )
+
+    assert response.index_state == "stale"
+    assert response.result_available is False
+    assert response.result == {
+        "status": "stale",
+        "database_state": "stale",
+        "refresh_required": True,
+    }
 
 
 def test_discovery_contract_exists_at_facade_and_backend(tmp_path: Path) -> None:
@@ -1515,8 +1987,8 @@ def test_live_owner_issue_queries_and_closed_incomplete_reasons(tmp_path: Path) 
         ),
         (
             "documentation delete empty source jobs",
-            "services/forge/src/contextunity/forge/documentation/jobs.py",
-            "_delete_source",
+            "services/forge/src/contextunity/forge/documentation/execution.py",
+            "delete_source",
         ),
         (
             "worker credential isolation brain token",
@@ -1633,9 +2105,7 @@ async def test_stdio_generated_schemas_publish_all_bounds_and_registry(
     from contextunity.forge.lab.mcp.tools import workspace as workspace_tools
     from contextunity.forge.workspace import contracts
 
-    monkeypatch.setattr(workspace_service, "_sync_code_map", lambda: None)
-
-    def fake_query(**kwargs: object) -> object:
+    def fake_query(_workspace: object, **kwargs: object) -> object:
         assert kwargs["operation"] == "discover"
         return contracts.CodeMapQueryResult(
             workspace_id="workspace-red",
@@ -1654,7 +2124,8 @@ async def test_stdio_generated_schemas_publish_all_bounds_and_registry(
             },
         )
 
-    monkeypatch.setattr(workspace_service._code_map, "code_map_query", fake_query)
+    monkeypatch.setattr(code_map_service, "_workspace", lambda: object())
+    monkeypatch.setattr(code_map_service, "query_code_map", fake_query)
     mcp = FastMCP("cu488-red")
     workspace_tools.register(mcp)
     async with Client(mcp) as client:
@@ -1673,6 +2144,7 @@ async def test_stdio_generated_schemas_publish_all_bounds_and_registry(
     assert discover_schema["limit"]["maximum"] == 100
     for name in ("code_map_explain", "code_map_inspect", "code_map_impact"):
         assert tools[name].inputSchema["properties"]["selector"]["maxLength"] == 512
+    assert tools["code_map_inspect"].inputSchema["properties"]["context_lines"]["maximum"] == 32
     removal_schema = tools["code_map_prove_removal"].inputSchema["properties"]
     assert removal_schema["baseline_revision"]["pattern"] == "^[0-9a-f]{40}$"
     assert removal_schema["corpus_paths"]["minItems"] == 1
@@ -1703,6 +2175,45 @@ async def test_stdio_generated_schemas_publish_all_bounds_and_registry(
 
 
 @pytest.mark.asyncio
+async def test_real_fastmcp_removal_schema_is_discriminated_and_descriptive() -> None:
+    from fastmcp import Client, FastMCP
+
+    from contextunity.forge.lab.mcp.tools import workspace as workspace_tools
+
+    mcp = FastMCP("cu488-removal-schema")
+    workspace_tools.register(mcp)
+    async with Client(mcp) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+
+    forbidden_schema = tools["code_map_prove_removal"].inputSchema["properties"]["forbidden"]
+    assert forbidden_schema["examples"] == [
+        {
+            "kind": "module_path",
+            "value": "contextunity.forge.legacy.module",
+            "replacement": "contextunity.forge.workspace.removal_proof",
+        }
+    ]
+    variants = forbidden_schema["items"]["oneOf"]
+    assert {variant["properties"]["kind"]["const"] for variant in variants} == {
+        "module_path",
+        "symbol",
+        "import",
+        "entrypoint",
+        "config",
+    }
+    for variant in variants:
+        assert variant["required"] == ["kind", "value", "replacement"]
+        assert variant["properties"]["value"]["pattern"].startswith("^")
+        assert variant["properties"]["replacement"]["pattern"].startswith("^")
+        assert variant["properties"]["replacement"]["examples"]
+    module_path_variant = next(
+        variant for variant in variants if variant["properties"]["kind"]["const"] == "module_path"
+    )
+    assert module_path_variant["properties"]["value"]["not"] == {"pattern": r"\.py$"}
+    assert module_path_variant["properties"]["replacement"]["not"] == {"pattern": r"\.py$"}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("tool_name", "arguments"),
     [
@@ -1729,7 +2240,7 @@ async def test_real_fastmcp_rejects_overlong_code_map_selectors_before_workspace
     def unexpected_workspace_resolution() -> object:
         pytest.fail("selector validation must run before workspace resolution")
 
-    monkeypatch.setattr(workspace_service, "_workspace", unexpected_workspace_resolution)
+    monkeypatch.setattr(code_map_service, "_workspace", unexpected_workspace_resolution)
     mcp = FastMCP("cu488-selector-bounds")
     workspace_tools.register(mcp)
     async with Client(mcp) as client:
@@ -1754,7 +2265,7 @@ async def test_real_discovery_backend_serializes_closed_response_through_mcp(
     workspace = LocalWorkspace(
         root=tmp_path, workspace_root=tmp_path, cache_dir=cache, workspace_id="workspace-real"
     )
-    monkeypatch.setattr(workspace_service, "_workspace", lambda: workspace)
+    monkeypatch.setattr(code_map_service, "_workspace", lambda: workspace)
     mcp = FastMCP("cu488-real")
     workspace_tools.register(mcp)
     async with Client(mcp) as client:
@@ -1838,7 +2349,7 @@ async def test_real_mcp_explain_propagates_runtime_profile_to_composed_queries(
         cache_dir=cache,
         workspace_id="workspace-explain-profile",
     )
-    monkeypatch.setattr(workspace_service, "_workspace", lambda: workspace)
+    monkeypatch.setattr(code_map_service, "_workspace", lambda: workspace)
     mcp = FastMCP("cu488-explain-profile")
     workspace_tools.register(mcp)
 
@@ -1875,7 +2386,6 @@ async def test_inspect_returns_digest_verified_bounded_source_and_direct_tests(
     from fastmcp import Client, FastMCP
 
     from contextunity.forge.lab.mcp.tools import workspace as workspace_tools
-    from contextunity.forge.workspace import service as workspace_service
     from contextunity.forge.workspace.identity import LocalWorkspace
 
     _write(
@@ -1917,7 +2427,7 @@ async def test_inspect_returns_digest_verified_bounded_source_and_direct_tests(
         cache_dir=cache,
         workspace_id="workspace-inspect",
     )
-    monkeypatch.setattr(workspace_service, "_workspace", lambda: workspace)
+    monkeypatch.setattr(code_map_service, "_workspace", lambda: workspace)
     mcp = FastMCP("inspect-symbol")
     workspace_tools.register(mcp)
 
@@ -1954,6 +2464,66 @@ async def test_inspect_returns_digest_verified_bounded_source_and_direct_tests(
     assert any(item["evidence"].endswith(".target") for item in result["incoming"])
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("limit", "truncated"), ((1, True), (80, False)))
+async def test_real_fastmcp_doctor_honors_caller_limit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: int,
+    truncated: bool,
+) -> None:
+    from fastmcp import Client, FastMCP
+
+    from contextunity.forge.lab.mcp.tools import workspace as workspace_tools
+    from contextunity.forge.workspace.identity import LocalWorkspace
+
+    _write(
+        tmp_path,
+        "packages/demo/protos/diagnostics.proto",
+        """
+        syntax = "proto3";
+        package demo;
+
+        service Diagnostics {
+          rpc First (Request) returns (Reply);
+          rpc Second (Request) returns (Reply);
+        }
+
+        message Request {}
+        message Reply {}
+        """,
+    )
+    cache = tmp_path / ".cache"
+    index_builder.build(tmp_path, cache / "code-map.sqlite", force=True)
+    workspace = LocalWorkspace(
+        root=tmp_path,
+        workspace_root=tmp_path,
+        cache_dir=cache,
+        workspace_id="workspace-doctor-limit",
+    )
+    monkeypatch.setattr(code_map_service, "_workspace", lambda: workspace)
+    mcp = FastMCP("doctor-limit")
+    workspace_tools.register(mcp)
+
+    async with Client(mcp) as client:
+        called = await client.call_tool(
+            "code_map_query",
+            {"operation": "doctor", "limit": limit, "refresh": "never"},
+        )
+
+    assert called.structured_content is not None
+    response = called.structured_content["result"]
+    assert response["status"] == "ready"
+    result = response["result"]
+    assert len(result["rpc_classifications"]) <= limit
+    assert result["truncated"] is truncated
+    if limit == 1:
+        assert result["diagnostic_counts"]["rpc_classifications"] == 2
+        assert result["omitted_diagnostics"] == {"rpc_classifications": 1}
+    else:
+        assert len(result["rpc_classifications"]) == 2
+
+
 def test_inspect_compacts_and_counts_many_indirect_test_paths(tmp_path: Path) -> None:
     import sqlite3
 
@@ -1987,6 +2557,39 @@ def test_inspect_compacts_and_counts_many_indirect_test_paths(tmp_path: Path) ->
     assert result["indirect_tests_truncated"] is True
     assert len(result["indirect_tests"]) == 8
     assert len(json.dumps(result, sort_keys=True).encode()) < 24_000
+
+
+def test_inspect_aggregates_test_callers_of_direct_test_helpers(tmp_path: Path) -> None:
+    import sqlite3
+
+    from contextunity.forge.workspace.code_map import index_queries
+
+    _write(tmp_path, "services/demo/runtime.py", "def target() -> int:\n    return 1\n")
+    _write(
+        tmp_path,
+        "services/demo/tests/test_runtime.py",
+        "from services.demo.runtime import target\n\n"
+        "def _helper() -> int:\n"
+        "    return target() if True else _helper()\n\n"
+        "def test_target_through_helper() -> None:\n"
+        "    assert _helper() == 1\n",
+    )
+    database = tmp_path / ".cache" / "code-map.sqlite"
+    index_builder.build(tmp_path, database, force=True)
+
+    with sqlite3.connect(database) as connection:
+        result = index_queries.inspect_symbol(connection, "function:target", limit=20)
+
+    assert [item["name"] for item in result["tests"]] == ["_helper"]
+    assert result["indirect_test_count"] == 1
+    assert [item["test"]["name"] for item in result["indirect_tests"]] == [
+        "test_target_through_helper"
+    ]
+    assert result["indirect_tests"][0]["hops"] == 2
+    assert [edge["kind"] for edge in result["indirect_tests"][0]["edges"]] == [
+        "calls",
+        "tests",
+    ]
 
 
 def test_architecture_overview_reports_boundaries_hotspots_tests_and_cycles(
@@ -2030,6 +2633,8 @@ def test_architecture_overview_reports_boundaries_hotspots_tests_and_cycles(
     index_builder.build(tmp_path, database, force=True)
 
     with sqlite3.connect(database) as connection:
+        statements: list[str] = []
+        connection.set_trace_callback(statements.append)
         result = architecture_overview(
             connection,
             component="services/alpha",
@@ -2046,6 +2651,10 @@ def test_architecture_overview_reports_boundaries_hotspots_tests_and_cycles(
     assert caller["direct_test_count"] == 1
     assert caller["directly_untested"] is False
     assert any(cycle["module_count"] == 2 for cycle in result["dependency_cycles"])
+    hotspot_queries = [statement for statement in statements if "WITH scoped_nodes AS" in statement]
+    assert len(hotspot_queries) == 1
+    assert "profile_edges" in hotspot_queries[0]
+    assert "SELECT count(*) FROM edge_relations e WHERE e.dst = n.id" not in hotspot_queries[0]
 
 
 def test_architecture_overview_boundary_evidence_truncation_requires_omission() -> None:
@@ -2494,6 +3103,20 @@ def test_quality_snapshot_counts_repeated_raw_occurrences(tmp_path: Path) -> Non
     assert quality["repeated_relations"] == raw_occurrences - unique_relations
 
 
+def test_query_owner_imports_counts_from_inventory_not_builder() -> None:
+    """Keep query projections dependent on the lowest inventory owner, never its facade."""
+    tree = ast.parse(Path(index_queries.__file__).read_text(encoding="utf-8"))
+    imports = {
+        (node.level, node.module, alias.name)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    }
+
+    assert (1, "index_inventory", "counts") in imports
+    assert (1, "index_builder", "counts") not in imports
+
+
 def test_graph_analysis_is_read_only_bounded_and_allowlisted(tmp_path: Path) -> None:
     import sqlite3
 
@@ -2587,6 +3210,53 @@ def test_inspect_returns_typed_partial_when_source_changed_after_index_resolutio
     assert "RuntimeError" not in str(partial)
 
 
+def test_attach_source_context_bounds_include_both_sides_of_python_symbols(tmp_path: Path) -> None:
+    """Keep symbol capture bounded separately from requested trailing context."""
+    import sqlite3
+
+    from contextunity.forge.workspace.code_map import index_queries
+    from contextunity.forge.workspace.code_map_inspection import attach_source
+    from contextunity.forge.workspace.identity import LocalWorkspace
+
+    lines = [*(f"# before-{line}" for line in range(1, 40))]
+    lines.extend(("def target() -> int:", "    return 1"))
+    lines.extend(f"# after-{line}" for line in range(42, 101))
+    _write(tmp_path, "services/demo/runtime.py", "\n".join(lines) + "\n")
+    cache = tmp_path / ".cache"
+    database = cache / "code-map.sqlite"
+    index_builder.build(tmp_path, database, force=True)
+    workspace = LocalWorkspace(
+        root=tmp_path,
+        workspace_root=tmp_path,
+        cache_dir=cache,
+        workspace_id="workspace-inspect-context",
+    )
+    expected = {
+        0: (40, 41),
+        1: (39, 42),
+        2: (38, 43),
+        30: (10, 71),
+        32: (8, 73),
+    }
+
+    with sqlite3.connect(database) as connection:
+        for context_lines, (start_line, end_line) in expected.items():
+            result = attach_source(
+                connection,
+                workspace,
+                index_queries.inspect_symbol(connection, "function:target"),
+                context_lines=context_lines,
+            )
+            source = result["source"]
+            assert isinstance(source, dict)
+            assert (source["start_line"], source["end_line"]) == (start_line, end_line)
+            assert source["content"].splitlines()[0] == lines[start_line - 1]
+            assert source["content"].splitlines()[-1] == lines[end_line - 1]
+
+    assert "# before-38" in result["source"]["content"]
+    assert "# after-43" in result["source"]["content"]
+
+
 @pytest.mark.asyncio
 async def test_removal_tool_failure_is_sanitized_and_config_gated(
     monkeypatch: pytest.MonkeyPatch,
@@ -2621,7 +3291,7 @@ async def test_removal_tool_failure_is_sanitized_and_config_gated(
                     {
                         "kind": "module_path",
                         "value": "legacy.module",
-                        "replacement_selector": "module:replacement.module",
+                        "replacement": "replacement.module",
                     }
                 ],
             },
@@ -3787,7 +4457,7 @@ async def test_real_fastmcp_rejects_discovery_filters_for_doctor(
         cache_dir=cache,
         workspace_id="workspace-admission-red",
     )
-    monkeypatch.setattr(workspace_service, "_workspace", lambda: workspace)
+    monkeypatch.setattr(code_map_service, "_workspace", lambda: workspace)
     mcp = FastMCP("cu488-admission-red")
     workspace_tools.register(mcp)
     async with Client(mcp) as client:
@@ -4003,21 +4673,19 @@ def test_backup_restore_retains_last_good_artifact_when_durability_fails(
     monkeypatch: pytest.MonkeyPatch,
     failure: str,
 ) -> None:
-    from contextunity.forge.workspace.code_map import refresh_job
-
     target = tmp_path / "code-map.sqlite"
     backup = tmp_path / ".code-map.previous.sqlite"
     target.write_bytes(b"candidate")
     backup.write_bytes(b"last-good")
     if failure == "file-sync":
         monkeypatch.setattr(
-            refresh_job,
+            code_map_publication,
             "_fsync_file",
             lambda _path: (_ for _ in ()).throw(OSError("file sync failed")),
         )
     else:
         calls = 0
-        real_sync = refresh_job._fsync_directory
+        real_sync = code_map_publication.fsync_directory
 
         def fail_after_restore(path: Path) -> None:
             nonlocal calls
@@ -4026,16 +4694,19 @@ def test_backup_restore_retains_last_good_artifact_when_durability_fails(
                 raise OSError("directory sync failed")
             real_sync(path)
 
-        monkeypatch.setattr(refresh_job, "_fsync_directory", fail_after_restore)
+        monkeypatch.setattr(code_map_publication, "fsync_directory", fail_after_restore)
 
     with pytest.raises(OSError, match="sync failed"):
-        refresh_job._restore_backup(backup, target)
+        code_map_publication.restore_backup(backup, target)
 
     assert backup.read_bytes() == b"last-good"
     assert target.read_bytes() == b"last-good"
 
 
-def test_repository_fenced_effect_blocks_competing_writer(tmp_path: Path) -> None:
+def test_repository_fenced_effect_holds_claim_through_publication_and_terminal_receipt(
+    tmp_path: Path,
+) -> None:
+    """LIFE-R1 / CL-R1: replacement and receipt exclude interleaved claim invalidation."""
     import threading
     import time
 
@@ -4045,6 +4716,8 @@ def test_repository_fenced_effect_blocks_competing_writer(tmp_path: Path) -> Non
 
     repository_path = tmp_path / "jobs.sqlite3"
     repository = ForgeJobRepository(repository_path)
+    target = tmp_path / "code-map.sqlite"
+    target.write_bytes(b"prior")
     repository.enqueue(
         workspace_id="workspace-fence",
         kind=CODE_MAP_REFRESH_KIND,
@@ -4058,14 +4731,22 @@ def test_repository_fenced_effect_blocks_competing_writer(tmp_path: Path) -> Non
     release_effect = threading.Event()
     writer_finished = threading.Event()
     writer_errors: list[BaseException] = []
+    publisher_errors: list[BaseException] = []
 
     def publish() -> None:
-        repository.complete_with_fenced_effect(
-            claim,
-            result_code="rebuilt",
-            effect=lambda: (effect_entered.set(), release_effect.wait(timeout=5)),
-            rollback=lambda: None,
-        )
+        try:
+            repository.complete_with_fenced_effect(
+                claim,
+                result_code="rebuilt",
+                effect=lambda: (
+                    target.write_bytes(b"published"),
+                    effect_entered.set(),
+                    release_effect.wait(timeout=5),
+                ),
+                rollback=lambda: target.write_bytes(b"prior"),
+            )
+        except BaseException as error:
+            publisher_errors.append(error)
 
     def compete() -> None:
         try:
@@ -4081,12 +4762,16 @@ def test_repository_fenced_effect_blocks_competing_writer(tmp_path: Path) -> Non
     competitor = threading.Thread(target=compete)
     competitor.start()
     time.sleep(0.1)
-    assert not writer_finished.is_set(), "competing writer crossed the fenced SQLite transaction"
+    assert not writer_finished.is_set(), "claim invalidation crossed the fenced publication"
     release_effect.set()
     publisher.join(timeout=5)
     competitor.join(timeout=5)
     assert not publisher.is_alive() and not competitor.is_alive()
+    assert publisher_errors == []
     assert len(writer_errors) == 1 and isinstance(writer_errors[0], ForgeJobConflictError)
+    status = repository.status(workspace_id="workspace-fence", job_id=claim["job_id"])
+    assert status is not None and status["state"] == "succeeded"
+    assert target.read_bytes() == b"published"
 
 
 @pytest.mark.parametrize(
@@ -4208,7 +4893,7 @@ def test_refresh_publication_rejects_builder_that_omits_extracted_relations(
         "services/demo/owner.py",
         "def callee() -> None: pass\ndef caller() -> None: callee()\n",
     )
-    real_insert = index_builder.insert_facts
+    real_insert = index_build.insert_facts
 
     def omit_relations(connection: sqlite3.Connection, facts: object) -> None:
         edges = getattr(facts, "edges")
@@ -4218,7 +4903,7 @@ def test_refresh_publication_rejects_builder_that_omits_extracted_relations(
         finally:
             setattr(facts, "edges", edges)
 
-    monkeypatch.setattr(index_builder, "insert_facts", omit_relations)
+    monkeypatch.setattr(index_build, "insert_facts", omit_relations)
     with pytest.raises(ForgeJobHandlerError, match="invalid_code_map"):
         refresh_job.build_validate_and_publish_code_map(
             root,
@@ -4366,37 +5051,216 @@ def test_removal_request_rejects_external_or_traversal_replacement_selector_toke
 
 
 @pytest.mark.asyncio
+async def test_real_fastmcp_exposes_prefix_free_rows_and_derives_selectors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from fastmcp import Client, FastMCP
+
+    from contextunity.forge.lab.mcp.tools import workspace as workspace_tools
+    from contextunity.forge.workspace import service as workspace_service
+    from contextunity.forge.workspace.contracts import RemovalProofRequest, RemovalProofResponse
+
+    captured: list[RemovalProofRequest] = []
+
+    def fake_prove_removal(_root: Path, request: RemovalProofRequest) -> RemovalProofResponse:
+        captured.append(request)
+        return RemovalProofResponse(
+            outcome="unresolved",
+            baseline_revision="a" * 40,
+            worktree_fingerprint="b" * 64,
+            corpus_fingerprint="c" * 64,
+            dimensions=[],
+            findings=[],
+            replacements=[],
+            excluded_count=0,
+            generated_count=0,
+            parse_failed_count=0,
+            truncated=False,
+        )
+
+    monkeypatch.setattr(
+        workspace_service,
+        "current_workspace",
+        lambda: SimpleNamespace(root=Path(".")),
+    )
+    monkeypatch.setattr(workspace_service, "prove_removal", fake_prove_removal)
+
+    mcp = FastMCP("cu488-prefix-free-removal")
+    workspace_tools.register(mcp)
+
+    async with Client(mcp) as client:
+        await client.call_tool(
+            "code_map_prove_removal",
+            {
+                "baseline_revision": "a" * 40,
+                "corpus_paths": ["extensions/commerce"],
+                "forbidden": [
+                    {
+                        "kind": "module_path",
+                        "value": "legacy.module",
+                        "replacement": "replacement.module",
+                    },
+                    {
+                        "kind": "symbol",
+                        "value": "legacy.module.Owner",
+                        "replacement": "replacement.module.Owner",
+                    },
+                    {
+                        "kind": "import",
+                        "value": "legacy.module",
+                        "replacement": "replacement.module",
+                    },
+                    {
+                        "kind": "entrypoint",
+                        "value": "legacy-cli",
+                        "replacement": "replacement-cli",
+                    },
+                    {
+                        "kind": "config",
+                        "value": "legacy.flag",
+                        "replacement": "replacement.flag",
+                    },
+                ],
+            },
+        )
+
+    assert len(captured) == 1
+    request = captured[0]
+    assert request.model_dump()["forbidden"] == [
+        {
+            "kind": "module_path",
+            "value": "legacy.module",
+            "replacement_selector": "module:replacement.module",
+        },
+        {
+            "kind": "symbol",
+            "value": "legacy.module.Owner",
+            "replacement_selector": "symbol:replacement.module.Owner",
+        },
+        {
+            "kind": "import",
+            "value": "legacy.module",
+            "replacement_selector": "import:replacement.module",
+        },
+        {
+            "kind": "entrypoint",
+            "value": "legacy-cli",
+            "replacement_selector": "entrypoint:replacement-cli",
+        },
+        {
+            "kind": "config",
+            "value": "legacy.flag",
+            "replacement_selector": "config:replacement.flag",
+        },
+    ]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "replacement_selector",
-    ["module:../replacement.module", "module:https://example.invalid/replacement"],
+    "forbidden",
+    [
+        {"kind": "module_path", "value": "legacy.module"},
+        {
+            "kind": "module_path",
+            "value": "legacy.module.py",
+            "replacement": "replacement.module",
+        },
+        {
+            "kind": "module_path",
+            "value": "legacy/module.py",
+            "replacement": "replacement.module",
+        },
+        {
+            "kind": "module_path",
+            "value": "legacy.module.py",
+            "replacement": "../replacement.module",
+        },
+        {
+            "kind": "module_path",
+            "value": "legacy.module.py",
+            "replacement": "https://example.invalid/replacement",
+        },
+    ],
 )
-async def test_real_fastmcp_rejects_invalid_replacement_selector_tokens(
-    replacement_selector: str,
+async def test_real_fastmcp_rejects_malformed_public_removal_rows(
+    forbidden: dict[str, str],
 ) -> None:
     from fastmcp import Client, FastMCP
     from fastmcp.exceptions import ToolError
 
     from contextunity.forge.lab.mcp.tools import workspace as workspace_tools
 
-    mcp = FastMCP("cu488-replacement-selector")
+    mcp = FastMCP("cu488-invalid-removal-row")
     workspace_tools.register(mcp)
 
     async with Client(mcp) as client:
-        with pytest.raises(ToolError):
+        with pytest.raises(ToolError, match="forbidden") as captured:
             await client.call_tool(
                 "code_map_prove_removal",
                 {
                     "baseline_revision": "a" * 40,
                     "corpus_paths": ["extensions/commerce"],
-                    "forbidden": [
-                        {
-                            "kind": "module_path",
-                            "value": "legacy.module.py",
-                            "replacement_selector": replacement_selector,
-                        }
-                    ],
+                    "forbidden": [forbidden],
                 },
             )
+    if "replacement" not in forbidden:
+        assert "forbidden.0.module_path.replacement" in str(captured.value)
+        assert "Field required" in str(captured.value)
+    if forbidden.get("value", "").endswith(".py"):
+        assert "forbidden.0.module_path.value" in str(captured.value)
+        assert "must omit the `.py` suffix" in str(captured.value)
+
+
+def test_public_removal_rows_preserve_existing_engine_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from contextunity.forge.workspace import removal_proof
+    from contextunity.forge.workspace import service as workspace_service
+    from contextunity.forge.workspace.contracts import RemovalProofRequest
+
+    _write(tmp_path, "corpus/README.md", "bounded corpus\n")
+    monkeypatch.setattr(
+        removal_proof,
+        "worktree_fingerprint",
+        lambda _root: "f" * 64,
+    )
+    monkeypatch.setattr(removal_proof, "_baseline_files", lambda _root, _request: {})
+    monkeypatch.setattr(
+        workspace_service,
+        "current_workspace",
+        lambda: SimpleNamespace(root=tmp_path),
+    )
+    existing = RemovalProofRequest(
+        baseline_revision="a" * 40,
+        corpus_paths=["corpus"],
+        forbidden=[
+            {
+                "kind": "module_path",
+                "value": "legacy.module",
+                "replacement_selector": "module:replacement.module",
+            }
+        ],
+    )
+
+    expected = removal_proof.prove_removal(tmp_path, existing)
+    actual = workspace_service.code_map_prove_removal(
+        baseline_revision="a" * 40,
+        corpus_paths=["corpus"],
+        forbidden=[
+            workspace_service.RemovalModulePathInput(
+                kind="module_path",
+                value="legacy.module",
+                replacement="replacement.module",
+            )
+        ],
+    )
+
+    assert actual == expected
 
 
 @pytest.mark.parametrize(
@@ -4590,6 +5454,7 @@ def test_repository_recovery_rebuilds_semantic_shell_missing_projection(
     root = tmp_path / "workspace-recovery-shell"
     cache = root / ".cache"
     cache.mkdir(parents=True)
+    cache.chmod(0o700)
     _write(
         root,
         "services/demo/owner.py",
@@ -4661,6 +5526,7 @@ async def test_refresh_handler_compensates_post_effect_sqlite_failure(
     root = tmp_path / f"workspace-{failure_mode}"
     cache = root / ".cache"
     cache.mkdir(parents=True)
+    cache.chmod(0o700)
     source = "services/demo/owner.py"
     _write(root, source, "def prior_generation() -> None: pass\n")
     target = cache / "code-map.sqlite"
@@ -4755,6 +5621,7 @@ async def test_refresh_handler_compensates_sqlite_commit_failure_after_effect(
     root = tmp_path / "workspace-commit"
     cache = root / ".cache"
     cache.mkdir(parents=True)
+    cache.chmod(0o700)
     source = "services/demo/owner.py"
     _write(root, source, "def prior_generation() -> None: pass\n")
     target = cache / "code-map.sqlite"
@@ -4805,9 +5672,13 @@ async def test_refresh_handler_compensates_sqlite_commit_failure_after_effect(
     monkeypatch.setattr(repository_storage.sqlite3, "connect", failing_connect)
     monkeypatch.setattr(Path, "replace", mark_effect_completed)
     monkeypatch.setattr(refresh_job, "require_local_mcp_write_contract", lambda: None)
-    monkeypatch.setattr(refresh_job, "_fsync_file", lambda path: syncs.append(("file", path.name)))
     monkeypatch.setattr(
-        refresh_job, "_fsync_directory", lambda path: syncs.append(("directory", path.name))
+        code_map_publication, "_fsync_file", lambda path: syncs.append(("file", path.name))
+    )
+    monkeypatch.setattr(
+        code_map_publication,
+        "fsync_directory",
+        lambda path: syncs.append(("directory", path.name)),
     )
     registry = ForgeJobRegistry()
     refresh_job.register_code_map_refresh_job(registry, repository, workspace)
@@ -4886,7 +5757,7 @@ async def test_refresh_handler_preserves_backup_and_surfaces_dual_rollback_failu
             raise sqlite3.OperationalError("primary receipt failed")
         original_event(connection, row, state, now, **kwargs)
 
-    real_sync_file = refresh_job._fsync_file
+    real_sync_file = code_map_publication._fsync_file
 
     def reject_restored_target_sync(path: Path) -> None:
         if receipt_failed and path == target:
@@ -4909,7 +5780,7 @@ async def test_refresh_handler_preserves_backup_and_surfaces_dual_rollback_failu
     monkeypatch.setattr(refresh_job, "require_local_mcp_write_contract", lambda: None)
     monkeypatch.setattr(repository, "_event", reject_success_receipt)
     monkeypatch.setattr(repository, "fail", capture_failure)
-    monkeypatch.setattr(refresh_job, "_fsync_file", reject_restored_target_sync)
+    monkeypatch.setattr(code_map_publication, "_fsync_file", reject_restored_target_sync)
     registry = ForgeJobRegistry()
     refresh_job.register_code_map_refresh_job(registry, repository, workspace)
     handler = registry.resolve(CODE_MAP_REFRESH_KIND)
@@ -5057,9 +5928,13 @@ async def test_refresh_fsyncs_staged_database_and_namespace_before_success_recei
         original_event(connection, row, state, now, **kwargs)
 
     monkeypatch.setattr(refresh_job, "require_local_mcp_write_contract", lambda: None)
-    monkeypatch.setattr(refresh_job, "_fsync_file", lambda path: syncs.append(("file", path.name)))
     monkeypatch.setattr(
-        refresh_job, "_fsync_directory", lambda path: syncs.append(("directory", path.name))
+        code_map_publication, "_fsync_file", lambda path: syncs.append(("file", path.name))
+    )
+    monkeypatch.setattr(
+        code_map_publication,
+        "fsync_directory",
+        lambda path: syncs.append(("directory", path.name)),
     )
     monkeypatch.setattr(repository, "_event", observe_success_receipt)
     registry = ForgeJobRegistry()
@@ -5091,6 +5966,7 @@ async def test_refresh_durably_deletes_unreceipted_first_generation(
     root = tmp_path / "workspace-delete-rollback"
     cache = root / ".cache"
     cache.mkdir(parents=True)
+    cache.chmod(0o700)
     _write(root, "services/demo/owner.py", "def generation() -> None: pass\n")
     workspace = LocalWorkspace(root, root, cache, "workspace-delete-rollback")
     repository = ForgeJobRepository(cache / "jobs.sqlite3")
@@ -5118,9 +5994,13 @@ async def test_refresh_durably_deletes_unreceipted_first_generation(
         original_event(connection, row, state, now, **kwargs)
 
     monkeypatch.setattr(refresh_job, "require_local_mcp_write_contract", lambda: None)
-    monkeypatch.setattr(refresh_job, "_fsync_file", lambda path: syncs.append(("file", path.name)))
     monkeypatch.setattr(
-        refresh_job, "_fsync_directory", lambda path: syncs.append(("directory", path.name))
+        code_map_publication, "_fsync_file", lambda path: syncs.append(("file", path.name))
+    )
+    monkeypatch.setattr(
+        code_map_publication,
+        "fsync_directory",
+        lambda path: syncs.append(("directory", path.name)),
     )
     monkeypatch.setattr(repository, "_event", reject_success_receipt)
     registry = ForgeJobRegistry()
@@ -5392,7 +6272,7 @@ async def test_worker_reconciles_terminal_artifact_after_post_success_cleanup_fa
     claim = repository.claim(workspace_id=workspace.workspace_id, owner="worker-cleanup")
     assert claim is not None
     backup = cache / f".code-map.{claim['job_id']}.previous.sqlite"
-    real_unlink = refresh_job._durably_unlink
+    real_unlink = code_map_publication.durably_unlink
 
     def fail_terminal_cleanup(path: Path) -> None:
         status = repository.status(workspace_id=workspace.workspace_id, job_id=claim["job_id"])
@@ -5401,7 +6281,7 @@ async def test_worker_reconciles_terminal_artifact_after_post_success_cleanup_fa
         real_unlink(path)
 
     monkeypatch.setattr(refresh_job, "require_local_mcp_write_contract", lambda: None)
-    monkeypatch.setattr(refresh_job, "_durably_unlink", fail_terminal_cleanup)
+    monkeypatch.setattr(code_map_publication, "durably_unlink", fail_terminal_cleanup)
     registry = ForgeJobRegistry()
     refresh_job.register_code_map_refresh_job(registry, repository, workspace)
     handler = registry.resolve(CODE_MAP_REFRESH_KIND)
@@ -5411,7 +6291,7 @@ async def test_worker_reconciles_terminal_artifact_after_post_success_cleanup_fa
     status = repository.status(workspace_id=workspace.workspace_id, job_id=claim["job_id"])
     assert status["state"] == "succeeded"
     assert backup.exists()
-    monkeypatch.setattr(refresh_job, "_durably_unlink", real_unlink)
+    monkeypatch.setattr(code_map_publication, "durably_unlink", real_unlink)
     worked = await run_worker_once(
         job_repository=repository,
         job_workspace=workspace,
@@ -5420,69 +6300,6 @@ async def test_worker_reconciles_terminal_artifact_after_post_success_cleanup_fa
     )
     assert worked is False
     assert not backup.exists()
-
-
-def test_static_removal_producer_syncs_artifact_before_success(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.forge.workspace import contracts, removal_proof_cli
-
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / ".acdd").mkdir()
-    request = contracts.RemovalProofRequest(
-        baseline_revision="a" * 40,
-        corpus_paths=["extensions/commerce"],
-        forbidden=[
-            {
-                "kind": "module_path",
-                "value": "legacy.module.py",
-                "replacement_selector": "module:replacement.module",
-            }
-        ],
-    )
-    response = contracts.RemovalProofResponse(
-        outcome="static_absence_proven",
-        baseline_revision="a" * 40,
-        worktree_fingerprint="b" * 64,
-        corpus_fingerprint="c" * 64,
-        dimensions=[
-            {"name": name, "status": "passed", "finding_count": 0}
-            for name in ("graph", "residual", "git", "replacement", "corpus")
-        ],
-        findings=[],
-        replacements=[],
-        excluded_count=0,
-        generated_count=0,
-        parse_failed_count=0,
-        truncated=False,
-    )
-    raw_argv = removal_proof_cli.STATIC_PRODUCER_ARGV[5:]
-    syncs: list[tuple[str, str]] = []
-    monkeypatch.setattr(removal_proof_cli, "pinned_manifest", lambda: request)
-    monkeypatch.setattr(removal_proof_cli, "prove_removal", lambda _root, _request: response)
-    monkeypatch.setattr(
-        removal_proof_cli, "_fsync_file", lambda _descriptor: syncs.append(("file", "temporary"))
-    )
-    monkeypatch.setattr(
-        removal_proof_cli,
-        "_fsync_directory",
-        lambda _descriptor: syncs.append(("directory", "artifacts")),
-    )
-
-    assert removal_proof_cli.main(raw_argv) == 0
-
-    output = tmp_path / ".acdd" / "artifacts" / "cu488.static-removal.json"
-    assert output.is_file()
-    assert syncs[0] == ("file", "temporary")
-    assert syncs[1] == ("directory", "artifacts")
-
-    monkeypatch.setattr(
-        removal_proof_cli,
-        "_fsync_directory",
-        lambda _path: (_ for _ in ()).throw(OSError("directory sync failed")),
-    )
-    assert removal_proof_cli.main(raw_argv) == 1
 
 
 if __name__ == "__main__":

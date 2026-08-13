@@ -5,13 +5,15 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict
 
 from contextunity.cli.local.mcp_brain_runtime import runtime_write_contract_fingerprint
 from contextunity.cli.local.write_contract_guard import LocalMcpBackgroundWriterGuard
 from contextunity.core.config import get_env
-from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.exceptions import ConfigurationError, ContextUnityError
+from contextunity.core.logging import redact_secrets
 from contextunity.forge.mcp.write_contract import (
     LOCAL_MCP_LEASE_ID_ENV,
     LOCAL_MCP_RUNTIME_STATE_ENV,
@@ -21,6 +23,51 @@ from contextunity.forge.mcp.write_contract import (
 )
 
 _READINESS_FD_ENV = "CU_FORGE_JOBS_READINESS_FD"
+_READINESS_FRAME_LIMIT = 512
+_FAILURE_CODE_LIMIT = 80
+_FAILURE_MESSAGE_LIMIT = 240
+_SAFE_FAILURE_CODE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,79}\Z")
+_SAFE_FAILURE_MESSAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ,.()'/-]{0,239}\Z")
+_SENSITIVE_FAILURE_MESSAGE = re.compile(
+    r"\b(?:bearer|secret|token|password|key|credential|authorization|environment)\b",
+    re.IGNORECASE,
+)
+_COMPACT_JWT_SHAPED_CREDENTIAL = re.compile(
+    r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_-])"
+)
+
+
+class _FailureDiagnostic(TypedDict):
+    """Bounded typed diagnostic permitted in a failure readiness frame."""
+
+    code: str
+    message: str
+
+
+def _is_safe_failure_code(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) <= _FAILURE_CODE_LIMIT
+        and _SAFE_FAILURE_CODE.fullmatch(value) is not None
+    )
+
+
+def _is_safe_failure_message(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) <= _FAILURE_MESSAGE_LIMIT
+        and _SAFE_FAILURE_MESSAGE.fullmatch(value) is not None
+        and _SENSITIVE_FAILURE_MESSAGE.search(value) is None
+        and _COMPACT_JWT_SHAPED_CREDENTIAL.search(value) is None
+        and redact_secrets(value) == value
+    )
+
+
+def _safe_contextunity_diagnostic(error: ContextUnityError) -> _FailureDiagnostic | None:
+    """Return only the stable code and message from a safely shaped typed error."""
+    if not _is_safe_failure_code(error.code) or not _is_safe_failure_message(error.message):
+        return None
+    return {"code": error.code, "message": error.message}
 
 
 class _ReadinessReporter:
@@ -36,15 +83,27 @@ class _ReadinessReporter:
         state: Literal["active", "standby", "failure"],
         *,
         code: str | None = None,
+        diagnostic: _FailureDiagnostic | None = None,
     ) -> None:
         if self._fd is None or self._reported:
             return
         self._reported = True
-        payload: dict[str, int | str] = {"schema": 1, "state": state}
-        if code is not None:
-            payload["code"] = code[:80]
+        payload: dict[str, object] = {"schema": 1, "state": state}
+        if state == "failure":
+            failure_code = code if _is_safe_failure_code(code) else "unknown_failure"
+            payload["code"] = failure_code
+            if (
+                diagnostic is not None
+                and diagnostic["code"] == failure_code
+                and _is_safe_failure_code(diagnostic["code"])
+                and _is_safe_failure_message(diagnostic["message"])
+            ):
+                payload["diagnostic"] = diagnostic
+        encoded = (json.dumps(payload, separators=(",", ":")) + "\n").encode()
+        if len(encoded) > _READINESS_FRAME_LIMIT:
+            encoded = b'{"schema":1,"state":"failure","code":"unknown_failure"}\n'
         try:
-            os.write(self._fd, (json.dumps(payload, separators=(",", ":")) + "\n").encode())
+            os.write(self._fd, encoded)
         finally:
             os.close(self._fd)
             self._fd = None
@@ -140,6 +199,13 @@ def run_local_forge_jobs_worker(*, once: bool = False, poll_seconds: float = 1.0
             )
         )
         readiness.report("failure", code="worker_inactive")
+    except ContextUnityError as error:
+        readiness.report(
+            "failure",
+            code=error.code,
+            diagnostic=_safe_contextunity_diagnostic(error),
+        )
+        raise
     except BaseException as error:
         readiness.report("failure", code=type(error).__name__)
         raise

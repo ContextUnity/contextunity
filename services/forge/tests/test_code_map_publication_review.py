@@ -160,7 +160,7 @@ def test_terminal_reconciliation_removes_final_attempt_staged_artifact(tmp_path:
     """A terminal refresh cannot retain an unlinked staged database after a crash."""
     root = tmp_path / "workspace"
     cache = root / ".cache"
-    cache.mkdir(parents=True)
+    cache.mkdir(parents=True, mode=0o700)
     workspace = LocalWorkspace(root, root, cache, "workspace-terminal-staged")
     repository = ForgeJobRepository(cache / "jobs.sqlite3")
     job_id = _enqueue(repository, workspace_id=workspace.workspace_id, revision="revision-1")
@@ -188,7 +188,7 @@ async def test_cancelled_refresh_executor_cannot_publish_or_recover_after_handle
 
     root = tmp_path / "workspace"
     cache = root / ".cache"
-    cache.mkdir(parents=True)
+    cache.mkdir(parents=True, mode=0o700)
     source = root / "services" / "demo" / "worker.py"
     source.parent.mkdir(parents=True)
     source.write_text("def target() -> None: pass\n", encoding="utf-8")
@@ -270,7 +270,7 @@ async def test_repeated_cancellation_waits_for_publication_fence(
 
     root = tmp_path / "workspace"
     cache = root / ".cache"
-    cache.mkdir(parents=True)
+    cache.mkdir(parents=True, mode=0o700)
     workspace = LocalWorkspace(root, root, cache, "workspace-repeated-cancel")
     repository = ForgeJobRepository(cache / "jobs.sqlite3")
     _enqueue(repository, workspace_id=workspace.workspace_id, revision="revision-1")
@@ -303,7 +303,7 @@ async def test_repeated_cancellation_waits_for_publication_fence(
 
     monkeypatch.setattr(refresh_job, "require_local_mcp_write_contract", lambda: None)
     monkeypatch.setattr(refresh_job, "desired_code_map_revision", requested_revision)
-    monkeypatch.setattr(refresh_job, "build_validate_and_publish_code_map", staged_build)
+    monkeypatch.setattr(refresh_job.code_map_publication, "build_validate_and_publish_code_map", staged_build)
     monkeypatch.setattr(repository, "complete_with_fenced_effect", blocked_complete)
     registry = ForgeJobRegistry()
     refresh_job.register_code_map_refresh_job(registry, repository, workspace)
@@ -346,7 +346,7 @@ async def test_cancellation_after_physical_replace_rolls_back_before_receipt_fen
 
     root = tmp_path / "workspace"
     cache = root / ".cache"
-    cache.mkdir(parents=True)
+    cache.mkdir(parents=True, mode=0o700)
     source = root / "services" / "demo" / "worker.py"
     source.parent.mkdir(parents=True)
     source.write_text("def target() -> None: pass\n", encoding="utf-8")

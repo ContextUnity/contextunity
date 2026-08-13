@@ -2,17 +2,16 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
 from ..exceptions import LocalEvidenceInvalidArgumentError, LocalEvidenceUnavailableError
 from ..identity import GitOutputLimitError, run_git
-from .index_schema import SCHEMA_VERSION
+from .index_inventory import INDEX_VERSION
 from .index_types import (
     JsonObject,
     JsonValue,
@@ -117,7 +116,9 @@ def _ignored_file(name: str) -> bool:
     return lowered in _IGNORED_FILE_NAMES or lowered.endswith(_IGNORED_FILE_SUFFIXES)
 
 
-def discover_source_files(root: Path) -> SourceInventory:
+def discover_source_files(
+    root: Path, *, check: Callable[[], None] | None = None
+) -> SourceInventory:
     """Walk source roots once while pruning deterministic noise before descent."""
     roots = [
         root / name
@@ -136,14 +137,20 @@ def discover_source_files(root: Path) -> SourceInventory:
     excluded_files = 0
     pruned_directories = 0
     for source_root in roots:
+        if check is not None:
+            check()
         for current, directories, filenames in os.walk(
             source_root,
             topdown=True,
             onerror=fail_walk,
         ):
+            if check is not None:
+                check()
             current_path = Path(current)
             retained: list[str] = []
             for directory in sorted(directories):
+                if check is not None:
+                    check()
                 candidate = current_path / directory
                 if directory.lower() in _IGNORED_DIRECTORY_NAMES or candidate.is_symlink():
                     pruned_directories += 1
@@ -152,6 +159,8 @@ def discover_source_files(root: Path) -> SourceInventory:
             directories[:] = retained
 
             for filename in sorted(filenames):
+                if check is not None:
+                    check()
                 candidate = current_path / filename
                 if _ignored_file(filename):
                     excluded_files += 1
@@ -177,10 +186,21 @@ class _Digest(Protocol):
     def update(self, data: bytes, /) -> None: ...
 
 
-def _update_file_hash(digest: _Digest, path: Path, *, remaining: int) -> int:
+def _update_file_hash(
+    digest: _Digest,
+    path: Path,
+    *,
+    remaining: int,
+    check: Callable[[], None] | None = None,
+) -> int:
     consumed = 0
     with path.open("rb") as handle:
-        while chunk := handle.read(min(_HASH_CHUNK_BYTES, remaining - consumed + 1)):
+        while True:
+            if check is not None:
+                check()
+            chunk = handle.read(min(_HASH_CHUNK_BYTES, remaining - consumed + 1))
+            if not chunk:
+                break
             consumed += len(chunk)
             if consumed > remaining:
                 raise LocalEvidenceUnavailableError(
@@ -190,17 +210,26 @@ def _update_file_hash(digest: _Digest, path: Path, *, remaining: int) -> int:
     return consumed
 
 
-def corpus_hash(root: Path, paths: Iterable[Path]) -> str:
+def corpus_hash(
+    root: Path, paths: Iterable[Path], *, check: Callable[[], None] | None = None
+) -> str:
     digest = hashlib.sha256()
     consumed = 0
     for index, path in enumerate(paths, 1):
+        if check is not None:
+            check()
         if index > MAX_SOURCE_FILES:
             raise LocalEvidenceUnavailableError(
                 f"Code Map source inventory exceeds {MAX_SOURCE_FILES} files"
             )
         digest.update(path.relative_to(root).as_posix().encode())
         digest.update(b"\0")
-        consumed += _update_file_hash(digest, path, remaining=MAX_SOURCE_BYTES - consumed)
+        consumed += _update_file_hash(
+            digest,
+            path,
+            remaining=MAX_SOURCE_BYTES - consumed,
+            check=check,
+        )
         digest.update(b"\0")
     return digest.hexdigest()
 
@@ -246,16 +275,19 @@ def _git_source_pathspecs() -> tuple[str, ...]:
     return tuple([*includes, *excluded_directories, *excluded_names, *excluded_suffixes])
 
 
-def worktree_fingerprint(root: Path) -> str | None:
+def worktree_fingerprint(root: Path, *, check: Callable[[], None] | None = None) -> str | None:
     """Return a bounded Git/worktree fingerprint over the indexed source domain."""
     source_pathspecs = _git_source_pathspecs()
     try:
+        if check is not None:
+            check()
         head = run_git(
             root,
             "rev-parse",
             "HEAD",
             max_output_bytes=256,
             timeout_seconds=5,
+            check=check,
         ).strip()
         remaining = MAX_GIT_STATUS_BYTES
         changed = run_git(
@@ -268,6 +300,7 @@ def worktree_fingerprint(root: Path) -> str | None:
             *source_pathspecs,
             max_output_bytes=remaining,
             timeout_seconds=5,
+            check=check,
         )
         remaining -= len(changed)
         untracked = run_git(
@@ -280,6 +313,7 @@ def worktree_fingerprint(root: Path) -> str | None:
             *source_pathspecs,
             max_output_bytes=remaining,
             timeout_seconds=5,
+            check=check,
         )
         remaining -= len(untracked)
         ignored = run_git(
@@ -293,6 +327,7 @@ def worktree_fingerprint(root: Path) -> str | None:
             *source_pathspecs,
             max_output_bytes=remaining,
             timeout_seconds=5,
+            check=check,
         )
     except LocalEvidenceUnavailableError as error:
         if isinstance(error.__cause__, GitOutputLimitError):
@@ -307,6 +342,8 @@ def worktree_fingerprint(root: Path) -> str | None:
     ]
     relative_paths: set[str] = set()
     for raw_path in raw_paths:
+        if check is not None:
+            check()
         try:
             relative = raw_path.decode("utf-8")
         except UnicodeDecodeError as error:
@@ -320,99 +357,29 @@ def worktree_fingerprint(root: Path) -> str | None:
     digest = hashlib.sha256(head)
     consumed = 0
     for relative in sorted(relative_paths):
+        if check is not None:
+            check()
         digest.update(b"\0" + relative.encode())
         path = root / relative
         if not path.exists():
             continue
         if path.is_symlink() or not path.is_file():
             raise LocalEvidenceUnavailableError("Code Map changed path is not a regular file")
-        consumed += _update_file_hash(digest, path, remaining=MAX_SOURCE_BYTES - consumed)
+        consumed += _update_file_hash(
+            digest, path, remaining=MAX_SOURCE_BYTES - consumed, check=check
+        )
     return digest.hexdigest()
 
 
 def index_version() -> str:
-    digest = hashlib.sha256(SCHEMA_VERSION.encode())
-    for path in sorted(Path(__file__).parent.glob("index_*.py")):
-        digest.update(path.name.encode())
-        digest.update(path.read_bytes())
-    return digest.hexdigest()[:12]
+    """Return the immutable persisted Code Map contract version."""
+    return INDEX_VERSION
 
 
 def metadata(connection: sqlite3.Connection, key: str) -> str | None:
+    """Read one persisted Code Map metadata value."""
     row = connection.execute("SELECT value FROM metadata WHERE key = ?", (key,)).fetchone()
     return str(row[0]) if row else None
-
-
-def insert_facts(connection: sqlite3.Connection, facts: Facts) -> None:
-    nodes = sorted(facts.nodes.values(), key=lambda item: item.id)
-    connection.executemany(
-        "INSERT INTO nodes(id, kind, name, qualname, path, line, end_line, is_test, language, generated, details) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            (
-                node.id,
-                node.kind,
-                node.name,
-                node.qualname,
-                node.path,
-                node.line,
-                node.end_line or node.line,
-                node.is_test,
-                node.language,
-                node.generated,
-                json.dumps(node.details, sort_keys=True),
-            )
-            for node in nodes
-        ),
-    )
-    node_keys = {
-        str(public_id): int(node_id)
-        for node_id, public_id in connection.execute("SELECT node_id, id FROM nodes")
-    }
-    logical_edges: dict[tuple[str, str, str], list[Edge]] = {}
-    for edge in facts.edges:
-        if edge.kind == "owns" or edge.src not in node_keys or edge.dst not in node_keys:
-            continue
-        logical_edges.setdefault((edge.src, edge.dst, edge.kind), []).append(edge)
-    connection.executemany(
-        "INSERT INTO edges(src_node_id, dst_node_id, kind, path, line, evidence, confidence, occurrence_count) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            (
-                node_keys[src],
-                node_keys[dst],
-                kind,
-                canonical.path,
-                canonical.line,
-                canonical.evidence,
-                canonical.confidence,
-                len(occurrences),
-            )
-            for (src, dst, kind), occurrences in sorted(logical_edges.items())
-            for canonical in [
-                min(
-                    occurrences,
-                    key=lambda item: (item.path, item.line, item.evidence, item.confidence),
-                )
-            ]
-        ),
-    )
-    connection.executemany("INSERT INTO errors VALUES (?, ?, ?)", facts.errors)
-    connection.executemany(
-        "INSERT OR IGNORE INTO resolution_coverage VALUES (?, ?, ?, ?, ?)",
-        sorted(facts.resolution_coverage),
-    )
-    connection.executemany(
-        "INSERT INTO node_search(rowid, search_text) VALUES (?, ?)",
-        (
-            (
-                node_keys[node.id],
-                " ".join((node.name, node.qualname, facts.search_content.get(node.id, ""))),
-            )
-            for node in nodes
-            if node.kind in {"class", "function", "rpc", "test"}
-        ),
-    )
 
 
 def row_dict(row: sqlite3.Row) -> JsonObject:

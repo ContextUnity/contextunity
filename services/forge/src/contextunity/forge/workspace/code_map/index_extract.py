@@ -101,19 +101,29 @@ def _python_linker_input(tree: ast.Module, source_lines: int) -> PythonLinkerInp
     classes: list[JsonObject] = []
     functions: list[JsonObject] = []
     module_references: list[JsonObject] = []
+
+    def record_import(statement: ast.Import | ast.ImportFrom) -> None:
+        imports.append(
+            {
+                "line": statement.lineno,
+                "from": isinstance(statement, ast.ImportFrom),
+                "module": getattr(statement, "module", None),
+                "level": getattr(statement, "level", 0),
+                "names": [{"name": item.name, "asname": item.asname} for item in statement.names],
+            }
+        )
+
+    def record_function_imports(node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        body = FunctionBody()
+        for statement in node.body:
+            body.visit(statement)
+        for statement in body.nodes:
+            if isinstance(statement, (ast.Import, ast.ImportFrom)):
+                record_import(statement)
+
     for statement in tree.body:
         if isinstance(statement, (ast.Import, ast.ImportFrom)):
-            imports.append(
-                {
-                    "line": statement.lineno,
-                    "from": isinstance(statement, ast.ImportFrom),
-                    "module": getattr(statement, "module", None),
-                    "level": getattr(statement, "level", 0),
-                    "names": [
-                        {"name": item.name, "asname": item.asname} for item in statement.names
-                    ],
-                }
-            )
+            record_import(statement)
         elif isinstance(statement, ast.ClassDef):
             classes.append(
                 {
@@ -122,13 +132,14 @@ def _python_linker_input(tree: ast.Module, source_lines: int) -> PythonLinkerInp
                     "bases": [ast.unparse(item) for item in statement.bases],
                 }
             )
-            functions.extend(
-                _function_observation(item, statement.name)
-                for item in statement.body
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-            )
+            for item in statement.body:
+                if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                functions.append(_function_observation(item, statement.name))
+                record_function_imports(item)
         elif isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
             functions.append(_function_observation(statement, None))
+            record_function_imports(statement)
         else:
             module_references.extend(
                 {"line": item.lineno, "expression": ast.unparse(item)}
@@ -156,7 +167,23 @@ def python_tree_from_ir(value: PythonLinkerInput) -> ast.Module:
     """Project flat linker observations into transient nodes for the legacy linker."""
     body: list[ast.stmt] = []
     class_nodes: dict[str, ast.ClassDef] = {}
+    imports_by_function: dict[int, list[PythonImportInput]] = {
+        item.line: [] for item in value.functions
+    }
+    module_imports: list[PythonImportInput] = []
     for item in value.imports:
+        owners = [
+            function
+            for function in value.functions
+            if function.line <= item.line <= function.end_line
+        ]
+        if not owners:
+            module_imports.append(item)
+            continue
+        owner = min(owners, key=lambda function: (function.end_line - function.line, function.line))
+        imports_by_function[owner.line].append(item)
+
+    def import_node(item: PythonImportInput) -> ast.stmt:
         names = [ast.alias(name=alias.name, asname=alias.asname) for alias in item.names]
         module = item.module
         node: ast.stmt = (
@@ -169,7 +196,9 @@ def python_tree_from_ir(value: PythonLinkerInput) -> ast.Module:
             else ast.Import(names=names)
         )
         node.lineno = item.line
-        body.append(node)
+        return node
+
+    body.extend(import_node(item) for item in module_imports)
     for item in value.classes:
         node = ast.ClassDef(
             name=item.name,
@@ -201,7 +230,9 @@ def python_tree_from_ir(value: PythonLinkerInput) -> ast.Module:
             kwarg=None,
             defaults=[],
         )
-        observed_body: list[ast.stmt] = []
+        observed_body: list[ast.stmt] = [
+            import_node(import_item) for import_item in imports_by_function[item.line]
+        ]
         for call in item.calls:
             expression = _parse_expression(call.expression)
             expression.lineno = call.line

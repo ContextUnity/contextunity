@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from contextunity.forge.documentation.sources import chunk_markdown, sha256_text
+from contextunity.forge.documentation.sources import chunk_markdown, discover_docs, sha256_text
 from contextunity.forge.lab.mcp.tools.ingestion import discover_docs_for_refresh
 
 _chunk_markdown = chunk_markdown
@@ -27,6 +28,21 @@ class TestSha256:
         result = _sha256("test")
         assert len(result) == 64
         assert all(c in "0123456789abcdef" for c in result)
+
+    def test_retired_reference_path_has_no_component_identity(self, tmp_path: Path) -> None:
+        retired_directory = "docs/reference/" + "api"
+        retired = tmp_path / retired_directory / "services-brain.md"
+        retired.parent.mkdir(parents=True)
+        retired.write_text("retired\n", encoding="utf-8")
+
+        discovered = discover_docs(
+            workspace_path=tmp_path,
+            monorepo_path=tmp_path,
+            librarian_roots=(),
+            paths=[retired_directory],
+        )
+
+        assert discovered[0]["service"] == "contextunity"
 
 
 # ── Markdown chunker ───────────────────────────────────────────────────────────
@@ -349,7 +365,6 @@ class TestDiscoverDocs:
 
         monorepo = tmp_path / "contextunity"
         planner = tmp_path / "planner"
-        (monorepo / "docs" / "reference" / "api").mkdir(parents=True)
         (monorepo / "docs" / "architecture").mkdir(parents=True)
         (monorepo / "docs" / "contextunity-llm-context").mkdir(parents=True)
         (planner / "roadmap").mkdir(parents=True)
@@ -357,7 +372,6 @@ class TestDiscoverDocs:
         (planner / "web" / "node_modules" / "dependency").mkdir(parents=True)
         (monorepo / "AGENTS.md").write_text("root rules")
         (monorepo / "docs" / "architecture" / "brain.md").write_text("brain docs")
-        (monorepo / "docs" / "reference" / "api" / "services-brain.md").write_text("brain api")
         (monorepo / "docs" / "contextunity-llm-context" / "01_docs.md").write_text(
             "generated aggregate"
         )
@@ -390,8 +404,6 @@ class TestDiscoverDocs:
         assert by_path["AGENTS.md"]["source_group"] == "contextunity.workspace"
         assert by_path["docs/architecture/brain.md"]["service"] == "contextunity"
         assert by_path["docs/architecture/brain.md"]["source_group"] == "contextunity.docs"
-        assert by_path["docs/reference/api/services-brain.md"]["service"] == "brain"
-        assert by_path["docs/reference/api/services-brain.md"]["source_group"] == "contextunity.api"
         assert "planner/AGENTS.md" not in by_path
         assert "planner/roadmap/00_OVERVIEW.md" not in by_path
         assert not any("node_modules" in path for path in by_path)

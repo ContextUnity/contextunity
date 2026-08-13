@@ -12,10 +12,11 @@ document admission is defined by
 - Forge scans only paths supplied to the tool or roots configured through
   `FORGE_DOC_ROOTS`, and every accepted source must live inside the ContextUnity
   monorepo. Planner plans and roadmaps belong to the MemPalace `planner` wing.
-- Every requested path is resolved below both `FORGE_WORKSPACE_ROOT` and the
-  ContextUnity monorepo root. Sibling Planner paths, symlinks, escapes,
-  unsupported extensions, and oversized files are rejected. The accepted
-  `DOCUMENT_SOURCE_EXTENSIONS` are `.md`, `.py`, `.proto`, `.yaml`, and `.yml`.
+- Every requested path is resolved below the launcher-validated, server-owned
+  workspace and the ContextUnity monorepo root. Sibling Planner paths,
+  symlinks, escapes, unsupported extensions, and oversized files are rejected.
+  The accepted `DOCUMENT_SOURCE_EXTENSIONS` are `.md`, `.py`, `.proto`, `.yaml`,
+  and `.yml`.
 - Source text is chunked by headings and assigned stable source metadata.
 - Explicit `[DOC:<type>]` markers are validated. Unsupported markers fail;
   untagged prose is not treated as a typed code-documentation marker.
@@ -38,7 +39,9 @@ contract.
 
 For a local agent host, run `contextunity local mcp`; it defaults to stdio and
 starts or reuses a per-user shared Brain lease. Worktree isolation requires
-explicit unique Brain SQLite, loopback-port, and MCP runtime-base configuration.
+each validated worktree to retain its own Forge workspace cache, jobs journal,
+and Code Map snapshot; it does not require unique Brain SQLite, loopback-port,
+or MCP runtime-base configuration.
 The CLI creates a private endpoint-scoped runtime signing secret and bounded
 `_doc` reader and writer bearers, so no user/operator credential or configured
 platform secret is required. Only Brain receives the signing secret; stdio Forge
@@ -47,6 +50,11 @@ and Forge never mints credentials. Configure ContextUnity documentation roots th
 `FORGE_DOC_ROOTS` or pass explicit monorepo paths to the MCP toolset. Forge
 rejects `planner/`; synchronize Planner changes through the Planner-only
 MemPalace changed-set workflow.
+
+The writer bearer remains worker-only in ordinary operation. Its sole bounded
+exception is guarded local stdio Forge and that docs worker receiving it only to
+synchronously purge one admitted local orphan worktree; it is not a general
+documentation-write capability and HTTP MCP never receives it.
 
 Canonical documentation identity is source-based: `DocumentSourceRef.document_key`
 is `forge:<workspace-id>:<workspace-path>`, each accepted revision has immutable

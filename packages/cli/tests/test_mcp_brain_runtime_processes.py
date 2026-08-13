@@ -42,13 +42,14 @@ class _Event(Protocol):
 
 def _run_forked_borrowers_scenario(tmp_path: Path) -> None:
     """Exercise forked borrowers from a fresh, single-threaded interpreter."""
+    from contextunity.cli.local import mcp_brain_contract, mcp_brain_process, mcp_brain_state
     from contextunity.cli.local import mcp_brain_runtime as runtime
 
     context = multiprocessing.get_context("fork")
     endpoint_marker = tmp_path / "reachable"
     starts = tmp_path / "starts"
     stops = tmp_path / "stops"
-    original_identity = runtime._process_identity
+    original_identity = mcp_brain_state.process_identity
 
     def process_identity(pid: int) -> str | None:
         return "proc-7101" if pid == 7101 else original_identity(pid)
@@ -56,7 +57,7 @@ def _run_forked_borrowers_scenario(tmp_path: Path) -> None:
     def probe(_endpoint: str) -> tuple[bool, str]:
         return endpoint_marker.exists(), "probe"
 
-    def start(_log_path: Path) -> _FakeProcess:
+    def start(_log_path: Path, **_kwargs: object) -> _FakeProcess:
         starts.write_text("start\n")
         endpoint_marker.touch()
         return _FakeProcess(7101)
@@ -67,16 +68,19 @@ def _run_forked_borrowers_scenario(tmp_path: Path) -> None:
 
     with (
         patch.object(runtime, "check_endpoint_reachable", probe),
-        patch.object(runtime, "_runtime_fingerprint", lambda: "current"),
-        patch.object(runtime, "_process_identity", process_identity),
-        patch.object(runtime, "_start_brain", start),
-        patch.object(runtime, "_stop_managed_process", stop),
+        patch.object(mcp_brain_process, "check_endpoint_reachable", probe),
+        patch.object(mcp_brain_contract, "runtime_fingerprint", lambda: "current"),
+        patch.object(mcp_brain_state, "process_identity", process_identity),
+        patch.object(mcp_brain_process, "start_brain", start),
+        patch.object(mcp_brain_process, "stop_managed_process", stop),
     ):
         first_ready, second_ready = context.Event(), context.Event()
         first_release, second_release = context.Event(), context.Event()
 
         def borrower(ready: _Event, release: _Event) -> None:
-            lease = runtime.acquire_brain_lease("127.0.0.1:50151", runtime_dir=tmp_path)
+            lease = runtime.acquire_brain_lease(
+                "127.0.0.1:50151", runtime_dir=tmp_path, workspace_root=tmp_path
+            )
             ready.set()
             if not release.wait(timeout=5):
                 raise RuntimeError("test borrower release timed out")
@@ -154,8 +158,16 @@ def test_sigterm_releases_final_brain_lease(
     )
     monkeypatch.setattr(runtime_env, "local_mcp_brain_url", lambda: "127.0.0.1:50151")
     monkeypatch.setattr(worker_config, "reset_config", lambda: None)
+    monkeypatch.setattr(
+        mcp_brain_runtime,
+        "runtime_operational_env",
+        lambda *_args, **_kwargs: {
+            "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
+            "CU_FORGE_MCP_CAPACITY_HEAVY": "2",
+            "CU_FORGE_MCP_CAPACITY_LONG_POLL": "4",
+        },
+    )
     monkeypatch.setattr(mcp_brain_runtime, "acquire_brain_lease", lambda *_args, **_kwargs: _Lease())
-    monkeypatch.setattr(mcp, "build_service_command", lambda _service: (["forge-mcp"], tmp_path))
     monkeypatch.setattr(
         mcp,
         "build_forge_subprocess_env",
@@ -165,7 +177,7 @@ def test_sigterm_releases_final_brain_lease(
         },
     )
     docs_worker = SimpleNamespace(poll=lambda: None)
-    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env: (docs_worker, "active"))
+    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env, **_kwargs: (docs_worker, "active"))
     monkeypatch.setattr(
         mcp,
         "_terminate_docs_worker",
@@ -173,7 +185,7 @@ def test_sigterm_releases_final_brain_lease(
     )
     monkeypatch.setattr(mcp, "_run_forge_with_supervision", terminate_during_forge_run)
 
-    assert mcp._run_local_mcp_stdio() == 128 + signal.SIGTERM
+    assert mcp._run_local_mcp_stdio(workspace_root=tmp_path) == 128 + signal.SIGTERM
     assert released.read_text() == "released\n"
     assert worker_stopped.read_text() == "stopped\n"
 

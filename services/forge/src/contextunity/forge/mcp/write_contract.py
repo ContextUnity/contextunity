@@ -13,7 +13,7 @@ import os
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, TypeGuard, cast
 
 from contextunity.core.exceptions import register_error
 from contextunity.core.types import JsonDict, is_json_dict
@@ -82,6 +82,10 @@ def _bounded_string(value: object, *, fallback: str = "unknown") -> str:
     return normalized[:_MAX_PUBLIC_VALUE_LENGTH] or fallback
 
 
+def _is_integer(value: object) -> TypeGuard[int]:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _private_state(path: Path) -> JsonDict:
     """Read one launcher-owned private JSON manifest without following symlinks."""
     if not path.is_absolute():
@@ -120,6 +124,8 @@ def _lease_records(state: JsonDict) -> dict[str, JsonDict]:
     for lease_id, record in raw.items():
         if not is_json_dict(record):
             raise McpWriteContractUnavailableError()
+        if isinstance(record.get("pid"), bool) or isinstance(record.get("acquired_order"), bool):
+            raise McpWriteContractUnavailableError()
         records[lease_id] = record
     return records
 
@@ -145,7 +151,7 @@ def _live_lease_records(state: JsonDict) -> dict[str, JsonDict]:
     for lease_id, record in records.items():
         pid = record.get("pid")
         identity = record.get("process_identity")
-        if isinstance(pid, int) and pid > 0 and isinstance(identity, str):
+        if _is_integer(pid) and pid > 0 and isinstance(identity, str):
             if _process_identity(pid) == identity:
                 live[lease_id] = record
     return live
@@ -159,18 +165,62 @@ def _validate_capacity(state: JsonDict) -> None:
     heavy_limit = capacity.get("heavy_limit")
     long_poll_limit = capacity.get("long_poll_limit")
     if (
-        not isinstance(global_limit, int)
+        not _is_integer(global_limit)
         or not 1 <= global_limit <= 64
-        or not isinstance(heavy_limit, int)
+        or not _is_integer(heavy_limit)
         or not 1 <= heavy_limit <= global_limit
-        or not isinstance(long_poll_limit, int)
+        or not _is_integer(long_poll_limit)
         or not 1 <= long_poll_limit <= global_limit
+    ):
+        raise McpWriteContractUnavailableError()
+
+
+def _validate_operational_profile(state: JsonDict) -> None:
+    """Require the launcher-owned immutable profile before authorizing a write."""
+    profile = state.get("operational_profile")
+    if not is_json_dict(profile):
+        raise McpWriteContractUnavailableError()
+    for name in (
+        "global_limit",
+        "heavy_limit",
+        "long_poll_limit",
+        "code_map_refresh_quiet_delay_ms",
+        "code_map_refresh_max_delay_ms",
+        "jobs_idle_poll_ms",
+    ):
+        if not _is_integer(profile.get(name)):
+            raise McpWriteContractUnavailableError()
+    if not isinstance(profile.get("code_map_cache_reuse_enabled"), bool):
+        raise McpWriteContractUnavailableError()
+    capacity = state.get("capacity")
+    capacity_names = ("global_limit", "heavy_limit", "long_poll_limit")
+    if not is_json_dict(capacity) or any(
+        profile.get(name) != capacity.get(name) for name in capacity_names
+    ):
+        raise McpWriteContractUnavailableError()
+    global_limit = cast(int, profile["global_limit"])
+    heavy_limit = cast(int, profile["heavy_limit"])
+    long_poll_limit = cast(int, profile["long_poll_limit"])
+    quiet_delay = cast(int, profile["code_map_refresh_quiet_delay_ms"])
+    max_delay = cast(int, profile["code_map_refresh_max_delay_ms"])
+    idle_poll = cast(int, profile["jobs_idle_poll_ms"])
+    if (
+        global_limit < 1
+        or heavy_limit < 1
+        or heavy_limit > global_limit
+        or long_poll_limit < 1
+        or long_poll_limit > global_limit
+        or quiet_delay < 0
+        or quiet_delay > max_delay
+        or idle_poll < 1
     ):
         raise McpWriteContractUnavailableError()
 
 
 def _lease_order(lease_id: str, record: JsonDict) -> tuple[int, str]:
     acquired_order = record.get("acquired_order")
+    if isinstance(acquired_order, bool):
+        raise McpWriteContractUnavailableError()
     order = acquired_order if isinstance(acquired_order, int) and acquired_order >= 0 else 0
     return order, lease_id
 
@@ -205,6 +255,7 @@ def _authorized_contract_hash(context: LocalMcpWriteContractContext) -> str:
 
     state = _private_state(context.runtime_state_path)
     _validate_capacity(state)
+    _validate_operational_profile(state)
     active_hash = _bounded_string(state.get("fingerprint"), fallback="")
     leases = _live_lease_records(state)
     borrower = leases.get(context.lease_id)
@@ -221,7 +272,7 @@ def _authorized_contract_hash(context: LocalMcpWriteContractContext) -> str:
         raise McpWriteContractUnavailableError()
     _active_lease_id, active = holder
     active_pid = active.get("pid")
-    if not isinstance(active_pid, int) or active_pid < 1:
+    if not _is_integer(active_pid) or active_pid < 1:
         raise McpWriteContractUnavailableError()
     raise McpWriteContractMismatchError(
         active_pid=active_pid,

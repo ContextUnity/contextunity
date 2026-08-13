@@ -145,6 +145,7 @@ jobs:
               - '.agents/skills/commerce-operations/**'
               - '.agents/skills/router-integration/**'
               - '.agents/skills/commit-workflow/**'
+              - '.agents/skills/contextunity-forge-mcp-tools/**'
               - '.agents/skills/type-validation/**'
             docs:
               - 'docs/**'

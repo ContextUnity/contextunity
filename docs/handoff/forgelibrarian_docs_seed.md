@@ -14,8 +14,8 @@ Brain through authenticated gRPC.
   refresh, cleanup, and refresh-status surfaces implemented under
   `services/forge/src/contextunity/forge/lab/mcp/tools/`.
 - Discovery is no longer limited to `AGENTS.md`. Callers supply explicit paths
-  or configure `FORGE_DOC_ROOTS`; Markdown is scanned recursively beneath
-  `FORGE_WORKSPACE_ROOT`.
+  or configure `FORGE_DOC_ROOTS`; Markdown is scanned recursively beneath the
+  launcher-validated, server-owned workspace.
 - Path escape, symlink, file-type, and size checks fail closed.
 - Markdown and supported API/proto/config/runbook sources normalize into complete
   canonical `CellSourceCommand` manifests and enter Brain through
@@ -23,7 +23,9 @@ Brain through authenticated gRPC.
 - Refresh can run in the background, while local CLI MCP can run the document
   embedding loop.
 - `contextunity local mcp` provides the minimal Brain + Forge MCP stdio lifecycle
-  with a worktree-isolated database and generated private runtime authority.
+  with a shared launcher-managed Brain plus worktree-scoped cache, identity
+  manifest, jobs journal, Code Map snapshot, and generated private runtime
+  authority.
 
 ## Still not implemented
 

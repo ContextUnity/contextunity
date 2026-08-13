@@ -11,8 +11,15 @@ CODE_MAP_REFRESH_KIND = "workspace.code_map.refresh.v1"
 DOCS_REFRESH_KIND = "docs.refresh.v1"
 DOCS_DELETE_KIND = "docs.delete.v1"
 DOCS_RENAME_KIND = "docs.rename.v1"
+WORKSPACE_PURGE_KIND = "workspace.purge.v1"
 ALLOWED_JOB_KINDS = frozenset(
-    {CODE_MAP_REFRESH_KIND, DOCS_REFRESH_KIND, DOCS_DELETE_KIND, DOCS_RENAME_KIND}
+    {
+        CODE_MAP_REFRESH_KIND,
+        DOCS_REFRESH_KIND,
+        DOCS_DELETE_KIND,
+        DOCS_RENAME_KIND,
+        WORKSPACE_PURGE_KIND,
+    }
 )
 COALESCIBLE_JOB_KINDS = frozenset({CODE_MAP_REFRESH_KIND})
 TERMINAL_JOB_STATES = frozenset({"succeeded", "failed", "superseded", "canceled"})
@@ -73,6 +80,29 @@ class DocumentLifecycleReceipt(DocumentLifecycleReceiptInput):
     accepted_at: float
 
 
+class WorkspacePurgePlanItem(TypedDict):
+    operation_id: str
+    document_key: str
+    input_revision: str
+    expected_revision_id: str | None
+    source_id: str
+    revision_id: str
+
+
+class WorkspacePurgeAuthority(TypedDict):
+    """Terminal job-row authority retained inside an exact purge tombstone."""
+
+    job_id: str
+    inventory_digest: str
+    tombstone: str
+
+
+class WorkspacePurgeFinalization(TypedDict):
+    workspace_id: str
+    tombstone: str
+    job_id: str | None
+
+
 class JobStatus(TypedDict):
     job_id: str
     workspace_id: str
@@ -118,11 +148,15 @@ __all__ = [
     "DOCS_REFRESH_KIND",
     "DOCS_DELETE_KIND",
     "DOCS_RENAME_KIND",
+    "WORKSPACE_PURGE_KIND",
     "DocumentLifecycleOperation",
     "DocumentLifecycleOutcome",
     "DocumentLifecycleReceipt",
     "DocumentLifecycleReceiptInput",
     "DocumentLifecycleState",
+    "WorkspacePurgeAuthority",
+    "WorkspacePurgeFinalization",
+    "WorkspacePurgePlanItem",
     "TERMINAL_JOB_STATES",
     "ClaimedJob",
     "EnqueueResult",

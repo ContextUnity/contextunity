@@ -34,6 +34,7 @@ class ForgeWorkerLock:
         self._timeout_seconds = timeout_seconds
         self._owner_contract = owner_contract or "standalone"
         self._fd: int | None = None
+        self._parent_fd: int | None = None
 
     def _open(self) -> int:
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -41,19 +42,17 @@ class ForgeWorkerLock:
             self._path.parent,
             os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW,
         )
-        try:
-            fd = os.open(
-                self._path.name,
-                os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW,
-                0o600,
-                dir_fd=parent_fd,
-            )
-        finally:
-            os.close(parent_fd)
+        fd = os.open(
+            self._path.name,
+            os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=parent_fd,
+        )
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             os.close(fd)
             raise OSError(f"Forge worker lock is not a regular file: {self._path}")
         os.fchmod(fd, 0o600)
+        self._parent_fd = parent_fd
         return fd
 
     def try_acquire(self) -> bool:
@@ -65,10 +64,24 @@ class ForgeWorkerLock:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             os.close(fd)
+            assert self._parent_fd is not None
+            os.close(self._parent_fd)
+            self._parent_fd = None
             return False
         except OSError:
             os.close(fd)
+            if self._parent_fd is not None:
+                os.close(self._parent_fd)
+                self._parent_fd = None
             raise
+        assert self._parent_fd is not None
+        current = os.stat(self._path.name, dir_fd=self._parent_fd, follow_symlinks=False)
+        metadata = os.fstat(fd)
+        if (current.st_dev, current.st_ino) != (metadata.st_dev, metadata.st_ino):
+            os.close(fd)
+            os.close(self._parent_fd)
+            self._parent_fd = None
+            raise OSError(f"Forge worker lock changed during acquisition: {self._path}")
         self._record_owner(fd)
         self._fd = fd
         return True
@@ -110,6 +123,9 @@ class ForgeWorkerLock:
         fcntl.flock(self._fd, fcntl.LOCK_UN)
         os.close(self._fd)
         self._fd = None
+        if self._parent_fd is not None:
+            os.close(self._parent_fd)
+            self._parent_fd = None
 
     def __exit__(
         self,

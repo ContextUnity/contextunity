@@ -11,12 +11,14 @@ from contextunity.core.types import is_json_dict
 
 from .contracts import (
     TERMINAL_JOB_STATES,
+    WORKSPACE_PURGE_KIND,
     ClaimedJob,
     JobState,
 )
 from .errors import ForgeJobConflictError, ForgeJobInvalidArgumentError
 from .repository_contract import MAX_LEASE_SECONDS, MAX_PROGRESS_ITEMS, validate_text
 from .repository_fencing import RepositoryFencingMixin
+from .repository_receipts import workspace_purge_fence
 
 
 class RepositoryClaimsMixin(RepositoryFencingMixin):
@@ -26,11 +28,14 @@ class RepositoryClaimsMixin(RepositoryFencingMixin):
         workspace_id: str,
         owner: str,
         lease_seconds: float = 60.0,
+        job_id: str | None = None,
     ) -> ClaimedJob | None:
         workspace_id = validate_text(workspace_id, label="workspace ID", maximum=64)
         owner = validate_text(owner, label="lease owner", maximum=128)
         if lease_seconds <= 0 or lease_seconds > MAX_LEASE_SECONDS:
             raise ForgeJobInvalidArgumentError("Invalid lease duration")
+        if job_id is not None:
+            job_id = validate_text(job_id, label="job ID", maximum=36)
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             # The lease decision must use the instant exclusive admission succeeds,
@@ -59,13 +64,24 @@ class RepositoryClaimsMixin(RepositoryFencingMixin):
                     )
                     self._event(connection, row, "queued", now, error_code="lease_recovered")
             while True:
-                row = connection.execute(
-                    "SELECT * FROM forge_jobs WHERE workspace_id=? AND state='queued' "
-                    "AND (ready_at<=? OR last_requested_at>?) "
-                    "ORDER BY admission_seq LIMIT 1",
-                    (workspace_id, now, now),
-                ).fetchone()
+                if job_id is None:
+                    row = connection.execute(
+                        "SELECT * FROM forge_jobs WHERE workspace_id=? AND state='queued' "
+                        "AND (ready_at<=? OR last_requested_at>?) "
+                        "ORDER BY admission_seq LIMIT 1",
+                        (workspace_id, now, now),
+                    ).fetchone()
+                else:
+                    row = connection.execute(
+                        "SELECT * FROM forge_jobs WHERE job_id=? AND workspace_id=? "
+                        "AND state='queued' AND (ready_at<=? OR last_requested_at>?)",
+                        (job_id, workspace_id, now, now),
+                    ).fetchone()
                 if row is None:
+                    return None
+                if row["kind"] != WORKSPACE_PURGE_KIND and workspace_purge_fence(
+                    connection, workspace_id
+                ):
                     return None
                 try:
                     payload_raw: object = json.loads(str(row["payload_json"]))
@@ -111,6 +127,22 @@ class RepositoryClaimsMixin(RepositoryFencingMixin):
                 "lease_epoch": epoch,
                 "lease_owner": owner,
             }
+
+    def claim_job(
+        self,
+        *,
+        job_id: str,
+        workspace_id: str,
+        owner: str,
+        lease_seconds: float = 60.0,
+    ) -> ClaimedJob | None:
+        """Claim only one admitted queued job without selecting another workspace job."""
+        return self.claim(
+            job_id=job_id,
+            workspace_id=workspace_id,
+            owner=owner,
+            lease_seconds=lease_seconds,
+        )
 
     def next_readiness_deadline(self, *, workspace_id: str) -> float | None:
         """Return the next durable deadline, clamped against the transaction clock."""
@@ -350,4 +382,9 @@ class RepositoryClaimsMixin(RepositoryFencingMixin):
         if retryable and claim["attempt"] < claim["max_attempts"]:
             self._transition_claim(claim, state="queued", error_code=error_code)
         else:
-            self._transition_claim(claim, state="failed", error_code=error_code)
+            self._transition_claim(
+                claim,
+                state="failed",
+                result_code="retry_exhausted" if retryable else None,
+                error_code=error_code,
+            )

@@ -2,14 +2,19 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import uuid
 from pathlib import Path
 
 import pytest
 from contextunity.core.cell_source import CellSourceCommand, CellSourceResult
 
+from contextunity.forge.documentation import models, normalization, normalization_contract, refresh
+from contextunity.forge.documentation.models import (
+    DOCUMENTATION_NORMALIZATION_PROFILE_ID,
+    DOCUMENTATION_NORMALIZATION_PROFILE_VERSION,
+)
 from contextunity.forge.documentation.normalization import normalize_document_records
-from contextunity.forge.documentation.refresh import ingest_discovered_document
 from contextunity.forge.documentation.sources import discover_docs
 
 
@@ -25,6 +30,33 @@ def _record_keys(path: str, content: str) -> list[str]:
             document_key=f"forge:workspace-1:{path}",
         )
     ]
+
+
+def test_profile_constants_share_the_lowest_owner_and_public_signature() -> None:
+    assert models.__dict__["DOCUMENTATION_NORMALIZATION_PROFILE_ID"] is (
+        DOCUMENTATION_NORMALIZATION_PROFILE_ID
+    )
+    assert models.__dict__["DOCUMENTATION_NORMALIZATION_PROFILE_VERSION"] is (
+        DOCUMENTATION_NORMALIZATION_PROFILE_VERSION
+    )
+    assert normalization_contract.DOCUMENTATION_NORMALIZATION_PROFILE_ID is (
+        DOCUMENTATION_NORMALIZATION_PROFILE_ID
+    )
+    assert normalization_contract.DOCUMENTATION_NORMALIZATION_PROFILE_VERSION is (
+        DOCUMENTATION_NORMALIZATION_PROFILE_VERSION
+    )
+    assert (
+        DOCUMENTATION_NORMALIZATION_PROFILE_ID
+        is normalization.DOCUMENTATION_NORMALIZATION_PROFILE_ID
+    )
+    assert (
+        DOCUMENTATION_NORMALIZATION_PROFILE_VERSION
+        is normalization.DOCUMENTATION_NORMALIZATION_PROFILE_VERSION
+    )
+    assert (
+        inspect.signature(normalization.normalize_document_records).return_annotation
+        == "tuple[CellSourceRecord, ...]"
+    )
 
 
 @pytest.mark.parametrize(
@@ -196,16 +228,18 @@ class _CapturingBrain:
 
 
 def test_admitted_source_reaches_brain_only_as_one_complete_generic_command(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = tmp_path / "docs" / "guide.md"
     source.parent.mkdir()
     source.write_bytes(b"# Guide\nText.\n")
     revision = hashlib.sha256(source.read_bytes()).hexdigest()
     brain = _CapturingBrain()
+    monkeypatch.setattr(normalization, "DOCUMENTATION_NORMALIZATION_PROFILE_ID", "cli-review")
+    monkeypatch.setattr(normalization, "DOCUMENTATION_NORMALIZATION_PROFILE_VERSION", "9.9.9")
 
     result = asyncio.run(
-        ingest_discovered_document(
+        refresh.ingest_discovered_document(
             doc={
                 "service": "contextunity",
                 "source_group": "contextunity.docs",
@@ -228,6 +262,6 @@ def test_admitted_source_reaches_brain_only_as_one_complete_generic_command(
     assert brain.command is not None
     assert brain.command.source.source_path == "docs/guide.md"
     assert brain.command.scope_path == "workspace.workspace_1"
-    assert brain.command.normalization_profile.profile_id == "documentation-symbols"
-    assert brain.command.normalization_profile.profile_version == "1.0.0"
+    assert brain.command.normalization_profile.profile_id == "cli-review"
+    assert brain.command.normalization_profile.profile_version == "9.9.9"
     assert [record.record_key for record in brain.command.records] == ["markdown:1"]

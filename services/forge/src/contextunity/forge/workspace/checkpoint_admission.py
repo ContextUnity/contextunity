@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
@@ -26,17 +27,15 @@ from contextunity.forge.jobs.runtime import open_job_repository
 
 from . import checkpoint_job_admission as _checkpoint_job_admission
 from .checkpoint_support import (
-    _checkpoint_changed_set_fingerprint,
     _checkpoint_queue_batches,
     _failure_blocker,
     _is_source_path,
-    _parse_git_status,
     _workspace_doc_path,
 )
-from .code_map_service import _enqueue_code_map_refresh
+from .code_map.refresh_job import enqueue_code_map_refresh
+from .code_map_request import ChangedSetSelection, collect_changed_set
 from .constants import (
     _MAX_CHECKPOINT_EXPECTED_PATHS,
-    _MAX_CHECKPOINT_GIT_BYTES,
     _MAX_CHECKPOINT_PATH_CHARS,
 )
 from .contracts import (
@@ -54,11 +53,8 @@ from .identity import LocalWorkspace, normalize_relative_path, run_git
 
 
 @dataclass(frozen=True)
-class CheckpointSelection:
-    changed: list[_ChangedPath]
-    changed_set_fingerprint: str
-    selected_paths: list[str]
-    unowned_paths: list[str]
+class CheckpointSelection(ChangedSetSelection):
+    """Compatibility name for the leaf changed-set selection contract."""
 
 
 @dataclass(frozen=True)
@@ -106,32 +102,17 @@ def collect_checkpoint_selection(
     expected: set[str],
     include_untracked: bool,
 ) -> CheckpointSelection:
-    status_args = [
-        "status",
-        "--porcelain=v1",
-        "-z",
-        "--untracked-files=all" if include_untracked else "--untracked-files=no",
-    ]
-    changed_bytes = run_git(
-        workspace.root,
-        *status_args,
-        max_output_bytes=_MAX_CHECKPOINT_GIT_BYTES,
-    )
-    changed = _parse_git_status(changed_bytes)
-    fingerprint = _checkpoint_changed_set_fingerprint(workspace, changed_bytes, changed)
-    all_paths = sorted(
-        {
-            candidate
-            for change in changed
-            for candidate in (change.path, change.original_path)
-            if candidate is not None
-        }
+    selection = collect_changed_set(
+        workspace,
+        expected=expected,
+        include_untracked=include_untracked,
+        run_git_operation=run_git,
     )
     return CheckpointSelection(
-        changed=changed,
-        changed_set_fingerprint=fingerprint,
-        selected_paths=[path for path in all_paths if not expected or path in expected],
-        unowned_paths=[path for path in all_paths if expected and path not in expected],
+        changed=selection.changed,
+        changed_set_fingerprint=selection.changed_set_fingerprint,
+        selected_paths=selection.selected_paths,
+        unowned_paths=selection.unowned_paths,
     )
 
 
@@ -161,12 +142,13 @@ def queue_checkpoint_code_map(
     selected_paths: list[str],
     refresh_code_map: Literal["auto", "force", "skip"],
     consumer_key: str,
+    enqueue_refresh: Callable[..., object] = enqueue_code_map_refresh,
 ) -> tuple[CheckpointCodeMap, list[CheckpointJob], list[str]]:
     source_changed = any(_is_source_path(path) for path in selected_paths)
     if refresh_code_map == "skip" or (not source_changed and refresh_code_map == "auto"):
         return CheckpointCodeMap(status="skipped"), [], []
     try:
-        queued: object = _enqueue_code_map_refresh(workspace, force=refresh_code_map == "force")
+        queued: object = enqueue_refresh(workspace, force=refresh_code_map == "force")
         if not is_object_dict(queued):
             raise LocalEvidenceInvariantError("Code Map queue returned a non-object result")
         job_id = queued.get("job_id")

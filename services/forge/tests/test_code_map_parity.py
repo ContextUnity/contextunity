@@ -16,7 +16,11 @@ from pathlib import Path
 
 import pytest
 
-from contextunity.forge.workspace.code_map import index_builder, index_queries
+from contextunity.forge.workspace.code_map import (
+    index_builder,
+    index_queries,
+    index_query_selectors,
+)
 from contextunity.forge.workspace.code_map.index_model import discover_source_files
 from contextunity.forge.workspace.code_map.index_models import FileExtraction
 from contextunity.forge.workspace.code_map.index_schema import SCHEMA_VERSION
@@ -412,6 +416,28 @@ def test_doctor_reports_inventory_and_rpc_quality_from_indexed_edges(
     )
     assert missing["missing"] == ["handler", "production_caller", "direct_or_indirect_test"]
     assert doctor["rpc_classification_counts"] == {"complete": 1, "missing_handler": 1}
+
+
+def test_doctor_limit_truncation_retains_diagnostic_counts(
+    sample_repo: tuple[Path, Path],
+) -> None:
+    root, database = sample_repo
+    index_builder.build(root, database)
+
+    with sqlite3.connect(database) as connection:
+        default = index_queries.doctor(connection, limit=80)
+        limited = index_queries.doctor(connection, limit=1)
+
+    assert len(default["rpc_classifications"]) == 2
+    assert default["truncated"] is False
+    assert len(limited["rpc_classifications"]) == 1
+    assert limited["truncated"] is True
+    assert limited["diagnostic_counts"]["rpc_classifications"] == 2
+    assert limited["omitted_diagnostics"] == {"rpc_classifications": 1}
+    missing = limited["rpc_classifications"][0]
+    assert missing["missing"] == ["handler"]
+    assert missing["missing_count"] == 3
+    assert missing["missing_truncated"] is True
 
 
 def test_traversals_fail_closed_on_ambiguous_selectors(
@@ -1881,6 +1907,199 @@ def test_unproven_client_receiver_names_do_not_invent_calls(tmp_path: Path) -> N
     assert rows == []
 
 
+def test_explicit_package_reexports_resolve_typed_receiver_test_edges(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "packages/demo/src/demo/impl.py",
+        "class Service:\n    async def invoke(self): return None\n",
+    )
+    _write(
+        tmp_path,
+        "packages/demo/src/demo/public/__init__.py",
+        "from ..impl import Service as PublicService\n",
+    )
+    _write(
+        tmp_path,
+        "packages/demo/src/demo/__init__.py",
+        "from .public import PublicService\n",
+    )
+    _write(
+        tmp_path,
+        "packages/demo/tests/test_service.py",
+        "from demo import PublicService\n\n"
+        "async def _invoke(service: PublicService):\n"
+        "    await service.invoke()\n\n"
+        "async def test_invoke():\n"
+        "    await _invoke(PublicService())\n",
+    )
+    database = tmp_path / ".cache" / "code-map.sqlite"
+    index_builder.build(tmp_path, database)
+
+    with sqlite3.connect(database) as connection:
+        rows = connection.execute(
+            "SELECT src, dst, kind, confidence FROM edge_relations "
+            "WHERE (src LIKE '%test_service.py%' OR src LIKE '%demo/__init__.py%') "
+            "ORDER BY src, dst, kind"
+        ).fetchall()
+
+    assert any(
+        src.endswith(":_invoke")
+        and dst.endswith(":Service.invoke")
+        and kind == "tests"
+        and confidence == "exact"
+        for src, dst, kind, confidence in rows
+    )
+    assert any(
+        src.endswith(":test_invoke") and dst.endswith(":_invoke") and kind == "calls"
+        for src, dst, kind, _confidence in rows
+    )
+
+
+def test_function_local_imports_link_exact_calls_and_helper_test_evidence(tmp_path: Path) -> None:
+    """Retain local imports through the cache IR before resolving exact call edges."""
+    from contextunity.forge.workspace.code_map import index_extract, index_python_links
+
+    _write(
+        tmp_path,
+        "services/forge/src/contextunity/forge/workspace/code_map/index_extract.py",
+        Path(index_extract.__file__).read_text(encoding="utf-8"),
+    )
+    _write(
+        tmp_path,
+        "services/forge/src/contextunity/forge/workspace/code_map/index_python_links.py",
+        Path(index_python_links.__file__).read_text(encoding="utf-8"),
+    )
+    _write(tmp_path, "services/demo/runtime.py", "def target() -> int:\n    return 1\n")
+    _write(
+        tmp_path,
+        "services/demo/tests/test_runtime.py",
+        "def _helper() -> int:\n"
+        "    from services.demo.runtime import target\n"
+        "    return target()\n\n"
+        "def test_target_through_helper() -> None:\n"
+        "    assert _helper() == 1\n",
+    )
+    database = tmp_path / ".cache" / "code-map.sqlite"
+    index_builder.build(tmp_path, database, force=True)
+
+    with sqlite3.connect(database) as connection:
+        link_edges = connection.execute(
+            "SELECT src, dst, kind, confidence FROM edge_relations "
+            "WHERE src LIKE '%index_extract.py%' AND dst LIKE '%index_python_links.py%'"
+        ).fetchall()
+        helper_edges = connection.execute(
+            "SELECT src, dst, kind, confidence FROM edge_relations "
+            "WHERE src LIKE '%test_runtime.py%' OR dst LIKE '%test_runtime.py%' "
+            "ORDER BY src, dst, kind"
+        ).fetchall()
+        inspection = index_queries.inspect_symbol(connection, "function:target", limit=20)
+
+    assert any(
+        src.endswith(":link")
+        and dst.endswith(":link_python")
+        and kind == "calls"
+        and confidence == "exact"
+        for src, dst, kind, confidence in link_edges
+    )
+    assert any(
+        src.endswith(":_helper")
+        and dst.endswith(":target")
+        and kind == "tests"
+        and confidence == "exact"
+        for src, dst, kind, confidence in helper_edges
+    )
+    assert [item["name"] for item in inspection["tests"]] == ["_helper"]
+    assert [item["test"]["name"] for item in inspection["indirect_tests"]] == [
+        "test_target_through_helper"
+    ]
+
+
+def test_package_reexports_fail_closed_for_ambiguous_cyclic_and_dynamic_targets(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path, "packages/demo/src/left.py", "class Service:\n    def run(self): pass\n")
+    _write(tmp_path, "packages/demo/src/right.py", "class Service:\n    def run(self): pass\n")
+    _write(
+        tmp_path,
+        "packages/demo/src/facade/__init__.py",
+        "from left import Service\nfrom right import Service\n",
+    )
+    _write(tmp_path, "packages/demo/src/cycle_a/__init__.py", "from cycle_b import Service\n")
+    _write(tmp_path, "packages/demo/src/cycle_b/__init__.py", "from cycle_a import Service\n")
+    _write(tmp_path, "packages/demo/src/wildcard/__init__.py", "from left import *\n")
+    _write(tmp_path, "packages/demo/src/missing/__init__.py", "from nowhere import Service\n")
+    _write(
+        tmp_path,
+        "packages/demo/src/dynamic/__init__.py",
+        "from importlib import import_module\nService = import_module('left').Service\n",
+    )
+    _write(
+        tmp_path,
+        "packages/demo/src/nested/__init__.py",
+        "if True:\n    from left import Service\n",
+    )
+    _write(
+        tmp_path,
+        "services/demo/src/callers.py",
+        "from facade import Service\n"
+        "from cycle_a import Service as CyclicService\n"
+        "from wildcard import Service as WildcardService\n"
+        "from missing import Service as MissingService\n"
+        "from dynamic import Service as DynamicService\n"
+        "from nested import Service as NestedService\n\n"
+        "def ambiguous(value: Service): value.run()\n"
+        "def cyclic(value: CyclicService): value.run()\n"
+        "def wildcard(value: WildcardService): value.run()\n"
+        "def missing(value: MissingService): value.run()\n"
+        "def dynamic(value: DynamicService): value.run()\n"
+        "def nested(value: NestedService): value.run()\n",
+    )
+    database = tmp_path / ".cache" / "code-map.sqlite"
+    index_builder.build(tmp_path, database)
+
+    with sqlite3.connect(database) as connection:
+        rows = connection.execute(
+            "SELECT src, dst FROM edge_relations WHERE kind = 'calls' AND src LIKE '%callers.py%'"
+        ).fetchall()
+
+    assert rows == []
+
+
+def test_local_symbol_shadows_reexport_and_initializer_change_relinks_cache(tmp_path: Path) -> None:
+    _write(tmp_path, "packages/demo/src/left.py", "class Service:\n    def run(self): pass\n")
+    _write(tmp_path, "packages/demo/src/right.py", "class Service:\n    def run(self): pass\n")
+    initializer = "packages/demo/src/facade/__init__.py"
+    _write(
+        tmp_path,
+        initializer,
+        "from left import Service\n\nclass Service:\n    def run(self): pass\n",
+    )
+    _write(
+        tmp_path,
+        "services/demo/src/caller.py",
+        "from facade import Service\n\ndef call(value: Service): value.run()\n",
+    )
+    database = tmp_path / ".cache" / "code-map.sqlite"
+    index_builder.build(tmp_path, database)
+
+    with sqlite3.connect(database) as connection:
+        first_target = connection.execute(
+            "SELECT dst FROM edge_relations WHERE kind = 'calls' AND src LIKE '%caller.py%'"
+        ).fetchone()
+
+    assert first_target is not None and "facade/__init__.py" in first_target[0]
+
+    _write(tmp_path, initializer, "from right import Service\n")
+    result = index_builder.build(tmp_path, database)
+    with sqlite3.connect(database) as connection:
+        second_target = connection.execute(
+            "SELECT dst FROM edge_relations WHERE kind = 'calls' AND src LIKE '%caller.py%'"
+        ).fetchone()
+
+    assert result["status"] == "rebuilt"
+    assert second_target is not None and "right.py" in second_target[0]
+
+
 def test_neighbors_do_not_expand_high_degree_hubs(tmp_path: Path) -> None:
     _write(tmp_path, "packages/core/src/demo/core.py", "def shared():\n    return 1\n")
     _write(
@@ -1945,7 +2164,7 @@ def test_force_rebuild_keeps_ten_graph_reads_on_complete_old_snapshot(
     release_publication = threading.Event()
     publication_completed = threading.Event()
     resolving_reads = threading.Barrier(10)
-    original_resolve_one = index_queries._resolve_one
+    original_resolve_one = index_query_selectors.resolve_one
     original_replace = Path.replace
 
     def hold_before_real_publication(path: Path, target: Path) -> Path:
@@ -1963,7 +2182,7 @@ def test_force_rebuild_keeps_ten_graph_reads_on_complete_old_snapshot(
         resolving_reads.wait(timeout=5)
         return original_resolve_one(*args, **kwargs)
 
-    monkeypatch.setattr(index_queries, "_resolve_one", synchronize_real_resolution)
+    monkeypatch.setattr(index_query_selectors, "resolve_one", synchronize_real_resolution)
     with ThreadPoolExecutor(max_workers=11) as executor:
         rebuild = executor.submit(index_builder.build, root, database, True)
 

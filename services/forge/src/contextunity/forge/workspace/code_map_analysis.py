@@ -9,14 +9,18 @@ import time
 from collections.abc import Callable
 
 from .code_map.index_types import JsonObject, JsonValue, normalize_json
-from .exceptions import LocalEvidenceInvalidArgumentError, LocalEvidenceUnavailableError
+from .exceptions import (
+    LocalEvidenceInvalidArgumentError,
+    LocalEvidenceQueryTimeoutError,
+    LocalEvidenceUnavailableError,
+)
 
 _MAX_SQL_CHARS = 4096
 _MAX_COLUMNS = 20
 _MAX_RESPONSE_BYTES = 128 * 1024
 _PROGRESS_INTERVAL = 100
 _MAX_PROGRESS_CALLBACKS = 5_000
-_MAX_SECONDS = 0.5
+_MAX_SECONDS = 2.0
 _TABLES = {
     "edge_relations",
     "edges",
@@ -80,7 +84,15 @@ def _bounded_value(value: object) -> JsonValue:
     return normalize_json(value)
 
 
-def analyze_graph(connection: sqlite3.Connection, sql: str, *, limit: int) -> JsonObject:
+def analyze_graph(
+    connection: sqlite3.Connection,
+    sql: str,
+    *,
+    limit: int,
+    progress_handler: Callable[[], int] | None = None,
+    progress_opcodes: int = _PROGRESS_INTERVAL,
+    deadline_exceeded: Callable[[], bool] | None = None,
+) -> JsonObject:
     """Execute one bounded read-only SELECT/WITH query against allowlisted graph tables."""
     normalized = sql.strip()
     if not normalized or len(normalized) > _MAX_SQL_CHARS:
@@ -96,6 +108,8 @@ def analyze_graph(connection: sqlite3.Connection, sql: str, *, limit: int) -> Js
 
     def progress() -> int:
         nonlocal callbacks
+        if progress_handler is not None and progress_handler():
+            return 1
         callbacks += 1
         return int(callbacks > _MAX_PROGRESS_CALLBACKS or time.monotonic() > deadline)
 
@@ -115,12 +129,17 @@ def analyze_graph(connection: sqlite3.Connection, sql: str, *, limit: int) -> Js
         except sqlite3.DatabaseError as error:
             message = str(error).casefold()
             if "interrupted" in message:
+                if deadline_exceeded is not None and deadline_exceeded():
+                    raise LocalEvidenceQueryTimeoutError() from error
                 raise LocalEvidenceUnavailableError(
                     "Graph analysis exceeded its execution budget"
                 ) from error
             raise LocalEvidenceInvalidArgumentError("Graph analysis query was rejected") from error
     finally:
-        connection.set_progress_handler(None, 0)
+        if progress_handler is None:
+            connection.set_progress_handler(None, 0)
+        else:
+            connection.set_progress_handler(progress_handler, progress_opcodes)
         connection.set_authorizer(None)
 
     rows: list[list[JsonValue]] = []

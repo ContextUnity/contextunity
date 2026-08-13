@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Awaitable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from pathlib import Path
 from typing import Protocol
 
 from contextunity.cli.local.env import (
@@ -49,6 +50,9 @@ class McpRuntimeOwner(Protocol):
     shutdown_event: asyncio.Event
     mcp_brain_lease: BrainLease | None
 
+    @property
+    def workspace_root(self) -> Path: ...
+
     def start_service_subprocess(
         self,
         name: str,
@@ -86,6 +90,7 @@ def start_forge_mcp(
     if not is_forge_available():
         raise RuntimeError("contextunity-forge is required for local MCP mode")
     from contextunity.cli.config import get_cli_config
+    from contextunity.cli.local.mcp_brain_runtime import runtime_operational_env
     from contextunity.cli.local.runtime_env import local_mcp_brain_url
 
     config = get_cli_config()
@@ -95,7 +100,8 @@ def start_forge_mcp(
         runtime_dir=config.forge.mcp_brain_runtime_dir,
     )
     docs_read_bearer = mint_local_forge_docs_read_bearer(platform_secret=runtime_secret)
-    reader_env = build_stdio_mcp_read_env(build_mcp_runtime_env_overrides())
+    reader_env = build_stdio_mcp_read_env(build_mcp_runtime_env_overrides(workspace_root=owner.workspace_root))
+    reader_env.update(runtime_operational_env(endpoint, runtime_dir=config.forge.mcp_brain_runtime_dir))
     write_contract_env = {
         LOCAL_MCP_RUNTIME_STATE_ENV: str(write_contract_context.runtime_state_path),
         LOCAL_MCP_LEASE_ID_ENV: write_contract_context.lease_id,
@@ -104,7 +110,8 @@ def start_forge_mcp(
     reader_env.update(write_contract_env)
     if write_enabled:
         worker_bearer = mint_local_forge_docs_service_bearer(platform_secret=runtime_secret)
-        worker_env = build_mcp_runtime_env_overrides()
+        worker_env = build_mcp_runtime_env_overrides(workspace_root=owner.workspace_root)
+        worker_env.update(runtime_operational_env(endpoint, runtime_dir=config.forge.mcp_brain_runtime_dir))
         worker_env.update(write_contract_env)
         worker_env.update(
             {
@@ -119,12 +126,14 @@ def start_forge_mcp(
             stream_output_fn=owner.stream_output,
             isolated_local_mcp=True,
             service_bearer=worker_bearer,
+            workspace_root=owner.workspace_root,
         )
+    reader_env["FORGE_DOCS_READ_BEARER"] = docs_read_bearer
     reader_env["CU_FORGE_MCP_BEARER"] = docs_read_bearer
-    command, cwd = build_service_command("forge-mcp")
+    command, _ = build_service_command("forge-mcp")
     forge_mcp = subprocess.Popen(
         command,
-        cwd=cwd,
+        cwd=str(owner.workspace_root),
         env=reader_env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -151,6 +160,7 @@ async def ensure_mcp_brain(owner: McpRuntimeOwner) -> bool:
             acquire_brain_lease,
             endpoint,
             runtime_dir=runtime_dir,
+            workspace_root=owner.workspace_root,
             brain_env_overrides={
                 "CU_PLATFORM_SECRET": runtime_secret,
                 "CU_BRAIN_READ_BULKHEAD_DEADLINE_MS": str(config.forge.mcp_brain_read_deadline_ms),

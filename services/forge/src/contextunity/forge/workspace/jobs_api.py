@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import ParamSpec, TypeVar
 
 from contextunity.forge.jobs.runtime import open_job_repository
+from contextunity.forge.mcp.write_contract import require_local_mcp_write_contract
 
 from .constants import MAX_EVENT_WAIT_MS
 from .contracts import (
@@ -65,6 +66,7 @@ def subscribe_workspace_job(
     consumer_key: str,
     ttl_seconds: int = 300,
 ) -> WorkspaceJobSubscription:
+    require_local_mcp_write_contract()
     workspace = _workspace()
     subscription = open_job_repository(workspace).subscribe(
         workspace_id=workspace.workspace_id,
@@ -119,6 +121,7 @@ async def read_workspace_job_events(
 
 
 def acknowledge_workspace_job_events(subscription_id: str, cursor: int) -> None:
+    require_local_mcp_write_contract()
     workspace = _workspace()
     open_job_repository(workspace).acknowledge(
         workspace_id=workspace.workspace_id,
