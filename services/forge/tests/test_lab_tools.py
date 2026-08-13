@@ -189,7 +189,7 @@ class TestDiscoverDocs:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from contextunity.core import ContextToken
-        from contextunity.core.permissions import Permissions
+        from contextunity.core.permissions import brain_caller_permissions
         from contextunity.core.tokens import ProjectBound
 
         from contextunity.forge.documentation import service
@@ -206,7 +206,7 @@ class TestDiscoverDocs:
         token = ContextToken(
             token_id="forge-docs-worker",
             project_binding=ProjectBound("contextforge"),
-            permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE),
+            permissions=brain_caller_permissions("forge_docs_writer"),
             allowed_tenants=("_doc",),
         )
         monkeypatch.setattr(service, "read_credential", lambda _name: "signed-service-bearer")
@@ -220,10 +220,7 @@ class TestDiscoverDocs:
             async with service.open_brain_for_refresh() as brain:
                 assert isinstance(brain.token, ContextToken)
                 assert brain.token.allowed_tenants == ("_doc",)
-                assert brain.token.permissions == (
-                    Permissions.BRAIN_WRITE,
-                    Permissions.DOCS_WRITE,
-                )
+                assert brain.token.permissions == brain_caller_permissions("forge_docs_writer")
                 assert brain.token.user_id is None
 
         asyncio.run(inspect_token())
@@ -232,7 +229,7 @@ class TestDiscoverDocs:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from contextunity.core import ContextToken
-        from contextunity.core.permissions import Permissions
+        from contextunity.core.permissions import brain_caller_permissions
         from contextunity.core.tokens import PlatformBound
 
         from contextunity.forge.documentation import service
@@ -249,10 +246,12 @@ class TestDiscoverDocs:
         token = ContextToken(
             token_id="local-forge-docs-worker",
             project_binding=PlatformBound(),
-            permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE),
+            permissions=brain_caller_permissions("forge_docs_writer"),
             allowed_tenants=("_doc",),
+            agent_id="local:forge-docs-worker",
         )
         monkeypatch.setattr(service, "read_credential", lambda _name: "local-service-bearer")
+        monkeypatch.setattr(service, "parse_token_string", lambda _bearer: token)
         monkeypatch.setattr(
             service,
             "resolve_context_token_from_bearer",
@@ -270,7 +269,7 @@ class TestDiscoverDocs:
     ) -> None:
         from contextunity.core import ContextToken
         from contextunity.core.exceptions import ConfigurationError
-        from contextunity.core.permissions import Permissions
+        from contextunity.core.permissions import Permissions, brain_caller_permissions
         from contextunity.core.tokens import ProjectBound
 
         from contextunity.forge.documentation import service
@@ -293,7 +292,10 @@ class TestDiscoverDocs:
         broad = ContextToken(
             token_id="forge-docs-worker",
             project_binding=ProjectBound("contextforge"),
-            permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE, Permissions.BRAIN_READ),
+            permissions=(
+                *brain_caller_permissions("forge_docs_writer"),
+                Permissions.WORKER_EXECUTE,
+            ),
             allowed_tenants=("_doc",),
         )
         monkeypatch.setattr(service, "read_credential", lambda _name: "signed-service-bearer")
@@ -302,6 +304,40 @@ class TestDiscoverDocs:
             "resolve_context_token_from_bearer",
             lambda _bearer, _config: broad,
         )
+        with pytest.raises(ConfigurationError, match="exceeds or misses"):
+            asyncio.run(open_client())
+
+    def test_local_document_worker_rejects_wrong_agent_identity(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from contextunity.core import ContextToken
+        from contextunity.core.exceptions import ConfigurationError
+        from contextunity.core.permissions import brain_caller_permissions
+        from contextunity.core.tokens import PlatformBound
+
+        from contextunity.forge.documentation import service
+
+        monkeypatch.setattr(
+            service,
+            "get_config",
+            lambda: SimpleNamespace(
+                project_id="contextforge", brain_url="localhost:50051", local_mode=True
+            ),
+        )
+        token = ContextToken(
+            token_id="wrong-local-forge-docs-agent",
+            project_binding=PlatformBound(),
+            permissions=brain_caller_permissions("forge_docs_writer"),
+            allowed_tenants=("_doc",),
+            agent_id="local:operator",
+        )
+        monkeypatch.setattr(service, "read_credential", lambda _name: "local-service-bearer")
+        monkeypatch.setattr(service, "parse_token_string", lambda _bearer: token)
+
+        async def open_client() -> None:
+            async with service.open_brain_for_refresh():
+                pytest.fail("wrong local agent identity must not open Brain")
+
         with pytest.raises(ConfigurationError, match="exceeds or misses"):
             asyncio.run(open_client())
 

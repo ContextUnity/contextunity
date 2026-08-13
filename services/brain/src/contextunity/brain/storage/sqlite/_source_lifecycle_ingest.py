@@ -148,7 +148,11 @@ class SourceLifecycleIngestMixin(SourceLifecycleCommonMixin):
                 )
                 cell_id = str(uuid.uuid5(uuid.UUID(revision_id), record.record_key + content_hash))
                 metadata = record_metadata(
-                    command=command, record=record, source_id=source_id, revision_id=revision_id
+                    command=command,
+                    record=record,
+                    source_id=source_id,
+                    revision_id=revision_id,
+                    ordinal=ordinal,
                 )
                 cursor.execute(
                     """INSERT INTO cells (id, tenant_id, user_id, cell_kind, source_type,

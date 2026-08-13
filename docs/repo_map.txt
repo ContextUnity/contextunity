@@ -1,10 +1,9 @@
 # ContextUnity Repo Map
 
 Generated for agent orientation. Use as an index, not as architectural proof.
-Generated: 2026-08-13T17:41:50Z
+Generated: 2026-08-24T18:58:53Z
 Engine: griffe + curated component anchors
 Canonical detailed API docs: docs/reference/api/index.md
-Canonical API JSON: ../planner/.config/index/api.json
 
 ## Scope
 
@@ -20,7 +19,7 @@ Excluded: extensions, migrations, egg-info, generated protobuf stubs, static/ven
 - Role: Unified local platform CLI, config commands, local supervisor, operational entrypoints.
 - API: `docs/reference/api/packages-cli.md`
 - Modules indexed: 61
-- Public symbols indexed: 196
+- Public symbols indexed: 202
 
 Key anchors:
 - `packages/cli/README.md`
@@ -34,20 +33,20 @@ Key anchors:
 - `packages/cli/src/contextunity/cli/tui/config.py`
 
 Test anchors:
+- `packages/cli/tests/conftest.py`
 - `packages/cli/tests/test_auth.py`
 - `packages/cli/tests/test_auth_stage_b_e2e.py`
 - `packages/cli/tests/test_blackboard_smoke_command.py`
 - `packages/cli/tests/test_cell_edges_commands.py`
 - `packages/cli/tests/test_cli_config.py`
-- `packages/cli/tests/test_docs_commands.py`
 
 Symbol-dense modules:
-- `contextunity.cli.main` (13 symbols)
+- `contextunity.cli.main` (14 symbols)
+- `contextunity.cli.local.forge` (11 symbols)
 - `contextunity.cli.config` (9 symbols)
 - `contextunity.cli.local.env` (8 symbols)
-- `contextunity.cli.local.forge` (6 symbols)
+- `contextunity.cli.local.mcp_brain_runtime` (7 symbols)
 - `contextunity.cli.local.runtime_env` (6 symbols)
-- `contextunity.cli.commands.fault_spool` (5 symbols)
 
 ### ContextUnity Core
 
@@ -92,8 +91,8 @@ Symbol-dense modules:
 - Package: `contextunity.brain`
 - Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 - API: `docs/reference/api/services-brain.md`
-- Modules indexed: 379
-- Public symbols indexed: 1025
+- Modules indexed: 381
+- Public symbols indexed: 1034
 
 Key anchors:
 - `services/brain/README.md`
@@ -112,14 +111,14 @@ Test anchors:
 - `services/brain/benchmarks/test_scope_path_performance.py`
 - `services/brain/benchmarks/test_synapse_performance.py`
 - `services/brain/tests/admin_parity_helpers.py`
+- `services/brain/tests/backend_contract_business_support.py`
 - `services/brain/tests/backend_contract_cell_support.py`
-- `services/brain/tests/conftest.py`
 
 Symbol-dense modules:
 - `contextunity.brain.payloads.memory` (29 symbols)
+- `contextunity.brain.core.exceptions` (20 symbols)
 - `contextunity.brain.graph_enrichment._models` (20 symbols)
-- `contextunity.brain.core.exceptions` (19 symbols)
-- `contextunity.brain.search_cells` (19 symbols)
+- `contextunity.brain.search_cells` (20 symbols)
 - `contextunity.brain.ingestion.protocols` (17 symbols)
 - `contextunity.brain.ingestion.settings` (17 symbols)
 
@@ -129,8 +128,8 @@ Symbol-dense modules:
 - Package: `contextunity.forge`
 - Role: Observability dashboards (GridViewSpec) and unified MCP devtools surface.
 - API: `docs/reference/api/services-forge.md`
-- Modules indexed: 136
-- Public symbols indexed: 408
+- Modules indexed: 173
+- Public symbols indexed: 534
 
 Key anchors:
 - `services/forge/README.md`
@@ -142,23 +141,23 @@ Key anchors:
 - `services/forge/src/contextunity/forge/workspace/service.py`
 - `services/forge/tests/test_service_health_status.py`
 - `services/forge/src/contextunity/forge/mcp/server.py`
-- `services/forge/src/contextunity/forge/documentation/models.py`
+- `services/forge/tests/support/mcp_capacity_stdio_server.py`
 
 Test anchors:
 - `services/forge/tests/conftest.py`
+- `services/forge/tests/support/canonical_git.py`
+- `services/forge/tests/support/mcp_capacity_stdio_server.py`
 - `services/forge/tests/support/sqlite_admin_client.py`
+- `services/forge/tests/support/workspace_stdio_server.py`
 - `services/forge/tests/test_agent_store.py`
-- `services/forge/tests/test_agents_facets.py`
-- `services/forge/tests/test_app.py`
-- `services/forge/tests/test_brain_admin_client_extended.py`
 
 Symbol-dense modules:
-- `contextunity.forge.workspace.code_map.index_queries` (14 symbols)
-- `contextunity.forge.workspace.contracts` (14 symbols)
+- `contextunity.forge.workspace.contracts` (23 symbols)
+- `contextunity.forge.workspace.code_map.index_queries` (19 symbols)
 - `contextunity.forge.documentation.models` (12 symbols)
+- `contextunity.forge.workspace.code_map.index_extract` (11 symbols)
 - `contextunity.forge.workspace.code_map.index_model` (11 symbols)
-- `contextunity.forge.dashboard.context_types` (10 symbols)
-- `contextunity.forge.dashboard.filters` (10 symbols)
+- `contextunity.forge.workspace.code_map.index_models` (11 symbols)
 
 ### ContextRouter
 
@@ -241,7 +240,7 @@ Symbol-dense modules:
 - Role: Workflow/job execution, scheduling, Worker service API.
 - API: `docs/reference/api/services-worker.md`
 - Modules indexed: 58
-- Public symbols indexed: 165
+- Public symbols indexed: 166
 
 Key anchors:
 - `services/worker/README.md`
@@ -265,8 +264,8 @@ Test anchors:
 
 Symbol-dense modules:
 - `contextunity.worker.jobs.embedding_enrichment_contracts` (10 symbols)
+- `contextunity.worker.jobs.embedding_enrichment_runtime` (9 symbols)
 - `contextunity.worker.schedules` (9 symbols)
-- `contextunity.worker.jobs.embedding_enrichment_runtime` (8 symbols)
 - `contextunity.worker.config` (7 symbols)
 - `contextunity.worker.jobs.memory_synthesis_contracts` (7 symbols)
 - `contextunity.worker.jobs.memory_synthesis_support` (7 symbols)

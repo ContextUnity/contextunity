@@ -11,6 +11,36 @@ from types import TracebackType
 from typing import Self, TextIO
 
 _LOCK_TIMEOUT_SECONDS = 25.0
+_DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW
+
+
+def _open_runtime_directory(runtime_dir: Path) -> int:
+    if not runtime_dir.is_absolute() or ".." in runtime_dir.parts:
+        raise RuntimeError("Local MCP runtime directory must be an absolute normalized path")
+    descriptor = os.open(Path(runtime_dir.anchor), _DIRECTORY_FLAGS)
+    try:
+        for component in runtime_dir.parts[1:]:
+            try:
+                child = os.open(component, _DIRECTORY_FLAGS, dir_fd=descriptor)
+            except FileNotFoundError:
+                try:
+                    os.mkdir(component, mode=0o700, dir_fd=descriptor)
+                except FileExistsError:
+                    # A concurrent launcher won creation. Reopen through the
+                    # same no-follow directory descriptor and validate below.
+                    pass
+                child = os.open(component, _DIRECTORY_FLAGS, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        metadata = os.fstat(descriptor)
+        if metadata.st_uid != os.getuid():
+            raise RuntimeError(f"Local MCP runtime directory is not owned by the current user: {runtime_dir}")
+        if stat.S_IMODE(metadata.st_mode) != 0o700:
+            raise RuntimeError(f"Local MCP runtime directory is not private: {runtime_dir}")
+        return descriptor
+    except BaseException:
+        os.close(descriptor)
+        raise
 
 
 def require_supported_platform() -> None:
@@ -22,20 +52,27 @@ def require_supported_platform() -> None:
 def ensure_secure_runtime_dir(runtime_dir: Path) -> None:
     """Create and validate the private per-user runtime directory."""
     require_supported_platform()
-    runtime_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    metadata = runtime_dir.lstat()
-    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
-        raise RuntimeError(f"Local MCP runtime path is not a real directory: {runtime_dir}")
-    if metadata.st_uid != os.getuid():
-        raise RuntimeError(f"Local MCP runtime directory is not owned by the current user: {runtime_dir}")
-    runtime_dir.chmod(0o700)
+    try:
+        descriptor = _open_runtime_directory(runtime_dir)
+    except OSError as error:
+        raise RuntimeError(f"Local MCP runtime path is not a real directory: {runtime_dir}") from error
+    os.close(descriptor)
 
 
 def open_secure_fd(path: Path, flags: int) -> int:
     """Open one private regular runtime file without following a final symlink."""
     no_follow = getattr(os, "O_NOFOLLOW", 0)
     close_on_exec = getattr(os, "O_CLOEXEC", 0)
-    descriptor = os.open(path, flags | no_follow | close_on_exec, 0o600)
+    parent = _open_runtime_directory(path.parent)
+    try:
+        descriptor = os.open(
+            path.name,
+            flags | no_follow | close_on_exec,
+            0o600,
+            dir_fd=parent,
+        )
+    finally:
+        os.close(parent)
     try:
         metadata = os.fstat(descriptor)
         if not stat.S_ISREG(metadata.st_mode):

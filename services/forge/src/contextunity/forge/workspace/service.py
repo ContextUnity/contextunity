@@ -21,8 +21,17 @@ from . import code_map_query as _code_map_query
 from . import code_map_response as _response
 from . import code_map_service as _code_map
 from . import jobs_api as _jobs
+from . import removal_proof as _removal_proof
 from . import runtime as _runtime
-from .constants import _MAX_CHECKPOINT_GIT_BYTES
+from .ast_alias import ast_grep_search
+from .code_map_aliases import (
+    code_map_analyze,
+    code_map_explain,
+    code_map_impact,
+    code_map_inspect,
+    code_map_overview,
+)
+from .constants import _MAX_CHECKPOINT_GIT_BYTES, MAX_EVENT_WAIT_MS
 from .contracts import (
     AstGrepResult,
     CodeMapIndexState,
@@ -31,6 +40,8 @@ from .contracts import (
     CodeMapQueryResult,
     CodeMapRefreshRequest,
     CodeMapStaleResult,
+    RemovalProofRequest,
+    RemovalProofResponse,
     SessionCheckpointReceipt,
     WorkspaceJobEvents,
     WorkspaceJobStatus,
@@ -38,13 +49,14 @@ from .contracts import (
 )
 from .identity import LocalWorkspace, run_git, workspace_lock
 
-# Compatibility hooks used by focused tests and existing internal callers.
 index_builder = _code_map_query.index_builder
 index_queries = _code_map_query.index_queries
 _MAX_OUTPUT_BYTES = _response._MAX_OUTPUT_BYTES
 subprocess = _ast.subprocess
 threading = _ast.threading
 _run_ast_grep = _ast._run_ast_grep
+
+
 _enqueue_code_map_refresh_impl = _code_map._enqueue_code_map_refresh
 
 
@@ -63,6 +75,11 @@ def _workspace() -> LocalWorkspace:
     return _runtime._workspace()
 
 
+def current_workspace() -> LocalWorkspace:
+    """Return the exact trusted checkout identity for local-only MCP adapters."""
+    return _workspace()
+
+
 def _sync_code_map() -> None:
     _code_map._workspace = _workspace
     _code_map.open_job_repository = open_job_repository
@@ -72,9 +89,14 @@ def _enqueue_code_map_refresh(
     workspace: LocalWorkspace,
     *,
     force: bool = False,
+    bypass_debounce: bool = False,
 ):
     _sync_code_map()
-    return _enqueue_code_map_refresh_impl(workspace, force=force)
+    return _enqueue_code_map_refresh_impl(
+        workspace,
+        force=force,
+        bypass_debounce=bypass_debounce,
+    )
 
 
 def code_map_build(
@@ -90,11 +112,15 @@ def code_map_build(
 def code_map_query(
     operation: Annotated[
         Literal[
+            "analyze",
             "diff-impact",
             "doctor",
+            "discover",
             "explain",
             "impact",
+            "inspect",
             "neighbors",
+            "overview",
             "path",
             "query",
             "slice",
@@ -104,10 +130,19 @@ def code_map_query(
     ],
     selector: Annotated[
         str | None,
-        Field(description="Node selector such as rpc:Service.Method, module:name, or file:path."),
+        Field(
+            max_length=512,
+            json_schema_extra={"maxLength": 512},
+            description="Node selector such as rpc:Service.Method, module:name, or file:path.",
+        ),
     ] = None,
     selector_to: Annotated[
-        str | None, Field(description="Destination selector; valid only for path queries.")
+        str | None,
+        Field(
+            max_length=512,
+            json_schema_extra={"maxLength": 512},
+            description="Destination selector; valid only for path queries.",
+        ),
     ] = None,
     depth: Annotated[
         int | None, Field(ge=1, le=8, description="Traversal depth from 1 to 8.")
@@ -126,12 +161,65 @@ def code_map_query(
     profile: Annotated[
         Literal["runtime", "contract", "security", "config", "tests", "release"] | None,
         Field(
-            description="Deterministic risk/ranking lens for diff-impact, explain, impact, or path."
+            description=(
+                "Deterministic risk/ranking lens for diff-impact, explain, impact, overview, "
+                "or path."
+            )
         ),
     ] = None,
     with_rationale: Annotated[
         bool | None,
         Field(description="Add a MemPalace rationale-query hint; accepted only for query."),
+    ] = None,
+    query_text: Annotated[
+        str | None,
+        Field(
+            min_length=1,
+            max_length=512,
+            json_schema_extra={"minLength": 1, "maxLength": 512},
+            description="Discover query prose.",
+        ),
+    ] = None,
+    match_mode: Annotated[Literal["all", "any"], Field(description="Discover term mode.")] = "all",
+    component: Annotated[
+        str | None,
+        Field(
+            min_length=1,
+            max_length=256,
+            json_schema_extra={"minLength": 1, "maxLength": 256},
+            description="Repository component path filter for discover or overview.",
+        ),
+    ] = None,
+    path_prefix: Annotated[
+        str | None,
+        Field(
+            min_length=1,
+            max_length=512,
+            json_schema_extra={"minLength": 1, "maxLength": 512},
+            description="Repository-relative source prefix for discover or overview.",
+        ),
+    ] = None,
+    source_class: Annotated[
+        Literal["any", "production", "test"] | None,
+        Field(description="Discover or overview production/test source filter."),
+    ] = None,
+    cursor: Annotated[
+        str | None,
+        Field(
+            min_length=1,
+            max_length=2048,
+            json_schema_extra={"maxLength": 2048},
+            description="Opaque discover continuation cursor.",
+        ),
+    ] = None,
+    analysis_sql: Annotated[
+        str | None,
+        Field(
+            min_length=1,
+            max_length=4096,
+            json_schema_extra={"minLength": 1, "maxLength": 4096},
+            description="Sandboxed SELECT/WITH query; valid only for analyze.",
+        ),
     ] = None,
     refresh: Annotated[
         Literal["auto", "force", "never"],
@@ -155,8 +243,39 @@ def code_map_query(
         view=view,
         profile=profile,
         with_rationale=with_rationale,
+        query_text=query_text,
+        match_mode=match_mode,
+        component=component,
+        path_prefix=path_prefix,
+        source_class=source_class,
+        cursor=cursor,
+        analysis_sql=analysis_sql,
         refresh=refresh,
     )
+
+
+def code_map_prove_removal(
+    baseline_revision: Annotated[
+        str, Field(pattern=r"^[0-9a-f]{40}$", description="Exact baseline Git commit SHA.")
+    ],
+    corpus_paths: Annotated[
+        list[str],
+        Field(min_length=1, max_length=32, description="Repository-relative proof corpus paths."),
+    ],
+    forbidden: Annotated[
+        list[dict[str, str]],
+        Field(min_length=1, max_length=64, description="Forbidden identities and replacements."),
+    ],
+) -> RemovalProofResponse:
+    """Return bounded static evidence only; never execute caller-supplied commands."""
+    request = RemovalProofRequest.model_validate(
+        {
+            "baseline_revision": baseline_revision,
+            "corpus_paths": corpus_paths,
+            "forbidden": forbidden,
+        }
+    )
+    return _removal_proof.prove_removal(_workspace().root, request)
 
 
 def get_workspace_job_status(job_id: str) -> WorkspaceJobStatus:
@@ -176,9 +295,16 @@ def subscribe_workspace_job(
 
 
 async def read_workspace_job_events(
-    subscription_id: str,
-    limit: int = 20,
-    wait_ms: int = 0,
+    subscription_id: Annotated[str, Field(description="Exact workspace job subscription UUID.")],
+    limit: Annotated[int, Field(ge=1, le=100, description="Maximum returned events.")] = 20,
+    wait_ms: Annotated[
+        int,
+        Field(
+            ge=0,
+            le=MAX_EVENT_WAIT_MS,
+            description="Bounded local long-poll duration in milliseconds, up to 30 seconds.",
+        ),
+    ] = 0,
 ) -> WorkspaceJobEvents:
     _jobs._workspace = _workspace
     _jobs.open_job_repository = open_job_repository
@@ -189,39 +315,6 @@ def acknowledge_workspace_job_events(subscription_id: str, cursor: int) -> None:
     _jobs._workspace = _workspace
     _jobs.open_job_repository = open_job_repository
     _jobs.acknowledge_workspace_job_events(subscription_id, cursor)
-
-
-def ast_grep_search(
-    pattern: Annotated[
-        str,
-        Field(
-            min_length=1,
-            max_length=4096,
-            description="Valid ast-grep code pattern using metavariables such as $X or $$$ARGS.",
-        ),
-    ],
-    language: Annotated[
-        Literal["javascript", "python", "typescript"],
-        Field(description="Parser language for the structural pattern."),
-    ],
-    paths: Annotated[
-        list[str] | None,
-        Field(
-            description=(
-                "Up to 16 repository-relative files/directories; defaults to source roots."
-            )
-        ),
-    ] = None,
-    limit: Annotated[
-        int, Field(ge=1, le=100, description="Maximum returned matches; default 50.")
-    ] = 50,
-    timeout_seconds: Annotated[
-        int, Field(ge=1, le=30, description="Subprocess timeout in seconds; default 10.")
-    ] = 10,
-) -> AstGrepResult:
-    _ast._workspace = _workspace
-    _ast._run_ast_grep = _run_ast_grep
-    return _ast.ast_grep_search(pattern, language, paths, limit, timeout_seconds)
 
 
 def _sync_checkpoint() -> None:
@@ -266,7 +359,6 @@ def session_checkpoint(
     )
 
 
-# Internal compatibility exports retained for focused tests during the module split.
 _as_json_dict = _response.as_json_dict
 _validate_result_bounds = _response.validate_result_bounds
 _budget_code_map_result = _response.budget_code_map_result
@@ -275,7 +367,6 @@ _query_result = _code_map_query.query_code_map
 _parse_git_status = _checkpoint_support._parse_git_status
 _checkpoint_changed_set_fingerprint = _checkpoint_support._checkpoint_changed_set_fingerprint
 _checkpoint_queue_batches = _checkpoint_support._checkpoint_queue_batches
-
 __all__ = [
     "CodeMapIndexState",
     "CodeMapPendingResult",
@@ -289,7 +380,13 @@ __all__ = [
     "AstGrepResult",
     "SessionCheckpointReceipt",
     "code_map_build",
+    "code_map_explain",
+    "code_map_inspect",
+    "code_map_impact",
+    "code_map_overview",
+    "code_map_analyze",
     "code_map_query",
+    "code_map_prove_removal",
     "ast_grep_search",
     "get_workspace_job_status",
     "subscribe_workspace_job",

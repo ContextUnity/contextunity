@@ -52,7 +52,7 @@ from contextunity.forge.jobs.errors import (
     ForgeJobNotFoundError,
 )
 from contextunity.forge.jobs.registry import ForgeJobRegistry
-from contextunity.forge.jobs.repository import ForgeJobRepository
+from contextunity.forge.jobs.repository import EnqueuePolicy, ForgeJobRepository
 from contextunity.forge.jobs.runtime import open_job_repository, resolve_job_workspace
 from contextunity.forge.lab.core.exceptions import ForgeLabInvalidArgumentError
 from contextunity.forge.mcp.write_contract import require_local_mcp_write_contract
@@ -200,7 +200,12 @@ def _enqueue(
         revision=revision,
         payload=payload,
     )
-    return {"job_id": result["job_id"], "status": result["state"]}
+    return {
+        "job_id": result["job_id"],
+        "status": result["state"],
+        "sequence": result["sequence"],
+        "revision": result["revision"],
+    }
 
 
 def enqueue_doc_refresh_job(
@@ -276,6 +281,8 @@ def get_doc_job_status(job_id: str) -> DocJobStatus:
             "files_completed": 0,
             "files_failed": 0,
             "error": "job_not_found",
+            "successor_job_id": None,
+            "successor_state": None,
         }
     if status["kind"] not in _DOC_KINDS:
         return {
@@ -285,6 +292,8 @@ def get_doc_job_status(job_id: str) -> DocJobStatus:
             "files_completed": 0,
             "files_failed": 0,
             "error": "job_not_found",
+            "successor_job_id": None,
+            "successor_state": None,
         }
     return {
         "job_id": job_id,
@@ -293,6 +302,8 @@ def get_doc_job_status(job_id: str) -> DocJobStatus:
         "files_completed": status["items_completed"],
         "files_failed": status["items_failed"],
         "error": status["error_code"],
+        "successor_job_id": status.get("successor_job_id"),
+        "successor_state": status.get("successor_state"),
     }
 
 
@@ -540,6 +551,7 @@ async def _upsert(
         operation=lifecycle_operation,
         input_revision=operation["revision"],
     )
+    repository.assert_claim_active(claim)
     try:
         async with ingestion.open_brain_for_refresh() as brain:
             result = await ingest_discovered_document(
@@ -729,7 +741,10 @@ def register_documentation_jobs(
             raise ForgeJobHandlerError("operation_set_changed", retryable=False) from error
         completed = 0
         failed = 0
-        for operation in operations:
+        replayed_same_plan = False
+        operation_index = 0
+        while operation_index < len(operations):
+            operation = operations[operation_index]
             try:
                 repository.assert_claim_active(claim)
                 if operation["operation"] == "delete":
@@ -748,6 +763,32 @@ def register_documentation_jobs(
                     )
                 completed += 1
             except ForgeJobHandlerError as error:
+                if error.error_code == "source_revision_changed":
+                    latest_operations = await asyncio.to_thread(_operations, claim, workspace)
+                    latest_plan_encoded = json.dumps(
+                        latest_operations, sort_keys=True, separators=(",", ":")
+                    )
+                    latest_plan_digest = hashlib.sha256(latest_plan_encoded.encode()).hexdigest()
+                    replacement = repository.replace_with_successor(
+                        claim,
+                        revision=latest_plan_digest,
+                        payload=claim["payload"],
+                        policy=EnqueuePolicy.for_recovery_continuation(),
+                        candidate_plan_digest=latest_plan_digest,
+                    )
+                    if replacement.get("outcome") == "same_plan":
+                        if replayed_same_plan:
+                            raise ForgeJobHandlerError(
+                                "source_revision_changed", retryable=True
+                            ) from error
+                        replayed_same_plan = True
+                        operations = latest_operations
+                        total = len(operations)
+                        operation_index = 0
+                        completed = max(completed, claim["items_completed"])
+                        failed = max(failed, claim["items_failed"])
+                        continue
+                    return
                 if error.retryable:
                     raise
                 failed += 1
@@ -766,6 +807,7 @@ def register_documentation_jobs(
                 items_completed=max(completed, claim["items_completed"]),
                 items_failed=max(failed, claim["items_failed"]),
             )
+            operation_index += 1
         if failed:
             raise ForgeJobHandlerError("documentation_item_failed", retryable=False)
         repository.update_progress(

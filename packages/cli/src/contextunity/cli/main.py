@@ -84,7 +84,9 @@ logger = get_contextunit_logger(__name__)
 
 
 @app.command()
-def up(ctx: typer.Context) -> None:
+def up(
+    ctx: typer.Context,
+) -> None:
     """Start local platform with config-driven Redis/Shield wiring."""
     config_dir = _cli_context(ctx).config_dir
     target = "local"
@@ -180,10 +182,10 @@ def local_mcp_command(
     ] = False,
 ) -> None:
     """Run the dedicated local Brain + Forge MCP runtime."""
-    from contextunity.cli.local.credentials_gate import ensure_local_auth_ready
-
-    ensure_local_auth_ready()
     if http:
+        from contextunity.cli.local.credentials_gate import ensure_local_auth_ready
+
+        ensure_local_auth_ready()
         import asyncio
 
         from contextunity.cli.local import LocalSupervisor
@@ -199,6 +201,24 @@ def local_mcp_command(
     from contextunity.cli.local.mcp import run_local_mcp_stdio
 
     raise typer.Exit(run_local_mcp_stdio())
+
+
+@local_app.command("mcp-reset")
+def local_mcp_reset_command(
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", "-y", help="Delete the resolved disposable MCP state."),
+    ] = False,
+) -> None:
+    """Dry-run or reset stopped dedicated MCP Brain/jobs state."""
+    from contextunity.cli.local.mcp_reset import reset_local_mcp_state
+
+    try:
+        for line in reset_local_mcp_state(confirmed=yes):
+            console.print(line)
+    except RuntimeError as error:
+        console.print(f"[red]MCP reset refused:[/red] {error}")
+        raise typer.Exit(1) from error
 
 
 def _local_up(*, profile: str | None = None) -> None:

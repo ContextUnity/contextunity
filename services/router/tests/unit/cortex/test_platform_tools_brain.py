@@ -95,6 +95,8 @@ class TestBrainSearchExecutor:
         assert call["scope"] == SearchScope(mode="descendants", path="system", max_depth=8)
         assert result["search_summary"] == {
             "decision": "applied",
+            "ranking_mode": "semantic",
+            "degraded_reason": None,
             "effective_scope": {
                 "mode": "descendants",
                 "path": "system",

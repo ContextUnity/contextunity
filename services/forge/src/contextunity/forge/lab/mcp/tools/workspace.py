@@ -57,12 +57,73 @@ def register(mcp: FastMCP) -> None:
         annotations={**query_write, "title": "Query Local Code Map"},
     )(workspace_service.code_map_query)
     mcp.tool(
+        name="code_map_explain",
+        title="Explain Local Code Owner",
+        description=(
+            "Explain one exact Code Map owner, boundary, and bounded dependency context without "
+            "the operation-specific parameters of the generic query tool."
+        ),
+        tags={"local", "code-map", "query"},
+        annotations={**query_write, "title": "Explain Local Code Owner"},
+    )(workspace_service.code_map_explain)
+    mcp.tool(
+        name="code_map_inspect",
+        title="Inspect Local Code Symbol",
+        description=(
+            "Inspect one exact current Code Map symbol with digest-verified bounded source, "
+            "direct callers, callees, related nodes, and direct test evidence."
+        ),
+        tags={"local", "code-map", "query"},
+        annotations={**query_write, "title": "Inspect Local Code Symbol"},
+    )(workspace_service.code_map_inspect)
+    mcp.tool(
+        name="code_map_overview",
+        title="Analyze Local Code Architecture",
+        description=(
+            "Summarize current component topology, exact/high-confidence boundaries, graph "
+            "hotspots, and module dependency cycles under one bounded scope."
+        ),
+        tags={"local", "code-map", "query"},
+        annotations={**query_write, "title": "Analyze Local Code Architecture"},
+    )(workspace_service.code_map_overview)
+    mcp.tool(
+        name="code_map_analyze",
+        title="Query Local Code Graph",
+        description=(
+            "Run one sandboxed read-only SELECT/WITH query against allowlisted current Code Map "
+            "tables with strict execution and response budgets."
+        ),
+        tags={"local", "code-map", "query"},
+        annotations={**query_write, "title": "Query Local Code Graph"},
+    )(workspace_service.code_map_analyze)
+    mcp.tool(
+        name="code_map_impact",
+        title="Analyze Local Code Impact",
+        description=(
+            "Analyze bounded reverse impact for one Code Map selector with explicit depth, view, "
+            "risk profile, and refresh policy."
+        ),
+        tags={"local", "code-map", "query"},
+        annotations={**query_write, "title": "Analyze Local Code Impact"},
+    )(workspace_service.code_map_impact)
+    mcp.tool(
+        name="code_map_prove_removal",
+        title="Prove Static Removal",
+        description=(
+            "Evaluate bounded graph, residual-source, Git, and replacement evidence for "
+            "declared repository-relative corpus paths. This tool never executes commands."
+        ),
+        tags={"local", "code-map", "query"},
+        annotations={**read_only, "title": "Prove Static Removal"},
+    )(workspace_service.code_map_prove_removal)
+    mcp.tool(
         name="ast_grep_search",
         title="Search Checkout AST",
         description=(
             "Structurally search Python, JavaScript, or TypeScript in allowlisted checkout "
-            "paths. Use valid ast-grep code patterns ($X matches one node, $$$ARGS a sequence); "
-            "paths are repository-relative and results are bounded and read-only."
+            "paths. Use a raw ast-grep pattern ($X matches one node, $$$ARGS a sequence) or the "
+            "closed call/function/class construct shorthand; current matches include their exact "
+            "enclosing Code Map symbol when available."
         ),
         tags={"local", "ast", "query"},
         annotations={**read_only, "title": "Search Checkout AST"},

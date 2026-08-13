@@ -79,6 +79,7 @@ class SearchMixin(SqliteConnectionMixin):
         source_types: list[str] | None = None,
         user_id: str | None = None,
         metadata_filter: dict[str, str] | None = None,
+        source_key_prefix: str | None = None,
         fusion: str = "weighted",
         rrf_k: int = 60,
         vector_weight: float = 0.8,
@@ -156,6 +157,16 @@ class SearchMixin(SqliteConnectionMixin):
                     for key, value in sorted((metadata_filter or {}).items()):
                         filter_q += " AND json_extract(struct_data, ?) = ?"
                         filter_params.extend([f"$.{key}", value])
+                    if source_key_prefix:
+                        filter_q += (
+                            " AND json_extract(struct_data, '$.source_key') LIKE ? ESCAPE '\\'"
+                        )
+                        escaped = (
+                            source_key_prefix.replace("\\", "\\\\")
+                            .replace("%", "\\%")
+                            .replace("_", "\\_")
+                        )
+                        filter_params.append(f"{escaped}%")
 
                     cursor = db.execute(filter_q, filter_params)
                     filter_rows: list[sqlite3.Row] = list(cursor.fetchall())
@@ -203,6 +214,14 @@ class SearchMixin(SqliteConnectionMixin):
                 for key, value in sorted((metadata_filter or {}).items()):
                     text_q += " AND json_extract(struct_data, ?) = ?"
                     text_params.extend([f"$.{key}", value])
+                if source_key_prefix:
+                    text_q += " AND json_extract(struct_data, '$.source_key') LIKE ? ESCAPE '\\'"
+                    escaped = (
+                        source_key_prefix.replace("\\", "\\\\")
+                        .replace("%", "\\%")
+                        .replace("_", "\\_")
+                    )
+                    text_params.append(f"{escaped}%")
 
                 text_q += """
                     ORDER BY

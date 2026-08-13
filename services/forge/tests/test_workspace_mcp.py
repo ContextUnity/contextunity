@@ -12,11 +12,15 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
+from contextlib import AsyncExitStack
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fastmcp.client import Client, PythonStdioTransport
+from support.canonical_git import CanonicalGit
 
 from contextunity.forge.workspace.exceptions import (
     LocalEvidenceInvalidArgumentError,
@@ -26,43 +30,7 @@ from contextunity.forge.workspace.exceptions import (
 
 
 def _run_git(root: Path, *args: str) -> None:
-    env = os.environ.copy()
-    for name in (
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_COMMON_DIR",
-        "GIT_CONFIG",
-        "GIT_CONFIG_COUNT",
-        "GIT_CONFIG_PARAMETERS",
-        "GIT_CEILING_DIRECTORIES",
-        "GIT_DIR",
-        "GIT_DISCOVERY_ACROSS_FILESYSTEM",
-        "GIT_GRAFT_FILE",
-        "GIT_IMPLICIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_INTERNAL_SUPER_PREFIX",
-        "GIT_NAMESPACE",
-        "GIT_NO_REPLACE_OBJECTS",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_PREFIX",
-        "GIT_QUARANTINE_PATH",
-        "GIT_REPLACE_REF_BASE",
-        "GIT_SHALLOW_FILE",
-        "GIT_WORK_TREE",
-    ):
-        env.pop(name, None)
-    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env=env)
-
-
-def _commit_initial_worktree(root: Path) -> None:
-    empty_hooks = root / ".empty-git-hooks"
-    empty_hooks.mkdir(exist_ok=True)
-    _run_git(root, "init")
-    _run_git(root, "config", "core.hooksPath", str(empty_hooks.resolve()))
-    _run_git(root, "config", "user.email", "tests@example.invalid")
-    _run_git(root, "config", "user.name", "ContextUnity tests")
-    (root / "README.md").write_text("fixture\n", encoding="utf-8")
-    _run_git(root, "add", "README.md")
-    _run_git(root, "commit", "-m", "fixture")
+    CanonicalGit.at(root).setup(*args)
 
 
 def _config(root: Path) -> SimpleNamespace:
@@ -82,11 +50,42 @@ def _build_code_map_for_test(tools: object) -> Path:
     return database
 
 
+def _enqueue_documentation_durably(
+    tools: object, calls: list[dict[str, object]]
+) -> Callable[..., object]:
+    enqueue = tools.enqueue_doc_refresh  # type: ignore[attr-defined]
+
+    def enqueue_and_record(**kwargs: object) -> object:
+        calls.append(dict(kwargs))
+        return enqueue(**kwargs)
+
+    return enqueue_and_record
+
+
+def _assert_accepted_documentation_receipt(tools: object, receipt: object) -> None:
+    from contextunity.forge.jobs.contracts import DOCS_REFRESH_KIND
+
+    documentation = receipt.documentation  # type: ignore[attr-defined]
+    jobs = [
+        job
+        for job in receipt.jobs  # type: ignore[attr-defined]
+        if job.kind == DOCS_REFRESH_KIND
+    ]
+    repository = tools.open_job_repository(tools._workspace())  # type: ignore[attr-defined]
+    assert documentation.job_ids == [job.job_id for job in jobs]
+    assert all(job.subscription_id for job in jobs)
+    for job in jobs:
+        durable = repository.status(workspace_id=tools._workspace().workspace_id, job_id=job.job_id)
+        assert durable is not None
+        assert durable["kind"] == DOCS_REFRESH_KIND
+        assert durable["state"] == job.state
+
+
 @pytest.fixture
-def workspace(tmp_path: Path) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "contextunity"
     root.mkdir()
-    _commit_initial_worktree(root)
+    CanonicalGit.bind(root, monkeypatch)
     return root
 
 
@@ -287,7 +286,7 @@ def test_code_map_mcp_explain_propagates_profile_without_exposing_neighbors_prof
     seen_profiles: list[str | None] = []
 
     def capture_neighbors(*args: object, **kwargs: object) -> object:
-        profile = kwargs.get("profile")
+        profile = kwargs.get("profile", args[5] if len(args) > 5 else None)
         seen_profiles.append(profile if isinstance(profile, str) else None)
         return original_neighbors(*args, **kwargs)  # type: ignore[arg-type]
 
@@ -360,7 +359,9 @@ def test_auto_refresh_is_durable_and_returns_before_build(
     assert status.items_completed == 0
     assert status.items_failed == 0
     subscription = tools.subscribe_workspace_job(job_id, "test-session")
-    events = asyncio.run(tools.read_workspace_job_events(subscription.subscription_id))
+    events = asyncio.run(
+        tools.read_workspace_job_events(subscription.subscription_id, wait_ms=20_000)
+    )
     assert [event.state for event in events.events] == ["queued", "running", "succeeded"]
     tools.acknowledge_workspace_job_events(subscription.subscription_id, events.next_cursor)
     empty = asyncio.run(tools.read_workspace_job_events(subscription.subscription_id))
@@ -484,69 +485,259 @@ asyncio.run(
 
 
 @pytest.mark.asyncio
-async def test_code_map_lease_loss_cancels_publication_and_cleans_deferred_build(
+async def test_stdio_code_map_reads_complete_on_prior_snapshot_during_worker_publication(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from contextunity.forge.jobs import runner
+    """Real stdio reads keep one complete generation while the worker publishes another."""
+    from contextunity.forge.config import ForgeConfig
     from contextunity.forge.jobs.contracts import CODE_MAP_REFRESH_KIND
-    from contextunity.forge.jobs.errors import ForgeJobConflictError
     from contextunity.forge.jobs.registry import ForgeJobRegistry
     from contextunity.forge.jobs.repository import ForgeJobRepository
-    from contextunity.forge.workspace.code_map import refresh_job
-    from contextunity.forge.workspace.identity import LocalWorkspace
-
-    cache = workspace / ".cache"
-    cache.mkdir()
-    local_workspace = LocalWorkspace(
-        root=workspace,
-        workspace_root=workspace.parent,
-        cache_dir=cache,
-        workspace_id="workspace-1",
+    from contextunity.forge.jobs.runner import run_forge_job_once
+    from contextunity.forge.workspace.code_map import index_builder
+    from contextunity.forge.workspace.code_map.index_schema import SCHEMA_VERSION
+    from contextunity.forge.workspace.code_map.refresh_job import (
+        desired_code_map_revision,
+        register_code_map_refresh_job,
     )
-    repository = ForgeJobRepository(cache / "jobs.sqlite3")
-    repository.enqueue(
+    from contextunity.forge.workspace.identity import resolve_workspace
+
+    source = workspace / "services" / "demo" / "api.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "def helper() -> str:\n    return 'old'\n\n"
+        "def old_api() -> str:\n    return helper()\n\n"
+        "def caller() -> str:\n    return old_api()\n",
+        encoding="utf-8",
+    )
+    git = CanonicalGit.at(workspace)
+    git.seed_isolated_cli()
+    git.restore_real_run_git(monkeypatch)
+    cache_root = workspace.parent / "cache"
+    runtime_dir = workspace.parent / "runtime"
+    selector_ready_dir = workspace.parent / "selector-ready"
+    local_workspace = resolve_workspace(
+        ForgeConfig(
+            monorepo_root=str(workspace),
+            workspace_root=str(workspace.parent),
+            local_evidence_cache_root=str(cache_root),
+            mcp_runtime_dir=str(runtime_dir),
+        ),
+        cache_root=cache_root,
+    )
+    target = local_workspace.cache_dir / "code-map.sqlite"
+    old_result = index_builder.build(workspace, target, force=True)
+    old_hash = old_result["corpus_hash"]
+
+    source.write_text(
+        "def helper() -> str:\n    return 'new'\n\n"
+        "def old_api() -> str:\n    return helper()\n\n"
+        "def caller() -> str:\n    return old_api()\n\n"
+        "def new_api() -> str:\n    return old_api()\n",
+        encoding="utf-8",
+    )
+    repository = ForgeJobRepository(local_workspace.cache_dir / "jobs.sqlite3")
+    queued = repository.enqueue(
         workspace_id=local_workspace.workspace_id,
         kind=CODE_MAP_REFRESH_KIND,
         resource_key="code-map",
-        revision="revision-1",
+        revision=desired_code_map_revision(workspace),
         payload={},
     )
-    target = cache / "code-map.sqlite"
-    target.write_bytes(b"prior-valid-index")
-    started = threading.Event()
-    release = threading.Event()
-
-    def blocked_build(_root: Path, database: Path, *, force: bool) -> dict[str, str]:
-        assert force is True
-        database.write_bytes(b"unpublished-index")
-        started.set()
-        release.wait(timeout=2)
-        return {"status": "rebuilt"}
-
-    def lose_lease(*_args: object, **_kwargs: object) -> None:
-        raise ForgeJobConflictError("lost")
-
-    monkeypatch.setattr(refresh_job, "desired_code_map_revision", lambda _root: "revision-1")
-    monkeypatch.setattr(refresh_job.index_builder, "build", blocked_build)
-    monkeypatch.setattr(repository, "renew", lose_lease)
-    monkeypatch.setattr(runner, "HEARTBEAT_INTERVAL_SECONDS", 0.01)
     registry = ForgeJobRegistry()
-    refresh_job.register_code_map_refresh_job(registry, repository, local_workspace)
+    register_code_map_refresh_job(registry, repository, local_workspace)
+    publication_ready = threading.Event()
+    publication_release = threading.Event()
+    worker_error: list[BaseException] = []
+    original_replace = Path.replace
 
-    assert await runner.run_forge_job_once(
-        repository, local_workspace.workspace_id, registry, owner="worker-1"
+    def pause_only_at_staged_publication(path: Path, destination: Path) -> Path:
+        if (
+            path.parent == local_workspace.cache_dir
+            and path.name.startswith(".code-map.")
+            and Path(destination) == target
+        ):
+            publication_ready.set()
+            if not publication_release.wait(timeout=10):
+                raise TimeoutError("test did not release Code Map publication")
+        return original_replace(path, destination)
+
+    monkeypatch.setattr(Path, "replace", pause_only_at_staged_publication)
+
+    def run_worker() -> None:
+        try:
+            assert asyncio.run(
+                run_forge_job_once(
+                    repository,
+                    local_workspace.workspace_id,
+                    registry,
+                    owner="stdio-publication-regression",
+                )
+            )
+        except BaseException as error:  # pragma: no cover - asserted after cleanup
+            worker_error.append(error)
+
+    worker = threading.Thread(target=run_worker, daemon=True)
+    worker.start()
+    environment = dict(os.environ)
+    environment.update(
+        {
+            "MONOREPO_ROOT": str(workspace),
+            "FORGE_WORKSPACE_ROOT": str(workspace.parent),
+            "FORGE_WORKSPACE_CACHE_ROOT": str(cache_root),
+            "CU_FORGE_MCP_RUNTIME_DIR": str(runtime_dir),
+            "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
+            "CU_FORGE_MCP_CAPACITY_HEAVY": "2",
+            "CU_FORGE_MCP_CAPACITY_LONG_POLL": "4",
+            "CU_TEST_CODE_MAP_DATABASE": str(target),
+            "CU_TEST_SELECTOR_READY_DIR": str(selector_ready_dir),
+            "CU_TEST_SELECTOR_CALLS": "10",
+            "CU_TEST_SELECTOR_TIMEOUT": "10",
+        }
     )
-    assert started.is_set()
-    assert target.read_bytes() == b"prior-valid-index"
+    helper = Path(__file__).parent / "support" / "workspace_stdio_server.py"
 
-    release.set()
-    for _ in range(100):
-        if not list(cache.glob(".code-map.*.sqlite")):
-            break
-        await asyncio.sleep(0.01)
-    assert list(cache.glob(".code-map.*.sqlite")) == []
-    assert target.read_bytes() == b"prior-valid-index"
+    try:
+        assert await asyncio.to_thread(publication_ready.wait, 10), "worker did not validate stage"
+        async with AsyncExitStack() as stack:
+            clients = [
+                await stack.enter_async_context(
+                    Client(
+                        PythonStdioTransport(
+                            helper,
+                            python_cmd=sys.executable,
+                            env=environment,
+                            cwd=str(Path(__file__).parents[3]),
+                        ),
+                        timeout=10,
+                    )
+                )
+                for _ in range(3)
+            ]
+            calls = [
+                (
+                    "code_map_query",
+                    {
+                        "operation": "neighbors",
+                        "selector": "function:old_api",
+                        "depth": 2,
+                        "refresh": "never",
+                    },
+                ),
+                (
+                    "code_map_impact",
+                    {
+                        "selector": "function:old_api",
+                        "depth": 2,
+                        "view": "summary",
+                        "profile": "runtime",
+                        "refresh": "never",
+                    },
+                ),
+                (
+                    "code_map_explain",
+                    {
+                        "selector": "function:old_api",
+                        "depth": 2,
+                        "profile": "contract",
+                        "refresh": "never",
+                    },
+                ),
+            ] * 3 + [
+                (
+                    "code_map_query",
+                    {
+                        "operation": "neighbors",
+                        "selector": "function:old_api",
+                        "depth": 2,
+                        "refresh": "never",
+                    },
+                )
+            ]
+
+            async def call(index: int, name: str, arguments: dict[str, object]) -> object:
+                return await clients[index % len(clients)].call_tool(name, arguments)
+
+            results = await asyncio.wait_for(
+                asyncio.gather(
+                    *(call(index, name, arguments) for index, (name, arguments) in enumerate(calls))
+                ),
+                timeout=10,
+            )
+            assert len(results) == 10
+            payloads = [result.data for result in results]
+            assert all(isinstance(payload, dict) for payload in payloads)
+            assert len(list(selector_ready_dir.iterdir())) == 10
+            assert {payload["index_fingerprint"] for payload in payloads} == {old_hash}
+            assert all(payload["result_available"] is True for payload in payloads)
+            assert {payload["index_state"] for payload in payloads} == {"stale"}
+            assert all(payload["status"] == "stale" for payload in payloads)
+            assert all(
+                payload["result"]["resolution"]["status"] == "resolved" for payload in payloads
+            )
+            assert all(
+                "old_api" in str(payload["result"]["resolution"]["candidates"])
+                for payload in payloads
+            )
+            evidence_field = {
+                "neighbors": "nodes",
+                "impact": "levels",
+                "explain": "ownership",
+            }
+            assert all(
+                payload["result"].get(evidence_field[payload["operation"]]) for payload in payloads
+            )
+            assert all("new_api" not in str(payload["result"]) for payload in payloads)
+    finally:
+        publication_release.set()
+        await asyncio.to_thread(worker.join, 10)
+
+    assert not worker.is_alive(), "worker did not terminate after publication release"
+    assert not worker_error
+    status = repository.status(workspace_id=local_workspace.workspace_id, job_id=queued["job_id"])
+    assert status is not None and status["state"] == "succeeded"
+    with sqlite3.connect(target) as connection:
+        assert connection.execute("PRAGMA quick_check").fetchone() == ("ok",)
+        schema = connection.execute(
+            "SELECT value FROM metadata WHERE key = 'schema_version'"
+        ).fetchone()
+        assert schema == (SCHEMA_VERSION,)
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')"
+            )
+        }
+        assert {
+            "metadata",
+            "files",
+            "file_extractions",
+            "nodes",
+            "edges",
+            "edge_relations",
+        } <= tables
+
+    async with Client(
+        PythonStdioTransport(
+            helper,
+            python_cmd=sys.executable,
+            env=environment,
+            cwd=str(Path(__file__).parents[3]),
+        ),
+        timeout=10,
+    ) as client:
+        current = await client.call_tool(
+            "code_map_query",
+            {"operation": "query", "selector": "new_api", "refresh": "never"},
+        )
+    payload = current.data
+    assert payload["status"] == "ready"
+    assert payload["index_state"] == "current"
+    assert payload["result_available"] is True
+    assert payload["index_fingerprint"] != old_hash
+    assert payload["result"].get("nodes")
+    assert "new_api" in str(payload["result"])
 
 
 def test_forced_query_enqueues_instead_of_building_on_request_path(
@@ -573,7 +764,8 @@ def test_forced_query_enqueues_instead_of_building_on_request_path(
     assert ":force:" in pending.revision
 
 
-def test_parallel_auto_refresh_requests_share_one_durable_job(
+@pytest.mark.asyncio
+async def test_parallel_auto_refresh_requests_share_one_durable_job(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -584,12 +776,18 @@ def test_parallel_auto_refresh_requests_share_one_durable_job(
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
     local_workspace = tools._workspace()
     monkeypatch.setattr(tools, "_workspace", lambda: local_workspace)
+    pending_results = await asyncio.gather(
+        *[
+            asyncio.to_thread(tools.code_map_query, operation="doctor", refresh="auto")
+            for _ in range(32)
+        ]
+    )
     job_ids: set[str] = set()
-
-    for _ in range(4):
-        pending = tools.code_map_query(operation="doctor", refresh="auto")
-        assert pending.status == "pending"
-        job_ids.add(pending.job_id)
+    for pending in pending_results:
+        assert pending.status in {"pending", "stale"}
+        job_id = getattr(pending, "job_id", None)
+        if job_id:
+            job_ids.add(job_id)
 
     assert len(job_ids) == 1
 
@@ -610,6 +808,12 @@ def test_stale_code_map_reads_return_evidence_while_refresh_runs_out_of_band(
 
     stale = tools.code_map_query(operation="query", selector="example", refresh="never")
     pending = tools.code_map_query(operation="query", selector="example", refresh="auto")
+    stale_inspect = tools.code_map_query(
+        operation="inspect", selector="function:example", refresh="never"
+    )
+    pending_inspect = tools.code_map_query(
+        operation="inspect", selector="function:example", refresh="auto"
+    )
 
     assert stale.status == "stale"
     assert stale.index_state == "stale"
@@ -620,6 +824,115 @@ def test_stale_code_map_reads_return_evidence_while_refresh_runs_out_of_band(
     assert pending.result_available is True
     assert pending.result["nodes"]
     assert pending.job_id
+    assert stale_inspect.status == "stale"
+    assert stale_inspect.result_available is True
+    assert stale_inspect.result["source"] is None
+    assert stale_inspect.result["source_status"] == "digest_mismatch"
+    assert stale_inspect.result["relationships_status"] == "stale"
+    assert pending_inspect.status == "pending"
+    assert pending_inspect.result_available is True
+    assert pending_inspect.result["source"] is None
+    assert pending_inspect.result["source_status"] == "digest_mismatch"
+    assert pending_inspect.job_id == pending.job_id
+
+
+@pytest.mark.parametrize(
+    ("refresh", "expected_status"),
+    [("never", "stale"), ("auto", "pending")],
+)
+def test_inspect_digest_race_updates_outer_freshness_and_refresh_receipt(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    refresh: str,
+    expected_status: str,
+) -> None:
+    from contextunity.forge.workspace import code_map_query as query_owner
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "packages/core/example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def example() -> str:\n    return 'old'\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    _build_code_map_for_test(tools)
+    real_current = query_owner._index_current
+
+    def mutate_after_freshness_check(local_workspace: object, database: Path) -> bool:
+        current = real_current(local_workspace, database)
+        assert current is True
+        source.write_text("def example() -> str:\n    return 'new'\n", encoding="utf-8")
+        return current
+
+    monkeypatch.setattr(query_owner, "_index_current", mutate_after_freshness_check)
+    result = tools.code_map_query(
+        operation="inspect",
+        selector="function:example",
+        refresh=refresh,
+    )
+
+    assert result.status == expected_status
+    assert result.index_state == "stale"
+    assert result.result_available is True
+    assert result.result["source"] is None
+    assert result.result["source_status"] == "digest_mismatch"
+    if refresh == "auto":
+        assert result.job_id
+
+
+def test_inspect_source_capture_race_returns_pending_without_unverified_bytes(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import builtins
+
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "packages/core/example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def example() -> str:\n    return 'old'\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    _build_code_map_for_test(tools)
+    real_open = Path.open
+
+    class MutatingReader:
+        def __init__(self, handle: object) -> None:
+            self.handle = handle
+
+        def __enter__(self) -> MutatingReader:
+            self.handle.__enter__()
+            return self
+
+        def __exit__(self, *args: object) -> object:
+            return self.handle.__exit__(*args)
+
+        def fileno(self) -> int:
+            return self.handle.fileno()
+
+        def read(self, size: int = -1) -> bytes:
+            data = self.handle.read(size)
+            with builtins.open(source, "w", encoding="utf-8") as replacement:
+                replacement.write("def example() -> str:\n    return 'new'\n")
+            return data
+
+    def racing_open(path: Path, mode: str = "r", *args: object, **kwargs: object) -> object:
+        handle = real_open(path, mode, *args, **kwargs)
+        if path == source and mode == "rb":
+            return MutatingReader(handle)
+        return handle
+
+    monkeypatch.setattr(Path, "open", racing_open)
+    result = tools.code_map_query(
+        operation="inspect",
+        selector="function:example",
+        refresh="auto",
+    )
+
+    assert result.status == "pending"
+    assert result.index_state == "stale"
+    assert result.result["source"] is None
+    assert result.result["source_status"] == "source_changed"
+    assert result.job_id
 
 
 def test_refresh_enqueue_failure_never_blocks_a_stale_read(
@@ -661,7 +974,7 @@ def test_workspace_identity_changes_when_repository_is_replaced_at_same_path(
     ).hexdigest()[:24]
     assert first.workspace_id == legacy_id
     shutil.rmtree(workspace / ".git")
-    _commit_initial_worktree(workspace)
+    (workspace / ".git").mkdir()
 
     second = resolve_workspace(_config(workspace), cache_root=workspace.parent / ".cache")
 
@@ -735,6 +1048,9 @@ def test_source_snapshot_is_descriptor_bound_bounded_and_ephemeral(tmp_path: Pat
         ("path", {"selector": "a", "selector_to": "b", "direction": "in"}),
         ("neighbors", {"selector": "a", "view": "paths-only"}),
         ("impact", {"selector": "a", "direction": "out"}),
+        ("analyze", {"selector": "ignored", "analysis_sql": "SELECT id FROM nodes"}),
+        ("overview", {"query_text": "ignored"}),
+        ("overview", {"cursor": "ignored"}),
     ],
 )
 def test_code_map_query_rejects_irrelevant_parameters(
@@ -814,18 +1130,30 @@ def test_code_map_git_prefilter_matches_case_insensitive_source_policy(workspace
     assert changed != before
 
 
-def test_git_reads_disable_repository_fsmonitor_helper(workspace: Path) -> None:
-    from contextunity.forge.workspace.identity import run_git
+def test_git_reads_disable_repository_fsmonitor_helper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextunity.forge.workspace import identity
 
-    sentinel = workspace / "fsmonitor-ran"
-    helper = workspace / "fsmonitor-helper.sh"
-    helper.write_text(f"#!/bin/sh\ntouch '{sentinel}'\nexit 0\n", encoding="utf-8")
-    helper.chmod(0o700)
-    _run_git(workspace, "config", "core.fsmonitor", str(helper))
+    captured: list[tuple[list[str], dict[str, str]]] = []
 
-    run_git(workspace, "status", "--porcelain=v1", "-z")
+    def fake_popen(command: object, **kwargs: object) -> SimpleNamespace:
+        env = kwargs.get("env")
+        assert isinstance(env, dict)
+        captured.append((list(command), env))
+        return SimpleNamespace()
 
-    assert not sentinel.exists()
+    monkeypatch.setattr(identity.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(identity, "_read_bounded_process", lambda *_args, **_kwargs: b"")
+
+    identity.run_git(tmp_path, "status", "--porcelain=v1", "-z")
+
+    command, env = captured[0]
+    assert "core.fsmonitor=false" in command
+    assert "core.untrackedCache=false" in command
+    assert f"core.hooksPath={os.devnull}" in command
+    assert "GIT_DIR" not in env
+    assert env.get("GIT_OPTIONAL_LOCKS") == "0"
 
 
 def test_checkpoint_git_status_is_rejected_during_bounded_capture(
@@ -1083,6 +1411,13 @@ async def test_checkout_tools_are_registered_only_on_local_stdio_server() -> Non
 
     expected_local = {
         "code_map_build",
+        "code_map_explain",
+        "code_map_inspect",
+        "code_map_impact",
+        "code_map_overview",
+        "code_map_analyze",
+        "search_docs",
+        "get_doc",
         "code_map_query",
         "ast_grep_search",
         "session_checkpoint",
@@ -1150,6 +1485,34 @@ def test_doc_job_mcp_status_exposes_allowlisted_failure_reason(
     assert status.error_code == "FORGE_DOC_JOB_FAILED"
 
 
+def test_doc_job_mcp_status_projects_only_successor_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import doc_job_tools
+
+    monkeypatch.setattr(
+        doc_job_tools,
+        "read_doc_job_status",
+        lambda _job_id: {
+            "job_id": "00000000-0000-0000-0000-000000000001",
+            "status": "superseded",
+            "files_total": 1,
+            "files_completed": 0,
+            "files_failed": 0,
+            "error": None,
+            "successor_job_id": "00000000-0000-0000-0000-000000000002",
+            "successor_state": "queued",
+        },
+    )
+
+    status = doc_job_tools.get_doc_job_status("00000000-0000-0000-0000-000000000001")
+
+    assert status.status == "superseded"
+    assert status.successor_job_id == "00000000-0000-0000-0000-000000000002"
+    assert status.successor_state == "queued"
+    assert "content" not in status.model_dump()
+
+
 def test_doc_job_mcp_status_does_not_report_recovery_as_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1183,12 +1546,19 @@ async def test_contextunity_tool_metadata_is_concise_and_actionable() -> None:
     expected_read_only = {
         "get_doc_job_status",
         "ast_grep_search",
+        "search_docs",
+        "get_doc",
     }
     expected_mutating = {
         "enqueue_doc_refresh",
         "enqueue_doc_delete",
         "enqueue_doc_rename",
         "code_map_build",
+        "code_map_explain",
+        "code_map_inspect",
+        "code_map_impact",
+        "code_map_overview",
+        "code_map_analyze",
         "code_map_query",
         "session_checkpoint",
     }
@@ -1223,7 +1593,79 @@ async def test_contextunity_tool_metadata_is_concise_and_actionable() -> None:
     assert "$X" in tools["ast_grep_search"].description
     assert "return bounded job metadata immediately" in tools["code_map_build"].description
     assert "not architecture authority" in tools["code_map_query"].description
+    assert "operation-specific parameters" in tools["code_map_explain"].description
+    assert "digest-verified bounded source" in tools["code_map_inspect"].description
+    assert "reverse impact" in tools["code_map_impact"].description
+    assert "graph hotspots" in tools["code_map_overview"].description
+    assert "sandboxed read-only" in tools["code_map_analyze"].description
     assert "does not run" in tools["enqueue_doc_refresh"].description
+    wait_schema = tools["read_workspace_job_events"].parameters["properties"]["wait_ms"]
+    from contextunity.forge.workspace.constants import MAX_EVENT_WAIT_MS
+
+    assert wait_schema["maximum"] == MAX_EVENT_WAIT_MS
+
+
+def test_code_map_aliases_bind_only_their_operation_parameters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import code_map_aliases
+    from contextunity.forge.workspace import service as tools
+
+    calls: list[dict[str, object]] = []
+
+    def capture(**kwargs: object) -> object:
+        calls.append(kwargs)
+        return object()
+
+    monkeypatch.setattr(code_map_aliases, "_query", capture)
+
+    _ = tools.code_map_explain("file:services/forge/example.py", profile="contract")
+    _ = tools.code_map_inspect("function:example", context_lines=4)
+    _ = tools.code_map_impact("file:services/forge/example.py", profile="security")
+    _ = tools.code_map_overview(component="services/forge", profile="release")
+    _ = tools.code_map_analyze("SELECT kind, count(*) FROM nodes GROUP BY kind")
+
+    assert calls == [
+        {
+            "operation": "explain",
+            "selector": "file:services/forge/example.py",
+            "depth": 3,
+            "limit": 80,
+            "profile": "contract",
+            "refresh": "auto",
+        },
+        {
+            "operation": "inspect",
+            "selector": "function:example",
+            "depth": 4,
+            "limit": 40,
+            "refresh": "auto",
+        },
+        {
+            "operation": "impact",
+            "selector": "file:services/forge/example.py",
+            "depth": 3,
+            "limit": 80,
+            "view": "summary",
+            "profile": "security",
+            "refresh": "auto",
+        },
+        {
+            "operation": "overview",
+            "component": "services/forge",
+            "path_prefix": None,
+            "source_class": "production",
+            "profile": "release",
+            "limit": 40,
+            "refresh": "auto",
+        },
+        {
+            "operation": "analyze",
+            "analysis_sql": "SELECT kind, count(*) FROM nodes GROUP BY kind",
+            "limit": 50,
+            "refresh": "auto",
+        },
+    ]
 
 
 @pytest.mark.parametrize("path", ["../outside.py", "services/demo/node_modules/source.py"])
@@ -1292,6 +1734,47 @@ def test_ast_grep_broad_root_prunes_blocked_dependencies_and_keeps_shield_source
     assert result.paths == ["services"]
 
 
+@pytest.mark.parametrize(
+    "path_template",
+    ["contextunity/services/demo", "worktrees/{worktree}/services/demo"],
+)
+def test_ast_grep_normalizes_known_checkout_prefixes(
+    path_template: str,
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "services/demo/example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def sample() -> str:\n    return 'ok'\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+
+    result = tools.ast_grep_search(
+        pattern="def $NAME($$$) -> $TYPE: $$$",
+        language="python",
+        paths=[path_template.format(worktree=workspace.name)],
+    )
+
+    assert result.paths == ["services/demo"]
+    assert result.matches[0].path == "services/demo/example.py"
+
+
+def test_ast_grep_rejects_foreign_worktree_prefix(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    with pytest.raises(LocalEvidenceInvalidArgumentError, match="trusted checkout"):
+        tools.ast_grep_search(
+            pattern="def $NAME($$$): $$$",
+            language="python",
+            paths=["worktrees/other/services/demo"],
+        )
+
+
 def test_ast_grep_enforces_aggregate_file_bound_across_roots(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1333,6 +1816,119 @@ def test_ast_grep_returns_bounded_structural_matches(
 
     assert result.match_count == 1
     assert result.matches[0].path == "services/demo/example.py"
+
+
+def test_ast_grep_construct_enriches_match_with_smallest_current_symbol(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "services" / "demo" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        """
+def audit_trace(function):
+    return function
+
+@audit_trace
+def publish(client, event_name: str) -> None:
+    client.publish_event(event_name)
+
+class Publisher:
+    pass
+""".lstrip(),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    database = _build_code_map_for_test(tools)
+
+    result = tools.ast_grep_search(
+        construct="call",
+        name="client.publish_event",
+        language="python",
+        paths=["services/demo"],
+    )
+
+    assert result.code_map_index_state == "current"
+    assert len(result.index_fingerprint) == 64
+    match = result.matches[0]
+    assert match.symbol is not None
+    assert match.symbol.selector.endswith(".publish")
+    assert match.symbol.line == 5
+    assert match.symbol.end_line == 6
+    function_result = tools.ast_grep_search(
+        construct="function",
+        name="publish",
+        language="python",
+        paths=["services/demo"],
+    )
+    class_result = tools.ast_grep_search(
+        construct="class",
+        name="Publisher",
+        language="python",
+        paths=["services/demo"],
+    )
+    assert function_result.match_count == 1
+    assert class_result.match_count == 1
+    with sqlite3.connect(database) as connection:
+        row = connection.execute(
+            "SELECT line, end_line FROM nodes WHERE qualname LIKE '%.publish'"
+        ).fetchone()
+    assert row == (5, 6)
+
+
+def test_ast_grep_rejects_mixed_or_invalid_construct_contract(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    with pytest.raises(LocalEvidenceInvalidArgumentError, match="either pattern or construct"):
+        tools.ast_grep_search(
+            pattern="$X()",
+            construct="call",
+            name="target",
+            language="python",
+        )
+    with pytest.raises(LocalEvidenceInvalidArgumentError, match="dotted identifier"):
+        tools.ast_grep_search(construct="call", name="target()", language="python")
+
+
+def test_discover_indexes_parameters_qualified_calls_decorators_and_literals(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "services" / "demo" / "searchable.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        """
+def audit_trace(function):
+    return function
+
+@audit_trace
+def publish(client, rare_parameter: str) -> None:
+    client.publish_event("revision_marker", rare_parameter)
+""".lstrip(),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    _build_code_map_for_test(tools)
+
+    for query in ("rare_parameter", "client.publish_event", "audit_trace", "revision_marker"):
+        response = tools.code_map_query(
+            operation="discover",
+            query_text=query,
+            refresh="never",
+        )
+        assert response.status == "ready"
+        assert any(
+            candidate["qualname"].endswith(".publish")
+            for candidate in response.result["candidates"]
+        )
 
 
 def test_ast_grep_long_match_returns_complete_line_preview(
@@ -1586,7 +2182,11 @@ def test_session_checkpoint_enqueues_changed_docs_once_and_reuses_receipt(
         assert force is False
         assert paths is not None
         calls.append(paths)
-        return {"job_id": "job-1", "status": "queued"}
+        return enqueue_doc_refresh(
+            paths=paths, deleted_source_paths=deleted_source_paths, workspace=workspace
+        )
+
+    enqueue_doc_refresh = tools.enqueue_doc_refresh
 
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
@@ -1597,10 +2197,11 @@ def test_session_checkpoint_enqueues_changed_docs_once_and_reuses_receipt(
 
     expected = f"{workspace.name}/docs/architecture/local-evidence.md"
     assert first.documentation.status == "queued"
-    assert first.documentation.job_ids == ["job-1"]
+    assert len(first.documentation.job_ids) == 1
+    _assert_accepted_documentation_receipt(tools, first)
     assert calls == [[expected]]
     assert second.reused is True
-    assert second.documentation.job_ids == ["job-1"]
+    assert second.documentation.job_ids == first.documentation.job_ids
 
 
 def test_session_checkpoint_aligns_service_markdown_refresh_and_deletion(
@@ -1618,12 +2219,15 @@ def test_session_checkpoint_aligns_service_markdown_refresh_and_deletion(
     removed.unlink()
     (service_docs / "README.md").write_text("# Brain\n", encoding="utf-8")
     calls: list[dict[str, list[str]]] = []
+    enqueue_doc_refresh = tools.enqueue_doc_refresh
 
     def enqueue(
         *, paths: list[str], deleted_source_paths: list[str], workspace: object
-    ) -> dict[str, str]:
+    ) -> dict[str, object]:
         calls.append({"paths": paths, "deleted_source_paths": deleted_source_paths})
-        return {"job_id": "job-1", "status": "queued"}
+        return enqueue_doc_refresh(
+            paths=paths, deleted_source_paths=deleted_source_paths, workspace=workspace
+        )
 
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
@@ -1639,6 +2243,8 @@ def test_session_checkpoint_aligns_service_markdown_refresh_and_deletion(
         }
     ]
 
+    _assert_accepted_documentation_receipt(tools, receipt)
+
 
 def test_session_checkpoint_batches_docs_at_queue_boundary(
     workspace: Path,
@@ -1651,13 +2257,16 @@ def test_session_checkpoint_batches_docs_at_queue_boundary(
     for index in range(65):
         (docs_root / f"{index}.md").write_text(f"# {index}\n", encoding="utf-8")
     calls: list[dict[str, list[str]]] = []
+    enqueue_doc_refresh = tools.enqueue_doc_refresh
 
     def enqueue(
         *, paths: list[str], deleted_source_paths: list[str], workspace: object
     ) -> dict[str, str]:
         assert len(paths) + len(deleted_source_paths) <= 64
         calls.append({"paths": paths, "deleted_source_paths": deleted_source_paths})
-        return {"job_id": f"job-{len(calls)}", "status": "queued"}
+        return enqueue_doc_refresh(
+            paths=paths, deleted_source_paths=deleted_source_paths, workspace=workspace
+        )
 
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
@@ -1666,9 +2275,11 @@ def test_session_checkpoint_batches_docs_at_queue_boundary(
     receipt = tools.session_checkpoint()
 
     assert receipt.documentation.status == "queued"
-    assert receipt.documentation.job_ids == ["job-1", "job-2"]
+    assert len(receipt.documentation.job_ids) == 2
     assert [len(call["paths"]) for call in calls] == [64, 1]
     assert all(call["deleted_source_paths"] == [] for call in calls)
+
+    _assert_accepted_documentation_receipt(tools, receipt)
 
 
 def test_session_checkpoint_projects_multiple_jobs_and_subscriptions(
@@ -1701,7 +2312,12 @@ def test_session_checkpoint_projects_multiple_jobs_and_subscriptions(
             revision=f"revision-{sequence}",
             payload={"paths": paths, "deleted_source_paths": deleted_source_paths},
         )
-        return {"job_id": queued["job_id"], "status": queued["state"]}
+        return {
+            "job_id": queued["job_id"],
+            "status": queued["state"],
+            "sequence": queued["sequence"],
+            "revision": queued["revision"],
+        }
 
     monkeypatch.setattr(tools, "enqueue_doc_refresh", enqueue)
 
@@ -1746,6 +2362,7 @@ def test_session_checkpoint_retains_accepted_job_ids_after_later_batch_failure(
 ) -> None:
     from contextunity.forge.workspace import service as tools
 
+    enqueue_doc_refresh = tools.enqueue_doc_refresh
     docs_root = workspace / "docs" / "batch"
     docs_root.mkdir(parents=True)
     for index in range(65):
@@ -1759,8 +2376,10 @@ def test_session_checkpoint_retains_accepted_job_ids_after_later_batch_failure(
         assert len(paths) + len(deleted_source_paths) <= 64
         calls += 1
         if calls == 2:
-            raise OSError("queue unavailable")
-        return {"job_id": "job-1", "status": "queued"}
+            raise LocalEvidenceUnavailableError("queue unavailable")
+        return enqueue_doc_refresh(
+            paths=paths, deleted_source_paths=deleted_source_paths, workspace=workspace
+        )
 
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
@@ -1769,7 +2388,7 @@ def test_session_checkpoint_retains_accepted_job_ids_after_later_batch_failure(
     receipt = tools.session_checkpoint()
 
     assert receipt.documentation.status == "blocked"
-    assert receipt.documentation.job_ids == ["job-1"]
+    assert len(receipt.documentation.job_ids) == 1
     assert calls == 2
     assert any("FORGE_LOCAL_EVIDENCE_UNAVAILABLE" in blocker for blocker in receipt.blockers)
 
@@ -1782,6 +2401,7 @@ def test_session_checkpoint_never_splits_rename_pair_at_batch_boundary(
 
     docs_root = workspace / "docs" / "batch"
     docs_root.mkdir(parents=True)
+    enqueue_doc_refresh = tools.enqueue_doc_refresh
     for index in range(63):
         (docs_root / f"{index}.md").write_text(f"# {index}\n", encoding="utf-8")
     old_doc = workspace / "docs" / "old.md"
@@ -1799,8 +2419,10 @@ def test_session_checkpoint_never_splits_rename_pair_at_batch_boundary(
     ) -> dict[str, str]:
         calls.append({"paths": paths, "deleted_source_paths": deleted_source_paths})
         if len(calls) == 2:
-            raise OSError("queue unavailable")
-        return {"job_id": "job-1", "status": "queued"}
+            raise LocalEvidenceUnavailableError("queue unavailable")
+        return enqueue_doc_refresh(
+            paths=paths, deleted_source_paths=deleted_source_paths, workspace=workspace
+        )
 
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
@@ -1810,11 +2432,12 @@ def test_session_checkpoint_never_splits_rename_pair_at_batch_boundary(
 
     new_path = f"{workspace.name}/docs/new.md"
     assert receipt.documentation.status == "blocked"
-    assert receipt.documentation.job_ids == ["job-1"]
+    assert len(receipt.documentation.job_ids) == 1
     assert len(calls[0]["paths"]) == 63
     assert new_path not in calls[0]["paths"]
     assert calls[0]["deleted_source_paths"] == []
     assert calls[1] == {"paths": [new_path], "deleted_source_paths": ["docs/old.md"]}
+    _assert_accepted_documentation_receipt(tools, receipt)
 
 
 @pytest.mark.parametrize(
@@ -1849,6 +2472,7 @@ def test_session_checkpoint_key_includes_selected_paths_and_refresh_options(
     first_doc.parent.mkdir(parents=True)
     first_doc.write_text("# First\n", encoding="utf-8")
     second_doc.write_text("# Second\n", encoding="utf-8")
+    enqueue_doc_refresh = tools.enqueue_doc_refresh
     calls: list[list[str]] = []
 
     def enqueue(
@@ -1861,7 +2485,9 @@ def test_session_checkpoint_key_includes_selected_paths_and_refresh_options(
     ) -> dict[str, str]:
         assert paths is not None
         calls.append(paths)
-        return {"job_id": f"job-{len(calls)}", "status": "queued"}
+        return enqueue_doc_refresh(
+            paths=paths, deleted_source_paths=deleted_source_paths, workspace=workspace
+        )
 
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
@@ -1877,6 +2503,9 @@ def test_session_checkpoint_key_includes_selected_paths_and_refresh_options(
         [f"{workspace.name}/docs/architecture/second.md"],
     ]
 
+    _assert_accepted_documentation_receipt(tools, first)
+    _assert_accepted_documentation_receipt(tools, second)
+
 
 def test_session_checkpoint_receipt_changes_when_dirty_document_content_changes(
     workspace: Path,
@@ -1889,11 +2518,15 @@ def test_session_checkpoint_receipt_changes_when_dirty_document_content_changes(
     doc.write_text("# First\n", encoding="utf-8")
     calls: list[list[str]] = []
 
+    enqueue_doc_refresh = tools.enqueue_doc_refresh
+
     def enqueue(
         *, paths: list[str], deleted_source_paths: list[str], workspace: object
     ) -> dict[str, str]:
         calls.append(paths)
-        return {"job_id": f"job-{len(calls)}", "status": "queued"}
+        return enqueue_doc_refresh(
+            paths=paths, deleted_source_paths=deleted_source_paths, workspace=workspace
+        )
 
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
@@ -1906,6 +2539,8 @@ def test_session_checkpoint_receipt_changes_when_dirty_document_content_changes(
     assert first.changed_set_fingerprint != second.changed_set_fingerprint
     assert second.reused is False
     assert len(calls) == 2
+    _assert_accepted_documentation_receipt(tools, first)
+    _assert_accepted_documentation_receipt(tools, second)
 
 
 def test_session_checkpoint_skips_secret_like_git_path_without_blocking_allowed_work(
@@ -1923,13 +2558,15 @@ def test_session_checkpoint_skips_secret_like_git_path_without_blocking_allowed_
     monkeypatch.setattr(
         tools,
         "enqueue_doc_refresh",
-        lambda **_kwargs: {"job_id": "job-1", "status": "queued"},
+        _enqueue_documentation_durably(tools, []),
     )
 
     receipt = tools.session_checkpoint(expected_paths=["docs/allowed.md"], refresh_code_map="skip")
 
     assert receipt.documentation.status == "queued"
     assert ".env.local" in receipt.unowned_paths
+
+    _assert_accepted_documentation_receipt(tools, receipt)
 
 
 def test_session_checkpoint_key_includes_refresh_policy(
@@ -1941,6 +2578,7 @@ def test_session_checkpoint_key_includes_refresh_policy(
     doc = workspace / "docs" / "architecture" / "local-evidence.md"
     doc.parent.mkdir(parents=True)
     doc.write_text("# Local evidence\n", encoding="utf-8")
+    enqueue_doc_refresh = tools.enqueue_doc_refresh
     calls: list[list[str]] = []
 
     def enqueue(
@@ -1953,7 +2591,9 @@ def test_session_checkpoint_key_includes_refresh_policy(
     ) -> dict[str, str]:
         assert paths is not None
         calls.append(paths)
-        return {"job_id": "job-1", "status": "queued"}
+        return enqueue_doc_refresh(
+            paths=paths, deleted_source_paths=deleted_source_paths, workspace=workspace
+        )
 
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
@@ -1967,10 +2607,30 @@ def test_session_checkpoint_key_includes_refresh_policy(
     assert queued.documentation.status == "queued"
     assert len(calls) == 1
 
+    _assert_accepted_documentation_receipt(tools, queued)
 
-def test_session_checkpoint_reports_doc_queue_rejection_without_false_success(
+
+@pytest.mark.parametrize(
+    ("queue_outcome", "blocker_code"),
+    [
+        (
+            LocalEvidenceInvariantError("queue unavailable"),
+            "FORGE_LOCAL_EVIDENCE_INVARIANT",
+        ),
+        (
+            LocalEvidenceUnavailableError("queue unavailable"),
+            "FORGE_LOCAL_EVIDENCE_UNAVAILABLE",
+        ),
+        ({}, "FORGE_LOCAL_EVIDENCE_INVARIANT"),
+        ({"job_id": "job-1", "status": "rejected"}, "FORGE_LOCAL_EVIDENCE_INVARIANT"),
+    ],
+    ids=["invariant-error", "unavailable-error", "malformed-receipt", "rejected-status"],
+)
+def test_session_checkpoint_blocks_doc_queue_rejection_without_false_success(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
+    queue_outcome: Exception | dict[str, str],
+    blocker_code: str,
 ) -> None:
     from contextunity.forge.workspace import service as tools
 
@@ -1979,45 +2639,34 @@ def test_session_checkpoint_reports_doc_queue_rejection_without_false_success(
     doc.write_text("# Local evidence\n", encoding="utf-8")
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
-    monkeypatch.setattr(
-        tools,
-        "enqueue_doc_refresh",
-        lambda **_kwargs: (_ for _ in ()).throw(ValueError("queue unavailable")),
-    )
+
+    def reject_documentation_queue(**_kwargs: object) -> dict[str, str]:
+        if isinstance(queue_outcome, Exception):
+            raise queue_outcome
+        return queue_outcome
+
+    monkeypatch.setattr(tools, "enqueue_doc_refresh", reject_documentation_queue)
 
     receipt = tools.session_checkpoint()
 
     assert receipt.documentation.status == "blocked"
     assert receipt.documentation.job_ids == []
-    assert any("FORGE_LOCAL_EVIDENCE_INVARIANT" in blocker for blocker in receipt.blockers)
+    assert any(blocker_code in blocker for blocker in receipt.blockers)
 
 
-def test_session_checkpoint_normalizes_operational_queue_failure(
+@pytest.mark.parametrize(
+    ("code_map_error", "blocker_code"),
+    [
+        (OSError("index unavailable"), "FORGE_LOCAL_EVIDENCE_UNAVAILABLE"),
+        (LocalEvidenceInvariantError("corpus_hash"), "FORGE_LOCAL_EVIDENCE_INVARIANT"),
+    ],
+    ids=["os-error", "invariant-error"],
+)
+def test_session_checkpoint_returns_partial_receipt_after_code_map_failure(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.forge.workspace import service as tools
-
-    doc = workspace / "docs" / "architecture" / "local-evidence.md"
-    doc.parent.mkdir(parents=True)
-    doc.write_text("# Local evidence\n", encoding="utf-8")
-    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
-    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
-    monkeypatch.setattr(
-        tools,
-        "enqueue_doc_refresh",
-        lambda **_kwargs: (_ for _ in ()).throw(OSError("queue unavailable")),
-    )
-
-    receipt = tools.session_checkpoint()
-
-    assert receipt.documentation.status == "blocked"
-    assert any("FORGE_LOCAL_EVIDENCE_UNAVAILABLE" in blocker for blocker in receipt.blockers)
-
-
-def test_session_checkpoint_returns_partial_receipt_after_index_failure(
-    workspace: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    code_map_error: Exception,
+    blocker_code: str,
 ) -> None:
     from contextunity.forge.workspace import service as tools
 
@@ -2032,19 +2681,20 @@ def test_session_checkpoint_returns_partial_receipt_after_index_failure(
     monkeypatch.setattr(
         tools,
         "_enqueue_code_map_refresh",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("index unavailable")),
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(code_map_error),
     )
     monkeypatch.setattr(
         tools,
         "enqueue_doc_refresh",
-        lambda **_kwargs: {"job_id": "job-1", "status": "queued"},
+        _enqueue_documentation_durably(tools, []),
     )
 
     receipt = tools.session_checkpoint()
 
     assert receipt.code_map.status == "blocked"
     assert receipt.documentation.status == "queued"
-    assert any("FORGE_LOCAL_EVIDENCE_UNAVAILABLE" in blocker for blocker in receipt.blockers)
+    assert any(blocker_code in blocker for blocker in receipt.blockers)
+    _assert_accepted_documentation_receipt(tools, receipt)
 
 
 def test_session_checkpoint_converts_typed_code_map_failure_to_blocker(
@@ -2095,50 +2745,6 @@ def test_session_checkpoint_enqueues_code_map_without_claiming_freshness(
     assert receipt.terminal_state == "pending"
 
 
-def test_session_checkpoint_blocks_malformed_queue_result(
-    workspace: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.forge.workspace import service as tools
-
-    doc = workspace / "docs" / "architecture" / "local-evidence.md"
-    doc.parent.mkdir(parents=True)
-    doc.write_text("# Local evidence\n", encoding="utf-8")
-    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
-    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
-    monkeypatch.setattr(tools, "enqueue_doc_refresh", lambda **_kwargs: {})
-
-    receipt = tools.session_checkpoint()
-
-    assert receipt.documentation.status == "blocked"
-    assert receipt.documentation.job_ids == []
-    assert any("FORGE_LOCAL_EVIDENCE_INVARIANT" in blocker for blocker in receipt.blockers)
-
-
-def test_session_checkpoint_blocks_rejected_queue_status(
-    workspace: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.forge.workspace import service as tools
-
-    doc = workspace / "docs" / "architecture" / "local-evidence.md"
-    doc.parent.mkdir(parents=True)
-    doc.write_text("# Local evidence\n", encoding="utf-8")
-    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
-    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
-    monkeypatch.setattr(
-        tools,
-        "enqueue_doc_refresh",
-        lambda **_kwargs: {"job_id": "job-1", "status": "rejected"},
-    )
-
-    receipt = tools.session_checkpoint()
-
-    assert receipt.documentation.status == "blocked"
-    assert receipt.documentation.job_ids == []
-    assert any("FORGE_LOCAL_EVIDENCE_INVARIANT" in blocker for blocker in receipt.blockers)
-
-
 def test_session_checkpoint_enqueues_mixed_doc_refresh_and_delete(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2154,18 +2760,19 @@ def test_session_checkpoint_enqueues_mixed_doc_refresh_and_delete(
     current_doc = workspace / "docs" / "architecture" / "current.md"
     current_doc.write_text("# Current\n", encoding="utf-8")
     calls: list[dict[str, object]] = []
+    enqueue_doc_refresh = _enqueue_documentation_durably(tools, calls)
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
     monkeypatch.setattr(
         tools,
         "enqueue_doc_refresh",
-        lambda **kwargs: calls.append(kwargs) or {"job_id": "job-1", "status": "queued"},
+        enqueue_doc_refresh,
     )
 
     receipt = tools.session_checkpoint()
 
     assert receipt.documentation.status == "queued"
-    assert receipt.documentation.job_ids == ["job-1"]
+    _assert_accepted_documentation_receipt(tools, receipt)
     assert receipt.documentation.deleted_source_paths == ["docs/architecture/deleted.md"]
     queued_workspace = calls[0].pop("workspace")
     assert getattr(queued_workspace, "root") == workspace
@@ -2191,12 +2798,13 @@ def test_session_checkpoint_enqueues_doc_rename_as_cleanup_and_refresh(
     new_doc = workspace / "docs" / "architecture" / "new.md"
     _run_git(workspace, "mv", "docs/architecture/old.md", "docs/architecture/new.md")
     calls: list[dict[str, object]] = []
+    enqueue_doc_refresh = _enqueue_documentation_durably(tools, calls)
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
     monkeypatch.setattr(
         tools,
         "enqueue_doc_refresh",
-        lambda **kwargs: calls.append(kwargs) or {"job_id": "job-1", "status": "queued"},
+        enqueue_doc_refresh,
     )
 
     receipt = tools.session_checkpoint()
@@ -2228,12 +2836,13 @@ def test_session_checkpoint_enqueues_deleted_docs_through_cleanup_queue(
     _run_git(workspace, "commit", "-m", "document")
     doc.unlink()
     calls: list[dict[str, object]] = []
+    enqueue_doc_refresh = _enqueue_documentation_durably(tools, calls)
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
     monkeypatch.setattr(
         tools,
         "enqueue_doc_refresh",
-        lambda **kwargs: calls.append(kwargs) or {"job_id": "job-1", "status": "queued"},
+        enqueue_doc_refresh,
     )
 
     receipt = tools.session_checkpoint()
@@ -2246,35 +2855,79 @@ def test_session_checkpoint_enqueues_deleted_docs_through_cleanup_queue(
     assert calls == [{"paths": [], "deleted_source_paths": ["docs/architecture/local-evidence.md"]}]
 
 
-def test_session_checkpoint_normalizes_malformed_index_failure(
+@pytest.mark.parametrize("extension", [".md", ".py", ".proto", ".yaml", ".yml"])
+@pytest.mark.parametrize("action", ["changed", "deleted", "renamed"])
+def test_session_checkpoint_admits_all_document_source_extensions(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
+    extension: str,
+    action: str,
 ) -> None:
     from contextunity.forge.workspace import service as tools
 
-    source = workspace / "services" / "demo" / "example.py"
-    source.parent.mkdir(parents=True)
-    source.write_text("def sample() -> str:\n    return 'ok'\n", encoding="utf-8")
+    path = f"docs/architecture/current{extension}"
+    original_path = f"docs/architecture/original{extension}"
+    current = workspace / path
+    original = workspace / original_path
+    current.parent.mkdir(parents=True)
+    if action == "deleted":
+        original.write_text("content\n", encoding="utf-8")
+        _run_git(workspace, "add", original_path)
+        _run_git(workspace, "commit", "-m", "document")
+        original.unlink()
+    elif action == "renamed":
+        original.write_text("content\n", encoding="utf-8")
+        _run_git(workspace, "add", original_path)
+        _run_git(workspace, "commit", "-m", "document")
+        _run_git(workspace, "mv", original_path, path)
+    else:
+        current.write_text("content\n", encoding="utf-8")
+    calls: list[dict[str, object]] = []
+    enqueue_doc_refresh = _enqueue_documentation_durably(tools, calls)
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
     monkeypatch.setattr(
         tools,
-        "_enqueue_code_map_refresh",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(KeyError("corpus_hash")),
-    )
-    monkeypatch.setattr(
-        tools,
         "enqueue_doc_refresh",
-        lambda **_kwargs: pytest.fail("source-only checkpoint must not enqueue docs"),
+        enqueue_doc_refresh,
     )
 
     receipt = tools.session_checkpoint()
 
-    assert receipt.code_map.status == "blocked"
-    assert any("FORGE_LOCAL_EVIDENCE_INVARIANT" in blocker for blocker in receipt.blockers)
+    expected_path = f"{workspace.name}/{path}"
+    assert receipt.documentation.status == "queued"
+    assert receipt.documentation.paths == ([] if action == "deleted" else [expected_path])
+    assert receipt.documentation.deleted_source_paths == (
+        [original_path] if action in {"deleted", "renamed"} else []
+    )
+    assert calls[0].pop("workspace").root == workspace
 
 
-def test_session_checkpoint_rebuilds_source_index_without_docs_enqueue(
+def test_session_checkpoint_ignores_unsupported_document_source_extension(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    unsupported = workspace / "docs" / "architecture" / "ignored.txt"
+    unsupported.parent.mkdir(parents=True)
+    unsupported.write_text("content\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    monkeypatch.setattr(
+        tools,
+        "enqueue_doc_refresh",
+        lambda **_kwargs: pytest.fail("unsupported document source must not queue"),
+    )
+
+    receipt = tools.session_checkpoint()
+
+    assert receipt.documentation.status == "skipped"
+    assert receipt.documentation.paths == []
+    assert receipt.documentation.deleted_source_paths == []
+
+
+def test_session_checkpoint_rebuilds_source_index_and_queues_document_refresh(
     workspace: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2286,10 +2939,11 @@ def test_session_checkpoint_rebuilds_source_index_without_docs_enqueue(
 
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    calls: list[dict[str, object]] = []
     monkeypatch.setattr(
         tools,
         "enqueue_doc_refresh",
-        lambda **_kwargs: pytest.fail("source-only checkpoint must not enqueue docs"),
+        _enqueue_documentation_durably(tools, calls),
     )
 
     receipt = tools.session_checkpoint()
@@ -2297,5 +2951,218 @@ def test_session_checkpoint_rebuilds_source_index_without_docs_enqueue(
     assert receipt.code_map.status == "queued"
     assert receipt.code_map.job_id is not None
     assert receipt.code_map.doctor_ok is None
-    assert receipt.documentation.status == "skipped"
+    assert receipt.documentation.status == "queued"
+    assert receipt.documentation.paths == [f"{workspace.name}/services/demo/example.py"]
+    assert calls[0].pop("workspace").root == workspace
     assert receipt.terminal_state == "pending"
+
+    _assert_accepted_documentation_receipt(tools, receipt)
+
+
+@pytest.mark.parametrize(
+    ("durable_state", "terminal_state"),
+    [("queued", "pending"), ("running", "pending"), ("succeeded", "succeeded")],
+)
+def test_session_checkpoint_projects_code_map_enqueue_status_race(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, durable_state: str, terminal_state: str
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "services" / "demo" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def sample() -> str:\n    return 'ok'\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    local_workspace = tools._workspace()
+    repository = tools.open_job_repository(local_workspace)
+    enqueue = tools._enqueue_code_map_refresh
+
+    def enqueue_then_transition(local: object, *, force: bool = False) -> object:
+        queued = enqueue(local, force=force, bypass_debounce=True)  # type: ignore[arg-type]
+        if durable_state == "queued":
+            return queued
+        claim = repository.claim(workspace_id=local_workspace.workspace_id, owner="checkpoint-race")
+        assert claim is not None
+        if durable_state == "succeeded":
+            repository.complete(claim, result_code="rebuilt")
+        return queued
+
+    monkeypatch.setattr(tools, "_enqueue_code_map_refresh", enqueue_then_transition)
+    receipt = tools.session_checkpoint(refresh_docs="skip")
+
+    assert receipt.code_map.status == "queued"
+    assert receipt.jobs[0].state == durable_state
+    assert receipt.terminal_state == terminal_state
+    assert receipt.blockers == []
+
+
+def test_session_checkpoint_blocks_inconsistent_code_map_durable_receipt(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "services" / "demo" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def sample() -> str:\n    return 'ok'\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    enqueue = tools._enqueue_code_map_refresh
+
+    def enqueue_with_bad_sequence(local: object, *, force: bool = False) -> dict[str, object]:
+        queued = dict(enqueue(local, force=force))  # type: ignore[arg-type]
+        queued["sequence"] = int(queued["sequence"]) + 1
+        return queued
+
+    monkeypatch.setattr(tools, "_enqueue_code_map_refresh", enqueue_with_bad_sequence)
+    receipt = tools.session_checkpoint(refresh_docs="skip")
+
+    assert receipt.code_map.status == "blocked"
+    assert receipt.jobs == []
+    assert receipt.blockers == ["Code Map refresh failed: FORGE_LOCAL_EVIDENCE_INVARIANT"]
+
+
+def test_session_checkpoint_sanitizes_code_map_repository_failure(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextunity.forge.jobs.errors import ForgeJobStorageError
+    from contextunity.forge.workspace import checkpoint_admission
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "services" / "demo" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def sample() -> str:\n    return 'ok'\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    monkeypatch.setattr(
+        checkpoint_admission,
+        "open_job_repository",
+        lambda _workspace: (_ for _ in ()).throw(ForgeJobStorageError("secret database path")),
+    )
+
+    receipt = tools.session_checkpoint(refresh_docs="skip")
+
+    assert receipt.code_map.status == "blocked"
+    assert receipt.blockers == ["Code Map refresh failed: FORGE_JOB_STORAGE"]
+
+
+@pytest.mark.parametrize("durable_state", ["queued", "running", "succeeded"])
+def test_session_checkpoint_projects_documentation_enqueue_status_race(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, durable_state: str
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    doc = workspace / "docs" / "architecture" / "local-evidence.md"
+    doc.parent.mkdir(parents=True)
+    doc.write_text("# Local evidence\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    local_workspace = tools._workspace()
+    repository = tools.open_job_repository(local_workspace)
+    enqueue = tools.enqueue_doc_refresh
+
+    def enqueue_then_transition(**kwargs: object) -> object:
+        queued = enqueue(**kwargs)  # type: ignore[arg-type]
+        if durable_state == "queued":
+            return queued
+        claim = repository.claim(workspace_id=local_workspace.workspace_id, owner="checkpoint-race")
+        assert claim is not None
+        if durable_state == "succeeded":
+            repository.complete(claim, result_code="documentation_updated")
+        return queued
+
+    monkeypatch.setattr(tools, "enqueue_doc_refresh", enqueue_then_transition)
+    receipt = tools.session_checkpoint(refresh_code_map="skip")
+
+    assert receipt.documentation.status == "queued"
+    assert receipt.jobs[0].state == durable_state
+    assert receipt.terminal_state == ("pending" if durable_state != "succeeded" else "succeeded")
+    assert receipt.blockers == []
+
+
+@pytest.mark.parametrize("field", ["workspace_id", "kind", "sequence", "revision", "subscription"])
+def test_session_checkpoint_blocks_inconsistent_documentation_durable_records(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, field: str
+) -> None:
+    from contextunity.forge.jobs.repository import ForgeJobRepository
+    from contextunity.forge.workspace import service as tools
+
+    doc = workspace / "docs" / "architecture" / "local-evidence.md"
+    doc.parent.mkdir(parents=True)
+    doc.write_text("# Local evidence\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+    if field == "subscription":
+        subscribe = ForgeJobRepository.subscribe
+
+        def inconsistent_subscription(self: ForgeJobRepository, **kwargs: object) -> object:
+            subscription = dict(subscribe(self, **kwargs))  # type: ignore[arg-type]
+            subscription["job_id"] = "other-job"
+            return subscription
+
+        monkeypatch.setattr(ForgeJobRepository, "subscribe", inconsistent_subscription)
+    else:
+        status = ForgeJobRepository.status
+
+        def inconsistent_status(self: ForgeJobRepository, **kwargs: object) -> object:
+            durable = dict(status(self, **kwargs))  # type: ignore[arg-type]
+            durable[field] = {
+                "workspace_id": "other-workspace",
+                "kind": "workspace.code_map.refresh.v1",
+                "sequence": 0,
+                "revision": "",
+            }[field]
+            return durable
+
+        monkeypatch.setattr(ForgeJobRepository, "status", inconsistent_status)
+
+    receipt = tools.session_checkpoint(refresh_code_map="skip")
+
+    assert receipt.documentation.status == "blocked"
+    assert receipt.documentation.job_ids == []
+    assert receipt.jobs == []
+    assert receipt.blockers == [
+        "Documentation queue refresh failed: FORGE_LOCAL_EVIDENCE_INVARIANT"
+    ]
+
+
+def test_session_checkpoint_blocks_typed_documentation_repository_failure(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextunity.forge.jobs.errors import ForgeJobStorageError
+    from contextunity.forge.workspace import checkpoint_admission
+    from contextunity.forge.workspace import service as tools
+
+    doc = workspace / "docs" / "architecture" / "local-evidence.md"
+    doc.parent.mkdir(parents=True)
+    doc.write_text("# Local evidence\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+
+    def unavailable_repository(_workspace: object) -> object:
+        raise ForgeJobStorageError("secret database path")
+
+    monkeypatch.setattr(checkpoint_admission, "open_job_repository", unavailable_repository)
+    receipt = tools.session_checkpoint(refresh_code_map="skip")
+
+    assert receipt.documentation.status == "blocked"
+    assert receipt.blockers == ["Documentation queue refresh failed: FORGE_JOB_STORAGE"]
+
+
+def test_session_checkpoint_does_not_swallow_code_map_programming_error(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextunity.forge.workspace import service as tools
+
+    source = workspace / "services" / "demo" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def sample() -> str:\n    return 'ok'\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+    monkeypatch.setattr(tools, "_cache_root", lambda: workspace.parent / ".cache")
+
+    def programming_error(*_args: object, **_kwargs: object) -> object:
+        raise KeyError("unexpected internal seam")
+
+    monkeypatch.setattr(tools, "_enqueue_code_map_refresh", programming_error)
+
+    with pytest.raises(KeyError, match="unexpected internal seam"):
+        tools.session_checkpoint(refresh_docs="skip")

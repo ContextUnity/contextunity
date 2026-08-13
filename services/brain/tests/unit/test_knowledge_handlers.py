@@ -285,6 +285,8 @@ async def test_search_cells_returns_ranked_canonical_projection(
             "summary": {
                 "decision": "applied",
                 "effective_scope": {"mode": "tenant"},
+                "ranking_mode": "lexical",
+                "degraded_reason": "vector_backend_unavailable",
             },
         },
     ]
@@ -334,6 +336,8 @@ async def test_empty_search_still_returns_one_applied_summary(
                     "path": "system.blueprints",
                     "max_depth": 2,
                 },
+                "ranking_mode": "lexical",
+                "degraded_reason": "vector_backend_unavailable",
             },
         }
     ]

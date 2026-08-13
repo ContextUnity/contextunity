@@ -3,15 +3,27 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Literal
 
 from contextunity.core.types import JsonDict
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from contextunity.forge.jobs.contracts import JobState
 
 CodeMapIndexState = Literal["current", "stale", "missing", "invalid"]
+
+_SELECTOR_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"
+_SELECTOR_MODULE_TOKEN = rf"{_SELECTOR_IDENTIFIER}(?:\.{_SELECTOR_IDENTIFIER})*"
+_SELECTOR_NAME_TOKEN = r"[A-Za-z_][A-Za-z0-9_.-]*"
+_REPLACEMENT_SELECTOR_TOKEN_PATTERNS = {
+    "module": _SELECTOR_MODULE_TOKEN,
+    "symbol": _SELECTOR_MODULE_TOKEN,
+    "import": _SELECTOR_MODULE_TOKEN,
+    "entrypoint": _SELECTOR_NAME_TOKEN,
+    "config": _SELECTOR_NAME_TOKEN,
+}
 
 
 class _StrictModel(BaseModel):
@@ -78,6 +90,148 @@ class CodeMapStaleResult(_StrictModel):
 CodeMapQueryResponse = CodeMapQueryResult | CodeMapPendingResult | CodeMapStaleResult
 
 
+DiscoveryReason = Literal[
+    "exact_identifier",
+    "qualified_identifier",
+    "all_terms",
+    "partial_terms",
+    "path_term",
+    "production_class",
+    "test_class",
+]
+DiscoveryIncompleteReason = Literal[
+    "excluded_files",
+    "pruned_directories",
+    "parse_errors",
+    "generated_excluded",
+]
+
+
+class CodeMapDiscoveryCandidate(_StrictModel):
+    public_node_id: str
+    selector: str
+    kind: str
+    name: str
+    qualname: str
+    path: str
+    line: int = Field(ge=1)
+    source_class: Literal["production", "test"]
+    bm25_score_micros: int
+    match_reasons: list[DiscoveryReason] = Field(max_length=8)
+
+
+class CodeMapDiscoveryResponse(_StrictModel):
+    candidates: list[CodeMapDiscoveryCandidate] = Field(max_length=100)
+    total: int = Field(ge=0)
+    page_state: Literal["results", "empty", "exhausted"]
+    next_cursor: str | None = Field(default=None, max_length=2048)
+    truncated: bool
+    index_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    corpus_status: Literal["complete", "incomplete"]
+    incomplete_reasons: list[DiscoveryIncompleteReason]
+
+
+class RemovalForbidden(_StrictModel):
+    kind: Literal["module_path", "symbol", "import", "entrypoint", "config"]
+    value: str = Field(min_length=1, max_length=512)
+    replacement_selector: str = Field(min_length=1, max_length=512)
+
+    @model_validator(mode="after")
+    def validate_replacement_selector(self) -> "RemovalForbidden":
+        expected = {
+            "module_path": "module",
+            "symbol": "symbol",
+            "import": "import",
+            "entrypoint": "entrypoint",
+            "config": "config",
+        }[self.kind]
+        prefix, separator, value = self.replacement_selector.partition(":")
+        if not separator or prefix != expected or not value:
+            raise ValueError(f"{self.kind} requires a {expected}: replacement selector")
+        if not re.fullmatch(_REPLACEMENT_SELECTOR_TOKEN_PATTERNS[expected], value):
+            raise ValueError(f"{self.kind} replacement selector token is invalid")
+        return self
+
+
+class RemovalProofRequest(_StrictModel):
+    baseline_revision: str = Field(pattern=r"^[0-9a-f]{40}$")
+    corpus_paths: list[str] = Field(min_length=1, max_length=32)
+    forbidden: list[RemovalForbidden] = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_corpus_paths(self) -> "RemovalProofRequest":
+        from pathlib import PurePosixPath
+
+        for raw in self.corpus_paths:
+            path = PurePosixPath(raw)
+            if not raw or len(raw) > 512 or path.is_absolute() or ".." in path.parts:
+                raise ValueError("corpus path must be a bounded repository-relative path")
+        return self
+
+
+class RemovalDimension(_StrictModel):
+    name: Literal["graph", "residual", "git", "replacement", "corpus"]
+    status: Literal[
+        "passed",
+        "failed",
+        "not_found",
+        "incomplete",
+        "truncated",
+        "unresolved",
+        "fingerprint_changed",
+    ]
+    finding_count: int = Field(ge=0)
+
+
+class RemovalFinding(_StrictModel):
+    dimension: str | None = None
+    kind: str
+    value: str
+    path: str | None = None
+    line: int | None = Field(default=None, ge=1)
+    evidence: str | None = None
+
+
+class RemovalReplacement(_StrictModel):
+    selector: str
+    status: Literal["resolved", "unresolved", "ambiguous"]
+
+
+class RemovalProofResponse(_StrictModel):
+    outcome: Literal[
+        "static_absence_proven",
+        "unresolved",
+        "not_found_in_graph",
+        "incomplete_corpus",
+        "truncated",
+        "replacement_unproven",
+    ]
+    baseline_revision: str = Field(pattern=r"^[0-9a-f]{40}$")
+    worktree_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    corpus_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    dimensions: list[RemovalDimension]
+    findings: list[RemovalFinding]
+    replacements: list[RemovalReplacement]
+    excluded_count: int = Field(ge=0)
+    generated_count: int = Field(ge=0)
+    parse_failed_count: int = Field(ge=0)
+    truncated: bool
+
+    @model_validator(mode="after")
+    def validate_proven_state(self) -> "RemovalProofResponse":
+        if self.outcome == "static_absence_proven" and (
+            self.truncated
+            or self.excluded_count
+            or self.generated_count
+            or self.parse_failed_count
+            or any(item.status != "passed" for item in self.dimensions)
+            or self.findings
+            or any(item.status != "resolved" for item in self.replacements)
+        ):
+            raise ValueError("static absence requires complete clean evidence")
+        return self
+
+
 class WorkspaceJobStatus(_StrictModel):
     """Bounded public projection of one Forge maintenance job."""
 
@@ -120,6 +274,18 @@ class WorkspaceJobEvents(_StrictModel):
     next_cursor: int = Field(ge=0)
 
 
+class AstGrepSymbol(_StrictModel):
+    """Exact current Code Map symbol enclosing one structural match."""
+
+    selector: str
+    kind: str
+    name: str
+    qualname: str
+    path: str
+    line: int = Field(ge=1)
+    end_line: int = Field(ge=1)
+
+
 class AstGrepMatch(_StrictModel):
     """One bounded structural match under the trusted checkout."""
 
@@ -130,6 +296,7 @@ class AstGrepMatch(_StrictModel):
     end_column: int = Field(ge=0)
     text: str
     text_truncated: bool
+    symbol: AstGrepSymbol | None = None
 
 
 class AstGrepResult(_StrictModel):
@@ -140,6 +307,8 @@ class AstGrepResult(_StrictModel):
     paths: list[str]
     match_count: int = Field(ge=0)
     truncated: bool
+    code_map_index_state: CodeMapIndexState
+    index_fingerprint: str
     matches: list[AstGrepMatch]
 
 

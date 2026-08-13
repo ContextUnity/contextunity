@@ -9,11 +9,18 @@ import uuid
 
 from contextunity.core.types import JsonDict
 
-from .contracts import ALLOWED_JOB_KINDS, COALESCIBLE_JOB_KINDS, ClaimedJob, EnqueueResult
+from .contracts import (
+    ALLOWED_JOB_KINDS,
+    COALESCIBLE_JOB_KINDS,
+    ClaimedJob,
+    EnqueueResult,
+    SuccessorReplacementResult,
+)
 from .errors import ForgeJobCapacityError, ForgeJobConflictError, ForgeJobInvalidArgumentError
 from .repository_contract import (
     MAX_ACTIVE_JOBS,
     MAX_PAYLOAD_BYTES,
+    EnqueuePolicy,
     _job_state,
     _resource_hash,
     validate_text,
@@ -31,6 +38,7 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
         revision: str,
         payload: JsonDict,
         max_attempts: int = 3,
+        policy: EnqueuePolicy | None = None,
     ) -> EnqueueResult:
         workspace_id = validate_text(workspace_id, label="workspace ID", maximum=64)
         if kind not in ALLOWED_JOB_KINDS:
@@ -42,9 +50,11 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         if len(encoded.encode()) > MAX_PAYLOAD_BYTES:
             raise ForgeJobInvalidArgumentError("Forge job payload exceeds its byte bound")
-        now = time.time()
+        enqueue_policy = policy or EnqueuePolicy()
+        enqueue_policy.validate()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            now = time.time()
             connection.execute(
                 "DELETE FROM forge_job_subscriptions WHERE expires_at <= ?",
                 (now,),
@@ -63,6 +73,21 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
             ).fetchall()
             for row in existing:
                 if row["revision"] == revision:
+                    if row["state"] == "queued":
+                        first_requested_at = float(row["first_requested_at"])
+                        ready_at = (
+                            now
+                            if enqueue_policy.immediately_eligible
+                            else min(
+                                first_requested_at + enqueue_policy.max_delay_seconds,
+                                now + enqueue_policy.quiet_delay_seconds,
+                            )
+                        )
+                        connection.execute(
+                            "UPDATE forge_jobs SET ready_at=?,last_requested_at=?,updated_at=? "
+                            "WHERE job_id=? AND state='queued'",
+                            (ready_at, now, now, row["job_id"]),
+                        )
                     return {
                         "job_id": str(row["job_id"]),
                         "state": _job_state(row["state"]),
@@ -75,6 +100,7 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                 if kind in COALESCIBLE_JOB_KINDS
                 else None
             )
+            first_requested_at = float(existing[0]["first_requested_at"]) if existing else now
             if queued is not None:
                 connection.execute(
                     "UPDATE forge_jobs SET state='superseded',updated_at=?,"
@@ -92,13 +118,22 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                 ).fetchone()[0]
             )
             admission_seq = self._next_admission_seq(connection, workspace_id)
+            ready_at = (
+                now
+                if enqueue_policy.immediately_eligible
+                else min(
+                    first_requested_at + enqueue_policy.max_delay_seconds,
+                    now + enqueue_policy.quiet_delay_seconds,
+                )
+            )
             job_id = str(uuid.uuid4())
             resource_key_hash = _resource_hash(resource_key)
             connection.execute(
                 "INSERT INTO forge_jobs "
                 "(job_id,workspace_id,kind,resource_key,resource_key_hash,revision,sequence,"
-                "admission_seq,state,payload_json,max_attempts,created_at,updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?,'queued',?,?,?,?)",
+                "admission_seq,state,payload_json,max_attempts,ready_at,first_requested_at,"
+                "last_requested_at,created_at,updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?)",
                 (
                     job_id,
                     workspace_id,
@@ -110,6 +145,9 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                     admission_seq,
                     encoded,
                     max_attempts,
+                    ready_at,
+                    first_requested_at,
+                    now,
                     now,
                     now,
                 ),
@@ -134,19 +172,39 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
         *,
         revision: str,
         payload: JsonDict,
-    ) -> EnqueueResult:
+        policy: EnqueuePolicy | None = None,
+        candidate_plan_digest: str | None = None,
+    ) -> SuccessorReplacementResult:
         """Atomically supersede one fenced claim and admit its latest revision."""
         revision = validate_text(revision, label="revision", maximum=128)
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         if len(encoded.encode()) > MAX_PAYLOAD_BYTES:
             raise ForgeJobInvalidArgumentError("Forge job payload exceeds its byte bound")
-        now = time.time()
+        enqueue_policy = policy or EnqueuePolicy()
+        enqueue_policy.validate()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            now = time.time()
             current = connection.execute(
                 "SELECT * FROM forge_jobs WHERE job_id=?",
                 (claim["job_id"],),
             ).fetchone()
+            if current is not None and current["state"] == "superseded":
+                successor_id = current["successor_job_id"]
+                if successor_id is not None:
+                    successor = connection.execute(
+                        "SELECT * FROM forge_jobs WHERE job_id=? AND revision=?",
+                        (successor_id, revision),
+                    ).fetchone()
+                    if successor is not None:
+                        return {
+                            "job_id": str(successor["job_id"]),
+                            "state": _job_state(successor["state"]),
+                            "deduplicated": True,
+                            "sequence": int(successor["sequence"]),
+                            "revision": revision,
+                            "outcome": "admitted",
+                        }
             if (
                 current is None
                 or current["state"] != "running"
@@ -155,6 +213,21 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                 or float(current["lease_expires_at"] or 0) <= now
             ):
                 raise ForgeJobConflictError()
+            if candidate_plan_digest is not None:
+                candidate_plan_digest = validate_text(
+                    candidate_plan_digest,
+                    label="candidate plan digest",
+                    maximum=128,
+                )
+                if current["plan_digest"] in {None, candidate_plan_digest}:
+                    return {
+                        "job_id": str(current["job_id"]),
+                        "state": _job_state(current["state"]),
+                        "deduplicated": True,
+                        "sequence": int(current["sequence"]),
+                        "revision": str(current["revision"]),
+                        "outcome": "same_plan",
+                    }
             existing = connection.execute(
                 "SELECT * FROM forge_jobs WHERE workspace_id=? AND kind=? AND resource_key=? "
                 "AND revision=? AND state IN ('queued','running') AND job_id<>? "
@@ -167,13 +240,20 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                     claim["job_id"],
                 ),
             ).fetchone()
-            connection.execute(
-                "UPDATE forge_jobs SET state='superseded',lease_owner=NULL,lease_expires_at=NULL,"
-                "result_code='newer_revision',updated_at=? WHERE job_id=?",
-                (now, claim["job_id"]),
-            )
-            self._event(connection, current, "superseded", now, result_code="newer_revision")
             if existing is not None:
+                connection.execute(
+                    "UPDATE forge_jobs SET state='superseded',lease_owner=NULL,"
+                    "lease_expires_at=NULL,"
+                    "result_code='newer_revision',successor_job_id=?,updated_at=? WHERE job_id=?",
+                    (existing["job_id"], now, claim["job_id"]),
+                )
+                self._event(connection, current, "superseded", now, result_code="newer_revision")
+                if existing["state"] == "queued" and enqueue_policy.recovery_continuation:
+                    connection.execute(
+                        "UPDATE forge_jobs SET ready_at=?,updated_at=? "
+                        "WHERE job_id=? AND state='queued'",
+                        (now, now, existing["job_id"]),
+                    )
                 result: EnqueueResult = {
                     "job_id": str(existing["job_id"]),
                     "state": _job_state(existing["state"]),
@@ -182,7 +262,7 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                     "revision": revision,
                 }
                 self._prune(connection, now)
-                return result
+                return {**result, "outcome": "admitted"}
             queued = connection.execute(
                 "SELECT * FROM forge_jobs WHERE workspace_id=? AND kind=? AND resource_key=? "
                 "AND state='queued'",
@@ -203,12 +283,22 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                 ).fetchone()[0]
             )
             admission_seq = self._next_admission_seq(connection, claim["workspace_id"])
+            first_requested_at = float(current["first_requested_at"])
+            ready_at = (
+                now
+                if enqueue_policy.immediately_eligible
+                else min(
+                    first_requested_at + enqueue_policy.max_delay_seconds,
+                    now + enqueue_policy.quiet_delay_seconds,
+                )
+            )
             job_id = str(uuid.uuid4())
             connection.execute(
                 "INSERT INTO forge_jobs "
                 "(job_id,workspace_id,kind,resource_key,resource_key_hash,revision,sequence,"
-                "admission_seq,state,payload_json,max_attempts,created_at,updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?, 'queued',?,?,?,?)",
+                "admission_seq,state,payload_json,max_attempts,ready_at,first_requested_at,"
+                "last_requested_at,created_at,updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?, 'queued',?,?,?,?,?,?,?)",
                 (
                     job_id,
                     claim["workspace_id"],
@@ -220,6 +310,9 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                     admission_seq,
                     encoded,
                     claim["max_attempts"],
+                    ready_at,
+                    first_requested_at,
+                    now,
                     now,
                     now,
                 ),
@@ -228,6 +321,12 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                 "SELECT * FROM forge_jobs WHERE job_id=?", (job_id,)
             ).fetchone()
             assert successor is not None
+            connection.execute(
+                "UPDATE forge_jobs SET state='superseded',lease_owner=NULL,lease_expires_at=NULL,"
+                "result_code='newer_revision',successor_job_id=?,updated_at=? WHERE job_id=?",
+                (job_id, now, claim["job_id"]),
+            )
+            self._event(connection, current, "superseded", now, result_code="newer_revision")
             self._event(connection, successor, "queued", now)
             result = {
                 "job_id": job_id,
@@ -237,4 +336,4 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                 "revision": revision,
             }
             self._prune(connection, now)
-            return result
+            return {**result, "outcome": "admitted"}

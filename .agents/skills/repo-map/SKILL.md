@@ -15,7 +15,6 @@ Generated companion artifacts:
 
 - `docs/reference/api/index.md`
 - `docs/reference/api/{packages-core,packages-cli,services-brain,services-router,services-shield,services-forge,services-worker}.md`
-- `../planner/.config/index/api.json`
 
 ## Regenerate
 
@@ -36,7 +35,5 @@ python contextunity/.agents/skills/griffe-api-docs/scripts/generate_api_docs.py
 - Keep `docs/repo_map.txt` short and component-oriented.
 - Do not use ad-hoc LLM-generated repo maps as canonical artifacts.
 - Keep generated API reference in `docs/reference/api`, because it documents this repository.
-- Keep `../planner/.config/index/api.json` as machine-readable agent index
-  state.
 - Exclude generated protobuf stubs, migrations, egg-info, caches, static/vendor assets, and minified bundles.
 - After regeneration, sanity-check `docs/repo_map.txt` and `docs/reference/api/index.md`.

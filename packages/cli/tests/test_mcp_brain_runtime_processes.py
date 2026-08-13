@@ -128,7 +128,12 @@ def test_sigterm_releases_final_brain_lease(
     worker_stopped = tmp_path / "worker-stopped"
 
     class _Lease:
+        lease_id = "test-write-lease"
         write_enabled = True
+
+        @staticmethod
+        def runtime_alive() -> bool:
+            return True
 
         def release(self) -> None:
             released.write_text("released\n")
@@ -141,7 +146,10 @@ def test_sigterm_releases_final_brain_lease(
         cli_config,
         "get_cli_config",
         lambda: SimpleNamespace(
-            forge=SimpleNamespace(mcp_brain_runtime_dir=tmp_path, mcp_doc_embeddings_enabled=False)
+            forge=SimpleNamespace(
+                mcp_brain_runtime_dir=tmp_path,
+                mcp_brain_read_deadline_ms=30_000,
+            )
         ),
     )
     monkeypatch.setattr(runtime_env, "local_mcp_brain_url", lambda: "127.0.0.1:50151")
@@ -157,7 +165,7 @@ def test_sigterm_releases_final_brain_lease(
         },
     )
     docs_worker = SimpleNamespace(poll=lambda: None)
-    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env: docs_worker)
+    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env: (docs_worker, "active"))
     monkeypatch.setattr(
         mcp,
         "_terminate_docs_worker",

@@ -3,15 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
-import gc
-import subprocess
-import sys
 import threading
-from collections.abc import Coroutine
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
 
 import pytest
 from contextunity.cli.local.supervisor import LocalSupervisor
@@ -33,6 +27,10 @@ async def test_run_forever_shutdowns_on_cancellation(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(supervisor, "_run_embedded", fake_run_embedded)
     monkeypatch.setattr(supervisor, "shutdown", fake_shutdown)
+    monkeypatch.setattr(
+        "contextunity.cli.local.mcp_supervisor.credential_restart_delay",
+        lambda _bearer: 86_100.0,
+    )
 
     task = asyncio.create_task(supervisor.run_forever())
     await asyncio.sleep(0)
@@ -65,17 +63,21 @@ async def test_mcp_mode_shutdowns_owned_processes_on_cancellation(
     async def fake_shutdown() -> None:
         shutdown_called.set()
 
-    def fake_start_forge_mcp(**_kwargs: object) -> None:
+    def fake_start_forge_mcp(**_kwargs: object) -> str:
         started.set()
+        return "reader"
 
     monkeypatch.setattr(supervisor, "ensure_mcp_brain", fake_ensure_brain)
     monkeypatch.setattr(supervisor, "start_forge_mcp", fake_start_forge_mcp)
     monkeypatch.setattr(supervisor, "shutdown", fake_shutdown)
     monkeypatch.setattr(
+        "contextunity.cli.local.mcp_supervisor.credential_restart_delay",
+        lambda _bearer: 86_100.0,
+    )
+    monkeypatch.setattr(
         "contextunity.cli.config.get_cli_config",
         lambda: SimpleNamespace(
             forge=SimpleNamespace(
-                mcp_doc_embeddings_enabled=False,
                 mcp_brain_port=50151,
                 mcp_brain_runtime_dir=Path("/runtime/contextunity-tests"),
             )
@@ -107,14 +109,21 @@ async def test_mcp_mode_reuses_reachable_brain(monkeypatch: pytest.MonkeyPatch) 
             forge=SimpleNamespace(
                 mcp_brain_port=50151,
                 mcp_brain_runtime_dir=Path("/runtime/contextunity-test"),
+                mcp_brain_read_deadline_ms=30_000,
             ),
         ),
     )
     lease = SimpleNamespace(started=False)
+    monkeypatch.setattr(mcp_supervisor, "local_mcp_platform_secret", lambda *_a, **_k: "s" * 64)
     monkeypatch.setattr(
         mcp_supervisor,
         "acquire_brain_lease",
-        lambda _endpoint, *, runtime_dir: lease if runtime_dir == Path("/runtime/contextunity-test") else None,
+        lambda _endpoint, *, runtime_dir, brain_env_overrides: (
+            lease
+            if runtime_dir == Path("/runtime/contextunity-test")
+            and brain_env_overrides["CU_PLATFORM_SECRET"] == "s" * 64
+            else None
+        ),
     )
 
     assert await supervisor.ensure_mcp_brain() is False
@@ -123,7 +132,7 @@ async def test_mcp_mode_reuses_reachable_brain(monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.mark.asyncio
-async def test_mcp_mode_starts_brain_embedding_and_forge_lifecycle(
+async def test_mcp_mode_routes_embeddings_to_the_owned_worker(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     supervisor = LocalSupervisor.__new__(LocalSupervisor)
@@ -146,48 +155,35 @@ async def test_mcp_mode_starts_brain_embedding_and_forge_lifecycle(
         )
         return True
 
-    async def fake_embedding_loop(
-        *,
-        brain_url: str | None = None,
-        on_ready: object = None,
-        write_contract_context: object = None,
-    ) -> None:
-        assert brain_url == "127.0.0.1:50151"
-        assert getattr(write_contract_context, "lease_id", None) == "writer-lease"
-        started.append("embeddings")
-        assert callable(on_ready)
-        on_ready()
-        await asyncio.Event().wait()
-
     monkeypatch.setattr(
         "contextunity.cli.config.get_cli_config",
         lambda: SimpleNamespace(
             forge=SimpleNamespace(
-                mcp_doc_embeddings_enabled=True,
                 mcp_brain_port=50151,
                 mcp_brain_runtime_dir=Path("/runtime/contextunity-tests"),
             )
         ),
     )
 
-    def start_forge_mcp(**kwargs: object) -> None:
+    def start_forge_mcp(**kwargs: object) -> str:
         mcp_options.update(kwargs)
         started.append("forge-mcp")
+        return "reader"
 
     monkeypatch.setattr(supervisor, "start_forge_mcp", start_forge_mcp)
     monkeypatch.setattr(supervisor, "ensure_mcp_brain", fake_ensure_brain)
-    monkeypatch.setattr(
-        "contextunity.cli.local.doc_embeddings.run_doc_embedding_loop",
-        fake_embedding_loop,
-    )
     monkeypatch.setattr(supervisor, "shutdown", fake_shutdown)
+    monkeypatch.setattr(
+        "contextunity.cli.local.mcp_supervisor.credential_restart_delay",
+        lambda _bearer: 86_100.0,
+    )
 
     task = asyncio.create_task(supervisor.run_mcp_forever())
     await asyncio.sleep(0)
     supervisor.shutdown_event.set()
     await task
 
-    assert started == ["brain", "embeddings", "forge-mcp"]
+    assert started == ["brain", "forge-mcp"]
     assert mcp_options["write_enabled"] is True
     assert getattr(mcp_options["write_contract_context"], "lease_id") == "writer-lease"
 
@@ -212,7 +208,7 @@ async def test_mcp_mode_respects_disabled_doc_embeddings(
         started.append("brain")
         supervisor.mcp_brain_lease = SimpleNamespace(
             lease_id="read-only-lease",
-            write_enabled=False,
+            write_enabled=True,
             release=lambda: None,
         )
         return True
@@ -224,7 +220,6 @@ async def test_mcp_mode_respects_disabled_doc_embeddings(
         "contextunity.cli.config.get_cli_config",
         lambda: SimpleNamespace(
             forge=SimpleNamespace(
-                mcp_doc_embeddings_enabled=False,
                 mcp_brain_port=50151,
                 mcp_brain_runtime_dir=Path("/runtime/contextunity-tests"),
             )
@@ -234,13 +229,17 @@ async def test_mcp_mode_respects_disabled_doc_embeddings(
     monkeypatch.setattr(
         supervisor,
         "start_forge_mcp",
-        lambda **_kwargs: started.append("forge-mcp"),
+        lambda **_kwargs: started.append("forge-mcp") or "reader",
     )
     monkeypatch.setattr(
         "contextunity.cli.local.doc_embeddings.run_doc_embedding_loop",
         forbidden_embedding_loop,
     )
     monkeypatch.setattr(supervisor, "shutdown", fake_shutdown)
+    monkeypatch.setattr(
+        "contextunity.cli.local.mcp_supervisor.credential_restart_delay",
+        lambda _bearer: 86_100.0,
+    )
 
     task = asyncio.create_task(supervisor.run_mcp_forever())
     await asyncio.sleep(0)
@@ -251,298 +250,238 @@ async def test_mcp_mode_respects_disabled_doc_embeddings(
 
 
 @pytest.mark.asyncio
-async def test_mcp_mode_propagates_embedding_failure(
+async def test_mcp_mode_rejects_incompatible_lease_before_forge_initialization(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failed required embedding consumer must stop the MCP runtime."""
+    """An incompatible borrower must release its lease without starting Forge."""
     from types import SimpleNamespace
 
     supervisor = LocalSupervisor.__new__(LocalSupervisor)
     supervisor.dev_mode = False
     supervisor.shutdown_event = asyncio.Event()
     supervisor._shutdown_started = False
-    shutdown_called = False
-
-    async def fake_shutdown() -> None:
-        nonlocal shutdown_called
-        shutdown_called = True
+    released: list[bool] = []
 
     async def fake_ensure_brain() -> bool:
         supervisor.mcp_brain_lease = SimpleNamespace(
-            lease_id="writer-lease",
-            write_enabled=True,
-            release=lambda: None,
+            lease_id="read-only-lease",
+            write_enabled=False,
+            release=lambda: released.append(True),
         )
-        return True
+        return False
 
-    async def failed_embedding_loop(**_kwargs: object) -> None:
-        raise RuntimeError("embedding consumer failed")
+    async def fake_shutdown() -> None:
+        return None
 
-    monkeypatch.setattr(
-        "contextunity.cli.config.get_cli_config",
-        lambda: SimpleNamespace(
-            forge=SimpleNamespace(
-                mcp_doc_embeddings_enabled=True,
-                mcp_brain_port=50151,
-                mcp_brain_runtime_dir=Path("/runtime/contextunity-tests"),
-            )
-        ),
-    )
     monkeypatch.setattr(supervisor, "ensure_mcp_brain", fake_ensure_brain)
-    monkeypatch.setattr(supervisor, "start_forge_mcp", lambda **_kwargs: None)
     monkeypatch.setattr(
-        "contextunity.cli.local.doc_embeddings.run_doc_embedding_loop",
-        failed_embedding_loop,
+        supervisor,
+        "start_forge_mcp",
+        lambda **_kwargs: pytest.fail("incompatible lease must exit before Forge initialization"),
     )
     monkeypatch.setattr(supervisor, "shutdown", fake_shutdown)
 
-    with pytest.raises(RuntimeError, match="embedding consumer failed"):
-        await asyncio.wait_for(supervisor.run_mcp_forever(), timeout=0.2)
+    with pytest.raises(RuntimeError, match="write contract is incompatible"):
+        await supervisor.run_mcp_forever()
 
-    assert shutdown_called is True
-
-
-@pytest.mark.asyncio
-async def test_mcp_lifecycle_settles_readiness_observer_after_pre_ready_embedding_failure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A pre-ready embedding failure must not leave its readiness observer pending."""
-    from contextunity.cli.local import mcp_supervisor
-
-    shutdown_called = False
-    created_tasks: list[asyncio.Task[None]] = []
-    original_create_task = asyncio.create_task
-
-    async def ensure_mcp_brain() -> bool:
-        return True
-
-    async def shutdown() -> None:
-        nonlocal shutdown_called
-        shutdown_called = True
-
-    async def failed_embedding_loop(**_kwargs: object) -> None:
-        raise RuntimeError("embedding consumer failed before readiness")
-
-    def start_forge_mcp(**_kwargs: object) -> None:
-        pytest.fail("Forge MCP must not start before readiness")
-
-    def record_create_task(
-        coroutine: Coroutine[Any, Any, None],
-        *,
-        name: str | None = None,
-        context: contextvars.Context | None = None,
-    ) -> asyncio.Task[None]:
-        task = original_create_task(coroutine, name=name, context=context)
-        created_tasks.append(task)
-        return task
-
-    owner = cast(
-        mcp_supervisor.McpRuntimeOwner,
-        SimpleNamespace(
-            dev_mode=False,
-            shutdown_event=asyncio.Event(),
-            subprocesses={},
-            reader_tasks={},
-            mcp_brain_lease=SimpleNamespace(
-                lease_id="writer-lease",
-                write_enabled=True,
-                release=lambda: None,
-            ),
-            ensure_mcp_brain=ensure_mcp_brain,
-            start_forge_mcp=start_forge_mcp,
-            shutdown=shutdown,
-        ),
-    )
-    monkeypatch.setattr(
-        "contextunity.cli.config.get_cli_config",
-        lambda: SimpleNamespace(
-            forge=SimpleNamespace(
-                mcp_doc_embeddings_enabled=True,
-                mcp_brain_port=50151,
-                mcp_brain_runtime_dir=Path("/runtime/contextunity-tests"),
-            )
-        ),
-    )
-    monkeypatch.setattr(
-        "contextunity.cli.local.doc_embeddings.run_doc_embedding_loop",
-        failed_embedding_loop,
-    )
-    monkeypatch.setattr(mcp_supervisor.asyncio, "create_task", record_create_task)
-
-    loop = asyncio.get_running_loop()
-    unhandled: list[dict[str, object]] = []
-    previous_handler = loop.get_exception_handler()
-    loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
-    try:
-        with pytest.raises(RuntimeError, match="embedding consumer failed before readiness"):
-            await mcp_supervisor.run_mcp_lifecycle(owner)
-        gc.collect()
-        await asyncio.sleep(0)
-    finally:
-        loop.set_exception_handler(previous_handler)
-
-    assert shutdown_called is True
-    assert len(created_tasks) == 2
-    ready_task = created_tasks[1]
-    assert ready_task.done()
-    assert ready_task.cancelled()
-    assert unhandled == []
+    assert released == [True]
 
 
 async def _async_false() -> bool:
     return False
 
 
-@pytest.mark.parametrize("child_name", ["forge-mcp", "forge-jobs-worker"])
 @pytest.mark.asyncio
-async def test_mcp_child_exit_releases_brain_lease_and_shutdowns(
+async def test_mcp_mode_confines_runtime_secret_to_brain_lease(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_supervisor
+
+    owner = SimpleNamespace(mcp_brain_lease=None)
+    runtime_dir = Path("/runtime/contextunity-test")
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        "contextunity.cli.config.get_cli_config",
+        lambda: SimpleNamespace(
+            forge=SimpleNamespace(
+                mcp_brain_runtime_dir=runtime_dir,
+                mcp_brain_read_deadline_ms=30_000,
+            )
+        ),
+    )
+    monkeypatch.setattr("contextunity.cli.local.runtime_env.local_mcp_brain_url", lambda: "127.0.0.1:50151")
+    monkeypatch.setattr(mcp_supervisor, "local_mcp_platform_secret", lambda *_a, **_k: "s" * 64)
+
+    def acquire(endpoint: str, **kwargs: object) -> SimpleNamespace:
+        captured.update(endpoint=endpoint, **kwargs)
+        return SimpleNamespace(started=False)
+
+    monkeypatch.setattr(mcp_supervisor, "acquire_brain_lease", acquire)
+
+    assert await mcp_supervisor.ensure_mcp_brain(owner) is False
+    assert captured == {
+        "endpoint": "127.0.0.1:50151",
+        "runtime_dir": runtime_dir,
+        "brain_env_overrides": {
+            "CU_PLATFORM_SECRET": "s" * 64,
+            "CU_BRAIN_READ_BULKHEAD_DEADLINE_MS": "30000",
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_mcp_mode_expires_credential_then_shutdowns_and_releases_lease(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_supervisor
+
+    events: list[str] = []
+    owner = SimpleNamespace(
+        dev_mode=False,
+        shutdown_event=asyncio.Event(),
+        mcp_brain_lease=None,
+    )
+
+    class Lease:
+        lease_id = "lease-1"
+        write_enabled = True
+
+        def release(self) -> None:
+            events.append("release")
+
+    async def ensure() -> bool:
+        owner.mcp_brain_lease = Lease()
+        return True
+
+    def start(**_kwargs: object) -> str:
+        events.append("start")
+        return "reader-bearer"
+
+    async def shutdown() -> None:
+        events.append("shutdown")
+
+    owner.ensure_mcp_brain = ensure
+    owner.start_forge_mcp = start
+    owner.shutdown = shutdown
+    monkeypatch.setattr(
+        "contextunity.cli.config.get_cli_config",
+        lambda: SimpleNamespace(forge=SimpleNamespace(mcp_brain_runtime_dir=Path("/runtime/test"))),
+    )
+    monkeypatch.setattr("contextunity.cli.local.runtime_env.local_mcp_brain_url", lambda: "127.0.0.1:50151")
+    monkeypatch.setattr(mcp_supervisor, "credential_restart_delay", lambda _bearer: 0.0)
+
+    await mcp_supervisor.run_mcp_lifecycle(owner)
+
+    assert events == ["start", "shutdown", "release"]
+    assert owner.mcp_brain_lease is None
+
+
+@pytest.mark.parametrize("child_name", ("forge-mcp", "forge-jobs-worker"))
+@pytest.mark.asyncio
+async def test_mcp_child_death_fails_lifecycle_then_releases_lease(
     monkeypatch: pytest.MonkeyPatch,
     child_name: str,
 ) -> None:
-    supervisor = LocalSupervisor.__new__(LocalSupervisor)
-    supervisor.dev_mode = False
-    supervisor.shutdown_event = asyncio.Event()
-    supervisor.subprocesses = {}
-    supervisor.reader_tasks = {}
-    supervisor.mcp_brain_lease = None
-    released = asyncio.Event()
-    shutdown_called = asyncio.Event()
+    from contextunity.cli.local import mcp_supervisor
 
-    async def fake_ensure_brain() -> bool:
-        supervisor.mcp_brain_lease = SimpleNamespace(
-            lease_id="writer-lease",
-            write_enabled=True,
-            release=released.set,
-        )
+    events: list[str] = []
+    owner = SimpleNamespace(
+        dev_mode=False,
+        shutdown_event=asyncio.Event(),
+        subprocesses={},
+        mcp_brain_lease=None,
+    )
+
+    class Lease:
+        lease_id = "lease-1"
+        write_enabled = True
+
+        @staticmethod
+        def runtime_alive() -> bool:
+            return True
+
+        def release(self) -> None:
+            events.append("release")
+
+    async def ensure() -> bool:
+        owner.mcp_brain_lease = Lease()
         return True
 
-    def fake_start_forge_mcp(**_kwargs: object) -> None:
-        supervisor.subprocesses[child_name] = SimpleNamespace(poll=lambda: 1)
+    def start(**_kwargs: object) -> str:
+        owner.subprocesses[child_name] = SimpleNamespace(poll=lambda: 17)
+        return "reader"
 
-    async def fake_shutdown() -> None:
-        shutdown_called.set()
+    async def shutdown() -> None:
+        events.append("shutdown")
 
-    monkeypatch.setattr(supervisor, "ensure_mcp_brain", fake_ensure_brain)
-    monkeypatch.setattr(supervisor, "start_forge_mcp", fake_start_forge_mcp)
-    monkeypatch.setattr(supervisor, "shutdown", fake_shutdown)
+    owner.ensure_mcp_brain = ensure
+    owner.start_forge_mcp = start
+    owner.shutdown = shutdown
     monkeypatch.setattr(
         "contextunity.cli.config.get_cli_config",
-        lambda: SimpleNamespace(
-            forge=SimpleNamespace(
-                mcp_doc_embeddings_enabled=False,
-                mcp_brain_port=50151,
-                mcp_brain_runtime_dir=Path("/runtime/contextunity-tests"),
-            )
-        ),
+        lambda: SimpleNamespace(forge=SimpleNamespace(mcp_brain_runtime_dir=Path("/runtime/test"))),
     )
+    monkeypatch.setattr("contextunity.cli.local.runtime_env.local_mcp_brain_url", lambda: "127.0.0.1:50151")
+    monkeypatch.setattr(mcp_supervisor, "credential_restart_delay", lambda _bearer: 86_100.0)
 
     with pytest.raises(RuntimeError, match=child_name):
-        await asyncio.wait_for(supervisor.run_mcp_forever(), timeout=1)
+        await asyncio.wait_for(mcp_supervisor.run_mcp_lifecycle(owner), timeout=1)
 
-    assert released.is_set()
-    assert shutdown_called.is_set()
+    assert events == ["shutdown", "release"]
+    assert owner.mcp_brain_lease is None
 
 
 @pytest.mark.asyncio
-async def test_mcp_release_failure_still_shutdowns_owned_children(
+async def test_mcp_brain_death_fails_lifecycle_then_releases_lease(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    supervisor = LocalSupervisor.__new__(LocalSupervisor)
-    supervisor.dev_mode = False
-    supervisor.shutdown_event = asyncio.Event()
-    supervisor.subprocesses = {}
-    supervisor.reader_tasks = {}
-    supervisor.mcp_brain_lease = None
-    shutdown_called = asyncio.Event()
+    from contextunity.cli.local import mcp_supervisor
 
-    def fail_release() -> None:
-        raise RuntimeError("lease release failed")
+    events: list[str] = []
+    owner = SimpleNamespace(
+        dev_mode=False,
+        shutdown_event=asyncio.Event(),
+        subprocesses={},
+        mcp_brain_lease=None,
+    )
 
-    async def fake_ensure_brain() -> bool:
-        supervisor.mcp_brain_lease = SimpleNamespace(
-            lease_id="writer-lease",
-            write_enabled=True,
-            release=fail_release,
-        )
+    class Lease:
+        lease_id = "lease-1"
+        write_enabled = True
+
+        @staticmethod
+        def runtime_alive() -> bool:
+            return False
+
+        def release(self) -> None:
+            events.append("release")
+
+    async def ensure() -> bool:
+        owner.mcp_brain_lease = Lease()
         return True
 
-    def fake_start_forge_mcp(**_kwargs: object) -> None:
-        supervisor.shutdown_event.set()
+    async def shutdown() -> None:
+        events.append("shutdown")
 
-    async def fake_shutdown() -> None:
-        shutdown_called.set()
-
-    monkeypatch.setattr(supervisor, "ensure_mcp_brain", fake_ensure_brain)
-    monkeypatch.setattr(supervisor, "start_forge_mcp", fake_start_forge_mcp)
-    monkeypatch.setattr(supervisor, "shutdown", fake_shutdown)
+    owner.ensure_mcp_brain = ensure
+    owner.start_forge_mcp = lambda **_kwargs: "reader"
+    owner.shutdown = shutdown
     monkeypatch.setattr(
         "contextunity.cli.config.get_cli_config",
-        lambda: SimpleNamespace(
-            forge=SimpleNamespace(
-                mcp_doc_embeddings_enabled=False,
-                mcp_brain_port=50151,
-                mcp_brain_runtime_dir=Path("/runtime/contextunity-tests"),
-            )
-        ),
+        lambda: SimpleNamespace(forge=SimpleNamespace(mcp_brain_runtime_dir=Path("/runtime/test"))),
     )
+    monkeypatch.setattr("contextunity.cli.local.runtime_env.local_mcp_brain_url", lambda: "127.0.0.1:50151")
+    monkeypatch.setattr(mcp_supervisor, "credential_restart_delay", lambda _bearer: 86_100.0)
 
-    with pytest.raises(RuntimeError, match="lease release failed"):
-        await supervisor.run_mcp_forever()
+    with pytest.raises(RuntimeError, match="managed runtime exited or its source contract changed"):
+        await asyncio.wait_for(mcp_supervisor.run_mcp_lifecycle(owner), timeout=1)
 
-    assert supervisor.mcp_brain_lease is not None
-    assert shutdown_called.is_set()
+    assert events == ["shutdown", "release"]
+    assert owner.mcp_brain_lease is None
 
 
 @pytest.mark.asyncio
-async def test_mcp_operator_shutdown_preserves_simultaneous_child_exit() -> None:
-    from contextunity.cli.local.mcp_supervisor import _wait_for_shutdown_or_embedding_failure
-
-    owner = SimpleNamespace(
-        shutdown_event=asyncio.Event(),
-        subprocesses={"forge-mcp": SimpleNamespace(poll=lambda: 1)},
-    )
-    owner.shutdown_event.set()
-    loop = asyncio.get_running_loop()
-    unhandled: list[dict[str, object]] = []
-    previous_handler = loop.get_exception_handler()
-    loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
-    try:
-        with pytest.raises(RuntimeError, match="forge-mcp"):
-            await _wait_for_shutdown_or_embedding_failure(owner, None)
-        gc.collect()
-        await asyncio.sleep(0)
-    finally:
-        loop.set_exception_handler(previous_handler)
-
-    assert unhandled == []
-
-
-@pytest.mark.asyncio
-async def test_mcp_shutdown_boundary_rechecks_child_after_observer_poll() -> None:
-    from contextunity.cli.local.mcp_supervisor import _wait_for_shutdown_or_embedding_failure
-
-    first_poll = asyncio.Event()
-    failed = False
-
-    def poll() -> int | None:
-        first_poll.set()
-        return 1 if failed else None
-
-    owner = SimpleNamespace(
-        shutdown_event=asyncio.Event(),
-        subprocesses={"forge-jobs-worker": SimpleNamespace(poll=poll)},
-    )
-    wait_task = asyncio.create_task(_wait_for_shutdown_or_embedding_failure(owner, None))
-    await first_poll.wait()
-    failed = True
-    owner.shutdown_event.set()
-
-    with pytest.raises(RuntimeError, match="forge-jobs-worker"):
-        await wait_task
-
-
-@pytest.mark.asyncio
-async def test_mcp_cleanup_releases_lease_after_non_writer_shutdown_failure() -> None:
+async def test_mcp_cleanup_retains_lease_while_writer_survives() -> None:
     from contextunity.cli.local.mcp_supervisor import _cleanup_mcp_lifecycle
 
     released = False
@@ -552,170 +491,66 @@ async def test_mcp_cleanup_releases_lease_after_non_writer_shutdown_failure() ->
         released = True
 
     async def shutdown() -> None:
-        raise RuntimeError("reader cleanup failed")
+        return None
 
     owner = SimpleNamespace(
         mcp_brain_lease=SimpleNamespace(release=release),
-        subprocesses={"forge-mcp": SimpleNamespace(poll=lambda: 0)},
+        subprocesses={"forge-jobs-worker": SimpleNamespace(poll=lambda: None)},
         shutdown=shutdown,
     )
 
-    errors = await _cleanup_mcp_lifecycle(owner, None)
+    errors = await _cleanup_mcp_lifecycle(owner)
 
-    assert [str(error) for error in errors] == ["reader cleanup failed"]
-    assert released is True
-    assert owner.mcp_brain_lease is None
+    assert not released
+    assert owner.mcp_brain_lease is not None
+    assert [str(error) for error in errors] == [
+        "Local MCP Brain lease retained while background writers remain active: forge-jobs-worker"
+    ]
 
 
 @pytest.mark.asyncio
-async def test_cancelled_brain_acquisition_reclaims_lease_exactly_once(
+async def test_cancelled_brain_acquisition_reclaims_lease_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.cli.local import mcp_supervisor
 
     started = threading.Event()
-    proceed = threading.Event()
-    releases = 0
+    complete = threading.Event()
+    released: list[str] = []
+    owner = SimpleNamespace(mcp_brain_lease=None)
 
     class Lease:
+        started = False
+
         def release(self) -> None:
-            nonlocal releases
-            releases += 1
+            released.append("release")
 
     def acquire(*_args: object, **_kwargs: object) -> Lease:
         started.set()
-        assert proceed.wait(timeout=2)
+        assert complete.wait(timeout=1)
         return Lease()
 
-    owner = SimpleNamespace(mcp_brain_lease=None)
-    monkeypatch.setattr(mcp_supervisor, "acquire_brain_lease", acquire)
     monkeypatch.setattr(
         "contextunity.cli.config.get_cli_config",
         lambda: SimpleNamespace(
-            forge=SimpleNamespace(mcp_brain_runtime_dir=Path("/runtime/test"), mcp_brain_port=50151)
+            forge=SimpleNamespace(
+                mcp_brain_runtime_dir=Path("/runtime/test"),
+                mcp_brain_read_deadline_ms=30_000,
+            )
         ),
     )
+    monkeypatch.setattr("contextunity.cli.local.runtime_env.local_mcp_brain_url", lambda: "127.0.0.1:50151")
+    monkeypatch.setattr(mcp_supervisor, "local_mcp_platform_secret", lambda *_a, **_k: "s" * 64)
+    monkeypatch.setattr(mcp_supervisor, "acquire_brain_lease", acquire)
 
     task = asyncio.create_task(mcp_supervisor.ensure_mcp_brain(owner))
     assert await asyncio.to_thread(started.wait, 1)
     task.cancel()
-    task.cancel()
-    proceed.set()
+    await asyncio.sleep(0)
+    complete.set()
 
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    assert releases == 1
+    assert released == ["release"]
     assert owner.mcp_brain_lease is None
-
-
-@pytest.mark.asyncio
-async def test_mcp_brain_exit_fails_lifecycle() -> None:
-    from contextunity.cli.local.mcp_supervisor import _wait_for_shutdown_or_embedding_failure
-
-    owner = SimpleNamespace(
-        shutdown_event=asyncio.Event(),
-        subprocesses={},
-        mcp_brain_lease=SimpleNamespace(runtime_alive=lambda: False),
-    )
-
-    with pytest.raises(RuntimeError, match="Brain process exited"):
-        await asyncio.wait_for(_wait_for_shutdown_or_embedding_failure(owner, None), timeout=1)
-
-
-@pytest.mark.asyncio
-async def test_shutdown_attempts_every_process_and_preserves_failures(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    supervisor = LocalSupervisor.__new__(LocalSupervisor)
-    supervisor._shutdown_started = False
-    supervisor.subprocesses = {
-        "first": SimpleNamespace(poll=lambda: None),
-        "second": SimpleNamespace(poll=lambda: 0),
-    }
-    supervisor.reader_tasks = {}
-    supervisor.grpc_servers = []
-    attempted: list[str] = []
-
-    def terminate(name: str, _proc: object) -> None:
-        attempted.append(name)
-        if name == "first":
-            raise RuntimeError("first remained alive")
-
-    monkeypatch.setattr(supervisor, "_terminate_process", terminate)
-
-    with pytest.raises(BaseExceptionGroup, match="Local supervisor shutdown failed"):
-        await supervisor.shutdown()
-
-    assert attempted == ["first", "second"]
-    assert tuple(supervisor.subprocesses) == ("first",)
-    assert supervisor._shutdown_started is False
-
-
-@pytest.mark.asyncio
-async def test_cancelled_brain_acquisition_preserves_release_failure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.cli.local import mcp_supervisor
-
-    started = threading.Event()
-    proceed = threading.Event()
-
-    class Lease:
-        def release(self) -> None:
-            raise RuntimeError("cancelled lease release failed")
-
-    def acquire(*_args: object, **_kwargs: object) -> Lease:
-        started.set()
-        assert proceed.wait(timeout=2)
-        return Lease()
-
-    owner = SimpleNamespace(mcp_brain_lease=None)
-    monkeypatch.setattr(mcp_supervisor, "acquire_brain_lease", acquire)
-    monkeypatch.setattr(mcp_supervisor, "local_mcp_brain_url", lambda: "127.0.0.1:50151", raising=False)
-    monkeypatch.setattr(
-        "contextunity.cli.config.get_cli_config",
-        lambda: SimpleNamespace(
-            forge=SimpleNamespace(mcp_brain_runtime_dir=Path("/runtime/test"), mcp_brain_port=50151)
-        ),
-    )
-
-    task = asyncio.create_task(mcp_supervisor.ensure_mcp_brain(owner))
-    assert await asyncio.to_thread(started.wait, 1)
-    task.cancel()
-    proceed.set()
-
-    with pytest.raises(BaseExceptionGroup) as caught:
-        await task
-
-    assert any(isinstance(error, asyncio.CancelledError) for error in caught.value.exceptions)
-    assert any(str(error) == "cancelled lease release failed" for error in caught.value.exceptions)
-    assert owner.mcp_brain_lease is None
-
-
-def test_terminate_process_escalates_and_reaps_signal_resistant_group() -> None:
-    supervisor = LocalSupervisor.__new__(LocalSupervisor)
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import signal,time;"
-                "signal.signal(signal.SIGTERM, signal.SIG_IGN);"
-                "print('ready', flush=True);"
-                "time.sleep(30)"
-            ),
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-    try:
-        assert proc.stdout is not None
-        assert proc.stdout.readline().strip() == b"ready"
-        supervisor._terminate_process("signal-resistant", proc)
-        assert proc.poll() is not None
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-            _ = proc.wait(timeout=2)

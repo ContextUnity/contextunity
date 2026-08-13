@@ -23,6 +23,20 @@ TS_FUNCTION_RE = re.compile(
 YAML_KEY_RE = re.compile(r"^([A-Za-z_][\w.-]*):(?:\s|$)")
 
 
+def local_extraction_semantics() -> tuple[object, ...]:
+    """Return non-callable parser material that owns file-local observations."""
+    return (
+        tuple(sorted(LANGUAGES.items())),
+        RPC_RE.pattern,
+        SERVICE_RE.pattern,
+        MESSAGE_RE.pattern,
+        PACKAGE_RE.pattern,
+        TS_IMPORT_RE.pattern,
+        TS_FUNCTION_RE.pattern,
+        YAML_KEY_RE.pattern,
+    )
+
+
 def component_root(relative: str) -> str:
     parts = PurePosixPath(relative).parts
     return "/".join(parts[:2]) if len(parts) >= 2 else relative
@@ -84,9 +98,17 @@ def extract_proto(path: Path, relative: str, module_id: str, facts: Facts) -> No
             service = match.group(1)
             assert service is not None
             service_id = f"proto-service:{relative}:{service}"
+            service_qualname = f"{package}.{service}" if package else service
             facts.node(
                 Node(
-                    service_id, "service", service, service, relative, line_number, language="proto"
+                    service_id,
+                    "service",
+                    service,
+                    service_qualname,
+                    relative,
+                    line_number,
+                    language="proto",
+                    details={"package": package},
                 )
             )
             facts.edge(Edge(module_id, service_id, "defines", relative, line_number, text.strip()))
@@ -101,11 +123,14 @@ def extract_proto(path: Path, relative: str, module_id: str, facts: Facts) -> No
         if match := RPC_RE.search(text):
             name, request, response = match.groups()
             rpc_id = f"rpc:{relative}:{line_number}:{name}"
-            qualname = ".".join(part for part in (package, service, name) if part)
+            service_qualname = f"{package}.{service}" if package and service else service
+            qualname = f"{service_qualname}.{name}" if service_qualname else name
+            request_type = f"{package}.{request}" if package and "." not in request else request
+            response_type = f"{package}.{response}" if package and "." not in response else response
             details = {
+                "request_type": request_type,
+                "response_type": response_type,
                 "package": package,
-                "request_type": request,
-                "response_type": response,
                 "service": service or "",
             }
             facts.node(

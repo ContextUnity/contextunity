@@ -32,3 +32,5 @@ _SOURCE_SUFFIXES = frozenset(
     {".js", ".jsx", ".proto", ".py", ".pyi", ".toml", ".ts", ".tsx", ".vue", ".yaml", ".yml"}
 )
 _AST_LANGUAGES = frozenset({"javascript", "python", "typescript"})
+AST_SOURCE_ROOTS = frozenset({"packages", "services", "extensions"})
+MAX_EVENT_WAIT_MS = 30_000

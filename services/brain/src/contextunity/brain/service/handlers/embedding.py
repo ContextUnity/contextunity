@@ -57,23 +57,27 @@ class EmbeddingHandlersMixin(BrainHandlerBase):
         """Report gate and storage readiness without invoking the embedder."""
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        validate_token_for_read(unit, token, context, required_permission=Permissions.BRAIN_EMBED)
+        validate_token_for_read(unit, token, context, required_permission=Permissions.BRAIN_READ)
         params = GetEmbeddingCapabilityPayload.model_validate(unit.payload or {})
         tenant_id = resolve_tenant_id(token, params.tenant_id)
         validate_tenant_access(token, tenant_id, context)
         config = get_core_config()
         enabled = config.embedding_enrichment.enabled
         vector_backend_available = self.storage.vector_backend_available()
-        ready = enabled and vector_backend_available
+        runtime_available = getattr(self, "embedding_runtime_available", True)
+        ready = enabled and vector_backend_available and runtime_available
         reason_code: str | None = None
         if not enabled:
             reason_code = "embedding_disabled"
         elif not vector_backend_available:
             reason_code = "vector_backend_unavailable"
+        elif not runtime_available:
+            reason_code = "embedding_runtime_unavailable"
         payload: JsonDict = {
             "status": "ready" if ready else "unavailable",
             "enabled": enabled,
             "vector_backend_available": vector_backend_available,
+            "runtime_available": runtime_available,
             "profile": config.embeddings.space_id,
             "dimension": config.embeddings.dimension,
             "provider": config.embeddings.provider,

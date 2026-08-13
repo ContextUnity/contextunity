@@ -26,6 +26,10 @@ class EnqueueResult(TypedDict):
     revision: str
 
 
+class SuccessorReplacementResult(EnqueueResult):
+    outcome: Literal["admitted", "same_plan"]
+
+
 class ClaimedJob(TypedDict):
     job_id: str
     workspace_id: str
@@ -85,6 +89,8 @@ class JobStatus(TypedDict):
     items_failed: int
     created_at: float
     updated_at: float
+    successor_job_id: str | None
+    successor_state: JobState | None
 
 
 class JobEvent(TypedDict):

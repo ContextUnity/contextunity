@@ -1,24 +1,17 @@
 # pyright: reportPrivateUsage=false
-"""SQLite lifecycle, migration, event, and retention ownership."""
+"""SQLite connection, event, and retention ownership."""
 
 from __future__ import annotations
 
-import os
 import sqlite3
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
 from .contracts import JobState
-from .errors import ForgeJobStorageError
 from .repository_contract import (
-    _OWNED_TABLES,
-    _SCHEMA,
-    _SCHEMA_VERSION,
     MAX_EVENTS,
     MAX_TERMINAL_JOBS,
-    _columns,
-    _validate_schema,
 )
 
 
@@ -27,7 +20,10 @@ class RepositoryStorageMixin:
         self.database = database.parent.resolve() / database.name
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self.database.parent.chmod(0o700)
-        self._initialize()
+        initialize = getattr(self, "_initialize", None)
+        if not callable(initialize):
+            raise TypeError("Forge job repository requires canonical schema admission")
+        initialize()
 
     @contextmanager
     def _connect(self) -> Generator[sqlite3.Connection]:
@@ -41,146 +37,6 @@ class RepositoryStorageMixin:
                 yield connection
         finally:
             connection.close()
-
-    def _initialize(self) -> None:
-        sidecars = (
-            self.database,
-            self.database.with_name(f"{self.database.name}-wal"),
-            self.database.with_name(f"{self.database.name}-shm"),
-        )
-        for path in sidecars:
-            if path.is_symlink():
-                raise ForgeJobStorageError("Forge job storage must not use symlinks")
-            if path.exists() and path.stat().st_uid != os.getuid():
-                raise ForgeJobStorageError("Forge job storage has an unexpected owner")
-        try:
-            with self._connect() as connection:
-                version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-                tables = {
-                    str(row[0])
-                    for row in connection.execute(
-                        "SELECT name FROM sqlite_master WHERE type='table'"
-                    ).fetchall()
-                    if row[0] != "sqlite_sequence"
-                }
-                if not tables:
-                    if version != 0:
-                        raise ForgeJobStorageError("Unsupported Forge job schema version")
-                    connection.executescript(_SCHEMA)
-                else:
-                    if version not in {1, 2, 3, 4, _SCHEMA_VERSION}:
-                        raise ForgeJobStorageError("Unsupported Forge job schema version")
-                    if tables != _OWNED_TABLES:
-                        raise ForgeJobStorageError("Unexpected Forge job database schema")
-                    if version < _SCHEMA_VERSION:
-                        self._migrate_to_v5(connection)
-                if int(connection.execute("PRAGMA user_version").fetchone()[0]) != _SCHEMA_VERSION:
-                    raise ForgeJobStorageError("Unsupported Forge job schema version")
-                _validate_schema(connection)
-                integrity = connection.execute("PRAGMA integrity_check(1)").fetchone()
-                if integrity is None or str(integrity[0]).lower() != "ok":
-                    raise ForgeJobStorageError("Forge job database integrity check failed")
-        except sqlite3.DatabaseError as error:
-            raise ForgeJobStorageError() from error
-        for path in sidecars:
-            if path.exists():
-                path.chmod(0o600)
-
-    @staticmethod
-    def _migrate_to_v5(connection: sqlite3.Connection) -> None:
-        """Atomically migrate a known v1-v4 repository to schema v5."""
-        columns = _columns(connection, "forge_jobs")
-        baseline = {
-            "job_id",
-            "workspace_id",
-            "kind",
-            "resource_key",
-            "resource_key_hash",
-            "revision",
-            "sequence",
-            "state",
-            "payload_json",
-            "attempt",
-            "max_attempts",
-            "lease_epoch",
-            "lease_owner",
-            "lease_expires_at",
-            "result_code",
-            "error_code",
-            "created_at",
-            "updated_at",
-        }
-        if not baseline.issubset(columns):
-            raise ForgeJobStorageError("Incomplete Forge job database schema")
-        connection.execute("BEGIN IMMEDIATE")
-        progress_migrations = {
-            "plan_digest": "ALTER TABLE forge_jobs ADD COLUMN plan_digest TEXT",
-            "items_total": (
-                "ALTER TABLE forge_jobs ADD COLUMN items_total INTEGER NOT NULL DEFAULT 0"
-            ),
-            "items_completed": (
-                "ALTER TABLE forge_jobs ADD COLUMN items_completed INTEGER NOT NULL DEFAULT 0"
-            ),
-            "items_failed": (
-                "ALTER TABLE forge_jobs ADD COLUMN items_failed INTEGER NOT NULL DEFAULT 0"
-            ),
-        }
-        for column, statement in progress_migrations.items():
-            if column not in columns:
-                connection.execute(statement)
-        if "admission_seq" not in columns:
-            connection.execute(
-                "ALTER TABLE forge_jobs ADD COLUMN admission_seq INTEGER NOT NULL DEFAULT 0"
-            )
-        rows = connection.execute(
-            "SELECT job_id FROM forge_jobs ORDER BY created_at, rowid"
-        ).fetchall()
-        for admission_seq, row in enumerate(rows, 1):
-            connection.execute(
-                "UPDATE forge_jobs SET admission_seq=? WHERE job_id=?",
-                (admission_seq, row["job_id"]),
-            )
-        connection.execute("DROP INDEX IF EXISTS forge_jobs_claim")
-        connection.execute("DROP INDEX IF EXISTS forge_jobs_admission")
-        connection.execute(
-            "CREATE UNIQUE INDEX forge_jobs_admission ON forge_jobs(workspace_id, admission_seq)"
-        )
-        connection.execute(
-            "CREATE INDEX forge_jobs_claim ON forge_jobs(workspace_id, state, admission_seq)"
-        )
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS forge_document_lifecycle_receipts (
-                operation_id TEXT PRIMARY KEY,
-                workspace_id TEXT NOT NULL,
-                job_id TEXT NOT NULL,
-                document_key TEXT NOT NULL,
-                input_revision TEXT NOT NULL,
-                expected_revision_id TEXT NULL,
-                source_id TEXT NOT NULL,
-                revision_id TEXT NOT NULL,
-                previous_revision_id TEXT NULL,
-                outcome TEXT NOT NULL CHECK(
-                    outcome IN ('created','replaced','reactivated','deleted')
-                ),
-                state TEXT NOT NULL CHECK(state IN ('active','deleted')),
-                receipt_sequence INTEGER NOT NULL,
-                operation TEXT NOT NULL CHECK(
-                    operation IN ('create','replace','reactivate','delete')
-                ),
-                accepted_at REAL NOT NULL,
-                UNIQUE(workspace_id, operation_id),
-                UNIQUE(workspace_id, document_key, revision_id),
-                UNIQUE(workspace_id, receipt_sequence)
-            )
-            """
-        )
-        connection.execute(
-            "CREATE INDEX IF NOT EXISTS forge_document_lifecycle_receipts_newest "
-            "ON forge_document_lifecycle_receipts("
-            "workspace_id, document_key, receipt_sequence DESC)"
-        )
-        connection.execute("PRAGMA user_version=5")
 
     @staticmethod
     def _next_admission_seq(connection: sqlite3.Connection, workspace_id: str) -> int:

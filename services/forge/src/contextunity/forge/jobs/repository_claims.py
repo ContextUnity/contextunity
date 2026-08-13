@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 
 from contextunity.core.types import is_json_dict
@@ -15,10 +16,10 @@ from .contracts import (
 )
 from .errors import ForgeJobConflictError, ForgeJobInvalidArgumentError
 from .repository_contract import MAX_LEASE_SECONDS, MAX_PROGRESS_ITEMS, validate_text
-from .repository_receipts import RepositoryReceiptsMixin
+from .repository_fencing import RepositoryFencingMixin
 
 
-class RepositoryClaimsMixin(RepositoryReceiptsMixin):
+class RepositoryClaimsMixin(RepositoryFencingMixin):
     def claim(
         self,
         *,
@@ -30,9 +31,11 @@ class RepositoryClaimsMixin(RepositoryReceiptsMixin):
         owner = validate_text(owner, label="lease owner", maximum=128)
         if lease_seconds <= 0 or lease_seconds > MAX_LEASE_SECONDS:
             raise ForgeJobInvalidArgumentError("Invalid lease duration")
-        now = time.time()
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            # The lease decision must use the instant exclusive admission succeeds,
+            # not a timestamp taken while another SQLite writer holds the lock.
+            now = time.time()
             expired = connection.execute(
                 "SELECT * FROM forge_jobs WHERE workspace_id=? AND state='running' "
                 "AND lease_expires_at <= ? ORDER BY admission_seq",
@@ -58,8 +61,9 @@ class RepositoryClaimsMixin(RepositoryReceiptsMixin):
             while True:
                 row = connection.execute(
                     "SELECT * FROM forge_jobs WHERE workspace_id=? AND state='queued' "
+                    "AND (ready_at<=? OR last_requested_at>?) "
                     "ORDER BY admission_seq LIMIT 1",
-                    (workspace_id,),
+                    (workspace_id, now, now),
                 ).fetchone()
                 if row is None:
                     return None
@@ -107,6 +111,24 @@ class RepositoryClaimsMixin(RepositoryReceiptsMixin):
                 "lease_epoch": epoch,
                 "lease_owner": owner,
             }
+
+    def next_readiness_deadline(self, *, workspace_id: str) -> float | None:
+        """Return the next durable deadline, clamped against the transaction clock."""
+        workspace_id = validate_text(workspace_id, label="workspace ID", maximum=64)
+        with self._connect() as connection:
+            connection.execute("BEGIN")
+            now = time.time()
+            row = connection.execute(
+                "SELECT ready_at,last_requested_at FROM forge_jobs "
+                "WHERE workspace_id=? AND state='queued' ORDER BY ready_at,admission_seq LIMIT 1",
+                (workspace_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        ready_at = float(row["ready_at"])
+        if not math.isfinite(ready_at) or float(row["last_requested_at"]) > now:
+            return now
+        return max(now, ready_at)
 
     def recover_interrupted(self, *, workspace_id: str) -> int:
         """Requeue work abandoned by a worker that released the exclusive lock."""

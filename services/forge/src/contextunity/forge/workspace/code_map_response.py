@@ -10,6 +10,11 @@ from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 from .constants import _MAX_OUTPUT_BYTES, _MAX_QUERY_DEPTH
 from .exceptions import LocalEvidenceInvariantError
 
+_FIXED_LIST_LIMITS = {
+    "incomplete_reasons": 4,
+    "match_reasons": 8,
+}
+
 
 def as_json_dict(value: object) -> JsonDict:
     """Narrow only JSON-compatible index data before returning it over MCP."""
@@ -26,7 +31,10 @@ def validate_result_bounds(
 ) -> None:
     """Fail closed when an operation violates its own bounded response contract."""
     if isinstance(value, list):
-        list_limit = _MAX_QUERY_DEPTH + 1 if _path[-1:] == ("levels",) else limit
+        field = _path[-1] if _path else ""
+        list_limit = (
+            _MAX_QUERY_DEPTH + 1 if field == "levels" else _FIXED_LIST_LIMITS.get(field, limit)
+        )
         if len(value) > list_limit:
             raise LocalEvidenceInvariantError("Code Map operation exceeded its result limit")
         for item in value:
@@ -54,6 +62,90 @@ def budget_code_map_result(value: JsonDict, *, item_limit: int) -> JsonDict:
     result = json.loads(json.dumps(value, sort_keys=True, separators=(",", ":")))
     if not is_json_dict(result):
         raise LocalEvidenceInvariantError("Code Map returned a non-object result")
+    candidates_value = result.get("candidates")
+    if isinstance(candidates_value, list):
+        candidates = candidates_value
+        internal_cursor = result.pop("_continuation_cursor", None)
+        if internal_cursor is not None and not isinstance(internal_cursor, str):
+            raise LocalEvidenceInvariantError("Discovery continuation context is invalid")
+        original_count = len(candidates)
+        discovery_budget = min(_MAX_OUTPUT_BYTES, 64 * 1024)
+        while len(json.dumps(result, ensure_ascii=False).encode()) > discovery_budget:
+            if not candidates:
+                raise LocalEvidenceInvariantError("Discovery metadata exceeded its output limit")
+            candidates.pop()
+        if len(candidates) != original_count:
+            result["truncated"] = True
+            if candidates:
+                from .code_map.index_queries import decode_discovery_cursor, encode_discovery_cursor
+
+                cursor = result.get("next_cursor") or internal_cursor
+                try:
+                    payload = decode_discovery_cursor(cursor) if isinstance(cursor, str) else {}
+                except Exception as error:
+                    raise LocalEvidenceInvariantError(
+                        "Discovery backend returned an invalid continuation cursor"
+                    ) from error
+                if not payload:
+                    raise LocalEvidenceInvariantError(
+                        "Truncated discovery results require a continuation cursor"
+                    )
+                last = candidates[-1]
+                if not isinstance(last, dict):
+                    raise LocalEvidenceInvariantError("Discovery candidate is not an object")
+                cursor_node_id = last.get("_cursor_node_id")
+                raw_reasons = last.get("match_reasons")
+                if not isinstance(raw_reasons, list) or not all(
+                    isinstance(reason, str) for reason in raw_reasons
+                ):
+                    raise LocalEvidenceInvariantError("Discovery match reasons are invalid")
+                if isinstance(cursor_node_id, int) and not isinstance(cursor_node_id, bool):
+                    payload.pop("last_order_tuple", None)
+                    payload["last_node_id"] = cursor_node_id
+                else:
+                    reasons = set(raw_reasons)
+                    exactness = (
+                        0
+                        if "exact_identifier" in reasons
+                        else 1
+                        if "qualified_identifier" in reasons
+                        else 2
+                        if "all_terms" in reasons
+                        else 3
+                    )
+                    payload["last_order_tuple"] = [
+                        last["bm25_score_micros"],
+                        0 if last["source_class"] == "production" else 1,
+                        exactness,
+                        last["path"],
+                        last["line"],
+                        last["public_node_id"],
+                    ]
+                payload["index_fingerprint"] = result["index_fingerprint"]
+                result["next_cursor"] = encode_discovery_cursor(payload)
+        for candidate in candidates:
+            if isinstance(candidate, dict):
+                candidate.pop("_cursor_node_id", None)
+        return result
+    findings_value = result.get("findings")
+    if isinstance(findings_value, list) and "outcome" in result:
+        findings = findings_value
+        original_count = len(findings)
+        while len(json.dumps(result, ensure_ascii=False).encode()) > _MAX_OUTPUT_BYTES:
+            if not findings:
+                raise LocalEvidenceInvariantError(
+                    "Removal proof metadata exceeded its output limit"
+                )
+            findings.pop()
+        if len(findings) != original_count:
+            result["outcome"] = "truncated"
+            result["truncated"] = True
+            dimensions = result.get("dimensions")
+            if isinstance(dimensions, list):
+                for dimension in dimensions:
+                    if isinstance(dimension, dict) and dimension.get("finding_count", 0):
+                        dimension["status"] = "truncated"
+        return result
     omitted: JsonDict = {}
     result["byte_limit"] = _MAX_OUTPUT_BYTES
     result["item_limit"] = item_limit

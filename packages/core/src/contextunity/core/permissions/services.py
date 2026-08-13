@@ -47,8 +47,22 @@ SERVICE_SESSION_PERMISSION_PROFILES: Final[dict[str, tuple[str, ...]]] = {
 
 
 BRAIN_CALLER_PERMISSION_PROFILES: Final[dict[str, tuple[str, ...]]] = {
-    "forge": (
+    "forge_docs_reader": (
+        Permissions.BRAIN_READ,
+        Permissions.DOCS_READ,
+    ),
+    "forge_docs_writer": (
+        Permissions.BRAIN_READ,
         Permissions.BRAIN_WRITE,
+        Permissions.BRAIN_EMBED,
+        Permissions.DOCS_READ,
+        Permissions.DOCS_WRITE,
+    ),
+    "forge": (
+        Permissions.BRAIN_READ,
+        Permissions.BRAIN_WRITE,
+        Permissions.BRAIN_EMBED,
+        Permissions.DOCS_READ,
         Permissions.DOCS_WRITE,
     ),
     "router": (
@@ -85,6 +99,9 @@ BRAIN_CALLER_PERMISSION_PROFILES: Final[dict[str, tuple[str, ...]]] = {
     ),
 }
 
+FORGE_DOCS_READER_AGENT_ID: Final = "local:forge-docs-reader"
+FORGE_DOCS_WRITER_AGENT_ID: Final = "local:forge-docs-worker"
+
 
 def _permission_profile(
     profiles: dict[str, tuple[str, ...]],
@@ -120,6 +137,8 @@ def brain_caller_permissions(caller: str) -> tuple[str, ...]:
 
 __all__ = [
     "BRAIN_CALLER_PERMISSION_PROFILES",
+    "FORGE_DOCS_READER_AGENT_ID",
+    "FORGE_DOCS_WRITER_AGENT_ID",
     "SERVICE_SESSION_PERMISSION_PROFILES",
     "brain_caller_permissions",
     "service_session_permissions",

@@ -193,7 +193,14 @@ class CellsMixin(SqliteConnectionMixin):
                 for key, value in metadata_filter.items():
                     sql += " AND json_extract(struct_data, ?) = json_extract(?, '$')"
                     params.extend((f'$."{key}"', json.dumps(value)))
-            sql += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+            if metadata_filter and isinstance(metadata_filter.get("source_key"), str):
+                sql += (
+                    " ORDER BY CAST(json_extract(struct_data, '$.source_record_ordinal') "
+                    "AS INTEGER), id"
+                )
+            else:
+                sql += " ORDER BY created_at DESC, id"
+            sql += " LIMIT ? OFFSET ?"
             params.extend((limit, offset))
             cur.execute(sql, params)
             return [_decode_metadata(row) for row in cur.fetchall()]

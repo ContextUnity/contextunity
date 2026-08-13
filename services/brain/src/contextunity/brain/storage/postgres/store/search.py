@@ -44,6 +44,7 @@ class SearchMixin(PostgresStoreBase, ABC):
         source_types: list[str] | None = None,
         user_id: str | None = None,
         metadata_filter: dict[str, str] | None = None,
+        source_key_prefix: str | None = None,
         fusion: str = "weighted",
         rrf_k: int = 60,
         vector_weight: float = 0.8,
@@ -66,25 +67,29 @@ class SearchMixin(PostgresStoreBase, ABC):
                 cell_kinds=cell_kinds,
                 source_types=source_types,
                 metadata_filter=metadata_filter,
+                source_key_prefix=source_key_prefix,
                 current_only=current_only,
             )
             where_sql = sql.SQL(" AND ").join(where)
 
-            # Vector search
-            vec_query = (
-                sql.SQL(
-                    (
-                        "SELECT id, GREATEST(0.0, 1 - (embedding <=> %s::vector)) AS score FROM cells"
-                        " WHERE embedding IS NOT NULL AND "
+            vector_hits: dict[str, float] = {}
+            if query_vec and vector_weight > 0:
+                vec_query = (
+                    sql.SQL(
+                        (
+                            "SELECT id, GREATEST(0.0, 1 - (embedding <=> %s::vector)) "
+                            "AS score FROM cells WHERE embedding IS NOT NULL AND "
+                        )
                     )
+                    + where_sql
+                    + sql.SQL(" ORDER BY embedding <=> %s::vector LIMIT %s")
                 )
-                + where_sql
-                + sql.SQL(" ORDER BY embedding <=> %s::vector LIMIT %s")
-            )
-
-            vector_hits = await self._fetch_scores(
-                conn, vec_query, [vec(query_vec), *params, vec(query_vec), candidate_k], "score"
-            )
+                vector_hits = await self._fetch_scores(
+                    conn,
+                    vec_query,
+                    [vec(query_vec), *params, vec(query_vec), candidate_k],
+                    "score",
+                )
 
             # Text search
             text_hits = {}
@@ -142,6 +147,7 @@ class SearchMixin(PostgresStoreBase, ABC):
         cell_kinds: list[str] | None = None,
         source_types: list[str] | None = None,
         metadata_filter: dict[str, str] | None = None,
+        source_key_prefix: str | None = None,
         current_only: bool = False,
     ) -> tuple[list[sql.SQL], list[object]]:
         """Build WHERE clause filters."""
@@ -179,6 +185,12 @@ class SearchMixin(PostgresStoreBase, ABC):
         for key, value in sorted((metadata_filter or {}).items()):
             where.append(sql.SQL("struct_data ->> %s = %s"))
             params.extend([key, value])
+        if source_key_prefix:
+            where.append(sql.SQL("struct_data ->> 'source_key' LIKE %s ESCAPE '\\'"))
+            escaped = (
+                source_key_prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            params.append(f"{escaped}%")
         return where, params
 
     async def _fetch_scores(

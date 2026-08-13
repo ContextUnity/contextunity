@@ -26,10 +26,10 @@ from contextunity.core.search_cells import (
     validate_cell_visibility,
     validate_source_type,
 )
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.brain.core.config.main import BrainConfig
-from contextunity.brain.core.exceptions import BrainCellDataContractError
+from contextunity.brain.core.exceptions import BrainCellDataContractError, EmbeddingError
 from contextunity.brain.service.embeddings import Embedder
 from contextunity.brain.storage.contracts import BrainStorageProtocol
 from contextunity.brain.storage.postgres.models import ScopePath as StorageScopePath
@@ -136,6 +136,7 @@ class SearchCellsStorageQuery(StrictPayloadModel):
 
     query_text: str
     query_vector: tuple[float, ...]
+    ranking_mode: Literal["semantic", "lexical"] = "semantic"
     cell_kinds: tuple[CellKind, ...]
     source_types: tuple[SourceType, ...]
     metadata_filter: SearchCellsMetadataFilter
@@ -156,7 +157,17 @@ class SearchCellsStore(Protocol):
 class SearchCellsEmbedder(Protocol):
     """Minimal embedding port for canonical retrieval."""
 
-    async def embed(self, query_text: str) -> tuple[float, ...]: ...
+    async def embed(self, query_text: str) -> "SearchEmbeddingResult": ...
+
+
+class SearchEmbeddingResult(BaseModel):
+    """One query vector plus authoritative ranking degradation metadata."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    vector: tuple[float, ...]
+    ranking_mode: Literal["semantic", "lexical"]
+    degraded_reason: str | None = None
 
 
 class SearchCellsBulkhead(Protocol):
@@ -233,7 +244,10 @@ class BrainSearchCellsStore:
             cell_kinds=list(query.cell_kinds) if query.cell_kinds else None,
             source_types=list(query.source_types) if query.source_types else None,
             metadata_filter=_metadata_filter_payload(query.metadata_filter),
+            source_key_prefix=query.metadata_filter.source_key_prefix,
             current_only=True,
+            vector_weight=0.8 if query.ranking_mode == "semantic" else 0.0,
+            text_weight=0.2 if query.ranking_mode == "semantic" else 1.0,
         )
         current_ids = await self.storage.current_cell_ids(
             tenant_id=authorized_scope.tenant_id,
@@ -288,15 +302,35 @@ class BrainSearchCellsEmbedder:
         storage: VectorBackendCapability,
         embedder: QueryEmbedder,
         dimension: int,
+        runtime_available: bool = True,
     ) -> None:
         self.storage = storage
         self.embedder = embedder
         self.dimension = dimension
+        self.runtime_available = runtime_available
 
-    async def embed(self, query_text: str) -> tuple[float, ...]:
+    async def embed(self, query_text: str) -> SearchEmbeddingResult:
         if not self.storage.vector_backend_available():
-            return (0.0,) * self.dimension
-        return tuple(await self.embedder.embed_query_async(query_text))
+            return SearchEmbeddingResult(
+                vector=(0.0,) * self.dimension,
+                ranking_mode="lexical",
+                degraded_reason="vector_backend_unavailable",
+            )
+        if not self.runtime_available:
+            return SearchEmbeddingResult(
+                vector=(0.0,) * self.dimension,
+                ranking_mode="lexical",
+                degraded_reason="embedding_runtime_unavailable",
+            )
+        try:
+            vector = tuple(await self.embedder.embed_query_async(query_text))
+        except EmbeddingError:
+            return SearchEmbeddingResult(
+                vector=(0.0,) * self.dimension,
+                ranking_mode="lexical",
+                degraded_reason="embedding_provider_unavailable",
+            )
+        return SearchEmbeddingResult(vector=vector, ranking_mode="semantic")
 
 
 def build_search_cells_use_case(
@@ -305,6 +339,7 @@ def build_search_cells_use_case(
     embedder: Embedder,
     bulkhead: SearchCellsBulkhead,
     config: BrainConfig,
+    embedding_runtime_available: bool = True,
 ) -> "SearchCellsUseCase":
     """Build the sole use case from resolved immutable service dependencies."""
     posture = resolve_auth_runtime_posture(
@@ -317,6 +352,7 @@ def build_search_cells_use_case(
             storage=storage,
             embedder=embedder,
             dimension=config.embeddings.dimension,
+            runtime_available=embedding_runtime_available,
         ),
         bulkhead=bulkhead,
         settings=SearchCellsPolicySettings(
@@ -362,11 +398,12 @@ class SearchCellsUseCase:
                 summary=SearchCellsSummary(decision="gate_off"),
             )
         async with self.bulkhead.acquire(authority.tenant_id):
-            vector = await self.embedder.embed(request.query_text)
+            embedding = await self.embedder.embed(request.query_text)
             cells = await self.store.search_cells(
                 query=SearchCellsStorageQuery(
                     query_text=request.query_text,
-                    query_vector=vector,
+                    query_vector=(embedding.vector if embedding.ranking_mode == "semantic" else ()),
+                    ranking_mode=embedding.ranking_mode,
                     cell_kinds=request.cell_kinds,
                     source_types=request.source_types,
                     metadata_filter=request.metadata_filter,
@@ -381,6 +418,8 @@ class SearchCellsUseCase:
             summary=SearchCellsSummary(
                 decision="applied",
                 effective_scope=authorized_scope.scope,
+                ranking_mode=embedding.ranking_mode,
+                degraded_reason=embedding.degraded_reason,
             ),
         )
 

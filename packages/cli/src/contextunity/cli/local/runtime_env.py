@@ -37,13 +37,21 @@ def build_mcp_runtime_env_overrides() -> dict[str, str]:
     overrides = build_runtime_env_overrides()
     overrides["REDIS_ENABLED"] = "0"
     overrides["REDIS_URL"] = ""
-    brain_port = get_cli_config().forge.mcp_brain_port
+    forge = get_cli_config().forge
+    brain_port = forge.mcp_brain_port
     overrides["BRAIN_PORT"] = str(brain_port)
     overrides["CU_BRAIN_GRPC_URL"] = f"127.0.0.1:{brain_port}"
-    embeddings_enabled = get_cli_config().forge.mcp_doc_embeddings_enabled
-    overrides["CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED"] = "1" if embeddings_enabled else "0"
-    overrides["WORKER_EMBEDDING_ENRICHMENT_ENABLED"] = "1" if embeddings_enabled else "0"
-    overrides["WORKER_TENANTS"] = "_doc" if embeddings_enabled else ""
+    overrides["CU_FORGE_MCP_CAPACITY_GLOBAL"] = str(forge.mcp_capacity_global)
+    overrides["CU_FORGE_MCP_CAPACITY_HEAVY"] = str(forge.mcp_capacity_heavy)
+    overrides["CU_FORGE_MCP_CAPACITY_LONG_POLL"] = str(forge.mcp_capacity_long_poll)
+    overrides["CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS"] = str(forge.code_map_refresh_quiet_delay_ms)
+    overrides["CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS"] = str(forge.code_map_refresh_max_delay_ms)
+    overrides["CU_FORGE_JOBS_IDLE_POLL_MS"] = str(forge.jobs_idle_poll_ms)
+    overrides["CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED"] = "1" if forge.code_map_cache_reuse_enabled else "0"
+    overrides["CU_FORGE_MCP_RUNTIME_DIR"] = str(forge.mcp_brain_runtime_dir)
+    brain_sqlite_path = getattr(forge, "mcp_brain_sqlite_path", None)
+    if brain_sqlite_path is not None:
+        overrides["CU_BRAIN_SQLITE_PATH"] = str(brain_sqlite_path)
     return overrides
 
 

@@ -66,6 +66,7 @@ class BrainStorageInterface(ABC):
         source_types: list[str] | None = None,
         user_id: str | None = None,
         metadata_filter: dict[str, str] | None = None,
+        source_key_prefix: str | None = None,
         fusion: str = "weighted",
         rrf_k: int = 60,
         vector_weight: float = 0.8,

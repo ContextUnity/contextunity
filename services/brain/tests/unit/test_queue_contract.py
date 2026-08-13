@@ -619,7 +619,44 @@ async def test_embedding_capability_reports_gate_and_storage_without_provider_ca
         "status": "ready",
         "enabled": True,
         "vector_backend_available": True,
+        "runtime_available": True,
         "profile": "test-space",
         "dimension": 2,
         "provider": "deterministic",
     }
+
+
+@pytest.mark.asyncio
+async def test_embedding_capability_reports_degraded_runtime_without_provider_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from contextunity.brain.service.handlers import embedding as handler
+
+    service = _EmbeddingService()
+    service.embedding_runtime_available = False
+    monkeypatch.setattr(handler, "extract_token_from_context", lambda _: object())
+    monkeypatch.setattr(handler, "validate_token_for_read", lambda *args, **kwargs: None)
+    monkeypatch.setattr(handler, "resolve_tenant_id", lambda *_: "tenant-a")
+    monkeypatch.setattr(handler, "validate_tenant_access", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        handler,
+        "get_core_config",
+        lambda: SimpleNamespace(
+            embedding_enrichment=SimpleNamespace(enabled=True),
+            embeddings=SimpleNamespace(
+                dimension=2,
+                space_id="test-space",
+                provider="onnx",
+            ),
+        ),
+    )
+    request = ContextUnit(payload={"tenant_id": "tenant-a"}).to_protobuf(contextunit_pb2)
+
+    response = await service.GetEmbeddingCapability(request, SimpleNamespace())
+
+    payload = ContextUnit.from_protobuf(response).payload
+    assert payload["status"] == "unavailable"
+    assert payload["runtime_available"] is False
+    assert payload["reason_code"] == "embedding_runtime_unavailable"

@@ -14,6 +14,7 @@ from contextunity.core.config import get_env
 from contextunity.core.types import is_object_dict
 from pydantic import Field
 
+from .ast_patterns import match_text_preview, structural_pattern
 from .constants import (
     _AST_LANGUAGES,
     _AST_SUFFIXES,
@@ -25,10 +26,9 @@ from .constants import (
     _MAX_AST_RESULTS,
     _MAX_AST_TIMEOUT_SECONDS,
     _MAX_OUTPUT_BYTES,
-    _MAX_SNIPPET_CHARS,
-    _MAX_SNIPPET_LINES,
+    AST_SOURCE_ROOTS,
 )
-from .contracts import AstGrepMatch, AstGrepResult
+from .contracts import AstGrepMatch, AstGrepResult, AstGrepSymbol
 from .exceptions import (
     LocalEvidenceInvalidArgumentError,
     LocalEvidenceInvariantError,
@@ -177,7 +177,8 @@ def _ast_source_paths(
     selected: set[str] = set()
     normalized_requests: list[str] = []
     for raw in requested_paths:
-        resolved = resolve_ast_path(workspace, raw)
+        normalized = _normalize_ast_request_path(workspace, raw)
+        resolved = resolve_ast_path(workspace, normalized)
         relative_request = resolved.relative_to(workspace.root).as_posix()
         normalized_requests.append(relative_request)
         if resolved.is_file():
@@ -193,23 +194,27 @@ def _ast_source_paths(
     return sorted(selected), normalized_requests
 
 
-def _match_text_preview(text: str) -> tuple[str, bool]:
-    """Return a bounded preview containing only complete source lines."""
-    lines = text.splitlines()
-    if len(lines) <= _MAX_SNIPPET_LINES and len(text) <= _MAX_SNIPPET_CHARS:
-        return text, False
-
-    budget = _MAX_SNIPPET_CHARS - len("\n…")
-    preview_lines: list[str] = []
-    consumed = 0
-    for line in lines[:_MAX_SNIPPET_LINES]:
-        added = len(line) + (1 if preview_lines else 0)
-        if consumed + added > budget:
-            break
-        preview_lines.append(line)
-        consumed += added
-    preview = "\n".join(preview_lines)
-    return f"{preview}\n…" if preview else "…", True
+def _normalize_ast_request_path(workspace: LocalWorkspace, raw: str) -> str:
+    """Normalize known workspace prefixes without crossing the trusted checkout."""
+    if not raw or "\\" in raw:
+        raise LocalEvidenceInvalidArgumentError("AST search path is invalid")
+    parts = PurePosixPath(raw).parts
+    if parts and parts[0] == "contextunity":
+        parts = parts[1:]
+    elif parts and parts[0] == "worktrees":
+        if len(parts) < 3 or parts[1] != workspace.root.name:
+            raise LocalEvidenceInvalidArgumentError(
+                "AST search worktree prefix does not match the trusted checkout"
+            )
+        parts = parts[2:]
+    if not parts or parts[0] not in AST_SOURCE_ROOTS:
+        raise LocalEvidenceInvalidArgumentError(
+            "AST search paths must be workspace-relative and below packages, services, "
+            "or extensions"
+        )
+    return normalize_relative_path(
+        PurePosixPath(*parts).as_posix(), allow_secret_source_namespace=True
+    )
 
 
 def _parse_ast_match(
@@ -240,7 +245,7 @@ def _parse_ast_match(
     if not is_object_dict(start) or not is_object_dict(end):
         raise LocalEvidenceInvariantError("ast-grep returned malformed range coordinates")
     text = _json_text(raw.get("text"), field="text")
-    preview, text_truncated = _match_text_preview(text)
+    preview, text_truncated = match_text_preview(text)
     return AstGrepMatch(
         path=relative,
         line=_json_int(start.get("line"), field="range.start.line") + 1,
@@ -254,17 +259,16 @@ def _parse_ast_match(
 
 def ast_grep_search(
     pattern: Annotated[
-        str,
+        str | None,
         Field(
-            min_length=1,
             max_length=4096,
-            description="Valid ast-grep code pattern using metavariables such as $X or $$$ARGS.",
+            description="Raw ast-grep pattern; omit when using construct and name.",
         ),
-    ],
+    ] = None,
     language: Annotated[
         Literal["javascript", "python", "typescript"],
         Field(description="Parser language for the structural pattern."),
-    ],
+    ] = "python",
     paths: Annotated[
         list[str] | None,
         Field(
@@ -279,9 +283,18 @@ def ast_grep_search(
     timeout_seconds: Annotated[
         int, Field(ge=1, le=30, description="Subprocess timeout in seconds; default 10.")
     ] = 10,
+    construct: Annotated[
+        Literal["call", "class", "function"] | None,
+        Field(description="Optional closed shorthand compiled to an ast-grep pattern."),
+    ] = None,
+    name: Annotated[
+        str | None,
+        Field(max_length=256, description="Dotted identifier required with construct."),
+    ] = None,
 ) -> AstGrepResult:
     """Run bounded read-only ast-grep over allowlisted worktree source paths."""
-    if not pattern or len(pattern) > _MAX_AST_PATTERN_CHARS:
+    effective_pattern = structural_pattern(pattern, language, construct, name)
+    if not effective_pattern or len(effective_pattern) > _MAX_AST_PATTERN_CHARS:
         raise LocalEvidenceInvalidArgumentError(
             f"pattern must be 1-{_MAX_AST_PATTERN_CHARS} characters"
         )
@@ -300,12 +313,17 @@ def ast_grep_search(
         raise LocalEvidenceInvalidArgumentError(f"ast-grep accepts at most {_MAX_AST_PATHS} paths")
     source_paths, normalized_requests = _ast_source_paths(workspace, requested_paths, language)
     if not source_paths:
+        from .code_map_query import enclosing_symbols
+
+        index_state, index_fingerprint, _symbols = enclosing_symbols(workspace, [])
         return AstGrepResult(
             workspace_id=workspace.workspace_id,
             language=language,
             paths=normalized_requests,
             match_count=0,
             truncated=False,
+            code_map_index_state=index_state,
+            index_fingerprint=index_fingerprint,
             matches=[],
         )
     with source_snapshot(
@@ -321,7 +339,7 @@ def ast_grep_search(
             "ast-grep",
             "run",
             "--pattern",
-            pattern,
+            effective_pattern,
             "--lang",
             language,
             "--json=stream",
@@ -347,11 +365,25 @@ def ast_grep_search(
                 truncated = True
                 break
             matches.append(_parse_ast_match(decoded, workspace, snapshot))
+        from .code_map_query import enclosing_symbols
+
+        index_state, index_fingerprint, symbols = enclosing_symbols(
+            workspace,
+            [(match.path, match.line, match.end_line) for match in matches],
+        )
+        matches = [
+            match.model_copy(
+                update={"symbol": AstGrepSymbol.model_validate(symbol) if symbol else None}
+            )
+            for match, symbol in zip(matches, symbols, strict=True)
+        ]
         return AstGrepResult(
             workspace_id=workspace.workspace_id,
             language=language,
             paths=normalized_requests,
             match_count=len(matches),
             truncated=truncated,
+            code_map_index_state=index_state,
+            index_fingerprint=index_fingerprint,
             matches=matches,
         )

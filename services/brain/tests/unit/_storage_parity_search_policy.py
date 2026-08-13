@@ -260,6 +260,79 @@ class SearchParityMixin2:
 
         assert [result.node.id for result in results] == [wanted["id"]]
 
+    def test_search_applies_source_key_prefix_before_limit(self, sqlite_store, run):
+        for index in range(5):
+            run(
+                sqlite_store.upsert_cell(
+                    tenant_id=TENANT,
+                    cell_kind="documentation",
+                    content="shared workspace ranking marker",
+                    source_type="documentation",
+                    metadata={"source_key": f"forge:foreign:{index}"},
+                )
+            )
+        wanted = run(
+            sqlite_store.upsert_cell(
+                tenant_id=TENANT,
+                cell_kind="documentation",
+                content="shared workspace ranking marker",
+                source_type="documentation",
+                metadata={"source_key": "forge:current:docs/guide.md"},
+            )
+        )
+
+        results = run(
+            sqlite_store.hybrid_search(
+                query_text="shared workspace ranking marker",
+                query_vec=[],
+                tenant_id=TENANT,
+                source_types=["documentation"],
+                source_key_prefix="forge:current:",
+                limit=1,
+            )
+        )
+
+        assert [result.node.id for result in results] == [wanted["id"]]
+
+    def test_search_treats_source_key_prefix_wildcards_as_literals_before_limit(
+        self, sqlite_store, run
+    ):
+        marker = "literal source key prefix marker"
+        prefix = "forge:current%_\\docs\\"
+        for index in range(5):
+            run(
+                sqlite_store.upsert_cell(
+                    tenant_id=TENANT,
+                    cell_kind="documentation",
+                    content=f"{marker} {marker} {marker}",
+                    source_type="documentation",
+                    metadata={"source_key": f"forge:current{index}x\\docs\\decoy{index}"},
+                )
+            )
+        wanted = run(
+            sqlite_store.upsert_cell(
+                tenant_id=TENANT,
+                cell_kind="documentation",
+                content=marker,
+                source_type="documentation",
+                metadata={"source_key": f"{prefix}guide.md"},
+            )
+        )
+
+        results = run(
+            sqlite_store.hybrid_search(
+                query_text=marker,
+                query_vec=[],
+                tenant_id=TENANT,
+                source_types=["documentation"],
+                source_key_prefix=prefix,
+                candidate_k=1,
+                limit=1,
+            )
+        )
+
+        assert [result.node.id for result in results] == [wanted["id"]]
+
     def test_search_all_kinds_by_default_and_explicit_kind_filter(self, sqlite_store, run):
         """The public default searches every kind; callers may narrow explicitly."""
         run(

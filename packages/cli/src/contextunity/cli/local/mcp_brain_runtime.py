@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
 import signal
 import subprocess
 import time
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 from types import TracebackType
-from typing import NotRequired, Protocol, Self, TypedDict
+from typing import Literal, NotRequired, Protocol, Self, TypedDict
 
 from contextunity.cli.local import mcp_brain_runtime_files as _runtime_files
 from contextunity.cli.local.env import (
@@ -29,18 +30,24 @@ _ensure_secure_runtime_dir = _runtime_files.ensure_secure_runtime_dir
 _open_secure_fd = _runtime_files.open_secure_fd
 _require_supported_platform = _runtime_files.require_supported_platform
 
-_STATE_SCHEMA = 1
+_STATE_SCHEMA = 2
 _STARTUP_TIMEOUT_SECONDS = 20.0
 _WRITE_CONTRACT_UNAVAILABLE = "unavailable"
 _WRITE_CONTRACT_SOURCES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("contextunity.cli.config", ()),
+    ("contextunity.cli.local.env", ()),
     ("contextunity.cli.local.doc_embeddings", ()),
     ("contextunity.cli.local.forge", ()),
     ("contextunity.cli.local.forge_jobs_worker", ()),
     ("contextunity.cli.local.mcp", ()),
     ("contextunity.cli.local.mcp_brain_runtime", ()),
+    ("contextunity.cli.local.mcp_brain_runtime_files", ()),
     ("contextunity.cli.local.mcp_supervisor", ()),
+    ("contextunity.cli.local.runtime_env", ()),
     ("contextunity.cli.local.supervisor", ()),
     ("contextunity.cli.local.write_contract_guard", ()),
+    ("contextunity.forge.__main__", ()),
+    ("contextunity.forge.config", ()),
     (
         "contextunity.forge.documentation",
         (
@@ -65,6 +72,9 @@ _WRITE_CONTRACT_SOURCES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "repository_admission.py",
             "repository_claims.py",
             "repository_contract.py",
+            "repository_fencing.py",
+            "repository_receipts.py",
+            "repository_schema.py",
             "repository_storage.py",
             "repository_subscriptions.py",
             "runner.py",
@@ -73,31 +83,107 @@ _WRITE_CONTRACT_SOURCES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "worker_lock.py",
         ),
     ),
-    ("contextunity.forge.lab.mcp.tools.doc_job_tools", ()),
-    ("contextunity.forge.lab.mcp.tools.workspace", ()),
-    ("contextunity.forge.mcp.write_contract", ()),
+    ("contextunity.forge.cli.jobs", ()),
+    (
+        "contextunity.forge.lab.mcp.tools",
+        (
+            "__init__.py",
+            "cell_edges.py",
+            "doc_job_tools.py",
+            "docs.py",
+            "ingestion.py",
+            "workspace.py",
+        ),
+    ),
+    (
+        "contextunity.forge.mcp",
+        (
+            "__init__.py",
+            "capacity.py",
+            "errors.py",
+            "server.py",
+            "write_contract.py",
+        ),
+    ),
     (
         "contextunity.forge.workspace.code_map",
         (
             "__init__.py",
             "index_builder.py",
+            "index_cache.py",
             "index_core.py",
             "index_extract.py",
             "index_model.py",
+            "index_models.py",
             "index_python_links.py",
             "index_quality.py",
             "index_queries.py",
+            "index_schema.py",
             "index_sources.py",
             "index_types.py",
             "refresh_job.py",
         ),
     ),
-    ("contextunity.forge.workspace.code_map_query", ()),
+    ("contextunity.forge.workspace.ast_alias", ()),
+    ("contextunity.forge.workspace.ast_patterns", ()),
+    ("contextunity.forge.workspace.ast_search", ()),
+    ("contextunity.forge.workspace.code_map_aliases", ()),
+    ("contextunity.forge.workspace.code_map_analysis", ()),
+    ("contextunity.forge.workspace.code_map_inspection", ()),
     ("contextunity.forge.workspace.code_map_operations", ()),
+    ("contextunity.forge.workspace.code_map_overview", ()),
+    ("contextunity.forge.workspace.code_map_query", ()),
+    ("contextunity.forge.workspace.code_map_response", ()),
     ("contextunity.forge.workspace.code_map_service", ()),
     ("contextunity.forge.workspace.checkpoint_admission", ()),
+    ("contextunity.forge.workspace.checkpoint_job_admission", ()),
     ("contextunity.forge.workspace.checkpoint_service", ()),
+    ("contextunity.forge.workspace.checkpoint_support", ()),
+    ("contextunity.forge.workspace.constants", ()),
+    ("contextunity.forge.workspace.contracts", ()),
+    ("contextunity.forge.workspace.exceptions", ()),
+    ("contextunity.forge.workspace.identity", ()),
+    ("contextunity.forge.workspace.jobs_api", ()),
+    ("contextunity.forge.workspace.removal_proof", ()),
+    ("contextunity.forge.workspace.runtime", ()),
     ("contextunity.forge.workspace.service", ()),
+    ("contextunity.forge.workspace.source_snapshot", ()),
+    # This is the complete composed SQLite write surface.  Do not collapse it
+    # to ``store``: the store delegates durable mutations to these mixins.
+    (
+        "contextunity.brain.storage.sqlite",
+        (
+            "store.py",
+            "schema.py",
+            "_schema_braincell_hashes.py",
+            "connection.py",
+            "cell_edges.py",
+            "_cell_edges_mutations.py",
+            "_cell_edges_mutation_results.py",
+            "_cell_edges_validation.py",
+            "_cell_edges_projection.py",
+            "cells.py",
+            "conversation_history.py",
+            "trace_artifacts.py",
+            "traces.py",
+            "udb.py",
+            "blackboard.py",
+            "synapses.py",
+            "outcomes.py",
+            "embedding_jobs.py",
+            "source_lifecycle.py",
+            "_source_lifecycle_ingest.py",
+            "_source_lifecycle_graph_cells.py",
+            "_source_lifecycle_delete.py",
+            "_source_lifecycle_purge.py",
+            "_source_lifecycle_purge_dependencies.py",
+            "_source_lifecycle_common.py",
+            "graph_enrichment.py",
+        ),
+    ),
+    ("contextunity.brain.storage.user_facts_guard", ()),
+    ("contextunity.brain.source_lifecycle", ("__init__.py",)),
+    ("contextunity.brain.service.local", ()),
     ("contextunity.worker.jobs.embedding_enrichment_runtime", ()),
     ("contextunity.brain.core.config.providers", ()),
     (
@@ -125,7 +211,31 @@ class _LeaseRecord(TypedDict):
     acquired_order: NotRequired[int]
 
 
+class _CapacityState(TypedDict):
+    global_limit: int
+    heavy_limit: int
+    long_poll_limit: int
+
+
+class _SchedulingState(TypedDict):
+    code_map_refresh_quiet_delay_ms: int
+    code_map_refresh_max_delay_ms: int
+    jobs_idle_poll_ms: int
+    code_map_cache_reuse_enabled: bool
+
+
 class _RuntimeState(TypedDict):
+    schema: int
+    endpoint: str
+    fingerprint: str
+    capacity: _CapacityState
+    pid: int
+    process_identity: str
+    leases: dict[str, _LeaseRecord]
+    lease_sequence: NotRequired[int]
+
+
+class _LegacyRuntimeState(TypedDict):
     schema: int
     endpoint: str
     fingerprint: str
@@ -136,6 +246,16 @@ class _RuntimeState(TypedDict):
 
 
 _RUNTIME_STATE_ADAPTER = TypeAdapter(_RuntimeState)
+_LEGACY_RUNTIME_STATE_ADAPTER = TypeAdapter(_LegacyRuntimeState)
+
+
+class BrainRuntimeInspection(TypedDict):
+    endpoint: str
+    manifest_path: str
+    validation: Literal["missing", "valid"]
+    managed_identity: str | None
+    borrower_identities: tuple[str, ...]
+    linked_process_identities: tuple[str, ...]
 
 
 class _Process(Protocol):
@@ -158,6 +278,27 @@ def _endpoint_slug(endpoint: str) -> str:
 def runtime_state_path(endpoint: str, *, runtime_dir: Path) -> Path:
     """Return the manifest path for one dedicated MCP Brain endpoint."""
     return runtime_dir / f"mcp-brain-{_endpoint_slug(endpoint)}.json"
+
+
+def local_mcp_platform_secret(endpoint: str, *, runtime_dir: Path) -> str:
+    """Return one generated mode-0600 signing secret scoped to this managed runtime."""
+    _ensure_secure_runtime_dir(runtime_dir)
+    path = runtime_dir / f"mcp-brain-{_endpoint_slug(endpoint)}.secret"
+    with _RuntimeLock(path.with_suffix(".secret.lock")):
+        try:
+            descriptor = _open_secure_fd(path, os.O_RDONLY)
+        except FileNotFoundError:
+            secret = secrets.token_urlsafe(48)
+            descriptor = _open_secure_fd(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as secret_file:
+                _ = secret_file.write(secret)
+            path.chmod(0o600, follow_symlinks=False)
+            return secret
+        with os.fdopen(descriptor, encoding="utf-8") as secret_file:
+            secret = secret_file.read().strip()
+        if len(secret) < 48:
+            raise RuntimeError("Local MCP runtime signing secret is invalid")
+        return secret
 
 
 def _lock_path(endpoint: str, *, runtime_dir: Path) -> Path:
@@ -224,6 +365,7 @@ def _embedding_profile() -> dict[str, object] | None:
         return {
             "embeddings": config.embeddings.model_dump(mode="json", exclude={"api_key"}),
             "postgres_vector_dim": config.postgres.vector_dim,
+            "sqlite_path": str(Path(config.sqlite_path).expanduser().resolve()),
         }
     except Exception:
         return None
@@ -237,6 +379,8 @@ def _runtime_fingerprint() -> str:
     try:
         payload = {
             "contract": "local-mcp-write/v1",
+            "capacity": _runtime_capacity_state(),
+            "scheduling": _runtime_scheduling_state(),
             "embedding_profile": embedding_profile,
             "sources": {
                 module_name: _source_signature(module_name, relative_paths)
@@ -254,18 +398,61 @@ def runtime_write_contract_fingerprint() -> str:
     return _runtime_fingerprint()
 
 
-def _read_state(path: Path) -> _RuntimeState | None:
+def _runtime_capacity_state() -> _CapacityState:
+    """Return resolved non-secret limits that all borrowers must share."""
+    from contextunity.cli.config import get_cli_config
+
+    forge = get_cli_config().forge
+    return {
+        "global_limit": forge.mcp_capacity_global,
+        "heavy_limit": forge.mcp_capacity_heavy,
+        "long_poll_limit": forge.mcp_capacity_long_poll,
+    }
+
+
+def _runtime_scheduling_state() -> _SchedulingState:
+    """Return resolved non-secret Forge scheduling values shared by all writers."""
+    from contextunity.cli.config import get_cli_config
+
+    forge = get_cli_config().forge
+    return {
+        "code_map_refresh_quiet_delay_ms": forge.code_map_refresh_quiet_delay_ms,
+        "code_map_refresh_max_delay_ms": forge.code_map_refresh_max_delay_ms,
+        "jobs_idle_poll_ms": forge.jobs_idle_poll_ms,
+        "code_map_cache_reuse_enabled": forge.code_map_cache_reuse_enabled,
+    }
+
+
+def _read_state(
+    path: Path,
+    *,
+    legacy_capacity: _CapacityState | None = None,
+) -> _RuntimeState | None:
     try:
         descriptor = _open_secure_fd(path, os.O_RDONLY)
     except FileNotFoundError:
         return None
     try:
         with os.fdopen(descriptor, encoding="utf-8") as state_file:
-            state = _RUNTIME_STATE_ADAPTER.validate_json(state_file.read(), strict=True)
-    except (OSError, ValidationError):
-        return None
+            raw_state = state_file.read()
+    except (OSError, ValidationError) as error:
+        raise RuntimeError("Local MCP Brain runtime state is invalid") from error
+    try:
+        state = _RUNTIME_STATE_ADAPTER.validate_json(raw_state, strict=True)
+    except ValidationError as error:
+        if legacy_capacity is None:
+            raise RuntimeError("Local MCP Brain runtime state is invalid") from error
+        try:
+            legacy = _LEGACY_RUNTIME_STATE_ADAPTER.validate_json(raw_state, strict=True)
+        except ValidationError:
+            raise RuntimeError("Local MCP Brain runtime state is invalid") from error
+        if legacy["schema"] != 1:
+            raise RuntimeError("Local MCP Brain runtime state schema is unsupported") from error
+        state = _RUNTIME_STATE_ADAPTER.validate_python(
+            {**legacy, "schema": _STATE_SCHEMA, "capacity": legacy_capacity}, strict=True
+        )
     if state["schema"] != _STATE_SCHEMA:
-        return None
+        raise RuntimeError("Local MCP Brain runtime state schema is unsupported")
     sequence = state.get("lease_sequence")
     incomplete_lease_state = (
         not isinstance(sequence, int)
@@ -289,6 +476,48 @@ def _read_state(path: Path) -> _RuntimeState | None:
     return state
 
 
+def inspect_brain_runtime(endpoint: str, *, runtime_dir: Path) -> BrainRuntimeInspection:
+    """Return a bounded non-secret process projection for reset admission."""
+    path = runtime_state_path(endpoint, runtime_dir=runtime_dir)
+    state = _read_state(path)
+    if state is None:
+        return {
+            "endpoint": endpoint,
+            "manifest_path": str(path),
+            "validation": "missing",
+            "managed_identity": None,
+            "borrower_identities": (),
+            "linked_process_identities": (),
+        }
+    if state["endpoint"] != endpoint:
+        raise RuntimeError("Local MCP Brain runtime endpoint is ambiguous")
+    marker = str(path).encode()
+    linked: set[str] = set()
+    proc_root = Path("/proc")
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            environment = (entry / "environ").read_bytes().split(b"\0")
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except PermissionError as error:
+            raise RuntimeError("Local MCP process inspection is incomplete") from error
+        if any(value == b"CU_LOCAL_MCP_RUNTIME_STATE=" + marker for value in environment):
+            identity = _process_identity(int(entry.name))
+            if identity is None:
+                raise RuntimeError("Local MCP linked process identity is unavailable")
+            linked.add(identity)
+    return {
+        "endpoint": endpoint,
+        "manifest_path": str(path),
+        "validation": "valid",
+        "managed_identity": state["process_identity"],
+        "borrower_identities": tuple(lease["process_identity"] for lease in state["leases"].values()),
+        "linked_process_identities": tuple(sorted(linked)),
+    }
+
+
 def _write_state(path: Path, state: _RuntimeState) -> None:
     _ensure_secure_runtime_dir(path.parent)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
@@ -303,15 +532,19 @@ def _write_state(path: Path, state: _RuntimeState) -> None:
         raise
 
 
-def _start_brain(log_path: Path) -> _Process:
+def _start_brain(log_path: Path, *, env_overrides: dict[str, str] | None = None) -> _Process:
     command, cwd = build_service_command("brain")
     _ensure_secure_runtime_dir(log_path.parent)
     descriptor = _open_secure_fd(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND)
     with os.fdopen(descriptor, "ab") as log:
+        environment_overrides = build_mcp_runtime_env_overrides()
+        if env_overrides is not None:
+            environment_overrides.update(env_overrides)
+        environment = build_service_env(env_overrides=environment_overrides)
         return subprocess.Popen(
             command,
             cwd=cwd,
-            env=build_service_env(env_overrides=build_mcp_runtime_env_overrides()),
+            env=environment,
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
@@ -384,6 +617,19 @@ def _lease_order(lease_id: str, lease: _LeaseRecord) -> tuple[int, str]:
     return (order if isinstance(order, int) and order >= 0 else 0, lease_id)
 
 
+def _elect_active_write_contract(state: _RuntimeState) -> bool:
+    """Retain the active write contract while incompatible borrowers remain."""
+    leases = state["leases"]
+    if not leases or any(not isinstance(lease.get("write_contract"), str) for lease in leases.values()):
+        return False
+    active_contract = state["fingerprint"]
+    if any(lease.get("write_contract") == active_contract for lease in leases.values()):
+        return False
+    # Borrowers with another fingerprint are read-only. Promoting one would
+    # authorize writes under a contract that the running owner never accepted.
+    return False
+
+
 def _managed_process_is_current(state: _RuntimeState) -> bool:
     return _process_identity(state["pid"]) == state["process_identity"]
 
@@ -400,10 +646,18 @@ class BrainLease:
     write_enabled: bool = False
     _owned_process: _Process | None = None
     _released: bool = False
+    _last_source_check: float = 0.0
+    _source_current: bool = True
 
     def runtime_alive(self) -> bool:
-        """Return whether this lease still names a reachable managed Brain."""
+        """Return whether this lease still names its unchanged managed runtime."""
         if self._released:
+            return False
+        now = time.monotonic()
+        if now - self._last_source_check >= 5.0:
+            self._source_current = _runtime_fingerprint() == self.write_contract
+            self._last_source_check = now
+        if not self._source_current:
             return False
         state_path = runtime_state_path(self.endpoint, runtime_dir=self.runtime_dir)
         try:
@@ -442,6 +696,7 @@ class BrainLease:
             leases = state["leases"]
             leases.pop(self.lease_id, None)
             if leases:
+                _elect_active_write_contract(state)
                 _write_state(state_path, state)
             else:
                 pid = state["pid"]
@@ -467,12 +722,18 @@ class BrainLease:
         self.release()
 
 
-def acquire_brain_lease(endpoint: str, *, runtime_dir: Path) -> BrainLease:
+def acquire_brain_lease(
+    endpoint: str,
+    *,
+    runtime_dir: Path,
+    brain_env_overrides: dict[str, str] | None = None,
+) -> BrainLease:
     """Attach one borrower to the managed Brain; compatibility gates writes, not reads."""
     _require_supported_platform()
     _ensure_secure_runtime_dir(runtime_dir)
     state_path = runtime_state_path(endpoint, runtime_dir=runtime_dir)
     fingerprint = _runtime_fingerprint()
+    capacity = _runtime_capacity_state()
     lease_id = uuid.uuid4().hex
     borrower_pid = os.getpid()
     borrower_identity = _process_identity(borrower_pid)
@@ -484,12 +745,17 @@ def acquire_brain_lease(endpoint: str, *, runtime_dir: Path) -> BrainLease:
     started_process: _Process | None = None
     with _RuntimeLock(_lock_path(endpoint, runtime_dir=runtime_dir)):
         try:
-            state = _read_state(state_path)
+            state = _read_state(state_path, legacy_capacity=capacity)
             reachable, _detail = check_endpoint_reachable(endpoint)
             if state is not None:
                 state_changed = _prune_dead_leases(state)
+                state_changed = _elect_active_write_contract(state) or state_changed
                 if state_changed:
                     _write_state(state_path, state)
+                if state["capacity"] != capacity:
+                    raise RuntimeError("Local MCP runtime capacity conflicts with the active managed runtime")
+                if state["leases"] and state["fingerprint"] != fingerprint:
+                    raise RuntimeError("Local MCP write contract is incompatible with the active managed runtime")
             managed = state is not None and _managed_process_is_current(state)
 
             if reachable and not managed:
@@ -505,7 +771,12 @@ def acquire_brain_lease(endpoint: str, *, runtime_dir: Path) -> BrainLease:
             if not reachable:
                 if managed and state is not None:
                     _stop_managed_process(state["pid"], state["process_identity"])
-                started_process = _start_brain(state_path.with_suffix(".log"))
+                log_path = state_path.with_suffix(".log")
+                started_process = (
+                    _start_brain(log_path, env_overrides=brain_env_overrides)
+                    if brain_env_overrides is not None
+                    else _start_brain(log_path)
+                )
                 _wait_until_reachable(endpoint, started_process)
                 started = True
                 process_identity = _process_identity(started_process.pid)
@@ -515,6 +786,7 @@ def acquire_brain_lease(endpoint: str, *, runtime_dir: Path) -> BrainLease:
                     schema=_STATE_SCHEMA,
                     endpoint=endpoint,
                     fingerprint=fingerprint,
+                    capacity=capacity,
                     pid=started_process.pid,
                     process_identity=process_identity,
                     leases={},

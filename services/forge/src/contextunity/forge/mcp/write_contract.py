@@ -24,7 +24,7 @@ LOCAL_MCP_RUNTIME_STATE_ENV: Final = "CU_FORGE_LOCAL_MCP_RUNTIME_STATE"
 LOCAL_MCP_LEASE_ID_ENV: Final = "CU_FORGE_LOCAL_MCP_LEASE_ID"
 LOCAL_MCP_WRITE_ENABLED_ENV: Final = "CU_FORGE_LOCAL_MCP_WRITE_ENABLED"
 _MAX_PUBLIC_VALUE_LENGTH: Final = 80
-_RUNTIME_STATE_SCHEMA: Final = 1
+_RUNTIME_STATE_SCHEMA: Final = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +124,51 @@ def _lease_records(state: JsonDict) -> dict[str, JsonDict]:
     return records
 
 
+def _process_identity(pid: int) -> str | None:
+    """Return the PID-reuse-safe identity used by the launcher manifest."""
+    try:
+        process_stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    _head, separator, tail = process_stat.rpartition(")")
+    if not separator:
+        return None
+    fields = tail.split()
+    if len(fields) <= 19:
+        return None
+    return f"{pid}:{fields[19]}"
+
+
+def _live_lease_records(state: JsonDict) -> dict[str, JsonDict]:
+    records = _lease_records(state)
+    live: dict[str, JsonDict] = {}
+    for lease_id, record in records.items():
+        pid = record.get("pid")
+        identity = record.get("process_identity")
+        if isinstance(pid, int) and pid > 0 and isinstance(identity, str):
+            if _process_identity(pid) == identity:
+                live[lease_id] = record
+    return live
+
+
+def _validate_capacity(state: JsonDict) -> None:
+    capacity = state.get("capacity")
+    if not is_json_dict(capacity):
+        raise McpWriteContractUnavailableError()
+    global_limit = capacity.get("global_limit")
+    heavy_limit = capacity.get("heavy_limit")
+    long_poll_limit = capacity.get("long_poll_limit")
+    if (
+        not isinstance(global_limit, int)
+        or not 1 <= global_limit <= 64
+        or not isinstance(heavy_limit, int)
+        or not 1 <= heavy_limit <= global_limit
+        or not isinstance(long_poll_limit, int)
+        or not 1 <= long_poll_limit <= global_limit
+    ):
+        raise McpWriteContractUnavailableError()
+
+
 def _lease_order(lease_id: str, record: JsonDict) -> tuple[int, str]:
     acquired_order = record.get("acquired_order")
     order = acquired_order if isinstance(acquired_order, int) and acquired_order >= 0 else 0
@@ -159,8 +204,9 @@ def _authorized_contract_hash(context: LocalMcpWriteContractContext) -> str:
         raise McpWriteContractUnavailableError()
 
     state = _private_state(context.runtime_state_path)
+    _validate_capacity(state)
     active_hash = _bounded_string(state.get("fingerprint"), fallback="")
-    leases = _lease_records(state)
+    leases = _live_lease_records(state)
     borrower = leases.get(context.lease_id)
     if borrower is None:
         raise McpWriteContractUnavailableError()

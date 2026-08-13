@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -121,7 +123,7 @@ def clean_output(text: str) -> str:
 
 
 def rel_from(path: Path, base: Path) -> str:
-    return os.path.relpath(path.resolve(), base.resolve())
+    return os.path.relpath(_absolute(path), _absolute(base))
 
 
 def should_skip_path(path: str) -> bool:
@@ -129,7 +131,69 @@ def should_skip_path(path: str) -> bool:
     return bool(parts & EXCLUDED_PARTS) or path.endswith(EXCLUDED_SUFFIXES)
 
 
+def _absolute(path: Path | str) -> Path:
+    return Path(os.path.abspath(os.fspath(path)))
+
+
+_FSYNC_UNSUPPORTED = frozenset({errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP})
+
+
+def _fsync_if_supported(fd: int) -> None:
+    """Flush a file to disk where the active filesystem supports it."""
+    try:
+        os.fsync(fd)
+    except OSError as error:
+        if error.errno not in _FSYNC_UNSUPPORTED:
+            raise
+
+
+def _validated_target(target_path: Path, allowed_root: Path) -> Path:
+    """Return a non-symlink target whose resolved parent stays below its root."""
+    target_path = _absolute(target_path)
+    allowed_root = _absolute(allowed_root).resolve()
+    resolved_parent = target_path.parent.resolve()
+    try:
+        resolved_parent.relative_to(allowed_root)
+    except ValueError as error:
+        raise RuntimeError(f"Output escapes declared root: {target_path}") from error
+    if target_path.is_symlink():
+        raise RuntimeError(f"Refusing to replace symlink output: {target_path}")
+    return target_path
+
+
+def _stage_file(target_path: Path, allowed_root: Path, label: str, content: str) -> Path:
+    """Write one output to a same-parent temporary file before publication."""
+    target_path = _validated_target(target_path, allowed_root)
+    parent = target_path.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    target_path = _validated_target(target_path, allowed_root)
+    mode = stat.S_IMODE(target_path.stat().st_mode) if target_path.exists() else 0o644
+    fd, raw_stage_path = tempfile.mkstemp(prefix=f".{label}.", suffix=".tmp", dir=parent)
+    stage_path = Path(raw_stage_path)
+    try:
+        stage_path.chmod(mode)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stage_file:
+            stage_file.write(content)
+            stage_file.flush()
+            _fsync_if_supported(stage_file.fileno())
+    except BaseException:
+        stage_path.unlink(missing_ok=True)
+        raise
+    return stage_path
+
+
+def _publish_file(stage_path: Path, target_path: Path, allowed_root: Path) -> None:
+    """Replace one target with its complete same-parent staged file."""
+    try:
+        target_path = _validated_target(target_path, allowed_root)
+        os.replace(stage_path, target_path)
+    except BaseException:
+        stage_path.unlink(missing_ok=True)
+        raise
+
+
 def annotation_to_str(value: object) -> str:
+    """Render a serialized Griffe expression as stable Python source."""
     if value is None:
         return ""
     if isinstance(value, str):
@@ -139,6 +203,9 @@ def annotation_to_str(value: object) -> str:
         if cls == "ExprName":
             return str(value.get("name", ""))
         if cls == "ExprAttribute":
+            values = value.get("values")
+            if isinstance(values, list):
+                return ".".join(filter(None, (annotation_to_str(item) for item in values)))
             prefix = annotation_to_str(value.get("parent"))
             name = str(value.get("name", ""))
             return f"{prefix}.{name}" if prefix else name
@@ -161,12 +228,95 @@ def annotation_to_str(value: object) -> str:
         if cls == "ExprTuple":
             elements_raw = value.get("elements")
             elements = [annotation_to_str(item) for item in elements_raw] if isinstance(elements_raw, list) else []
-            # Griffe emits the slice of dict[...]/tuple[...] as an ExprTuple even when
-            # the source uses square-bracket syntax. Render it as comma-separated
-            # elements without parentheses so the surrounding brackets are clean.
-            return ", ".join(elements)
+            rendered = ", ".join(elements)
+            if value.get("implicit", True):
+                return rendered
+            if len(elements) == 1:
+                rendered += ","
+            return f"({rendered})"
+        if cls == "ExprCall":
+            function = annotation_to_str(value.get("function"))
+            arguments_raw = value.get("arguments")
+            arguments = (
+                [annotation_to_str(argument) for argument in arguments_raw] if isinstance(arguments_raw, list) else []
+            )
+            return f"{function}({', '.join(arguments)})" if function else f"({', '.join(arguments)})"
+        if cls == "ExprKeyword":
+            name = str(value.get("name", ""))
+            rendered_value = annotation_to_str(value.get("value"))
+            return f"{name}={rendered_value}" if name else rendered_value
+        if cls == "ExprLiteral":
+            literal = value.get("value")
+            if isinstance(literal, str):
+                return json.dumps(literal, ensure_ascii=False)
+            return repr(literal)
+        if cls in {"ExprList", "ExprSet"}:
+            elements_raw = value.get("elements")
+            elements = [annotation_to_str(item) for item in elements_raw] if isinstance(elements_raw, list) else []
+            opening, closing = ("[", "]") if cls == "ExprList" else ("{", "}")
+            return f"{opening}{', '.join(elements)}{closing}"
+        if cls == "ExprDict":
+            keys = value.get("keys")
+            values = value.get("values")
+            if isinstance(keys, list) and isinstance(values, list):
+                items = [
+                    f"{annotation_to_str(key)}: {annotation_to_str(item)}"
+                    for key, item in zip(keys, values, strict=False)
+                ]
+                return f"{{{', '.join(items)}}}"
+            return "{}"
+        if cls == "ExprUnaryOp":
+            return f"{value.get('operator', '')}{annotation_to_str(value.get('operand'))}"
+        if cls == "ExprStarred":
+            return f"*{annotation_to_str(value.get('expression'))}"
+        if cls == "ExprGeneratorExp":
+            element = annotation_to_str(value.get("element"))
+            generators_raw = value.get("generators")
+            generators = (
+                [annotation_to_str(generator) for generator in generators_raw]
+                if isinstance(generators_raw, list)
+                else []
+            )
+            return f"({element} {' '.join(generators)})"
+        if cls == "ExprComprehension":
+            target = annotation_to_str(value.get("target"))
+            iterable = annotation_to_str(value.get("iterable"))
+            prefix = "async for" if value.get("is_async") else "for"
+            conditions_raw = value.get("conditions")
+            conditions = (
+                [annotation_to_str(condition) for condition in conditions_raw]
+                if isinstance(conditions_raw, list)
+                else []
+            )
+            suffix = "".join(f" if {condition}" for condition in conditions)
+            return f"{prefix} {target} in {iterable}{suffix}"
+        if cls == "ExprLambda":
+            parameters_raw = value.get("parameters")
+            parameters = (
+                [annotation_to_str(parameter) for parameter in parameters_raw]
+                if isinstance(parameters_raw, list)
+                else []
+            )
+            return f"lambda {', '.join(parameters)}: {annotation_to_str(value.get('body'))}"
+        if cls == "ExprParameter":
+            return str(value.get("name", ""))
+        if cls == "ExprCompare":
+            left = annotation_to_str(value.get("left"))
+            operators_raw = value.get("operators")
+            comparators_raw = value.get("comparators")
+            operators = operators_raw if isinstance(operators_raw, list) else []
+            comparators = comparators_raw if isinstance(comparators_raw, list) else []
+            suffix = "".join(
+                f" {operator} {annotation_to_str(comparator)}"
+                for operator, comparator in zip(operators, comparators, strict=False)
+            )
+            return f"{left}{suffix}"
         if "name" in value:
             return str(value["name"])
+        if "value" in value:
+            return annotation_to_str(value["value"])
+        if isinstance(cls, str) and cls.startswith("Expr"):
+            return cls.removeprefix("Expr").lower()
     if isinstance(value, list):
         return ", ".join(annotation_to_str(item) for item in value)
     return str(value)
@@ -235,6 +385,26 @@ def canonical_components(components: list[dict[str, Any]]) -> list[dict[str, Any
     return sorted(canonicalized, key=canonical_component_key)
 
 
+def is_classmethod_decorator(decorator: object) -> bool:
+    """Return whether a serialized Griffe decorator names builtins.classmethod."""
+    value = decorator.get("value", decorator) if isinstance(decorator, dict) else decorator
+    if isinstance(value, str):
+        return value == "classmethod"
+    if not isinstance(value, dict):
+        return False
+    if value.get("cls") == "ExprName":
+        return value.get("name") == "classmethod"
+    if value.get("cls") != "ExprAttribute":
+        return False
+    values = value.get("values")
+    if not isinstance(values, list) or len(values) != 2:
+        return False
+    return all(
+        isinstance(part, dict) and part.get("cls") == "ExprName" and part.get("name") == name
+        for part, name in zip(values, ("builtins", "classmethod"), strict=True)
+    )
+
+
 def signature(obj: dict[str, Any]) -> str:
     kind = obj.get("kind")
     name = str(obj.get("name", ""))
@@ -242,43 +412,52 @@ def signature(obj: dict[str, Any]) -> str:
         return f"class {name}"
     if kind != "function":
         return name
-    params: list[tuple[str, str]] = []
+    kind_aliases = {
+        "positional-only": "positional-only",
+        "positional only": "positional-only",
+        "positional": "positional",
+        "positional or keyword": "positional",
+        "var-positional": "var-positional",
+        "variadic positional": "var-positional",
+        "keyword-only": "keyword-only",
+        "keyword only": "keyword-only",
+        "var-keyword": "var-keyword",
+        "variadic keyword": "var-keyword",
+    }
+    final_parts: list[str] = []
+    positional_only_count = 0
+    keyword_separator_added = False
+    has_var_positional = False
+    decorators = obj.get("decorators") or []
+    is_classmethod = any(is_classmethod_decorator(decorator) for decorator in decorators)
     for param in obj.get("parameters") or []:
         if not isinstance(param, dict):
             continue
         pname = param.get("name", "")
-        if pname == "self":
+        if pname == "self" or (pname == "cls" and is_classmethod):
             continue
         annot = annotation_to_str(param.get("annotation"))
         default = param.get("default")
-        kind_param = param.get("kind", "positional")
+        raw_kind = str(param.get("kind", "positional"))
+        kind_param = kind_aliases.get(raw_kind, raw_kind)
         rendered = str(pname)
-        if kind_param == "keyword-only":
+        if kind_param == "var-positional":
             rendered = f"*{rendered}"
-        elif kind_param == "var-positional":
-            rendered = f"*{rendered}"
+            has_var_positional = True
         elif kind_param == "var-keyword":
             rendered = f"**{rendered}"
         if annot:
             rendered += f": {annot}"
-        if default not in (None, ""):
-            rendered += f" = {default}"
-        params.append((str(kind_param), rendered))
-    # Normalize keyword-only parameters so the '*' separator appears once.
-    positional_parts: list[str] = []
-    keyword_parts: list[str] = []
-    for kind_param, rendered in params:
-        if kind_param == "keyword-only":
-            # Strip any leading * marker from the rendered text; we add the separator separately.
-            clean = rendered.lstrip("*")
-            keyword_parts.append(clean)
-        else:
-            positional_parts.append(rendered)
-    final_parts: list[str] = []
-    final_parts.extend(positional_parts)
-    if keyword_parts:
-        final_parts.append("*")
-        final_parts.extend(keyword_parts)
+        if kind_param not in {"var-positional", "var-keyword"} and default not in (None, ""):
+            rendered += f" = {annotation_to_str(default)}"
+        if kind_param == "keyword-only" and not has_var_positional and not keyword_separator_added:
+            final_parts.append("*")
+            keyword_separator_added = True
+        final_parts.append(rendered)
+        if kind_param == "positional-only":
+            positional_only_count = len(final_parts)
+    if positional_only_count:
+        final_parts.insert(positional_only_count, "/")
     returns = annotation_to_str(obj.get("returns"))
     suffix = f" -> {returns}" if returns else ""
     return f"{name}({', '.join(final_parts)}){suffix}"
@@ -422,12 +601,9 @@ def anchor_files(source_root: Path, component: Component, limit: int = 10) -> li
     return anchors
 
 
-def write_api_docs(contextunity_root: Path, generated_at: str, components: list[dict[str, Any]]) -> None:
+def render_api_docs(generated_at: str, components: list[dict[str, Any]]) -> dict[str, str]:
     components = canonical_components(components)
-    out_dir = contextunity_root / "docs" / "reference" / "api"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    files: dict[str, str] = {}
     index_lines = [
         "# API Reference",
         "",
@@ -440,7 +616,7 @@ def write_api_docs(contextunity_root: Path, generated_at: str, components: list[
         index_lines.append(
             f"- [{comp['title']}]({comp['id']}.md) - {comp['module_count']} modules, {comp['symbol_count']} public classes/functions/methods"
         )
-    (out_dir / "index.md").write_text(clean_output("\n".join(index_lines)), encoding="utf-8")
+    files["index.md"] = clean_output("\n".join(index_lines))
 
     for comp in components:
         lines = [
@@ -482,45 +658,15 @@ def write_api_docs(contextunity_root: Path, generated_at: str, components: list[
                     lines.append("")
             if len(symbols) > 30:
                 lines.append(
-                    f"_Module has {len(symbols) - 30} more public symbols; see JSON index for the complete list._"
+                    f"_Module has {len(symbols) - 30} more public symbols; inspect source for the complete list._"
                 )
                 lines.append("")
-        (out_dir / f"{comp['id']}.md").write_text(clean_output("\n".join(lines)), encoding="utf-8")
+        files[f"{comp['id']}.md"] = clean_output("\n".join(lines))
+    return files
 
 
-def write_indexes(planner_root: Path, source_root: Path, generated_at: str, components: list[dict[str, Any]]) -> None:
+def render_repo_map(contextunity_root: Path, generated_at: str, components: list[dict[str, Any]]) -> str:
     components = canonical_components(components)
-    index_dir = planner_root / ".config" / "index"
-    index_dir.mkdir(parents=True, exist_ok=True)
-    symbols = sorted(
-        (symbol for comp in components for symbol in comp["symbols"]),
-        key=canonical_symbol_key,
-    )
-    api_index = {
-        "generated_at": generated_at,
-        "engine": "griffe",
-        "source_path": ".",
-        "components": [
-            {
-                "id": comp["id"],
-                "title": comp["title"],
-                "path": comp["path"],
-                "package": comp["package"],
-                "module_count": comp["module_count"],
-                "symbol_count": comp["symbol_count"],
-            }
-            for comp in components
-        ],
-        "symbols": symbols,
-    }
-    (index_dir / "api.json").write_text(json.dumps(api_index, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-
-def write_repo_map(
-    contextunity_root: Path, planner_root: Path, generated_at: str, components: list[dict[str, Any]]
-) -> None:
-    components = canonical_components(components)
-    out = contextunity_root / "docs" / "repo_map.txt"
     lines = [
         "# ContextUnity Repo Map",
         "",
@@ -528,7 +674,6 @@ def write_repo_map(
         f"Generated: {generated_at}",
         "Engine: griffe + curated component anchors",
         "Canonical detailed API docs: docs/reference/api/index.md",
-        "Canonical API JSON: ../planner/.config/index/api.json",
         "",
         "## Scope",
         "",
@@ -588,14 +733,48 @@ def write_repo_map(
             "",
         ]
     )
-    out.write_text(clean_output("\n".join(lines)), encoding="utf-8")
+    return clean_output("\n".join(lines))
+
+
+def write_api_docs(
+    contextunity_root: Path,
+    generated_at: str,
+    components: list[dict[str, Any]],
+) -> None:
+    """Publish generated API pages with per-file atomic replacement."""
+    output_dir = contextunity_root / "docs" / "reference" / "api"
+    for filename, content in render_api_docs(generated_at, components).items():
+        target = output_dir / filename
+        _publish_file(
+            _stage_file(target, contextunity_root, filename, content),
+            target,
+            contextunity_root,
+        )
+
+
+def write_repo_map(
+    contextunity_root: Path,
+    planner_root: Path,
+    generated_at: str,
+    components: list[dict[str, Any]],
+) -> None:
+    """Publish the generated compact repository map."""
+    del planner_root
+    target = contextunity_root / "docs" / "repo_map.txt"
+    _publish_file(
+        _stage_file(
+            target, contextunity_root, "repo-map", render_repo_map(contextunity_root, generated_at, components)
+        ),
+        target,
+        contextunity_root,
+    )
 
 
 def default_contextunity_root() -> Path:
-    script_root = Path(__file__).resolve().parents[4]
+    script_root = _absolute(__file__).parents[4]
     if (script_root / "AGENTS.md").exists() and (script_root / "packages").exists():
         return script_root
-    cwd = Path.cwd().resolve()
+    cwd = _absolute(Path.cwd())
     if (cwd / "AGENTS.md").exists() and (cwd / "packages").exists():
         return cwd
     if (cwd / "contextunity" / "AGENTS.md").exists():
@@ -603,11 +782,25 @@ def default_contextunity_root() -> Path:
     return script_root
 
 
-def default_planner_root(contextunity_root: Path) -> Path:
+def resolve_planner_root(contextunity_root: Path) -> Path:
+    """Resolve the Planner checkout paired with a ContextUnity checkout."""
+    contextunity_root = _absolute(contextunity_root)
     sibling = contextunity_root.parent / "planner"
     if sibling.exists():
         return sibling
-    return Path.cwd().resolve() / "planner"
+
+    # Linked worktrees live at <workspace>/worktrees/<checkout>.
+    if contextunity_root.parent.name == "worktrees":
+        workspace_sibling = contextunity_root.parent.parent / "planner"
+        if workspace_sibling.exists():
+            return workspace_sibling
+
+    # Preserve the documented fallback for layouts without a Planner checkout.
+    return _absolute(Path.cwd()) / "planner"
+
+
+def default_planner_root(contextunity_root: Path) -> Path:
+    return resolve_planner_root(contextunity_root)
 
 
 def main() -> int:
@@ -616,10 +809,7 @@ def main() -> int:
     parser.add_argument("--planner-root")
     args = parser.parse_args()
 
-    contextunity_root = (
-        Path(args.contextunity_root).resolve() if args.contextunity_root else default_contextunity_root()
-    )
-    planner_root = Path(args.planner_root).resolve() if args.planner_root else default_planner_root(contextunity_root)
+    contextunity_root = _absolute(args.contextunity_root) if args.contextunity_root else default_contextunity_root()
     generated_at = generation_timestamp(contextunity_root)
 
     components = []
@@ -628,13 +818,27 @@ def main() -> int:
         data = component_api(component, contextunity_root)
         components.append(data)
 
-    write_api_docs(contextunity_root, generated_at, components)
-    write_indexes(planner_root, contextunity_root, generated_at, components)
-    write_repo_map(contextunity_root, planner_root, generated_at, components)
+    api_files = render_api_docs(generated_at, components)
+    repo_map = render_repo_map(contextunity_root, generated_at, components)
+
+    api_directory = contextunity_root / "docs" / "reference" / "api"
+    api_directory.mkdir(parents=True, exist_ok=True)
+    staged_files: list[tuple[Path, Path]] = []
+    try:
+        for filename, content in api_files.items():
+            target = api_directory / filename
+            staged_files.append((_stage_file(target, contextunity_root, filename, content), target))
+        repo_map_target = contextunity_root / "docs" / "repo_map.txt"
+        staged_files.append((_stage_file(repo_map_target, contextunity_root, "repo-map", repo_map), repo_map_target))
+
+        for stage_path, target_path in staged_files:
+            _publish_file(stage_path, target_path, contextunity_root)
+    finally:
+        for stage_path, _ in staged_files:
+            stage_path.unlink(missing_ok=True)
 
     print(f"Generated API docs for {len(components)} components.")
     print(f"Updated {contextunity_root / 'docs' / 'reference' / 'api'}")
-    print(f"Updated {planner_root / '.config' / 'index' / 'api.json'}")
     print(f"Updated {contextunity_root / 'docs' / 'repo_map.txt'}")
     return 0
 

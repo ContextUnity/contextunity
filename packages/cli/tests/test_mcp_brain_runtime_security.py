@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import multiprocessing
 import stat
 from pathlib import Path
 
@@ -31,7 +32,59 @@ class _OwnedProcess:
         return 0
 
 
-def test_secure_runtime_directory_rejects_symlink_and_enforces_private_mode(
+def test_local_mcp_platform_secret_is_stable_private_and_endpoint_scoped(tmp_path: Path) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    first = runtime.local_mcp_platform_secret("127.0.0.1:50151", runtime_dir=tmp_path)
+    repeated = runtime.local_mcp_platform_secret("127.0.0.1:50151", runtime_dir=tmp_path)
+    other = runtime.local_mcp_platform_secret("127.0.0.1:50152", runtime_dir=tmp_path)
+
+    assert first == repeated
+    assert first != other
+    secret_paths = sorted(tmp_path.glob("*.secret"))
+    assert len(secret_paths) == 2
+    assert all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in secret_paths)
+
+
+def _create_runtime_secret(runtime_dir: str, barrier: object) -> None:
+    from contextunity.cli.local.mcp_brain_runtime import local_mcp_platform_secret
+
+    wait = getattr(barrier, "wait")
+    wait(timeout=5)
+    _ = local_mcp_platform_secret("127.0.0.1:50151", runtime_dir=Path(runtime_dir))
+
+
+def test_concurrent_first_use_creates_one_private_runtime_secret(tmp_path: Path) -> None:
+    runtime_dir = tmp_path / "runtime"
+    context = multiprocessing.get_context("fork")
+    barrier = context.Barrier(3)
+    processes = [context.Process(target=_create_runtime_secret, args=(str(runtime_dir), barrier)) for _ in range(2)]
+    for process in processes:
+        process.start()
+    barrier.wait(timeout=5)
+    for process in processes:
+        process.join(timeout=10)
+
+    assert [process.exitcode for process in processes] == [0, 0]
+    assert stat.S_IMODE(runtime_dir.stat().st_mode) == 0o700
+    secrets = list(runtime_dir.glob("*.secret"))
+    assert len(secrets) == 1
+    assert stat.S_IMODE(secrets[0].stat().st_mode) == 0o600
+
+
+def test_local_mcp_platform_secret_rejects_symlink_target(tmp_path: Path) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    target = tmp_path / "target"
+    target.write_text("x" * 64, encoding="utf-8")
+    secret = tmp_path / f"mcp-brain-{runtime._endpoint_slug('127.0.0.1:50151')}.secret"
+    secret.symlink_to(target)
+
+    with pytest.raises(OSError):
+        runtime.local_mcp_platform_secret("127.0.0.1:50151", runtime_dir=tmp_path)
+
+
+def test_secure_runtime_directory_rejects_symlink_and_insecure_mode(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -39,9 +92,10 @@ def test_secure_runtime_directory_rejects_symlink_and_enforces_private_mode(
 
     private_dir = tmp_path / "private"
     private_dir.mkdir(mode=0o755)
-    runtime._ensure_secure_runtime_dir(private_dir)
-
-    assert stat.S_IMODE(private_dir.stat().st_mode) == 0o700
+    with pytest.raises(RuntimeError, match="not private"):
+        runtime._ensure_secure_runtime_dir(private_dir)
+    assert stat.S_IMODE(private_dir.stat().st_mode) == 0o755
+    private_dir.chmod(0o700)
 
     target = tmp_path / "target"
     target.mkdir(mode=0o700)
@@ -50,6 +104,11 @@ def test_secure_runtime_directory_rejects_symlink_and_enforces_private_mode(
 
     with pytest.raises(RuntimeError, match="not a real directory"):
         runtime._ensure_secure_runtime_dir(symlink)
+
+    intermediate = tmp_path / "intermediate"
+    intermediate.symlink_to(target, target_is_directory=True)
+    with pytest.raises(RuntimeError, match="not a real directory"):
+        runtime._ensure_secure_runtime_dir(intermediate / "runtime")
 
     monkeypatch.setattr(runtime.os, "getuid", lambda: private_dir.stat().st_uid + 1)
     with pytest.raises(RuntimeError, match="not owned by the current user"):
@@ -113,9 +172,10 @@ def test_runtime_state_is_private_and_replaces_symlink_without_following_it(tmp_
     state_path = runtime_dir / "brain.json"
     state_path.symlink_to(victim)
     state = runtime._RuntimeState(
-        schema=1,
+        schema=2,
         endpoint="127.0.0.1:50151",
         fingerprint="current",
+        capacity={"global_limit": 12, "heavy_limit": 2, "long_poll_limit": 4},
         pid=7201,
         process_identity="proc-7201",
         leases={},
@@ -151,7 +211,12 @@ def test_final_owner_reaps_exact_process_when_state_is_missing_or_corrupt(
         _owned_process=process,
     )
 
-    lease.release()
+    if state_payload is None:
+        lease.release()
+    else:
+        with pytest.raises(RuntimeError, match="runtime state is invalid"):
+            lease.release()
+        assert state_path.read_text(encoding="utf-8") == state_payload
 
     assert process.terminated
     assert process.waited
@@ -166,9 +231,10 @@ def test_transient_unreachable_managed_brain_with_live_leases_is_not_replaced(
     endpoint = "127.0.0.1:50151"
     state_path = runtime.runtime_state_path(endpoint, runtime_dir=tmp_path)
     state = runtime._RuntimeState(
-        schema=1,
+        schema=2,
         endpoint=endpoint,
         fingerprint="current",
+        capacity={"global_limit": 12, "heavy_limit": 2, "long_poll_limit": 4},
         pid=7203,
         process_identity="proc-7203",
         leases={

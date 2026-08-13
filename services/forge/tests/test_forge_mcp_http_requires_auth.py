@@ -115,10 +115,10 @@ def test_http_insecure_flag_allows_non_loopback(monkeypatch: pytest.MonkeyPatch)
     assert captured["host"] == "0.0.0.0"
 
 
-def test_local_insecure_loopback_still_installs_client_auth_middleware(
+def test_local_insecure_loopback_does_not_duplicate_client_auth_middleware(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Development bind policy never disables per-request HTTP authorization."""
+    """Transport construction owns auth; repeated run calls do not mutate middleware."""
     monkeypatch.setenv("CU_FORGE_MCP_BEARER", "cli-owned-token")
     monkeypatch.setenv("FORGE_MCP_INSECURE", "1")
     installed: list[object] = []
@@ -127,8 +127,10 @@ def test_local_insecure_loopback_still_installs_client_auth_middleware(
 
     mcp_server.run("http", host="127.0.0.1")
 
-    assert len(installed) == 1
-    assert installed[0].__class__.__name__ == "ForgeMcpAuthMiddleware"
+    assert installed == []
+    assert [type(item).__name__ for item in mcp_server.mcp.middleware].count(
+        "ForgeMcpAuthMiddleware"
+    ) == 1
 
 
 def test_unknown_transport_is_rejected_before_server_run(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -143,11 +145,14 @@ def test_unknown_transport_is_rejected_before_server_run(monkeypatch: pytest.Mon
     assert "ran" not in ran
 
 
-def test_stdio_needs_no_auth_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("CU_FORGE_MCP_BEARER", raising=False)
-    captured: dict[str, object] = {}
+def test_public_run_rejects_stdio_before_local_server_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(
-        mcp_server.local_mcp, "run", lambda *a, **k: captured.update(args=a, kwargs=k)
+        mcp_server.local_mcp,
+        "run",
+        lambda *_args, **_kwargs: pytest.fail("public run must not start stdio"),
     )
-    mcp_server.run("stdio")
-    assert captured["args"] == ("stdio",)
+
+    with pytest.raises(RuntimeError, match="contextunity local mcp"):
+        mcp_server.run("stdio")

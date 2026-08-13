@@ -23,6 +23,9 @@ if ! [[ "$PYTEST_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
+# Hooks export GIT_DIR to the worktree admin dir. Fixture `git init`/`git add README.md`
+# would then rewrite this checkout's index instead of the tmp repo.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
 cd "$REPO_ROOT"
 
 # shellcheck source=lib-test-env.sh

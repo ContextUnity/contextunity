@@ -144,6 +144,9 @@ forge:
   http_port: 8300
   mcp_port: 8301
   mcp_brain_port: 50151
+  mcp_capacity_global: 12
+  mcp_capacity_heavy: 2
+  mcp_capacity_long_poll: 4
 ```
 
 | Setting | Default | Effect |
@@ -152,6 +155,15 @@ forge:
 | `mcp_port` | 8301 | FastMCP HTTP bind on `127.0.0.1` |
 | `mcp_brain_port` | 50151 | Dedicated loopback Brain subprocess for local MCP |
 | `mcp_runtime_base_dir` | system temp | Base directory for the shared owned `0700` per-user MCP lease directory; `CU_FORGE_MCP_RUNTIME_BASE_DIR` overrides it |
+| `mcp_capacity_global` | 12 | Aggregate in-flight tool calls across all stdio/HTTP Forge processes sharing the runtime; valid range `1..64` |
+| `mcp_capacity_heavy` | 2 | Aggregate subprocess/static-proof calls; valid range `1..mcp_capacity_global` |
+| `mcp_capacity_long_poll` | 4 | Aggregate workspace-event long-polls; valid range `1..mcp_capacity_global` |
+
+Capacity is coordinated with crash-safe file locks in the shared runtime. An
+over-limit call fails immediately with retryable `FORGE_MCP_CAPACITY`; it does
+not close the initialized MCP connection. Borrowers with conflicting capacity
+values are rejected before serving tools.
+
 **Local MCP** is started explicitly through the CLI:
 
 ```bash

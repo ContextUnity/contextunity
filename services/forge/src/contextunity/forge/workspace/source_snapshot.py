@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import stat
@@ -26,6 +27,7 @@ class SourceSnapshot:
     root: Path
     paths: tuple[Path, ...]
     total_bytes: int
+    corpus_hash: str
 
 
 def _relative_parts(raw: str) -> tuple[str, ...]:
@@ -138,7 +140,20 @@ def source_snapshot(
                 copied.append(target)
             finally:
                 os.close(source_fd)
-        yield SourceSnapshot(root=temporary, paths=tuple(copied), total_bytes=consumed)
+        digest = hashlib.sha256()
+        for path in copied:
+            digest.update(path.relative_to(temporary).as_posix().encode())
+            digest.update(b"\0")
+            with path.open("rb") as handle:
+                while chunk := handle.read(_READ_CHUNK_BYTES):
+                    digest.update(chunk)
+            digest.update(b"\0")
+        yield SourceSnapshot(
+            root=temporary,
+            paths=tuple(copied),
+            total_bytes=consumed,
+            corpus_hash=digest.hexdigest(),
+        )
     finally:
         if root_fd is not None:
             os.close(root_fd)

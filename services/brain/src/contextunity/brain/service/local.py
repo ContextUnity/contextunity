@@ -8,7 +8,6 @@ from typing import Literal, Protocol
 
 import grpc
 from contextunity.core import brain_pb2_grpc, get_contextunit_logger
-from contextunity.core.exceptions import ConfigurationError
 
 from ..graph_enrichment.runner import GraphEnrichmentRunner
 from ..storage.duckdb_store import DuckDBStore
@@ -42,10 +41,10 @@ class _LocalStorageMaintenance(Protocol):
 
 def validate_local_vector_support(
     *, enrichment_enabled: bool, provider: str, has_sqlite_vec: bool
-) -> None:
-    """Fail before local startup when enabled enrichment lacks its vector runtime."""
+) -> bool:
+    """Return whether configured local vector enrichment can run."""
     if not enrichment_enabled:
-        return
+        return False
     missing: list[str] = []
     if not has_sqlite_vec:
         missing.append("sqlite-vec")
@@ -57,11 +56,12 @@ def validate_local_vector_support(
         if find_spec(module) is None:
             missing.append(module)
     if missing:
-        raise ConfigurationError(
-            "Local embedding enrichment requires vector support that is not installed: "
-            + ", ".join(missing)
-            + ". Install with: uv sync --package contextunity-cli --extra local-vectors"
+        logger.warning(
+            "Local Brain started without embedding enrichment; unavailable runtime: %s",
+            ", ".join(missing),
         )
+        return False
+    return True
 
 
 class LocalBrainServer:
@@ -281,7 +281,7 @@ async def create_local_brain() -> LocalBrainServer:
         db_path=brain_config.sqlite_path,
         vector_dim=brain_config.embeddings.dimension,
     )
-    validate_local_vector_support(
+    embedding_runtime_available = validate_local_vector_support(
         enrichment_enabled=brain_config.embedding_enrichment.enabled,
         provider=brain_config.embeddings.provider,
         has_sqlite_vec=storage.has_sqlite_vec(),
@@ -290,6 +290,7 @@ async def create_local_brain() -> LocalBrainServer:
         storage=storage,
         duckdb=DuckDBStore(),
         embedder=get_embedder(brain_config),
+        embedding_runtime_available=embedding_runtime_available,
     )
     from contextunity.brain.graph_enrichment.publication import DocumentGraphPublicationPort
 

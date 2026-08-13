@@ -82,7 +82,7 @@ def enqueue_doc_refresh(
     ] = None,
     deleted_source_paths: Annotated[
         list[str] | None,
-        Field(description="Exact deleted admissible Markdown source paths to clean up."),
+        Field(description="Exact deleted admissible documentation source paths to clean up."),
     ] = None,
     service: Annotated[
         str | None,
@@ -109,10 +109,11 @@ def enqueue_doc_refresh(
 
 def enqueue_doc_delete(
     source_paths: Annotated[
-        list[str], Field(description="Exact deleted admissible Markdown source paths to remove.")
+        list[str],
+        Field(description="Exact deleted admissible documentation source paths to remove."),
     ],
 ) -> DocJobResult:
-    """Enqueue exact deleted admissible Markdown source cleanup without running a worker."""
+    """Enqueue exact deleted admissible documentation source cleanup without running a worker."""
     require_local_mcp_write_contract()
     return enqueue_doc_delete_job(source_paths)
 
@@ -143,6 +144,8 @@ class DocJobStatusResponse(BaseModel):
     error_code: str | None = None
     error: str | None = None
     failure_reason: DocJobFailureReason | None = None
+    successor_job_id: str | None = None
+    successor_state: str | None = None
 
 
 def get_doc_job_status(
@@ -172,6 +175,8 @@ def get_doc_job_status(
         error_code=error_code,
         error=safe_error,
         failure_reason=failure_reason,
+        successor_job_id=status.get("successor_job_id"),
+        successor_state=status.get("successor_state"),
     )
 
 
@@ -204,7 +209,7 @@ def register(mcp: FastMCP) -> None:
         name="enqueue_doc_delete",
         title="Queue Documentation Deletion",
         description=(
-            "Queue cleanup for exact deleted admissible Markdown source paths and return "
+            "Queue cleanup for exact deleted admissible documentation source paths and return "
             "a durable job ID immediately. It does not run a worker; use only after "
             "source deletion."
         ),

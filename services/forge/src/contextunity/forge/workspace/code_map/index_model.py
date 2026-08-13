@@ -12,6 +12,7 @@ from typing import Protocol
 
 from ..exceptions import LocalEvidenceInvalidArgumentError, LocalEvidenceUnavailableError
 from ..identity import GitOutputLimitError, run_git
+from .index_schema import SCHEMA_VERSION
 from .index_types import (
     JsonObject,
     JsonValue,
@@ -34,7 +35,6 @@ LANGUAGES = {
     ".yml": "yaml",
     ".toml": "toml",
 }
-SCHEMA_VERSION = "5"
 _IGNORED_DIRECTORY_NAMES = frozenset(
     {".venv", "__pycache__", "coverage", "dist", "node_modules", "vendor", "vendors"}
 )
@@ -46,32 +46,6 @@ MAX_SOURCE_FILES = 10_000
 MAX_SOURCE_BYTES = 512 * 1024 * 1024
 MAX_GIT_STATUS_BYTES = 4 * 1024 * 1024
 _HASH_CHUNK_BYTES = 1024 * 1024
-SCHEMA = """
-CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE files (
-    path TEXT PRIMARY KEY, digest TEXT NOT NULL, language TEXT NOT NULL,
-    is_test INTEGER NOT NULL, generated INTEGER NOT NULL
-);
-CREATE TABLE nodes (
-    id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, qualname TEXT NOT NULL,
-    path TEXT NOT NULL, line INTEGER NOT NULL, is_test INTEGER NOT NULL,
-    language TEXT NOT NULL, generated INTEGER NOT NULL, details TEXT NOT NULL
-);
-CREATE TABLE edges (
-    id INTEGER PRIMARY KEY, src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL,
-    path TEXT NOT NULL, line INTEGER NOT NULL, evidence TEXT NOT NULL,
-    confidence TEXT NOT NULL,
-    occurrence_count INTEGER NOT NULL CHECK(occurrence_count > 0),
-    UNIQUE(src, dst, kind, path, line)
-);
-CREATE TABLE errors (path TEXT NOT NULL, line INTEGER NOT NULL, message TEXT NOT NULL);
-CREATE INDEX nodes_name ON nodes(name);
-CREATE INDEX nodes_qualname ON nodes(qualname);
-CREATE INDEX nodes_kind ON nodes(kind);
-CREATE INDEX edges_src ON edges(src);
-CREATE INDEX edges_dst ON edges(dst);
-CREATE INDEX edges_kind ON edges(kind);
-"""
 
 
 @dataclass(frozen=True)
@@ -95,6 +69,7 @@ class Node:
     language: str = "unknown"
     generated: bool = False
     details: Mapping[str, JsonValue] = field(default_factory=empty_json_object)
+    end_line: int | None = None
 
 
 @dataclass(frozen=True)
@@ -112,18 +87,28 @@ class Edge:
 class Facts:
     def __init__(self) -> None:
         self.nodes: dict[str, Node] = {}
-        self.edges: dict[Edge, int] = {}
+        # Storage collapses semantic relations later; retain every extracted occurrence
+        # here so the persisted occurrence_count remains an honest source observation.
+        self.edges: list[Edge] = []
         self.errors: list[tuple[str, int, str]] = []
+        self.resolution_coverage: list[tuple[str, int, str, str, str]] = []
+        self.search_content: dict[str, str] = {}
 
     def node(self, node: Node) -> None:
         self.nodes.setdefault(node.id, node)
 
     def edge(self, edge: Edge) -> None:
         if edge.src != edge.dst:
-            self.edges[edge] = self.edges.get(edge, 0) + edge.occurrence_count
+            self.edges.append(edge)
 
     def error(self, path: str, line: int, message: str) -> None:
         self.errors.append((path, line, message))
+
+    def resolution(self, path: str, line: int, expression: str, status: str, evidence: str) -> None:
+        self.resolution_coverage.append((path, line, expression, status, evidence))
+
+    def searchable(self, node_id: str, content: str) -> None:
+        self.search_content[node_id] = content
 
 
 def _ignored_file(name: str) -> bool:
@@ -359,8 +344,10 @@ def metadata(connection: sqlite3.Connection, key: str) -> str | None:
 
 
 def insert_facts(connection: sqlite3.Connection, facts: Facts) -> None:
+    nodes = sorted(facts.nodes.values(), key=lambda item: item.id)
     connection.executemany(
-        "INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO nodes(id, kind, name, qualname, path, line, end_line, is_test, language, generated, details) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             (
                 node.id,
@@ -369,43 +356,63 @@ def insert_facts(connection: sqlite3.Connection, facts: Facts) -> None:
                 node.qualname,
                 node.path,
                 node.line,
+                node.end_line or node.line,
                 node.is_test,
                 node.language,
                 node.generated,
                 json.dumps(node.details, sort_keys=True),
             )
-            for node in sorted(facts.nodes.values(), key=lambda item: item.id)
+            for node in nodes
         ),
     )
+    node_keys = {
+        str(public_id): int(node_id)
+        for node_id, public_id in connection.execute("SELECT node_id, id FROM nodes")
+    }
+    logical_edges: dict[tuple[str, str, str], list[Edge]] = {}
+    for edge in facts.edges:
+        if edge.kind == "owns" or edge.src not in node_keys or edge.dst not in node_keys:
+            continue
+        logical_edges.setdefault((edge.src, edge.dst, edge.kind), []).append(edge)
     connection.executemany(
-        "INSERT INTO edges(src, dst, kind, path, line, evidence, confidence, occurrence_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO edges(src_node_id, dst_node_id, kind, path, line, evidence, confidence, occurrence_count) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             (
-                edge.src,
-                edge.dst,
-                edge.kind,
-                edge.path,
-                edge.line,
-                edge.evidence,
-                edge.confidence,
-                occurrence_count,
+                node_keys[src],
+                node_keys[dst],
+                kind,
+                canonical.path,
+                canonical.line,
+                canonical.evidence,
+                canonical.confidence,
+                len(occurrences),
             )
-            for edge, occurrence_count in sorted(
-                facts.edges.items(),
-                key=lambda item: (
-                    item[0].src,
-                    item[0].dst,
-                    item[0].kind,
-                    item[0].path,
-                    item[0].line,
-                    item[0].evidence,
-                    item[0].confidence,
-                ),
-            )
-            if edge.src in facts.nodes and edge.dst in facts.nodes
+            for (src, dst, kind), occurrences in sorted(logical_edges.items())
+            for canonical in [
+                min(
+                    occurrences,
+                    key=lambda item: (item.path, item.line, item.evidence, item.confidence),
+                )
+            ]
         ),
     )
     connection.executemany("INSERT INTO errors VALUES (?, ?, ?)", facts.errors)
+    connection.executemany(
+        "INSERT OR IGNORE INTO resolution_coverage VALUES (?, ?, ?, ?, ?)",
+        sorted(facts.resolution_coverage),
+    )
+    connection.executemany(
+        "INSERT INTO node_search(rowid, search_text) VALUES (?, ?)",
+        (
+            (
+                node_keys[node.id],
+                " ".join((node.name, node.qualname, facts.search_content.get(node.id, ""))),
+            )
+            for node in nodes
+            if node.kind in {"class", "function", "rpc", "test"}
+        ),
+    )
 
 
 def row_dict(row: sqlite3.Row) -> JsonObject:

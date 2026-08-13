@@ -9,6 +9,8 @@ MAX_PATH_LENGTH = 512
 class DocJobResult(TypedDict):
     job_id: str
     status: Literal["queued", "running", "succeeded", "failed", "superseded", "canceled"]
+    sequence: int
+    revision: str
 
 
 class DocJobUnavailable(TypedDict):
@@ -32,6 +34,10 @@ class DocJobStatus(TypedDict):
     files_completed: int
     files_failed: int
     error: str | None
+    successor_job_id: str | None
+    successor_state: (
+        Literal["queued", "running", "succeeded", "failed", "superseded", "canceled"] | None
+    )
 
 
 class DocJobStatusUnavailable(TypedDict):

@@ -25,6 +25,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from contextunity.core.logging import get_contextunit_logger
 from fastmcp import FastMCP
@@ -32,6 +33,11 @@ from fastmcp import FastMCP
 from contextunity.forge.auth.mcp import HTTP_TOOL_PERMISSIONS
 from contextunity.forge.config import get_config as _get_forge_config
 from contextunity.forge.lab.mcp.tools import cell_edges, doc_job_tools
+from contextunity.forge.mcp.capacity import (
+    CapacitySettings,
+    ForgeMcpCapacityMiddleware,
+    McpCapacityAdmission,
+)
 
 logger = get_contextunit_logger(__name__)
 
@@ -113,7 +119,12 @@ async def _server_lifespan(_server: FastMCP) -> AsyncGenerator[None, None]:
         await asyncio.gather(monitor_task, return_exceptions=True)
 
 
-def _create_mcp(*, include_workspace_tools: bool) -> FastMCP:
+def _create_mcp(
+    *,
+    include_workspace_tools: bool,
+    require_http_auth: bool,
+    capacity_middleware: ForgeMcpCapacityMiddleware,
+) -> FastMCP:
     """Create one transport-specific Forge MCP registration set.
 
     HTTP/SSE receives documentation job tools and read-only CellEdge
@@ -125,7 +136,9 @@ def _create_mcp(*, include_workspace_tools: bool) -> FastMCP:
     )
     if include_workspace_tools:
         instructions += (
+            "- `search_docs` / `get_doc` — Current canonical `_doc` records\n"
             "- `code_map_build` / `code_map_query` — Local source graph\n"
+            "- `code_map_prove_removal` — Bounded static negative proof\n"
             "- `ast_grep_search` — Bounded structural source search\n"
             "- `session_checkpoint` — Enqueue graph/docs jobs with resumable subscriptions\n"
             "- `get_workspace_job_status` — Read bounded local maintenance status\n"
@@ -140,22 +153,42 @@ def _create_mcp(*, include_workspace_tools: bool) -> FastMCP:
     )
     from contextunity.forge.mcp.errors import ContextUnityMcpErrorMiddleware
 
-    server.add_middleware(ContextUnityMcpErrorMiddleware())
+    # FastMCP installs its own dereference middleware during construction. Insert
+    # typed error adaptation ahead of it so every downstream failure is bounded.
+    server.middleware.insert(0, ContextUnityMcpErrorMiddleware())
+    if require_http_auth:
+        from contextunity.forge.auth.mcp import ForgeMcpAuthMiddleware
+
+        server.add_middleware(ForgeMcpAuthMiddleware())
+    server.add_middleware(capacity_middleware)
     doc_job_tools.register(server)
     cell_edges.register(server)
     if include_workspace_tools:
+        from contextunity.forge.lab.mcp.tools import docs
         from contextunity.forge.lab.mcp.tools.workspace import register as register_workspace_tools
 
+        docs.register(server)
         register_workspace_tools(server)
     return server
 
 
-mcp = _create_mcp(include_workspace_tools=False)
+_capacity_admission = McpCapacityAdmission(CapacitySettings.from_config(_get_forge_config()))
+_capacity_admission.initialize()
+_capacity_middleware = ForgeMcpCapacityMiddleware(_capacity_admission)
+mcp = _create_mcp(
+    include_workspace_tools=False,
+    require_http_auth=True,
+    capacity_middleware=_capacity_middleware,
+)
 
 
 def create_local_mcp() -> FastMCP:
     """Create the trusted stdio server from the resolved C0 local-evidence gate."""
-    return _create_mcp(include_workspace_tools=_get_forge_config().workspace_tools_enabled)
+    return _create_mcp(
+        include_workspace_tools=_get_forge_config().workspace_tools_enabled,
+        require_http_auth=False,
+        capacity_middleware=_capacity_middleware,
+    )
 
 
 # HTTP/SSE always uses ``mcp`` above, so no environment value can register
@@ -165,11 +198,16 @@ local_mcp = create_local_mcp()
 __all__ = ["create_local_mcp", "local_mcp", "mcp", "run"]
 
 
-def run(transport: str = "stdio", *, port: int | None = None, host: str | None = None) -> None:
-    """Run the unified Forge MCP server.
+def run(
+    transport: Literal["stdio", "http", "sse"] = "stdio",
+    *,
+    port: int | None = None,
+    host: str | None = None,
+) -> None:
+    """Run the network Forge MCP server.
 
     Args:
-        transport: ``"stdio"``, ``"http"``, or ``"sse"``.
+        transport: ``"http"`` or ``"sse"``. Stdio is CLI-supervised only.
         port: Override port for HTTP transport. Defaults to ``ForgeConfig.mcp_port``.
 
     Port wiring (audit S6): ``ForgeConfig.mcp_port`` is wired in here so the
@@ -179,53 +217,46 @@ def run(transport: str = "stdio", *, port: int | None = None, host: str | None =
 
     from contextunity.forge.config import get_config
 
-    if transport not in {"stdio", "http", "sse"}:
+    if transport == "stdio":
+        raise RuntimeError(
+            "Standalone Forge stdio is unsupported; use `contextunity local mcp` "
+            "for the supervised writer lifecycle"
+        )
+    if transport not in {"http", "sse"}:
         raise ValueError(f"Unsupported MCP transport: {transport!r}")
 
     config = get_config()
     effective_port = port if port is not None else config.mcp_port
 
-    server = local_mcp if transport == "stdio" else mcp
-    if transport in ("http", "sse"):
-        insecure = (get_env("FORGE_MCP_INSECURE") or "").strip().lower() in ("1", "true", "yes")
-        effective_host = host or get_env("FASTMCP_HOST") or "127.0.0.1"
+    insecure = (get_env("FORGE_MCP_INSECURE") or "").strip().lower() in ("1", "true", "yes")
+    effective_host = host or get_env("FASTMCP_HOST") or "127.0.0.1"
 
-        # Refuse a non-loopback bind unless the operator explicitly opts in. The
-        # MCP surface includes Brain-backed `_doc` reads and refresh enqueue,
-        # so it must not be network-exposed by default.
-        if effective_host not in ("127.0.0.1", "localhost", "::1") and not insecure:
-            raise RuntimeError(
-                f"Refusing to bind Forge MCP HTTP to non-loopback host {effective_host!r} "
-                "without FORGE_MCP_INSECURE=1. Bind 127.0.0.1 or set the insecure flag."
-            )
+    # Refuse a non-loopback bind unless the operator explicitly opts in. The
+    # MCP surface includes Brain-backed `_doc` reads and refresh enqueue,
+    # so it must not be network-exposed by default.
+    if effective_host not in ("127.0.0.1", "localhost", "::1") and not insecure:
+        raise RuntimeError(
+            f"Refusing to bind Forge MCP HTTP to non-loopback host {effective_host!r} "
+            "without FORGE_MCP_INSECURE=1. Bind 127.0.0.1 or set the insecure flag."
+        )
 
         # Fail closed: HTTP/SSE transport must have an auth mechanism configured.
         # Today that is a shared bearer (CU_FORGE_MCP_BEARER) verified by
         # forge.auth.mcp.check_mcp_tool_access. Without it the tools would be
         # callable unauthenticated over the network.
-        bearer = (get_env("CU_FORGE_MCP_BEARER") or "").strip()
-        if not bearer and not insecure:
-            raise RuntimeError(
-                "Forge MCP HTTP transport started without CU_FORGE_MCP_BEARER. "
-                "Run `contextunity local up` or set CU_FORGE_MCP_BEARER."
-            )
-
-        # Development mode may relax bind/startup configuration, never per-request
-        # authorization. HTTP/SSE always installs the closed ContextToken gate;
-        # stdio trust is owned by the separate local_mcp server above.
-        from contextunity.forge.auth.mcp import ForgeMcpAuthMiddleware
-
-        server.add_middleware(ForgeMcpAuthMiddleware())
-
-        logger.info(
-            "Starting Forge MCP server (%s) on %s:%d", transport, effective_host, effective_port
+    bearer = (get_env("CU_FORGE_MCP_BEARER") or "").strip()
+    if not bearer and not insecure:
+        raise RuntimeError(
+            "Forge MCP HTTP transport started without CU_FORGE_MCP_BEARER. "
+            "Run `contextunity local up` or set CU_FORGE_MCP_BEARER."
         )
-        server.run(
-            transport,
-            host=effective_host,
-            port=effective_port,
-            show_banner=False,
-        )
-    else:
-        logger.info("Starting Forge MCP server (stdio)")
-        server.run("stdio", show_banner=False)
+
+    logger.info(
+        "Starting Forge MCP server (%s) on %s:%d", transport, effective_host, effective_port
+    )
+    mcp.run(
+        transport,
+        host=effective_host,
+        port=effective_port,
+        show_banner=False,
+    )

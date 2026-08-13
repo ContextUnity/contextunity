@@ -3,7 +3,13 @@ from __future__ import annotations
 
 import ast
 
-from .index_extract import PERMISSION_RE, FunctionBody, FunctionFact, PythonUnit
+from .index_extract import (
+    PERMISSION_RE,
+    FunctionBody,
+    FunctionFact,
+    PythonUnit,
+    searchable_python_content,
+)
 from .index_model import Edge, Facts, Node
 
 
@@ -14,19 +20,30 @@ def link_python(
     facts: Facts,
 ) -> None:
     symbol_candidates: dict[str, list[str]] = {}
-    for fact in functions:
-        symbol_candidates.setdefault(fact.qualname, []).append(fact.node_id)
+    for node in facts.nodes.values():
+        if node.kind in {"class", "function", "test"}:
+            symbol_candidates.setdefault(node.qualname, []).append(node.id)
     by_qualname = {name: ids[0] for name, ids in symbol_candidates.items() if len(ids) == 1}
     rpc_nodes: dict[str, list[str]] = {}
     for node in facts.nodes.values():
         if node.kind == "rpc":
             rpc_nodes.setdefault(node.name, []).append(node.id)
     unique_rpcs = {name: ids[0] for name, ids in rpc_nodes.items() if len(ids) == 1}
+    qualified_rpcs: dict[tuple[str, str], list[str]] = {}
+    for node in facts.nodes.values():
+        if node.kind != "rpc":
+            continue
+        service = node.details.get("service")
+        if isinstance(service, str) and service:
+            qualified_rpcs.setdefault((service, node.name), []).append(node.id)
     function_by_id = {fact.node_id: fact for fact in functions}
+    for fact in functions:
+        facts.searchable(fact.node_id, searchable_python_content(fact.node))
     aliases_by_module = {
         unit.module: _imports(unit, module_ids, by_qualname, facts) for unit in units
     }
     composed_methods = _composed_client_methods(units, functions, aliases_by_module, by_qualname)
+    _class_relations(units, aliases_by_module, by_qualname, functions, facts)
     for fact in functions:
         if _is_handler(fact) and fact.name in unique_rpcs:
             facts.edge(
@@ -45,6 +62,7 @@ def link_python(
             aliases_by_module[fact.module],
             by_qualname,
             unique_rpcs,
+            qualified_rpcs,
             function_by_id,
             composed_methods,
             facts,
@@ -67,12 +85,23 @@ def _imports(
                         Edge(unit.module_id, target, "imports", unit.path, item.lineno, alias.name)
                     )
         elif isinstance(item, ast.ImportFrom):
-            base = _import_base(unit.module, item.module, item.level)
-            if target := module_ids.get(base):
+            base = _import_base(
+                unit.module,
+                item.module,
+                item.level,
+                is_package=unit.path.endswith("/__init__.py") or unit.path == "__init__.py",
+            )
+            if base is None:
+                continue
+            if item.module and (target := module_ids.get(base)):
                 facts.edge(Edge(unit.module_id, target, "imports", unit.path, item.lineno, base))
             for alias in item.names:
                 qualified = f"{base}.{alias.name}" if base else alias.name
                 aliases[alias.asname or alias.name] = qualified
+                if target := module_ids.get(qualified):
+                    facts.edge(
+                        Edge(unit.module_id, target, "imports", unit.path, item.lineno, qualified)
+                    )
                 if target := symbols.get(qualified):
                     facts.edge(
                         Edge(unit.module_id, target, "imports", unit.path, item.lineno, qualified)
@@ -80,10 +109,20 @@ def _imports(
     return aliases
 
 
-def _import_base(current: str, module: str | None, level: int) -> str:
+def _import_base(
+    current: str,
+    module: str | None,
+    level: int,
+    *,
+    is_package: bool,
+) -> str | None:
     if not level:
         return module or ""
-    parts = current.split(".")[:-level]
+    package = current.split(".") if is_package else current.split(".")[:-1]
+    if level > len(package):
+        return None
+    parent_count = level - 1
+    parts = package[: len(package) - parent_count]
     if module:
         parts.extend(module.split("."))
     return ".".join(parts)
@@ -150,6 +189,7 @@ def _function_body(
     aliases: dict[str, str],
     symbols: dict[str, str],
     rpcs: dict[str, str],
+    qualified_rpcs: dict[tuple[str, str], list[str]],
     function_by_id: dict[str, FunctionFact],
     composed_methods: dict[tuple[str, str], str],
     facts: Facts,
@@ -166,6 +206,7 @@ def _function_body(
                 aliases,
                 symbols,
                 rpcs,
+                qualified_rpcs,
                 function_by_id,
                 composed_methods,
                 receiver_types,
@@ -210,16 +251,26 @@ def _call_edge(
     aliases: dict[str, str],
     symbols: dict[str, str],
     rpcs: dict[str, str],
+    qualified_rpcs: dict[tuple[str, str], list[str]],
     function_by_id: dict[str, FunctionFact],
     composed_methods: dict[tuple[str, str], str],
     receiver_types: dict[str, str],
     facts: Facts,
 ) -> None:
-    if isinstance(call.func, ast.Attribute) and call.func.attr in rpcs and not fact.generated:
-        kind = "tests" if fact.is_test else "calls_rpc"
-        facts.edge(
-            Edge(fact.node_id, rpcs[call.func.attr], kind, fact.path, call.lineno, call.func.attr)
-        )
+    if isinstance(call.func, ast.Attribute) and not fact.generated:
+        rpc_target = _qualified_rpc_target(call.func, rpcs, qualified_rpcs)
+        if rpc_target is not None:
+            kind = "tests" if fact.is_test else "calls_rpc"
+            facts.edge(
+                Edge(
+                    fact.node_id,
+                    rpc_target,
+                    kind,
+                    fact.path,
+                    call.lineno,
+                    ast.unparse(call.func),
+                )
+            )
     target: str | None = None
     if isinstance(call.func, ast.Name):
         qualified = aliases.get(call.func.id, f"{fact.module}.{call.func.id}")
@@ -243,9 +294,25 @@ def _call_edge(
             if candidate is not None and candidate in function_by_id:
                 target = candidate
     if target and target != fact.node_id:
-        target_fact = function_by_id[target]
-        kind = "tests" if fact.is_test and not target_fact.is_test else "calls"
-        facts.edge(Edge(fact.node_id, target, kind, fact.path, call.lineno, target_fact.qualname))
+        target_fact = function_by_id.get(target)
+        if target_fact is not None:
+            kind = "tests" if fact.is_test and not target_fact.is_test else "calls"
+            facts.edge(
+                Edge(fact.node_id, target, kind, fact.path, call.lineno, target_fact.qualname)
+            )
+
+    if (
+        isinstance(call.func, ast.Call)
+        and isinstance(call.func.func, ast.Name)
+        and call.func.func.id == "getattr"
+    ):
+        facts.resolution(
+            fact.path,
+            call.lineno,
+            ast.unparse(call.func),
+            "unresolved",
+            "dynamic_target",
+        )
 
     if (
         isinstance(call.func, ast.Call)
@@ -272,6 +339,106 @@ def _call_edge(
                 )
             )
             facts.edge(Edge(entry_id, registered, "registers", fact.path, call.lineno, "tool"))
+
+
+def _qualified_rpc_target(
+    function: ast.Attribute,
+    unique_rpcs: dict[str, str],
+    qualified_rpcs: dict[tuple[str, str], list[str]],
+) -> str | None:
+    if not isinstance(function.value, ast.Name):
+        return unique_rpcs.get(function.attr)
+    receiver = function.value.id
+    suffix = "_stub"
+    if receiver.endswith(suffix):
+        receiver_prefix = receiver[: -len(suffix)].replace("_", "").casefold()
+        matches = [
+            node_id
+            for (service, method), node_ids in qualified_rpcs.items()
+            if method == function.attr
+            and service.removesuffix("Service").replace("_", "").casefold() == receiver_prefix
+            for node_id in node_ids
+        ]
+        unique_matches = set(matches)
+        return matches[0] if len(unique_matches) == 1 else None
+    return unique_rpcs.get(function.attr)
+
+
+def _class_relations(
+    units: list[PythonUnit],
+    aliases_by_module: dict[str, dict[str, str]],
+    symbols: dict[str, str],
+    functions: list[FunctionFact],
+    facts: Facts,
+) -> None:
+    methods_by_owner = {
+        (function.qualname.rsplit(".", 1)[0], function.name): function.node_id
+        for function in functions
+        if function.class_name is not None
+    }
+    bases_by_class: dict[str, list[str]] = {}
+    for unit in units:
+        aliases = aliases_by_module[unit.module]
+        for node in unit.tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            class_qualname = f"{unit.module}.{node.name}"
+            class_id = symbols.get(class_qualname)
+            bases: list[str] = []
+            for base in node.bases:
+                if not isinstance(base, ast.Name):
+                    continue
+                base_qualname = aliases.get(base.id, f"{unit.module}.{base.id}")
+                bases.append(base_qualname)
+                target = symbols.get(base_qualname)
+                if class_id is not None and target is not None:
+                    facts.edge(
+                        Edge(class_id, target, "inherits", unit.path, node.lineno, base_qualname)
+                    )
+            bases_by_class[class_qualname] = bases
+
+        module_level_nodes = [
+            item
+            for statement in unit.tree.body
+            if not isinstance(statement, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            for item in ast.walk(statement)
+        ]
+        for item in module_level_nodes:
+            if not isinstance(item, ast.Name) or not isinstance(item.ctx, ast.Load):
+                continue
+            qualified = aliases.get(item.id)
+            target = symbols.get(qualified) if qualified is not None else None
+            if target is not None and qualified is not None:
+                facts.edge(
+                    Edge(
+                        unit.module_id,
+                        target,
+                        "references",
+                        unit.path,
+                        item.lineno,
+                        qualified,
+                    )
+                )
+
+        for item in module_level_nodes:
+            if not isinstance(item, ast.Attribute) or not isinstance(item.value, ast.Name):
+                continue
+            owner = aliases.get(item.value.id, f"{unit.module}.{item.value.id}")
+            candidates = [methods_by_owner.get((owner, item.attr))]
+            for base in bases_by_class.get(owner, []):
+                candidates.append(methods_by_owner.get((base, item.attr)))
+            targets = {target for target in candidates if target is not None}
+            if len(targets) == 1:
+                facts.edge(
+                    Edge(
+                        unit.module_id,
+                        targets.pop(),
+                        "references",
+                        unit.path,
+                        item.lineno,
+                        ast.unparse(item),
+                    )
+                )
 
 
 def _context_receiver_types(

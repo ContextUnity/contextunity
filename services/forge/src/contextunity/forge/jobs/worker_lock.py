@@ -35,7 +35,7 @@ class ForgeWorkerLock:
         self._owner_contract = owner_contract or "standalone"
         self._fd: int | None = None
 
-    def __enter__(self) -> ForgeWorkerLock:
+    def _open(self) -> int:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         parent_fd = os.open(
             self._path.parent,
@@ -54,22 +54,26 @@ class ForgeWorkerLock:
             os.close(fd)
             raise OSError(f"Forge worker lock is not a regular file: {self._path}")
         os.fchmod(fd, 0o600)
-        deadline = (
-            time.monotonic() + self._timeout_seconds if self._timeout_seconds is not None else None
-        )
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                now = time.monotonic()
-                if deadline is not None and now >= deadline:
-                    os.close(fd)
-                    raise TimeoutError("Timed out waiting for the Forge jobs worker lock")
-                time.sleep(0.1 if deadline is None else min(0.1, deadline - now))
-            except OSError:
-                os.close(fd)
-                raise
+        return fd
+
+    def try_acquire(self) -> bool:
+        """Attempt one non-blocking acquisition without retaining a failed descriptor."""
+        if self._fd is not None:
+            return True
+        fd = self._open()
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            return False
+        except OSError:
+            os.close(fd)
+            raise
+        self._record_owner(fd)
+        self._fd = fd
+        return True
+
+    def _record_owner(self, fd: int) -> None:
         os.ftruncate(fd, 0)
         os.lseek(fd, 0, os.SEEK_SET)
         owner = json.dumps(
@@ -83,8 +87,29 @@ class ForgeWorkerLock:
         )
         os.write(fd, f"{owner}\n".encode())
         os.fsync(fd)
-        self._fd = fd
+
+    def acquire(self) -> None:
+        """Acquire the lock, honoring the configured timeout."""
+        deadline = (
+            time.monotonic() + self._timeout_seconds if self._timeout_seconds is not None else None
+        )
+        while not self.try_acquire():
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
+                raise TimeoutError("Timed out waiting for the Forge jobs worker lock")
+            time.sleep(0.1 if deadline is None else min(0.1, deadline - now))
+
+    def __enter__(self) -> ForgeWorkerLock:
+        self.acquire()
         return self
+
+    def release(self) -> None:
+        """Release the held lock, if any."""
+        if self._fd is None:
+            return
+        fcntl.flock(self._fd, fcntl.LOCK_UN)
+        os.close(self._fd)
+        self._fd = None
 
     def __exit__(
         self,
@@ -93,11 +118,7 @@ class ForgeWorkerLock:
         traceback: TracebackType | None,
     ) -> None:
         del exc_type, exc_value, traceback
-        if self._fd is None:
-            return
-        fcntl.flock(self._fd, fcntl.LOCK_UN)
-        os.close(self._fd)
-        self._fd = None
+        self.release()
 
 
 __all__ = ["ForgeWorkerLock"]

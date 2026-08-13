@@ -36,7 +36,7 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "EmbedClaimedCell": Permissions.BRAIN_EMBED,
     "FailCellEmbeddingJob": Permissions.BRAIN_EMBED,
     "GetCellEmbeddingStatus": Permissions.BRAIN_READ,
-    "GetEmbeddingCapability": Permissions.BRAIN_EMBED,
+    "GetEmbeddingCapability": Permissions.BRAIN_READ,
     # Memory
     "AppendConversationRecord": Permissions.MEMORY_WRITE,
     "QueryConversationHistory": Permissions.CONVERSATION_READ,

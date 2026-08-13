@@ -16,6 +16,7 @@ from contextunity.core.config import get_env
 from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.forge.config import ForgeConfig
+from contextunity.forge.workspace.constants import AST_SOURCE_ROOTS
 from contextunity.forge.workspace.exceptions import (
     LocalEvidenceInvalidArgumentError,
     LocalEvidenceUnavailableError,
@@ -30,7 +31,6 @@ class GitOutputLimitError(RuntimeError):
     """Internal marker for a Git stream that exceeded its in-process byte budget."""
 
 
-_ALLOWED_AST_ROOTS = frozenset({"packages", "services", "extensions"})
 _BLOCKED_PATH_PARTS = frozenset(
     {
         ".contextunity",
@@ -356,7 +356,7 @@ def resolve_ast_path(workspace: LocalWorkspace, raw: str) -> Path:
     """Resolve one allowlisted AST search path and reject escapes/special files."""
     relative = normalize_relative_path(raw, allow_secret_source_namespace=True)
     parts = PurePosixPath(relative).parts
-    if parts[0] not in _ALLOWED_AST_ROOTS:
+    if parts[0] not in AST_SOURCE_ROOTS:
         raise LocalEvidenceInvalidArgumentError(
             "AST search paths must be below packages, services, or extensions"
         )

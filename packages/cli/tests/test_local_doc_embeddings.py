@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
+from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.permissions import FORGE_DOCS_WRITER_AGENT_ID, brain_caller_permissions
+from contextunity.core.signing import HmacBackend
+from contextunity.core.token_utils import parse_token_string, serialize_token
+from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBinding, ProjectBound, TokenBuilder
 from contextunity.core.types import ContextUnitPayload
 from contextunity.worker.jobs.embedding_enrichment_contracts import EmbeddingEnrichmentResult
 
@@ -39,47 +46,128 @@ class _Brain:
         self.closed = True
 
 
-def test_brain_client_activates_local_forge_verifier_before_parsing_bearer(
+def _writer_token(
+    *,
+    permissions: tuple[str, ...] | None = None,
+    allowed_tenants: tuple[str, ...] = ("_doc",),
+    user_id: str | None = None,
+    agent_id: str = FORGE_DOCS_WRITER_AGENT_ID,
+    project_binding: ProjectBinding = PlatformBound(),
+    ttl_s: int = 60,
+) -> ContextToken:
+    return TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=brain_caller_permissions("forge_docs_writer") if permissions is None else permissions,
+        ttl_s=ttl_s,
+        project_binding=project_binding,
+        allowed_tenants=allowed_tenants,
+        user_id=user_id,
+        agent_id=agent_id,
+    )
+
+
+def _writer_bearer(token: ContextToken) -> str:
+    return serialize_token(token, backend=HmacBackend("platform", "test-secret"))
+
+
+def test_brain_client_accepts_exact_docs_writer_service_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from types import SimpleNamespace
-
     from contextunity.cli.local import doc_embeddings
+    from contextunity.cli.local.forge import mint_local_forge_docs_service_bearer
 
     calls: list[str] = []
-    token = object()
+    bearer = mint_local_forge_docs_service_bearer(platform_secret="minting-secret")
+    token = parse_token_string(bearer)
+    assert token is not None
     client = object()
-
+    monkeypatch.delenv("CU_PLATFORM_SECRET", raising=False)
+    monkeypatch.delenv("CU_PROJECT_SECRET", raising=False)
     monkeypatch.setattr(
         "contextunity.cli.local.activation.activate_local_service_config",
         lambda service: calls.append(service),
     )
     monkeypatch.setattr(
-        "contextunity.core.operator_credentials.load_profile_token",
-        lambda: "local-bearer",
+        "contextunity.forge.auth.operator_bearer.resolve_context_token_from_bearer",
+        lambda *_args, **_kwargs: pytest.fail("sanitized worker must not resolve a signing verifier"),
     )
     monkeypatch.setattr(
         "contextunity.forge.config.get_config",
-        lambda: SimpleNamespace(),
-    )
-
-    def resolve(bearer: str, _config: object) -> object:
-        assert calls == ["forge"]
-        assert bearer == "local-bearer"
-        return token
-
-    monkeypatch.setattr(
-        "contextunity.forge.auth.operator_bearer.resolve_context_token_from_bearer",
-        resolve,
+        lambda: pytest.fail("sanitized worker must not load Forge verifier configuration"),
     )
     monkeypatch.setattr(
         "contextunity.forge.lab.brain_client.OperatorBrainClient",
-        lambda **kwargs: (
-            client if kwargs == {"host": "127.0.0.1:50151", "token": token, "bearer": "local-bearer"} else None
-        ),
+        lambda **kwargs: client if kwargs == {"host": "127.0.0.1:50151", "token": token, "bearer": bearer} else None,
     )
 
-    assert doc_embeddings._brain_client("127.0.0.1:50151") is client
+    assert (
+        doc_embeddings._brain_client(
+            "127.0.0.1:50151",
+            service_bearer=bearer,
+        )
+        is client
+    )
+    assert calls == ["forge"]
+
+
+@pytest.mark.parametrize(
+    "token_factory",
+    [
+        lambda: _writer_token(permissions=(*brain_caller_permissions("forge_docs_writer"), "admin:all")),
+        lambda: _writer_token(allowed_tenants=("_doc", "tenant-a")),
+        lambda: _writer_token(allowed_tenants=("tenant-a",)),
+        lambda: _writer_token(permissions=()),
+        lambda: _writer_token(user_id="operator"),
+        lambda: _writer_token(agent_id="local:wrong-agent"),
+        lambda: _writer_token(project_binding=ProjectBound("project-a")),
+    ],
+    ids=["broad", "broad-tenant", "wrong-tenant", "missing", "user", "agent", "binding"],
+)
+def test_brain_client_rejects_non_exact_docs_writer_service_token(
+    monkeypatch: pytest.MonkeyPatch,
+    token_factory: Callable[[], ContextToken],
+) -> None:
+    from contextunity.cli.local import doc_embeddings
+
+    bearer = _writer_bearer(token_factory())
+    monkeypatch.setattr("contextunity.cli.local.activation.activate_local_service_config", lambda _service: None)
+    monkeypatch.setattr(
+        "contextunity.forge.lab.brain_client.OperatorBrainClient",
+        lambda **_kwargs: pytest.fail("invalid service token must not create a Brain client"),
+    )
+
+    with pytest.raises(ConfigurationError, match="exact Forge docs writer"):
+        doc_embeddings._brain_client("127.0.0.1:50151", service_bearer=bearer)
+
+
+def test_brain_client_rejects_missing_or_malformed_service_bearer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import doc_embeddings
+
+    monkeypatch.setattr("contextunity.cli.local.activation.activate_local_service_config", lambda _service: None)
+    with pytest.raises(ConfigurationError, match="service bearer"):
+        doc_embeddings._brain_client("127.0.0.1:50151", service_bearer="")
+    with pytest.raises(ConfigurationError, match="could not be parsed"):
+        doc_embeddings._brain_client("127.0.0.1:50151", service_bearer="malformed")
+
+
+def test_brain_client_rejects_expired_docs_writer_service_bearer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import doc_embeddings
+
+    monkeypatch.setattr("contextunity.cli.local.activation.activate_local_service_config", lambda _service: None)
+    monkeypatch.setattr(
+        "contextunity.forge.lab.brain_client.OperatorBrainClient",
+        lambda **_kwargs: pytest.fail("expired service token must not create a Brain client"),
+    )
+
+    with pytest.raises(ConfigurationError, match="service bearer is expired"):
+        doc_embeddings._brain_client(
+            "127.0.0.1:50151",
+            service_bearer=_writer_bearer(_writer_token(ttl_s=-1)),
+        )
 
 
 @pytest.mark.asyncio
@@ -89,7 +177,7 @@ async def test_doc_embedding_loop_claims_and_embeds_in_process(
     from contextunity.cli.local import doc_embeddings
 
     brain = _Brain()
-    monkeypatch.setattr(doc_embeddings, "_brain_client", lambda: brain)
+    monkeypatch.setattr(doc_embeddings, "_brain_client", lambda *_args, **_kwargs: brain)
     calls = 0
 
     async def fake_consume(
@@ -114,100 +202,228 @@ async def test_doc_embedding_loop_claims_and_embeds_in_process(
         fake_consume,
     )
 
-    await doc_embeddings.run_doc_embedding_loop(stop_requested=lambda: calls > 0)
+    await doc_embeddings.run_doc_embedding_loop(service_bearer="writer", stop_requested=lambda: calls > 0)
 
     assert calls == 1
     assert brain.closed is True
 
 
-def test_embedding_thread_stop_observes_writer_failure(
+@pytest.mark.asyncio
+async def test_doc_embedding_loop_surfaces_brain_unavailability_after_readiness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import asyncio
-    import threading
-
     from contextunity.cli.local import doc_embeddings
 
-    fail = threading.Event()
-    exited = threading.Event()
+    brain = _Brain()
+    monkeypatch.setattr(doc_embeddings, "_brain_client", lambda *_args, **_kwargs: brain)
+    calls = 0
 
-    async def failed_loop(**kwargs: object) -> None:
-        on_ready = kwargs["on_ready"]
-        assert callable(on_ready)
-        on_ready()
-        try:
-            await asyncio.to_thread(fail.wait)
-            raise RuntimeError("embedding writer failed")
-        finally:
-            exited.set()
+    async def transient_consume(
+        _request: object,
+        *,
+        brain: object,
+        active_guard: object,
+    ) -> EmbeddingEnrichmentResult:
+        nonlocal calls
+        calls += 1
+        assert brain is not None
+        assert active_guard is None
+        return EmbeddingEnrichmentResult(status="failed", tenant_id="_doc", reason="brain_unavailable")
 
-    monkeypatch.setattr(doc_embeddings, "run_doc_embedding_loop", failed_loop)
-    handle = doc_embeddings.start_doc_embedding_thread()
-    fail.set()
-    assert exited.wait(timeout=1)
+    monkeypatch.setattr(
+        "contextunity.worker.jobs.embedding_enrichment_runtime.run_embedding_enrichment",
+        transient_consume,
+    )
+    with pytest.raises(ConfigurationError, match="brain_unavailable"):
+        await doc_embeddings.run_doc_embedding_loop(service_bearer="writer")
 
-    with pytest.raises(RuntimeError, match="embedding writer failed"):
-        handle.stop()
-
-
-def test_embedding_startup_timeout_joins_writer_thread(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import asyncio
-    import threading
-
-    from contextunity.cli.local import doc_embeddings
-
-    real_event = threading.Event
-    events_created = 0
-    stopped = real_event()
-
-    class ImmediateTimeoutEvent:
-        def set(self) -> None:
-            return None
-
-        def wait(self, timeout: float | None = None) -> bool:
-            assert timeout == 10
-            return False
-
-    def event_factory() -> threading.Event | ImmediateTimeoutEvent:
-        nonlocal events_created
-        events_created += 1
-        if events_created == 2:
-            return ImmediateTimeoutEvent()
-        return real_event()
-
-    async def delayed_stop(**kwargs: object) -> None:
-        stop_requested = kwargs["stop_requested"]
-        assert callable(stop_requested)
-        while not stop_requested():
-            await asyncio.sleep(0.001)
-        await asyncio.sleep(0.05)
-        stopped.set()
-
-    monkeypatch.setattr(doc_embeddings.threading, "Event", event_factory)
-    monkeypatch.setattr(doc_embeddings, "run_doc_embedding_loop", delayed_stop)
-
-    try:
-        with pytest.raises(RuntimeError, match="did not become ready"):
-            doc_embeddings.start_doc_embedding_thread()
-        assert stopped.is_set()
-    finally:
-        assert stopped.wait(timeout=1)
+    assert calls == 1
+    assert brain.closed is True
 
 
 @pytest.mark.asyncio
-async def test_doc_embedding_loop_fails_closed_when_brain_gate_is_off(
+async def test_doc_embedding_loop_fails_on_first_brain_unavailability(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.cli.local import doc_embeddings
-    from contextunity.core.exceptions import ConfigurationError
+
+    brain = _Brain()
+    monkeypatch.setattr(doc_embeddings, "_brain_client", lambda *_args, **_kwargs: brain)
+    calls = 0
+
+    async def unavailable(
+        _request: object,
+        *,
+        brain: object,
+        active_guard: object,
+    ) -> EmbeddingEnrichmentResult:
+        nonlocal calls
+        calls += 1
+        assert brain is not None
+        assert active_guard is None
+        return EmbeddingEnrichmentResult(status="failed", tenant_id="_doc", reason="brain_unavailable")
+
+    monkeypatch.setattr(
+        "contextunity.worker.jobs.embedding_enrichment_runtime.run_embedding_enrichment",
+        unavailable,
+    )
+    with pytest.raises(ConfigurationError, match="brain_unavailable"):
+        await doc_embeddings.run_doc_embedding_loop(service_bearer="writer")
+
+    assert calls == 1
+    assert brain.closed is True
+
+
+def test_jobs_worker_surfaces_writer_contract_failure_to_owning_lifecycle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    from contextunity.cli.local import doc_embeddings, forge_jobs_worker
+
+    expected_contract = f"sha256:{'a' * 64}"
+    jobs_worker_cancelled = False
+    brain = _Brain()
+
+    async def run_worker(**kwargs: object) -> None:
+        nonlocal jobs_worker_cancelled
+        on_active = kwargs["on_active"]
+        assert callable(on_active)
+        on_active()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            jobs_worker_cancelled = True
+            raise
+
+    async def reject_changed_contract(
+        _request: object,
+        *,
+        brain: object,
+        active_guard: object,
+    ) -> EmbeddingEnrichmentResult:
+        assert brain is not None
+        assert callable(active_guard)
+        assert active_guard() is False
+        return EmbeddingEnrichmentResult(
+            status="failed",
+            tenant_id="_doc",
+            reason="write_contract_changed",
+        )
+
+    monkeypatch.setenv("FORGE_DOCS_SERVICE_BEARER", _writer_bearer(_writer_token()))
+    monkeypatch.setenv("CU_BRAIN_GRPC_URL", "127.0.0.1:50151")
+    monkeypatch.setenv("CU_FORGE_LOCAL_MCP_RUNTIME_STATE", "/runtime/state.json")
+    monkeypatch.setenv("CU_FORGE_LOCAL_MCP_LEASE_ID", "lease-1")
+    monkeypatch.setattr(forge_jobs_worker, "require_inherited_local_mcp_write_contract", lambda: expected_contract)
+    monkeypatch.setattr(forge_jobs_worker, "LocalForgeJobsWorkerGuard", lambda _contract: lambda: True)
+    monkeypatch.setattr("contextunity.cli.local.activation.activate_local_service_config", lambda _service: None)
+    monkeypatch.setattr("contextunity.forge.jobs.worker.run_worker", run_worker)
+    monkeypatch.setattr(doc_embeddings, "_brain_client", lambda *_args, **_kwargs: brain)
+    monkeypatch.setattr(doc_embeddings, "_background_writer_guard", lambda _context: lambda: False)
+    monkeypatch.setattr(
+        "contextunity.worker.jobs.embedding_enrichment_runtime.run_embedding_enrichment",
+        reject_changed_contract,
+    )
+
+    with pytest.raises(ConfigurationError, match="write_contract_changed"):
+        forge_jobs_worker.run_local_forge_jobs_worker()
+
+    assert jobs_worker_cancelled is True
+    assert brain.closed is True
+
+
+def test_jobs_worker_permits_embedding_batch_with_exact_docs_writer_bearer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    from contextunity.cli.local import doc_embeddings, forge_jobs_worker
+
+    class BatchObserved(Exception):
+        pass
+
+    expected_contract = f"sha256:{'a' * 64}"
+    bearer = _writer_bearer(_writer_token())
+    brain = _Brain()
+    jobs_worker_cancelled = False
+    batches = 0
+
+    async def run_worker(**kwargs: object) -> None:
+        nonlocal jobs_worker_cancelled
+        on_active = kwargs["on_active"]
+        assert callable(on_active)
+        on_active()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            jobs_worker_cancelled = True
+            raise
+
+    def writer_guard(context: object) -> Callable[[], bool]:
+        assert getattr(context, "lease_id") == "lease-1"
+        return lambda: True
+
+    async def observe_batch(
+        _request: object,
+        *,
+        brain: object,
+        active_guard: object,
+    ) -> EmbeddingEnrichmentResult:
+        nonlocal batches
+        assert brain is not None
+        assert callable(active_guard)
+        assert active_guard() is True
+        batches += 1
+        raise BatchObserved
+
+    monkeypatch.setenv("FORGE_DOCS_SERVICE_BEARER", bearer)
+    monkeypatch.setenv("CU_BRAIN_GRPC_URL", "127.0.0.1:50151")
+    monkeypatch.setenv("CU_FORGE_LOCAL_MCP_RUNTIME_STATE", "/runtime/state.json")
+    monkeypatch.setenv("CU_FORGE_LOCAL_MCP_LEASE_ID", "lease-1")
+    monkeypatch.setattr(forge_jobs_worker, "require_inherited_local_mcp_write_contract", lambda: expected_contract)
+    monkeypatch.setattr(forge_jobs_worker, "LocalForgeJobsWorkerGuard", lambda _contract: lambda: True)
+    monkeypatch.setattr("contextunity.cli.local.activation.activate_local_service_config", lambda _service: None)
+    monkeypatch.setattr("contextunity.forge.jobs.worker.run_worker", run_worker)
+    monkeypatch.setattr(doc_embeddings, "_background_writer_guard", writer_guard)
+    monkeypatch.setattr(
+        "contextunity.forge.lab.brain_client.OperatorBrainClient",
+        lambda **kwargs: (
+            brain
+            if kwargs["host"] == "127.0.0.1:50151" and kwargs["bearer"] == bearer
+            else pytest.fail("exact docs writer bearer must create the embedding client")
+        ),
+    )
+    monkeypatch.setattr(
+        "contextunity.worker.jobs.embedding_enrichment_runtime.run_embedding_enrichment",
+        observe_batch,
+    )
+
+    with pytest.raises(BatchObserved):
+        forge_jobs_worker.run_local_forge_jobs_worker()
+
+    assert batches == 1
+    assert jobs_worker_cancelled is True
+    assert brain.closed is True
+
+
+@pytest.mark.asyncio
+async def test_doc_embedding_loop_degrades_when_brain_gate_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import doc_embeddings
 
     brain = _Brain(capability="unavailable")
-    monkeypatch.setattr(doc_embeddings, "_brain_client", lambda: brain)
+    monkeypatch.setattr(doc_embeddings, "_brain_client", lambda *_args, **_kwargs: brain)
+    stops = 0
 
-    with pytest.raises(ConfigurationError, match="embedding_disabled"):
-        await doc_embeddings.run_doc_embedding_loop()
+    async def stop_after_one_sleep(_seconds: float) -> None:
+        nonlocal stops
+        stops += 1
+
+    monkeypatch.setattr(doc_embeddings.asyncio, "sleep", stop_after_one_sleep)
+
+    await doc_embeddings.run_doc_embedding_loop(service_bearer="writer", stop_requested=lambda: stops > 0)
 
     assert brain.claims == 0
     assert brain.closed is True
@@ -298,7 +514,7 @@ async def test_doc_embedding_loop_propagates_writer_guard_to_each_batch(
     def guard() -> bool:
         return False
 
-    monkeypatch.setattr(doc_embeddings, "_brain_client", lambda: brain)
+    monkeypatch.setattr(doc_embeddings, "_brain_client", lambda *_args, **_kwargs: brain)
     monkeypatch.setattr(doc_embeddings, "_background_writer_guard", lambda _context: guard)
 
     async def guarded_consume(
@@ -321,6 +537,6 @@ async def test_doc_embedding_loop_propagates_writer_guard_to_each_batch(
     )
 
     with pytest.raises(ConfigurationError, match="write_contract_changed"):
-        await doc_embeddings.run_doc_embedding_loop()
+        await doc_embeddings.run_doc_embedding_loop(service_bearer="writer")
 
     assert brain.closed is True

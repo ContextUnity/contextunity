@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 import time
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -231,6 +234,106 @@ def test_forced_replace_retry_after_receipt_append_does_not_call_brain(
             repository=repository,
         )
     )
+
+
+@pytest.mark.parametrize(
+    ("revoke_after_preflight", "expected_state", "expected_ingests"),
+    [(False, "succeeded", 1), (True, "queued", 0)],
+    ids=["active_claim", "lost_after_preflight"],
+)
+def test_documentation_upsert_fences_claim_immediately_before_ingest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    revoke_after_preflight: bool,
+    expected_state: str,
+    expected_ingests: int,
+) -> None:
+    workspace = _workspace(tmp_path)
+    source = tmp_path / "docs" / "guide.md"
+    source.parent.mkdir()
+    source.write_text("# Guide\n", encoding="utf-8")
+    revision = documentation_jobs._source_revision(
+        workspace,
+        "docs/guide.md",
+        max_file_bytes=1024,
+    )
+    operation: documentation_jobs._Operation = {
+        "operation": "upsert",
+        "source_path": "docs/guide.md",
+        "path": str(source),
+        "service": "contextunity.docs",
+        "source_group": "contextunity.docs",
+        "revision": revision,
+        "force": False,
+    }
+    repository = ForgeJobRepository(workspace.cache_dir / "jobs.sqlite3")
+    result = repository.enqueue(
+        workspace_id=workspace.workspace_id,
+        kind="docs.refresh.v1",
+        resource_key="docs:refresh",
+        revision="request-revision",
+        payload={"service": None, "force": False, "paths": [], "deleted_source_paths": []},
+    )
+
+    def operations(_claim: ClaimedJob, _workspace: LocalWorkspace) -> list[object]:
+        return [operation]
+
+    monkeypatch.setattr(documentation_jobs, "_operations", operations)
+    monkeypatch.setattr(
+        documentation_jobs.ingestion,
+        "get_config",
+        lambda: type(
+            "Config",
+            (),
+            {"brain_tenant": "_doc", "librarian_max_file_bytes": 1024},
+        )(),
+    )
+
+    @asynccontextmanager
+    async def open_brain() -> AsyncGenerator[object]:
+        yield object()
+
+    ingests = 0
+
+    async def ingest(*_args: object, **_kwargs: object) -> object:
+        nonlocal ingests
+        ingests += 1
+        return type(
+            "Result",
+            (),
+            {
+                "outcome": "created",
+                "state": "active",
+                "previous_revision_id": None,
+                "source_id": uuid4(),
+                "revision_id": uuid4(),
+            },
+        )()
+
+    original_assert_claim_active = repository.assert_claim_active
+    assertions = 0
+
+    def assert_claim_active(claim: ClaimedJob) -> None:
+        nonlocal assertions
+        assertions += 1
+        original_assert_claim_active(claim)
+        if revoke_after_preflight and assertions == 1:
+            repository.fail(claim, error_code="simulated_lease_loss", retryable=True)
+
+    monkeypatch.setattr(documentation_jobs.ingestion, "open_brain_for_refresh", open_brain)
+    monkeypatch.setattr(documentation_jobs, "ingest_discovered_document", ingest)
+    monkeypatch.setattr(repository, "assert_claim_active", assert_claim_active)
+    registry = ForgeJobRegistry()
+    documentation_jobs.register_documentation_jobs(registry, repository, workspace)
+
+    assert asyncio.run(
+        run_forge_job_once(repository, workspace.workspace_id, registry, owner="worker-1")
+    )
+
+    status = repository.status(workspace_id=workspace.workspace_id, job_id=result["job_id"])
+    assert assertions == 2
+    assert ingests == expected_ingests
+    assert status["state"] == expected_state
 
 
 def test_documentation_plan_construction_does_not_starve_lease_heartbeat(
@@ -607,33 +710,30 @@ def test_documentation_producer_accepts_deleted_service_markdown(
 
 
 @pytest.mark.parametrize(
-    "source_path",
-    [".agents/README.md", "services/brain/secrets/README.md"],
+    ("operation", "source_path", "error"),
+    [
+        ("delete", ".agents/README.md", "Invalid documentation source"),
+        ("delete", "services/brain/secrets/README.md", "Invalid documentation source"),
+        ("refresh", ".agents/README.md", "Invalid workspace-relative"),
+        ("refresh", "services/brain/secrets/README.md", "Invalid workspace-relative"),
+        ("rename", "services/brain/secrets/README.md", "Invalid workspace-relative"),
+    ],
 )
-def test_documentation_producer_rejects_deleted_non_admissible_source(
+def test_documentation_producer_rejects_non_admissible_source(
+    operation: str,
     source_path: str,
+    error: str,
 ) -> None:
-    with pytest.raises(ForgeLabInvalidArgumentError, match="Invalid documentation source"):
-        documentation_jobs.enqueue_doc_delete_job([source_path])
-
-
-@pytest.mark.parametrize(
-    "source_path",
-    [".agents/README.md", "services/brain/secrets/README.md"],
-)
-def test_documentation_producer_rejects_refresh_non_admissible_source(
-    source_path: str,
-) -> None:
-    with pytest.raises(ForgeLabInvalidArgumentError, match="Invalid workspace-relative"):
-        documentation_jobs.enqueue_doc_refresh_job(paths=[source_path])
-
-
-def test_documentation_producer_rejects_rename_replacement_non_admissible_source() -> None:
-    with pytest.raises(ForgeLabInvalidArgumentError, match="Invalid workspace-relative"):
-        documentation_jobs.enqueue_doc_rename_job(
-            from_source_path="docs/old.md",
-            replacement_path="services/brain/secrets/README.md",
-        )
+    with pytest.raises(ForgeLabInvalidArgumentError, match=error):
+        if operation == "delete":
+            documentation_jobs.enqueue_doc_delete_job([source_path])
+        elif operation == "refresh":
+            documentation_jobs.enqueue_doc_refresh_job(paths=[source_path])
+        else:
+            documentation_jobs.enqueue_doc_rename_job(
+                from_source_path="docs/old.md",
+                replacement_path=source_path,
+            )
 
 
 @pytest.mark.parametrize("deleted", [[], ["docs/old.md"]])
@@ -971,3 +1071,84 @@ def test_documentation_retry_rejects_changed_operation_plan(
     assert status["state"] == "failed"
     assert status["error_code"] == "operation_set_changed"
     assert effects["count"] == 1
+
+
+def test_documentation_drift_successor_rediscovers_refresh_intent_across_reopen(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace = _workspace(tmp_path)
+    repository = ForgeJobRepository(workspace.cache_dir / "jobs.sqlite3")
+    queued = repository.enqueue(
+        workspace_id=workspace.workspace_id,
+        kind="docs.refresh.v1",
+        resource_key="docs:refresh",
+        revision="request-revision",
+        payload={
+            "service": None,
+            "force": False,
+            "paths": ["docs/a.md"],
+            "deleted_source_paths": [],
+        },
+    )
+    old_operation = {
+        "operation": "upsert",
+        "source_path": "docs/a.md",
+        "path": str(tmp_path / "docs" / "a.md"),
+        "service": "contextunity.docs",
+        "source_group": "contextunity.docs",
+        "revision": "a" * 64,
+        "force": False,
+    }
+    latest_operation = {**old_operation, "revision": "b" * 64}
+    operation_calls: list[str] = []
+
+    def operations(
+        claim: ClaimedJob, _workspace: LocalWorkspace
+    ) -> list[documentation_jobs._Operation]:
+        operation_calls.append(claim["job_id"])
+        if len(operation_calls) == 1:
+            return [old_operation]
+        return [latest_operation]
+
+    monkeypatch.setattr(documentation_jobs, "_operations", operations)
+
+    executed: list[documentation_jobs._Operation] = []
+
+    async def drift_then_execute(
+        operation: documentation_jobs._Operation, *_args: object, **_kwargs: object
+    ) -> None:
+        if not executed:
+            executed.append(operation)
+            raise ForgeJobHandlerError("source_revision_changed", retryable=False)
+        executed.append(operation)
+
+    monkeypatch.setattr(documentation_jobs, "_upsert", drift_then_execute)
+    registry = ForgeJobRegistry()
+    documentation_jobs.register_documentation_jobs(registry, repository, workspace)
+    assert asyncio.run(
+        run_forge_job_once(repository, workspace.workspace_id, registry, owner="worker-1")
+    )
+
+    predecessor = repository.status(workspace_id=workspace.workspace_id, job_id=queued["job_id"])
+    assert predecessor["state"] == "superseded"
+    assert predecessor["successor_job_id"] is not None
+    reopened = ForgeJobRepository(workspace.cache_dir / "jobs.sqlite3")
+    successor = reopened.status(
+        workspace_id=workspace.workspace_id, job_id=predecessor["successor_job_id"]
+    )
+    assert successor["state"] == "queued"
+    assert asyncio.run(
+        run_forge_job_once(reopened, workspace.workspace_id, registry, owner="worker-2")
+    )
+    assert not asyncio.run(
+        run_forge_job_once(reopened, workspace.workspace_id, registry, owner="worker-3")
+    )
+    assert executed == [old_operation, latest_operation]
+    assert operation_calls == [queued["job_id"], queued["job_id"], successor["job_id"]]
+    assert (
+        reopened.status(workspace_id=workspace.workspace_id, job_id=successor["job_id"])["state"]
+        == "succeeded"
+    )
+    with sqlite3.connect(reopened.database) as connection:
+        assert connection.execute("SELECT count(*) FROM forge_jobs").fetchone()[0] == 2

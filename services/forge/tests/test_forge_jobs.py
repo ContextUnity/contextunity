@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import multiprocessing
 import os
 import sqlite3
 from pathlib import Path
+from typing import Protocol
 from uuid import uuid4
 
 import pytest
@@ -23,7 +25,27 @@ from contextunity.forge.jobs.errors import (
     ForgeJobStorageError,
 )
 from contextunity.forge.jobs.registry import ForgeJobRegistry
-from contextunity.forge.jobs.repository import ForgeJobRepository
+from contextunity.forge.jobs.repository import EnqueuePolicy, ForgeJobRepository
+
+
+def _enqueue_revision_process(database: str, revision: str) -> None:
+    repository = ForgeJobRepository(Path(database))
+    _enqueue(repository, revision)
+
+
+class _Waitable(Protocol):
+    def wait(self, timeout: float | None = None) -> bool: ...
+
+
+def _open_repository_process(database: str, start: _Waitable) -> None:
+    start.wait(10)
+    ForgeJobRepository(Path(database))
+
+
+def _replace_then_crash_process(database: str, claim: ClaimedJob) -> None:
+    repository = ForgeJobRepository(Path(database))
+    repository.replace_with_successor(claim, revision="revision-2", payload={})
+    os._exit(0)
 
 
 def _enqueue(repository: ForgeJobRepository, revision: str) -> str:
@@ -77,10 +99,11 @@ def test_repository_preserves_global_admission_order_when_wall_clock_moves_backw
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from contextunity.forge.jobs import repository_admission
+    from contextunity.forge.jobs import repository_admission, repository_claims
 
     now = [100.0]
     monkeypatch.setattr(repository_admission.time, "time", lambda: now[0])
+    monkeypatch.setattr(repository_claims.time, "time", lambda: now[0])
     repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
     first = repository.enqueue(
         workspace_id="workspace-1",
@@ -138,6 +161,7 @@ def test_repository_rejects_incomplete_owned_schema(tmp_path: Path) -> None:
             "job_id TEXT PRIMARY KEY,workspace_id TEXT,kind TEXT,resource_key TEXT,"
             "revision TEXT,sequence INTEGER,state TEXT,lease_epoch INTEGER,created_at REAL)"
         )
+    incomplete.chmod(0o600)
 
     with pytest.raises(ForgeJobStorageError, match="Incomplete|schema"):
         ForgeJobRepository(incomplete)
@@ -152,45 +176,128 @@ def test_repository_rejects_weakened_admission_index(tmp_path: Path) -> None:
             "CREATE INDEX forge_jobs_admission ON forge_jobs(workspace_id,admission_seq)"
         )
 
-    with pytest.raises(ForgeJobStorageError, match="indexes"):
+    with pytest.raises(ForgeJobStorageError, match="schema|indexes"):
         ForgeJobRepository(database)
 
 
-def test_repository_migrates_v3_rows_to_v5_admission_and_receipt_schema(
-    tmp_path: Path,
-) -> None:
+def test_repository_rejects_prior_schema_without_mutating_bytes(tmp_path: Path) -> None:
     database = tmp_path / "jobs.sqlite3"
-    repository = ForgeJobRepository(database)
-    first = _enqueue(repository, "revision-1")
     with sqlite3.connect(database) as connection:
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(forge_jobs)")}
-        if "admission_seq" in columns:
-            connection.execute("DROP INDEX IF EXISTS forge_jobs_admission")
-            connection.execute("DROP INDEX IF EXISTS forge_jobs_claim")
-            connection.execute("ALTER TABLE forge_jobs DROP COLUMN admission_seq")
-            connection.execute(
-                "CREATE INDEX forge_jobs_claim "
-                "ON forge_jobs(workspace_id,state,created_at,sequence)"
-            )
-        connection.execute("PRAGMA user_version=3")
+        connection.execute("CREATE TABLE legacy_jobs(job_id TEXT PRIMARY KEY)")
+        connection.execute("PRAGMA user_version=7")
+    database.chmod(0o600)
+    before = database.read_bytes()
 
-    migrated = ForgeJobRepository(database)
+    with pytest.raises(ForgeJobStorageError, match="Unsupported|schema"):
+        ForgeJobRepository(database)
+
+    assert database.read_bytes() == before
+
+
+def test_repository_fresh_creation_has_canonical_v1_schema(tmp_path: Path) -> None:
+    database = tmp_path / "jobs.sqlite3"
+    ForgeJobRepository(database)
 
     with sqlite3.connect(database) as connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         columns = {row[1] for row in connection.execute("PRAGMA table_info(forge_jobs)")}
-        admission = connection.execute(
-            "SELECT admission_seq FROM forge_jobs WHERE job_id=?", (first,)
+        claim_index = tuple(
+            row[2] for row in connection.execute("PRAGMA index_info(forge_jobs_claim)")
+        )
+
+    assert version == 1
+    assert {"ready_at", "first_requested_at", "last_requested_at"} <= columns
+    assert claim_index == ("workspace_id", "state", "ready_at", "admission_seq")
+
+
+def test_concurrent_first_open_converges_on_canonical_v1(tmp_path: Path) -> None:
+    database = tmp_path / "jobs.sqlite3"
+    context = multiprocessing.get_context("spawn")
+    start = context.Event()
+    processes = [
+        context.Process(target=_open_repository_process, args=(str(database), start))
+        for _ in range(8)
+    ]
+    for process in processes:
+        process.start()
+    start.set()
+    for process in processes:
+        process.join(15)
+        assert process.exitcode == 0
+
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+
+
+def test_repository_delete_and_reopen_recreates_canonical_v1(tmp_path: Path) -> None:
+    database = tmp_path / "jobs.sqlite3"
+    repository = ForgeJobRepository(database)
+    _enqueue(repository, "revision-1")
+    database.unlink()
+
+    ForgeJobRepository(database)
+
+    with sqlite3.connect(database) as connection:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        count = connection.execute("SELECT count(*) FROM forge_jobs").fetchone()[0]
+    assert version == 1
+    assert count == 0
+
+
+@pytest.mark.parametrize("object_kind", ["view", "trigger"])
+def test_repository_rejects_nonpristine_object_only_database_unchanged(
+    tmp_path: Path,
+    object_kind: str,
+) -> None:
+    database = tmp_path / f"{object_kind}.sqlite3"
+    with sqlite3.connect(database) as connection:
+        if object_kind == "view":
+            connection.execute("CREATE VIEW unexpected AS SELECT 1 AS value")
+        else:
+            connection.execute("PRAGMA writable_schema=ON")
+            connection.execute(
+                "INSERT INTO sqlite_master(type,name,tbl_name,rootpage,sql) "
+                "VALUES ('trigger','unexpected','missing',0,"
+                "'CREATE TRIGGER unexpected AFTER INSERT ON missing BEGIN SELECT 1; END')"
+            )
+            connection.execute("PRAGMA writable_schema=OFF")
+    database.chmod(0o600)
+    before = database.read_bytes()
+
+    with pytest.raises(ForgeJobStorageError, match="schema|unavailable|invalid"):
+        ForgeJobRepository(database)
+
+    assert database.read_bytes() == before
+
+
+def test_repository_rejects_weakened_receipt_constraint_and_trigger(tmp_path: Path) -> None:
+    weakened = tmp_path / "weakened.sqlite3"
+    ForgeJobRepository(weakened)
+    with sqlite3.connect(weakened) as connection:
+        connection.execute("PRAGMA writable_schema=ON")
+        row = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' "
+            "AND name='forge_document_lifecycle_receipts'"
         ).fetchone()
-        receipt_columns = {
-            row[1]
-            for row in connection.execute("PRAGMA table_info(forge_document_lifecycle_receipts)")
-        }
-    assert version == 5
-    assert "admission_seq" in columns
-    assert admission is not None and admission[0] == 1
-    assert {"operation_id", "receipt_sequence", "operation"} <= receipt_columns
-    assert migrated.status(workspace_id="workspace-1", job_id=first)["sequence"] == 1
+        assert row is not None
+        connection.execute(
+            "UPDATE sqlite_master SET sql=? WHERE type='table' "
+            "AND name='forge_document_lifecycle_receipts'",
+            (str(row[0]).replace("CHECK(state IN ('active','deleted'))", "CHECK(1)"),),
+        )
+        connection.execute("PRAGMA writable_schema=OFF")
+    with pytest.raises(ForgeJobStorageError, match="schema"):
+        ForgeJobRepository(weakened)
+
+    triggered = tmp_path / "triggered.sqlite3"
+    ForgeJobRepository(triggered)
+    with sqlite3.connect(triggered) as connection:
+        connection.execute(
+            "CREATE TRIGGER unexpected AFTER INSERT ON forge_document_lifecycle_receipts "
+            "BEGIN SELECT 1; END"
+        )
+    with pytest.raises(ForgeJobStorageError, match="schema|triggers"):
+        ForgeJobRepository(triggered)
 
 
 def test_repository_rejects_corrupt_foreign_and_future_schema(tmp_path: Path) -> None:
@@ -219,6 +326,23 @@ def test_repository_rejects_symlinked_database(tmp_path: Path) -> None:
     link.symlink_to(target)
     with pytest.raises(ForgeJobStorageError):
         ForgeJobRepository(link)
+
+
+@pytest.mark.parametrize("suffix", ["", "-wal", "-shm"])
+def test_repository_rejects_insecure_storage_mode_before_use(tmp_path: Path, suffix: str) -> None:
+    database = tmp_path / "jobs.sqlite3"
+    ForgeJobRepository(database)
+    target = database.with_name(f"{database.name}{suffix}")
+    if not target.exists():
+        target.write_bytes(b"sidecar")
+    target.chmod(0o644)
+    before = target.read_bytes()
+
+    with pytest.raises(ForgeJobStorageError, match="permissions"):
+        ForgeJobRepository(database)
+
+    assert target.read_bytes() == before
+    assert target.stat().st_mode & 0o777 == 0o644
 
 
 def test_registry_is_closed_and_rejects_duplicate_handlers() -> None:
@@ -285,6 +409,125 @@ def test_running_job_has_at_most_one_queued_successor(tmp_path: Path) -> None:
     assert repository.status(workspace_id="workspace-1", job_id=first)["state"] == "running"
     assert repository.status(workspace_id="workspace-1", job_id=second)["state"] == "superseded"
     assert repository.status(workspace_id="workspace-1", job_id=third)["state"] == "queued"
+
+
+def test_twenty_revision_cross_process_burst_keeps_one_running_and_one_successor(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "jobs.sqlite3"
+    repository = ForgeJobRepository(database)
+    running_id = _enqueue(repository, "revision-0")
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None and claim["job_id"] == running_id
+
+    context = multiprocessing.get_context("spawn")
+    processes = [
+        context.Process(
+            target=_enqueue_revision_process,
+            args=(str(database), f"revision-{revision}"),
+        )
+        for revision in range(1, 21)
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(15)
+        assert process.exitcode == 0
+
+    with sqlite3.connect(database) as connection:
+        states = dict(connection.execute("SELECT state,count(*) FROM forge_jobs GROUP BY state"))
+        successor = connection.execute(
+            "SELECT revision FROM forge_jobs WHERE state='queued'"
+        ).fetchone()
+    assert states == {"queued": 1, "running": 1, "superseded": 19}
+    assert successor is not None
+
+
+def test_exact_dedupe_extends_quiet_deadline_without_exceeding_max_delay(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.jobs import repository_admission, repository_claims
+
+    now = [100.0]
+    monkeypatch.setattr(repository_admission.time, "time", lambda: now[0])
+    monkeypatch.setattr(repository_claims.time, "time", lambda: now[0])
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    policy = EnqueuePolicy(quiet_delay_seconds=5.0, max_delay_seconds=12.0)
+
+    first = repository.enqueue(
+        workspace_id="workspace-1",
+        kind=CODE_MAP_REFRESH_KIND,
+        resource_key="workspace-1",
+        revision="exact-revision",
+        payload={},
+        policy=policy,
+    )
+    now[0] = 104.0
+    second = repository.enqueue(
+        workspace_id="workspace-1",
+        kind=CODE_MAP_REFRESH_KIND,
+        resource_key="workspace-1",
+        revision="exact-revision",
+        payload={},
+        policy=policy,
+    )
+    assert second["job_id"] == first["job_id"]
+    assert second["deduplicated"] is True
+    assert repository.next_readiness_deadline(workspace_id="workspace-1") == 109.0
+    now[0] = 108.0
+    third = repository.enqueue(
+        workspace_id="workspace-1",
+        kind=CODE_MAP_REFRESH_KIND,
+        resource_key="workspace-1",
+        revision="exact-revision",
+        payload={},
+        policy=policy,
+    )
+    assert third["job_id"] == first["job_id"]
+    assert repository.next_readiness_deadline(workspace_id="workspace-1") == 112.0
+    assert repository.claim(workspace_id="workspace-1", owner="early") is None
+    now[0] = 112.0
+    claim = repository.claim(workspace_id="workspace-1", owner="ready")
+    assert claim is not None and claim["job_id"] == first["job_id"]
+
+
+def test_bypass_policy_is_immediately_ready_and_clock_jumps_fail_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.jobs import repository_admission, repository_claims
+
+    now = [100.0]
+    monkeypatch.setattr(repository_admission.time, "time", lambda: now[0])
+    monkeypatch.setattr(repository_claims.time, "time", lambda: now[0])
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    delayed = repository.enqueue(
+        workspace_id="workspace-1",
+        kind=CODE_MAP_REFRESH_KIND,
+        resource_key="delayed",
+        revision="revision-1",
+        payload={},
+        policy=EnqueuePolicy(quiet_delay_seconds=5.0, max_delay_seconds=10.0),
+    )
+    now[0] = 90.0
+    backward = repository.claim(workspace_id="workspace-1", owner="clock-jump")
+    assert backward is not None and backward["job_id"] == delayed["job_id"]
+
+    bypassed = repository.enqueue(
+        workspace_id="workspace-1",
+        kind=CODE_MAP_REFRESH_KIND,
+        resource_key="forced",
+        revision="revision-2",
+        payload={"force": True},
+        policy=EnqueuePolicy(
+            quiet_delay_seconds=5.0,
+            max_delay_seconds=10.0,
+            bypass_debounce=True,
+        ),
+    )
+    immediate = repository.claim(workspace_id="workspace-1", owner="forced")
+    assert immediate is not None and immediate["job_id"] == bypassed["job_id"]
 
 
 def test_expired_lease_is_recovered_and_old_epoch_is_fenced(
@@ -374,13 +617,130 @@ def test_replace_with_successor_is_atomic_and_fenced(tmp_path: Path) -> None:
         revision="revision-2",
         payload={},
     )
-    assert repository.status(workspace_id="workspace-1", job_id=first)["state"] == "superseded"
+    predecessor = repository.status(workspace_id="workspace-1", job_id=first)
+    assert predecessor["state"] == "superseded"
+    assert predecessor["result_code"] == "newer_revision"
+    assert predecessor["successor_job_id"] == successor["job_id"]
+    assert predecessor["successor_state"] == "queued"
     assert (
         repository.status(workspace_id="workspace-1", job_id=successor["job_id"])["state"]
         == "queued"
     )
     with pytest.raises(ForgeJobConflictError):
         repository.replace_with_successor(claim, revision="revision-3", payload={})
+
+
+def test_replace_with_successor_replays_equal_revision_after_reopen(tmp_path: Path) -> None:
+    database = tmp_path / "jobs.sqlite3"
+    repository = ForgeJobRepository(database)
+    first = _enqueue(repository, "revision-1")
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None
+
+    successor = repository.replace_with_successor(claim, revision="revision-2", payload={})
+    reopened = ForgeJobRepository(database)
+    replayed = reopened.replace_with_successor(claim, revision="revision-2", payload={})
+
+    assert replayed == {**successor, "deduplicated": True}
+    reopened_predecessor = reopened.status(workspace_id="workspace-1", job_id=first)
+    assert reopened_predecessor["successor_job_id"] == successor["job_id"]
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT count(*) FROM forge_jobs").fetchone()[0] == 2
+
+
+def test_successor_link_survives_worker_crash_after_atomic_replacement(tmp_path: Path) -> None:
+    database = tmp_path / "jobs.sqlite3"
+    repository = ForgeJobRepository(database)
+    first = _enqueue(repository, "revision-1")
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None
+    worker = multiprocessing.Process(
+        target=_replace_then_crash_process,
+        args=(str(database), claim),
+    )
+    worker.start()
+    worker.join(timeout=10)
+    assert worker.exitcode == 0
+
+    reopened = ForgeJobRepository(database)
+    predecessor = reopened.status(workspace_id="workspace-1", job_id=first)
+    assert predecessor["state"] == "superseded"
+    assert predecessor["successor_job_id"] is not None
+    assert (
+        reopened.status(workspace_id="workspace-1", job_id=predecessor["successor_job_id"])["state"]
+        == "queued"
+    )
+
+
+def test_expired_claim_cannot_create_or_link_successor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextunity.forge.jobs import repository_admission
+
+    now = [100.0]
+    monkeypatch.setattr(repository_admission.time, "time", lambda: now[0])
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    first = _enqueue(repository, "revision-1")
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1", lease_seconds=1.0)
+    assert claim is not None
+    now[0] = 101.0
+
+    with pytest.raises(ForgeJobConflictError):
+        repository.replace_with_successor(claim, revision="revision-2", payload={})
+
+    predecessor = repository.status(workspace_id="workspace-1", job_id=first)
+    assert predecessor["state"] == "running"
+    assert predecessor["successor_job_id"] is None
+
+
+def test_same_documentation_plan_does_not_mutate_or_admit_successor(tmp_path: Path) -> None:
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    first = repository.enqueue(
+        workspace_id="workspace-1",
+        kind=DOCS_REFRESH_KIND,
+        resource_key="docs:refresh",
+        revision="request-revision",
+        payload={"service": None, "force": False, "paths": None, "deleted_source_paths": []},
+    )
+    claim = repository.claim(workspace_id="workspace-1", owner="worker-1")
+    assert claim is not None
+    repository.bind_plan(claim, plan_digest="a" * 64, items_total=1)
+
+    result = repository.replace_with_successor(
+        claim,
+        revision="a" * 64,
+        payload=claim["payload"],
+        candidate_plan_digest="a" * 64,
+    )
+
+    assert result["outcome"] == "same_plan"
+    status = repository.status(workspace_id="workspace-1", job_id=first["job_id"])
+    assert status["state"] == "running"
+    assert status["successor_job_id"] is None
+    with sqlite3.connect(repository.database) as connection:
+        assert connection.execute("SELECT count(*) FROM forge_jobs").fetchone()[0] == 1
+
+
+def test_noncanonical_schema_rejects_without_losing_jobs(tmp_path: Path) -> None:
+    database = tmp_path / "jobs.sqlite3"
+    repository = ForgeJobRepository(database)
+    job_id = _enqueue(repository, "revision-1")
+    with sqlite3.connect(database) as connection:
+        connection.execute("DROP INDEX forge_jobs_claim")
+        connection.execute("ALTER TABLE forge_jobs DROP COLUMN successor_job_id")
+        connection.execute(
+            "CREATE INDEX forge_jobs_claim ON forge_jobs(workspace_id,state,ready_at,admission_seq)"
+        )
+        connection.execute("PRAGMA user_version=6")
+
+    before = database.read_bytes()
+    with pytest.raises(ForgeJobStorageError, match="Unsupported"):
+        ForgeJobRepository(database)
+    assert database.read_bytes() == before
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT revision FROM forge_jobs WHERE job_id=?", (job_id,)
+        ).fetchone() == ("revision-1",)
 
 
 def test_successor_replacement_prunes_terminal_history(

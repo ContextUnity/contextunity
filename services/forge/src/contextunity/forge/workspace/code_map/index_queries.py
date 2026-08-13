@@ -1,7 +1,10 @@
 # ruff: noqa: E501
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
+import re
 import sqlite3
 from collections import Counter, deque
 from collections.abc import Iterable
@@ -19,6 +22,7 @@ from .index_types import JsonObject, normalize_json, parse_json_object
 MAX_GRAPH_NODES = 500
 MAX_SELECTOR_CANDIDATES = 16
 HUB_DEGREE_THRESHOLD = 100
+MAX_DISCOVERY_TERMS = 32
 _IMPACT_EDGE_PRIORITY = {
     "calls": 0,
     "calls_rpc": 1,
@@ -38,6 +42,18 @@ _IMPACT_EDGE_PRIORITY = {
 }
 
 _IMPACT_PROFILES = frozenset({"runtime", "contract", "security", "config", "tests", "release"})
+_RUNTIME_EDGE_KINDS = frozenset({"calls", "calls_rpc", "handles", "imports", "references"})
+_DISCOVERY_REASONS = frozenset(
+    {
+        "exact_identifier",
+        "qualified_identifier",
+        "all_terms",
+        "partial_terms",
+        "path_term",
+        "production_class",
+        "test_class",
+    }
+)
 _IMPACT_CATEGORY_EDGES = {
     "contract": frozenset(
         {"belongs_to_service", "calls_rpc", "handles", "request_type", "response_type"}
@@ -128,9 +144,9 @@ def _edges_for_ids(
         params = (*params, row_limit)
     return connection.execute(
         "SELECT id, src, dst, kind, path, line, evidence, confidence FROM ("
-        "SELECT edges.*, ROW_NUMBER() OVER ("
+        "SELECT edge_relations.*, ROW_NUMBER() OVER ("
         "PARTITION BY src, dst, kind ORDER BY path, line, id"
-        f") AS relation_rank FROM edges WHERE {where}"
+        f") AS relation_rank FROM edge_relations WHERE {where}"
         ") WHERE relation_rank = 1 "
         "ORDER BY CASE kind "
         "WHEN 'calls' THEN 0 WHEN 'calls_rpc' THEN 1 WHEN 'handles' THEN 2 "
@@ -154,9 +170,9 @@ def _outgoing_impact_boundary_edges(
     kind_marks, kind_values = _marks(sorted(_IMPACT_BOUNDARY_EDGE_KINDS))
     rows = connection.execute(
         "SELECT id, src, dst, kind, path, line, evidence, confidence FROM ("
-        "SELECT edges.*, ROW_NUMBER() OVER ("
+        "SELECT edge_relations.*, ROW_NUMBER() OVER ("
         "PARTITION BY src, dst, kind ORDER BY path, line, id"
-        ") AS relation_rank FROM edges "
+        ") AS relation_rank FROM edge_relations "
         f"WHERE src IN ({node_marks}) AND kind IN ({kind_marks})"
         ") WHERE relation_rank = 1 "
         "ORDER BY CASE kind "
@@ -173,8 +189,8 @@ def _high_degree_nodes(connection: sqlite3.Connection, node_ids: set[str]) -> se
     marks, values = _marks(sorted(node_ids))
     rows = connection.execute(
         f"SELECT node_id FROM ("
-        f"SELECT src AS node_id FROM edges WHERE src IN ({marks}) "
-        f"UNION ALL SELECT dst AS node_id FROM edges WHERE dst IN ({marks})"
+        f"SELECT src AS node_id FROM edge_relations WHERE src IN ({marks}) "
+        f"UNION ALL SELECT dst AS node_id FROM edge_relations WHERE dst IN ({marks})"
         ") GROUP BY node_id HAVING count(*) >= ?",
         (*values, *values, HUB_DEGREE_THRESHOLD),
     ).fetchall()
@@ -348,7 +364,7 @@ def resolve_selector(connection: sqlite3.Connection, selector: str) -> list[str]
         ).fetchall()
     elif kind == "handler":
         rows = connection.execute(
-            "SELECT DISTINCT n.id FROM nodes n JOIN edges e ON e.dst = n.id "
+            "SELECT DISTINCT n.id FROM nodes n JOIN edge_relations e ON e.dst = n.id "
             "WHERE e.kind = 'handles' AND (n.name = ? OR n.qualname = ?)",
             (value, value),
         ).fetchall()
@@ -382,6 +398,26 @@ def resolve_selector(connection: sqlite3.Connection, selector: str) -> list[str]
                 "SELECT id FROM nodes WHERE kind IN ('function', 'test') AND (name = ? OR qualname = ?)",
                 (value, value),
             ).fetchall()
+        elif actual == "rpc":
+            if "." not in value:
+                rows = connection.execute(
+                    "SELECT id FROM nodes WHERE kind = 'rpc' AND (name = ? OR qualname = ?) "
+                    "ORDER BY path, line, id",
+                    (value, value),
+                ).fetchall()
+            elif value.count(".") == 1:
+                rows = connection.execute(
+                    "SELECT id FROM nodes WHERE kind = 'rpc' "
+                    "AND (qualname = ? OR substr(qualname, -?) = ?) "
+                    "ORDER BY path, line, id",
+                    (value, len(value) + 1, f".{value}"),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT id FROM nodes WHERE kind = 'rpc' AND qualname = ? "
+                    "ORDER BY path, line, id",
+                    (value,),
+                ).fetchall()
         else:
             rows = connection.execute(
                 "SELECT id FROM nodes WHERE kind = ? AND (name = ? OR qualname = ?)",
@@ -390,7 +426,7 @@ def resolve_selector(connection: sqlite3.Connection, selector: str) -> list[str]
     return [str(row[0]) for row in rows]
 
 
-def _discovery_terms(term: str) -> tuple[str, ...]:
+def _literal_query_terms(term: str) -> tuple[str, ...]:
     """Normalize bounded literal terms before using them in a database query."""
     if len(term) > MAX_QUERY_SELECTOR_CHARS:
         raise LocalEvidenceInvalidArgumentError(
@@ -435,7 +471,7 @@ def _resolve_one(
     if selector.startswith("file:"):
         symbol_limit = max(0, candidate_limit - 1)
         contained = connection.execute(
-            "SELECT e.dst FROM edges e JOIN nodes n ON n.id = e.dst "
+            "SELECT e.dst FROM edge_relations e JOIN nodes n ON n.id = e.dst "
             "WHERE e.src = ? AND e.kind = 'defines' "
             "ORDER BY n.line, n.kind, n.id LIMIT ?",
             (node_id, symbol_limit + 1),
@@ -453,6 +489,175 @@ def _resolve_one(
     )
 
 
+def inspect_symbol(connection: sqlite3.Connection, selector: str, limit: int = 80) -> JsonObject:
+    """Return one exact symbol with bounded direct relationships and test evidence."""
+    connection.row_factory = sqlite3.Row
+    resolution, node_ids = _resolve_one(connection, selector, candidate_limit=2)
+    if resolution.get("status") != "resolved" or len(node_ids) != 1:
+        return {"resolution": resolution}
+    symbol_id = next(iter(node_ids))
+    candidates = resolution.get("candidates")
+    if not isinstance(candidates, list) or len(candidates) != 1:
+        raise LocalEvidenceInvariantError("Resolved inspect selector must have one candidate")
+    symbol = _require_json_object(candidates[0], field="inspect symbol")
+    inspect_kinds = {
+        "calls",
+        "calls_rpc",
+        "handles",
+        "imports",
+        "reads_config",
+        "references",
+        "registers",
+        "tests",
+        "uses_permission",
+    }
+    incoming_probe = [
+        row
+        for row in _edges_for_ids(connection, {symbol_id}, "in", row_limit=(limit * 4) + 1)
+        if str(row["kind"]) in inspect_kinds
+    ]
+    outgoing_probe = [
+        row
+        for row in _edges_for_ids(connection, {symbol_id}, "out", row_limit=(limit * 4) + 1)
+        if str(row["kind"]) in inspect_kinds
+    ]
+    incoming = incoming_probe[:limit]
+    outgoing = outgoing_probe[:limit]
+    truncated = len(incoming_probe) > limit or len(outgoing_probe) > limit
+    endpoint_ids = {
+        str(value)
+        for edge in (*incoming, *outgoing)
+        for value in (edge["src"], edge["dst"])
+        if str(value) != symbol_id
+    }
+    related_probe = _nodes_by_id(connection, endpoint_ids)
+    related = related_probe[:limit]
+    tests = [
+        _inspect_node_summary(node)
+        for node in related
+        if node.get("kind") == "test"
+        and any(str(edge["src"]) == node.get("id") for edge in incoming)
+    ]
+    indirect_tests, indirect_test_count, indirect_truncated = indirect_test_paths(
+        connection,
+        symbol_id,
+        max_depth=8,
+        limit=min(limit, 8),
+    )
+    return {
+        "resolution": resolution,
+        "symbol": symbol,
+        "incoming": [row_dict(row) for row in incoming],
+        "outgoing": [row_dict(row) for row in outgoing],
+        "related_nodes": related,
+        "tests": tests,
+        "indirect_tests": indirect_tests,
+        "indirect_test_count": indirect_test_count,
+        "indirect_tests_truncated": indirect_truncated,
+        "truncated": truncated or len(related_probe) > limit or indirect_truncated,
+    }
+
+
+def _inspect_node_summary(node: JsonObject) -> JsonObject:
+    kind = str(node.get("kind") or "")
+    selector_kind = "function" if kind == "test" else kind
+    qualname = str(node.get("qualname") or "")
+    raw_line = node.get("line")
+    line = raw_line if type(raw_line) is int else 1
+    raw_end_line = node.get("end_line")
+    end_line = raw_end_line if type(raw_end_line) is int else line
+    return {
+        "selector": f"{selector_kind}:{qualname}",
+        "kind": kind,
+        "name": str(node.get("name") or ""),
+        "qualname": qualname,
+        "path": str(node.get("path") or ""),
+        "line": line,
+        "end_line": end_line,
+    }
+
+
+def _inspect_edge_summary(edge: sqlite3.Row) -> JsonObject:
+    return {
+        "kind": str(edge["kind"]),
+        "path": str(edge["path"]),
+        "line": int(edge["line"]),
+        "evidence": str(edge["evidence"]),
+        "confidence": str(edge["confidence"]),
+    }
+
+
+def indirect_test_paths(
+    connection: sqlite3.Connection,
+    symbol_id: str,
+    *,
+    max_depth: int,
+    limit: int,
+) -> tuple[list[JsonObject], int, bool]:
+    """Return shortest exact test-to-symbol call paths without structural edges."""
+    paths: dict[str, list[sqlite3.Row]] = {symbol_id: []}
+    frontier = {symbol_id}
+    evidence: dict[str, list[sqlite3.Row]] = {}
+    visited = {symbol_id}
+    visit_limit = max(200, limit * 50)
+    truncated = False
+    for _depth in range(max_depth):
+        if not frontier or len(visited) >= visit_limit:
+            truncated = truncated or bool(frontier)
+            break
+        marks, values = _marks(sorted(frontier))
+        rows = connection.execute(
+            "SELECT id, src, dst, kind, path, line, evidence, confidence "
+            "FROM edge_relations WHERE dst IN ("
+            + marks
+            + ") AND kind IN ('calls', 'calls_rpc', 'tests') "
+            "AND confidence IN ('exact', 'high') ORDER BY path, line, id",
+            values,
+        ).fetchall()
+        next_frontier: set[str] = set()
+        for edge in rows:
+            source = str(edge["src"])
+            destination = str(edge["dst"])
+            candidate = [edge, *paths[destination]]
+            if str(edge["kind"]) == "tests":
+                if len(candidate) > 1 and source not in evidence:
+                    evidence[source] = candidate
+                continue
+            if source not in visited:
+                visited.add(source)
+                paths[source] = candidate
+                next_frontier.add(source)
+        frontier = next_frontier
+    ordered = sorted(evidence.items(), key=lambda item: (len(item[1]), item[0]))
+    truncated = truncated or len(ordered) > limit
+    selected = ordered[:limit]
+    selected_node_ids = {
+        node_id
+        for _test_id, edges in selected
+        for node_id in [str(edges[0]["src"]), *(str(edge["dst"]) for edge in edges)]
+    }
+    selected_nodes = {str(node["id"]): node for node in _nodes_by_id(connection, selected_node_ids)}
+    results: list[JsonObject] = []
+    for test_id, edges in selected:
+        test = selected_nodes.get(test_id)
+        if test is None or test.get("kind") != "test":
+            continue
+        node_path = [str(edges[0]["src"]), *(str(edge["dst"]) for edge in edges)]
+        results.append(
+            {
+                "test": _inspect_node_summary(test),
+                "hops": len(edges),
+                "path": [
+                    _inspect_node_summary(selected_nodes[node_id])
+                    for node_id in node_path
+                    if node_id in selected_nodes
+                ],
+                "edges": [_inspect_edge_summary(edge) for edge in edges],
+            }
+        )
+    return results, len(ordered), truncated
+
+
 def query(
     connection: sqlite3.Connection,
     term: str,
@@ -466,7 +671,7 @@ def query(
             f"query limit must be between 1 and {MAX_GRAPH_NODES}"
         )
 
-    terms = _discovery_terms(term)
+    terms = _literal_query_terms(term)
     connection.row_factory = sqlite3.Row
     where = " AND ".join("(name LIKE ? ESCAPE '\\' OR qualname LIKE ? ESCAPE '\\')" for _ in terms)
     params: tuple[object, ...] = tuple(
@@ -490,6 +695,21 @@ def query(
     if len(candidate_edges) > candidate_limit:
         truncated = True
     ordered_edges = _dedupe_relation_edges(candidate_edges[:candidate_limit])
+    endpoint_ids = {str(value) for edge in ordered_edges for value in (edge["src"], edge["dst"])}
+    if endpoint_ids:
+        marks, values = _marks(sorted(endpoint_ids))
+        module_ids = {
+            str(row[0])
+            for row in connection.execute(
+                f"SELECT id FROM nodes WHERE id IN ({marks}) AND kind = 'module'", values
+            )
+        }
+        derived_owners = [
+            edge
+            for edge in _edges_for_ids(connection, module_ids, "in", row_limit=candidate_limit)
+            if str(edge["kind"]) == "contains"
+        ]
+        ordered_edges = _dedupe_relation_edges([*ordered_edges, *derived_owners])
 
     node_ids = set(selected_ids)
     edges: list[sqlite3.Row] = []
@@ -637,11 +857,10 @@ def neighbors(
     direction: str = "both",
     depth: int = 1,
     limit: int = MAX_GRAPH_NODES,
-    *,
-    profile: str | None = None,
+    profile: str = "release",
 ) -> JsonObject:
     connection.row_factory = sqlite3.Row
-    if profile is not None and profile not in _IMPACT_PROFILES:
+    if profile not in _IMPACT_PROFILES:
         raise LocalEvidenceInvalidArgumentError(f"unsupported neighbors profile: {profile}")
     resolution, start = _resolve_one(connection, selector, candidate_limit=limit)
     if not start:
@@ -671,6 +890,8 @@ def neighbors(
             direction,
             row_limit=candidate_limit,
         )
+        if profile == "runtime":
+            rows = [row for row in rows if str(row["kind"]) in _RUNTIME_EDGE_KINDS]
         if len(rows) == candidate_limit:
             truncated = True
         ordered_rows = _dedupe_relation_edges(rows[: limit * 8])
@@ -691,7 +912,7 @@ def neighbors(
         frontier = next_frontier
         if not frontier:
             break
-    return {
+    result: JsonObject = {
         "selector": selector,
         "resolution": resolution,
         "nodes": _nodes_by_id(connection, visited),
@@ -699,6 +920,8 @@ def neighbors(
         "suppressed_hubs": _nodes_by_id(connection, suppressed_hubs),
         "truncated": truncated,
     }
+    result["hub_degree"] = len(result_edges)
+    return result
 
 
 def impact(
@@ -844,7 +1067,11 @@ def _exact_ownership(
 ) -> list[JsonObject]:
     """Resolve manifest/path-derived component nodes already materialized by the indexer."""
     incoming = _edges_for_ids(connection, node_ids, "in", row_limit=limit * 8 + 1)
-    owner_ids = {str(edge["src"]) for edge in incoming if edge["kind"] in {"owns", "contains"}}
+    module_ids = {str(edge["src"]) for edge in incoming if edge["kind"] == "defines"}
+    component_edges = _edges_for_ids(connection, module_ids, "in", row_limit=limit * 8 + 1)
+    owner_ids = module_ids | {
+        str(edge["src"]) for edge in component_edges if edge["kind"] == "contains"
+    }
     owners = _nodes_by_id(connection, owner_ids)
     return [node for node in owners if node["kind"] in {"component", "module"}][:limit]
 
@@ -879,7 +1106,7 @@ def explain(
         selected,
         limit=limit,
     )
-    neighbor_result = neighbors(connection, selector, "both", 1, limit, profile=profile)
+    neighbor_result = neighbors(connection, selector, "both", 1, limit, profile)
     impact_result = impact(connection, selector, depth, limit, "summary", profile)
     slice_result = slice_evidence(connection, selector, limit=limit, profile=profile)
     neighbor_nodes = _require_json_objects(neighbor_result.get("nodes"), field="neighbors.nodes")
@@ -956,6 +1183,8 @@ def diff_impact(
         )
         analysis = _require_json_object(result.get("analysis"), field="impact.analysis")
         resolution = _require_json_object(result.get("resolution"), field="impact.resolution")
+        if resolution.get("status") == "not_found":
+            resolution = {**resolution, "status": "unresolved"}
         candidate_ids = {
             str(candidate["id"])
             for candidate in _require_json_objects(
@@ -1013,17 +1242,375 @@ def diff_impact(
     }
 
 
+def _discovery_terms(value: str) -> list[str]:
+    separated = re.sub(r"(?<=[a-z0-9])(?=[A-Z][a-z])", " ", value).replace("_", " ")
+    return list(dict.fromkeys(term.casefold() for term in re.findall(r"[A-Za-z0-9]+", separated)))
+
+
+def _discovery_filter_digest(
+    *,
+    query_text: str,
+    match_mode: str,
+    component: str | None,
+    path_prefix: str | None,
+    source_class: str | None,
+) -> str:
+    payload = json.dumps(
+        {
+            "query_text": query_text,
+            "match_mode": match_mode,
+            "component": component,
+            "path_prefix": path_prefix,
+            "source_class": source_class or "any",
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def encode_discovery_cursor(value: JsonObject) -> str:
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    cursor = base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    if len(cursor) > 2048:
+        raise LocalEvidenceInvalidArgumentError("discovery cursor is invalid")
+    return cursor
+
+
+def decode_discovery_cursor(value: str) -> JsonObject:
+    if not value or len(value) > 2048:
+        raise LocalEvidenceInvalidArgumentError("discovery cursor is invalid")
+    try:
+        raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        decoded = parse_json_object(raw.decode())
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise LocalEvidenceInvalidArgumentError("discovery cursor is invalid") from error
+    result = _require_json_object(decoded, field="discovery.cursor")
+    common_fields = {"index_fingerprint", "schema_version", "filter_digest"}
+    result_fields = set(result)
+    if result_fields != common_fields | {"last_order_tuple"} and result_fields != common_fields | {
+        "last_node_id"
+    }:
+        raise LocalEvidenceInvalidArgumentError("discovery cursor is invalid")
+    fingerprint = result.get("index_fingerprint")
+    schema_version = result.get("schema_version")
+    filter_digest = result.get("filter_digest")
+    if (
+        not isinstance(fingerprint, str)
+        or re.fullmatch(r"[0-9a-f]{64}", fingerprint) is None
+        or not isinstance(schema_version, str)
+        or not schema_version
+        or len(schema_version) > 32
+        or not isinstance(filter_digest, str)
+        or re.fullmatch(r"[0-9a-f]{64}", filter_digest) is None
+    ):
+        raise LocalEvidenceInvalidArgumentError("discovery cursor is invalid")
+    if "last_order_tuple" in result:
+        order = result["last_order_tuple"]
+        if not isinstance(order, list) or len(order) != 6:
+            raise LocalEvidenceInvalidArgumentError("discovery cursor is invalid")
+        score, source_rank, exactness_rank, path, line, public_node_id = order
+        if (
+            not isinstance(score, int)
+            or isinstance(score, bool)
+            or not isinstance(source_rank, int)
+            or isinstance(source_rank, bool)
+            or source_rank not in {0, 1}
+            or not isinstance(exactness_rank, int)
+            or isinstance(exactness_rank, bool)
+            or exactness_rank not in {0, 1, 2, 3}
+            or not isinstance(path, str)
+            or not path
+            or not isinstance(line, int)
+            or isinstance(line, bool)
+            or line < 1
+            or not isinstance(public_node_id, str)
+            or not public_node_id
+        ):
+            raise LocalEvidenceInvalidArgumentError("discovery cursor is invalid")
+    else:
+        node_id = result.get("last_node_id")
+        if not isinstance(node_id, int) or isinstance(node_id, bool) or node_id < 1:
+            raise LocalEvidenceInvalidArgumentError("discovery cursor is invalid")
+    return result
+
+
+def _literal_like_prefix(value: str) -> str:
+    """Encode a normalized repository prefix for a literal SQLite LIKE match."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%"
+
+
+def _validate_discovery_path(value: str | None, *, field: str, maximum: int) -> None:
+    if value is None:
+        return
+    path = PurePosixPath(value)
+    if (
+        not value
+        or len(value) > maximum
+        or "\x00" in value
+        or "\\" in value
+        or path.is_absolute()
+        or ".." in path.parts
+        or path.as_posix() != value
+    ):
+        raise LocalEvidenceInvalidArgumentError(f"discovery {field} is invalid")
+
+
+def discover(
+    connection: sqlite3.Connection,
+    *,
+    query_text: str,
+    match_mode: str,
+    component: str | None,
+    path_prefix: str | None,
+    source_class: str | None,
+    cursor: str | None,
+    limit: int,
+) -> JsonObject:
+    """Search the closed indexed corpus with pre-rank filters and a bound cursor."""
+    if not query_text or len(query_text) > 512 or not _discovery_terms(query_text):
+        raise LocalEvidenceInvalidArgumentError("discovery query_text is invalid")
+    if match_mode not in {"all", "any"}:
+        raise LocalEvidenceInvalidArgumentError("discovery match_mode is invalid")
+    if source_class not in {None, "any", "production", "test"}:
+        raise LocalEvidenceInvalidArgumentError("discovery source_class is invalid")
+    if limit < 1 or limit > 100:
+        raise LocalEvidenceInvalidArgumentError("discovery limit must be between 1 and 100")
+    _validate_discovery_path(component, field="component", maximum=256)
+    _validate_discovery_path(path_prefix, field="path_prefix", maximum=512)
+    if cursor is not None and (not cursor or len(cursor) > 2048):
+        raise LocalEvidenceInvalidArgumentError("discovery cursor is invalid")
+
+    terms = _discovery_terms(query_text)
+    if len(terms) > MAX_DISCOVERY_TERMS:
+        raise LocalEvidenceInvalidArgumentError("discovery query_text has too many terms")
+    normalized_query = " ".join(terms)
+    operator = " AND " if match_mode == "all" else " OR "
+    fts_query = operator.join(f'"{term}"' for term in terms)
+    where = ["node_search MATCH ?"]
+    parameters: list[object] = [fts_query]
+    if component is not None:
+        where.append("(n.path = ? OR n.path LIKE ? ESCAPE '\\')")
+        parameters.extend((component, _literal_like_prefix(component)))
+    if path_prefix is not None:
+        where.append("(n.path = ? OR n.path LIKE ? ESCAPE '\\')")
+        parameters.extend((path_prefix, _literal_like_prefix(path_prefix)))
+    effective_source_class = source_class or "any"
+    if effective_source_class == "production":
+        where.append("n.is_test = 0 AND n.generated = 0")
+    elif effective_source_class == "test":
+        where.append("n.is_test = 1 AND n.generated = 0")
+    else:
+        where.append("n.generated = 0")
+
+    fingerprint = metadata(connection, "corpus_hash") or ""
+    schema_version = metadata(connection, "schema_version") or ""
+    filter_digest = _discovery_filter_digest(
+        query_text=normalized_query,
+        match_mode=match_mode,
+        component=component,
+        path_prefix=path_prefix,
+        source_class=effective_source_class,
+    )
+    after: tuple[object, ...] | None = None
+    after_node_id: int | None = None
+    if cursor is not None:
+        decoded = decode_discovery_cursor(cursor)
+        if (
+            decoded.get("index_fingerprint") != fingerprint
+            or decoded.get("schema_version") != schema_version
+            or decoded.get("filter_digest") != filter_digest
+        ):
+            raise LocalEvidenceInvalidArgumentError("discovery cursor does not match query")
+        raw_order = decoded.get("last_order_tuple")
+        if isinstance(raw_order, list):
+            after = tuple(raw_order)
+        else:
+            raw_node_id = decoded.get("last_node_id")
+            assert isinstance(raw_node_id, int)
+            after_node_id = raw_node_id
+
+    connection.row_factory = sqlite3.Row
+    total = int(
+        connection.execute(
+            "SELECT count(*) FROM node_search JOIN nodes AS n "
+            "ON n.node_id = node_search.rowid WHERE " + " AND ".join(where),
+            parameters,
+        ).fetchone()[0]
+    )
+    term_match_sql = [
+        "EXISTS (SELECT 1 FROM node_search "
+        "WHERE node_search.rowid = n.node_id AND node_search MATCH ?)"
+        for _ in terms
+    ]
+    all_terms_sql = " AND ".join(term_match_sql)
+    matched_count_sql = " + ".join(f"CASE WHEN {item} THEN 1 ELSE 0 END" for item in term_match_sql)
+    score_sql = (
+        "CAST(round(bm25(node_search) * 1000000) AS INTEGER) + "
+        f"({len(terms)} - ({matched_count_sql})) * 1000000000"
+    )
+    exactness_sql = (
+        "CASE WHEN lower(n.name) = ? THEN 0 WHEN lower(n.qualname) = ? THEN 1 "
+        f"WHEN {all_terms_sql} THEN 2 ELSE 3 END"
+    )
+    ranked_sql = (
+        "SELECT n.*, node_search.rowid AS search_rowid, "
+        f"{score_sql} AS score_micros, "
+        "CASE WHEN n.is_test = 0 THEN 0 ELSE 1 END AS source_rank, "
+        f"{exactness_sql} AS exactness_rank "
+        "FROM node_search JOIN nodes AS n ON n.node_id = node_search.rowid WHERE "
+        + " AND ".join(where)
+    )
+    ranked_parameters: list[object] = [
+        *(f'"{term}"' for term in terms),
+        normalized_query,
+        normalized_query,
+        *(f'"{term}"' for term in terms),
+        *parameters,
+    ]
+    page_sql = "WITH ranked AS (" + ranked_sql + ")"
+    if after is not None:
+        page_sql += (
+            " SELECT * FROM ranked WHERE (score_micros, source_rank, exactness_rank, path, line, id) "
+            "> (?, ?, ?, ?, ?, ?)"
+        )
+        ranked_parameters.extend(after)
+    elif after_node_id is not None:
+        page_sql += (
+            " , cursor_row AS (SELECT score_micros, source_rank, exactness_rank, path, line, id "
+            "FROM ranked WHERE node_id = ?) SELECT ranked.* FROM ranked JOIN cursor_row "
+            "WHERE (ranked.score_micros, ranked.source_rank, ranked.exactness_rank, "
+            "ranked.path, ranked.line, ranked.id) > (cursor_row.score_micros, cursor_row.source_rank, "
+            "cursor_row.exactness_rank, cursor_row.path, cursor_row.line, cursor_row.id)"
+        )
+        ranked_parameters.append(after_node_id)
+    else:
+        page_sql += " SELECT * FROM ranked"
+    page_sql += " ORDER BY score_micros, source_rank, exactness_rank, path, line, id LIMIT ?"
+    ranked_parameters.append(limit + 1)
+    rows = connection.execute(
+        page_sql,
+        ranked_parameters,
+    ).fetchall()
+    candidates: list[JsonObject] = []
+    has_more = len(rows) > limit
+    page_rows = rows[:limit]
+    matched_terms_by_rowid: dict[int, set[str]] = {
+        int(row["search_rowid"]): set() for row in page_rows
+    }
+    if page_rows:
+        rowids = sorted(matched_terms_by_rowid)
+        placeholders = ",".join("?" for _ in rowids)
+        for term in terms:
+            matched_rowids = connection.execute(
+                f"SELECT rowid FROM node_search WHERE rowid IN ({placeholders}) "
+                "AND node_search MATCH ?",
+                (*rowids, f'"{term}"'),
+            ).fetchall()
+            for matched_rowid in matched_rowids:
+                matched_terms_by_rowid[int(matched_rowid[0])].add(term)
+    for row in page_rows:
+        name = str(row["name"])
+        qualname = str(row["qualname"])
+        path = str(row["path"])
+        matched_set = matched_terms_by_rowid[int(row["search_rowid"])]
+        matched = [term for term in terms if term in matched_set]
+        match_reasons: list[str] = []
+        folded = normalized_query
+        if name.casefold() == folded:
+            match_reasons.append("exact_identifier")
+        elif qualname.casefold() == folded:
+            match_reasons.append("qualified_identifier")
+        if len(matched) == len(terms):
+            match_reasons.append("all_terms")
+        elif matched:
+            match_reasons.append("partial_terms")
+        if any(term in _discovery_terms(path) for term in terms):
+            match_reasons.append("path_term")
+        item_source_class = "test" if bool(row["is_test"]) else "production"
+        match_reasons.append(f"{item_source_class}_class")
+        match_reasons = [reason for reason in match_reasons if reason in _DISCOVERY_REASONS]
+        exactness_rank = int(row["exactness_rank"])
+        score_micros = int(row["score_micros"])
+        order = (
+            score_micros,
+            0 if item_source_class == "production" else 1,
+            exactness_rank,
+            path,
+            int(row["line"]),
+            str(row["id"]),
+        )
+        candidates.append(
+            {
+                "public_node_id": str(row["id"]),
+                "selector": f"{row['kind']}:{qualname}",
+                "kind": str(row["kind"]),
+                "name": name,
+                "qualname": qualname,
+                "path": path,
+                "line": int(row["line"]),
+                "source_class": item_source_class,
+                "bm25_score_micros": score_micros,
+                "match_reasons": match_reasons,
+                "_order": list(order),
+                "_cursor_node_id": int(row["node_id"]),
+            }
+        )
+
+    next_cursor = None
+    continuation_cursor = None
+    if candidates:
+        continuation_cursor = encode_discovery_cursor(
+            {
+                "index_fingerprint": fingerprint,
+                "schema_version": schema_version,
+                "filter_digest": filter_digest,
+                "last_node_id": candidates[-1]["_cursor_node_id"],
+            }
+        )
+        if has_more:
+            next_cursor = continuation_cursor
+    for item in candidates:
+        item.pop("_order", None)
+    incomplete_reasons: list[str] = []
+    if int(metadata(connection, "excluded_files") or 0):
+        incomplete_reasons.append("excluded_files")
+    if int(metadata(connection, "pruned_directories") or 0):
+        incomplete_reasons.append("pruned_directories")
+    if connection.execute("SELECT 1 FROM errors LIMIT 1").fetchone():
+        incomplete_reasons.append("parse_errors")
+    if connection.execute("SELECT 1 FROM files WHERE generated = 1 LIMIT 1").fetchone():
+        incomplete_reasons.append("generated_excluded")
+    return {
+        "candidates": candidates,
+        "total": total,
+        "page_state": "results" if candidates else "exhausted" if cursor else "empty",
+        "next_cursor": next_cursor,
+        "truncated": has_more,
+        "index_fingerprint": fingerprint,
+        "corpus_status": "incomplete" if incomplete_reasons else "complete",
+        "incomplete_reasons": incomplete_reasons,
+        "_continuation_cursor": continuation_cursor,
+    }
+
+
 def slice_evidence(
     connection: sqlite3.Connection,
     selector: str,
     limit: int = 80,
-    *,
-    profile: str | None = None,
+    profile: str = "release",
 ) -> JsonObject:
     """Return a bounded evidence slice for an RPC, file, module, or symbol."""
     if selector.startswith("rpc:"):
         return slice_rpc(connection, selector, limit=limit)
-    graph = neighbors(connection, selector, direction="both", depth=2, limit=limit, profile=profile)
+    graph = neighbors(
+        connection,
+        selector,
+        direction="both",
+        depth=2,
+        limit=limit,
+        profile=profile,
+    )
     nodes = graph.get("nodes", [])
     if not isinstance(nodes, list):
         nodes = []
@@ -1385,7 +1972,9 @@ def status(connection: sqlite3.Connection) -> JsonObject:
 def export_graph(connection: sqlite3.Connection, output: Path) -> JsonObject:
     connection.row_factory = sqlite3.Row
     nodes = [row_dict(row) for row in connection.execute("SELECT * FROM nodes ORDER BY id")]
-    edges = [row_dict(row) for row in connection.execute("SELECT * FROM edges ORDER BY id")]
+    edges = [
+        row_dict(row) for row in connection.execute("SELECT * FROM edge_relations ORDER BY id")
+    ]
     payload = {
         "schema_version": metadata(connection, "schema_version"),
         "index_version": metadata(connection, "index_version"),

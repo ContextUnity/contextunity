@@ -41,7 +41,21 @@ session_checkpoint(expected_paths?, refresh_code_map?, refresh_docs?, ...)
 These checkout tools exist **only** on the launcher-owned stdio server. They use
 a disposable XDG `code-map.sqlite` cache, fixed-argv Git/ast-grep commands and a
 canonical worktree. HTTP/SSE never discovers or dispatches them. They never
-stage, commit, rewrite sources or run a documentation worker.
+ stage, commit, rewrite sources or run a documentation worker.
+
+## Tool-call guards
+
+- `code_map_query` is the registered tool; use `operation="explain"` for one
+  ownership/boundary overview. Do not invent or substitute a `describe` call.
+- Pass `with_rationale` only when `operation="query"`; omit it for `impact`,
+  `explain`, `slice`, `neighbors`, `path`, `doctor`, and `diff-impact`.
+- `ast_grep_search` accepts only canonical checkout paths below `packages/`,
+  `services/`, or `extensions/`. Do not pass `worktrees/`, absolute paths, or
+  `planner/`; those are outside the trusted source server. Use live file reads
+  for an isolated worktree and treat canonical AST results as unavailable when
+  the indexed checkout differs from that worktree.
+- Before an AST call, validate the pattern against the target language and use a
+  repository-relative path such as `services/forge`, not a worktree prefix.
 
 ## Bounded query examples
 

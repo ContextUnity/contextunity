@@ -8,7 +8,6 @@ from contextunity.core.tokens import ContextToken
 
 from contextunity.forge.auth import mcp as mcp_auth
 from contextunity.forge.mcp import server as mcp_server
-from contextunity.forge.mcp.server import _create_mcp
 
 READ_TOOLS = {"get_doc_job_status"}
 WRITE_TOOLS = {"enqueue_doc_refresh", "enqueue_doc_delete", "enqueue_doc_rename"}
@@ -28,7 +27,7 @@ def test_http_permission_registry_exactly_matches_active_remote_tools() -> None:
 
 
 def test_rendered_remote_tool_permissions_match_registry() -> None:
-    instructions = _create_mcp(include_workspace_tools=False).instructions or ""
+    instructions = mcp_server.mcp.instructions or ""
     rendered: dict[str, str] = {}
     for line in instructions.splitlines():
         if not line.startswith("- `") or "; requires `" not in line:

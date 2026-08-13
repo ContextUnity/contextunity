@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import sqlite3
 import uuid
+from dataclasses import dataclass
 
 from .contracts import JobState
 from .errors import ForgeJobConflictError, ForgeJobInvalidArgumentError, ForgeJobStorageError
@@ -22,7 +24,7 @@ MAX_EVENT_LIMIT = 100
 MAX_LEASE_SECONDS = 300.0
 MAX_SUBSCRIPTION_SECONDS = 3600.0
 
-_SCHEMA_VERSION = 5
+_SCHEMA_VERSION = 1
 _OWNED_TABLES: set[str] = {
     "forge_jobs",
     "forge_job_events",
@@ -54,6 +56,10 @@ CREATE TABLE IF NOT EXISTS forge_jobs (
     items_total INTEGER NOT NULL DEFAULT 0,
     items_completed INTEGER NOT NULL DEFAULT 0,
     items_failed INTEGER NOT NULL DEFAULT 0,
+    ready_at REAL NOT NULL DEFAULT 0,
+    first_requested_at REAL NOT NULL DEFAULT 0,
+    last_requested_at REAL NOT NULL DEFAULT 0,
+    successor_job_id TEXT NULL REFERENCES forge_jobs(job_id),
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
     UNIQUE(workspace_id, kind, resource_key, sequence)
@@ -61,7 +67,7 @@ CREATE TABLE IF NOT EXISTS forge_jobs (
 CREATE UNIQUE INDEX IF NOT EXISTS forge_jobs_admission
 ON forge_jobs(workspace_id, admission_seq);
 CREATE INDEX IF NOT EXISTS forge_jobs_claim
-ON forge_jobs(workspace_id, state, admission_seq);
+ON forge_jobs(workspace_id, state, ready_at, admission_seq);
 CREATE INDEX IF NOT EXISTS forge_jobs_resource
 ON forge_jobs(workspace_id, kind, resource_key, state, sequence);
 
@@ -114,7 +120,7 @@ CREATE TABLE IF NOT EXISTS forge_document_lifecycle_receipts (
 );
 CREATE INDEX IF NOT EXISTS forge_document_lifecycle_receipts_newest
 ON forge_document_lifecycle_receipts(workspace_id, document_key, receipt_sequence DESC);
-PRAGMA user_version=5;
+PRAGMA user_version=1;
 """
 
 _EXPECTED_COLUMNS = {
@@ -140,6 +146,10 @@ _EXPECTED_COLUMNS = {
         "items_total",
         "items_completed",
         "items_failed",
+        "ready_at",
+        "first_requested_at",
+        "last_requested_at",
+        "successor_job_id",
         "created_at",
         "updated_at",
     },
@@ -183,6 +193,38 @@ _EXPECTED_COLUMNS = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class EnqueuePolicy:
+    """Durable admission timing for one explicitly scheduled job request."""
+
+    quiet_delay_seconds: float = 0.0
+    max_delay_seconds: float = 0.0
+    bypass_debounce: bool = False
+    recovery_continuation: bool = False
+
+    @classmethod
+    def for_recovery_continuation(cls) -> EnqueuePolicy:
+        """Make an active job's recovery successor immediately claimable."""
+        return cls(recovery_continuation=True)
+
+    @property
+    def immediately_eligible(self) -> bool:
+        return self.bypass_debounce or self.recovery_continuation
+
+    def validate(self) -> None:
+        quiet = self.quiet_delay_seconds
+        maximum = self.max_delay_seconds
+        if (
+            not math.isfinite(quiet)
+            or not math.isfinite(maximum)
+            or quiet < 0.0
+            or maximum < quiet
+            or maximum > 30.0
+            or (self.bypass_debounce and self.recovery_continuation)
+        ):
+            raise ForgeJobInvalidArgumentError("Invalid Forge job enqueue policy")
+
+
 def _columns(connection: sqlite3.Connection, table: str) -> set[str]:
     return {str(row[1]) for row in connection.execute(f"PRAGMA table_info({table})")}
 
@@ -216,6 +258,37 @@ def _index_shape(
     return shape
 
 
+def _normalized_sql(value: object) -> str:
+    return "".join(str(value or "").split()).lower()
+
+
+def _schema_objects(
+    connection: sqlite3.Connection,
+) -> dict[tuple[str, str], tuple[str, str]]:
+    return {
+        (str(row[0]), str(row[1])): (str(row[2]), _normalized_sql(row[3]))
+        for row in connection.execute(
+            "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+        )
+    }
+
+
+def _foreign_key_shape(
+    connection: sqlite3.Connection,
+    table: str,
+) -> set[tuple[str, str, str, str, str]]:
+    return {
+        (
+            str(row[2]),
+            str(row[3]),
+            str(row[4]),
+            str(row[5]).upper(),
+            str(row[6]).upper(),
+        )
+        for row in connection.execute(f"PRAGMA foreign_key_list({table})")
+    }
+
+
 def _validate_schema(connection: sqlite3.Connection) -> None:
     tables = {
         str(row[0])
@@ -228,6 +301,8 @@ def _validate_schema(connection: sqlite3.Connection) -> None:
         raise ForgeJobStorageError("Unexpected Forge job database schema")
     with sqlite3.connect(":memory:") as expected_connection:
         expected_connection.executescript(_SCHEMA)
+        if _schema_objects(connection) != _schema_objects(expected_connection):
+            raise ForgeJobStorageError("Unexpected Forge job database schema")
         for table, expected in _EXPECTED_COLUMNS.items():
             if _columns(connection, table) != expected or _column_shape(
                 connection, table
@@ -236,32 +311,10 @@ def _validate_schema(connection: sqlite3.Connection) -> None:
         for table in _OWNED_TABLES:
             if _index_shape(connection, table) != _index_shape(expected_connection, table):
                 raise ForgeJobStorageError("Incomplete Forge job database indexes")
-    event_fks = {
-        (str(row[2]), str(row[3]), str(row[4]), str(row[6]).upper())
-        for row in connection.execute("PRAGMA foreign_key_list(forge_job_events)")
-    }
-    subscription_fks = {
-        (str(row[2]), str(row[3]), str(row[4]), str(row[6]).upper())
-        for row in connection.execute("PRAGMA foreign_key_list(forge_job_subscriptions)")
-    }
-    expected_fk = {("forge_jobs", "job_id", "job_id", "CASCADE")}
-    if event_fks != expected_fk or subscription_fks != expected_fk:
-        raise ForgeJobStorageError("Incomplete Forge job database foreign keys")
-    jobs_sql_row = connection.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name='forge_jobs'"
-    ).fetchone()
-    jobs_sql = "".join(str(jobs_sql_row[0] if jobs_sql_row else "").split()).lower()
-    state_constraint = (
-        "check(statein('queued','running','succeeded','failed','superseded','canceled'))"
-    )
-    if state_constraint not in jobs_sql:
-        raise ForgeJobStorageError("Incomplete Forge job state constraint")
-    trigger_count = connection.execute(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' "
-        "AND tbl_name IN ('forge_jobs','forge_job_events','forge_job_subscriptions')"
-    ).fetchone()[0]
-    if trigger_count:
-        raise ForgeJobStorageError("Unexpected Forge job database triggers")
+            if _foreign_key_shape(connection, table) != _foreign_key_shape(
+                expected_connection, table
+            ):
+                raise ForgeJobStorageError("Incomplete Forge job database foreign keys")
 
 
 def _uuid(value: str, *, label: str) -> str:

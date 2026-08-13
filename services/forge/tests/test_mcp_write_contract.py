@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,26 +15,35 @@ _LEASE_ENV = "CU_FORGE_LOCAL_MCP_LEASE_ID"
 _WRITE_ENABLED_ENV = "CU_FORGE_LOCAL_MCP_WRITE_ENABLED"
 
 
+def _current_process_identity() -> str:
+    pid = os.getpid()
+    process_stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    return f"{pid}:{process_stat.rpartition(')')[2].split()[19]}"
+
+
 def _write_state(path: Path, *, active_contract: str, client_contract: str) -> None:
+    pid = os.getpid()
+    process_identity = _current_process_identity()
     path.write_text(
         json.dumps(
             {
-                "schema": 1,
+                "schema": 2,
                 "endpoint": "127.0.0.1:50151",
                 "fingerprint": active_contract,
+                "capacity": {"global_limit": 12, "heavy_limit": 2, "long_poll_limit": 4},
                 "pid": 7001,
                 "process_identity": "brain-7001",
                 "leases": {
                     "active": {
-                        "pid": 7101,
-                        "process_identity": "owner-7101",
+                        "pid": pid,
+                        "process_identity": process_identity,
                         "client_name": "cursor-agent",
                         "write_contract": active_contract,
                         "acquired_order": 1,
                     },
                     "client": {
-                        "pid": 7102,
-                        "process_identity": "owner-7102",
+                        "pid": pid,
+                        "process_identity": process_identity,
                         "client_name": "pi",
                         "write_contract": client_contract,
                         "acquired_order": 2,
@@ -102,7 +112,7 @@ def test_doc_enqueue_rejects_mismatched_local_mcp_before_queue_io(
     with pytest.raises(McpWriteContractMismatchError) as captured:
         doc_job_tools.enqueue_doc_refresh(paths=["docs/example.md"])
 
-    assert captured.value.active_pid == 7101
+    assert captured.value.active_pid == os.getpid()
     assert captured.value.active_name == "cursor-agent"
     assert captured.value.active_hash == "sha256:active"
     assert captured.value.client_hash == "sha256:client"
@@ -186,6 +196,47 @@ def test_explicit_local_write_context_enforces_the_same_lease_contract(tmp_path:
         )
 
 
+def test_forge_accepts_the_live_cli_runtime_state_schema(tmp_path: Path) -> None:
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    from contextunity.forge.mcp.write_contract import (
+        LocalMcpWriteContractContext,
+        require_local_mcp_write_contract,
+    )
+
+    contract = "sha256:current"
+    lease_id = "live-client"
+    state_path = runtime.runtime_state_path("127.0.0.1:50151", runtime_dir=tmp_path)
+    runtime._write_state(
+        state_path,
+        runtime._RuntimeState(
+            schema=runtime._STATE_SCHEMA,
+            endpoint="127.0.0.1:50151",
+            fingerprint=contract,
+            capacity={"global_limit": 12, "heavy_limit": 2, "long_poll_limit": 4},
+            pid=os.getpid(),
+            process_identity=_current_process_identity(),
+            leases={
+                lease_id: {
+                    "pid": os.getpid(),
+                    "process_identity": _current_process_identity(),
+                    "client_name": "schema-contract-test",
+                    "write_contract": contract,
+                    "acquired_order": 1,
+                }
+            },
+            lease_sequence=1,
+        ),
+    )
+
+    assert (
+        require_local_mcp_write_contract(
+            LocalMcpWriteContractContext(runtime_state_path=state_path, lease_id=lease_id)
+        )
+        == contract
+    )
+
+
 def test_inherited_worker_contract_requires_and_returns_active_fingerprint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -225,6 +276,33 @@ def test_unavailable_contract_never_authorizes_a_matching_placeholder(
         doc_job_tools,
         "enqueue_doc_refresh_job",
         lambda **_kwargs: pytest.fail("unavailable contract must not enqueue"),
+    )
+
+    with pytest.raises(McpWriteContractUnavailableError):
+        doc_job_tools.enqueue_doc_refresh(paths=["docs/example.md"])
+
+
+def test_dead_local_borrower_never_authorizes_a_matching_contract(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.lab.mcp.tools import doc_job_tools
+    from contextunity.forge.mcp.write_contract import McpWriteContractUnavailableError
+
+    _configure_local_client(
+        monkeypatch,
+        tmp_path,
+        active_contract="sha256:matching",
+        client_contract="sha256:matching",
+    )
+    state_path = Path(os.environ[_STATE_ENV])
+    payload = json.loads(state_path.read_text(encoding="utf-8"))
+    payload["leases"]["client"]["process_identity"] = "dead-or-reused"
+    state_path.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(
+        doc_job_tools,
+        "enqueue_doc_refresh_job",
+        lambda **_kwargs: pytest.fail("dead borrower must not enqueue"),
     )
 
     with pytest.raises(McpWriteContractUnavailableError):
@@ -307,10 +385,10 @@ def test_mismatched_write_error_survives_mcp_adaptation(
     assert json.loads(str(captured.value)) == {
         "active_hash": "sha256:active",
         "active_name": "cursor-agent",
-        "active_pid": 7101,
+        "active_pid": os.getpid(),
         "client_hash": "sha256:client",
         "error_code": "MCP_WRITE_CONTRACT_MISMATCH",
-        "message": "Write blocked: active lease is owned by pid 7101 (cursor-agent)",
+        "message": f"Write blocked: active lease is owned by pid {os.getpid()} (cursor-agent)",
         "retryable": True,
     }
 

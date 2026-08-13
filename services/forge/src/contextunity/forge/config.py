@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess  # nosec B404 — used only for git root detection
+import tempfile
 from pathlib import Path
 from typing import ClassVar
 
@@ -15,7 +17,7 @@ from contextunity.core.config import (
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.operator_credentials import is_loopback_host
 from contextunity.core.types import JsonDict
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 FORGE_PROJECT_ID: str = "contextforge"
 
@@ -24,6 +26,11 @@ def _default_local_evidence_cache_root() -> str:
     """Resolve the XDG cache parent for disposable local checkout evidence."""
     xdg_cache = (get_env("XDG_CACHE_HOME") or "").strip()
     return str(Path(xdg_cache) if xdg_cache else Path.home() / ".cache")
+
+
+def _default_mcp_runtime_dir() -> str:
+    """Resolve the stable per-user local MCP runtime namespace."""
+    return str(Path(tempfile.gettempdir()) / f"contextunity-{os.getuid()}")
 
 
 def _detect_monorepo_root() -> str:
@@ -84,7 +91,7 @@ class ForgeConfig(ServiceConfig):
     librarian_max_file_bytes: int = Field(
         default=2 * 1024 * 1024,
         ge=1,
-        description="Maximum Markdown source size accepted by Forge docs ingestion",
+        description="Maximum documentation source size accepted by Forge docs ingestion",
     )
     data_dir: str = Field(
         default_factory=lambda: str(Path.home() / ".contextunity" / "forge"),
@@ -97,6 +104,51 @@ class ForgeConfig(ServiceConfig):
     local_evidence_cache_root: str = Field(
         default_factory=_default_local_evidence_cache_root,
         description="XDG cache parent for disposable Code Map and checkpoint receipts",
+    )
+    mcp_runtime_dir: str = Field(
+        default_factory=_default_mcp_runtime_dir,
+        min_length=1,
+        description="Per-user runtime directory containing cross-process MCP admission slots",
+    )
+    mcp_capacity_global: int = Field(
+        default=12,
+        ge=1,
+        le=64,
+        description="Maximum aggregate in-flight Forge MCP tool calls",
+    )
+    mcp_capacity_heavy: int = Field(
+        default=2,
+        ge=1,
+        le=64,
+        description="Maximum in-flight subprocess or static-proof MCP tool calls",
+    )
+    mcp_capacity_long_poll: int = Field(
+        default=4,
+        ge=1,
+        le=64,
+        description="Maximum in-flight workspace event long-polls",
+    )
+    code_map_refresh_quiet_delay_ms: int = Field(
+        default=300,
+        ge=0,
+        le=5000,
+        description="Code Map normal-refresh durable debounce quiet delay",
+    )
+    code_map_refresh_max_delay_ms: int = Field(
+        default=2000,
+        ge=0,
+        le=30000,
+        description="Code Map normal-refresh durable debounce maximum delay",
+    )
+    jobs_idle_poll_ms: int = Field(
+        default=100,
+        ge=50,
+        le=5000,
+        description="Forge durable-job worker idle poll interval",
+    )
+    code_map_cache_reuse_enabled: bool = Field(
+        default=False,
+        description="Enable admitted Code Map extraction-cache reuse",
     )
     dashboard_password: str = Field(
         default="",
@@ -116,6 +168,26 @@ class ForgeConfig(ServiceConfig):
     def workspace_cache_root(self) -> str:
         """Canonical cache root for workspace jobs and derived evidence."""
         return self.local_evidence_cache_root
+
+    @field_validator("mcp_runtime_dir", mode="before")
+    @classmethod
+    def _normalize_mcp_runtime_dir(cls, value: object) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("mcp_runtime_dir must be a non-empty filesystem path")
+        path = Path(value.strip())
+        if not path.is_absolute():
+            raise ValueError("mcp_runtime_dir must be an absolute filesystem path")
+        return str(path)
+
+    @model_validator(mode="after")
+    def _validate_mcp_capacity_classes(self) -> ForgeConfig:
+        if self.mcp_capacity_heavy > self.mcp_capacity_global:
+            raise ValueError("mcp_capacity_heavy must not exceed mcp_capacity_global")
+        if self.mcp_capacity_long_poll > self.mcp_capacity_global:
+            raise ValueError("mcp_capacity_long_poll must not exceed mcp_capacity_global")
+        if self.code_map_refresh_max_delay_ms < self.code_map_refresh_quiet_delay_ms:
+            raise ValueError("code_map_refresh_max_delay_ms must not be less than quiet delay")
+        return self
 
     @property
     def session_signing_key(self) -> str:
@@ -169,6 +241,22 @@ def load_config(config_path: str | None = None) -> ForgeConfig:
         extra["local_evidence_cache_root"] = v
     if v := get_env("FORGE_SESSION_SECRET"):
         extra["session_secret"] = v
+    if v := get_env("CU_FORGE_MCP_RUNTIME_DIR"):
+        extra["mcp_runtime_dir"] = v.strip()
+    if v := get_env("CU_FORGE_MCP_CAPACITY_GLOBAL"):
+        extra["mcp_capacity_global"] = v
+    if v := get_env("CU_FORGE_MCP_CAPACITY_HEAVY"):
+        extra["mcp_capacity_heavy"] = v
+    if v := get_env("CU_FORGE_MCP_CAPACITY_LONG_POLL"):
+        extra["mcp_capacity_long_poll"] = v
+    if v := get_env("CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS"):
+        extra["code_map_refresh_quiet_delay_ms"] = v
+    if v := get_env("CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS"):
+        extra["code_map_refresh_max_delay_ms"] = v
+    if v := get_env("CU_FORGE_JOBS_IDLE_POLL_MS"):
+        extra["jobs_idle_poll_ms"] = v
+    if v := get_env("CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED"):
+        extra["code_map_cache_reuse_enabled"] = v
 
     return load_service_config(
         ForgeConfig,

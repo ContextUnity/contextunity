@@ -5,24 +5,22 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.brain.service.local import LocalBrainServer, validate_local_vector_support
 
 
-def test_enabled_local_enrichment_rejects_missing_vector_runtime() -> None:
-    """Local mode cannot accept embedding work without a vector backend."""
-    with pytest.raises(ConfigurationError, match="--extra local-vectors"):
-        validate_local_vector_support(
-            enrichment_enabled=True,
-            provider="onnx",
-            has_sqlite_vec=False,
-        )
+def test_enabled_local_enrichment_degrades_without_vector_runtime() -> None:
+    """Local mode remains available without its optional vector backend."""
+    assert not validate_local_vector_support(
+        enrichment_enabled=True,
+        provider="onnx",
+        has_sqlite_vec=False,
+    )
 
 
 def test_disabled_local_enrichment_needs_no_vector_dependencies() -> None:
     """Local non-vector workflows stay lightweight while the gate is off."""
-    validate_local_vector_support(
+    assert not validate_local_vector_support(
         enrichment_enabled=False,
         provider="onnx",
         has_sqlite_vec=False,

@@ -242,9 +242,9 @@ class LocalSupervisor:
         *,
         write_contract_context: LocalMcpWriteContractContext,
         write_enabled: bool,
-    ) -> None:
+    ) -> str:
         """Start Forge MCP using the lease authority established by the MCP lifecycle."""
-        start_forge_mcp(
+        return start_forge_mcp(
             self,
             mode,
             write_contract_context=write_contract_context,

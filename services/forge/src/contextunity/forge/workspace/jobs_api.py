@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
+from typing import ParamSpec, TypeVar
 
 from contextunity.forge.jobs.runtime import open_job_repository
 
+from .constants import MAX_EVENT_WAIT_MS
 from .contracts import (
     WorkspaceJobEvent,
     WorkspaceJobEvents,
@@ -14,6 +17,24 @@ from .contracts import (
 )
 from .exceptions import LocalEvidenceInvalidArgumentError
 from .runtime import _workspace
+
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
+
+
+async def _run_sync(operation: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs) -> _T:
+    """Delay cancellation until an in-flight repository thread has terminated."""
+    task = asyncio.create_task(asyncio.to_thread(operation, *args, **kwargs))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                continue
+        task.result()
+        raise
 
 
 def get_workspace_job_status(job_id: str) -> WorkspaceJobStatus:
@@ -59,19 +80,23 @@ async def read_workspace_job_events(
     limit: int = 20,
     wait_ms: int = 0,
 ) -> WorkspaceJobEvents:
-    if wait_ms < 0 or wait_ms > 5_000:
-        raise LocalEvidenceInvalidArgumentError("wait_ms must be between 0 and 5000")
+    if wait_ms < 0 or wait_ms > MAX_EVENT_WAIT_MS:
+        raise LocalEvidenceInvalidArgumentError(
+            f"wait_ms must be between 0 and {MAX_EVENT_WAIT_MS}"
+        )
     workspace = _workspace()
     repository = open_job_repository(workspace)
     deadline = asyncio.get_running_loop().time() + wait_ms / 1000
-    events = repository.read_events(
+    events = await _run_sync(
+        repository.read_events,
         workspace_id=workspace.workspace_id,
         subscription_id=subscription_id,
         limit=limit,
     )
     while not events and asyncio.get_running_loop().time() < deadline:
         await asyncio.sleep(min(0.1, max(0.0, deadline - asyncio.get_running_loop().time())))
-        events = repository.read_events(
+        events = await _run_sync(
+            repository.read_events,
             workspace_id=workspace.workspace_id,
             subscription_id=subscription_id,
             limit=limit,
@@ -80,7 +105,8 @@ async def read_workspace_job_events(
     next_cursor = (
         typed[-1].event_seq
         if typed
-        else repository.subscription_cursor(
+        else await _run_sync(
+            repository.subscription_cursor,
             workspace_id=workspace.workspace_id,
             subscription_id=subscription_id,
         )

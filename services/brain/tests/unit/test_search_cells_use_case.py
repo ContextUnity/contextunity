@@ -35,10 +35,12 @@ class _Embedder:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def embed(self, query_text: str) -> tuple[float, ...]:
+    async def embed(self, query_text: str):
+        from contextunity.brain.search_cells import SearchEmbeddingResult
+
         del query_text
         self.calls += 1
-        return (0.1, 0.2)
+        return SearchEmbeddingResult(vector=(0.1, 0.2), ranking_mode="semantic")
 
 
 class _Bulkhead:
