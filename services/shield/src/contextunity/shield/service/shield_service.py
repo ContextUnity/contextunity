@@ -289,6 +289,8 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
 
         tenant_id = await _resolve_tenant_id(context, payload_tenant)
 
+        tenant_id = await _resolve_tenant_id(context, payload_tenant)
+
         if not path or not new_value:
             return make_response({"error": "validation", "message": "Missing 'path' or 'new_value'"})
 

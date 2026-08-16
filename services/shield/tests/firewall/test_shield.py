@@ -166,6 +166,13 @@ class TestShield:
         assert result.reason in messages
         assert result.severity.name in messages
         assert sensitive_sentinel not in messages
+<<<<<<< HEAD
+=======
+
+    def test_latency_under_5ms(self, shield: Shield) -> None:
+        result = shield.check("Normal query about patient statistics")
+        assert result.latency_ms < 5.0
+>>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 
     def test_filter_or_raise(self, shield: Shield) -> None:
         # Safe input — should not raise

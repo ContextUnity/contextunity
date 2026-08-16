@@ -4,15 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+<<<<<<< HEAD
 from collections.abc import AsyncIterator, Callable
+=======
+>>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 from pathlib import Path
 from uuid import uuid4
 
 import grpc
 import pytest
+<<<<<<< HEAD
 from contextunity.core import ContextToken, ShieldClient, TokenBuilder, contextunit_pb2, shield_pb2_grpc
 from contextunity.core.authz.context import VerifiedAuthContext, reset_auth_context, set_auth_context
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
+=======
+from contextunity.core import ShieldClient, TokenBuilder, contextunit_pb2, shield_pb2_grpc
+from contextunity.core.exceptions import PlatformServiceError
+>>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk import ContextUnit as SdkContextUnit
 from contextunity.core.sdk.payload import get_bool, get_dict_list, get_float, get_str
@@ -225,6 +233,7 @@ async def test_secret_roundtrip_allowed_with_signed_session(
 
 
 @pytest.mark.asyncio
+<<<<<<< HEAD
 async def test_secret_put_overwrites_latest_value_for_allowed_tenant(shield_grpc_addr: str) -> None:
     """A permitted tenant can overwrite one path and read back the latest value through grpc.aio."""
     path = "inproc/overwrite-secret"
@@ -464,6 +473,8 @@ async def test_model_registry_shield_credential_failures_are_fail_closed(
 
 
 @pytest.mark.asyncio
+=======
+>>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 async def test_secret_get_without_read_permission_discloses_no_plaintext(
     shield_grpc_addr: str,
 ) -> None:

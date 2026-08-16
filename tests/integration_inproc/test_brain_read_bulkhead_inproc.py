@@ -9,8 +9,13 @@ from pathlib import Path
 
 import grpc
 import pytest
+<<<<<<< HEAD
 from contextunity.brain.core.config import BrainConfig, set_core_config
 from contextunity.brain.core.config.main import BrainReadBulkheadConfig
+=======
+from contextunity.brain.core.config import BrainConfig
+from contextunity.brain.service import read_bulkhead
+>>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 from contextunity.brain.service.brain_service import BrainService
 from contextunity.brain.service.interceptors import BrainPermissionInterceptor
 from contextunity.brain.service.read_bulkhead import get_brain_read_bulkhead, reset_brain_read_bulkhead

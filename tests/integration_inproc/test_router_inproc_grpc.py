@@ -28,6 +28,7 @@ from contextunity.core.sdk.responses import TraceFinalizationReceipt
 from contextunity.core.sdk.types import USER_PROMPT_REDACTED_PREVIEW
 from contextunity.core.signing import HmacBackend, set_signing_backend
 from contextunity.core.tokens import ProjectBound
+<<<<<<< HEAD
 from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
 from contextunity.router.core.config import RouterConfig
 from contextunity.router.core.registry import graph_registry
@@ -43,6 +44,11 @@ from contextunity.router.modules.models.types import (
     ModelResponse,
     ModelStreamEvent,
 )
+=======
+from contextunity.core.types import JsonDict, is_json_dict
+from contextunity.router.core.config import RouterConfig
+from contextunity.router.cortex.types import GraphNodeExecutor, RunnableGraph
+>>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 from contextunity.router.modules.observability.run_evidence import TerminalTraceSnapshot
 from contextunity.router.modules.observability.runtime_run_recorder import RuntimeRunRecorder
 from contextunity.router.service.dispatcher_service import DispatcherService
@@ -255,12 +261,17 @@ async def _introspect_registration(
 
 
 @asynccontextmanager
+<<<<<<< HEAD
 async def _inproc_router_addr(
     router_permission_config: RouterConfig,
     *,
     dispatcher: DispatcherService | None = None,
 ) -> AsyncGenerator[str]:
     dispatcher = dispatcher or DispatcherService()
+=======
+async def _inproc_router_addr(router_permission_config: RouterConfig) -> AsyncGenerator[str]:
+    dispatcher = DispatcherService()
+>>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
     server = grpc.aio.server(interceptors=[RouterPermissionInterceptor(shield_url="", config=router_permission_config)])
     router_pb2_grpc.add_RouterServiceServicer_to_server(dispatcher, server)
     port = server.add_insecure_port("127.0.0.1:0")
@@ -278,7 +289,9 @@ async def test_execute_node_registers_resolves_and_persists_terminal_evidence(
     router_permission_config: RouterConfig,
     brain_grpc_addr: str,
     monkeypatch: pytest.MonkeyPatch,
+    router_permission_config: RouterConfig,
 ) -> None:
+<<<<<<< HEAD
     monkeypatch.setattr(router_permission_config, "runtime_evidence_v1", True)
     monkeypatch.setattr(get_core_config(), "brain_url", brain_grpc_addr)
     bundle = _registration_bundle()
@@ -295,6 +308,12 @@ async def test_execute_node_registers_resolves_and_persists_terminal_evidence(
         token = _allow_execute_node_token(token_builder)
         client = RouterClient(host=addr, token=token)
         evidence_reader = BrainClient(host=brain_grpc_addr, token=token, tenant_id=_TENANT_ID)
+=======
+    _patch_unavailable_externals(monkeypatch)
+    async with _inproc_router_addr(router_permission_config) as addr:
+        await _seed_store_via_register_manifest(addr, token_builder)
+        client = RouterClient(host=addr, token=_allow_execute_node_token(token_builder))
+>>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
         try:
             payload = await client.execute_node(
                 _QUALIFIED_GRAPH,
