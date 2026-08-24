@@ -35,7 +35,6 @@ class SearchParityMixin2:
             )
         )
         with sqlite_store._get_connection() as db:
-            db.execute("DROP TRIGGER cells_visibility_update_guard")
             db.execute("PRAGMA ignore_check_constraints = ON")
             db.execute("UPDATE cells SET visibility = 'internal' WHERE id = ?", (cell["id"],))
             db.commit()
@@ -78,7 +77,6 @@ class SearchParityMixin2:
             )
         )
         with sqlite_store._get_connection() as db:
-            db.execute("DROP TRIGGER cells_source_type_update_guard")
             db.execute("PRAGMA ignore_check_constraints = ON")
             db.execute("UPDATE cells SET source_type = '' WHERE id = ?", (cell["id"],))
             db.commit()

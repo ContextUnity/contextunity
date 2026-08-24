@@ -24,9 +24,10 @@ from psycopg import AsyncConnection
 from psycopg import Error as PsycopgError
 
 from contextunity.brain.core.exceptions import BrainCellDataContractError, BrainValidationError
+from contextunity.brain.graph_enrichment._models import DerivedDocumentGraphCellReceipt
 
 if TYPE_CHECKING:
-    from contextunity.brain._cell_edge_contracts import DocumentGraphCellEdgeAuthority
+    from contextunity.brain._cell_edge_contracts import PreparedDocumentGraphCellEdgeCommand
 
 from ._cell_edges_common import (
     acquire_mutation_locks,
@@ -43,18 +44,28 @@ def _is_postgres_connection(transaction: object) -> TypeGuard[PgConnection]:
 
 
 class PostgresCellEdgeCreateLayer(PostgresCellEdgeValidationLayer):
-    async def create_cell_edges_in_transaction_for_document_graph(
+    async def create_prepared_document_graph_cell_edges_in_transaction(
         self,
         *,
         transaction: object,
-        authority: DocumentGraphCellEdgeAuthority,
-        request: CreateCellEdgesInput,
+        prepared: PreparedDocumentGraphCellEdgeCommand,
+        receipt: DerivedDocumentGraphCellReceipt,
     ) -> CellEdgeBatchResult:
-        """Create canonical derived edges inside the caller-owned PostgreSQL transaction."""
+        """Create prepared derived edges against canonical PostgreSQL insertion results."""
         if not _is_postgres_connection(transaction):
             raise BrainValidationError("document graph transaction is not a PostgreSQL connection")
+        authority = prepared.authority
+        request = prepared.request
         if authority.tenant_id != request.tenant_id or authority.project_id is not None:
             return reject(len(request.mutations), CellEdgeFaultCode.PERMISSION_DENIED)
+        if (
+            receipt.tenant_id != authority.tenant_id
+            or receipt.source_id != authority.source_id
+            or receipt.source_revision_id != authority.source_revision_id
+        ):
+            return reject(len(request.mutations), CellEdgeFaultCode.PERMISSION_DENIED)
+        if frozenset(item.cell_id for item in receipt.cells) != prepared.endpoint_ids:
+            return reject(len(request.mutations), CellEdgeFaultCode.ENDPOINT_NOT_VISIBLE)
         projections: dict[int, CellEdgeProjection] = {}
         pending: list[tuple[str, str, CellEdgeRevisionContent, int]] = []
         faults: dict[int, CellEdgeFaultCode] = {}

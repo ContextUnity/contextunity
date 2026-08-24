@@ -12,7 +12,7 @@ Tenant scoping rules (enforced here — NEVER in the proto/interceptor alone):
 
 All DB access goes through ``self._admin_ops`` (``AdminQueryProtocol``),
 which uses Brain's internal admin conn:
-``self.storage.tenant_connection('*', user_id='*')`` on Postgres backends.
+``self.storage.admin_connection()`` on Postgres backends.
 """
 
 from __future__ import annotations

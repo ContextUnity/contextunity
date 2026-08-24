@@ -24,12 +24,12 @@ def _run_concurrent_revise_worker(
     revision_id: UUID,
     weight: float,
     ready: Event,
-    start: Event,
+    release: Event,
     result_connection: Connection,
 ) -> None:
     store = SqliteBrainStore(db_path=db_path, vector_dim=8)
     ready.set()
-    if not start.wait(timeout=30):
+    if not release.wait(timeout=30):
         return
     result = asyncio.run(
         store.revise_cell_edges(

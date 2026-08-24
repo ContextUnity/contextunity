@@ -1,0 +1,64 @@
+{
+  "policies": {
+    "cell_sources": [
+      "cell_sources_tenant_isolation_delete",
+      "cell_sources_tenant_isolation_insert",
+      "cell_sources_tenant_isolation_select",
+      "cell_sources_tenant_isolation_update"
+    ],
+    "cell_source_revisions": [
+      "cell_source_revisions_purge_delete_guard",
+      "cell_source_revisions_tenant_isolation_delete",
+      "cell_source_revisions_tenant_isolation_insert",
+      "cell_source_revisions_tenant_isolation_select"
+    ],
+    "cell_source_revision_cells": [
+      "cell_source_revision_cells_purge_delete_guard",
+      "cell_source_revision_cells_tenant_isolation_delete",
+      "cell_source_revision_cells_tenant_isolation_insert",
+      "cell_source_revision_cells_tenant_isolation_select"
+    ]
+  },
+  "required_expressions": [
+    "FROM cell_sources AS source",
+    "source.visibility = 'tenant'",
+    "source.user_id IS NULL",
+    "current_setting('app.source_purge_authorized', true) = 'allow'"
+  ],
+  "table_grants": {
+    "cell_sources": {
+      "brain_app": ["INSERT", "SELECT"],
+      "brain_admin": ["SELECT"]
+    },
+    "cell_source_revisions": {
+      "brain_app": ["DELETE", "INSERT", "SELECT"],
+      "brain_admin": ["SELECT"]
+    },
+    "cell_source_revision_cells": {
+      "brain_app": ["DELETE", "INSERT", "SELECT"],
+      "brain_admin": ["SELECT"]
+    }
+  },
+  "update_columns": {
+    "cell_sources": {
+      "brain_app": [
+        "state",
+        "current_revision_id",
+        "revision_number",
+        "visibility",
+        "deleted_at",
+        "purged_at",
+        "updated_at"
+      ],
+      "brain_admin": []
+    },
+    "cell_source_revisions": {
+      "brain_app": [],
+      "brain_admin": []
+    },
+    "cell_source_revision_cells": {
+      "brain_app": [],
+      "brain_admin": []
+    }
+  }
+}

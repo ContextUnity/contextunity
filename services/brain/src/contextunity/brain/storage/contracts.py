@@ -30,7 +30,8 @@ from contextunity.brain.storage.protocols.source_lifecycle import CellSourceStor
 from contextunity.brain.storage.protocols.udb import UdbStorageProtocol
 
 if TYPE_CHECKING:
-    from contextunity.brain._cell_edge_contracts import DocumentGraphCellEdgeAuthority
+    from contextunity.brain._cell_edge_contracts import PreparedDocumentGraphCellEdgeCommand
+    from contextunity.brain.graph_enrichment._models import DerivedDocumentGraphCellReceipt
     from contextunity.brain.search_cells import AuthorizedSearchScope
 
 
@@ -85,12 +86,12 @@ class BrainStorageProtocol(
         request: CreateCellEdgesInput,
     ) -> CellEdgeBatchResult: ...
 
-    async def create_cell_edges_in_transaction_for_document_graph(
+    async def create_prepared_document_graph_cell_edges_in_transaction(
         self,
         *,
         transaction: object,
-        authority: "DocumentGraphCellEdgeAuthority",
-        request: CreateCellEdgesInput,
+        prepared: "PreparedDocumentGraphCellEdgeCommand",
+        receipt: "DerivedDocumentGraphCellReceipt",
     ) -> CellEdgeBatchResult: ...
 
     async def revise_cell_edges(

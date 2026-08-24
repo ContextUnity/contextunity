@@ -1,248 +1,42 @@
-"""Private reader and runner fences for document graph enrichment."""
+"""Private runner fences for document graph enrichment."""
 
 from __future__ import annotations
 
-import asyncio
-from datetime import UTC, datetime, timedelta
-from uuid import UUID, uuid4
+from typing import NoReturn
 
 import pytest
 
 from contextunity.brain.core.config import GraphEnrichmentConfig
+from contextunity.brain.core.exceptions import BrainStorageError, StaleSourceRevisionError
 from contextunity.brain.graph_enrichment import (
     GraphEnrichmentClaim,
+    GraphEnrichmentError,
     GraphEnrichmentJob,
-    GraphEnrichmentJobRef,
     GraphEnrichmentLease,
-    GraphEnrichmentTransition,
-    GraphUnavailable,
-    ImmutableSourceRevisionSnapshot,
+)
+from contextunity.brain.graph_enrichment import runner as runner_module
+from contextunity.brain.graph_enrichment.errors import (
+    DocumentGraphAuthorityRejected,
+    GraphEnrichmentBatchRejected,
+    GraphEnrichmentExtractorRejected,
+    GraphEnrichmentPublicationFailed,
+    GraphEnrichmentRetryExhausted,
 )
 from contextunity.brain.graph_enrichment.publication import DocumentGraphPublicationPort
-from contextunity.brain.graph_enrichment.reader import CurrentDocumentGraphReader
 from contextunity.brain.graph_enrichment.runner import GraphEnrichmentRunner
-
-
-class _UnavailableReaderStorage:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, str, str]] = []
-
-    async def read_current_document_graph(
-        self,
-        *,
-        tenant_id: str,
-        user_id: str,
-        source_id: str,
-    ) -> GraphUnavailable:
-        self.calls.append((tenant_id, user_id, source_id))
-        return GraphUnavailable()
-
-
-class _FailingReaderStorage:
-    async def read_current_document_graph(
-        self,
-        *,
-        tenant_id: str,
-        user_id: str,
-        source_id: str,
-    ) -> GraphUnavailable:
-        _ = tenant_id, user_id, source_id
-        raise RuntimeError("private backend is unavailable")
-
-
-class _CancelledReaderStorage:
-    async def read_current_document_graph(
-        self,
-        *,
-        tenant_id: str,
-        user_id: str,
-        source_id: str,
-    ) -> GraphUnavailable:
-        _ = tenant_id, user_id, source_id
-        raise asyncio.CancelledError()
-
-
-class _RetryStorage:
-    def __init__(self, claim: GraphEnrichmentClaim) -> None:
-        self._claim: GraphEnrichmentClaim | None = claim
-        self.transitions: list[GraphEnrichmentTransition] = []
-
-    async def claim_graph_enrichment_jobs(
-        self,
-        *,
-        tenant_id: str,
-        limit: int,
-        claimant_id: str,
-        lease_ttl_seconds: int,
-    ) -> tuple[GraphEnrichmentClaim, ...]:
-        _ = tenant_id, limit, claimant_id, lease_ttl_seconds
-        claim, self._claim = self._claim, None
-        return () if claim is None else (claim,)
-
-    async def transition_graph_enrichment_job(
-        self, *, transition: GraphEnrichmentTransition
-    ) -> GraphEnrichmentJob:
-        self.transitions.append(transition)
-        return GraphEnrichmentJob.model_validate(
-            {
-                **_job().model_dump(mode="json"),
-                "state": transition.state,
-                "claimant_id": None,
-                "lease_expires_at": None,
-                "error_code": transition.error_code,
-            }
-        )
-
-    async def renew_graph_enrichment_lease(
-        self, *, lease: GraphEnrichmentLease, lease_ttl_seconds: int
-    ) -> GraphEnrichmentLease:
-        _ = lease_ttl_seconds
-        return lease
-
-    async def read_immutable_source_revision(
-        self,
-        *,
-        tenant_id: str,
-        source_id: UUID,
-        source_revision_id: UUID,
-    ) -> ImmutableSourceRevisionSnapshot:
-        _ = tenant_id, source_id, source_revision_id
-        raise ValueError("retryable snapshot failure")
-
-
-class _RetryPublicationStorage:
-    async def publish_fenced_in_transaction(self, **_kwargs: object) -> None:
-        raise AssertionError("snapshot failure must prevent publication")
-
-
-class _DisabledRunnerStorage:
-    def __init__(self, claim: GraphEnrichmentClaim) -> None:
-        self._claim: GraphEnrichmentClaim | None = claim
-        self.transitions: list[GraphEnrichmentTransition] = []
-        self.snapshot_reads = 0
-
-    async def claim_graph_enrichment_jobs(
-        self,
-        *,
-        tenant_id: str,
-        limit: int,
-        claimant_id: str,
-        lease_ttl_seconds: int,
-    ) -> tuple[GraphEnrichmentClaim, ...]:
-        _ = tenant_id, limit, claimant_id, lease_ttl_seconds
-        claim, self._claim = self._claim, None
-        return () if claim is None else (claim,)
-
-    async def transition_graph_enrichment_job(
-        self, *, transition: GraphEnrichmentTransition
-    ) -> GraphEnrichmentJob:
-        self.transitions.append(transition)
-        return _job(state=transition.state)
-
-    async def renew_graph_enrichment_lease(
-        self, *, lease: GraphEnrichmentLease, lease_ttl_seconds: int
-    ) -> GraphEnrichmentLease:
-        _ = lease, lease_ttl_seconds
-        raise AssertionError("disabled runner must not renew a lease")
-
-    async def read_immutable_source_revision(
-        self,
-        *,
-        tenant_id: str,
-        source_id: UUID,
-        source_revision_id: UUID,
-    ) -> ImmutableSourceRevisionSnapshot:
-        _ = tenant_id, source_id, source_revision_id
-        self.snapshot_reads += 1
-        raise AssertionError("disabled runner must not extract")
-
-
-def _job(
-    *,
-    state: str = "claimed",
-) -> GraphEnrichmentJob:
-    job_id = uuid4()
-    expires_at = datetime.now(UTC) + timedelta(minutes=1)
-    return GraphEnrichmentJob.model_validate(
-        {
-            "ref": GraphEnrichmentJobRef(
-                job_id=job_id,
-                tenant_id="tenant-a",
-                source_id=uuid4(),
-                source_revision_id=uuid4(),
-                snapshot_digest="a" * 64,
-                semantic_digest="b" * 64,
-            ),
-            "operation_id": uuid4(),
-            "state": state,
-            "retry_limit": 3,
-            "attempt": 1,
-            "lease_epoch": 1,
-            "claimant_id": "brain-test" if state in {"claimed", "publishing"} else None,
-            "lease_expires_at": expires_at if state in {"claimed", "publishing"} else None,
-        }
-    )
-
-
-@pytest.mark.asyncio
-async def test_reader_rejects_empty_private_subject_without_storage_access() -> None:
-    storage = _UnavailableReaderStorage()
-    reader = CurrentDocumentGraphReader(storage)
-
-    result = await reader.read(tenant_id="tenant-a", user_id="", source_id="source-a")
-
-    assert result == GraphUnavailable()
-    assert storage.calls == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("user_id", ("*", "system", "system:brain", " user-a "))
-async def test_reader_rejects_non_concrete_private_subject_without_storage_access(
-    user_id: str,
-) -> None:
-    storage = _UnavailableReaderStorage()
-
-    result = await CurrentDocumentGraphReader(storage).read(
-        tenant_id="tenant-a",
-        user_id=user_id,
-        source_id="source-a",
-    )
-
-    assert result == GraphUnavailable()
-    assert storage.calls == []
-
-
-@pytest.mark.asyncio
-async def test_reader_converts_backend_failure_to_unavailable() -> None:
-    result = await CurrentDocumentGraphReader(_FailingReaderStorage()).read(
-        tenant_id="tenant-a",
-        user_id="user-a",
-        source_id="source-a",
-    )
-
-    assert result == GraphUnavailable()
-
-
-@pytest.mark.asyncio
-async def test_reader_does_not_convert_cancellation() -> None:
-    with pytest.raises(asyncio.CancelledError):
-        await CurrentDocumentGraphReader(_CancelledReaderStorage()).read(
-            tenant_id="tenant-a",
-            user_id="user-a",
-            source_id="source-a",
-        )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("retry_limit", "attempt", "expected_state"),
-    [(0, 0, "failed"), (1, 0, "queued"), (1, 1, "failed"), (3, 2, "queued"), (3, 3, "failed")],
+from unit.graph_enrichment_runner_failure_support import (
+    _CauseStorage,
+    _claim,
+    _DisabledRunnerStorage,
+    _job,
+    _RetryPublicationStorage,
+    _RetryStorage,
+    _snapshot,
 )
-async def test_runner_requeues_only_below_retry_limit(
-    retry_limit: int,
-    attempt: int,
-    expected_state: str,
-) -> None:
+
+
+@pytest.mark.asyncio
+async def test_runner_fails_snapshot_rejection_without_retry() -> None:
     job = _job()
     if job.lease_expires_at is None:
         raise AssertionError("claimed fixture must retain its lease")
@@ -259,8 +53,8 @@ async def test_runner_requeues_only_below_retry_limit(
     job = GraphEnrichmentJob.model_validate(
         {
             **job.model_dump(mode="json"),
-            "retry_limit": retry_limit,
-            "attempt": attempt,
+            "retry_limit": 3,
+            "attempt": 1,
         }
     )
     claim = GraphEnrichmentClaim(job=job, lease=lease)
@@ -270,16 +64,18 @@ async def test_runner_requeues_only_below_retry_limit(
         publication=DocumentGraphPublicationPort(
             storage=_RetryPublicationStorage(),
             cell_edges=None,
-            config=GraphEnrichmentConfig(enabled=True, retry_limit=retry_limit),
+            config=GraphEnrichmentConfig(enabled=True, retry_limit=3),
         ),
-        config=GraphEnrichmentConfig(enabled=True, retry_limit=retry_limit),
+        config=GraphEnrichmentConfig(enabled=True, retry_limit=3),
         tenants=("tenant-a",),
         claimant_id="brain-test",
     )
 
     await runner.run_once()
 
-    assert [transition.state for transition in storage.transitions] == [expected_state]
+    assert [(transition.state, transition.error_code) for transition in storage.transitions] == [
+        ("failed", "BRAIN_GRAPH_ENRICHMENT_SNAPSHOT_REJECTED")
+    ]
 
 
 @pytest.mark.asyncio
@@ -313,3 +109,190 @@ async def test_disabled_runner_fences_claim_skipped_without_extraction() -> None
 
     assert storage.snapshot_reads == 0
     assert [transition.state for transition in storage.transitions] == ["skipped"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    (
+        "snapshot_error",
+        "snapshot_digest_matches",
+        "publication_error",
+        "extractor_error",
+        "expected_code",
+    ),
+    (
+        (ValueError("bad snapshot"), True, None, None, "BRAIN_GRAPH_ENRICHMENT_SNAPSHOT_REJECTED"),
+        (StaleSourceRevisionError(), True, None, None, "BRAIN_GRAPH_ENRICHMENT_SOURCE_NOT_CURRENT"),
+        (None, False, None, None, "BRAIN_GRAPH_ENRICHMENT_SOURCE_NOT_CURRENT"),
+        (
+            None,
+            True,
+            None,
+            GraphEnrichmentExtractorRejected(),
+            "BRAIN_GRAPH_ENRICHMENT_EXTRACTOR_REJECTED",
+        ),
+        (None, True, None, GraphEnrichmentBatchRejected(), "BRAIN_GRAPH_ENRICHMENT_BATCH_REJECTED"),
+        (
+            None,
+            True,
+            DocumentGraphAuthorityRejected(),
+            None,
+            "BRAIN_DOCUMENT_GRAPH_AUTHORITY_REJECTED",
+        ),
+    ),
+    ids=("snapshot", "source-current", "snapshot-digest", "extractor", "batch", "authority"),
+)
+async def test_runner_fences_deterministic_failure_matrix(
+    monkeypatch: pytest.MonkeyPatch,
+    snapshot_error: BaseException | None,
+    snapshot_digest_matches: bool,
+    publication_error: BaseException | None,
+    extractor_error: BaseException | None,
+    expected_code: str,
+) -> None:
+    claim = _claim()
+    snapshot = _snapshot(claim)
+    claim = _claim(
+        expected_digest=snapshot.snapshot_digest() if snapshot_digest_matches else "f" * 64,
+        source_id=snapshot.source_id,
+        source_revision_id=snapshot.source_revision_id,
+    )
+    if extractor_error is not None:
+
+        def fail_extraction(**_kwargs: object) -> NoReturn:
+            raise extractor_error
+
+        monkeypatch.setattr(runner_module, "extract_document_graph", fail_extraction)
+    storage = _CauseStorage(claim, snapshot=snapshot, snapshot_error=snapshot_error)
+    publication = DocumentGraphPublicationPort(
+        storage=_RetryPublicationStorage(),
+        cell_edges=None,
+        config=GraphEnrichmentConfig(enabled=True),
+    )
+    if publication_error is not None:
+
+        async def fail_publication(**_kwargs: object) -> NoReturn:
+            raise publication_error
+
+        monkeypatch.setattr(publication, "publish_fenced_in_transaction", fail_publication)
+    runner = GraphEnrichmentRunner(
+        storage=storage,
+        publication=publication,
+        config=GraphEnrichmentConfig(enabled=True),
+        tenants=("tenant-a",),
+        claimant_id="brain-test",
+    )
+
+    await runner.run_once()
+
+    assert (storage.transitions[-1].state, storage.transitions[-1].error_code) == (
+        "failed",
+        expected_code,
+    )
+    assert all(transition.state not in {"queued", "skipped"} for transition in storage.transitions)
+
+
+@pytest.mark.asyncio
+async def test_enabled_runner_fails_unavailable_publication_without_retry() -> None:
+    claim = _claim()
+    storage = _CauseStorage(claim)
+    runner = GraphEnrichmentRunner(
+        storage=storage,
+        publication=None,
+        config=GraphEnrichmentConfig(enabled=True),
+        tenants=("tenant-a",),
+        claimant_id="brain-test",
+    )
+
+    await runner.run_once()
+
+    assert [(transition.state, transition.error_code) for transition in storage.transitions] == [
+        ("failed", "BRAIN_GRAPH_ENRICHMENT_PUBLICATION_FAILED")
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure_kind", ("backend", "publication"))
+async def test_runner_requeues_only_transient_backend_or_publication_failures(
+    monkeypatch: pytest.MonkeyPatch,
+    failure_kind: str,
+) -> None:
+    claim = _claim()
+    snapshot = _snapshot(claim)
+    claim = _claim(
+        expected_digest=snapshot.snapshot_digest(),
+        source_id=snapshot.source_id,
+        source_revision_id=snapshot.source_revision_id,
+    )
+    backend_error = BrainStorageError("backend unavailable") if failure_kind == "backend" else None
+    storage = _CauseStorage(claim, snapshot=snapshot, renew_error=backend_error)
+    publication = DocumentGraphPublicationPort(
+        storage=_RetryPublicationStorage(),
+        cell_edges=None,
+        config=GraphEnrichmentConfig(enabled=True),
+    )
+    if failure_kind == "publication":
+
+        async def fail_publication(**_kwargs: object) -> NoReturn:
+            raise GraphEnrichmentPublicationFailed("publication unavailable")
+
+        monkeypatch.setattr(publication, "publish_fenced_in_transaction", fail_publication)
+    runner = GraphEnrichmentRunner(
+        storage=storage,
+        publication=publication,
+        config=GraphEnrichmentConfig(enabled=True),
+        tenants=("tenant-a",),
+        claimant_id="brain-test",
+    )
+
+    await runner.run_once()
+
+    assert (storage.transitions[-1].state, storage.transitions[-1].error_code) == ("queued", None)
+    assert all(transition.state != "failed" for transition in storage.transitions)
+
+
+@pytest.mark.asyncio
+async def test_runner_retains_transient_cause_when_retry_is_exhausted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    claim = _claim(attempt=3, retry_limit=3)
+    snapshot = _snapshot(claim)
+    claim = _claim(
+        expected_digest=snapshot.snapshot_digest(),
+        source_id=snapshot.source_id,
+        source_revision_id=snapshot.source_revision_id,
+        attempt=3,
+        retry_limit=3,
+    )
+    storage = _CauseStorage(claim, snapshot=snapshot)
+    captured: list[GraphEnrichmentRetryExhausted] = []
+    publication = DocumentGraphPublicationPort(
+        storage=_RetryPublicationStorage(),
+        cell_edges=None,
+        config=GraphEnrichmentConfig(enabled=True),
+    )
+    original = GraphEnrichmentPublicationFailed("transient publication failure")
+
+    async def fail_publication(**_kwargs: object) -> NoReturn:
+        raise original
+
+    original_code = runner_module.durable_graph_enrichment_error_code
+
+    def capture_error(error: GraphEnrichmentError) -> str:
+        if isinstance(error, GraphEnrichmentRetryExhausted):
+            captured.append(error)
+        return original_code(error)
+
+    monkeypatch.setattr(publication, "publish_fenced_in_transaction", fail_publication)
+    monkeypatch.setattr(runner_module, "durable_graph_enrichment_error_code", capture_error)
+    runner = GraphEnrichmentRunner(
+        storage=storage,
+        publication=publication,
+        config=GraphEnrichmentConfig(enabled=True),
+        tenants=("tenant-a",),
+        claimant_id="brain-test",
+    )
+
+    await runner.run_once()
+
+    assert captured[0].details["cause"] is original

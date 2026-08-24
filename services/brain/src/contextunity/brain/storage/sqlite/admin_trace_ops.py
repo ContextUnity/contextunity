@@ -59,7 +59,7 @@ def _trace_payload(row: JsonDict) -> JsonDict:
         "payload_digest": str(row.get("payload_digest") or ""),
         "terminal_status": str(row.get("terminal_status") or ""),
         "terminal_reason": str(row.get("terminal_reason") or ""),
-        "trace_schema_version": str(row.get("trace_schema_version") or "legacy_v0"),
+        "trace_schema_version": str(row.get("trace_schema_version") or "v1"),
         "prompt_evidence": row.get("prompt_evidence") or [],
         "steps": row.get("steps") or [],
         "created_at": str(row.get("created_at") or ""),

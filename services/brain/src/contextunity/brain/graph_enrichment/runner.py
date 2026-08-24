@@ -129,13 +129,14 @@ class GraphEnrichmentRunner:
                 raise GraphEnrichmentSourceNotCurrent(
                     "immutable source revision is no longer current"
                 ) from exc
-            except (BrainGraphError, BrainStorageError, BrainValidationError, ValueError) as exc:
+            except (BrainGraphError, BrainValidationError, ValueError) as exc:
                 raise GraphEnrichmentSnapshotRejected(
                     "immutable source snapshot was rejected"
                 ) from exc
             if snapshot.snapshot_digest() != claim.job.ref.snapshot_digest:
-                await self._transition(lease, state="skipped")
-                return
+                raise GraphEnrichmentSourceNotCurrent(
+                    "immutable source snapshot digest is no longer current"
+                )
             batch = extract_document_graph(snapshot=snapshot, config=self._config)
             publishing = await self._transition(lease, state="publishing")
             lease = publishing.model_copy(update={"state": "publishing"})
@@ -148,42 +149,22 @@ class GraphEnrichmentRunner:
                 batch=batch,
                 lease=lease,
             )
-        except GraphEnrichmentSnapshotRejected as error:
+        except (
+            DocumentGraphAuthorityRejected,
+            GraphEnrichmentBatchRejected,
+            GraphEnrichmentExtractorRejected,
+            GraphEnrichmentSnapshotRejected,
+            GraphEnrichmentSourceNotCurrent,
+        ) as error:
+            await self._fail(lease, error)
+        except (BrainStorageError, GraphEnrichmentPublicationFailed) as error:
             await self._retry_or_fail(
                 lease,
                 attempt=claim.job.attempt,
                 retry_limit=claim.job.retry_limit,
                 error=error,
             )
-        except GraphEnrichmentExtractorRejected as error:
-            await self._retry_or_fail(
-                lease,
-                attempt=claim.job.attempt,
-                retry_limit=claim.job.retry_limit,
-                error=error,
-            )
-        except GraphEnrichmentBatchRejected as error:
-            await self._retry_or_fail(
-                lease,
-                attempt=claim.job.attempt,
-                retry_limit=claim.job.retry_limit,
-                error=error,
-            )
-        except (DocumentGraphAuthorityRejected, GraphEnrichmentPublicationFailed) as error:
-            await self._retry_or_fail(
-                lease,
-                attempt=claim.job.attempt,
-                retry_limit=claim.job.retry_limit,
-                error=error,
-            )
-        except GraphEnrichmentSourceNotCurrent:
-            await self._transition(lease, state="skipped")
         except GraphEnrichmentLeaseLost:
-            return
-        except BrainStorageError:
-            current_task = asyncio.current_task()
-            if current_task is not None and current_task.cancelling():
-                raise
             return
 
     async def _run_claim_contained(self, claim: GraphEnrichmentClaim) -> None:
@@ -221,7 +202,7 @@ class GraphEnrichmentRunner:
         *,
         attempt: int,
         retry_limit: int,
-        error: GraphEnrichmentError,
+        error: BaseException,
     ) -> None:
         """Release a retryable lease, fencing final attempts as terminal failures."""
         try:
@@ -231,11 +212,18 @@ class GraphEnrichmentRunner:
                     state="failed",
                     error=GraphEnrichmentRetryExhausted(
                         "graph enrichment retry limit is exhausted",
-                        cause=error.code,
+                        cause=error,
                     ),
                 )
             else:
                 await self._transition(lease, state="queued")
+        except GraphEnrichmentLeaseLost:
+            return
+
+    async def _fail(self, lease: GraphEnrichmentLease, error: GraphEnrichmentError) -> None:
+        """Fence deterministic work failures immediately with their exact durable code."""
+        try:
+            await self._transition(lease, state="failed", error=error)
         except GraphEnrichmentLeaseLost:
             return
 

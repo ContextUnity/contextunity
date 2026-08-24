@@ -12,59 +12,73 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 
-from contextunity.core.narrowing import as_float, optional_str_field
+from contextunity.core.parsing import json_loads
 from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.brain.core.config import get_core_config
-from contextunity.brain.core.exceptions import SynapseDecayDisabledError
+from contextunity.brain.core.exceptions import SynapseDataContractError, SynapseDecayDisabledError
 from contextunity.brain.reward_constants import clamp_q
 from contextunity.brain.reward_constants import q_composite as compute_q_composite
 from contextunity.brain.reward_policy import is_already_processed, mark_processed
+from contextunity.brain.storage.synapse_row_contract import (
+    SYNAPSE_QUERY_FIELDS,
+    validate_synapse_query_row,
+    validate_synapse_record_result,
+    validate_synapse_update_result,
+)
 
-from .codecs import fetchone_row, json_dumps, json_loads, sqlite_cell
+from .codecs import fetchone_row, json_dumps, sqlite_cell
 from .connection import SqliteConnectionMixin
 
-_SYNAPSE_COLUMNS = (
-    "id",
-    "tenant_id",
-    "agent_id",
-    "graph_name",
-    "graph_run_id",
-    "node_id",
-    "node_name",
-    "action_type",
-    "action_data",
-    "action_data_ref",
-    "context_summary",
-    "thought_trace_ref",
-    "content_hash",
-    "node_role",
-    "fault_class",
-    "status",
-    "q_action",
-    "q_hypothesis",
-    "q_relevance",
-    "q_composite",
-    "scope_path",
-    "metadata",
-    "created_at",
-    "updated_at",
-)
+_SYNAPSE_COLUMNS = SYNAPSE_QUERY_FIELDS
+
+
+def _validated_q(row: JsonDict, column: str) -> float:
+    value = row[column]
+    if isinstance(value, bool) or not isinstance(value, float):
+        raise SynapseDataContractError(f"Persisted BrainSynapse {column} must be a finite Q-value")
+    return value
+
+
+def _validated_str(row: JsonDict, column: str) -> str:
+    value = row[column]
+    if not isinstance(value, str):
+        raise SynapseDataContractError(f"Persisted BrainSynapse {column} must be a string")
+    return value
+
+
+def _validated_optional_str(row: JsonDict, column: str) -> str | None:
+    value = row[column]
+    if value is not None and not isinstance(value, str):
+        raise SynapseDataContractError(f"Persisted BrainSynapse {column} must be a string or null")
+    return value
+
+
+def _json_object_cell(row: sqlite3.Row, column: str) -> JsonDict:
+    raw = sqlite_cell(row, column)
+    if not isinstance(raw, str):
+        raise SynapseDataContractError(f"Persisted BrainSynapse {column} must be JSON text")
+    try:
+        decoded = json_loads(raw)
+    except ValueError as exc:
+        raise SynapseDataContractError(
+            f"Persisted BrainSynapse {column} must be a JSON object"
+        ) from exc
+    if not is_json_dict(decoded):
+        raise SynapseDataContractError(f"Persisted BrainSynapse {column} must be a JSON object")
+    return decoded
 
 
 def _row_to_synapse_dict(row: sqlite3.Row) -> JsonDict:
-    out: JsonDict = {}
+    if tuple(row.keys()) != _SYNAPSE_COLUMNS:
+        raise SynapseDataContractError("Persisted BrainSynapse row has an invalid key set")
+    out: dict[str, object] = {}
     for column in _SYNAPSE_COLUMNS:
         if column in ("action_data", "metadata"):
-            raw = sqlite_cell(row, column)
-            loaded = json_loads(raw if isinstance(raw, str) else None)
-            out[column] = loaded if is_json_dict(loaded) else {}
-        elif column in ("q_action", "q_hypothesis", "q_relevance", "q_composite"):
-            out[column] = as_float(sqlite_cell(row, column))
+            out[column] = _json_object_cell(row, column)
         else:
-            cell = sqlite_cell(row, column)
-            out[column] = cell if isinstance(cell, str) else None
-    return out
+            out[column] = sqlite_cell(row, column)
+    return validate_synapse_query_row(out)
 
 
 class SynapsesMixin(SqliteConnectionMixin):
@@ -144,21 +158,23 @@ class SynapsesMixin(SqliteConnectionMixin):
             )
             db.commit()
 
-        return {
-            "id": record_id,
-            "agent_id": agent_id,
-            "action_type": action_type,
-            "node_role": node_role,
-            "status": status,
-            "q_action": clamped_action,
-            "q_hypothesis": clamped_hypothesis,
-            "q_relevance": clamped_relevance,
-            "q_composite": composite,
-            "scope_path": scope_path,
-            "metadata": metadata or {},
-            "created_at": now,
-            "updated_at": now,
-        }
+        return validate_synapse_record_result(
+            {
+                "id": record_id,
+                "agent_id": agent_id,
+                "action_type": action_type,
+                "node_role": node_role,
+                "status": status,
+                "q_action": clamped_action,
+                "q_hypothesis": clamped_hypothesis,
+                "q_relevance": clamped_relevance,
+                "q_composite": composite,
+                "scope_path": scope_path,
+                "metadata": metadata or {},
+                "created_at": now,
+                "updated_at": now,
+            }
+        )
 
     async def query_synapses(
         self,
@@ -257,39 +273,37 @@ class SynapsesMixin(SqliteConnectionMixin):
             current_metadata = dict(existing_metadata) if is_json_dict(existing_metadata) else {}
 
             if is_already_processed(current_metadata, idempotency_key):
-                return {
-                    "id": synapse_id,
-                    "q_action": as_float(existing["q_action"]),
-                    "q_hypothesis": as_float(existing["q_hypothesis"]),
-                    "q_relevance": as_float(existing["q_relevance"]),
-                    "q_composite": as_float(existing["q_composite"]),
-                    "updated_at": optional_str_field(existing, "updated_at") or now,
-                }
+                return validate_synapse_update_result(
+                    {
+                        "id": synapse_id,
+                        "q_action": existing["q_action"],
+                        "q_hypothesis": existing["q_hypothesis"],
+                        "q_relevance": existing["q_relevance"],
+                        "q_composite": existing["q_composite"],
+                        "updated_at": _validated_str(existing, "updated_at"),
+                    }
+                )
 
             new_action = (
-                clamp_q(q_action) if q_action is not None else as_float(existing["q_action"])
+                clamp_q(q_action) if q_action is not None else _validated_q(existing, "q_action")
             )
             new_hypothesis = (
                 clamp_q(q_hypothesis)
                 if q_hypothesis is not None
-                else as_float(existing["q_hypothesis"])
+                else _validated_q(existing, "q_hypothesis")
             )
             new_relevance = (
                 clamp_q(q_relevance)
                 if q_relevance is not None
-                else as_float(existing["q_relevance"])
+                else _validated_q(existing, "q_relevance")
             )
             new_composite = compute_q_composite(new_action, new_hypothesis, new_relevance)
             new_fault_class = (
                 fault_class
                 if fault_class is not None
-                else optional_str_field(existing, "fault_class")
+                else _validated_optional_str(existing, "fault_class")
             )
-            new_status = (
-                status
-                if status is not None
-                else (optional_str_field(existing, "status") or "active")
-            )
+            new_status = status if status is not None else _validated_str(existing, "status")
 
             merged_metadata = dict(current_metadata)
             if metadata_patch:
@@ -318,14 +332,16 @@ class SynapsesMixin(SqliteConnectionMixin):
             )
             db.commit()
 
-        return {
-            "id": synapse_id,
-            "q_action": new_action,
-            "q_hypothesis": new_hypothesis,
-            "q_relevance": new_relevance,
-            "q_composite": new_composite,
-            "updated_at": now,
-        }
+        return validate_synapse_update_result(
+            {
+                "id": synapse_id,
+                "q_action": new_action,
+                "q_hypothesis": new_hypothesis,
+                "q_relevance": new_relevance,
+                "q_composite": new_composite,
+                "updated_at": now,
+            }
+        )
 
     async def decay_synapses(self, *, tenant_id: str, factor: float = 0.99) -> int:
         """Phase 5 Consolidation Cycle Q-decay hook — disabled by default.

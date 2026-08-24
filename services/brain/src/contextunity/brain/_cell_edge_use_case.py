@@ -13,6 +13,7 @@ from contextunity.core.cell_edges import (
     CreateCellEdgesInput,
     ReviseCellEdgesInput,
     TraverseCellGraphInput,
+    UuidCellEdgeEvidenceRef,
 )
 
 from contextunity.brain._cell_edge_batch_decisions import (
@@ -26,6 +27,7 @@ from contextunity.brain._cell_edge_contracts import (
     CellEdgePolicySettings,
     CellEdgeStoragePort,
     DocumentGraphCellEdgeAuthority,
+    PreparedDocumentGraphCellEdgeCommand,
 )
 from contextunity.brain.core.exceptions import BrainStorageError, CellEdgeUnavailableError
 from contextunity.brain.search_cells import AuthorizedSearchScope
@@ -149,14 +151,13 @@ class CellEdgeUseCase:
             request=request,
         )
 
-    async def create_in_transaction_for_document_graph(
+    def prepare_document_graph_create(
         self,
         *,
-        transaction: object,
         authority: object,
         request: CreateCellEdgesInput,
-    ) -> CellEdgeBatchResult:
-        """Apply a closed derived-graph create against one caller-owned transaction."""
+    ) -> PreparedDocumentGraphCellEdgeCommand:
+        """Freeze the only supported derived-graph edge command before persistence."""
         if not _is_document_graph_authority(authority) or (
             authority.tenant_id != request.tenant_id
             or authority.principal_id
@@ -164,31 +165,19 @@ class CellEdgeUseCase:
             or authority.project_id is not None
             or authority.cell_visibility
             != ("private" if authority.source_visibility == "user" else "tenant")
+            or len(request.mutations) > 1_024
+            or create_duplicate_faults(request)
+            or any(
+                mutation.relation is not CellRelation.RELATED_TO
+                or len(self._owner_refs(mutation.evidence_refs, mutation.review.review_ref)) != 1
+                or not isinstance(mutation.evidence_refs[0], UuidCellEdgeEvidenceRef)
+                or mutation.review.review_state != "not_required"
+                or mutation.review.review_ref is not None
+                for mutation in request.mutations
+            )
         ):
-            return reject_batch(
-                count=len(request.mutations), code=CellEdgeFaultCode.PERMISSION_DENIED
-            )
-        if len(request.mutations) > 1_024:
-            return reject_batch(
-                count=len(request.mutations), code=CellEdgeFaultCode.PERMISSION_DENIED
-            )
-        duplicate_faults = create_duplicate_faults(request)
-        if duplicate_faults:
-            return reject_batch_faults(count=len(request.mutations), faults=duplicate_faults)
-        relation_failures = frozenset(
-            index
-            for index, mutation in enumerate(request.mutations)
-            if mutation.relation is not CellRelation.RELATED_TO
-            or len(self._owner_refs(mutation.evidence_refs, mutation.review.review_ref)) != 1
-        )
-        if relation_failures:
-            return reject_batch(
-                count=len(request.mutations),
-                code=CellEdgeFaultCode.INVALID_RELATION,
-                offending_indices=relation_failures,
-            )
-        return await self._storage.create_cell_edges_in_transaction_for_document_graph(
-            transaction=transaction,
+            raise CellEdgeUnavailableError("document graph CellEdge command is not canonical")
+        return PreparedDocumentGraphCellEdgeCommand.from_preflight(
             authority=authority,
             request=request,
         )

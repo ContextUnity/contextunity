@@ -43,3 +43,14 @@ successful generator only proves that it ran, not that prose matches runtime.
 - Keep client names, private hosts, credentials, and deployment-specific paths
   out of public documentation.
 - Check local links and regenerate derived references before handoff.
+
+## Delivery Documentation
+
+- [architecture/delivery-readiness.md](architecture/delivery-readiness.md) owns
+  runtime-completeness expectations.
+- [architecture/architecture-review.md](architecture/architecture-review.md)
+  owns architecture-review closure.
+- [testing/verification-lanes.md](testing/verification-lanes.md),
+  [testing/test-failure-recovery.md](testing/test-failure-recovery.md), and
+  [testing/independent-review.md](testing/independent-review.md) own testing and
+  review procedures.

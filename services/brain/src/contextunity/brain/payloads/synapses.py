@@ -182,8 +182,6 @@ class QuerySynapsesPayload(StrictPayloadModel):
     scope_path: str | None = None
     min_q: float = Field(default=0.6, ge=0.0, le=1.0)
     limit: int = Field(default=5, ge=1, le=50)
-    exploration_rate: float = Field(default=0.1, ge=0.0, le=1.0)
-    metadata_filter: JsonDict = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _validate_synapse_query(self) -> "QuerySynapsesPayload":

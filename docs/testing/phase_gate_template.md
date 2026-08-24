@@ -4,7 +4,7 @@
 - **Phase:** [Number] - [Title]
 - **Owner:** [Agent/Human]
 
-## ACDD Readiness Checklist (Per Feature)
+## Architecture Readiness Checklist (Per Feature)
 - [ ] **Golden Scenario:** Golden tests or explicit acceptance scenarios written.
 - [ ] **Contract Documentation:** Human-readable goals, I/O, permissions, and invariants documented.
 - [ ] **Interface:** Minimal usable surface defined (API, CLI, Config).

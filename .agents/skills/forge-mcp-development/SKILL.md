@@ -85,8 +85,8 @@ runtime has been restarted once.
 When Forge `_doc`, Planner MemPalace, Code Map, and live source disagree
 while implementing a task, live source plus accepted ADR/Planner authority wins;
 do not code from a stale secondary result. Stop the affected edit and follow the
-mandatory guard in
-[`contextunity-acdd` evidence routing](../contextunity-acdd/references/evidence-routing.md):
+ mandatory guard in
+[test-failure recovery](../../../docs/testing/test-failure-recovery.md):
 
 1. Re-query/rebuild the relevant Code Map selector and inspect source
    pointers.

@@ -5,8 +5,13 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
+import pytest_asyncio
+
+from contextunity.brain.storage.postgres import PostgresBrainStore
+from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 TESTS_DIR = Path(__file__).resolve().parent
 tests_dir = str(TESTS_DIR)
@@ -32,3 +37,17 @@ def brain_test_dsn(pytestconfig: pytest.Config) -> str:
     if not value:
         pytest.skip("BRAIN_TEST_DSN not set — skipping live-Postgres Brain test")
     return value
+
+
+@pytest.fixture
+def sqlite_store(tmp_path: Path) -> SqliteBrainStore:
+    return SqliteBrainStore(db_path=tmp_path / "brain.sqlite3", vector_dim=8)
+
+
+@pytest_asyncio.fixture
+async def postgres_store(brain_test_dsn: str) -> PostgresBrainStore:
+    from postgres_test_store import migrated_postgres_store
+
+    schema = f"backend_contract_{uuid4().hex}"
+    async with migrated_postgres_store(brain_test_dsn, schema) as store:
+        yield store

@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 from datetime import datetime
-from decimal import Decimal
 from hashlib import sha256
-from math import isfinite
 from typing import Literal, Self
 from uuid import UUID
 
 from contextunity.core.cell_edges import CellEdgeReviewInput, CellRelation, UuidCellEdgeEvidenceRef
 from contextunity.core.sdk.types import StrictPayloadModel
 from contextunity.core.search_cells import CellKind, CellVisibility, ScopePath
-from contextunity.core.types import JsonValue
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from ._canonical import canonical_json_bytes
 from .errors import GraphEnrichmentErrorCode
 
 GRAPH_ENRICHMENT_EXTRACTOR_ID = "document_graph/v1"
@@ -32,42 +30,40 @@ type GraphEnrichmentJobState = Literal[
 ]
 type GraphEnrichmentTransitionState = Literal["queued", "publishing", "skipped", "failed"]
 type GraphEnrichmentLeasedState = Literal["claimed", "publishing"]
+type GraphSourceOwnerEligibility = Literal["ownerless", "eligible", "invalid"]
 
 
-def _canonical_bytes(value: JsonValue) -> bytes:
-    """Serialize the closed graph contract as RFC 8785 canonical UTF-8 JSON."""
-    import json
+def graph_source_owner_eligibility(owner: str | None) -> GraphSourceOwnerEligibility:
+    """Classify whether a source owner may trigger graph work."""
+    if owner is None:
+        return "ownerless"
+    if not owner or owner != owner.strip() or "*" in owner:
+        return "invalid"
+    normalized = owner.casefold()
+    if (
+        normalized in {"system", "project"}
+        or normalized.startswith("system:")
+        or normalized.startswith("project:")
+    ):
+        return "invalid"
+    return "eligible"
 
-    def serialize(item: JsonValue) -> str:
-        if item is None:
-            return "null"
-        if item is True:
-            return "true"
-        if item is False:
-            return "false"
-        if isinstance(item, str):
-            return json.dumps(item, ensure_ascii=False)
-        if isinstance(item, int):
-            return str(item)
-        if isinstance(item, float):
-            if not isfinite(item):
-                raise ValueError("RFC 8785 does not permit non-finite numbers")
-            number = repr(item)
-            if number == "-0.0":
-                return "0"
-            if "e" not in number:
-                return number.removesuffix(".0")
-            mantissa, exponent_text = number.split("e")
-            exponent = int(exponent_text)
-            if -6 <= exponent < 21:
-                return format(Decimal(number), "f")
-            return f"{mantissa.removesuffix('.0')}e{exponent:+d}"
-        if isinstance(item, list):
-            return "[" + ",".join(serialize(child) for child in item) + "]"
-        keys = sorted(item, key=lambda key: key.encode("utf-16be"))
-        return "{" + ",".join(f"{serialize(key)}:{serialize(item[key])}" for key in keys) + "}"
 
-    return serialize(value).encode("utf-8")
+def has_concrete_graph_source_owner(owner: str | None) -> bool:
+    """Return whether a source owner can safely authorize graph publication."""
+    return graph_source_owner_eligibility(owner) == "eligible"
+
+
+def has_concrete_graph_tenant(tenant_id: str) -> bool:
+    """Return whether a tenant identity can address graph-job storage."""
+    if not tenant_id or tenant_id != tenant_id.strip() or "*" in tenant_id:
+        return False
+    normalized = tenant_id.casefold()
+    return not (
+        normalized in {"system", "project"}
+        or normalized.startswith("system:")
+        or normalized.startswith("project:")
+    )
 
 
 def document_graph_batch_canonical_bytes(
@@ -80,7 +76,7 @@ def document_graph_batch_canonical_bytes(
     edges: tuple[DerivedDocumentGraphEdge, ...],
 ) -> bytes:
     """Return the v1 batch bytes before its derived byte-count field is added."""
-    return _canonical_bytes(
+    return canonical_json_bytes(
         {
             "tenant_id": tenant_id,
             "source_id": str(source_id),
@@ -137,7 +133,7 @@ class ImmutableSourceRevisionSnapshot(_DocumentGraphModel):
     members: tuple[SnapshotMember, ...] = Field(min_length=1, max_length=GRAPH_ENRICHMENT_MAX_NODES)
 
     def canonical_bytes(self) -> bytes:
-        return _canonical_bytes(self.model_dump(mode="json"))
+        return canonical_json_bytes(self.model_dump(mode="json"))
 
     def snapshot_digest(self) -> str:
         return sha256(self.canonical_bytes()).hexdigest()
@@ -256,6 +252,33 @@ class DerivedDocumentGraphBatch(_DocumentGraphModel):
         return self
 
 
+class DerivedDocumentGraphCellReceiptItem(_DocumentGraphModel):
+    """One exact Cell identity returned by canonical derived-cell insertion."""
+
+    cell_id: UUID
+    record_key: str = Field(min_length=1, max_length=65_536)
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class DerivedDocumentGraphCellReceipt(_DocumentGraphModel):
+    """Immutable persisted Cell receipt consumed by the publication edge seam."""
+
+    tenant_id: str = Field(min_length=1, max_length=128)
+    source_id: UUID
+    source_revision_id: UUID
+    cells: tuple[DerivedDocumentGraphCellReceiptItem, ...] = Field(
+        min_length=1, max_length=GRAPH_ENRICHMENT_MAX_NODES
+    )
+
+    @model_validator(mode="after")
+    def validate_exact_cells(self) -> Self:
+        if len({item.cell_id for item in self.cells}) != len(self.cells):
+            raise ValueError("derived Cell receipt IDs must be unique")
+        if len({item.record_key for item in self.cells}) != len(self.cells):
+            raise ValueError("derived Cell receipt record keys must be unique")
+        return self
+
+
 class GraphEnrichmentRequest(_DocumentGraphModel):
     """Private enqueue request bound to one immutable snapshot."""
 
@@ -269,7 +292,7 @@ class GraphEnrichmentRequest(_DocumentGraphModel):
 
 def graph_enrichment_semantic_commitment_bytes(*, request: GraphEnrichmentRequest) -> bytes:
     """Return the exact JCS commitment for a durable enqueue identity."""
-    return _canonical_bytes(
+    return canonical_json_bytes(
         {
             "extractor_id": request.extractor_id,
             "snapshot_digest": request.snapshot_digest,
@@ -295,6 +318,24 @@ class GraphEnrichmentJobRef(_DocumentGraphModel):
     extractor_id: Literal["document_graph/v1"] = GRAPH_ENRICHMENT_EXTRACTOR_ID
     snapshot_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     semantic_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def has_valid_graph_enrichment_semantic_identity(ref: GraphEnrichmentJobRef) -> bool:
+    """Validate that a durable job receipt names its own semantic commitment."""
+    return (
+        ref.semantic_digest
+        == sha256(
+            canonical_json_bytes(
+                {
+                    "extractor_id": ref.extractor_id,
+                    "snapshot_digest": ref.snapshot_digest,
+                    "source_id": str(ref.source_id),
+                    "source_revision_id": str(ref.source_revision_id),
+                    "tenant_id": ref.tenant_id,
+                }
+            )
+        ).hexdigest()
+    )
 
 
 class GraphEnrichmentJob(_DocumentGraphModel):
@@ -368,14 +409,3 @@ class GraphEnrichmentTransition(_DocumentGraphModel):
         if self.state == "publishing" and self.expected_state != "claimed":
             raise ValueError("publishing transitions require a claimed job")
         return self
-
-
-class CurrentDerivedDocumentGraph(_DocumentGraphModel):
-    """Private authorized projection of one current graph batch."""
-
-    tenant_id: str = Field(min_length=1, max_length=128)
-    source_id: UUID
-    source_revision_id: UUID
-    batch_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
-    nodes: tuple[DerivedDocumentGraphNode, ...]
-    edges: tuple[DerivedDocumentGraphEdge, ...]

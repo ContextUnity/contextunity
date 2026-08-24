@@ -12,6 +12,8 @@ from typing import AsyncContextManager, Literal
 
 from contextunity.core import get_contextunit_logger
 
+from contextunity.brain.storage.tenant_context import require_concrete_tenant_id
+
 logger = get_contextunit_logger(__name__)
 
 _sqlite_vec_module: types.ModuleType | None
@@ -67,6 +69,7 @@ class SqliteConnectionMixin:
             str(self.db_path),
             check_same_thread=False,
             factory=_ClosingSqliteConnection,
+            timeout=30.0,
         )
         try:
             _ = db.execute("PRAGMA journal_mode=WAL;")
@@ -106,7 +109,7 @@ class SqliteConnectionMixin:
         self, tenant_id: str, user_id: str | None = None
     ) -> AsyncContextManager[sqlite3.Connection]:
         """Yield a SQLite connection (no RLS — tenant scope is application-level)."""
-        _ = tenant_id, user_id
+        _ = require_concrete_tenant_id(tenant_id), user_id
 
         @asynccontextmanager
         async def _ctx() -> AsyncGenerator[sqlite3.Connection]:

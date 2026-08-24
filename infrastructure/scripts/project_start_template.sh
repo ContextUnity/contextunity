@@ -21,9 +21,9 @@ check_infrastructure() {
     local missing=0
 
     # Check PostgreSQL
-    if echo "$DATABASE_URL" | grep -q "localhost"; then
-        local db_host=$(echo "$DATABASE_URL" | sed -n 's/.*@\([^:]*\):.*/\1/p')
-        local db_port=$(echo "$DATABASE_URL" | sed -n 's/.*:\([0-9]*\)\/.*/\1/p' || echo "5432")
+    if echo "$POSTGRES_DSN" | grep -q "localhost"; then
+        local db_host=$(echo "$POSTGRES_DSN" | sed -n 's/.*@\([^:]*\):.*/\1/p')
+        local db_port=$(echo "$POSTGRES_DSN" | sed -n 's/.*:\([0-9]*\)\/.*/\1/p' || echo "5432")
 
         if ! nc -z "${db_host:-localhost}" "${db_port:-5432}" 2>/dev/null; then
             echo -e "${YELLOW}⚠️  PostgreSQL not accessible at ${db_host:-localhost}:${db_port:-5432}${NC}"
@@ -111,7 +111,7 @@ start_brain() {
     fi
 
     # Set environment
-    export BRAIN_DATABASE_URL
+    export POSTGRES_DSN
     export BRAIN_PORT="$brain_port"
     export REDIS_URL
 
@@ -120,7 +120,7 @@ start_brain() {
     BRAIN_PID=$!
     echo $BRAIN_PID > "$pid_file"
     echo -e "${GREEN}✅ Brain started (PID: $BRAIN_PID, Port: $brain_port)${NC}"
-    echo "   Database: $BRAIN_DATABASE_URL"
+    echo "   Database: $POSTGRES_DSN"
     echo "   Logs: tail -f $log_file"
     sleep 2
 }
@@ -283,6 +283,7 @@ main() {
             echo "  CU_BRAIN_GRPC_URL=...    # Brain address (default: localhost:50051)"
             echo "  CU_ROUTER_GRPC_URL=...   # Router address (default: localhost:50050)"
             echo "  CU_WORKER_GRPC_URL=...   # Worker address (default: localhost:50052)"
+            echo "  POSTGRES_DSN=...          # PostgreSQL DSN for local Brain"
             echo "  BRAIN_PORT=...               # Port for local Brain (default: 50051)"
             echo "  ROUTER_PORT=...              # Port for local Router (default: 50050)"
             echo "  WORKER_PORT=...              # Port for local Worker (default: 50052)"

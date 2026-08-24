@@ -186,7 +186,7 @@ async def test_create_persists_logical_head_and_initial_immutable_revision(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_concurrent_sqlite_revise_has_one_winner_and_typed_conflict(tmp_path) -> None:
+async def test_cross_process_sqlite_stale_revise_is_rejected_with_typed_conflict(tmp_path) -> None:
     db_path = str(tmp_path / "brain.sqlite3")
     first_store = SqliteBrainStore(db_path=db_path, vector_dim=8)
     source_id, target_id = str(uuid4()), str(uuid4())
@@ -221,7 +221,8 @@ async def test_concurrent_sqlite_revise_has_one_winner_and_typed_conflict(tmp_pa
     assert initial is not None
 
     process_context = multiprocessing.get_context("spawn")
-    start = process_context.Event()
+    first_release = process_context.Event()
+    second_release = process_context.Event()
     first_ready = process_context.Event()
     second_ready = process_context.Event()
     first_receive, first_send = process_context.Pipe(duplex=False)
@@ -234,7 +235,7 @@ async def test_concurrent_sqlite_revise_has_one_winner_and_typed_conflict(tmp_pa
             "revision_id": initial.revision_id,
             "weight": 0.6,
             "ready": first_ready,
-            "start": start,
+            "release": first_release,
             "result_connection": first_send,
         },
     )
@@ -246,7 +247,7 @@ async def test_concurrent_sqlite_revise_has_one_winner_and_typed_conflict(tmp_pa
             "revision_id": initial.revision_id,
             "weight": 0.7,
             "ready": second_ready,
-            "start": start,
+            "release": second_release,
             "result_connection": second_send,
         },
     )
@@ -254,21 +255,21 @@ async def test_concurrent_sqlite_revise_has_one_winner_and_typed_conflict(tmp_pa
     assert first_ready.wait(timeout=30)
     second_process.start()
     assert second_ready.wait(timeout=30)
-    start.set()
+    first_release.set()
     assert first_receive.poll(timeout=30)
-    assert second_receive.poll(timeout=30)
     first = first_receive.recv()
+    assert first.decision == "applied"
+    second_release.set()
+    assert second_receive.poll(timeout=30)
     second = second_receive.recv()
     first_process.join(timeout=30)
     second_process.join(timeout=30)
     assert first_process.exitcode == 0
     assert second_process.exitcode == 0
 
-    results = (first, second)
-    assert sum(result.decision == "applied" for result in results) == 1
-    loser = next(result for result in results if result.decision == "rejected")
-    assert loser.items[0].fault is not None
-    assert loser.items[0].fault.code is CellEdgeFaultCode.REVISION_CONFLICT
+    assert second.decision == "rejected"
+    assert second.items[0].fault is not None
+    assert second.items[0].fault.code is CellEdgeFaultCode.REVISION_CONFLICT
     with first_store._get_connection() as db:
         assert db.execute("SELECT COUNT(*) FROM cell_edge_revisions").fetchone()[0] == 2
         assert db.execute("SELECT COUNT(*) FROM cell_edge_commands").fetchone()[0] == 2

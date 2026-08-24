@@ -9,36 +9,25 @@ import sqlite3
 from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.search_cells import CELL_KINDS, CELL_VISIBILITIES
 
 from contextunity.brain.embedding_space import DEFAULT_EMBEDDING_DIMENSION
+from contextunity.brain.storage._braincell_hash_rows import validate_persisted_braincell_hash_rows
 from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
-from ..user_facts_guard import guard_and_drop_sqlite_user_facts
-from ._schema_braincell_hashes import validate_braincell_hashes
 from .blackboard import BlackboardMixin
 from .cell_edges import CellEdgesMixin
 from .cells import CellsMixin
 from .connection import SqliteConnectionMixin
 from .conversation_history import ConversationHistoryMixin
-from .document_graph import DocumentGraphReaderMixin
 from .embedding_jobs import EmbeddingJobsMixin
 from .graph_enrichment import DocumentGraphStorageMixin
 from .outcomes import OutcomeObservationsMixin
 from .schema import (
     SCHEMA_VERSION,
-    apply_documentation_cell_kind_migration,
-    apply_documentation_visibility_migration,
-    apply_preflight_renames,
-    apply_udb_digest_upgrade,
     build_core_ddl,
     build_vector_ddl,
-    ensure_cell_kind_guards,
     ensure_cell_source_lifecycle_cells,
-    ensure_cell_visibility_guards,
-    ensure_source_type_guards,
     reject_legacy_documentation_for_clean_start,
-    validate_graph_enrichment_jobs_schema,
 )
 from .search import SearchMixin
 from .source_lifecycle import SourceLifecycleMixin
@@ -51,7 +40,6 @@ logger = get_contextunit_logger(__name__)
 
 
 class SqliteBrainStore(
-    DocumentGraphReaderMixin,
     DocumentGraphStorageMixin,
     CellEdgesMixin,
     SourceLifecycleMixin,
@@ -103,54 +91,35 @@ class SqliteBrainStore(
             )
 
         with self._get_connection() as db:
-            # The canonical document lifecycle has a clean-start boundary:
-            # inspect legacy documentation state before any bootstrap rename,
-            # data rewrite, or lifecycle schema DDL.
-            reject_legacy_documentation_for_clean_start(db)
-            apply_preflight_renames(db)
-            guard_and_drop_sqlite_user_facts(db)
+            tables = {
+                str(row[0])
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'sqlite_sequence'"
+                )
+            }
+            if tables:
+                reject_legacy_documentation_for_clean_start(db)
+                ensure_cell_source_lifecycle_cells(db)
+                baseline = (
+                    db.execute(
+                        "SELECT value FROM schema_meta WHERE key = ?",
+                        ("brain_schema_baseline",),
+                    ).fetchone()
+                    if "schema_meta" in tables
+                    else None
+                )
+                if baseline is None or baseline[0] != "v1":
+                    raise sqlite3.IntegrityError("SQLite Brain schema requires the v1 baseline")
+                rows = db.execute(
+                    "SELECT tenant_id, user_id, cell_kind, source_type, content, struct_data, "
+                    "content_hash FROM cells"
+                ).fetchall()
+                validate_persisted_braincell_hash_rows(rows)
+                return
 
             for stmt in build_core_ddl():
                 _ = db.execute(stmt)
-            validate_braincell_hashes(db)
             ensure_cell_source_lifecycle_cells(db)
-            validate_graph_enrichment_jobs_schema(db)
-            version_row = db.execute(
-                "SELECT value FROM schema_meta WHERE key = ?", ("schema_version",)
-            ).fetchone()
-            current_version = int(version_row[0]) if version_row is not None else 0
-            if current_version < 13:
-                _ = apply_documentation_visibility_migration(db)
-            if current_version < 14:
-                _ = apply_documentation_cell_kind_migration(db)
-            ensure_cell_visibility_guards(db)
-            ensure_cell_kind_guards(db)
-            allowed = tuple(sorted(CELL_VISIBILITIES))
-            placeholders = ", ".join("?" for _ in allowed)
-            invalid = db.execute(
-                f"SELECT visibility FROM cells WHERE visibility NOT IN ({placeholders}) LIMIT 1",
-                allowed,
-            ).fetchone()
-            if invalid is not None:
-                raise ValueError(f"cells contains invalid visibility {invalid['visibility']!r}")
-            ensure_source_type_guards(db)
-            invalid_source_type = db.execute(
-                "SELECT source_type FROM cells WHERE source_type IS NOT NULL "
-                "AND (length(source_type) < 1 OR length(source_type) > 128) LIMIT 1"
-            ).fetchone()
-            if invalid_source_type is not None:
-                raise ValueError(
-                    f"cells contains invalid source type {invalid_source_type['source_type']!r}"
-                )
-            allowed_kinds = tuple(sorted(CELL_KINDS))
-            kind_placeholders = ", ".join("?" for _ in allowed_kinds)
-            invalid_kind = db.execute(
-                f"SELECT cell_kind FROM cells WHERE cell_kind NOT IN ({kind_placeholders}) LIMIT 1",
-                allowed_kinds,
-            ).fetchone()
-            if invalid_kind is not None:
-                raise ValueError(f"cells contains invalid cell kind {invalid_kind['cell_kind']!r}")
-            apply_udb_digest_upgrade(db)
 
             if self.has_sqlite_vec():
                 for stmt in build_vector_ddl(self.vector_dim):
@@ -182,6 +151,10 @@ class SqliteBrainStore(
                 "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)",
                 ("canonical_document_clean_start", "v1"),
             )
+            _ = db.execute(
+                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)",
+                ("brain_schema_baseline", "v1"),
+            )
             db.commit()
 
         logger.info(
@@ -195,10 +168,9 @@ class SqliteBrainStore(
         self,
         *,
         vector_dim: int = DEFAULT_EMBEDDING_DIMENSION,
-        allow_canonical_lifecycle_bootstrap: bool = False,
     ) -> None:
         """Schema is ensured on ``__init__``."""
-        _ = vector_dim, allow_canonical_lifecycle_bootstrap
+        _ = vector_dim
         logger.info("SQLite schema already initialized at %s", self.db_path)
 
     async def close(self) -> None:

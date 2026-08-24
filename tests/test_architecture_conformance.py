@@ -977,7 +977,8 @@ def test_braincell_legacy_public_surface_cannot_reappear() -> None:
         MONOREPO_ROOT / "docs" / "policy",
         MONOREPO_ROOT / "website" / "src",
         MONOREPO_ROOT / ".agents" / "workflows",
-        MONOREPO_ROOT / ".agents" / "skills" / "contextunity-acdd" / "references" / "workflows",
+        MONOREPO_ROOT / ".agents" / "skills" / "commerce-operations",
+        MONOREPO_ROOT / ".agents" / "skills" / "router-integration",
     )
     for root in public_roots:
         assert root.is_dir(), f"public contract root is missing: {root.relative_to(MONOREPO_ROOT)}"

@@ -16,8 +16,8 @@ class UserWildcardRlsPostgresMixin:
     visibility). ``test_rls_policies.py`` only asserts the SQL
     text contains the wildcard — this proves the actual Postgres behavior:
     a normal user session cannot read another user's private ``cells`` rows, while
-    the admin wildcard session (what ``PostgresAdminOps`` uses via
-    ``tenant_connection('*', user_id='*')``) sees both.
+    the per-tenant user wildcard session sees both. Cross-tenant admin access
+    uses the separately named ``admin_connection()`` capability.
     """
 
     @pytest.mark.asyncio

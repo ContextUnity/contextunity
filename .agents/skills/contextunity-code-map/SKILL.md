@@ -82,6 +82,10 @@ Inspect returned `path`, `line`, and confidence before claiming behavior.
 `exact`/`high` are evidence strengths, not authority; missing or `unwired`
 evidence is not proof of absence.
 
+Before the first non-trivial production, test, proto, configuration, or manifest
+edit, follow [the pre-code evidence gate](references/pre-code-evidence.md).
+Record its bounded evidence in the selected Planner task or execution plan.
+
 After code and documentation stabilize, call `session_checkpoint` once with the
 exact caller-owned changed set. It refreshes Code Map once when indexed source
 changed and queues `_doc` metadata only. Accepted jobs are fire-and-forget;

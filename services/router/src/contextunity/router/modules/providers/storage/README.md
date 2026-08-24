@@ -10,7 +10,7 @@ The provider supports two modes of operation, controlled by environment variable
 |----------|-------------|---------|
 | `BRAIN_MODE` | Integration mode: `local` or `grpc` | `local` |
 | `BRAIN_GRPC_ENDPOINT` | Address of the Brain gRPC service (required for `grpc` mode) | `localhost:50051` |
-| `BRAIN_DATABASE_URL` | Database connection string (required for `local` mode) | - |
+| `POSTGRES_DSN` | PostgreSQL connection string (or `postgres_dsn` configuration setting, required for `local` mode) | - |
 
 ### Local Mode (`local`)
 
@@ -18,7 +18,7 @@ In this mode, `ContextRouter` imports `ContextBrain` as a library and runs the `
 
 **Requirements**:
 -   `ContextBrain` must be installed in the same environment.
--   Database credentials must be provided directly to the Router process.
+-   Database credentials must be provided through `POSTGRES_DSN` or the equivalent `postgres_dsn` configuration setting.
 
 ### gRPC Mode (`grpc`)
 

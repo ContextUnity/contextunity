@@ -64,7 +64,7 @@ class ExecutionTracePostgresParityMixin:
         other = _terminal_trace(tenant_id=other_tenant)
         for terminal in (old, recent, other):
             _ = await postgres_store.finalize_execution_trace(terminal_trace=terminal)
-        async with await postgres_store.tenant_connection("*", user_id="*") as conn:
+        async with await postgres_store.admin_connection() as conn:
             _ = await conn.execute(
                 """
                 UPDATE execution_traces SET created_at = now() - interval '60 days'

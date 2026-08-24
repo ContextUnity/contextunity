@@ -202,7 +202,7 @@ async def test_canonical_synapse_policy_is_unique_in_isolated_schema(
     del brain_grpc_addr_postgres  # Starts the fixture so its temporary schema is provisioned.
     store = PostgresBrainStore(dsn=brain_postgres_dsn, schema=brain_postgres_schema)
     try:
-        async with await store.tenant_connection("*") as conn:
+        async with await store.admin_connection() as conn:
             cur = conn.cursor()
             result = await cur.execute(
                 """

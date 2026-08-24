@@ -243,7 +243,7 @@ class MemoryStorageProtocol(Protocol):
 
         Usage::
 
-            async with await self.storage.tenant_connection("*", user_id="*") as conn:
+            async with await self.storage.tenant_connection("tenant-a", user_id="user-a") as conn:
                 rows = await conn.execute(sql, params)
         """
         ...

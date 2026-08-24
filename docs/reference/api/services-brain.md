@@ -7,8 +7,8 @@ Package: `contextunity.brain`
 Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
-Modules: `307`
-Public classes/functions/methods: `889`
+Modules: `379`
+Public classes/functions/methods: `1025`
 
 ## `contextunity.brain`
 
@@ -94,6 +94,30 @@ class CellEdgeStoragePort
 
 Closed Brain-private port implemented by both persistence backends.
 
+### Class `DocumentGraphCellEdgeAuthority`
+
+```python
+class DocumentGraphCellEdgeAuthority
+```
+
+Locked private source authority accepted only by graph publication.
+
+### Class `PreparedDocumentGraphCellEdgeCommand`
+
+```python
+class PreparedDocumentGraphCellEdgeCommand
+```
+
+Immutable document-graph command accepted before storage opens its transaction.
+
+### Class `PreparedDocumentGraphCellEdgeMutation`
+
+```python
+class PreparedDocumentGraphCellEdgeMutation
+```
+
+Frozen value-only projection of one canonical derived-graph mutation.
+
 ## `contextunity.brain._cell_edge_contracts.CellEdgeStoragePort`
 
 Path: `services/brain/src/contextunity/brain/_cell_edge_contracts.py`
@@ -105,6 +129,14 @@ create_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None
 ```
 
 Atomically create validated logical heads and initial revisions.
+
+### Function `create_prepared_document_graph_cell_edges_in_transaction`
+
+```python
+create_prepared_document_graph_cell_edges_in_transaction(*, transaction: object, prepared: PreparedDocumentGraphCellEdgeCommand, receipt: DerivedDocumentGraphCellReceipt) -> CellEdgeBatchResult
+```
+
+Create prepared document-graph edges against canonical insertion results.
 
 ### Function `revise_cell_edges`
 
@@ -146,6 +178,30 @@ validate_cell_edge_revision_targets(*, tenant_id: str, user_id: str | None, edge
 
 Return one non-oracular edge-and-endpoint visibility bit per edge.
 
+## `contextunity.brain._cell_edge_contracts.PreparedDocumentGraphCellEdgeCommand`
+
+Path: `services/brain/src/contextunity/brain/_cell_edge_contracts.py`
+
+### Function `from_preflight`
+
+```python
+from_preflight(cls, *, authority: DocumentGraphCellEdgeAuthority, request: CreateCellEdgesInput) -> 'PreparedDocumentGraphCellEdgeCommand'
+```
+
+Deep-copy all mutable public inputs into frozen command values.
+
+## `contextunity.brain._cell_edge_contracts.PreparedDocumentGraphCellEdgeMutation`
+
+Path: `services/brain/src/contextunity/brain/_cell_edge_contracts.py`
+
+### Function `create_mutation`
+
+```python
+create_mutation() -> CreateCellEdgeMutation
+```
+
+Return a fresh public-model projection without exposing prepared state.
+
 ## `contextunity.brain._cell_edge_use_case`
 
 Path: `services/brain/src/contextunity/brain/_cell_edge_use_case.py`
@@ -169,6 +225,14 @@ Path: `services/brain/src/contextunity/brain/_cell_edge_use_case.py`
 ```python
 create(*, authority: CellEdgeAuthority, request: CreateCellEdgesInput) -> CellEdgeBatchResult
 ```
+
+### Function `prepare_document_graph_create`
+
+```python
+prepare_document_graph_create(*, authority: object, request: CreateCellEdgesInput) -> PreparedDocumentGraphCellEdgeCommand
+```
+
+Freeze the only supported derived-graph edge command before persistence.
 
 ### Function `revise`
 
@@ -289,6 +353,14 @@ class EmbeddingEnrichmentConfig
 ```
 
 Bounded, operator-controlled asynchronous embedding settings.
+
+### Class `GraphEnrichmentConfig`
+
+```python
+class GraphEnrichmentConfig
+```
+
+C0 operator policy for private revision-bound graph enrichment only.
 
 ### Class `SearchCellsConfig`
 
@@ -665,6 +737,486 @@ evaluate(agent_func: MatchAgent) -> dict[str, float]
 ```
 
 Run evaluation against the provided agent function.
+
+## `contextunity.brain.graph_enrichment`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/__init__.py`
+
+Private revision-bound document graph enrichment contracts.
+
+## `contextunity.brain.graph_enrichment._canonical`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/_canonical.py`
+
+Private RFC 8785 serialization for closed graph-enrichment values.
+
+### Function `canonical_json_bytes`
+
+```python
+canonical_json_bytes(value: JsonValue) -> bytes
+```
+
+Serialize a JSON value as RFC 8785 canonical UTF-8 bytes.
+
+## `contextunity.brain.graph_enrichment._models`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/_models.py`
+
+Closed private contracts for revision-bound document graph enrichment.
+
+### Class `DerivedDocumentGraphBatch`
+
+```python
+class DerivedDocumentGraphBatch
+```
+
+Complete deterministic extractor output for one exact snapshot.
+
+### Class `DerivedDocumentGraphCellReceipt`
+
+```python
+class DerivedDocumentGraphCellReceipt
+```
+
+Immutable persisted Cell receipt consumed by the publication edge seam.
+
+### Class `DerivedDocumentGraphCellReceiptItem`
+
+```python
+class DerivedDocumentGraphCellReceiptItem
+```
+
+One exact Cell identity returned by canonical derived-cell insertion.
+
+### Class `DerivedDocumentGraphEdge`
+
+```python
+class DerivedDocumentGraphEdge
+```
+
+Closed adjacent source-local edge descriptor.
+
+### Class `DerivedDocumentGraphNode`
+
+```python
+class DerivedDocumentGraphNode
+```
+
+Closed derived Cell descriptor for one immutable snapshot member.
+
+### Class `GraphEnrichmentClaim`
+
+```python
+class GraphEnrichmentClaim
+```
+
+One claimed job and its exact lease fence.
+
+### Class `GraphEnrichmentJob`
+
+```python
+class GraphEnrichmentJob
+```
+
+Private fenced state for a single exact source snapshot.
+
+### Class `GraphEnrichmentJobRef`
+
+```python
+class GraphEnrichmentJobRef
+```
+
+Private durable semantic identity for a graph-enrichment job.
+
+### Class `GraphEnrichmentLease`
+
+```python
+class GraphEnrichmentLease
+```
+
+Private claimant fence for one graph-enrichment job.
+
+### Class `GraphEnrichmentRequest`
+
+```python
+class GraphEnrichmentRequest
+```
+
+Private enqueue request bound to one immutable snapshot.
+
+### Class `GraphEnrichmentTransition`
+
+```python
+class GraphEnrichmentTransition
+```
+
+One lease-fenced terminal or publication progress transition.
+
+### Class `ImmutableSourceRevisionSnapshot`
+
+```python
+class ImmutableSourceRevisionSnapshot
+```
+
+Locked source revision and its canonical manifest projection.
+
+### Class `SnapshotMember`
+
+```python
+class SnapshotMember
+```
+
+One exact lifecycle manifest member in persisted ordinal order.
+
+### Function `document_graph_batch_canonical_bytes`
+
+```python
+document_graph_batch_canonical_bytes(*, tenant_id: str, source_id: UUID, source_revision_id: UUID, snapshot_digest: str, nodes: tuple[DerivedDocumentGraphNode, ...], edges: tuple[DerivedDocumentGraphEdge, ...]) -> bytes
+```
+
+Return the v1 batch bytes before its derived byte-count field is added.
+
+### Function `graph_enrichment_semantic_commitment_bytes`
+
+```python
+graph_enrichment_semantic_commitment_bytes(*, request: GraphEnrichmentRequest) -> bytes
+```
+
+Return the exact JCS commitment for a durable enqueue identity.
+
+### Function `graph_enrichment_semantic_digest`
+
+```python
+graph_enrichment_semantic_digest(*, request: GraphEnrichmentRequest) -> str
+```
+
+Bind durable identity to the fixed extractor and exact snapshot.
+
+### Function `graph_source_owner_eligibility`
+
+```python
+graph_source_owner_eligibility(owner: str | None) -> GraphSourceOwnerEligibility
+```
+
+Classify whether a source owner may trigger graph work.
+
+### Function `has_concrete_graph_source_owner`
+
+```python
+has_concrete_graph_source_owner(owner: str | None) -> bool
+```
+
+Return whether a source owner can safely authorize graph publication.
+
+### Function `has_concrete_graph_tenant`
+
+```python
+has_concrete_graph_tenant(tenant_id: str) -> bool
+```
+
+Return whether a tenant identity can address graph-job storage.
+
+### Function `has_valid_graph_enrichment_semantic_identity`
+
+```python
+has_valid_graph_enrichment_semantic_identity(ref: GraphEnrichmentJobRef) -> bool
+```
+
+Validate that a durable job receipt names its own semantic commitment.
+
+## `contextunity.brain.graph_enrichment._models.DerivedDocumentGraphBatch`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/_models.py`
+
+### Function `batch_digest`
+
+```python
+batch_digest() -> str
+```
+
+### Function `canonical_bytes`
+
+```python
+canonical_bytes() -> bytes
+```
+
+### Function `validate_canonical_shape`
+
+```python
+validate_canonical_shape() -> Self
+```
+
+## `contextunity.brain.graph_enrichment._models.DerivedDocumentGraphCellReceipt`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/_models.py`
+
+### Function `validate_exact_cells`
+
+```python
+validate_exact_cells() -> Self
+```
+
+## `contextunity.brain.graph_enrichment._models.DerivedDocumentGraphEdge`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/_models.py`
+
+### Function `validate_contract`
+
+```python
+validate_contract() -> Self
+```
+
+## `contextunity.brain.graph_enrichment._models.GraphEnrichmentJob`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/_models.py`
+
+### Function `validate_state_shape`
+
+```python
+validate_state_shape() -> Self
+```
+
+## `contextunity.brain.graph_enrichment._models.GraphEnrichmentTransition`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/_models.py`
+
+### Function `reject_published_state`
+
+```python
+reject_published_state(cls, value: object) -> object
+```
+
+### Function `validate_error_shape`
+
+```python
+validate_error_shape() -> Self
+```
+
+## `contextunity.brain.graph_enrichment._models.ImmutableSourceRevisionSnapshot`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/_models.py`
+
+### Function `canonical_bytes`
+
+```python
+canonical_bytes() -> bytes
+```
+
+### Function `snapshot_digest`
+
+```python
+snapshot_digest() -> str
+```
+
+### Function `validate_members`
+
+```python
+validate_members() -> Self
+```
+
+## `contextunity.brain.graph_enrichment._models.SnapshotMember`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/_models.py`
+
+### Function `validate_integrity`
+
+```python
+validate_integrity() -> Self
+```
+
+## `contextunity.brain.graph_enrichment.errors`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/errors.py`
+
+Closed private failure vocabulary for document graph enrichment.
+
+### Class `DocumentGraphAuthorityRejected`
+
+```python
+class DocumentGraphAuthorityRejected
+```
+
+### Class `GraphEnrichmentBatchRejected`
+
+```python
+class GraphEnrichmentBatchRejected
+```
+
+### Class `GraphEnrichmentDisabled`
+
+```python
+class GraphEnrichmentDisabled
+```
+
+### Class `GraphEnrichmentError`
+
+```python
+class GraphEnrichmentError
+```
+
+Base class for the closed Brain-private graph failure vocabulary.
+
+### Class `GraphEnrichmentExtractorRejected`
+
+```python
+class GraphEnrichmentExtractorRejected
+```
+
+### Class `GraphEnrichmentLeaseLost`
+
+```python
+class GraphEnrichmentLeaseLost
+```
+
+### Class `GraphEnrichmentOperationConflict`
+
+```python
+class GraphEnrichmentOperationConflict
+```
+
+### Class `GraphEnrichmentPublicationFailed`
+
+```python
+class GraphEnrichmentPublicationFailed
+```
+
+### Class `GraphEnrichmentRetryExhausted`
+
+```python
+class GraphEnrichmentRetryExhausted
+```
+
+### Class `GraphEnrichmentSemanticConflict`
+
+```python
+class GraphEnrichmentSemanticConflict
+```
+
+### Class `GraphEnrichmentSnapshotRejected`
+
+```python
+class GraphEnrichmentSnapshotRejected
+```
+
+### Class `GraphEnrichmentSourceNotCurrent`
+
+```python
+class GraphEnrichmentSourceNotCurrent
+```
+
+### Function `durable_graph_enrichment_error_code`
+
+```python
+durable_graph_enrichment_error_code(error: GraphEnrichmentError) -> GraphEnrichmentErrorCode
+```
+
+Derive a persisted failure code only from a closed typed error.
+
+## `contextunity.brain.graph_enrichment.extractor`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/extractor.py`
+
+Deterministic local ``document_graph/v1`` extraction.
+
+### Function `extract_document_graph`
+
+```python
+extract_document_graph(*, snapshot: ImmutableSourceRevisionSnapshot, config: GraphEnrichmentConfig) -> DerivedDocumentGraphBatch
+```
+
+Transform one locked snapshot without I/O, selection, or truncation.
+
+### Function `validate_document_graph_batch`
+
+```python
+validate_document_graph_batch(*, snapshot: ImmutableSourceRevisionSnapshot, batch: DerivedDocumentGraphBatch, config: GraphEnrichmentConfig) -> None
+```
+
+Reject any batch that is not the one deterministic output for its snapshot.
+
+## `contextunity.brain.graph_enrichment.publication`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/publication.py`
+
+Private composition seam for atomic revision-bound graph publication.
+
+### Class `DocumentGraphCellEdgeAuthorityResolver`
+
+```python
+class DocumentGraphCellEdgeAuthorityResolver
+```
+
+Derive the sole graph-writer authority from one locked source snapshot.
+
+### Class `DocumentGraphPublicationPort`
+
+```python
+class DocumentGraphPublicationPort
+```
+
+Composition-only adapter that preserves locked source authority at commit.
+
+### Function `document_graph_edge_request`
+
+```python
+document_graph_edge_request(*, batch: DerivedDocumentGraphBatch) -> CreateCellEdgesInput
+```
+
+Project only canonical deterministic derived edges into the CellEdge command form.
+
+## `contextunity.brain.graph_enrichment.publication.DocumentGraphCellEdgeAuthorityResolver`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/publication.py`
+
+### Function `resolve`
+
+```python
+resolve(*, snapshot: ImmutableSourceRevisionSnapshot) -> DocumentGraphCellEdgeAuthority
+```
+
+## `contextunity.brain.graph_enrichment.publication.DocumentGraphPublicationPort`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/publication.py`
+
+### Function `publish_fenced_in_transaction`
+
+```python
+publish_fenced_in_transaction(*, snapshot: ImmutableSourceRevisionSnapshot, batch: DerivedDocumentGraphBatch, lease: GraphEnrichmentLease) -> GraphEnrichmentDisabled | None
+```
+
+## `contextunity.brain.graph_enrichment.runner`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/runner.py`
+
+Bounded Brain-owned execution for private document graph enrichment.
+
+### Class `GraphEnrichmentRunner`
+
+```python
+class GraphEnrichmentRunner
+```
+
+Run a bounded tenant sweep under durable lease and publication fences.
+
+## `contextunity.brain.graph_enrichment.runner.GraphEnrichmentRunner`
+
+Path: `services/brain/src/contextunity/brain/graph_enrichment/runner.py`
+
+### Function `run_once`
+
+```python
+run_once(stop: | None = None) -> None
+```
+
+Claim at most the configured global concurrency across configured tenants.
+
+### Function `serve`
+
+```python
+serve(stop, *, interval_seconds: float = 1.0) -> None
+```
+
+Sweep until the server-owned stop signal is set.
 
 ## `contextunity.brain.ingestion`
 
@@ -3326,6 +3878,28 @@ Path: `services/brain/src/contextunity/brain/service/__init__.py`
 
 contextunity.brain gRPC Service - ContextUnit Protocol.
 
+## `contextunity.brain.service._shutdown`
+
+Path: `services/brain/src/contextunity/brain/service/_shutdown.py`
+
+Bounded shutdown ownership for Brain background tasks.
+
+### Class `TaskShutdownTimeout`
+
+```python
+class TaskShutdownTimeout
+```
+
+An owned task ignored both shutdown deadlines.
+
+### Function `stop_owned_task`
+
+```python
+stop_owned_task(task: [None], *, stop: | None = None) -> BaseException | None
+```
+
+Stop a task cooperatively, then by cancellation, without releasing ownership.
+
 ## `contextunity.brain.service.brain_service`
 
 Path: `services/brain/src/contextunity/brain/service/brain_service.py`
@@ -4794,6 +5368,14 @@ Use the existing tenant-owned Cell-kind projection for source records.
 cell_visibility_for_command(command: CellSourceCommand) -> CellVisibility
 ```
 
+### Function `compose_source_lifecycle_use_case`
+
+```python
+compose_source_lifecycle_use_case(storage: BrainStorageProtocol) -> SourceLifecycleUseCase
+```
+
+Build the single graph-aware source-lifecycle application for a composition root.
+
 ### Function `ingestion_kind`
 
 ```python
@@ -4898,115 +5480,55 @@ Path: `services/brain/src/contextunity/brain/source_lifecycle/__init__.py`
 decide(*, command: DeleteCellSourceCommand, producer_source_type: str) -> PurgeDecision
 ```
 
+## `contextunity.brain.source_lifecycle._graph_snapshot`
+
+Path: `services/brain/src/contextunity/brain/source_lifecycle/_graph_snapshot.py`
+
+Typed graph-enrichment projections for accepted source revisions.
+
+### Function `accepted_revision_snapshot`
+
+```python
+accepted_revision_snapshot(*, command: CellSourceCommand, source_id: str, revision_id: str, manifest_hash: str, cell_rows: list[ManifestSnapshotRow]) -> ImmutableSourceRevisionSnapshot
+```
+
+Project the accepted current revision with the same closed member fields as reread.
+
+### Function `record_reference`
+
+```python
+record_reference(*, record: CellSourceRecord) -> tuple[str | None, str | None, str | None]
+```
+
+Project closed SnapshotMember/v1 reference fields from typed presentation.
+
+### Function `record_title`
+
+```python
+record_title(*, record: CellSourceRecord) -> str | None
+```
+
+Project the declared presentation label into the canonical Cell title.
+
 ## `contextunity.brain.storage`
 
 Path: `services/brain/src/contextunity/brain/storage/__init__.py`
 
 Unified Storage Layer for contextunity.brain.
 
-## `contextunity.brain.storage._cell_edge_migration_common`
+## `contextunity.brain.storage._braincell_hash_rows`
 
-Path: `services/brain/src/contextunity/brain/storage/_cell_edge_migration_common.py`
+Path: `services/brain/src/contextunity/brain/storage/_braincell_hash_rows.py`
 
-Shared deterministic CellEdge migration reconciliation.
+Typed, side-effect-free durable BrainCell hash row validation.
 
-### Class `CanonicalCellEdge`
-
-```python
-class CanonicalCellEdge
-```
-
-### Class `LegacyCellEdge`
+### Function `validate_persisted_braincell_hash_rows`
 
 ```python
-class LegacyCellEdge
+validate_persisted_braincell_hash_rows(rows: Iterable[Sequence[object]]) -> None
 ```
 
-### Class `MigrationDecision`
-
-```python
-class MigrationDecision
-```
-
-### Function `eligible_endpoint_cell`
-
-```python
-eligible_endpoint_cell(row: Mapping[str, object] |) -> UUID | None
-```
-
-### Function `legacy_row_digest`
-
-```python
-legacy_row_digest(row: LegacyCellEdge) -> str
-```
-
-### Function `metadata_value`
-
-```python
-metadata_value(value: object) -> object
-```
-
-### Function `migration_report`
-
-```python
-migration_report(decisions: Iterable[MigrationDecision]) -> dict[str, object]
-```
-
-### Function `parse_uuid`
-
-```python
-parse_uuid(value: str) -> UUID | None
-```
-
-### Function `postgres_cell_edge_rls_targets`
-
-```python
-postgres_cell_edge_rls_targets() -> tuple[tuple[str, str], ...]
-```
-
-Return table and policy identifiers for the offline cutover's RLS DDL.
-
-### Function `reconcile_legacy_edges`
-
-```python
-reconcile_legacy_edges(rows: Iterable[LegacyCellEdge], *, canonical_cells: set[tuple[str, UUID]], aliases: Mapping[tuple[str, str], tuple[UUID, ...]]) -> tuple[MigrationDecision, ...]
-```
-
-Classify every legacy row without inventing cells, relations, or evidence.
-
-### Function `write_json_artifact`
-
-```python
-write_json_artifact(path: Path, value: object) -> None
-```
-
-## `contextunity.brain.storage._cell_edge_migration_postgres`
-
-Path: `services/brain/src/contextunity/brain/storage/_cell_edge_migration_postgres.py`
-
-PostgreSQL CellEdge offline migration.
-
-### Function `migrate_postgres_legacy_cell_edges`
-
-```python
-migrate_postgres_legacy_cell_edges(*, dsn: str, schema: str, backup_path: Path, report_path: Path) -> dict[str, object]
-```
-
-Replace one PostgreSQL legacy edge table after complete reconciliation.
-
-## `contextunity.brain.storage._cell_edge_migration_sqlite`
-
-Path: `services/brain/src/contextunity/brain/storage/_cell_edge_migration_sqlite.py`
-
-SQLite CellEdge offline migration.
-
-### Function `migrate_sqlite_legacy_cell_edges`
-
-```python
-migrate_sqlite_legacy_cell_edges(*, db_path: Path, backup_path: Path, report_path: Path) -> dict[str, object]
-```
-
-Replace one SQLite legacy edge table after complete offline reconciliation.
+Validate every selected durable Cell row without normalizing or writing it.
 
 ## `contextunity.brain.storage.admin_factory`
 
@@ -5036,12 +5558,6 @@ validate_persisted_braincell_content_hash(*, tenant_id: str, user_id: str | None
 
 Reject one durable row whose hash is not the Core-owned canonical value.
 
-## `contextunity.brain.storage.cell_edge_migration`
-
-Path: `services/brain/src/contextunity/brain/storage/cell_edge_migration.py`
-
-Offline reconciliation of legacy composite graph rows into CellEdges.
-
 ## `contextunity.brain.storage.contracts`
 
 Path: `services/brain/src/contextunity/brain/storage/contracts.py`
@@ -5064,6 +5580,12 @@ Path: `services/brain/src/contextunity/brain/storage/contracts.py`
 
 ```python
 create_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None, request: CreateCellEdgesInput) -> CellEdgeBatchResult
+```
+
+### Function `create_prepared_document_graph_cell_edges_in_transaction`
+
+```python
+create_prepared_document_graph_cell_edges_in_transaction(*, transaction: object, prepared: 'PreparedDocumentGraphCellEdgeCommand', receipt: 'DerivedDocumentGraphCellReceipt') -> CellEdgeBatchResult
 ```
 
 ### Function `revise_cell_edges`
@@ -5204,25 +5726,77 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/__init__.py`
 
 PostgreSQL storage subpackage.
 
-## `contextunity.brain.storage.postgres._schema_braincell_hashes`
+## `contextunity.brain.storage.postgres._schema_blackboard`
 
-Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_braincell_hashes.py`
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_blackboard.py`
 
-PostgreSQL startup preflight for canonical BrainCell content hashes.
+Private blackboard owner.
 
-### Function `validate_braincell_hashes`
+## `contextunity.brain.storage.postgres._schema_catalog_snapshot`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_catalog_snapshot.py`
+
+Raw PostgreSQL catalog projection used by the v1 baseline proof.
+
+### Function `catalog_ddl_digest`
 
 ```python
-validate_braincell_hashes(conn: AsyncConnection[object]) -> None
+catalog_ddl_digest(*, vector_dimension: int = {'cls': 'ExprName', 'member': None, 'name': 'VECTOR_DIMENSION'}) -> str
 ```
 
-Validate every durable Cell before the service accepts traffic.
+Return the exact canonical DDL input digest for the v1 artifact.
+
+### Function `catalog_from_json_text`
+
+```python
+catalog_from_json_text(snapshot: str, *, require_canonical_extension_versions: bool = True) -> Catalog
+```
+
+Strictly decode a catalog snapshot without SQL-definition normalization.
+
+### Function `catalog_snapshot_select_sql`
+
+```python
+catalog_snapshot_select_sql(*, vector_dimension: int = {'cls': 'ExprName', 'member': None, 'name': 'VECTOR_DIMENSION'}) -> str
+```
+
+Return the one read-only statement used by migration and startup validation.
+
+### Function `catalog_snapshot_sql`
+
+```python
+catalog_snapshot_sql(*, vector_dimension: int = {'cls': 'ExprName', 'member': None, 'name': 'VECTOR_DIMENSION'}) -> str
+```
+
+Return a read-only PostgreSQL catalog expression for the v1 schema.
+
+## `contextunity.brain.storage.postgres._schema_catalog_validation`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_catalog_validation.py`
+
+Fail-closed, read-only PostgreSQL v1 catalog validation.
+
+### Function `catalog_validation_query`
+
+```python
+catalog_validation_query(*, vector_dimension: int = {'cls': 'ExprName', 'member': None, 'name': 'VECTOR_DIMENSION'}) -> str
+```
+
+Return the sole catalog-read query used to validate the v1 baseline.
+
+### Function `validate_catalog_snapshot`
+
+```python
+validate_catalog_snapshot(snapshot: str, *, vector_dimension: int = {'cls': 'ExprName', 'member': None, 'name': 'VECTOR_DIMENSION'}) -> None
+```
+
+Reject any catalog difference without mutating the connected database.
 
 ## `contextunity.brain.storage.postgres._schema_cell_edges`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_cell_edges.py`
 
-Canonical PostgreSQL CellEdge DDL shared by bootstrap and offline cutover.
+Canonical PostgreSQL CellEdge DDL.
 
 ### Function `cell_edge_schema`
 
@@ -5231,6 +5805,224 @@ cell_edge_schema(*, if_not_exists: bool) -> list[str]
 ```
 
 Return the sole PostgreSQL CellEdge table and index definitions.
+
+## `contextunity.brain.storage.postgres._schema_cells_catalog`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_cells_catalog.py`
+
+Private cells catalog DDL owner.
+
+### Function `cells_catalog_statements`
+
+```python
+cells_catalog_statements(vector_dim: int) -> tuple[str, ...]
+```
+
+## `contextunity.brain.storage.postgres._schema_ddl`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_ddl.py`
+
+Private ddl owner.
+
+### Function `build_schema_sql`
+
+```python
+build_schema_sql(*, vector_dim: int) -> Sequence[str]
+```
+
+Build schema SQL statements.
+
+## `contextunity.brain.storage.postgres._schema_extensions`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_extensions.py`
+
+Private extensions owner.
+
+### Function `build_extension_sql`
+
+```python
+build_extension_sql() -> Sequence[str]
+```
+
+Return CREATE EXTENSION statements (require superuser).
+
+## `contextunity.brain.storage.postgres._schema_graph_batch_validation`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_graph_batch_validation.py`
+
+Private PostgreSQL graph batch validation owner.
+
+### Function `build_graph_enrichment_batch_schema_validation_sql`
+
+```python
+build_graph_enrichment_batch_schema_validation_sql() -> str
+```
+
+Fail closed unless the v1 baseline retained the private batch RLS fence.
+
+## `contextunity.brain.storage.postgres._schema_graph_catalog`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_graph_catalog.py`
+
+Private graph catalog DDL owner.
+
+### Function `graph_catalog_statements`
+
+```python
+graph_catalog_statements(vector_dim: int) -> tuple[str, ...]
+```
+
+## `contextunity.brain.storage.postgres._schema_history_catalog`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_history_catalog.py`
+
+Private history catalog DDL owner.
+
+### Function `history_catalog_statements`
+
+```python
+history_catalog_statements(vector_dim: int) -> tuple[str, ...]
+```
+
+## `contextunity.brain.storage.postgres._schema_policy_catalog`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_policy_catalog.py`
+
+Authoritative PostgreSQL RLS policy catalog.
+
+### Class `RlsPolicy`
+
+```python
+class RlsPolicy
+```
+
+One policy's installer and ``pg_policies`` identity.
+
+### Function `cells_policy_statements`
+
+```python
+cells_policy_statements() -> tuple[str, ...]
+```
+
+Return canonical Cells policy and grant statements.
+
+### Function `cells_update_grant_sql`
+
+```python
+cells_update_grant_sql() -> str
+```
+
+Return the exact column-limited Cells UPDATE grant.
+
+### Function `graph_batch_policy_statements`
+
+```python
+graph_batch_policy_statements(table: str) -> tuple[str, ...]
+```
+
+Return canonical RLS policies and grants for one graph batch table.
+
+### Function `graph_enrichment_job_policy_statements`
+
+```python
+graph_enrichment_job_policy_statements() -> tuple[str, ...]
+```
+
+Return installer statements in the canonical graph-job policy order.
+
+### Function `source_lifecycle_policy_statements`
+
+```python
+source_lifecycle_policy_statements(table: str) -> tuple[str, ...]
+```
+
+Return canonical source visibility and ownership policies for one table.
+
+### Function `source_lifecycle_update_grant_sql`
+
+```python
+source_lifecycle_update_grant_sql(table: str, role: str) -> str
+```
+
+Return the exact source lifecycle column-limited UPDATE grant.
+
+## `contextunity.brain.storage.postgres._schema_rls`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_rls.py`
+
+PostgreSQL tenant RLS installer.
+
+### Function `build_rls_sql`
+
+```python
+build_rls_sql() -> Sequence[str]
+```
+
+Return canonical tenant RLS statements in table-catalog order.
+
+## `contextunity.brain.storage.postgres._schema_synapses`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_synapses.py`
+
+Private synapses owner.
+
+### Function `synapses_schema`
+
+```python
+synapses_schema(vector_dim: int) -> list[str]
+```
+
+Synapses table — Flat Memory Phase B.
+
+## `contextunity.brain.storage.postgres._schema_udb`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_udb.py`
+
+Private udb owner.
+
+### Function `udb_schema`
+
+```python
+udb_schema() -> list[str]
+```
+
+Return UDB tables; they are a separate negative-experience authority.
+
+## `contextunity.brain.storage.postgres._schema_v1_catalog_artifact`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_v1_catalog_artifact.py`
+
+Strict loader for the generated PostgreSQL v1 catalog artifact.
+
+### Class `CatalogArtifact`
+
+```python
+class CatalogArtifact
+```
+
+Immutable derived catalog with independently checked content provenance.
+
+### Function `load_catalog_artifact`
+
+```python
+load_catalog_artifact() -> CatalogArtifact
+```
+
+Load the artifact from installed package resources, never a source-path fallback.
+
+### Function `parse_catalog_artifact`
+
+```python
+parse_catalog_artifact(text: str) -> CatalogArtifact
+```
+
+Parse one artifact strictly, rejecting unknown, malformed, and tampered data.
+
+## `contextunity.brain.storage.postgres._schema_validation`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/_schema_validation.py`
+
+PostgreSQL graph schema validation facade.
 
 ## `contextunity.brain.storage.postgres.models`
 
@@ -5286,63 +6078,7 @@ Perform hybrid (semantic + keyword) search over the vector storage.
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/schema.py`
 
-Postgres schema DDL for knowledge store (pgvector + ltree).
-
-### Function `build_cell_source_bootstrap_backfill_sql`
-
-```python
-build_cell_source_bootstrap_backfill_sql() -> Sequence[str]
-```
-
-Add Cells columns required by source-lifecycle DDL before that DDL runs.
-
-### Function `build_column_backfill_sql`
-
-```python
-build_column_backfill_sql() -> Sequence[str]
-```
-
-Return ALTER TABLE statements that add columns missing from existing tables.
-
-### Function `build_document_clean_start_preflight_sql`
-
-```python
-build_document_clean_start_preflight_sql(*, allow_existing_canonical_lifecycle: bool, require_canonical_lifecycle: bool = False) -> str
-```
-
-Reject legacy state and optionally require a migration-owned lifecycle.
-
-### Function `build_extension_sql`
-
-```python
-build_extension_sql() -> Sequence[str]
-```
-
-Return CREATE EXTENSION statements (require superuser).
-
-### Function `build_preflight_rename_sql`
-
-```python
-build_preflight_rename_sql() -> Sequence[str]
-```
-
-Return the breaking preflight rename statements.
-
-### Function `build_rls_sql`
-
-```python
-build_rls_sql() -> Sequence[str]
-```
-
-Return RLS policy statements for tenant isolation.
-
-### Function `build_schema_sql`
-
-```python
-build_schema_sql(*, vector_dim: int) -> Sequence[str]
-```
-
-Build schema SQL statements.
+Stable PostgreSQL schema facade.
 
 ## `contextunity.brain.storage.postgres.store`
 
@@ -5441,6 +6177,14 @@ create_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None
 ```
 
 Translate database failures into the portable batch-fault contract.
+
+### Function `create_prepared_document_graph_cell_edges_in_transaction`
+
+```python
+create_prepared_document_graph_cell_edges_in_transaction(*, transaction: object, prepared: PreparedDocumentGraphCellEdgeCommand, receipt: DerivedDocumentGraphCellReceipt) -> CellEdgeBatchResult
+```
+
+Create prepared derived edges against canonical PostgreSQL insertion results.
 
 ## `contextunity.brain.storage.postgres.store._cell_edges_projection`
 
@@ -5679,10 +6423,10 @@ Close the connection pool.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}, allow_canonical_lifecycle_bootstrap: bool = False) -> None
+ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
 ```
 
-Verify the migration-owned schema, with an explicit test bootstrap.
+Verify the sole migration-owned Brain v1 schema.
 
 ### Function `tenant_connection`
 
@@ -5936,6 +6680,72 @@ terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error
 
 Mark a leased job terminally failed.
 
+## `contextunity.brain.storage.postgres.store.graph_enrichment`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/graph_enrichment.py`
+
+PostgreSQL persistence for private revision-bound graph jobs.
+
+### Class `DocumentGraphStorageMixin`
+
+```python
+class DocumentGraphStorageMixin
+```
+
+Implement replay-safe enqueue and lease-fenced lifecycle mutations.
+
+## `contextunity.brain.storage.postgres.store.graph_enrichment.DocumentGraphStorageMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/graph_enrichment.py`
+
+### Function `claim_graph_enrichment_jobs`
+
+```python
+claim_graph_enrichment_jobs(*, tenant_id: str, limit: int, claimant_id: str, lease_ttl_seconds: int) -> tuple[GraphEnrichmentClaim, ...]
+```
+
+Reap expired leases before deterministically claiming queued jobs.
+
+### Function `enqueue_graph_enrichment`
+
+```python
+enqueue_graph_enrichment(*, request: GraphEnrichmentRequest, retry_limit: int) -> GraphEnrichmentJobRef
+```
+
+Append the exact semantic job or return its deterministic receipt.
+
+### Function `enqueue_graph_enrichment_in_transaction`
+
+```python
+enqueue_graph_enrichment_in_transaction(*, transaction: object, request: GraphEnrichmentRequest, retry_limit: int) -> GraphEnrichmentJobRef
+```
+
+Append one semantic job in the caller-owned source transaction.
+
+### Function `publish_fenced_in_transaction`
+
+```python
+publish_fenced_in_transaction(*, snapshot: ImmutableSourceRevisionSnapshot, batch: DerivedDocumentGraphBatch, lease: GraphEnrichmentLease, authority: 'DocumentGraphCellEdgeAuthority', prepared_edges: 'PreparedDocumentGraphCellEdgeCommand | None') -> None
+```
+
+Atomically commit only a current-source batch under its active lease fence.
+
+### Function `renew_graph_enrichment_lease`
+
+```python
+renew_graph_enrichment_lease(*, lease: GraphEnrichmentLease, lease_ttl_seconds: int) -> GraphEnrichmentLease
+```
+
+Renew only the current, unexpired lease epoch.
+
+### Function `transition_graph_enrichment_job`
+
+```python
+transition_graph_enrichment_job(*, transition: GraphEnrichmentTransition) -> GraphEnrichmentJob
+```
+
+Compare-and-swap a state under its exact active lease fence.
+
 ## `contextunity.brain.storage.postgres.store.helpers`
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/helpers.py`
@@ -6048,7 +6858,7 @@ Hybrid vector + text search with configurable fusion.
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle.py`
 
-Atomic canonical Cell-source aggregate persistence for PostgreSQL.
+PostgreSQL source-lifecycle composition surface.
 
 ### Class `SourceLifecycleMixin`
 
@@ -6056,29 +6866,47 @@ Atomic canonical Cell-source aggregate persistence for PostgreSQL.
 class SourceLifecycleMixin
 ```
 
-PostgreSQL implementation of source revision CAS, replay, and currentness.
+PostgreSQL implementation of source revision lifecycle persistence.
 
-## `contextunity.brain.storage.postgres.store.source_lifecycle.SourceLifecycleMixin`
+## `contextunity.brain.storage.postgres.store.source_lifecycle_common`
 
-Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle.py`
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_common.py`
 
-### Function `apply_cell_source_command`
+Shared PostgreSQL source-lifecycle transaction helpers.
 
-```python
-apply_cell_source_command(*, command: CellSourceCommand, producer_source_type: str) -> CellSourceResult
-```
-
-### Function `current_cell_ids`
+### Class `SourceLifecycleCommonMixin`
 
 ```python
-current_cell_ids(*, tenant_id: str, cell_ids: Sequence[str]) -> frozenset[str]
+class SourceLifecycleCommonMixin
 ```
 
-### Function `delete_cell_source`
+Shared PostgreSQL source-lifecycle transaction helpers.
+
+### Class `SourceLifecycleOperationProtocol`
 
 ```python
-delete_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str) -> CellSourceResult
+class SourceLifecycleOperationProtocol
 ```
+
+Internal typed requirements shared by source-lifecycle operations.
+
+### Function `lock_source_lifecycle`
+
+```python
+lock_source_lifecycle(conn: PgConnection, *, tenant_id: str, source_id: str) -> None
+```
+
+Serialize lifecycle replacement with source-backed CellEdge mutation.
+
+### Function `manifest_hash`
+
+```python
+manifest_hash(rows: list[ManifestRow]) -> str
+```
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle_common.SourceLifecycleCommonMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_common.py`
 
 ### Function `get_cell_source_replay`
 
@@ -6088,13 +6916,157 @@ get_cell_source_replay(*, tenant_id: str, user_id: str | None, operation_id: str
 
 Read one exact durable receipt before applying mutable C0 bounds.
 
+## `contextunity.brain.storage.postgres.store.source_lifecycle_common.SourceLifecycleOperationProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_common.py`
+
+### Function `enqueue_graph_enrichment_in_transaction`
+
+```python
+enqueue_graph_enrichment_in_transaction(*, transaction: PgConnection, request: GraphEnrichmentRequest, retry_limit: int) -> object
+```
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle_currentness`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_currentness.py`
+
+PostgreSQL source currentness query.
+
+### Class `SourceLifecycleCurrentnessMixin`
+
+```python
+class SourceLifecycleCurrentnessMixin
+```
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle_currentness.SourceLifecycleCurrentnessMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_currentness.py`
+
+### Function `current_cell_ids`
+
+```python
+current_cell_ids(*, tenant_id: str, cell_ids: Sequence[str]) -> frozenset[str]
+```
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle_delete`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_delete.py`
+
+PostgreSQL logical source deletion.
+
+### Class `SourceLifecycleDeleteMixin`
+
+```python
+class SourceLifecycleDeleteMixin
+```
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle_delete.SourceLifecycleDeleteMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_delete.py`
+
+### Function `delete_cell_source`
+
+```python
+delete_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str) -> CellSourceResult
+```
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle_ingest`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_ingest.py`
+
+PostgreSQL source revision ingestion.
+
+### Class `SourceLifecycleIngestMixin`
+
+```python
+class SourceLifecycleIngestMixin
+```
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle_ingest.SourceLifecycleIngestMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_ingest.py`
+
+### Function `apply_cell_source_command`
+
+```python
+apply_cell_source_command(*, command: CellSourceCommand, producer_source_type: str, graph_enrichment_retry_limit: int | None = None) -> CellSourceResult
+```
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle_purge`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_purge.py`
+
+PostgreSQL physical source purge.
+
+### Class `SourceLifecyclePurgeMixin`
+
+```python
+class SourceLifecyclePurgeMixin
+```
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle_purge.SourceLifecyclePurgeMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_purge.py`
+
 ### Function `purge_cell_source`
 
 ```python
 purge_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str, max_dependency_rows: int) -> CellSourceResult
 ```
 
-Physically erase bounded Brain-owned source data and retain a purge receipt.
+## `contextunity.brain.storage.postgres.store.source_lifecycle_purge_write`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_purge_write.py`
+
+PostgreSQL source purge mutation statements.
+
+### Function `purge_source_rows`
+
+```python
+purge_source_rows(*, conn: PgConnection, tenant_id: str, source_id: str, revision_cell: int, prior: JsonDict, operation_id: str, command_hash: str, expected_revision_id: str, producer_source_type: str, graph_cell_ids: frozenset[str], graph_edge_ids: frozenset[str], edge_command_ids: list[str], edge_ingestion_ids: list[str]) -> str
+```
+
+Write the bounded source purge and return its terminal revision ID.
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle_snapshot`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_snapshot.py`
+
+PostgreSQL immutable-source snapshot and graph-cell persistence.
+
+### Class `SourceLifecycleSnapshotMixin`
+
+```python
+class SourceLifecycleSnapshotMixin
+```
+
+### Function `insert_derived_document_graph_cells_in_transaction`
+
+```python
+insert_derived_document_graph_cells_in_transaction(*, transaction: AsyncConnection[object], snapshot: ImmutableSourceRevisionSnapshot, nodes: tuple[DerivedDocumentGraphNode, ...]) -> DerivedDocumentGraphCellReceipt
+```
+
+Persist graph-owned Cells and mint an exact receipt from insert results.
+
+## `contextunity.brain.storage.postgres.store.source_lifecycle_snapshot.SourceLifecycleSnapshotMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/postgres/store/source_lifecycle_snapshot.py`
+
+### Function `insert_derived_document_graph_cells_in_transaction`
+
+```python
+insert_derived_document_graph_cells_in_transaction(*, transaction: object, snapshot: ImmutableSourceRevisionSnapshot, nodes: tuple[DerivedDocumentGraphNode, ...]) -> DerivedDocumentGraphCellReceipt
+```
+
+Persist graph-owned Cells without changing immutable source manifests.
+
+### Function `read_immutable_source_revision`
+
+```python
+read_immutable_source_revision(*, tenant_id: str, source_id: UUID, source_revision_id: UUID) -> ImmutableSourceRevisionSnapshot
+```
+
+Read the exact active head and its immutable manifest projection.
 
 ## `contextunity.brain.storage.postgres.store.synapses`
 
@@ -6480,6 +7452,108 @@ Path: `services/brain/src/contextunity/brain/storage/protocols/connection.py`
 
 Connection type shared by Brain storage protocols.
 
+## `contextunity.brain.storage.protocols.document_graph`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/document_graph.py`
+
+Private future ports for fenced document-graph publication.
+
+### Class `DocumentGraphRunnerStoragePort`
+
+```python
+class DocumentGraphRunnerStoragePort
+```
+
+Private storage aggregate needed by the Brain-owned runner.
+
+### Class `DocumentGraphStoragePort`
+
+```python
+class DocumentGraphStoragePort
+```
+
+Own the future backend transaction enclosing a fenced publication.
+
+## `contextunity.brain.storage.protocols.document_graph.DocumentGraphRunnerStoragePort`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/document_graph.py`
+
+### Function `claim_graph_enrichment_jobs`
+
+```python
+claim_graph_enrichment_jobs(*, tenant_id: str, limit: int, claimant_id: str, lease_ttl_seconds: int) -> tuple[GraphEnrichmentClaim, ...]
+```
+
+### Function `read_immutable_source_revision`
+
+```python
+read_immutable_source_revision(*, tenant_id: str, source_id: UUID, source_revision_id: UUID) -> ImmutableSourceRevisionSnapshot
+```
+
+### Function `renew_graph_enrichment_lease`
+
+```python
+renew_graph_enrichment_lease(*, lease: GraphEnrichmentLease, lease_ttl_seconds: int) -> GraphEnrichmentLease
+```
+
+### Function `transition_graph_enrichment_job`
+
+```python
+transition_graph_enrichment_job(*, transition: GraphEnrichmentTransition) -> GraphEnrichmentJob
+```
+
+## `contextunity.brain.storage.protocols.document_graph.DocumentGraphStoragePort`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/document_graph.py`
+
+### Function `publish_fenced_in_transaction`
+
+```python
+publish_fenced_in_transaction(*, snapshot: ImmutableSourceRevisionSnapshot, batch: DerivedDocumentGraphBatch, lease: GraphEnrichmentLease, authority: 'DocumentGraphCellEdgeAuthority', prepared_edges: 'PreparedDocumentGraphCellEdgeCommand | None') -> None
+```
+
+## `contextunity.brain.storage.protocols.graph_enrichment`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/graph_enrichment.py`
+
+Private persistence port for revision-bound graph-enrichment jobs.
+
+### Class `GraphEnrichmentStorageProtocol`
+
+```python
+class GraphEnrichmentStorageProtocol
+```
+
+Durable semantic enqueue and fenced job lifecycle without publication.
+
+## `contextunity.brain.storage.protocols.graph_enrichment.GraphEnrichmentStorageProtocol`
+
+Path: `services/brain/src/contextunity/brain/storage/protocols/graph_enrichment.py`
+
+### Function `claim_graph_enrichment_jobs`
+
+```python
+claim_graph_enrichment_jobs(*, tenant_id: str, limit: int, claimant_id: str, lease_ttl_seconds: int) -> tuple[GraphEnrichmentClaim, ...]
+```
+
+### Function `enqueue_graph_enrichment`
+
+```python
+enqueue_graph_enrichment(*, request: GraphEnrichmentRequest, retry_limit: int) -> GraphEnrichmentJobRef
+```
+
+### Function `renew_graph_enrichment_lease`
+
+```python
+renew_graph_enrichment_lease(*, lease: GraphEnrichmentLease, lease_ttl_seconds: int) -> GraphEnrichmentLease
+```
+
+### Function `transition_graph_enrichment_job`
+
+```python
+transition_graph_enrichment_job(*, transition: GraphEnrichmentTransition) -> GraphEnrichmentJob
+```
+
 ## `contextunity.brain.storage.protocols.knowledge`
 
 Path: `services/brain/src/contextunity/brain/storage/protocols/knowledge.py`
@@ -6627,7 +7701,7 @@ Delete this tenant's execution traces older than the threshold.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}, allow_canonical_lifecycle_bootstrap: bool = False) -> None
+ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
 ```
 
 Create or migration-verify the database tables and indices.
@@ -6853,7 +7927,7 @@ Path: `services/brain/src/contextunity/brain/storage/protocols/source_lifecycle.
 ### Function `apply_cell_source_command`
 
 ```python
-apply_cell_source_command(*, command: CellSourceCommand, producer_source_type: str) -> CellSourceResult
+apply_cell_source_command(*, command: CellSourceCommand, producer_source_type: str, graph_enrichment_retry_limit: int | None = None) -> CellSourceResult
 ```
 
 ### Function `current_cell_ids`
@@ -6876,10 +7950,24 @@ delete_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: st
 get_cell_source_replay(*, tenant_id: str, user_id: str | None, operation_id: str, command_hash: str, producer_source_type: str) -> CellSourceResult | None
 ```
 
+### Function `insert_derived_document_graph_cells_in_transaction`
+
+```python
+insert_derived_document_graph_cells_in_transaction(*, transaction: object, snapshot: ImmutableSourceRevisionSnapshot, nodes: tuple[DerivedDocumentGraphNode, ...]) -> DerivedDocumentGraphCellReceipt
+```
+
+Persist graph-owned Cells and return their exact immutable insertion receipt.
+
 ### Function `purge_cell_source`
 
 ```python
 purge_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str, max_dependency_rows: int) -> CellSourceResult
+```
+
+### Function `read_immutable_source_revision`
+
+```python
+read_immutable_source_revision(*, tenant_id: str, source_id: UUID, source_revision_id: UUID) -> ImmutableSourceRevisionSnapshot
 ```
 
 ## `contextunity.brain.storage.protocols.udb`
@@ -7100,6 +8188,14 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/_cell_edges_mutation
 create_cell_edges(*, tenant_id: str, user_id: str | None, project_id: str | None = None, request: CreateCellEdgesInput, _reconcile_unique_conflict: bool = True) -> CellEdgeBatchResult
 ```
 
+### Function `create_prepared_document_graph_cell_edges_in_transaction`
+
+```python
+create_prepared_document_graph_cell_edges_in_transaction(*, transaction: object, prepared: PreparedDocumentGraphCellEdgeCommand, receipt: DerivedDocumentGraphCellReceipt) -> CellEdgeBatchResult
+```
+
+Create prepared derived edges against canonical SQLite insertion results.
+
 ### Function `revise_cell_edges`
 
 ```python
@@ -7200,19 +8296,363 @@ validate_cell_edge_revision_targets(*, tenant_id: str, user_id: str | None, edge
 
 Preflight edge and current endpoint visibility before evidence lookup.
 
-## `contextunity.brain.storage.sqlite._schema_braincell_hashes`
+## `contextunity.brain.storage.sqlite._schema_catalog_validation`
 
-Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_braincell_hashes.py`
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_catalog_validation.py`
 
-SQLite startup preflight for canonical BrainCell content hashes.
+Exact SQLite v1 catalog validation with sqlite-vec ownership checks.
 
-### Function `validate_braincell_hashes`
+### Function `sqlite_v1_catalog_is_canonical`
 
 ```python
-validate_braincell_hashes(db) -> None
+sqlite_v1_catalog_is_canonical(db) -> bool
 ```
 
-Validate every durable Cell and install non-null write guards.
+Return whether durable objects are canonical, including sqlite-vec shadows.
+
+## `contextunity.brain.storage.sqlite._schema_constants`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_constants.py`
+
+SQLite Brain v1 schema constants.
+
+## `contextunity.brain.storage.sqlite._schema_core_catalog`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_core_catalog.py`
+
+Private core catalog DDL owner.
+
+### Function `core_catalog_statements`
+
+```python
+core_catalog_statements() -> tuple[str, ...]
+```
+
+## `contextunity.brain.storage.sqlite._schema_ddl`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_ddl.py`
+
+SQLite DDL coordinator; statement group order is canonical.
+
+### Function `build_core_ddl`
+
+```python
+build_core_ddl() -> list[str]
+```
+
+Core table DDL statements (idempotent).
+
+## `contextunity.brain.storage.sqlite._schema_graph_enrichment`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_graph_enrichment.py`
+
+Private graph enrichment DDL owner.
+
+### Function `graph_enrichment_statements`
+
+```python
+graph_enrichment_statements() -> tuple[str, ...]
+```
+
+## `contextunity.brain.storage.sqlite._schema_runtime_catalog`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_runtime_catalog.py`
+
+Private runtime catalog DDL owner.
+
+### Function `runtime_catalog_statements`
+
+```python
+runtime_catalog_statements() -> tuple[str, ...]
+```
+
+## `contextunity.brain.storage.sqlite._schema_source_lifecycle`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_source_lifecycle.py`
+
+SQLite v1 source-lifecycle schema facade owner.
+
+### Function `ensure_cell_source_lifecycle_cells`
+
+```python
+ensure_cell_source_lifecycle_cells(db) -> None
+```
+
+Verify the v1 source-lifecycle contract without modifying an existing DB.
+
+### Function `reject_legacy_documentation_for_clean_start`
+
+```python
+reject_legacy_documentation_for_clean_start(db) -> None
+```
+
+Reject documentation inventory that cannot be part of a clean v1 baseline.
+
+## `contextunity.brain.storage.sqlite._schema_vector`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_schema_vector.py`
+
+Private vector owner.
+
+### Function `build_vector_ddl`
+
+```python
+build_vector_ddl(vector_dim: int) -> list[str]
+```
+
+Virtual table DDL for sqlite-vec (requires extension).
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_common`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_common.py`
+
+Shared SQLite source-lifecycle primitives.
+
+### Class `SourceLifecycleCommonMixin`
+
+```python
+class SourceLifecycleCommonMixin
+```
+
+Connection-bound lifecycle helpers shared by operation mixins.
+
+### Function `manifest_hash`
+
+```python
+manifest_hash(rows: list[ManifestRow]) -> str
+```
+
+Hash the immutable manifest projection.
+
+### Function `restore_source_history_delete_guards`
+
+```python
+restore_source_history_delete_guards(cursor) -> None
+```
+
+Reinstall immutable-history delete guards after an authorized purge.
+
+### Function `result_from_row`
+
+```python
+result_from_row(row, *, replayed: bool) -> CellSourceResult
+```
+
+Deserialize an immutable operation receipt.
+
+### Function `snapshot_optional_str`
+
+```python
+snapshot_optional_str(value: object, *, field: str) -> str | None
+```
+
+### Function `snapshot_ordinal`
+
+```python
+snapshot_ordinal(value: object) -> int
+```
+
+### Function `snapshot_required_str`
+
+```python
+snapshot_required_str(value: object, *, field: str) -> str
+```
+
+### Function `snapshot_visibility`
+
+```python
+snapshot_visibility(value: object) -> Literal['user', 'tenant']
+```
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_common.SourceLifecycleCommonMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_common.py`
+
+### Function `current_cell_ids`
+
+```python
+current_cell_ids(*, tenant_id: str, cell_ids: Sequence[str]) -> frozenset[str]
+```
+
+### Function `enqueue_graph_enrichment_in_transaction`
+
+```python
+enqueue_graph_enrichment_in_transaction(*, transaction, request: GraphEnrichmentRequest, retry_limit: int) -> object
+```
+
+### Function `get_cell_source_replay`
+
+```python
+get_cell_source_replay(*, tenant_id: str, user_id: str | None, operation_id: str, command_hash: str, producer_source_type: str) -> CellSourceResult | None
+```
+
+Read one exact durable receipt before applying mutable C0 bounds.
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_delete`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_delete.py`
+
+SQLite soft-deletion source-lifecycle operation.
+
+### Class `SourceLifecycleDeleteMixin`
+
+```python
+class SourceLifecycleDeleteMixin
+```
+
+Mark an active source deleted while retaining immutable history.
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_delete.SourceLifecycleDeleteMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_delete.py`
+
+### Function `delete_cell_source`
+
+```python
+delete_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str) -> CellSourceResult
+```
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_graph_cells`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_graph_cells.py`
+
+SQLite derived document-graph Cell persistence.
+
+### Class `SourceLifecycleGraphCellsMixin`
+
+```python
+class SourceLifecycleGraphCellsMixin
+```
+
+Expose transaction validation through the storage protocol.
+
+### Function `insert_derived_document_graph_cells_in_transaction`
+
+```python
+insert_derived_document_graph_cells_in_transaction(*, transaction, snapshot: ImmutableSourceRevisionSnapshot, nodes: tuple[DerivedDocumentGraphNode, ...]) -> DerivedDocumentGraphCellReceipt
+```
+
+Persist graph-owned Cells and mint an exact receipt from insert results.
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_graph_cells.SourceLifecycleGraphCellsMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_graph_cells.py`
+
+### Function `insert_derived_document_graph_cells_in_transaction`
+
+```python
+insert_derived_document_graph_cells_in_transaction(*, transaction: object, snapshot: ImmutableSourceRevisionSnapshot, nodes: tuple[DerivedDocumentGraphNode, ...]) -> DerivedDocumentGraphCellReceipt
+```
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_ingest`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_ingest.py`
+
+SQLite source-ingestion lifecycle operation.
+
+### Class `SourceLifecycleIngestMixin`
+
+```python
+class SourceLifecycleIngestMixin
+```
+
+Persist source records, their immutable manifest, and enqueue work.
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_ingest.SourceLifecycleIngestMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_ingest.py`
+
+### Function `apply_cell_source_command`
+
+```python
+apply_cell_source_command(*, command: CellSourceCommand, producer_source_type: str, graph_enrichment_retry_limit: int | None = None) -> CellSourceResult
+```
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_purge`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_purge.py`
+
+SQLite physical source-purge lifecycle operation.
+
+### Class `SourceLifecyclePurgeMixin`
+
+```python
+class SourceLifecyclePurgeMixin
+```
+
+Erase bounded Brain-owned source data while retaining a purge receipt.
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_purge.SourceLifecyclePurgeMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_purge.py`
+
+### Function `purge_cell_source`
+
+```python
+purge_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str, max_dependency_rows: int) -> CellSourceResult
+```
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_purge_dependencies`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_purge_dependencies.py`
+
+SQLite source-purge dependency accounting and deletion.
+
+### Function `base_dependency_count`
+
+```python
+base_dependency_count(cursor, tenant_id: str, source_id: str) -> int
+```
+
+### Function `delete_source_dependents`
+
+```python
+delete_source_dependents(cursor, tenant_id: str, source_id: str, graph_cell_ids: frozenset[str], graph_edge_ids: frozenset[str], vector_cell_ids: frozenset[str], edge_command_ids: list[str], edge_ingestion_ids: list[str]) -> None
+```
+
+### Function `edge_dependency_count`
+
+```python
+edge_dependency_count(cursor, tenant_id: str, source_id: str) -> int
+```
+
+### Function `has_vector_table`
+
+```python
+has_vector_table(cursor) -> bool
+```
+
+### Function `receipt_dependents`
+
+```python
+receipt_dependents(cursor, tenant_id: str, source_cell_ids: frozenset[str]) -> tuple[list[str], list[str]]
+```
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_read`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_read.py`
+
+SQLite immutable source-revision reader.
+
+### Class `SourceLifecycleReadMixin`
+
+```python
+class SourceLifecycleReadMixin
+```
+
+Read active immutable manifests as graph-enrichment snapshots.
+
+## `contextunity.brain.storage.sqlite._source_lifecycle_read.SourceLifecycleReadMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_read.py`
+
+### Function `read_immutable_source_revision`
+
+```python
+read_immutable_source_revision(*, tenant_id: str, source_id, source_revision_id) -> ImmutableSourceRevisionSnapshot
+```
+
+Read the exact active head and its immutable manifest projection.
 
 ## `contextunity.brain.storage.sqlite.admin_analytics_ops`
 
@@ -7688,6 +9128,72 @@ terminal_fail_embedding_job(*, tenant_id: str, job_id: str, lease_id: str, error
 
 Mark a leased job failed idempotently.
 
+## `contextunity.brain.storage.sqlite.graph_enrichment`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/graph_enrichment.py`
+
+SQLite persistence for the private, revision-bound graph job ledger.
+
+### Class `DocumentGraphStorageMixin`
+
+```python
+class DocumentGraphStorageMixin
+```
+
+Implement replay-safe enqueue and lease-fenced graph job transitions.
+
+## `contextunity.brain.storage.sqlite.graph_enrichment.DocumentGraphStorageMixin`
+
+Path: `services/brain/src/contextunity/brain/storage/sqlite/graph_enrichment.py`
+
+### Function `claim_graph_enrichment_jobs`
+
+```python
+claim_graph_enrichment_jobs(*, tenant_id: str, limit: int, claimant_id: str, lease_ttl_seconds: int) -> tuple[GraphEnrichmentClaim, ...]
+```
+
+Reap expired fences deterministically then claim a bounded ordered batch.
+
+### Function `enqueue_graph_enrichment`
+
+```python
+enqueue_graph_enrichment(*, request: GraphEnrichmentRequest, retry_limit: int) -> GraphEnrichmentJobRef
+```
+
+Append one strict semantic identity or return its exact replay receipt.
+
+### Function `enqueue_graph_enrichment_in_transaction`
+
+```python
+enqueue_graph_enrichment_in_transaction(*, transaction: object, request: GraphEnrichmentRequest, retry_limit: int) -> GraphEnrichmentJobRef
+```
+
+Append one semantic job in the caller-owned source transaction.
+
+### Function `publish_fenced_in_transaction`
+
+```python
+publish_fenced_in_transaction(*, snapshot: ImmutableSourceRevisionSnapshot, batch: DerivedDocumentGraphBatch, lease: GraphEnrichmentLease, authority: 'DocumentGraphCellEdgeAuthority', prepared_edges: 'PreparedDocumentGraphCellEdgeCommand | None') -> None
+```
+
+Atomically fence, persist, and publish one exact private graph batch.
+
+### Function `renew_graph_enrichment_lease`
+
+```python
+renew_graph_enrichment_lease(*, lease: GraphEnrichmentLease, lease_ttl_seconds: int) -> GraphEnrichmentLease
+```
+
+Extend only the current unexpired claimant fence.
+
+### Function `transition_graph_enrichment_job`
+
+```python
+transition_graph_enrichment_job(*, transition: GraphEnrichmentTransition) -> GraphEnrichmentJob
+```
+
+Apply a compare-and-swap transition under its unexpired lease fence.
+
 ## `contextunity.brain.storage.sqlite.outcomes`
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/outcomes.py`
@@ -7720,95 +9226,7 @@ resolve_outcome_observation(*, tenant_id: str, observation: OutcomeObservationPa
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/schema.py`
 
-SQLite DDL schema management for local Brain backend.
-
-### Function `apply_documentation_cell_kind_migration`
-
-```python
-apply_documentation_cell_kind_migration(db) -> JsonDict
-```
-
-Repair legacy `_doc` document kinds with immutable evidence.
-
-### Function `apply_documentation_visibility_migration`
-
-```python
-apply_documentation_visibility_migration(db) -> JsonDict
-```
-
-Reconcile legacy documentation visibility once and retain its immutable receipt.
-
-### Function `apply_preflight_renames`
-
-```python
-apply_preflight_renames(db) -> None
-```
-
-Rename legacy tables/columns to canonical names, in place.
-
-### Function `apply_udb_digest_upgrade`
-
-```python
-apply_udb_digest_upgrade(db) -> None
-```
-
-Fail closed for legacy UDB mutation rows that lack command digests.
-
-### Function `build_core_ddl`
-
-```python
-build_core_ddl() -> list[str]
-```
-
-Core table DDL statements (idempotent).
-
-### Function `build_vector_ddl`
-
-```python
-build_vector_ddl(vector_dim: int) -> list[str]
-```
-
-Virtual table DDL for sqlite-vec (requires extension).
-
-### Function `ensure_cell_kind_guards`
-
-```python
-ensure_cell_kind_guards(db) -> None
-```
-
-Enforce the canonical CellKind domain on upgraded SQLite tables.
-
-### Function `ensure_cell_source_lifecycle_cells`
-
-```python
-ensure_cell_source_lifecycle_cells(db) -> None
-```
-
-Rebuild pre-v16 Cells so lifecycle provenance has its real constraints.
-
-### Function `ensure_cell_visibility_guards`
-
-```python
-ensure_cell_visibility_guards(db) -> None
-```
-
-Enforce the closed ACL domain on upgraded SQLite tables.
-
-### Function `ensure_source_type_guards`
-
-```python
-ensure_source_type_guards(db) -> None
-```
-
-Enforce the bounded source-type domain on SQLite.
-
-### Function `reject_legacy_documentation_for_clean_start`
-
-```python
-reject_legacy_documentation_for_clean_start(db) -> None
-```
-
-Stop before schema writes when a local database contains legacy docs.
+Stable SQLite schema facade.
 
 ## `contextunity.brain.storage.sqlite.search`
 
@@ -7840,7 +9258,7 @@ Hybrid vector + text search with configurable fusion.
 
 Path: `services/brain/src/contextunity/brain/storage/sqlite/source_lifecycle.py`
 
-Atomic canonical Cell-source aggregate persistence for SQLite.
+Public SQLite source-lifecycle facade.
 
 ### Class `SourceLifecycleMixin`
 
@@ -7849,44 +9267,6 @@ class SourceLifecycleMixin
 ```
 
 SQLite implementation of source revision CAS, replay, and currentness.
-
-## `contextunity.brain.storage.sqlite.source_lifecycle.SourceLifecycleMixin`
-
-Path: `services/brain/src/contextunity/brain/storage/sqlite/source_lifecycle.py`
-
-### Function `apply_cell_source_command`
-
-```python
-apply_cell_source_command(*, command: CellSourceCommand, producer_source_type: str) -> CellSourceResult
-```
-
-### Function `current_cell_ids`
-
-```python
-current_cell_ids(*, tenant_id: str, cell_ids: Sequence[str]) -> frozenset[str]
-```
-
-### Function `delete_cell_source`
-
-```python
-delete_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str) -> CellSourceResult
-```
-
-### Function `get_cell_source_replay`
-
-```python
-get_cell_source_replay(*, tenant_id: str, user_id: str | None, operation_id: str, command_hash: str, producer_source_type: str) -> CellSourceResult | None
-```
-
-Read one exact durable receipt before applying mutable C0 bounds.
-
-### Function `purge_cell_source`
-
-```python
-purge_cell_source(*, command: DeleteCellSourceCommand, producer_source_type: str, max_dependency_rows: int) -> CellSourceResult
-```
-
-Physically erase bounded Brain-owned source data and retain a purge receipt.
 
 ## `contextunity.brain.storage.sqlite.store`
 
@@ -7917,7 +9297,7 @@ No-op — SQLite connections are per-call.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}, allow_canonical_lifecycle_bootstrap: bool = False) -> None
+ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
 ```
 
 Schema is ensured on ``__init__``.
@@ -8207,28 +9587,6 @@ resolve_debug_case(*, tenant_id: str, command: ResolveDebugCase) -> DebugCase
 ```
 
 Resolve an open case only after comparable recovery evidence exists.
-
-## `contextunity.brain.storage.user_facts_guard`
-
-Path: `services/brain/src/contextunity/brain/storage/user_facts_guard.py`
-
-Phase 3 M01: fail-closed guard before removing legacy ``user_facts``.
-
-### Function `guard_and_drop_postgres_user_facts`
-
-```python
-guard_and_drop_postgres_user_facts(conn: AsyncConnection) -> None
-```
-
-Drop empty legacy ``user_facts`` or fail closed if rows remain.
-
-### Function `guard_and_drop_sqlite_user_facts`
-
-```python
-guard_and_drop_sqlite_user_facts(db) -> None
-```
-
-Drop empty legacy ``user_facts`` or fail closed if rows remain.
 
 ## `contextunity.brain.udb_application`
 

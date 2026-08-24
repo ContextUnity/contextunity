@@ -35,9 +35,8 @@ uv run alembic -c services/brain/alembic.ini current
 uv run alembic -c services/brain/alembic.ini upgrade head
 ```
 
-The migration environment accepts the canonical service DSN. Legacy migration
-aliases may exist for compatibility, but service documentation and deployment
-configuration should use `POSTGRES_DSN`.
+Migrations and runtime resolve `POSTGRES_DSN`. Managed deployments provide the
+same value through the `postgres_dsn` systemd credential.
 
 ## Bounded Trace and DebugCase inspection
 
@@ -69,8 +68,8 @@ storage, Redis, Langfuse, or OTel query fallback.
 
 ## Failure triage
 
-- Startup rejects missing `POSTGRES_DSN`: the production path is correctly
-  failing closed; use local CLI mode for SQLite.
+- Startup configuration: provide `POSTGRES_DSN` or the `postgres_dsn` systemd
+  credential; use local CLI mode for SQLite.
 - Vector dimension mismatch: align embedding provider dimension and
   `PGVECTOR_DIM` before migration/startup.
 - `UNAUTHENTICATED` or `PERMISSION_DENIED`: verify token signature, tenant,

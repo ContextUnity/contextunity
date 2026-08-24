@@ -19,7 +19,6 @@ accepted current source revision
   -> immutable snapshot -> local document_graph/v1 extraction
   -> lease-fenced Brain server/local runner
   -> one outer transaction: derived Cells + canonical CellEdges + head + job
-  -> private current-or-unavailable read
 ```
 
 The Brain server and local service host the bounded runner. Worker, Router, and
@@ -97,26 +96,14 @@ v1 batch, and the caller-supplied transaction. It is not a public or general
 bypass. Job state, batch/head, derived Cells, and CellEdges commit together;
 any rejection or exception rolls all of them back.
 
-## Private reads and lifecycle
+## Lifecycle and deferred reads
 
-`CurrentDocumentGraphReader.read(tenant_id, user_id, source_id)` is a private
-Brain interface. Callers require a concrete authenticated user. A user-visible
-source produces private derived Cells readable only by its exact owner. A
-tenant-visible source produces tenant derived Cells readable by a same-tenant
-user; both retain the source owner. SQLite applies this predicate in its store;
-PostgreSQL applies tenant/user connection context and RLS plus the source-head
-predicate.
-
-All denied, unavailable, missing, non-current, deleted, purged,
-scope/visibility/provenance-invalid, or RLS-failed reads return `GraphUnavailable`.
-They do not disclose existence and never serve a prior graph. Source replacement,
-logical delete, and purge therefore make an old graph unavailable; no stale
-projection is a CU-489 behavior.
-
-CU-489 deliberately provides no production consumer for this private reader.
-The first authenticated consumer is deferred to the named BrainEngram / Graph-First
-successor. This slice proves the storage boundary and its current-or-unavailable
-behavior only; it adds no public read API, SDK, Router, Worker, or Forge path.
+CU-489 persists immutable batches, mappings, and heads as durable publication
+evidence and future-successor input. Source replacement, logical delete, and
+purge retain their existing currentness-hiding behavior. CU-489 exposes no graph
+reader, authenticated subject contract, availability result, or production
+consumer. The first reader is deferred to the named BrainEngram / Graph-First
+successor, which must define those contracts before consuming persisted records.
 
 ## Explicit exclusions
 

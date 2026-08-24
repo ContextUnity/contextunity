@@ -63,7 +63,7 @@ run = "uv run watchfiles --filter python 'uv run contextbrain serve' src/"
 
 [tasks.db-shell]
 description = "Connect to PostgreSQL database shell"
-run = "psql $BRAIN_DATABASE_URL"
+run = "psql $POSTGRES_DSN"
 
 # =============================================================================
 # Utility

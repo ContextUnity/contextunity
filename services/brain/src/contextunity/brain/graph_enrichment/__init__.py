@@ -9,7 +9,6 @@ from ._models import (
     GRAPH_ENRICHMENT_MAX_LEASE_TTL_SECONDS,
     GRAPH_ENRICHMENT_MAX_NODES,
     GRAPH_ENRICHMENT_MAX_RETRIES,
-    CurrentDerivedDocumentGraph,
     DerivedDocumentGraphBatch,
     DerivedDocumentGraphEdge,
     DerivedDocumentGraphNode,
@@ -22,9 +21,14 @@ from ._models import (
     GraphEnrichmentRequest,
     GraphEnrichmentTransition,
     GraphEnrichmentTransitionState,
+    GraphSourceOwnerEligibility,
     ImmutableSourceRevisionSnapshot,
     SnapshotMember,
     graph_enrichment_semantic_digest,
+    graph_source_owner_eligibility,
+    has_concrete_graph_source_owner,
+    has_concrete_graph_tenant,
+    has_valid_graph_enrichment_semantic_identity,
 )
 from .errors import (
     DocumentGraphAuthorityRejected,
@@ -39,7 +43,6 @@ from .errors import (
     GraphEnrichmentSemanticConflict,
     GraphEnrichmentSnapshotRejected,
     GraphEnrichmentSourceNotCurrent,
-    GraphUnavailable,
     durable_graph_enrichment_error_code,
 )
 
@@ -52,7 +55,6 @@ __all__ = [
     "GRAPH_ENRICHMENT_MAX_LEASE_TTL_SECONDS",
     "GRAPH_ENRICHMENT_MAX_NODES",
     "GRAPH_ENRICHMENT_MAX_RETRIES",
-    "CurrentDerivedDocumentGraph",
     "DocumentGraphAuthorityRejected",
     "DerivedDocumentGraphBatch",
     "DerivedDocumentGraphEdge",
@@ -77,9 +79,13 @@ __all__ = [
     "GraphEnrichmentSourceNotCurrent",
     "GraphEnrichmentTransition",
     "GraphEnrichmentTransitionState",
-    "GraphUnavailable",
+    "GraphSourceOwnerEligibility",
     "ImmutableSourceRevisionSnapshot",
     "SnapshotMember",
     "graph_enrichment_semantic_digest",
+    "graph_source_owner_eligibility",
+    "has_concrete_graph_source_owner",
+    "has_concrete_graph_tenant",
+    "has_valid_graph_enrichment_semantic_identity",
     "durable_graph_enrichment_error_code",
 ]

@@ -1,64 +1,22 @@
-"""Initialize Brain database schema.
+"""Deprecated Brain schema initializer delegated to Alembic.
 
-Usage:
-    BRAIN_DATABASE_URL=postgresql://... python scripts/init_db.py
-
-Options:
-    --vector-dim DIM       Vector dimension (default: from BRAIN_VECTOR_DIM or 1536)
+Use ``python -m scripts.init_brain`` with ``POSTGRES_DSN`` instead. This
+compatibility entrypoint intentionally accepts the same canonical inputs only.
 """
 
-import argparse
-import asyncio
-import os
+from __future__ import annotations
+
+import runpy
 import sys
+from pathlib import Path
 
-from dotenv import load_dotenv
 
-
-async def main():
-    load_dotenv()
-
-    parser = argparse.ArgumentParser(description="Initialize Brain database schema")
-    parser.add_argument("--vector-dim", type=int, default=None, help="Vector dimension")
-    args = parser.parse_args()
-
-    dsn = os.getenv("BRAIN_DATABASE_URL") or os.getenv("DATABASE_URL")
-    if not dsn:
-        print("Error: BRAIN_DATABASE_URL or DATABASE_URL not found in environment.")
-        sys.exit(1)
-
-    vector_dim = args.vector_dim or int(os.getenv("BRAIN_VECTOR_DIM", "1536"))
-
-    # Import schema builder
-    from contextunity.brain.storage.postgres.schema import build_schema_sql
-
-    statements = build_schema_sql(vector_dim=vector_dim)
-
-    # Connect and execute
-    from psycopg_pool import AsyncConnectionPool
-
-    # Parse host info for display
-    host_info = dsn.split("@")[-1] if "@" in dsn else dsn
-    print(f"Connecting to {host_info}...")
-    print(f"Vector dimension: {vector_dim}")
-
-    async with AsyncConnectionPool(dsn, open=False) as pool:
-        await pool.open()
-        async with pool.connection() as conn:
-            print(f"Executing {len(statements)} statements...")
-            for i, stmt in enumerate(statements, 1):
-                try:
-                    await conn.execute(stmt)
-                    # Extract first line for logging
-                    first_line = stmt.strip().split("\n")[0][:60]
-                    print(f"  [{i}/{len(statements)}] ✓ {first_line}...")
-                except Exception as e:
-                    print(f"  [{i}/{len(statements)}] ✗ Error: {e}")
-                    # Continue with other statements (some may be CREATE IF NOT EXISTS)
-
-            await conn.commit()
-            print("\n✅ Database schema initialized successfully!")
+def main() -> None:
+    """Delegate schema initialization to the canonical Alembic entrypoint."""
+    init_brain = Path(__file__).with_name("init_brain.py")
+    sys.argv[0] = str(init_brain)
+    runpy.run_path(str(init_brain), run_name="__main__")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()

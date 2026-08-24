@@ -36,8 +36,7 @@ Rules:
    full-suite browsing, pasting entire green logs into the chat.
 3. On failure only, escalate once:
    `… pytest <same> --lf -q --tb=short` (then fix; do not keep re-running `-vv`).
-4. Ladder and when to widen:
-   [`.agents/skills/contextunity-acdd/references/testing.md`](.agents/skills/contextunity-acdd/references/testing.md).
+4. Ladder and when to widen: [docs/testing/verification-lanes.md](docs/testing/verification-lanes.md).
 5. Exact pre-push / live Postgres: `./scripts/hooks/pre-push` (or
    `CU_REQUIRE_LIVE=1 …`) as a **heavy** command — outside lean-ctx’s default
    shell timeout; poll every 60–120s. Inner `pytest passed` ≠ gate green.
@@ -46,18 +45,23 @@ Rules:
 
 ## Development workflow
 
-Method: global `acdd-flow` plus [`.acdd/kilo.yaml`](.acdd/kilo.yaml).
-ContextUnity guidance under [`.acdd/guidance/`](.acdd/guidance/) supplies
-pre-code evidence, testing, review, indexing, and handoff bindings.
+Start from the approved Planner architecture plan. The direct Terra `builder`
+implements the bounded slice and focused tests; direct read-only `reviewer`
+sessions inspect the frozen diff. Use [delivery readiness](docs/architecture/delivery-readiness.md),
+[type boundaries](docs/architecture/type-boundaries.md),
+[verification lanes](docs/testing/verification-lanes.md), and
+[independent review](docs/testing/independent-review.md) for their owned rules.
 
-`acdd-flow`'s coordinator orchestrates Build, Review, Test, Synthesis, and
-Handoff through the adapter's native Kilo role launches. The `acdd-kilo` plugin
-owns only the independent Contract verifier; it does not launch final
-reviewers or synthesis. Preserve each native review report and its
-single synthesized disposition. Details: [`.acdd/guidance/review.md`](.acdd/guidance/review.md).
-Do not require one Pi scope that also covers `../planner/` — that is
-`contract-verify` on the Planner side. Build write-set checks use this repo's
-git dirty paths under declared Inputs.
+Before a non-trivial production, migration, configuration, or test edit, load
+`contextunity-forge-mcp-tools`. Require its workspace identity gate and bounded
+owner/impact evidence; record a stale or timeout response as a coverage gap.
+Reviewers use the same skill for current-source and test evidence. Use a
+non-Forge fallback only when the required Forge evidence is unavailable and the
+gap is recorded.
+
+For a non-trivial code, schema, configuration, or test change, load
+global `code-quality`, then
+[`.agents/skills/code-quality/ADDON.md`](.agents/skills/code-quality/ADDON.md).
 
 Planner status and gates follow the workspace Planner routine. Do not broad-grep
 Planner for orientation. Never mine or sync ContextUnity source/docs into
@@ -74,9 +78,12 @@ staging or committing is explicitly authorized, load the shared
 closing review findings, then load
 `.agents/skills/close-review-findings/ADDON.md`. Load `agent-instructions`
 before changing agent guidance.
-For `deferred-final-test`, after implementation review converges load global
+For an independently authored contract-seam test, load global
 `test-contract-seam`, then
 [`.agents/skills/test-contract-seam/ADDON.md`](.agents/skills/test-contract-seam/ADDON.md).
+For a typed test-suite split, replacement, deduplication, or removal, load
+global `test-suite-refactor`, then
+[`.agents/skills/test-suite-refactor/ADDON.md`](.agents/skills/test-suite-refactor/ADDON.md).
 Repository-specific additions belong in `.agents/skills/<skill>/ADDON.md`; they
 must extend, not shadow, the global base skill.
 Run `./scripts/collect-llm-context.sh` after code/docs stabilize and before final
@@ -87,8 +94,7 @@ handoff.
 - Services import shared JSON/gRPC types from `contextunity.core.types` or
   `contextunity.core.sdk.types`. Follow
   [docs/architecture/type-boundaries.md](docs/architecture/type-boundaries.md)
-  and the ContextUnity adapter's `contract-boundaries.md` reference for
-  payload/typing seams.
+  for payload and typing seams.
 - Use `contextunity.core.narrowing` for bare-object narrowing and
   `contextunity.core.sdk.payload` for L3 payload keys. Run the runtime boundary
   guards in type-boundaries §8.1 after typing/security refactors.

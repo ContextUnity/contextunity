@@ -5,12 +5,11 @@ from __future__ import annotations
 import sqlite3
 import sys
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from uuid import uuid4
 
 from contextunity.core.cell_edges import CellEdgeRevisionContent, cell_edge_revision_content_hash
 
-from contextunity.brain.core.config.main import GraphEnrichmentConfig
 from contextunity.brain.core.exceptions import BrainStorageError
 from contextunity.brain.graph_enrichment import (
     GRAPH_ENRICHMENT_MAX_ATTEMPTS,
@@ -25,6 +24,8 @@ from contextunity.brain.graph_enrichment import (
     GraphEnrichmentTransition,
     ImmutableSourceRevisionSnapshot,
     graph_enrichment_semantic_digest,
+    has_concrete_graph_tenant,
+    has_valid_graph_enrichment_semantic_identity,
 )
 from contextunity.brain.graph_enrichment.errors import (
     DocumentGraphAuthorityRejected,
@@ -35,13 +36,16 @@ from contextunity.brain.graph_enrichment.errors import (
     GraphEnrichmentSourceNotCurrent,
     durable_graph_enrichment_error_code,
 )
-from contextunity.brain.graph_enrichment.extractor import validate_document_graph_batch
 
 from .connection import SqliteConnectionMixin
 from .source_lifecycle import insert_derived_document_graph_cells_in_transaction
 
 if TYPE_CHECKING:
-    from contextunity.brain._cell_edge_use_case import CellEdgeUseCase
+    from contextunity.brain._cell_edge_contracts import (
+        CellEdgeStoragePort,
+        DocumentGraphCellEdgeAuthority,
+        PreparedDocumentGraphCellEdgeCommand,
+    )
 
 
 def _reject_generic_published_transition(state: object) -> None:
@@ -100,7 +104,7 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
 
     @staticmethod
     def _job_from_row(row: sqlite3.Row) -> GraphEnrichmentJob:
-        return GraphEnrichmentJob.model_validate(
+        job = GraphEnrichmentJob.model_validate(
             {
                 "ref": {
                     "job_id": row["job_id"],
@@ -121,6 +125,11 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 "error_code": row["error_code"],
             }
         )
+        if not has_valid_graph_enrichment_semantic_identity(job.ref):
+            raise GraphEnrichmentSemanticConflict(
+                "graph job receipt has a divergent semantic identity"
+            )
+        return job
 
     @staticmethod
     def _lease_from_job(job: GraphEnrichmentJob) -> GraphEnrichmentLease:
@@ -165,6 +174,8 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
         """Append one strict semantic identity or return its exact replay receipt."""
         if not 0 <= retry_limit < GRAPH_ENRICHMENT_MAX_ATTEMPTS:
             raise GraphEnrichmentRetryExhausted("graph retry limit is outside the closed bound")
+        if not has_concrete_graph_tenant(request.tenant_id):
+            raise GraphEnrichmentSemanticConflict("graph request tenant is not concrete")
         semantic_digest = graph_enrichment_semantic_digest(request=request)
         conn: sqlite3.Connection | None = None
         try:
@@ -175,12 +186,13 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 (request.tenant_id, str(request.operation_id)),
             ).fetchone()
             if operation is not None:
-                if operation["semantic_digest"] != semantic_digest:
+                job = self._job_from_row(operation)
+                if job.ref.semantic_digest != semantic_digest:
                     raise GraphEnrichmentOperationConflict(
                         "graph operation replay has divergent semantic input"
                     )
                 conn.commit()
-                return self._job_from_row(operation).ref
+                return job.ref
             existing = conn.execute(
                 "SELECT * FROM graph_enrichment_jobs WHERE tenant_id = ? AND source_id = ? "
                 "AND source_revision_id = ? AND extractor_id = ? AND snapshot_digest = ?",
@@ -243,6 +255,8 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
             )
         if not 0 <= retry_limit < GRAPH_ENRICHMENT_MAX_ATTEMPTS:
             raise GraphEnrichmentRetryExhausted("graph retry limit is outside the closed bound")
+        if not has_concrete_graph_tenant(request.tenant_id):
+            raise GraphEnrichmentSemanticConflict("graph request tenant is not concrete")
         semantic_digest = graph_enrichment_semantic_digest(request=request)
         try:
             operation = transaction.execute(
@@ -250,11 +264,12 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 (request.tenant_id, str(request.operation_id)),
             ).fetchone()
             if operation is not None:
-                if operation["semantic_digest"] != semantic_digest:
+                job = self._job_from_row(operation)
+                if job.ref.semantic_digest != semantic_digest:
                     raise GraphEnrichmentOperationConflict(
                         "graph operation replay has divergent semantic input"
                     )
-                return self._job_from_row(operation).ref
+                return job.ref
             existing = transaction.execute(
                 "SELECT * FROM graph_enrichment_jobs WHERE tenant_id = ? AND source_id = ? "
                 "AND source_revision_id = ? AND extractor_id = ? AND snapshot_digest = ?",
@@ -302,6 +317,8 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
     ) -> tuple[GraphEnrichmentClaim, ...]:
         """Reap expired fences deterministically then claim a bounded ordered batch."""
         self._validate_claim_request(limit=limit, lease_ttl_seconds=lease_ttl_seconds)
+        if not has_concrete_graph_tenant(tenant_id):
+            raise GraphEnrichmentSemanticConflict("graph claim tenant is not concrete")
         retry_exhausted_code = durable_graph_enrichment_error_code(GraphEnrichmentRetryExhausted())
         lease_lost_code = durable_graph_enrichment_error_code(GraphEnrichmentLeaseLost())
         now = datetime.now(UTC)
@@ -314,14 +331,14 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 "UPDATE graph_enrichment_jobs SET state = 'failed', claimant_id = NULL, "
                 "lease_expires_at = NULL, error_code = ?, updated_at = datetime('now') "
                 "WHERE tenant_id = ? AND state IN ('claimed', 'publishing') "
-                "AND lease_expires_at <= ? AND attempt >= retry_limit",
+                "AND julianday(lease_expires_at) <= julianday(?) AND attempt >= retry_limit",
                 (retry_exhausted_code, tenant_id, now_value),
             )
             conn.execute(
                 "UPDATE graph_enrichment_jobs SET state = 'queued', attempt = attempt + 1, claimant_id = NULL, "
                 "lease_expires_at = NULL, error_code = ?, updated_at = datetime('now') "
                 "WHERE tenant_id = ? AND state IN ('claimed', 'publishing') "
-                "AND lease_expires_at <= ? AND attempt < retry_limit",
+                "AND julianday(lease_expires_at) <= julianday(?) AND attempt < retry_limit",
                 (lease_lost_code, tenant_id, now_value),
             )
             rows = conn.execute(
@@ -377,7 +394,7 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 "UPDATE graph_enrichment_jobs SET state = ?, attempt = attempt + CASE WHEN ? = 'queued' THEN 1 ELSE 0 END, claimant_id = ?, lease_expires_at = ?, "
                 "error_code = ?, updated_at = datetime('now') "
                 "WHERE tenant_id = ? AND job_id = ? AND state = ? AND claimant_id = ? "
-                "AND lease_epoch = ? AND lease_expires_at > ? RETURNING *",
+                "AND lease_epoch = ? AND julianday(lease_expires_at) > julianday(?) RETURNING *",
                 (
                     transition.state,
                     transition.state,
@@ -418,7 +435,7 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
             row = conn.execute(
                 "UPDATE graph_enrichment_jobs SET lease_expires_at = ?, updated_at = datetime('now') "
                 "WHERE tenant_id = ? AND job_id = ? AND state = ? AND claimant_id = ? "
-                "AND lease_epoch = ? AND lease_expires_at > ? RETURNING *",
+                "AND lease_epoch = ? AND julianday(lease_expires_at) > julianday(?) RETURNING *",
                 (
                     expires_at.isoformat(),
                     lease.tenant_id,
@@ -448,16 +465,10 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
         snapshot: ImmutableSourceRevisionSnapshot,
         batch: DerivedDocumentGraphBatch,
         lease: GraphEnrichmentLease,
-        cell_edges: CellEdgeUseCase,
-        config: GraphEnrichmentConfig,
+        authority: "DocumentGraphCellEdgeAuthority",
+        prepared_edges: "PreparedDocumentGraphCellEdgeCommand | None",
     ) -> None:
         """Atomically fence, persist, and publish one exact private graph batch."""
-        from contextunity.brain.graph_enrichment.publication import (
-            DocumentGraphCellEdgeAuthorityResolver,
-            document_graph_edge_request,
-        )
-
-        validate_document_graph_batch(snapshot=snapshot, batch=batch, config=config)
         if (
             lease.tenant_id != snapshot.tenant_id
             or lease.source_id != snapshot.source_id
@@ -466,7 +477,6 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
             raise GraphEnrichmentLeaseLost(
                 "document graph publication lease does not match its source snapshot"
             )
-        authority = DocumentGraphCellEdgeAuthorityResolver.resolve(snapshot=snapshot)
         conn: sqlite3.Connection | None = None
         try:
             conn = self._get_connection()
@@ -474,7 +484,7 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
             job = conn.execute(
                 "SELECT 1 FROM graph_enrichment_jobs WHERE tenant_id = ? AND job_id = ? "
                 "AND source_id = ? AND source_revision_id = ? AND state = 'publishing' "
-                "AND claimant_id = ? AND lease_epoch = ? AND lease_expires_at > ?",
+                "AND claimant_id = ? AND lease_epoch = ? AND julianday(lease_expires_at) > julianday(?)",
                 (
                     snapshot.tenant_id,
                     str(lease.job_id),
@@ -508,6 +518,10 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 raise DocumentGraphAuthorityRejected(
                     "document graph source authority changed before publication"
                 )
+            if prepared_edges is not None and prepared_edges.authority != authority:
+                raise DocumentGraphAuthorityRejected(
+                    "prepared document graph edge command does not match source authority"
+                )
             existing = conn.execute(
                 "SELECT batch_id FROM graph_enrichment_batches WHERE tenant_id = ? AND source_id = ? "
                 "AND source_revision_id = ? AND batch_digest = ?",
@@ -519,18 +533,25 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 ),
             ).fetchone()
             if existing is None:
-                insert_derived_document_graph_cells_in_transaction(
+                receipt = insert_derived_document_graph_cells_in_transaction(
                     transaction=conn, snapshot=snapshot, nodes=batch.nodes
                 )
-                result = await cell_edges.create_in_transaction_for_document_graph(
-                    transaction=conn,
-                    authority=authority,
-                    request=document_graph_edge_request(batch=batch),
-                )
-                if result.decision != "applied" or any(item.edge is None for item in result.items):
-                    raise DocumentGraphAuthorityRejected(
-                        "document graph edge publication was rejected"
+                result = None
+                if prepared_edges is not None:
+                    edge_storage = cast("CellEdgeStoragePort", self)
+                    result = (
+                        await edge_storage.create_prepared_document_graph_cell_edges_in_transaction(
+                            transaction=conn,
+                            prepared=prepared_edges,
+                            receipt=receipt,
+                        )
                     )
+                    if result.decision != "applied" or any(
+                        item.edge is None for item in result.items
+                    ):
+                        raise DocumentGraphAuthorityRejected(
+                            "document graph edge publication was rejected"
+                        )
                 batch_id = str(uuid4())
                 conn.execute(
                     "INSERT INTO graph_enrichment_batches (batch_id, tenant_id, source_id, "
@@ -550,6 +571,10 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 nodes = {node.source_local_node_key: node for node in batch.nodes}
                 edge_mappings: list[tuple[str, str, str, str, str, str, str, str, str, str]] = []
                 for index, edge in enumerate(batch.edges):
+                    if result is None:
+                        raise DocumentGraphAuthorityRejected(
+                            "document graph edge publication has no prepared command"
+                        )
                     projection = result.items[index].edge
                     if projection is None:
                         raise DocumentGraphAuthorityRejected(
@@ -619,7 +644,7 @@ class DocumentGraphStorageMixin(SqliteConnectionMixin):
                 "UPDATE graph_enrichment_jobs SET state = 'published', claimant_id = NULL, "
                 "lease_expires_at = NULL, error_code = NULL, updated_at = datetime('now') "
                 "WHERE tenant_id = ? AND job_id = ? AND state = 'publishing' AND claimant_id = ? "
-                "AND lease_epoch = ? AND lease_expires_at > ?",
+                "AND lease_epoch = ? AND julianday(lease_expires_at) > julianday(?)",
                 (
                     lease.tenant_id,
                     str(lease.job_id),

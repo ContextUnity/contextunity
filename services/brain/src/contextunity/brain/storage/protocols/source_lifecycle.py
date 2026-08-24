@@ -16,6 +16,7 @@ from contextunity.brain.graph_enrichment import (
     DerivedDocumentGraphNode,
     ImmutableSourceRevisionSnapshot,
 )
+from contextunity.brain.graph_enrichment._models import DerivedDocumentGraphCellReceipt
 from contextunity.brain.storage.protocols.graph_enrichment import GraphEnrichmentStorageProtocol
 
 
@@ -78,8 +79,8 @@ class CellSourceStorageProtocol(GraphEnrichmentStorageProtocol, Protocol):
         transaction: object,
         snapshot: ImmutableSourceRevisionSnapshot,
         nodes: tuple[DerivedDocumentGraphNode, ...],
-    ) -> None:
-        """Persist graph-owned derived Cells through the canonical lifecycle owner."""
+    ) -> DerivedDocumentGraphCellReceipt:
+        """Persist graph-owned Cells and return their exact immutable insertion receipt."""
         ...
 
 

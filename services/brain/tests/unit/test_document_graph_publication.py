@@ -2,26 +2,31 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
 from uuid import uuid4
 
 import pytest
+from contextunity.core.cell_source import (
+    CellSourceCommand,
+    CellSourceRecord,
+    CellSourceSubject,
+    KnowledgePresentation,
+    KnowledgeSourceRef,
+    NormalizationProfile,
+)
 
 from contextunity.brain.core.config import GraphEnrichmentConfig
 from contextunity.brain.graph_enrichment import (
     DerivedDocumentGraphBatch,
     DerivedDocumentGraphNode,
-    DocumentGraphAuthorityRejected,
     GraphEnrichmentBatchRejected,
+    GraphEnrichmentDisabled,
     GraphEnrichmentLease,
     GraphEnrichmentLeaseLost,
-    GraphUnavailable,
-    ImmutableSourceRevisionSnapshot,
-    SnapshotMember,
+    GraphEnrichmentRequest,
+    GraphEnrichmentTransition,
 )
 from contextunity.brain.graph_enrichment._models import document_graph_batch_canonical_bytes
 from contextunity.brain.graph_enrichment.extractor import extract_document_graph
@@ -32,84 +37,12 @@ from contextunity.brain.graph_enrichment.publication import (
 from contextunity.brain.storage.sqlite.connection import (
     _ClosingSqliteConnection,  # pyright: ignore[reportPrivateUsage]
 )
-from contextunity.brain.storage.sqlite.source_lifecycle import (
-    insert_derived_document_graph_cells_in_transaction,
-)
 from contextunity.brain.storage.sqlite.store import SqliteBrainStore
-
-if TYPE_CHECKING:
-    from contextunity.brain._cell_edge_use_case import CellEdgeUseCase
-
-
-def _snapshot(
-    *, visibility: Literal["user", "tenant"], owner: str | None
-) -> ImmutableSourceRevisionSnapshot:
-    content = "locked source"
-    return ImmutableSourceRevisionSnapshot(
-        tenant_id="tenant-a",
-        source_id=uuid4(),
-        source_revision_id=uuid4(),
-        source_owner_user_id=owner,
-        source_visibility=visibility,
-        scope_path="documents.private",
-        manifest_digest="sha256:" + "0" * 64,
-        members=(
-            SnapshotMember(
-                ordinal=0,
-                record_key="document:1",
-                content=content,
-                content_hash=sha256(content.encode()).hexdigest(),
-                manifest_cell_id=uuid4(),
-                scope_path="documents.private",
-                source_visibility=visibility,
-            ),
-        ),
-    )
-
-
-def test_resolver_preserves_private_owner() -> None:
-    authority = DocumentGraphCellEdgeAuthorityResolver.resolve(
-        snapshot=_snapshot(visibility="user", owner="user-a")
-    )
-
-    assert authority.tenant_id == "tenant-a"
-    assert authority.principal_id == (
-        f"document-graph-source-owner:{authority.source_id}:{authority.source_revision_id}"
-    )
-    assert authority.user_id == "user-a"
-    assert authority.project_id is None
-
-
-def test_resolver_maps_tenant_source_to_tenant_authority() -> None:
-    authority = DocumentGraphCellEdgeAuthorityResolver.resolve(
-        snapshot=_snapshot(visibility="tenant", owner="user-a")
-    )
-
-    assert authority.principal_id == (
-        f"document-graph-source-owner:{authority.source_id}:{authority.source_revision_id}"
-    )
-    assert authority.user_id == "user-a"
-    assert authority.cell_visibility == "tenant"
-
-
-@pytest.mark.parametrize("owner", [None, "*", "system", "project"])
-def test_resolver_rejects_absent_or_synthetic_owner(owner: str | None) -> None:
-    with pytest.raises(DocumentGraphAuthorityRejected):
-        DocumentGraphCellEdgeAuthorityResolver.resolve(
-            snapshot=_snapshot(visibility="tenant", owner=owner)
-        )
-
-
-class _NoWriteStorage:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    async def publish_fenced_in_transaction(self, **_kwargs: object) -> None:
-        self.calls += 1
+from unit.document_graph_publication_support import _NoWriteStorage, _RecordingStorage, _snapshot
 
 
 @pytest.mark.asyncio
-async def test_disabled_publication_returns_unavailable_without_storage_transaction() -> None:
+async def test_disabled_publication_returns_disabled_without_storage_transaction() -> None:
     snapshot = _snapshot(visibility="user", owner="user-a")
     node = DerivedDocumentGraphNode(
         source_local_node_key="r:" + sha256(b"document:1").hexdigest(),
@@ -165,7 +98,7 @@ async def test_disabled_publication_returns_unavailable_without_storage_transact
         lease=lease,
     )
 
-    assert result == GraphUnavailable()
+    assert isinstance(result, GraphEnrichmentDisabled)
     assert storage.calls == 0
 
 
@@ -231,8 +164,8 @@ async def test_sqlite_publication_rejects_mismatched_lease_before_connection(
             snapshot=snapshot,
             batch=batch,
             lease=lease,
-            cell_edges=cast("CellEdgeUseCase", object()),
-            config=config,
+            authority=DocumentGraphCellEdgeAuthorityResolver.resolve(snapshot=snapshot),
+            prepared_edges=None,
         )
 
 
@@ -268,61 +201,141 @@ def test_closing_sqlite_connection_preserves_body_failure_when_close_fails() -> 
     assert isinstance(error.value.__cause__, RuntimeError)
 
 
-def test_derived_cell_preserves_presentation_fields_in_canonical_storage(tmp_path: Path) -> None:
-    import sqlite3
-
+@pytest.mark.asyncio
+async def test_zero_edge_publication_skips_celledge_and_passes_no_prepared_command() -> None:
     snapshot = _snapshot(visibility="user", owner="user-a")
-    member = snapshot.members[0].model_copy(
-        update={
-            "title": "Source title",
-            "reference_label": "Source label",
-            "reference_locator": "https://example.test/source",
-            "reference_anchor": "section-1",
-        }
+    config = GraphEnrichmentConfig(enabled=True)
+    batch = extract_document_graph(snapshot=snapshot, config=config)
+    assert not batch.edges
+    storage = _RecordingStorage()
+    publication = DocumentGraphPublicationPort(
+        storage=storage,
+        cell_edges=None,
+        config=config,
     )
-    snapshot = snapshot.model_copy(update={"members": (member,)})
-    node = DerivedDocumentGraphNode(
-        source_local_node_key="r:" + sha256(b"document:1").hexdigest(),
-        cell_id=uuid4(),
-        cell_kind="document",
-        content=member.content,
-        content_hash=member.content_hash,
-        title=member.title,
-        reference_label=member.reference_label,
-        reference_locator=member.reference_locator,
-        reference_anchor=member.reference_anchor,
-        scope_path=snapshot.scope_path,
-        visibility="private",
+    lease = GraphEnrichmentLease(
+        job_id=uuid4(),
         tenant_id=snapshot.tenant_id,
         source_id=snapshot.source_id,
         source_revision_id=snapshot.source_revision_id,
-        record_key=member.record_key,
-        manifest_cell_id=member.manifest_cell_id,
-    )
-    connection = sqlite3.connect(tmp_path / "graph.sqlite3")
-    connection.execute(
-        "CREATE TABLE cells (id TEXT, tenant_id TEXT, user_id TEXT, cell_kind TEXT, source_type TEXT, "
-        "source_id TEXT, source_revision_id TEXT, source_record_key TEXT, source_ref TEXT, title TEXT, "
-        "content TEXT, struct_data TEXT, scope_path TEXT, content_hash TEXT, confidence REAL, visibility TEXT, updated_at TEXT)"
+        state="publishing",
+        lease_epoch=1,
+        claimant_id="brain-test",
+        expires_at=datetime(2026, 8, 13, tzinfo=UTC),
     )
 
-    insert_derived_document_graph_cells_in_transaction(
-        transaction=connection,
-        snapshot=snapshot,
-        nodes=(node,),
+    await publication.publish_fenced_in_transaction(snapshot=snapshot, batch=batch, lease=lease)
+
+    assert storage.calls == 1
+    assert storage.kwargs is not None
+    assert storage.kwargs["prepared_edges"] is None
+
+
+@pytest.mark.asyncio
+async def test_sqlite_zero_edge_publication_atomically_persists_cells_batch_mapping_head_and_job(
+    tmp_path: Path,
+) -> None:
+    store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"))
+    command = CellSourceCommand(
+        operation_id=uuid4(),
+        subject=CellSourceSubject(tenant_id="tenant-a", user_id="user-a"),
+        expected_revision_id=None,
+        source=KnowledgeSourceRef(source_key="document-graph-source"),
+        scope_path="documents.private",
+        visibility="user",
+        normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
+        records=(
+            CellSourceRecord(
+                record_key="document:1",
+                search_text="locked source",
+                presentation=KnowledgePresentation(filename="source.txt"),
+            ),
+        ),
+    )
+    source = await store.apply_cell_source_command(command=command, producer_source_type="manual")
+    snapshot = await store.read_immutable_source_revision(
+        tenant_id="tenant-a",
+        source_id=source.source_id,
+        source_revision_id=source.revision_id,
+    )
+    config = GraphEnrichmentConfig(enabled=True)
+    batch = extract_document_graph(snapshot=snapshot, config=config)
+    assert not batch.edges
+    job = await store.enqueue_graph_enrichment(
+        request=GraphEnrichmentRequest(
+            tenant_id=snapshot.tenant_id,
+            source_id=snapshot.source_id,
+            source_revision_id=snapshot.source_revision_id,
+            operation_id=uuid4(),
+            snapshot_digest=snapshot.snapshot_digest(),
+        ),
+        retry_limit=0,
+    )
+    [claim] = await store.claim_graph_enrichment_jobs(
+        tenant_id=snapshot.tenant_id,
+        limit=1,
+        claimant_id="brain-test",
+        lease_ttl_seconds=60,
+    )
+    await store.transition_graph_enrichment_job(
+        transition=GraphEnrichmentTransition(
+            tenant_id=snapshot.tenant_id,
+            job_id=job.job_id,
+            expected_state="claimed",
+            claimant_id=claim.lease.claimant_id,
+            lease_epoch=claim.lease.lease_epoch,
+            state="publishing",
+        )
+    )
+    lease = GraphEnrichmentLease(
+        job_id=job.job_id,
+        tenant_id=snapshot.tenant_id,
+        source_id=snapshot.source_id,
+        source_revision_id=snapshot.source_revision_id,
+        state="publishing",
+        lease_epoch=claim.lease.lease_epoch,
+        claimant_id=claim.lease.claimant_id,
+        expires_at=claim.lease.expires_at,
     )
 
-    title, struct_data = connection.execute("SELECT title, struct_data FROM cells").fetchone()
-    connection.close()
-    assert title == member.title
-    assert json.loads(struct_data) == {
-        "manifest_cell_id": str(member.manifest_cell_id),
-        "reference_anchor": member.reference_anchor,
-        "reference_label": member.reference_label,
-        "reference_locator": member.reference_locator,
-        "source_id": str(snapshot.source_id),
-        "source_local_node_key": node.source_local_node_key,
-        "source_record_key": member.record_key,
-        "source_revision_id": str(snapshot.source_revision_id),
-        "title": member.title,
-    }
+    await DocumentGraphPublicationPort(
+        storage=store,
+        cell_edges=None,
+        config=config,
+    ).publish_fenced_in_transaction(snapshot=snapshot, batch=batch, lease=lease)
+
+    connection = store._get_connection()
+    try:
+        [row] = connection.execute(
+            "SELECT batch_id FROM graph_enrichment_heads WHERE tenant_id = ? AND source_id = ?",
+            (snapshot.tenant_id, str(snapshot.source_id)),
+        ).fetchall()
+        batch_id = row["batch_id"]
+        [batch_cells] = connection.execute(
+            "SELECT COUNT(*) AS count FROM graph_enrichment_batch_cells WHERE batch_id = ?",
+            (batch_id,),
+        ).fetchall()
+        [batches] = connection.execute(
+            "SELECT COUNT(*) AS count FROM graph_enrichment_batches WHERE batch_id = ?",
+            (batch_id,),
+        ).fetchall()
+        [batch_edges] = connection.execute(
+            "SELECT COUNT(*) AS count FROM graph_enrichment_batch_edges WHERE batch_id = ?",
+            (batch_id,),
+        ).fetchall()
+        [derived_cells] = connection.execute(
+            "SELECT COUNT(*) AS count FROM cells WHERE tenant_id = ? AND source_type = 'document_graph'",
+            (snapshot.tenant_id,),
+        ).fetchall()
+        [published_job] = connection.execute(
+            "SELECT state FROM graph_enrichment_jobs WHERE job_id = ?",
+            (str(job.job_id),),
+        ).fetchall()
+    finally:
+        connection.close()
+
+    assert batch_cells["count"] == 1
+    assert batches["count"] == 1
+    assert batch_edges["count"] == 0
+    assert derived_cells["count"] == 1
+    assert published_job["state"] == "published"

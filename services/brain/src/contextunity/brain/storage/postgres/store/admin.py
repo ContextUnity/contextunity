@@ -61,7 +61,7 @@ def _trace_payload(row: JsonDict) -> JsonDict:
         "payload_digest": str(row.get("payload_digest") or ""),
         "terminal_status": str(row.get("terminal_status") or ""),
         "terminal_reason": str(row.get("terminal_reason") or ""),
-        "trace_schema_version": str(row.get("trace_schema_version") or "legacy_v0"),
+        "trace_schema_version": str(row.get("trace_schema_version") or "v1"),
         "prompt_evidence": row.get("prompt_evidence") or [],
         "steps": row.get("steps") or [],
         "created_at": str(row.get("created_at") or ""),
@@ -98,7 +98,7 @@ class PostgresAdminOps:
         self._storage = storage
 
     async def list_tenants(self) -> list[JsonDict]:
-        async with await self._storage.tenant_connection("*", user_id="*") as conn:
+        async with await self._storage.admin_connection() as conn:
             rows = await fetch_all(
                 conn,
                 """
@@ -159,7 +159,7 @@ class PostgresAdminOps:
         """
         count_query = f"SELECT COUNT(*) AS total FROM execution_traces {where}"
 
-        async with await self._storage.tenant_connection("*", user_id="*") as conn:
+        async with await self._storage.admin_connection() as conn:
             rows = await fetch_all(conn, query, qparams)
             count_rows = await fetch_all(
                 conn,
@@ -180,7 +180,7 @@ class PostgresAdminOps:
             conditions.append("tenant_id = %(tenant_id)s")
             qparams["tenant_id"] = tenant_id
         where = " AND ".join(conditions)
-        async with await self._storage.tenant_connection("*", user_id="*") as conn:
+        async with await self._storage.admin_connection() as conn:
             rows = await fetch_all(
                 conn,
                 f"""
@@ -213,7 +213,7 @@ class PostgresAdminOps:
         tenant_clause = "AND tenant_id = %(tenant_id)s" if tenant_id else ""
 
         filter_options: JsonDict = {}
-        async with await self._storage.tenant_connection("*", user_id="*") as conn:
+        async with await self._storage.admin_connection() as conn:
             for col, key in cols:
                 query = (
                     f"SELECT DISTINCT {col} FROM execution_traces "
@@ -245,12 +245,12 @@ class PostgresAdminOps:
             ORDER BY created_at DESC
             LIMIT 200
         """
-        async with await self._storage.tenant_connection("*", user_id="*") as conn:
+        async with await self._storage.admin_connection() as conn:
             rows = await fetch_all(conn, query, qparams)
         return [_trace_payload(row) for row in rows]
 
     async def get_trace_tenant(self, trace_id: str) -> str | None:
-        async with await self._storage.tenant_connection("*", user_id="*") as conn:
+        async with await self._storage.admin_connection() as conn:
             rows = await fetch_all(
                 conn,
                 "SELECT tenant_id FROM execution_traces WHERE id::text = %(trace_id)s LIMIT 1",
@@ -284,7 +284,7 @@ class PostgresAdminOps:
             ORDER BY created_at DESC
             LIMIT %(limit)s
         """
-        async with await self._storage.tenant_connection("*", user_id="*") as conn:
+        async with await self._storage.admin_connection() as conn:
             rows = await fetch_all(conn, query, qparams)
 
         return [
@@ -335,7 +335,7 @@ class PostgresAdminOps:
             ORDER BY status
         """
 
-        async with await self._storage.tenant_connection("*", user_id="*") as conn:
+        async with await self._storage.admin_connection() as conn:
             conversation_rows = await fetch_all(conn, conversation_query, qparams)
             cells_rows = await fetch_all(conn, cells_query, qparams)
             source_rows = await fetch_all(conn, source_query, qparams)
@@ -379,7 +379,7 @@ class PostgresAdminOps:
             FROM execution_traces
             {where}
         """
-        async with await self._storage.tenant_connection("*", user_id="*") as conn:
+        async with await self._storage.admin_connection() as conn:
             rows = await fetch_all(conn, query, qparams)
 
         row = first_row(rows) or {}
@@ -416,7 +416,7 @@ class PostgresAdminOps:
         def _where() -> str:
             return f"WHERE {tcond}" if tcond else ""
 
-        async with await self._storage.tenant_connection("*", user_id="*") as conn:
+        async with await self._storage.admin_connection() as conn:
             rows = await fetch_all(
                 conn,
                 f"SELECT COUNT(*) AS n FROM execution_traces {_where()}",

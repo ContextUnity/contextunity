@@ -9,7 +9,11 @@ class SynapsesPostgresParityMixin:
     """Same Synapse contract against live Postgres (BRAIN_TEST_DSN)."""
 
     @pytest.mark.asyncio
-    async def test_record_query_update_round_trip(self, postgres_store):
+    @pytest.mark.parametrize(
+        "graph_run_id",
+        ("parity-run", "550e8400-e29b-41d4-a716-446655440000"),
+    )
+    async def test_record_query_update_round_trip(self, postgres_store, graph_run_id: str):
         import uuid
 
         tenant = f"synapse-parity-{uuid.uuid4().hex[:8]}"
@@ -17,6 +21,21 @@ class SynapsesPostgresParityMixin:
             tenant_id=tenant,
             agent_id="agent-1",
             action_type="tool_call",
+            action_data={"tool": "search"},
+            action_data_ref="artifact://action-data",
+            thought_trace_ref="artifact://thought-trace",
+            content_hash="sha256:synapse-parity",
+            graph_name="parity-graph",
+            graph_run_id=graph_run_id,
+            node_id="node-1",
+            node_name="Research",
+            scope_path="parity.synapses",
+            context_summary="search context",
+            client_id="parity-client",
+            fault_class="agent_fault",
+            q_hypothesis=0.7,
+            q_relevance=0.6,
+            metadata={"source": "parity"},
             q_action=0.8,
         )
         assert recorded["q_composite"] is not None
@@ -24,12 +43,81 @@ class SynapsesPostgresParityMixin:
         results = await postgres_store.query_synapses(tenant_id=tenant, min_q=0.0)
         assert len(results) == 1
         assert results[0]["id"] == recorded["id"]
+        assert results[0]["agent_id"] == "agent-1"
+        assert results[0]["graph_name"] == "parity-graph"
+        assert results[0]["graph_run_id"] == graph_run_id
+        assert results[0]["node_id"] == "node-1"
+        assert results[0]["node_name"] == "Research"
+        assert results[0]["action_type"] == "tool_call"
+        assert results[0]["action_data"] == {"tool": "search"}
+        assert results[0]["action_data_ref"] == "artifact://action-data"
+        assert results[0]["context_summary"] == "search context"
+        assert results[0]["thought_trace_ref"] == "artifact://thought-trace"
+        assert results[0]["content_hash"] == "sha256:synapse-parity"
+        assert results[0]["client_id"] == "parity-client"
+        assert results[0]["node_role"] == "worker"
+        assert results[0]["fault_class"] == "agent_fault"
+        assert results[0]["status"] == "active"
+        assert results[0]["q_action"] == 0.8
+        assert results[0]["q_hypothesis"] == 0.7
+        assert results[0]["q_relevance"] == 0.6
+        assert results[0]["q_composite"] == recorded["q_composite"]
+        assert results[0]["scope_path"] == "parity.synapses"
+        assert results[0]["metadata"] == {"source": "parity"}
+        assert results[0]["created_at"] == recorded["created_at"]
+        assert results[0]["updated_at"] == recorded["updated_at"]
 
         updated = await postgres_store.update_synapse_q(
-            tenant_id=tenant, synapse_id=recorded["id"], q_action=0.95
+            tenant_id=tenant,
+            synapse_id=recorded["id"],
+            q_action=0.95,
+            metadata_patch={"merged": True},
         )
         assert updated is not None
         assert updated["q_action"] == 0.95
+        merged = await postgres_store.query_synapses(tenant_id=tenant, min_q=0.0)
+        assert merged[0]["metadata"] == {"source": "parity", "merged": True}
+
+    @pytest.mark.asyncio
+    async def test_query_returns_null_for_unset_optional_fields(self, postgres_store):
+        import uuid
+
+        tenant = f"synapse-defaults-{uuid.uuid4().hex[:8]}"
+        await postgres_store.record_synapse(
+            tenant_id=tenant,
+            agent_id="agent-1",
+            action_type="tool_call",
+        )
+
+        row = (await postgres_store.query_synapses(tenant_id=tenant, min_q=0.0))[0]
+        assert row["context_summary"] is None
+        assert row["client_id"] is None
+
+    @pytest.mark.asyncio
+    async def test_update_q_metadata_patch_without_key_does_not_create_event_ledger(
+        self, postgres_store
+    ):
+        """An ordinary metadata patch must not fabricate reward-event state."""
+        import uuid
+
+        tenant = f"synapse-metadata-{uuid.uuid4().hex[:8]}"
+        recorded = await postgres_store.record_synapse(
+            tenant_id=tenant,
+            agent_id="a",
+            action_type="x",
+            metadata={"existing": "keep"},
+        )
+
+        updated = await postgres_store.update_synapse_q(
+            tenant_id=tenant,
+            synapse_id=recorded["id"],
+            metadata_patch={"reviewed_by": "admin"},
+        )
+
+        assert updated is not None
+        metadata = (await postgres_store.query_synapses(tenant_id=tenant, min_q=0.0))[0]["metadata"]
+        assert metadata == {"existing": "keep", "reviewed_by": "admin"}
+        assert "processed_reward_events" not in metadata
 
     @pytest.mark.asyncio
     async def test_tenant_isolation(self, postgres_store):

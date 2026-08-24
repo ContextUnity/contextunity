@@ -277,6 +277,66 @@ async def test_search_cells_returns_typed_gate_off_result() -> None:
         result.require_applied()
 
 
+@pytest.mark.asyncio
+async def test_query_synapses_preserves_nullable_wire_fields() -> None:
+    from contextunity.core import contextunit_pb2
+    from contextunity.core.sdk.clients.brain.synapses import SynapseMixin
+    from contextunity.core.sdk.contextunit import ContextUnit
+
+    class _Stub:
+        async def QuerySynapses(self, _request: object, *, metadata: object):
+            del metadata
+            yield ContextUnit(
+                payload={
+                    "id": "550e8400-e29b-41d4-a716-446655440000",
+                    "agent_id": "agent-1",
+                    "action_type": "tool_call",
+                    "action_data": {},
+                    "node_role": "worker",
+                    "status": "active",
+                    "q_action": 0.5,
+                    "q_hypothesis": 0.5,
+                    "q_relevance": 0.5,
+                    "q_composite": 0.5,
+                    "metadata": {},
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-01T00:00:00Z",
+                    "graph_name": None,
+                    "graph_run_id": None,
+                    "node_id": None,
+                    "node_name": None,
+                    "action_data_ref": None,
+                    "context_summary": None,
+                    "thought_trace_ref": None,
+                    "content_hash": None,
+                    "client_id": None,
+                    "fault_class": None,
+                    "scope_path": None,
+                }
+            ).to_protobuf(contextunit_pb2)
+
+    client = SynapseMixin()
+    client._stub = _Stub()
+    client._cu_pb2 = contextunit_pb2
+    client._get_metadata = lambda: ()
+
+    record = (await client.query_synapses(min_q=0.0))[0]
+    for field in (
+        "graph_name",
+        "graph_run_id",
+        "node_id",
+        "node_name",
+        "action_data_ref",
+        "context_summary",
+        "thought_trace_ref",
+        "content_hash",
+        "client_id",
+        "fault_class",
+        "scope_path",
+    ):
+        assert record.get(field) is None
+
+
 def test_legacy_search_cells_policy_facade_is_removed() -> None:
     from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
 

@@ -18,7 +18,11 @@ from contextunity.brain.core.exceptions import (
     SourceOperationConflictError,
     StaleSourceRevisionError,
 )
-from contextunity.brain.graph_enrichment import GraphEnrichmentRequest
+from contextunity.brain.graph_enrichment import (
+    GraphEnrichmentRequest,
+    graph_source_owner_eligibility,
+)
+from contextunity.brain.graph_enrichment.errors import GraphEnrichmentSnapshotRejected
 from contextunity.brain.source_lifecycle import (
     cell_kind_for_command,
     cell_visibility_for_command,
@@ -358,24 +362,30 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                 },
             )
             if graph_enrichment_retry_limit is not None:
-                snapshot = accepted_revision_snapshot(
-                    command=command,
-                    source_id=source_id,
-                    revision_id=revision_id,
-                    manifest_hash=manifest_hash(cell_rows),
-                    cell_rows=cell_rows,
-                )
-                await self.enqueue_graph_enrichment_in_transaction(
-                    transaction=conn,
-                    request=GraphEnrichmentRequest(
-                        tenant_id=snapshot.tenant_id,
-                        source_id=snapshot.source_id,
-                        source_revision_id=snapshot.source_revision_id,
-                        operation_id=command.operation_id,
-                        snapshot_digest=snapshot.snapshot_digest(),
-                    ),
-                    retry_limit=graph_enrichment_retry_limit,
-                )
+                owner_eligibility = graph_source_owner_eligibility(command.subject.user_id)
+                if owner_eligibility == "invalid":
+                    raise GraphEnrichmentSnapshotRejected(
+                        "source graph trigger requires a concrete source owner"
+                    )
+                if owner_eligibility == "eligible":
+                    snapshot = accepted_revision_snapshot(
+                        command=command,
+                        source_id=source_id,
+                        revision_id=revision_id,
+                        manifest_hash=manifest_hash(cell_rows),
+                        cell_rows=cell_rows,
+                    )
+                    await self.enqueue_graph_enrichment_in_transaction(
+                        transaction=conn,
+                        request=GraphEnrichmentRequest(
+                            tenant_id=snapshot.tenant_id,
+                            source_id=snapshot.source_id,
+                            source_revision_id=snapshot.source_revision_id,
+                            operation_id=command.operation_id,
+                            snapshot_digest=snapshot.snapshot_digest(),
+                        ),
+                        retry_limit=graph_enrichment_retry_limit,
+                    )
             return CellSourceResult(
                 outcome=outcome,
                 source_id=uuid.UUID(source_id),

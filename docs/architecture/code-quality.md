@@ -35,7 +35,8 @@ A change is **not** complete when only unit tests for a pure helper pass. Comple
 ### Agent enforcement
 
 - Prefer leaving a task **open** over a false green milestone.
-- The `contextunity-acdd` adapter, generic `tdd`, and the `type-validation`, `security-implementation`, and `handoff` skills must treat the checklist above as part of their exit criteria.
+- The direct `builder`, `type-validation`, `security-implementation`, and
+  `handoff` skills must treat the checklist above as part of their exit criteria.
 - Workspace and monorepo `AGENTS.md` restate this rule; if chat pressure conflicts with DoD, **DoD wins**.
 
 ---
@@ -74,5 +75,6 @@ All Pydantic models defined or modified within ContextUnity must conform to thes
 ## 4. Tooling & Conformance Checks
 
 - **Linter**: Python code must format and lint cleanly under `ruff` with standard configurations.
-- **Type boundaries**: Follow [type-boundaries.md](type-boundaries.md) and the ContextUnity ACDD contract-boundaries reference (design) → **`type-validation`** skill (toolchain). Tier checklists: [services/router/AGENTS.md](../../services/router/AGENTS.md), [packages/core/AGENTS.md](../../packages/core/AGENTS.md), and each `services/*/AGENTS.md` / `extensions/*/AGENTS.md`. Public summary: [website Code Quality & Types](https://cu.core.dev/development/code-quality/) (`website/src/content/docs/development/code-quality.md`).
+- **Type boundaries**: Follow [type-boundaries.md](type-boundaries.md) and
+  **`type-validation`**. Tier checklists: [services/router/AGENTS.md](../../services/router/AGENTS.md), [packages/core/AGENTS.md](../../packages/core/AGENTS.md), and each `services/*/AGENTS.md` / `extensions/*/AGENTS.md`. Public summary: [website Code Quality & Types](https://cu.core.dev/development/code-quality/) (`website/src/content/docs/development/code-quality.md`).
 - **Imports Boundary Test**: Global package import boundaries are automatically validated by conformance checks. Run `pytest tests/test_architecture_conformance.py` to ensure no service imports extensions or crosses boundary seams.

@@ -4,34 +4,28 @@ from __future__ import annotations
 
 import logging
 from abc import ABC
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from contextunity.core import get_contextunit_logger
 from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 
+from contextunity.brain.core.exceptions import BrainStorageError
 from contextunity.brain.embedding_space import DEFAULT_EMBEDDING_DIMENSION
+from contextunity.brain.storage.tenant_context import require_concrete_tenant_id
 
-from ...user_facts_guard import guard_and_drop_postgres_user_facts
-from .._schema_braincell_hashes import validate_braincell_hashes
+from ..._braincell_hash_rows import validate_persisted_braincell_hash_rows
 from ..models import BrainStorageInterface
-from ..schema import (
-    build_cell_source_bootstrap_backfill_sql,
-    build_column_backfill_sql,
-    build_document_clean_start_preflight_sql,
-    build_extension_sql,
-    build_graph_enrichment_batch_schema_validation_sql,
-    build_graph_enrichment_schema_validation_sql,
-    build_preflight_rename_sql,
-    build_rls_sql,
-    build_schema_sql,
-)
+from ..schema import catalog_validation_query, validate_catalog_snapshot
 
 logger = get_contextunit_logger(__name__)
 
 # psycopg.pool emits WARNING per pool-worker on every connection issue;
 # one error-level message is enough — suppress repetitive warnings.
 get_contextunit_logger("psycopg.pool").setLevel(logging.ERROR)
+
+__all__ = ("PostgresStoreBase",)
 
 
 class PostgresStoreBase(BrainStorageInterface, ABC):
@@ -122,33 +116,46 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
         and reverts automatically on COMMIT/ROLLBACK.
 
         Args:
-            tenant_id: Project/tenant ID. Use '*' for admin access.
+            tenant_id: Concrete project/tenant ID.
             user_id: Optional user ID for intra-tenant isolation.
         """
-        from contextlib import asynccontextmanager
+        concrete_tenant_id = require_concrete_tenant_id(tenant_id)
+        from .helpers import set_tenant_context
+
+        async def establish_context(conn: AsyncConnection[object]) -> None:
+            await set_tenant_context(
+                conn,
+                concrete_tenant_id,
+                user_id,
+                search_path=self._rls_search_path(),
+            )
+
+        return self._connection_with_context(establish_context)
+
+    async def admin_connection(self) -> AbstractAsyncContextManager[AsyncConnection[object]]:
+        """Return the explicit privileged connection for authorized admin operations."""
+        from .helpers import set_admin_context
+
+        async def establish_context(conn: AsyncConnection[object]) -> None:
+            await set_admin_context(conn, search_path=self._rls_search_path())
+
+        return self._connection_with_context(establish_context)
+
+    def _rls_search_path(self) -> str:
+        """Return the trusted, transaction-local search path for RLS operations."""
+        return '"' + self._schema.replace('"', '""') + '", public'
+
+    def _connection_with_context(
+        self,
+        establish_context: Callable[[AsyncConnection[object]], Awaitable[None]],
+    ) -> AbstractAsyncContextManager[AsyncConnection[object]]:
+        """Yield a transaction-scoped connection after authority is established."""
 
         @asynccontextmanager
-        async def _ctx():
-            """ctx."""
+        async def _ctx() -> AsyncGenerator[AsyncConnection[object]]:
             pool = await self._get_pool()
             async with pool.connection() as conn:
-                # Fail closed: if the RLS role/tenant context cannot be
-                # established, the operation must not proceed with only
-                # application-level filtering (a missing 'brain_app' role
-                # is tolerated inside set_tenant_context with a warning).
-                from .helpers import set_tenant_context
-
-                # SET LOCAL ROLE may replace a connection's configured search
-                # path. Reassert the trusted store schema in the same transaction-
-                # local config call as tenant/user to avoid another round-trip.
-                quoted_schema = '"' + self._schema.replace('"', '""') + '"'
-                await set_tenant_context(
-                    conn,
-                    tenant_id,
-                    user_id,
-                    search_path=f"{quoted_schema}, public",
-                )
-
+                await establish_context(conn)
                 try:
                     yield conn
                 except BaseException as primary:
@@ -175,144 +182,54 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
         self,
         *,
         vector_dim: int = DEFAULT_EMBEDDING_DIMENSION,
-        allow_canonical_lifecycle_bootstrap: bool = False,
     ) -> None:
-        """Verify the migration-owned schema, with an explicit test bootstrap.
-
-        Production startup creates no tables, columns, constraints, or policies;
-        Alembic migration 0031 must have completed first. The opt-in bootstrap
-        path retains the historical DDL sequence for isolated test databases.
-
-        Args:
-            vector_dim: Embedding vector dimension (must match embedder output)
-            allow_canonical_lifecycle_bootstrap: Explicit development/test-only
-                escape hatch. Production startup requires Alembic 0031 and
-                leaves canonical lifecycle DDL to that migration.
-        """
-
+        """Verify the sole migration-owned Brain v1 schema."""
+        # Reject incompatible runtime configuration before opening a pool.
+        _ = catalog_validation_query(vector_dimension=vector_dim)
         self._vector_dim = vector_dim
         pool = await self._get_pool()
         async with pool.connection() as conn:
-            # Provisioning starts in autocommit because extension installation
-            # may require it; the breaking preflight opens its own atomic block.
-            await conn.set_autocommit(True)
             try:
-                # 1. Ensure schema namespace exists
-                _ = await conn.execute(
-                    sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(self._schema))
-                )
-
-                # 2. Set search_path before the read-only clean-start preflight.
-                _ = await conn.execute(
-                    sql.SQL("SET search_path TO {}, public").format(sql.Identifier(self._schema))
-                )
-
-                # This must precede extensions, preflight renames, backfills,
-                # and schema DDL: canonical document lifecycle has no legacy
-                # adoption or migration path.
-                _ = await conn.execute(
-                    build_document_clean_start_preflight_sql(
-                        allow_existing_canonical_lifecycle=True,
-                        require_canonical_lifecycle=not allow_canonical_lifecycle_bootstrap,
-                    ).encode()
-                )
-
-                if not allow_canonical_lifecycle_bootstrap:
-                    _ = await conn.execute(build_graph_enrichment_schema_validation_sql().encode())
-                    _ = await conn.execute(
-                        build_graph_enrichment_batch_schema_validation_sql().encode()
+                # The validator must be database-enforced read-only, not merely
+                # an inspected SELECT string. Always roll it back on success too.
+                _ = await conn.execute("BEGIN READ ONLY")
+                schema_result = await conn.execute("SELECT to_regnamespace(%s)", (self._schema,))
+                if await schema_result.fetchone() == (None,):
+                    raise BrainStorageError(
+                        "Brain schema requires the v1 baseline Alembic revision"
                     )
-                    logger.info(
-                        "Schema verification complete: canonical lifecycle and graph jobs are migrated"
-                    )
-                    return
-
-                # 3. Extensions (require superuser — graceful if pre-provisioned)
-                for ext_stmt in build_extension_sql():
-                    try:
-                        _ = await conn.execute(ext_stmt.encode())
-                    except Exception as ext_err:
-                        logger.warning(
-                            (
-                                "Cannot create extension (needs superuser): %s — "
-                                "ensure extensions are pre-provisioned"
-                            ),
-                            ext_err,
-                        )
-
-                # 4. CP-1 breaking preflight: rename legacy physical names to
-                # canonical names before any CREATE TABLE IF NOT EXISTS runs.
-                # Not wrapped in try/except — a failure here must fail startup
-                # (fail closed) rather than leave a half-migrated schema.
-                # PostgreSQL DDL is transactional. Keep the complete runtime
-                # preflight in one transaction so any late collision or malformed
-                # legacy row rolls back every earlier rename.
-                async with conn.transaction():
-                    for stmt in build_preflight_rename_sql():
-                        _ = await conn.execute(stmt.encode())
-
-                await guard_and_drop_postgres_user_facts(conn)
-
-                # 5. Existing pre-Wave Cells tables must gain lifecycle
-                # columns before the DDL below creates indexes/FKs naming them.
-                for stmt in build_cell_source_bootstrap_backfill_sql():
-                    _ = await conn.execute(stmt.encode())
-
-                # 6. Run all DDL statements (all use IF NOT EXISTS)
-                statements = build_schema_sql(vector_dim=vector_dim)
-                for stmt in statements:
-                    _ = await conn.execute(stmt.encode())
-
-                # 7. Remaining column backfill + constraint upgrades
-                # Handles columns/constraints added in code but missing
-                # from tables that already existed on disk.
-                for stmt in build_column_backfill_sql():
-                    try:
-                        _ = await conn.execute(stmt.encode())
-                    except Exception as backfill_err:
-                        if any(
-                            constraint in stmt
-                            for constraint in (
-                                "cells_visibility_check",
-                                "cells_cell_kind_check",
-                                "cells_source_type_check",
-                            )
-                        ):
-                            raise
-                        logger.warning("Column backfill skipped: %s", backfill_err)
-
-                # 7. Fail closed on pre-canonical durable hashes, then make
-                # null hashes structurally impossible for subsequent writers.
-                async with conn.transaction():
-                    _ = await conn.execute(
-                        "SELECT set_config('app.current_tenant', '*', true), "
-                        "set_config('app.current_user', '*', true)"
-                    )
-                    await validate_braincell_hashes(conn)
-                    _ = await conn.execute(
-                        b"ALTER TABLE cells ALTER COLUMN content_hash SET NOT NULL"
-                    )
-
-                # 8. Apply Row-Level Security policies (tenant isolation)
-                # RLS is defence-in-depth — even if app-level checks are
-                # bypassed, PostgreSQL blocks cross-tenant data access.
-                for stmt in build_rls_sql():
-                    _ = await conn.execute(stmt.encode())
-
-                _ = await conn.execute(build_graph_enrichment_schema_validation_sql().encode())
                 _ = await conn.execute(
-                    build_graph_enrichment_batch_schema_validation_sql().encode()
+                    sql.SQL("SET LOCAL search_path TO {}, public").format(
+                        sql.Identifier(self._schema)
+                    )
                 )
+                result = await conn.execute(
+                    catalog_validation_query(vector_dimension=vector_dim).encode()
+                )
+                row = await result.fetchone()
+                if row is None or not isinstance(row[0], str):
+                    raise BrainStorageError("PostgreSQL v1 catalog query returned no snapshot")
+                validate_catalog_snapshot(
+                    row[0], vector_dimension=vector_dim, schema_name=self._schema
+                )
+                hash_rows = await (
+                    await conn.execute(
+                        "SELECT tenant_id, user_id, cell_kind, source_type, content, "
+                        "struct_data::text, content_hash FROM cells"
+                    )
+                ).fetchall()
+                validate_persisted_braincell_hash_rows(hash_rows)
 
                 logger.info(
-                    "Schema ensured: %s (core=yes, rls=yes)",
+                    "Schema verification complete: %s (v1 baseline)",
                     self._schema,
                 )
             except Exception:
                 logger.error("Failed to ensure schema '%s'", self._schema, exc_info=True)
                 raise
             finally:
-                await conn.set_autocommit(False)
+                if not conn.closed:
+                    await conn.rollback()
 
     async def close(self) -> None:
         """Close the connection pool."""

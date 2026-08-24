@@ -6,7 +6,7 @@ from abc import ABC
 from collections.abc import Callable, Mapping
 from functools import wraps
 from types import CoroutineType
-from typing import TYPE_CHECKING, Any, ParamSpec, TypeGuard, TypeVar
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeGuard, TypeVar, cast
 from uuid import uuid4
 
 from contextunity.core.cell_edges import CellEdgeRevisionContent, cell_edge_revision_content_hash
@@ -15,7 +15,6 @@ from psycopg import AsyncConnection, ProgrammingError
 from psycopg import Error as PsycopgError
 from psycopg_pool import PoolTimeout
 
-from contextunity.brain.core.config.main import GraphEnrichmentConfig
 from contextunity.brain.core.exceptions import BrainStorageError
 from contextunity.brain.graph_enrichment import (
     GRAPH_ENRICHMENT_MAX_ATTEMPTS,
@@ -30,6 +29,8 @@ from contextunity.brain.graph_enrichment import (
     GraphEnrichmentTransition,
     ImmutableSourceRevisionSnapshot,
     graph_enrichment_semantic_digest,
+    has_concrete_graph_tenant,
+    has_valid_graph_enrichment_semantic_identity,
 )
 from contextunity.brain.graph_enrichment.errors import (
     DocumentGraphAuthorityRejected,
@@ -40,14 +41,17 @@ from contextunity.brain.graph_enrichment.errors import (
     GraphEnrichmentSourceNotCurrent,
     durable_graph_enrichment_error_code,
 )
-from contextunity.brain.graph_enrichment.extractor import validate_document_graph_batch
 
 from .base import PostgresStoreBase
 from .helpers import PgConnection, execute, fetch_all
 from .source_lifecycle import insert_derived_document_graph_cells_in_transaction
 
 if TYPE_CHECKING:
-    from contextunity.brain._cell_edge_use_case import CellEdgeUseCase
+    from contextunity.brain._cell_edge_contracts import (
+        CellEdgeStoragePort,
+        DocumentGraphCellEdgeAuthority,
+        PreparedDocumentGraphCellEdgeCommand,
+    )
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -91,7 +95,7 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
 
     @staticmethod
     def _job_from_row(row: Mapping[str, object]) -> GraphEnrichmentJob:
-        return GraphEnrichmentJob.model_validate(
+        job = GraphEnrichmentJob.model_validate(
             {
                 "ref": {
                     "job_id": row["job_id"],
@@ -112,6 +116,11 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
                 "error_code": row["error_code"],
             }
         )
+        if not has_valid_graph_enrichment_semantic_identity(job.ref):
+            raise GraphEnrichmentSemanticConflict(
+                "graph job receipt has a divergent semantic identity"
+            )
+        return job
 
     @staticmethod
     def _lease_from_job(job: GraphEnrichmentJob) -> GraphEnrichmentLease:
@@ -148,6 +157,8 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
         """Append the exact semantic job or return its deterministic receipt."""
         if not 0 <= retry_limit < GRAPH_ENRICHMENT_MAX_ATTEMPTS:
             raise GraphEnrichmentRetryExhausted("graph retry limit is outside the closed bound")
+        if not has_concrete_graph_tenant(request.tenant_id):
+            raise GraphEnrichmentSemanticConflict("graph request tenant is not concrete")
         semantic_digest = graph_enrichment_semantic_digest(request=request)
         params = {
             "tenant_id": request.tenant_id,
@@ -169,11 +180,12 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
                 )
             )
             if operation is not None:
-                if operation["semantic_digest"] != semantic_digest:
+                job = self._job_from_row(operation)
+                if job.ref.semantic_digest != semantic_digest:
                     raise GraphEnrichmentOperationConflict(
                         "graph operation replay has divergent semantic input"
                     )
-                return self._job_from_row(operation).ref
+                return job.ref
             existing = self._first_row(
                 await fetch_all(
                     conn,
@@ -217,6 +229,8 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
         connection = transaction
         if not 0 <= retry_limit < GRAPH_ENRICHMENT_MAX_ATTEMPTS:
             raise GraphEnrichmentRetryExhausted("graph retry limit is outside the closed bound")
+        if not has_concrete_graph_tenant(request.tenant_id):
+            raise GraphEnrichmentSemanticConflict("graph request tenant is not concrete")
         semantic_digest = graph_enrichment_semantic_digest(request=request)
         params = {
             "tenant_id": request.tenant_id,
@@ -237,11 +251,12 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
             )
         )
         if operation is not None:
-            if operation["semantic_digest"] != semantic_digest:
+            job = self._job_from_row(operation)
+            if job.ref.semantic_digest != semantic_digest:
                 raise GraphEnrichmentOperationConflict(
                     "graph operation replay has divergent semantic input"
                 )
-            return self._job_from_row(operation).ref
+            return job.ref
         existing = self._first_row(
             await fetch_all(
                 connection,
@@ -275,6 +290,8 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
     ) -> tuple[GraphEnrichmentClaim, ...]:
         """Reap expired leases before deterministically claiming queued jobs."""
         self._validate_claim_request(limit=limit, lease_ttl_seconds=lease_ttl_seconds)
+        if not has_concrete_graph_tenant(tenant_id):
+            raise GraphEnrichmentSemanticConflict("graph claim tenant is not concrete")
         params = {
             "tenant_id": tenant_id,
             "limit": limit,
@@ -308,12 +325,11 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
                 "FROM candidates WHERE job.job_id = candidates.job_id RETURNING job.*",
                 params,
             )
-            return tuple(
-                GraphEnrichmentClaim(
-                    job=self._job_from_row(row), lease=self._lease_from_job(self._job_from_row(row))
-                )
-                for row in rows
-            )
+            claims: list[GraphEnrichmentClaim] = []
+            for row in rows:
+                job = self._job_from_row(row)
+                claims.append(GraphEnrichmentClaim(job=job, lease=self._lease_from_job(job)))
+            return tuple(claims)
 
     @_normalize_graph_storage_errors("Graph enrichment transition backend is unavailable")
     async def transition_graph_enrichment_job(
@@ -376,17 +392,10 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
         snapshot: ImmutableSourceRevisionSnapshot,
         batch: DerivedDocumentGraphBatch,
         lease: GraphEnrichmentLease,
-        cell_edges: CellEdgeUseCase,
-        config: GraphEnrichmentConfig,
+        authority: "DocumentGraphCellEdgeAuthority",
+        prepared_edges: "PreparedDocumentGraphCellEdgeCommand | None",
     ) -> None:
         """Atomically commit only a current-source batch under its active lease fence."""
-        from contextunity.brain.graph_enrichment.publication import (
-            DocumentGraphCellEdgeAuthorityResolver,
-            document_graph_edge_request,
-        )
-
-        validate_document_graph_batch(snapshot=snapshot, batch=batch, config=config)
-        authority = DocumentGraphCellEdgeAuthorityResolver.resolve(snapshot=snapshot)
         if (
             lease.tenant_id != snapshot.tenant_id
             or lease.source_id != snapshot.source_id
@@ -448,6 +457,10 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
                     raise DocumentGraphAuthorityRejected(
                         "document graph source authority changed before publication"
                     )
+                if prepared_edges is not None and prepared_edges.authority != authority:
+                    raise DocumentGraphAuthorityRejected(
+                        "prepared document graph edge command does not match source authority"
+                    )
                 digest = batch.batch_digest()
                 existing = self._first_row(
                     await fetch_all(
@@ -459,20 +472,23 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
                     )
                 )
                 if existing is None:
-                    await insert_derived_document_graph_cells_in_transaction(
+                    receipt = await insert_derived_document_graph_cells_in_transaction(
                         transaction=conn, snapshot=snapshot, nodes=batch.nodes
                     )
-                    result = await cell_edges.create_in_transaction_for_document_graph(
-                        transaction=conn,
-                        authority=authority,
-                        request=document_graph_edge_request(batch=batch),
-                    )
-                    if result.decision != "applied" or any(
-                        item.edge is None for item in result.items
-                    ):
-                        raise DocumentGraphAuthorityRejected(
-                            "document graph edge publication was rejected"
+                    result = None
+                    if prepared_edges is not None:
+                        edge_storage = cast("CellEdgeStoragePort", self)
+                        result = await edge_storage.create_prepared_document_graph_cell_edges_in_transaction(
+                            transaction=conn,
+                            prepared=prepared_edges,
+                            receipt=receipt,
                         )
+                        if result.decision != "applied" or any(
+                            item.edge is None for item in result.items
+                        ):
+                            raise DocumentGraphAuthorityRejected(
+                                "document graph edge publication was rejected"
+                            )
                     batch_id = str(uuid4())
                     await conn.execute(
                         "INSERT INTO graph_enrichment_batches (batch_id, tenant_id, source_id, "
@@ -503,6 +519,10 @@ class DocumentGraphStorageMixin(PostgresStoreBase, ABC):
                         )
                     nodes = {node.source_local_node_key: node for node in batch.nodes}
                     for index, edge in enumerate(batch.edges):
+                        if result is None:
+                            raise DocumentGraphAuthorityRejected(
+                                "document graph edge publication has no prepared command"
+                            )
                         projection = result.items[index].edge
                         if projection is None:
                             raise DocumentGraphAuthorityRejected(

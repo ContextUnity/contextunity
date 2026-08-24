@@ -15,9 +15,14 @@ from contextunity.brain.core.config import get_core_config
 from contextunity.brain.core.exceptions import SynapseDecayDisabledError
 from contextunity.brain.reward_constants import clamp_q
 from contextunity.brain.reward_policy import PROCESSED_REWARD_EVENTS_KEY
+from contextunity.brain.storage.synapse_row_contract import (
+    validate_synapse_query_row,
+    validate_synapse_record_result,
+    validate_synapse_update_result,
+)
 
 from .base import PostgresStoreBase
-from .helpers import fetch_all
+from .helpers import fetch_all_normalized
 
 
 class SynapsesMixin(PostgresStoreBase, ABC):
@@ -53,7 +58,7 @@ class SynapsesMixin(PostgresStoreBase, ABC):
     ) -> JsonDict:
         """Insert one BrainSynapse row; returns the generated id/Q-values/timestamp."""
         async with await self.tenant_connection(tenant_id) as conn:
-            rows = await fetch_all(
+            rows = await fetch_all_normalized(
                 conn,
                 """
                 INSERT INTO synapses (
@@ -97,7 +102,7 @@ class SynapsesMixin(PostgresStoreBase, ABC):
                     "metadata": Jsonb(metadata or {}),
                 },
             )
-        return rows[0]
+        return validate_synapse_record_result(rows[0])
 
     async def query_synapses(
         self,
@@ -121,12 +126,12 @@ class SynapsesMixin(PostgresStoreBase, ABC):
             "status = %(status)s" if status is not None else "status IN ('active', 'confirmed')"
         )
         async with await self.tenant_connection(tenant_id) as conn:
-            return await fetch_all(
+            rows = await fetch_all_normalized(
                 conn,
                 f"""
                 SELECT id, agent_id, graph_name, graph_run_id, node_id, node_name,
                        action_type, action_data, action_data_ref, context_summary,
-                       thought_trace_ref, content_hash, node_role, fault_class, status,
+                       thought_trace_ref, content_hash, client_id, node_role, fault_class, status,
                        q_action, q_hypothesis, q_relevance, q_composite,
                        scope_path::text, metadata, created_at, updated_at
                 FROM synapses
@@ -151,6 +156,7 @@ class SynapsesMixin(PostgresStoreBase, ABC):
                     "limit": limit,
                 },
             )
+        return [validate_synapse_query_row(row) for row in rows]
 
     async def update_synapse_q(
         self,
@@ -181,7 +187,7 @@ class SynapsesMixin(PostgresStoreBase, ABC):
         latter instead of silently reporting not-found.
         """
         async with await self.tenant_connection(tenant_id) as conn:
-            rows = await fetch_all(
+            rows = await fetch_all_normalized(
                 conn,
                 f"""
                 UPDATE synapses SET
@@ -190,15 +196,15 @@ class SynapsesMixin(PostgresStoreBase, ABC):
                     q_relevance = COALESCE(%(q_relevance)s, q_relevance),
                     fault_class = COALESCE(%(fault_class)s, fault_class),
                     status = COALESCE(%(status)s, status),
-                    metadata = (metadata || %(metadata_patch)s) || jsonb_build_object(
-                        '{PROCESSED_REWARD_EVENTS_KEY}',
-                        CASE
-                            WHEN %(idempotency_key)s::text IS NULL
-                                THEN COALESCE(metadata->'{PROCESSED_REWARD_EVENTS_KEY}', '[]'::jsonb)
-                            ELSE COALESCE(metadata->'{PROCESSED_REWARD_EVENTS_KEY}', '[]'::jsonb)
-                                || to_jsonb(ARRAY[%(idempotency_key)s]::text[])
-                        END
-                    ),
+                    metadata = CASE
+                        WHEN %(idempotency_key)s::text IS NULL
+                            THEN metadata || %(metadata_patch)s
+                        ELSE (metadata || %(metadata_patch)s) || jsonb_build_object(
+                            '{PROCESSED_REWARD_EVENTS_KEY}',
+                            COALESCE(metadata->'{PROCESSED_REWARD_EVENTS_KEY}', '[]'::jsonb)
+                            || to_jsonb(ARRAY[%(idempotency_key)s]::text[])
+                        )
+                    END,
                     updated_at = now()
                 WHERE id = %(synapse_id)s AND tenant_id = %(tenant_id)s
                   AND (
@@ -220,12 +226,12 @@ class SynapsesMixin(PostgresStoreBase, ABC):
                 },
             )
             if rows:
-                return rows[0]
+                return validate_synapse_update_result(rows[0])
             if idempotency_key is None:
                 return None
             # 0 rows with an idempotency_key given: disambiguate "not found"
             # from "already applied" (the WHERE clause excludes the latter).
-            existing = await fetch_all(
+            existing = await fetch_all_normalized(
                 conn,
                 """
                 SELECT id, q_action, q_hypothesis, q_relevance, q_composite, updated_at
@@ -233,7 +239,7 @@ class SynapsesMixin(PostgresStoreBase, ABC):
                 """,
                 {"synapse_id": synapse_id, "tenant_id": tenant_id},
             )
-        return existing[0] if existing else None
+        return validate_synapse_update_result(existing[0]) if existing else None
 
     async def decay_synapses(self, *, tenant_id: str, factor: float = 0.99) -> int:
         """Phase 5 Consolidation Cycle Q-decay hook — disabled by default.

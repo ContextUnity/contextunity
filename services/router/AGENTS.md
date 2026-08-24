@@ -33,9 +33,9 @@ Apply the monorepo writable-UV-cache and direct-heavy-gate rules.
 
 | Trigger | Route |
 |---|---|
-| Typing, JSON/gRPC, payload boundary | `contextunity-acdd` → contract-boundaries + testing |
-| gRPC scopes, interceptors, Shield | `contextunity-acdd` → security |
-| Graph/platform tool | `contextunity-acdd` |
+| Typing, JSON/gRPC, payload boundary | type boundaries + `type-validation` + verification lanes |
+| gRPC scopes, interceptors, Shield | `security-implementation` |
+| Graph/platform tool | approved architecture plan → `builder` |
 | Bug/test failure | `diagnose` |
 | Implementation | `tdd` |
-| External project | [connect-project-to-router](../../.agents/skills/contextunity-acdd/references/workflows/connect-project-to-router.md) |
+| External project | [router integration](../../.agents/skills/router-integration/SKILL.md) |

@@ -24,13 +24,13 @@ ContextBrain is the **knowledge storage and private ingestion service** of the [
 createdb brain
 psql brain -c "CREATE EXTENSION IF NOT EXISTS vector;"
 psql brain -c "CREATE EXTENSION IF NOT EXISTS ltree;"
+export POSTGRES_DSN="postgres://user:pass@localhost:5432/brain"
 uv run alembic upgrade head
 ```
 
 ### Running the Service
 
 ```bash
-export BRAIN_DATABASE_URL="postgres://user:pass@localhost:5432/brain"
 export EMBEDDER_TYPE="openai"
 export OPENAI_API_KEY="sk-..."
 uv run python -m contextunity.brain
@@ -67,7 +67,7 @@ All modules follow the 400-Line Code Scale standard. The `BrainService` uses a m
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BRAIN_DATABASE_URL` | — | PostgreSQL connection string (required) |
+| `POSTGRES_DSN` | — | PostgreSQL connection string (required) |
 | `BRAIN_PORT` | `50051` | gRPC server port |
 | `BRAIN_TENANTS` | — | Comma-separated allowed tenants |
 | `EMBEDDER_TYPE` | auto | `openai` or `local` |

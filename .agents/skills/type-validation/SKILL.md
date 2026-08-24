@@ -5,9 +5,7 @@ description: Compatibility route for ContextUnity Ruff, BasedPyright, architectu
 
 # Type-validation compatibility route
 
-Use the verification section of
-[`references/contract-boundaries.md`](../contextunity-acdd/references/contract-boundaries.md)
-and the lane rules in
-[`references/testing.md`](../contextunity-acdd/references/testing.md).
+Use [type boundaries](../../../docs/architecture/type-boundaries.md) and
+[verification lanes](../../../docs/testing/verification-lanes.md).
 
 This legacy skill defines no independent type policy or gate.

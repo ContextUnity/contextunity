@@ -27,7 +27,6 @@ class _Storage:
         self.endpoints_visible = endpoints_visible
         self.revision_targets_visible = revision_targets_visible
         self.create_calls = 0
-        self.transaction_create_calls = 0
         self.evidence_calls: list[dict[str, object]] = []
         self.revision_target_calls = 0
 
@@ -47,12 +46,6 @@ class _Storage:
 
     async def create_cell_edges(self, **_kwargs: object) -> CellEdgeBatchResult:
         self.create_calls += 1
-        raise AssertionError("storage must not be called by this policy rejection")
-
-    async def create_cell_edges_in_transaction_for_document_graph(
-        self, **_kwargs: object
-    ) -> CellEdgeBatchResult:
-        self.transaction_create_calls += 1
         raise AssertionError("storage must not be called by this policy rejection")
 
     async def validate_cell_edge_revision_targets(

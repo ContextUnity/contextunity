@@ -5,12 +5,18 @@ All operations are delegated to the Brain gRPC service.
 
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping
+from datetime import datetime
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from contextunity.core.grpc_client_errors import wrap_client_error
-from contextunity.core.sdk.payload import copy_wire_payload, get_float, get_json_dict, get_str
+from contextunity.core.sdk.payload import (
+    copy_wire_payload,
+)
 from contextunity.core.sdk.responses import SynapseRecord
-from contextunity.core.types import ContextUnitPayload, JsonDict
+from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
 
 from ...contextunit import ContextUnit
 
@@ -18,6 +24,99 @@ if TYPE_CHECKING:
     from .base import BrainClientBase as _MixinBase
 else:
     _MixinBase = object
+
+
+_SYNAPSE_RECORD_FIELDS = frozenset(SynapseRecord.__annotations__)
+_SYNAPSE_REQUIRED_STRINGS = ("agent_id", "action_type", "node_role", "status")
+_SYNAPSE_OPTIONAL_STRINGS = (
+    "graph_name",
+    "graph_run_id",
+    "node_id",
+    "node_name",
+    "action_data_ref",
+    "context_summary",
+    "thought_trace_ref",
+    "content_hash",
+    "client_id",
+    "fault_class",
+    "scope_path",
+)
+_SYNAPSE_Q_FIELDS = ("q_action", "q_hypothesis", "q_relevance", "q_composite")
+
+
+def _required_synapse_str(payload: Mapping[str, object], field_name: str) -> str:
+    value = payload[field_name]
+    if not isinstance(value, str):
+        raise ValueError(f"BrainSynapse {field_name} must be a string")
+    return value
+
+
+def _optional_synapse_str(payload: Mapping[str, object], field_name: str) -> str | None:
+    value = payload[field_name]
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"BrainSynapse {field_name} must be a string or null")
+    return value
+
+
+def _synapse_q(payload: Mapping[str, object], field_name: str) -> float:
+    value = payload[field_name]
+    if isinstance(value, bool) or not isinstance(value, float):
+        raise ValueError(f"BrainSynapse {field_name} must be a finite Q-value")
+    if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+        raise ValueError(f"BrainSynapse {field_name} must be a finite Q-value")
+    return value
+
+
+def _synapse_timestamp(payload: Mapping[str, object], field_name: str) -> str:
+    value = _required_synapse_str(payload, field_name)
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f"BrainSynapse {field_name} must be an offset timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(f"BrainSynapse {field_name} must be an offset timestamp")
+    return value
+
+
+def _parse_synapse_record(payload: Mapping[str, object]) -> SynapseRecord:
+    """Reject a malformed Synapse gRPC row instead of synthesizing defaults."""
+    if frozenset(payload) != _SYNAPSE_RECORD_FIELDS:
+        raise ValueError("BrainSynapse response has an invalid key set")
+    synapse_id = _required_synapse_str(payload, "id")
+    try:
+        _ = UUID(synapse_id)
+    except ValueError as exc:
+        raise ValueError("BrainSynapse id must be a UUID string") from exc
+    action_data = payload["action_data"]
+    metadata = payload["metadata"]
+    if not is_json_dict(action_data) or not is_json_dict(metadata):
+        raise ValueError("BrainSynapse action_data and metadata must be JSON objects")
+    return SynapseRecord(
+        id=synapse_id,
+        graph_name=_optional_synapse_str(payload, "graph_name"),
+        graph_run_id=_optional_synapse_str(payload, "graph_run_id"),
+        node_id=_optional_synapse_str(payload, "node_id"),
+        node_name=_optional_synapse_str(payload, "node_name"),
+        agent_id=_required_synapse_str(payload, "agent_id"),
+        action_type=_required_synapse_str(payload, "action_type"),
+        action_data=action_data,
+        action_data_ref=_optional_synapse_str(payload, "action_data_ref"),
+        context_summary=_optional_synapse_str(payload, "context_summary"),
+        thought_trace_ref=_optional_synapse_str(payload, "thought_trace_ref"),
+        content_hash=_optional_synapse_str(payload, "content_hash"),
+        client_id=_optional_synapse_str(payload, "client_id"),
+        node_role=_required_synapse_str(payload, "node_role"),
+        fault_class=_optional_synapse_str(payload, "fault_class"),
+        status=_required_synapse_str(payload, "status"),
+        q_action=_synapse_q(payload, "q_action"),
+        q_hypothesis=_synapse_q(payload, "q_hypothesis"),
+        q_relevance=_synapse_q(payload, "q_relevance"),
+        q_composite=_synapse_q(payload, "q_composite"),
+        scope_path=_optional_synapse_str(payload, "scope_path"),
+        metadata=metadata,
+        created_at=_synapse_timestamp(payload, "created_at"),
+        updated_at=_synapse_timestamp(payload, "updated_at"),
+    )
 
 
 class SynapseMixin(_MixinBase):
@@ -164,34 +263,7 @@ class SynapseMixin(_MixinBase):
         with wrap_client_error("Brain", "QuerySynapses"):
             async for response_pb in self._stub.QuerySynapses(req, metadata=grpc_metadata):
                 result = ContextUnit.from_protobuf(response_pb)
-                p = result.payload
-                records.append(
-                    SynapseRecord(
-                        id=get_str(p, "id"),
-                        graph_name=get_str(p, "graph_name"),
-                        graph_run_id=get_str(p, "graph_run_id"),
-                        node_id=get_str(p, "node_id"),
-                        node_name=get_str(p, "node_name"),
-                        agent_id=get_str(p, "agent_id"),
-                        action_type=get_str(p, "action_type"),
-                        action_data=get_json_dict(p, "action_data"),
-                        action_data_ref=get_str(p, "action_data_ref"),
-                        context_summary=get_str(p, "context_summary"),
-                        thought_trace_ref=get_str(p, "thought_trace_ref"),
-                        content_hash=get_str(p, "content_hash"),
-                        node_role=get_str(p, "node_role"),
-                        fault_class=get_str(p, "fault_class"),
-                        status=get_str(p, "status"),
-                        q_action=get_float(p, "q_action"),
-                        q_hypothesis=get_float(p, "q_hypothesis"),
-                        q_relevance=get_float(p, "q_relevance"),
-                        q_composite=get_float(p, "q_composite"),
-                        scope_path=get_str(p, "scope_path"),
-                        metadata=get_json_dict(p, "metadata"),
-                        created_at=get_str(p, "created_at"),
-                        updated_at=get_str(p, "updated_at"),
-                    )
-                )
+                records.append(_parse_synapse_record(result.payload))
                 if len(records) >= limit:
                     break
         return records

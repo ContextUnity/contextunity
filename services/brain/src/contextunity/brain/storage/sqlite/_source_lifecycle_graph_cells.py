@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from uuid import UUID
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.graph_enrichment import (
     DerivedDocumentGraphNode,
     ImmutableSourceRevisionSnapshot,
+)
+from contextunity.brain.graph_enrichment._models import (
+    DerivedDocumentGraphCellReceipt,
+    DerivedDocumentGraphCellReceiptItem,
 )
 
 from ._source_lifecycle_common import SourceLifecycleCommonMixin
@@ -19,8 +24,9 @@ def insert_derived_document_graph_cells_in_transaction(
     transaction: sqlite3.Connection,
     snapshot: ImmutableSourceRevisionSnapshot,
     nodes: tuple[DerivedDocumentGraphNode, ...],
-) -> None:
-    """Persist graph-owned Cells without changing the locked source manifest."""
+) -> DerivedDocumentGraphCellReceipt:
+    """Persist graph-owned Cells and mint an exact receipt from insert results."""
+    receipt_items: list[DerivedDocumentGraphCellReceiptItem] = []
     for node in nodes:
         if (
             node.tenant_id != snapshot.tenant_id
@@ -29,11 +35,12 @@ def insert_derived_document_graph_cells_in_transaction(
             or node.scope_path != snapshot.scope_path
         ):
             raise BrainValidationError("derived Cell does not match its locked source")
-        transaction.execute(
+        row = transaction.execute(
             "INSERT INTO cells (id, tenant_id, user_id, cell_kind, source_type, source_id, "
             "source_revision_id, source_record_key, source_ref, title, content, struct_data, "
             "scope_path, content_hash, confidence, visibility, updated_at) VALUES (?, ?, ?, ?, "
-            "'document_graph', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, ?, datetime('now'))",
+            "'document_graph', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, ?, datetime('now')) "
+            "RETURNING id, source_record_key, content_hash",
             (
                 str(node.cell_id),
                 node.tenant_id,
@@ -64,7 +71,22 @@ def insert_derived_document_graph_cells_in_transaction(
                 node.content_hash,
                 node.visibility,
             ),
+        ).fetchone()
+        if row is None:
+            raise BrainValidationError("derived Cell insertion did not return a receipt")
+        receipt_items.append(
+            DerivedDocumentGraphCellReceiptItem(
+                cell_id=UUID(str(row[0])),
+                record_key=str(row[1]),
+                content_hash=str(row[2]),
+            )
         )
+    return DerivedDocumentGraphCellReceipt(
+        tenant_id=snapshot.tenant_id,
+        source_id=snapshot.source_id,
+        source_revision_id=snapshot.source_revision_id,
+        cells=tuple(receipt_items),
+    )
 
 
 class SourceLifecycleGraphCellsMixin(SourceLifecycleCommonMixin):
@@ -76,9 +98,9 @@ class SourceLifecycleGraphCellsMixin(SourceLifecycleCommonMixin):
         transaction: object,
         snapshot: ImmutableSourceRevisionSnapshot,
         nodes: tuple[DerivedDocumentGraphNode, ...],
-    ) -> None:
+    ) -> DerivedDocumentGraphCellReceipt:
         if not isinstance(transaction, sqlite3.Connection):
             raise BrainValidationError("document graph transaction is not a SQLite connection")
-        insert_derived_document_graph_cells_in_transaction(
+        return insert_derived_document_graph_cells_in_transaction(
             transaction=transaction, snapshot=snapshot, nodes=nodes
         )

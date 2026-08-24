@@ -126,8 +126,12 @@ class TestQuerySynapsesPayloadDefaults:
         payload = QuerySynapsesPayload()
         assert payload.min_q == 0.6
         assert payload.limit == 5
-        assert payload.exploration_rate == 0.1
         assert payload.status is None
+
+    @pytest.mark.parametrize("unsupported_field", ("exploration_rate", "metadata_filter"))
+    def test_rejects_unsupported_query_fields(self, unsupported_field: str):
+        with pytest.raises(ValidationError, match=unsupported_field):
+            QuerySynapsesPayload.model_validate({unsupported_field: 0.1})
 
     def test_limit_bounds(self):
         with pytest.raises(ValidationError):

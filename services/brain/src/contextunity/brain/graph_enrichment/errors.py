@@ -68,16 +68,6 @@ class GraphEnrichmentRetryExhausted(GraphEnrichmentError):
     code = "BRAIN_GRAPH_ENRICHMENT_RETRY_EXHAUSTED"
 
 
-@register_error("BRAIN_GRAPH_UNAVAILABLE")
-class GraphUnavailable(GraphEnrichmentError):
-    """Non-oracular private graph read or disabled-publication result."""
-
-    code = "BRAIN_GRAPH_UNAVAILABLE"
-
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, GraphUnavailable)
-
-
 type GraphEnrichmentErrorCode = Literal[
     "BRAIN_GRAPH_ENRICHMENT_SNAPSHOT_REJECTED",
     "BRAIN_GRAPH_ENRICHMENT_EXTRACTOR_REJECTED",
@@ -127,6 +117,5 @@ __all__ = [
     "GraphEnrichmentSemanticConflict",
     "GraphEnrichmentSnapshotRejected",
     "GraphEnrichmentSourceNotCurrent",
-    "GraphUnavailable",
     "durable_graph_enrichment_error_code",
 ]

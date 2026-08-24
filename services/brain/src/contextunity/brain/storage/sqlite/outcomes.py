@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import timezone
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from contextunity.core.narrowing import as_float, str_list_as_json
@@ -112,6 +112,7 @@ class OutcomeObservationsMixin(SqliteConnectionMixin):
                 success or (verified_failure and fault_class == "agent_fault")
             )
             observation_id = str(uuid4())
+            updated_at = datetime.now(timezone.utc).isoformat()
             applied: list[str] = []
             if eligible:
                 for synapse_id in candidate_ids:
@@ -152,9 +153,17 @@ class OutcomeObservationsMixin(SqliteConnectionMixin):
                         continue
                     db.execute(
                         "UPDATE synapses SET q_action=?, q_hypothesis=?, q_relevance=?, "
-                        "q_composite=?, updated_at=datetime('now') "
+                        "q_composite=?, updated_at=? "
                         "WHERE tenant_id=? AND id=?",
-                        (qa, qh, qr, q_composite(qa, qh, qr), tenant_id, synapse_id),
+                        (
+                            qa,
+                            qh,
+                            qr,
+                            q_composite(qa, qh, qr),
+                            updated_at,
+                            tenant_id,
+                            synapse_id,
+                        ),
                     )
                     applied.append(synapse_id)
             receipt: JsonDict = {

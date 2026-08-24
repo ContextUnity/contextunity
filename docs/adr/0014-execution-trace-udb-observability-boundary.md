@@ -152,7 +152,7 @@ audit durability.
 - `FinalVerdict` is immutable terminal trace evidence. A delayed
   `OutcomeObservation` is a separate Brain-owned durable record; Brain policy,
   not a Router recommendation, decides eligible BrainSynapse updates.
-- The Phase 4 Brain-owned Conversation History ACDD slice migrates and removes
+- The Phase 4 Brain-owned Conversation History implementation slice migrates and removes
   the legacy Episode surface under its own retention/reconciliation/deletion
   authority. Conversation content is never migrated into trace storage or UDB;
   those domains may retain only bounded typed refs/hashes.

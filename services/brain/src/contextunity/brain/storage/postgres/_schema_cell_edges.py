@@ -1,4 +1,4 @@
-"""Canonical PostgreSQL CellEdge DDL shared by bootstrap and offline cutover."""
+"""Canonical PostgreSQL CellEdge DDL."""
 
 
 def cell_edge_schema(*, if_not_exists: bool) -> list[str]:
@@ -11,13 +11,15 @@ def cell_edge_schema(*, if_not_exists: bool) -> list[str]:
             edge_id         UUID NOT NULL,
             revision_id     UUID NOT NULL,
             revision_number INTEGER NOT NULL CHECK (revision_number >= 1),
-            source_cell_id  TEXT NOT NULL CHECK (source_cell_id ~ '^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$'),
-            target_cell_id  TEXT NOT NULL CHECK (target_cell_id ~ '^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$'),
+            source_cell_id  TEXT NOT NULL CHECK (source_cell_id ~ \
+'^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$'),
+            target_cell_id  TEXT NOT NULL CHECK (target_cell_id ~ \
+'^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$'),
             relation        TEXT NOT NULL,
             weight          DOUBLE PRECISION NOT NULL CHECK (weight >= 0.0 AND weight <= 1.0),
             evidence_refs   JSONB NOT NULL,
             review          JSONB NOT NULL,
-            origin          TEXT NOT NULL CHECK (origin IN ('api','ingestion','migration')),
+            origin          TEXT NOT NULL CHECK (origin IN ('api','ingestion')),
             content_hash    TEXT NOT NULL,
             created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
             PRIMARY KEY (tenant_id, edge_id, revision_id),
@@ -30,8 +32,10 @@ def cell_edge_schema(*, if_not_exists: bool) -> list[str]:
         CREATE TABLE{guard} cell_edges (
             tenant_id           TEXT NOT NULL,
             edge_id             UUID NOT NULL,
-            source_cell_id      TEXT NOT NULL CHECK (source_cell_id ~ '^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$'),
-            target_cell_id      TEXT NOT NULL CHECK (target_cell_id ~ '^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$'),
+            source_cell_id      TEXT NOT NULL CHECK (source_cell_id ~ \
+'^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$'),
+            target_cell_id      TEXT NOT NULL CHECK (target_cell_id ~ \
+'^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$'),
             relation            TEXT NOT NULL,
             current_revision_id UUID NOT NULL,
             created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),

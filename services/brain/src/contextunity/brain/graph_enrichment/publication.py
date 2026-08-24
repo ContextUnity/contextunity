@@ -17,12 +17,14 @@ from ._models import (
     DerivedDocumentGraphBatch,
     GraphEnrichmentLease,
     ImmutableSourceRevisionSnapshot,
+    has_concrete_graph_source_owner,
+    has_concrete_graph_tenant,
 )
 from .errors import (
     DocumentGraphAuthorityRejected,
     GraphEnrichmentBatchRejected,
+    GraphEnrichmentDisabled,
     GraphEnrichmentPublicationFailed,
-    GraphUnavailable,
 )
 from .extractor import validate_document_graph_batch
 
@@ -33,20 +35,9 @@ class DocumentGraphCellEdgeAuthorityResolver:
     @staticmethod
     def resolve(*, snapshot: ImmutableSourceRevisionSnapshot) -> DocumentGraphCellEdgeAuthority:
         owner = snapshot.source_owner_user_id
-        if owner is None or not owner or owner != owner.strip():
+        if owner is None or not has_concrete_graph_source_owner(owner):
             raise DocumentGraphAuthorityRejected("document graph source has no concrete owner")
-        normalized_tenant = snapshot.tenant_id.casefold()
-        normalized_owner = owner.casefold()
-        if (
-            not snapshot.tenant_id
-            or snapshot.tenant_id != snapshot.tenant_id.strip()
-            or "*" in snapshot.tenant_id
-            or normalized_tenant in {"system", "project"}
-            or normalized_tenant.startswith("system:")
-            or "*" in owner
-            or normalized_owner in {"system", "project"}
-            or normalized_owner.startswith("system:")
-        ):
+        if not has_concrete_graph_tenant(snapshot.tenant_id):
             raise DocumentGraphAuthorityRejected("document graph source authority is not concrete")
         return DocumentGraphCellEdgeAuthority(
             tenant_id=snapshot.tenant_id,
@@ -83,21 +74,28 @@ class DocumentGraphPublicationPort:
         snapshot: ImmutableSourceRevisionSnapshot,
         batch: DerivedDocumentGraphBatch,
         lease: GraphEnrichmentLease,
-    ) -> GraphUnavailable | None:
+    ) -> GraphEnrichmentDisabled | None:
         if not self._config.enabled:
-            return GraphUnavailable()
+            return GraphEnrichmentDisabled()
         validate_document_graph_batch(snapshot=snapshot, batch=batch, config=self._config)
-        if self._cell_edges is None:
+        self._validate_batch(snapshot=snapshot, batch=batch, lease=lease)
+        authority = DocumentGraphCellEdgeAuthorityResolver.resolve(snapshot=snapshot)
+        prepared_edges = None
+        if batch.edges and self._cell_edges is None:
             raise GraphEnrichmentPublicationFailed(
                 "document graph publication has no CellEdge authority"
             )
-        self._validate_batch(snapshot=snapshot, batch=batch, lease=lease)
+        if self._cell_edges is not None and batch.edges:
+            prepared_edges = self._cell_edges.prepare_document_graph_create(
+                authority=authority,
+                request=document_graph_edge_request(batch=batch),
+            )
         await self._storage.publish_fenced_in_transaction(
             snapshot=snapshot,
             batch=batch,
             lease=lease,
-            cell_edges=self._cell_edges,
-            config=self._config,
+            authority=authority,
+            prepared_edges=prepared_edges,
         )
         return None
 

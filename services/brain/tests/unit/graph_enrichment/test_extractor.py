@@ -18,6 +18,7 @@ from contextunity.brain.graph_enrichment import (
     ImmutableSourceRevisionSnapshot,
     SnapshotMember,
 )
+from contextunity.brain.graph_enrichment._canonical import canonical_json_bytes
 from contextunity.brain.graph_enrichment._models import graph_enrichment_semantic_commitment_bytes
 from contextunity.brain.graph_enrichment.extractor import (
     extract_document_graph,
@@ -131,7 +132,6 @@ def test_semantic_commitment_bytes_are_compact_sorted_jcs_utf8() -> None:
         operation_id=UUID("40000000-0000-4000-8000-000000000004"),
         snapshot_digest="a" * 64,
     )
-
     assert graph_enrichment_semantic_commitment_bytes(request=request) == (
         b'{"extractor_id":"document_graph/v1","snapshot_digest":"'
         + b"a" * 64
@@ -139,6 +139,55 @@ def test_semantic_commitment_bytes_are_compact_sorted_jcs_utf8() -> None:
         b'"source_revision_id":"20000000-0000-4000-8000-000000000002",'
         b'"tenant_id":"tenant-proof"}'
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    (
+        (333333333.33333329, b"333333333.3333333"),
+        (1e30, b"1e+30"),
+        (1e-6, b"0.000001"),
+        (1e-7, b"1e-7"),
+        (1e21, b"1e+21"),
+        (9007199254740992, b"9007199254740992"),
+        (-0.0, b"0"),
+    ),
+)
+def test_private_canonical_serializer_matches_rfc_8785_number_vectors(
+    value: float, expected: bytes
+) -> None:
+    assert canonical_json_bytes(value) == expected
+
+
+def test_private_canonical_serializer_sorts_rfc_8785_utf16_property_names() -> None:
+    value = {
+        "€": "Euro Sign",
+        "\r": "Carriage Return",
+        "דּ": "Hebrew Letter Dalet With Dagesh",
+        "1": "One",
+        "😀": "Smiley Symbol",
+    }
+
+    assert canonical_json_bytes(value) == (
+        '{"\\r":"Carriage Return","1":"One","€":"Euro Sign",'
+        '"😀":"Smiley Symbol","דּ":"Hebrew Letter Dalet With Dagesh"}'
+    ).encode("utf-8")
+
+
+def test_private_canonical_serializer_rejects_non_finite_numbers() -> None:
+    with pytest.raises(ValueError, match="non-finite"):
+        canonical_json_bytes(float("nan"))
+
+
+def test_private_canonical_serializer_rejects_nonrepresentable_integer() -> None:
+    with pytest.raises(ValueError, match="exactly representable"):
+        canonical_json_bytes(9007199254740993)
+
+
+def test_private_canonical_serializer_uses_one_ieee_754_boundary_identity() -> None:
+    integer = 10**21
+
+    assert canonical_json_bytes(integer) == canonical_json_bytes(float(integer)) == b"1e+21"
 
 
 def test_extractor_emits_deterministic_uuidv5_nodes_and_adjacent_evidenced_edges() -> None:

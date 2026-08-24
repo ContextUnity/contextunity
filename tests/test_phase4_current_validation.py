@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -12,8 +13,8 @@ SCRIPT = ROOT / "scripts" / "phase4_current_validation.py"
 ARCHIVED = ROOT / "docs" / "audit" / "phase4-prechange-baseline.json"
 
 
-def _load_script() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("phase4_current_validation", SCRIPT)
+def _load_script(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -21,7 +22,7 @@ def _load_script() -> ModuleType:
 
 
 def test_archived_baseline_identity_and_scope_are_fail_closed(tmp_path: Path) -> None:
-    module = _load_script()
+    module = _load_script("phase4_validation_baseline")
     archived = json.loads(ARCHIVED.read_text(encoding="utf-8"))
 
     identity = module.validate_archived_baseline(ARCHIVED)
@@ -31,14 +32,22 @@ def test_archived_baseline_identity_and_scope_are_fail_closed(tmp_path: Path) ->
     assert identity["legacy_trace_comparison"] == "non-comparable"
     assert identity["legacy_dlq_comparison"] == "non-comparable"
 
-    tampered = tmp_path / "baseline.json"
-    tampered.write_text(json.dumps({**archived, "schema": "wrong"}), encoding="utf-8")
-    with pytest.raises(ValueError, match="schema"):
-        module.validate_archived_baseline(tampered)
+    alternate = tmp_path / "baseline.json"
+    alternate.write_text(json.dumps(archived, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="canonical path"):
+        module.validate_archived_baseline(alternate)
+
+
+def test_cli_rejects_alternate_archived_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_script("phase4_current_validation")
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--archived", "other.json"])
+
+    with pytest.raises(SystemExit, match="2"):
+        module._parse_args()
 
 
 def test_hmac_comparison_requires_every_fingerprint_dimension() -> None:
-    module = _load_script()
+    module = _load_script("phase4_validation_fingerprints")
     baseline = {
         "core_source": "a",
         "python": "b",
@@ -75,7 +84,7 @@ def test_hmac_comparison_requires_every_fingerprint_dimension() -> None:
 
 @pytest.mark.asyncio
 async def test_run_recorder_benchmark_uses_bounded_local_product_path() -> None:
-    module = _load_script()
+    module = _load_script("phase4_validation_runtime_benchmarks")
 
     result = await module.benchmark_run_recorder(warmup=1, samples=5)
 
@@ -89,7 +98,7 @@ async def test_run_recorder_benchmark_uses_bounded_local_product_path() -> None:
 
 @pytest.mark.asyncio
 async def test_degraded_brain_reads_keep_tenants_isolated_under_50_readers() -> None:
-    module = _load_script()
+    module = _load_script("phase4_validation_runtime_benchmarks")
 
     result = await module.benchmark_degraded_brain_reads(concurrency=50)
 
@@ -103,7 +112,7 @@ async def test_degraded_brain_reads_keep_tenants_isolated_under_50_readers() -> 
 
 @pytest.mark.asyncio
 async def test_exact_brain_read_coalescer_uses_one_owner_for_identical_reads() -> None:
-    module = _load_script()
+    module = _load_script("phase4_validation_runtime_benchmarks")
 
     result = await module.benchmark_brain_read_coalescer(concurrency=5)
 
@@ -116,7 +125,7 @@ async def test_exact_brain_read_coalescer_uses_one_owner_for_identical_reads() -
 
 @pytest.mark.asyncio
 async def test_gateway_benchmark_records_one_provider_call_and_one_telemetry_record() -> None:
-    module = _load_script()
+    module = _load_script("phase4_validation_runtime_benchmarks")
 
     result = await module.benchmark_invocation_gateway(warmup=1, samples=5)
 
@@ -129,7 +138,7 @@ async def test_gateway_benchmark_records_one_provider_call_and_one_telemetry_rec
 
 @pytest.mark.asyncio
 async def test_postgres_terminal_finalization_requires_live_dsn() -> None:
-    module = _load_script()
+    module = _load_script("phase4_validation_storage_benchmarks")
 
     result = await module.benchmark_postgres_terminal_finalization(dsn=None, warmup=1, samples=2)
 
@@ -140,7 +149,7 @@ async def test_postgres_terminal_finalization_requires_live_dsn() -> None:
 
 @pytest.mark.asyncio
 async def test_terminal_finalization_benchmark_uses_existing_indexed_duplicate_path() -> None:
-    module = _load_script()
+    module = _load_script("phase4_validation_storage_benchmarks")
 
     result = await module.benchmark_terminal_finalization(warmup=1, samples=5, trace_rows=5)
 
@@ -153,7 +162,7 @@ async def test_terminal_finalization_benchmark_uses_existing_indexed_duplicate_p
 
 
 def test_fault_spool_replay_benchmark_proves_idempotency_and_rate() -> None:
-    module = _load_script()
+    module = _load_script("phase4_validation_fault_benchmark")
 
     # A ten-record run is dominated by one scheduler or filesystem pause.
     result = module.benchmark_fault_spool_replay(occurrences=100)
@@ -166,7 +175,7 @@ def test_fault_spool_replay_benchmark_proves_idempotency_and_rate() -> None:
 
 
 def test_receipt_registry_is_exactly_once_and_rejects_unknown_gate() -> None:
-    module = _load_script()
+    module = _load_script("phase4_validation_capture")
     registry = module.GateReceiptRegistry(("G-1", "G-2"))
 
     registry.record("G-1", status="pass", evidence=["pytest:a"])

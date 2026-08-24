@@ -25,14 +25,14 @@ gRPC metadata must accept `tuple`, `list`, and `grpc.aio.Metadata` (see `test_se
 
 | Trigger | Skill |
 |---------|-------|
-| New security feature / policy surface / auth flow | **`contextunity-acdd`** → security reference |
-| Typing, JSON/gRPC, secrets payloads, basedpyright | **`contextunity-acdd`** → contract-boundaries + testing references |
-| Interceptors, scopes, policy | **`contextunity-acdd`** → security reference |
-| Core crypto / tokens | Core invariants + **`contextunity-acdd`** contract boundaries |
+| New security feature / policy surface / auth flow | `security-implementation` |
+| Typing, JSON/gRPC, secrets payloads, basedpyright | type boundaries + `type-validation` + verification lanes |
+| Interceptors, scopes, policy | `security-implementation` |
+| Core crypto / tokens | Core invariants + type boundaries |
 | Bug / regression | `diagnose` |
-| Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
+| Implementation loop | `builder` |
 
-Workflows: [ContextUnity ACDD](../../.agents/skills/contextunity-acdd/SKILL.md), [contract-boundaries reference](../../.agents/skills/contextunity-acdd/references/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
+Workflows: [type boundaries](../../docs/architecture/type-boundaries.md), [verification lanes](../../docs/testing/verification-lanes.md), and `security-implementation`. Monorepo: [AGENTS.md](../../AGENTS.md).
 
 ## Platform Invariants
 Follow `packages/core/AGENTS.md` for proto and exception rules. In this service:

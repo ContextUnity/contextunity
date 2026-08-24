@@ -148,6 +148,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/contextunity"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"src/contextunity/brain/storage/postgres/_schema_v1_catalog_artifact.json" = "contextunity/brain/storage/postgres/_schema_v1_catalog_artifact.json"
+
 [tool.ruff]
 target-version = "py313"
 line-length = 100

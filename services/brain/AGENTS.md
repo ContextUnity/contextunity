@@ -27,14 +27,14 @@ Import types from `contextunity.core.types` / `contextunity.core.sdk.types` — 
 
 | Trigger | Skill |
 |---------|-------|
-| New feature / flow (storage RPC, enqueue, admin surface, product path) | **`contextunity-acdd`** → then `tdd` |
-| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | **`contextunity-acdd`** → contract-boundaries + testing references |
-| Core types / parsing / SDK | Core invariants + **`contextunity-acdd`** contract boundaries |
+| New feature / flow (storage RPC, enqueue, admin surface, product path) | approved architecture plan → `builder` |
+| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | type boundaries + `type-validation` + verification lanes |
+| Core types / parsing / SDK | Core invariants + type boundaries |
 | Bug / regression | `diagnose` |
-| Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
-| Full suite / pre-push / Postgres lanes | `contextunity-acdd` |
+| Implementation loop | `builder` |
+| Full suite / pre-push / Postgres lanes | [verification lanes](../../docs/testing/verification-lanes.md) |
 
-Workflows: [ContextUnity ACDD](../../.agents/skills/contextunity-acdd/SKILL.md), [contract-boundaries reference](../../.agents/skills/contextunity-acdd/references/contract-boundaries.md). Monorepo: [AGENTS.md](../../AGENTS.md).
+Workflows: [type boundaries](../../docs/architecture/type-boundaries.md), [verification lanes](../../docs/testing/verification-lanes.md), and [independent review](../../docs/testing/independent-review.md). Monorepo: [AGENTS.md](../../AGENTS.md).
 
 ## Platform Invariants
 Follow `packages/core/AGENTS.md` for proto, config, exception, and token rules. In this service:
@@ -61,4 +61,4 @@ Follow `packages/core/AGENTS.md` for proto, config, exception, and token rules. 
 
 ## Workflow Routing Table (Slash Commands)
 
-- **gRPC Brain Client SDK** → [/brain-sdk](../../.agents/skills/contextunity-acdd/references/workflows/brain-sdk.md)
+- **gRPC Brain Client SDK** → [Brain SDK](../../.agents/skills/core-contract-change/references/brain-sdk.md)

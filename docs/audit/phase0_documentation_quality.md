@@ -1,7 +1,7 @@
 # Phase 0 Documentation Quality Baselines
 
 > Historical Phase 0 baseline. Current documentation rules are in
-> `docs/README.md` and `.agents/skills/contextunity-acdd/references/documentation.md`.
+> `docs/README.md`.
 
 Even though Phase 0 does not ship runtime code, its documentation must meet strict quality gates. Future phases will inherit this baseline.
 

@@ -93,6 +93,15 @@ class BrainCellDataContractError(ContextbrainError):
     retryable: bool = False
 
 
+@register_error("BRAIN_SYNAPSE_DATA_CONTRACT_ERROR")
+class SynapseDataContractError(ContextbrainError):
+    """Persisted BrainSynapse data violates its canonical public contract."""
+
+    code: str = "BRAIN_SYNAPSE_DATA_CONTRACT_ERROR"
+    message: str = "Persisted BrainSynapse data violates its canonical contract"
+    retryable: bool = False
+
+
 @register_error("BRAIN_PLUGIN_ERROR")
 class BrainPluginError(ContextbrainError):
     """Ingestion plugin failed."""

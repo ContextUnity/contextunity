@@ -19,7 +19,8 @@ from psycopg import AsyncConnection, errors
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
 
-from contextunity.brain.core.exceptions import BrainStorageError, BrainValidationError
+from contextunity.brain.core.exceptions import BrainStorageError
+from contextunity.brain.storage.tenant_context import require_concrete_tenant_id
 
 type PgConnection = AsyncConnection[object]
 
@@ -36,11 +37,18 @@ async def execute(conn: PgConnection, query: str, params: Mapping[str, object]) 
 
 async def fetch_all(conn: PgConnection, query: str, params: Mapping[str, object]) -> list[JsonDict]:
     """Execute query and fetch all rows as dicts."""
+    normalized = await fetch_all_normalized(conn, query, params)
+    return [row for row in normalized if is_json_dict(row)]
+
+
+async def fetch_all_normalized(
+    conn: PgConnection, query: str, params: Mapping[str, object]
+) -> list[dict[str, object]]:
+    """Fetch rows after scalar normalization without dropping invalid values."""
     cur = conn.cursor(row_factory=dict_row)
     result = await cur.execute(query.encode(), params)
     rows = await result.fetchall()
-    normalized = [_json_safe_row(row) for row in rows if is_object_dict(row)]
-    return [row for row in normalized if is_json_dict(row)]
+    return [_json_safe_row(row) for row in rows if is_object_dict(row)]
 
 
 async def fetch_all_raw(
@@ -92,7 +100,7 @@ def _json_safe_value(value: WireValue) -> JsonValue:
     return str(value)
 
 
-def _json_safe_row(row: dict[str, object]) -> JsonDict:
+def _json_safe_row(row: dict[str, object]) -> dict[str, object]:
     return {key: _json_safe_value(value) for key, value in row.items()}
 
 
@@ -115,20 +123,40 @@ async def set_tenant_context(
 
     Args:
         conn: psycopg async connection (must be in a transaction)
-        tenant_id: The tenant/project ID to scope queries to.
-            Use '*' for admin/dashboard access (bypasses RLS via policy).
+        tenant_id: The concrete tenant/project ID to scope queries to.
         user_id: Optional user identifier for intra-tenant isolation.
             If None, sets to '*' (bypasses user-level RLS).
 
     Raises:
-        BrainValidationError: If tenant_id is empty (fail-closed — prevents
-            accidentally querying without tenant context).
+        BrainValidationError: If tenant_id is not a concrete tenant identity.
         BrainStorageError: If the RLS execution role is not provisioned.
     """
-    if not tenant_id:
-        raise BrainValidationError(
-            "tenant_id is required for RLS context. Pass a valid tenant_id or '*' for admin access."
-        )
+    concrete_tenant_id = require_concrete_tenant_id(tenant_id)
+    await _set_rls_context(
+        conn,
+        tenant_id=concrete_tenant_id,
+        user_id=user_id if user_id is not None else "*",
+        search_path=search_path,
+    )
+
+
+async def set_admin_context(
+    conn: PgConnection,
+    *,
+    search_path: str | None = None,
+) -> None:
+    """Set the privileged cross-tenant RLS context for authorized admin operations."""
+    await _set_rls_context(conn, tenant_id="*", user_id="*", search_path=search_path)
+
+
+async def _set_rls_context(
+    conn: PgConnection,
+    *,
+    tenant_id: str,
+    user_id: str,
+    search_path: str | None,
+) -> None:
+    """Apply a validated tenant or explicitly privileged admin context."""
     # Transaction-scoped role switch: enforce RLS even for superuser/owner
     # DSNs. A missing role means RLS cannot be enforced and must fail closed.
     try:
@@ -141,8 +169,7 @@ async def set_tenant_context(
     # it comes from validated payload, not raw user input).
     # Set tenant, user, and the store-owned search path together so secure
     # per-operation setup costs one protocol round-trip. All remain transaction-local.
-    actual_user = user_id if user_id is not None else "*"
-    settings = [tenant_id, actual_user]
+    settings = [tenant_id, user_id]
     if search_path is None:
         _ = await conn.execute(
             """
@@ -164,4 +191,13 @@ async def set_tenant_context(
         )
 
 
-__all__ = ["PgConnection", "vec", "execute", "fetch_all", "Json", "set_tenant_context"]
+__all__ = [
+    "PgConnection",
+    "vec",
+    "execute",
+    "fetch_all",
+    "fetch_all_normalized",
+    "Json",
+    "set_admin_context",
+    "set_tenant_context",
+]

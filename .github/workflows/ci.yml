@@ -91,6 +91,8 @@ jobs:
             contextbrain:
               - 'services/brain/**'
               - 'packages/core/**'
+              - 'infrastructure/scripts/start_contextunity_services.sh'
+              - 'infrastructure/scripts/project_start_template.sh'
             contextrouter:
               - 'services/router/**'
               - 'packages/core/**'
@@ -134,9 +136,18 @@ jobs:
               - '.pre-commit-config.yaml'
               - 'scripts/hooks/**'
               - 'scripts/install-hooks.sh'
-              - '.agents/skills/contextunity-acdd/**'
+              - 'scripts/verify_split_parity.py'
+              - 'scripts/split_parity/**'
+              - 'tests/tooling/**'
+              - '.kilo/kilo.json'
+              - '.kilo/agent/**'
+              - '.agents/plugins/contextunity-dev/**'
+              - '.agents/skills/commerce-operations/**'
+              - '.agents/skills/router-integration/**'
+              - '.agents/skills/commit-workflow/**'
               - '.agents/skills/type-validation/**'
             docs:
+              - 'docs/**'
               - 'website/**'
 
       - name: Aggregate change flags
@@ -268,14 +279,12 @@ jobs:
         working-directory: services/brain
         run: uv run python -m scripts.init_brain
         env:
-          BRAIN_DATABASE_URL: postgresql://test:test@localhost:5432/test_brain
+          POSTGRES_DSN: postgresql://test:test@localhost:5432/test_brain
       - run: uv run pytest services/brain/tests/ -v --tb=short
         env:
-          # BRAIN_DATABASE_URL is for migration scripts (services/brain/scripts/,
-          # migrations/env.py) only — the pytest suite's live-Postgres fixtures
-          # gate on BRAIN_TEST_DSN specifically. Without this, every
+          # The pytest suite's live-Postgres fixtures gate on BRAIN_TEST_DSN
+          # specifically. Without this, every
           # BRAIN_TEST_DSN-gated parity test in this suite silently skips.
-          BRAIN_DATABASE_URL: postgresql://test:test@localhost:5432/test_brain
           BRAIN_TEST_DSN: postgresql://test:test@localhost:5432/test_brain
 
   build-integration-tests:
@@ -308,7 +317,7 @@ jobs:
         working-directory: services/brain
         run: uv run python -m scripts.init_brain
         env:
-          BRAIN_DATABASE_URL: postgresql://test:test@localhost:5432/test_brain
+          POSTGRES_DSN: postgresql://test:test@localhost:5432/test_brain
       # Root-level tests/ span core+brain+router together (in-proc gRPC,
       # live-Postgres RLS, fixture generators) — kept on the full workspace
       # install (no per-package pyproject.toml detach) since they import

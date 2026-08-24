@@ -10,7 +10,6 @@ from .blackboard import BlackboardStoreMixin
 from .cell_edges import CellEdgesMixin
 from .cells import CellsMixin
 from .conversation_history import ConversationHistoryMixin
-from .document_graph import DocumentGraphReaderMixin
 from .embedding_jobs import EmbeddingJobsMixin
 from .graph_enrichment import DocumentGraphStorageMixin
 from .outcomes import OutcomeObservationsMixin
@@ -23,7 +22,6 @@ from .udb import UdbMixin
 
 
 class PostgresBrainStore(
-    DocumentGraphReaderMixin,
     DocumentGraphStorageMixin,
     CellEdgesMixin,
     SourceLifecycleMixin,

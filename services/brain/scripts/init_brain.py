@@ -6,8 +6,8 @@ Usage:
     uv run python -m scripts.init_brain
 
     # With env vars:
-    BRAIN_DATABASE_URL=postgresql://brain:brain_dev@localhost:5433/brain \
-    PGVECTOR_DIM=1536 uv run python -m scripts.init_brain
+    POSTGRES_DSN=postgresql://brain:brain_dev@localhost:5433/brain \
+    PGVECTOR_DIM=768 uv run python -m scripts.init_brain
 
     # Or from docker-compose entrypoint:
     python -m scripts.init_brain && python -m contextunity.brain
@@ -24,6 +24,13 @@ import os
 import sys
 from pathlib import Path
 
+from contextunity.core.config.env import read_credential
+from dotenv import load_dotenv
+
+env_file = Path(__file__).resolve().parents[1] / ".env"
+if env_file.exists():
+    load_dotenv(env_file)
+
 
 async def init_brain(
     dsn: str,
@@ -32,12 +39,12 @@ async def init_brain(
     from alembic import command
     from alembic.config import Config
 
-    os.environ["BRAIN_DATABASE_URL"] = dsn
+    os.environ["POSTGRES_DSN"] = dsn
     alembic_config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
 
     print("🧠 Applying Brain Alembic schema...")
     print(f"   DSN: {dsn.split('@')[-1] if '@' in dsn else '***'}")
-    print(f"   Vector dim: {os.getenv('PGVECTOR_DIM', '1536')}")
+    print(f"   Vector dim: {os.getenv('PGVECTOR_DIM', '768')}")
     command.upgrade(alembic_config, "head")
 
     print("✅ Brain Alembic schema applied successfully!")
@@ -45,16 +52,11 @@ async def init_brain(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Initialize Brain database schema")
-    parser.add_argument(
-        "--dsn",
-        default=None,
-        help="Database URL (default: BRAIN_DATABASE_URL or DATABASE_URL env)",
-    )
-    args = parser.parse_args()
+    parser.parse_args()
 
-    dsn = args.dsn or os.getenv("BRAIN_DATABASE_URL") or os.getenv("DATABASE_URL")
+    dsn = read_credential("postgres_dsn")
     if not dsn:
-        print("❌ Error: Set BRAIN_DATABASE_URL or pass --dsn", file=sys.stderr)
+        print("❌ Error: Set POSTGRES_DSN or postgres_dsn credential", file=sys.stderr)
         sys.exit(1)
 
     asyncio.run(init_brain(dsn))

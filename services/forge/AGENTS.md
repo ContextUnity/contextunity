@@ -30,8 +30,8 @@ Apply the monorepo writable-UV-cache and direct-heavy-gate rules.
 
 | Trigger | Route |
 |---|---|
-| Dashboard, MCP, CLI feature | `contextunity-acdd` → `tdd` |
+| Dashboard, MCP, CLI feature | approved architecture plan → `builder` |
 | Scaffold/structural work | Code Map refresh/query |
-| Typing or gRPC seam | `contextunity-acdd` → contract-boundaries + testing |
-| Security | `contextunity-acdd` security |
+| Typing or gRPC seam | type boundaries + `type-validation` + verification lanes |
+| Security | `security-implementation` |
 | Debugging | `diagnose` |

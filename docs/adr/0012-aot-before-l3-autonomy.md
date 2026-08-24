@@ -48,5 +48,5 @@ two axes.
 
 ## Non-goals
 * Preventing agents from writing code entirely (they can, but it runs in bounded, AOT-verified sandboxes).
-* Defining a current manifest schema for autonomy; that requires its own ACDD
-  implementation task.
+* Defining a current manifest schema for autonomy; that requires its own
+  approved implementation task.

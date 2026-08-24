@@ -7,12 +7,12 @@ weakening global admission, independence, sensitivity, or evidence rules.
 ## Routes
 
 1. Read the repository and owning package/service `AGENTS.md` files.
-2. Read [test routing](../../../.acdd/guidance/testing.md), then load only the
-   focused, compositional, release, or failure-recovery procedure required by
-   the settled contract seam.
-3. Derive test and fixture writes from `paths.tests` in
-   [the Kilo adapter](../../../.acdd/kilo.yaml). Production, adapter, contract,
-   migration, and documentation changes return to the delivery role.
+2. Read [verification lanes](../../../docs/testing/verification-lanes.md), then
+   select the focused, compositional, release, or failure-recovery procedure
+   required by the approved contract seam.
+3. Derive test and fixture writes from the approved architecture plan.
+   Production, contract, migration, and documentation changes return to the
+   delivery role.
 4. Use the quiet focused command from repository `AGENTS.md`; widen only to the
    consumer/backend lanes named by the evidence map.
 

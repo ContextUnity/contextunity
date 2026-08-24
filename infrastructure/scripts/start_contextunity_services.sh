@@ -22,7 +22,7 @@ PROJECTS_ROOT="${PROJECTS_ROOT:-$HOME/Projects/cu-projects}"
 
 # Load service-level env (infra-only: ports, DB URLs, Redis).
 # Project-specific config (models, prompts) is passed via gRPC payload.
-ENV_SERVICES="$CU_ROOT/infrastructure/.env.services"
+ENV_SERVICES="${CU_ENV_SERVICES:-$CU_ROOT/infrastructure/.env.services}"
 if [ -f "$ENV_SERVICES" ]; then
     set -a
     source "$ENV_SERVICES"
@@ -92,7 +92,7 @@ start_infrastructure() {
             cat > "$ENV_FILE" <<EOF
 # Minimal .env for ContextUnity services (project: $PROJECT)
 DATABASE_URL=postgresql://nszu:nszu_local@localhost:5433/nszu
-BRAIN_DATABASE_URL=postgresql://nszu:nszu_local@localhost:5433/nszu
+POSTGRES_DSN=postgresql://nszu:nszu_local@localhost:5433/nszu
 BRAIN_PORT=50053
 REDIS_URL=redis://localhost:6379/0
 TEMPORAL_HOST=localhost:7233
@@ -106,8 +106,7 @@ EOF
             # PinkPony uses its own PostgreSQL for Brain storage
             cat > "$ENV_FILE" <<EOF
 # Minimal .env for ContextUnity services (project: $PROJECT)
-DATABASE_URL=postgresql://brain:brain_dev@localhost:5433/brain
-BRAIN_DATABASE_URL=postgresql://brain:brain_dev@localhost:5433/brain
+POSTGRES_DSN=postgresql://brain:brain_dev@localhost:5433/brain
 REDIS_URL=redis://localhost:6379/0
 TEMPORAL_HOST=localhost:7233
 BRAIN_PORT=50051
@@ -122,7 +121,7 @@ EOF
             cat > "$ENV_FILE" <<EOF
 # Minimal .env for ContextUnity services (project: $PROJECT)
 DATABASE_URL=postgresql://contextunity:contextunity@localhost:5432/contextunity
-BRAIN_DATABASE_URL=postgresql://brain:brain_dev@localhost:5432/contextunity
+POSTGRES_DSN=postgresql://brain:brain_dev@localhost:5432/contextunity
 REDIS_URL=redis://localhost:6379/0
 TEMPORAL_HOST=localhost:7233
 BRAIN_PORT=50051
@@ -194,11 +193,11 @@ start_brain() {
         log_file="/tmp/brain-nszu.log"
         pid_file="/tmp/brain-nszu.pid"
         echo -e "${BLUE}🧠 Starting ContextBrain for NSZU (gRPC :$brain_port)...${NC}"
-        export BRAIN_DATABASE_URL="${BRAIN_NSZU_DATABASE_URL:-postgresql://nszu:nszu_local@localhost:5433/nszu}"
+        export POSTGRES_DSN="${POSTGRES_DSN:-postgresql://nszu:nszu_local@localhost:5433/nszu}"
         export BRAIN_INSTANCE_NAME="${BRAIN_NSZU_INSTANCE_NAME:-nszu}"
     else
         echo -e "${BLUE}🧠 Starting ContextBrain (gRPC :$brain_port)...${NC}"
-        export BRAIN_DATABASE_URL="${BRAIN_DATABASE_URL:-postgresql://brain:brain_dev@localhost:5432/contextunity}"
+        export POSTGRES_DSN="${POSTGRES_DSN:-postgresql://brain:brain_dev@localhost:5432/contextunity}"
         export BRAIN_INSTANCE_NAME="${BRAIN_INSTANCE_NAME:-shared}"
     fi
 
@@ -219,7 +218,7 @@ start_brain() {
     BRAIN_PID=$!
     echo $BRAIN_PID > "$pid_file"
     echo -e "${GREEN}✅ Brain started (PID: $BRAIN_PID, Port: $brain_port)${NC}"
-    echo "   Database: $BRAIN_DATABASE_URL"
+    echo "   Database: $POSTGRES_DSN"
     echo "   Logs: tail -f $log_file"
     sleep 2
 }
@@ -424,8 +423,8 @@ case "$SERVICE" in
         echo "  - forge: ContextForge dashboard for monitoring (optional; run '\$0 forge' or START_FORGE=1 with 'all')"
         echo ""
         echo "Brain Database Configuration:"
-        echo "  - Shared Brain: BRAIN_DATABASE_URL from projects/traverse/.env (default: localhost:5432/contextunity)"
-        echo "  - NSZU Brain: BRAIN_DATABASE_URL from projects/nszu_report_analyst/.env (default: localhost:5433/nszu)"
+        echo "  - Shared Brain: POSTGRES_DSN from projects/traverse/.env (default: localhost:5432/contextunity)"
+        echo "  - NSZU Brain: POSTGRES_DSN from projects/nszu_report_analyst/.env (default: localhost:5433/nszu)"
         echo ""
         echo "Available projects (PROJECTS_ROOT=$PROJECTS_ROOT):"
         if [ -d "$PROJECTS_ROOT" ]; then

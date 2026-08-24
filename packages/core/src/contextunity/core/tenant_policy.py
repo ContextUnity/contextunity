@@ -50,6 +50,16 @@ def validate_tenant_id(tenant_id: str, *, allow_reserved: bool = True) -> str:
     return normalized
 
 
+def is_concrete_tenant_id(tenant_id: str) -> bool:
+    """Return whether an identifier can safely scope ordinary tenant data."""
+    if not tenant_id or tenant_id != tenant_id.strip() or "*" in tenant_id:
+        return False
+    normalized = tenant_id.casefold()
+    return not (
+        normalized in {"system", "project"} or normalized.startswith("system:") or normalized.startswith("project:")
+    )
+
+
 def is_project_tenant(tenant_id: str) -> bool:
     """Return whether *tenant_id* is a non-reserved project tenant."""
     return classify_tenant(tenant_id) == "project" and not tenant_id.startswith("_")
@@ -78,6 +88,7 @@ __all__ = [
     "TenantClass",
     "classify_tenant",
     "canonical_cell_kind_for_tenant",
+    "is_concrete_tenant_id",
     "is_project_tenant",
     "is_production_learning_tenant",
     "resolve_documentation_tenant",

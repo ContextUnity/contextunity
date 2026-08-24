@@ -13,53 +13,11 @@ from contextunity.core.exceptions import ConfigurationError
 from ..graph_enrichment.runner import GraphEnrichmentRunner
 from ..storage.duckdb_store import DuckDBStore
 from ..storage.sqlite import SqliteBrainStore
+from ._shutdown import stop_owned_task
 from .brain_service import BrainService
 from .embeddings import get_embedder
 
 logger = get_contextunit_logger(__name__)
-
-_RUNNER_STOP_TIMEOUT_SECONDS = 2.0
-
-
-async def _stop_task(
-    task: asyncio.Task[None],
-    *,
-    timeout_seconds: float = _RUNNER_STOP_TIMEOUT_SECONDS,
-) -> BaseException | None:
-    """Bound cooperative shutdown, then cancel and await the owned task."""
-    cancelled_by_owner = False
-    if not task.done():
-        try:
-            await asyncio.wait_for(asyncio.shield(task), timeout=timeout_seconds)
-        except TimeoutError:
-            task.cancel()
-            cancelled_by_owner = True
-            # Keep ownership until the task is terminal; gRPC shutdown must not
-            # race a cancellation-resistant storage mutator.
-        except asyncio.CancelledError as cancellation:
-            current_task = asyncio.current_task()
-            if current_task is not None and current_task.cancelling():
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    raise cancellation
-                except BaseException as exc:
-                    raise BaseExceptionGroup(
-                        "Task cancellation and cleanup failed",
-                        [cancellation, exc],
-                    )
-                raise cancellation
-            return cancellation
-        except BaseException as exc:
-            return exc
-    try:
-        await task
-    except asyncio.CancelledError as exc:
-        return None if cancelled_by_owner else exc
-    except BaseException as exc:
-        return exc
-    return None
 
 
 def _raise_lifecycle_failures(message: str, failures: list[BaseException]) -> None:
@@ -151,7 +109,7 @@ class LocalBrainServer:
                     if task is None:
                         continue
                     try:
-                        task_failure = await _stop_task(task)
+                        task_failure = await stop_owned_task(task)
                     except BaseException as exc:
                         failures.append(exc)
                     else:
@@ -178,7 +136,7 @@ class LocalBrainServer:
             failures: list[BaseException] = []
             if self._graph_enrichment_task is not None:
                 try:
-                    runner_failure = await _stop_task(self._graph_enrichment_task)
+                    runner_failure = await stop_owned_task(self._graph_enrichment_task)
                 except BaseException as exc:
                     failures.append(exc)
                 else:
@@ -188,7 +146,7 @@ class LocalBrainServer:
                     self._graph_enrichment_task = None
             if self._prune_task is not None:
                 try:
-                    prune_failure = await _stop_task(self._prune_task)
+                    prune_failure = await stop_owned_task(self._prune_task)
                 except BaseException as exc:
                     failures.append(exc)
                 else:

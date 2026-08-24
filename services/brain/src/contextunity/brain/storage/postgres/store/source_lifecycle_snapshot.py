@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from hashlib import sha256
-from typing import Literal, TypeGuard
+from typing import Literal, TypeGuard, cast
 from uuid import UUID
 
 from contextunity.core.braincell_identity import (
@@ -24,6 +24,10 @@ from contextunity.brain.graph_enrichment import (
     DerivedDocumentGraphNode,
     ImmutableSourceRevisionSnapshot,
     SnapshotMember,
+)
+from contextunity.brain.graph_enrichment._models import (
+    DerivedDocumentGraphCellReceipt,
+    DerivedDocumentGraphCellReceiptItem,
 )
 
 from .base import PostgresStoreBase
@@ -66,8 +70,9 @@ async def insert_derived_document_graph_cells_in_transaction(
     transaction: AsyncConnection[object],
     snapshot: ImmutableSourceRevisionSnapshot,
     nodes: tuple[DerivedDocumentGraphNode, ...],
-) -> None:
-    """Persist graph-owned Cells through the canonical source-lifecycle adapter."""
+) -> DerivedDocumentGraphCellReceipt:
+    """Persist graph-owned Cells and mint an exact receipt from insert results."""
+    receipt_items: list[DerivedDocumentGraphCellReceiptItem] = []
     for node in nodes:
         if (
             node.tenant_id != snapshot.tenant_id
@@ -76,14 +81,15 @@ async def insert_derived_document_graph_cells_in_transaction(
             or node.scope_path != snapshot.scope_path
         ):
             raise BrainValidationError("derived Cell does not match its locked source")
-        await transaction.execute(
+        cursor = await transaction.execute(
             "INSERT INTO cells (id, tenant_id, user_id, cell_kind, source_type, source_id, "
             "source_revision_id, source_record_key, source_ref, title, content, struct_data, "
             "scope_path, content_hash, confidence, visibility, updated_at) VALUES "
             "(%(id)s, %(tenant_id)s, %(user_id)s, %(cell_kind)s, 'document_graph', "
             "%(source_id)s, %(source_revision_id)s, %(source_record_key)s, %(source_ref)s, "
             "%(title)s, %(content)s, %(struct_data)s, %(scope_path)s::ltree, "
-            "%(content_hash)s, 1.0, %(visibility)s, now())",
+            "%(content_hash)s, 1.0, %(visibility)s, now()) "
+            "RETURNING id, source_record_key, content_hash",
             {
                 "id": str(node.cell_id),
                 "tenant_id": node.tenant_id,
@@ -113,6 +119,23 @@ async def insert_derived_document_graph_cells_in_transaction(
                 "visibility": node.visibility,
             },
         )
+        row = await cursor.fetchone()
+        if row is None:
+            raise BrainValidationError("derived Cell insertion did not return a receipt")
+        receipt_row = cast(tuple[object, object, object], row)
+        receipt_items.append(
+            DerivedDocumentGraphCellReceiptItem(
+                cell_id=UUID(str(receipt_row[0])),
+                record_key=str(receipt_row[1]),
+                content_hash=str(receipt_row[2]),
+            )
+        )
+    return DerivedDocumentGraphCellReceipt(
+        tenant_id=snapshot.tenant_id,
+        source_id=snapshot.source_id,
+        source_revision_id=snapshot.source_revision_id,
+        cells=tuple(receipt_items),
+    )
 
 
 class SourceLifecycleSnapshotMixin(PostgresStoreBase):
@@ -312,10 +335,10 @@ class SourceLifecycleSnapshotMixin(PostgresStoreBase):
         transaction: object,
         snapshot: ImmutableSourceRevisionSnapshot,
         nodes: tuple[DerivedDocumentGraphNode, ...],
-    ) -> None:
+    ) -> DerivedDocumentGraphCellReceipt:
         """Persist graph-owned Cells without changing immutable source manifests."""
         if not _is_postgres_connection(transaction):
             raise BrainValidationError("document graph transaction is not a PostgreSQL connection")
-        await insert_derived_document_graph_cells_in_transaction(
+        return await insert_derived_document_graph_cells_in_transaction(
             transaction=transaction, snapshot=snapshot, nodes=nodes
         )

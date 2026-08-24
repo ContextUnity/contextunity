@@ -19,21 +19,17 @@ from contextunity.core.config.env import read_credential  # noqa: E402
 from contextunity.brain.core.config import get_env  # noqa: E402
 
 config = context.config
+BASELINE_REVISION = "0001_brain_v1_baseline"
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 
 def _get_url() -> str:
-    # systemd-creds is the production authority; local environment/config
-    # remains the development fallback.
-    url = (
-        read_credential("postgres_dsn")
-        or get_env("BRAIN_DATABASE_URL")
-        or config.get_main_option("sqlalchemy.url")
-    )
+    # systemd-creds is the production authority; POSTGRES_DSN is its local fallback.
+    url = read_credential("postgres_dsn")
     if not url:
-        raise ValueError("Database URL not configured. Set POSTGRES_DSN or BRAIN_DATABASE_URL")
+        raise ValueError("PostgreSQL DSN is not configured")
     # Ensure proper driver prefix for SQLAlchemy with psycopg (v3)
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql+psycopg://", 1)
@@ -68,6 +64,18 @@ def _prepare_version_table(connection: Connection) -> None:
     connection.execute(
         text("ALTER TABLE public.alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)")
     )
+
+
+def _reject_nonbaseline_ledger(connection: Connection) -> None:
+    """Allow only a clean ledger or the single unreleased v1 baseline."""
+    revisions = tuple(
+        str(value)
+        for value in connection.execute(text("SELECT version_num FROM public.alembic_version"))
+        .scalars()
+        .all()
+    )
+    if revisions and revisions != (BASELINE_REVISION,):
+        raise RuntimeError("Brain migrations require an empty ledger or the v1 baseline revision")
 
 
 def run_migrations_offline() -> None:
@@ -106,6 +114,7 @@ def run_migrations_online() -> None:
         with connection.begin():
             _prepare_schema(connection, schema)
             _prepare_version_table(connection)
+            _reject_nonbaseline_ledger(connection)
         context.configure(connection=connection, version_table_schema="public")
 
         with context.begin_transaction():

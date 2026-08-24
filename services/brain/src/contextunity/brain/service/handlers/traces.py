@@ -634,7 +634,7 @@ class TraceHandlersMixin(BrainHandlerBase):
                     "payload_digest": row.get("payload_digest", ""),
                     "terminal_status": row.get("terminal_status", ""),
                     "terminal_reason": row.get("terminal_reason", ""),
-                    "trace_schema_version": row.get("trace_schema_version", "legacy_v0"),
+                    "trace_schema_version": row.get("trace_schema_version", "v1"),
                     "prompt_evidence": row.get("prompt_evidence", []),
                     "steps": row.get("steps", []),
                     "control_evidence": row.get("control_evidence", {}),

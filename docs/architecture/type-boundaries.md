@@ -6,6 +6,9 @@ JSON trees, gRPC payloads, and Pydantic domain models. It captures lessons from 
 
 **Related:** [core-contracts.md](core-contracts.md) · [code-quality.md](code-quality.md)
 
+**Delivery:** [delivery-readiness.md](delivery-readiness.md) ·
+[verification lanes](../testing/verification-lanes.md)
+
 ---
 
 ## 1. Layer Model (L0 → L4)
@@ -531,7 +534,7 @@ uv run pytest tests/test_architecture_conformance.py -v
 
 When touching types or contracts:
 
-1. Read this doc + `.agents/skills/contextunity-acdd/references/contract-boundaries.md`
+1. Read this document and the owning package/service `AGENTS.md`
 2. Pick the **lowest layer** that fits; narrow upward with guards/models
 3. For bare `object` reads (graph state, ORM, getattr) → `contextunity.core.narrowing` (§4.5); for L3 payload keys → `sdk.payload.get_*`
 4. Use canonical imports — no local alias duplicates or service re-exports

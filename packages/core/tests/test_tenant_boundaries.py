@@ -8,6 +8,7 @@ from contextunity.core.manifest.models import ProjectSection
 from contextunity.core.tenant_policy import (
     DOC_TENANT_ID,
     TEST_TENANT_ID,
+    is_concrete_tenant_id,
     resolve_documentation_tenant,
     validate_tenant_id,
 )
@@ -29,6 +30,15 @@ def test_platform_identifier_is_accepted_only_when_explicitly_reserved() -> None
     assert validate_tenant_id(DOC_TENANT_ID, allow_reserved=True) == DOC_TENANT_ID
     with pytest.raises(ConfigurationError):
         validate_tenant_id("_private", allow_reserved=True)
+
+
+@pytest.mark.parametrize("tenant_id", ("", " ", "*", "system", "project", "system:worker", "project:worker"))
+def test_nonconcrete_tenant_ids_cannot_scope_ordinary_data(tenant_id: str) -> None:
+    assert not is_concrete_tenant_id(tenant_id)
+
+
+def test_concrete_tenant_id_can_scope_ordinary_data() -> None:
+    assert is_concrete_tenant_id("tenant-a")
 
 
 def test_documentation_scope_falls_back_to_test_storage() -> None:

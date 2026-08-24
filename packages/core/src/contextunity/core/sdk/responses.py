@@ -157,25 +157,26 @@ class SynapseRecord(TypedDict, total=False):
     """Single BrainSynapse learning-trace record from Brain (query_synapses)."""
 
     id: str
-    graph_name: str
-    graph_run_id: str
-    node_id: str
-    node_name: str
+    graph_name: str | None
+    graph_run_id: str | None
+    node_id: str | None
+    node_name: str | None
     agent_id: str
     action_type: str
     action_data: JsonDict
-    action_data_ref: str
-    context_summary: str
-    thought_trace_ref: str
-    content_hash: str
+    action_data_ref: str | None
+    context_summary: str | None
+    thought_trace_ref: str | None
+    content_hash: str | None
+    client_id: str | None
     node_role: str
-    fault_class: str
+    fault_class: str | None
     status: str
     q_action: float
     q_hypothesis: float
     q_relevance: float
     q_composite: float
-    scope_path: str
+    scope_path: str | None
     metadata: JsonDict
     created_at: str
     updated_at: str

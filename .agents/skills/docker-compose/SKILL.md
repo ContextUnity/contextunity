@@ -42,7 +42,7 @@ is PATH T; `contextunity local ...` is PATH L.
 ```
 
 That is the full gate (unit/in-process + prod-like Compose PostgreSQL + Commerce).
-Use the [`contextunity-acdd` testing reference](../contextunity-acdd/references/testing.md) for PATH L, PATH T, PostgreSQL, and E2E lane meaning.
+Use [verification lanes](../../../docs/testing/verification-lanes.md) for PATH L, PATH T, PostgreSQL, and E2E lane meaning.
 This skill stays on Compose/stack operations only.
 
 ## Standard Compose commands

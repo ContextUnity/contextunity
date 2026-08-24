@@ -24,6 +24,7 @@ async def test_record_then_query_roundtrip(brain_grpc_addr: str, memory_token: C
         agent_id="agent-1",
         action_type="tool_call",
         action_data={"tool": "search"},
+        graph_run_id="opaque/run:1",
         node_role="worker",
         q_action=0.8,
         metadata={"phase": 2},
@@ -39,6 +40,37 @@ async def test_record_then_query_roundtrip(brain_grpc_addr: str, memory_token: C
     assert row["id"] == recorded["id"]
     assert row["action_data"] == {"tool": "search"}
     assert row["metadata"] == {"phase": 2}
+    assert row["graph_run_id"] == "opaque/run:1"
+    assert row["graph_name"] is None
+    assert row["node_id"] is None
+    assert row["action_data_ref"] is None
+    await client.channel.close()
+
+
+@pytest.mark.asyncio
+async def test_query_preserves_client_id_through_handler_and_sdk(brain_grpc_addr: str, memory_token: ContextToken):
+    """The public gRPC query projection preserves set and null client IDs."""
+    from contextunity.brain.storage.synapse_row_contract import SYNAPSE_QUERY_FIELDS
+    from contextunity.core.sdk import BrainClient
+
+    client = BrainClient(host=brain_grpc_addr, token=memory_token, tenant_id="tenant-a")
+    populated = await client.record_synapse(
+        agent_id="agent-with-client",
+        action_type="tool_call",
+        client_id="client-123",
+    )
+    absent = await client.record_synapse(
+        agent_id="agent-without-client",
+        action_type="tool_call",
+        client_id=None,
+    )
+
+    records = await client.query_synapses(min_q=0.0)
+    populated_record = next(record for record in records if record.get("id") == populated.get("id"))
+    absent_record = next(record for record in records if record.get("id") == absent.get("id"))
+    assert set(populated_record) == set(SYNAPSE_QUERY_FIELDS)
+    assert populated_record.get("client_id") == "client-123"
+    assert absent_record.get("client_id") is None
     await client.channel.close()
 
 

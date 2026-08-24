@@ -1,0 +1,34 @@
+{
+  "policy_names": [
+    "cells_tenant_isolation_select",
+    "cells_source_purge_select",
+    "cells_tenant_isolation_insert",
+    "cells_tenant_isolation_update",
+    "cells_tenant_isolation_delete"
+  ],
+  "required_expressions": [
+    "visibility IN ('tenant', 'public')",
+    "current_source.state = 'active'",
+    "current_manifest.content_hash = cells.content_hash",
+    "current_setting('app.source_purge_authorized', true) = 'allow'",
+    "WITH CHECK"
+  ],
+  "update_columns": [
+    "cell_kind",
+    "source_type",
+    "source_ref",
+    "title",
+    "content",
+    "struct_data",
+    "keywords_text",
+    "content_hash",
+    "scope_path",
+    "embedding",
+    "updated_at",
+    "confidence",
+    "visibility",
+    "source_id",
+    "source_revision_id",
+    "source_record_key"
+  ]
+}

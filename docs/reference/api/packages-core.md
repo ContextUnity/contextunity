@@ -8,7 +8,7 @@ Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
 Modules: `256`
-Public classes/functions/methods: `949`
+Public classes/functions/methods: `950`
 
 ## `contextunity.core`
 
@@ -7671,6 +7671,14 @@ classify_tenant(tenant_id: str) -> TenantClass
 ```
 
 Return the canonical class for a validated tenant identifier.
+
+### Function `is_concrete_tenant_id`
+
+```python
+is_concrete_tenant_id(tenant_id: str) -> bool
+```
+
+Return whether an identifier can safely scope ordinary tenant data.
 
 ### Function `is_production_learning_tenant`
 

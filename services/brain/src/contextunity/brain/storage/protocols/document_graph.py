@@ -1,24 +1,24 @@
-"""Private future ports for fenced document-graph publication and reads."""
+"""Private future ports for fenced document-graph publication."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from uuid import UUID
 
-from contextunity.brain.core.config.main import GraphEnrichmentConfig
 from contextunity.brain.graph_enrichment import (
-    CurrentDerivedDocumentGraph,
     DerivedDocumentGraphBatch,
     GraphEnrichmentClaim,
     GraphEnrichmentJob,
     GraphEnrichmentLease,
     GraphEnrichmentTransition,
-    GraphUnavailable,
     ImmutableSourceRevisionSnapshot,
 )
 
 if TYPE_CHECKING:
-    from contextunity.brain._cell_edge_use_case import CellEdgeUseCase
+    from contextunity.brain._cell_edge_contracts import (
+        DocumentGraphCellEdgeAuthority,
+        PreparedDocumentGraphCellEdgeCommand,
+    )
 
 
 @runtime_checkable
@@ -31,21 +31,9 @@ class DocumentGraphStoragePort(Protocol):
         snapshot: ImmutableSourceRevisionSnapshot,
         batch: DerivedDocumentGraphBatch,
         lease: GraphEnrichmentLease,
-        cell_edges: CellEdgeUseCase,
-        config: GraphEnrichmentConfig,
+        authority: "DocumentGraphCellEdgeAuthority",
+        prepared_edges: "PreparedDocumentGraphCellEdgeCommand | None",
     ) -> None: ...
-
-
-class DocumentGraphReaderStoragePort(Protocol):
-    """Return only an authorized current private graph or unavailable."""
-
-    async def read_current_document_graph(
-        self,
-        *,
-        tenant_id: str,
-        user_id: str,
-        source_id: str,
-    ) -> CurrentDerivedDocumentGraph | GraphUnavailable: ...
 
 
 @runtime_checkable
@@ -81,7 +69,6 @@ class DocumentGraphRunnerStoragePort(
 
 
 __all__ = [
-    "DocumentGraphReaderStoragePort",
     "DocumentGraphRunnerStoragePort",
     "DocumentGraphStoragePort",
 ]

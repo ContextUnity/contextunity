@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from ._storage_parity_support import (
     OTHER_TENANT,
     TENANT,
@@ -26,6 +28,9 @@ class SynapsesParityMixin1:
         assert result["q_composite"] == 0.5
         assert result["status"] == "active"
         assert result["node_role"] == "worker"
+        row = run(sqlite_store.query_synapses(tenant_id=TENANT, min_q=0.0))[0]
+        assert row["context_summary"] is None
+        assert row["client_id"] is None
 
     def test_q_composite_matches_formula(self, sqlite_store, run):
         from contextunity.brain.reward_constants import q_composite
@@ -56,14 +61,31 @@ class SynapsesParityMixin1:
         assert result["q_action"] == 1.0
         assert result["q_hypothesis"] == 0.0
 
-    def test_record_round_trips_through_query(self, sqlite_store, run):
+    @pytest.mark.parametrize(
+        "graph_run_id",
+        ("parity-run", "550e8400-e29b-41d4-a716-446655440000"),
+    )
+    def test_record_round_trips_through_query(self, sqlite_store, run, graph_run_id: str):
         recorded = run(
             sqlite_store.record_synapse(
                 tenant_id=TENANT,
                 agent_id="agent-1",
                 action_type="tool_call",
                 action_data={"tool": "search"},
+                action_data_ref="artifact://action-data",
+                thought_trace_ref="artifact://thought-trace",
+                content_hash="sha256:synapse-parity",
+                graph_name="parity-graph",
+                graph_run_id=graph_run_id,
+                node_id="node-1",
+                node_name="Research",
                 node_role="planner",
+                scope_path="parity.synapses",
+                context_summary="search context",
+                client_id="parity-client",
+                fault_class="agent_fault",
+                q_hypothesis=0.7,
+                q_relevance=0.6,
                 q_action=0.8,
                 metadata={"phase": 2},
             )
@@ -72,9 +94,29 @@ class SynapsesParityMixin1:
         assert len(results) == 1
         row = results[0]
         assert row["id"] == recorded["id"]
+        assert row["agent_id"] == "agent-1"
+        assert row["graph_name"] == "parity-graph"
+        assert row["graph_run_id"] == graph_run_id
+        assert row["node_id"] == "node-1"
+        assert row["node_name"] == "Research"
+        assert row["action_type"] == "tool_call"
         assert row["action_data"] == {"tool": "search"}
+        assert row["action_data_ref"] == "artifact://action-data"
+        assert row["context_summary"] == "search context"
+        assert row["thought_trace_ref"] == "artifact://thought-trace"
+        assert row["content_hash"] == "sha256:synapse-parity"
+        assert row["client_id"] == "parity-client"
         assert row["node_role"] == "planner"
+        assert row["fault_class"] == "agent_fault"
+        assert row["status"] == "active"
+        assert row["q_action"] == 0.8
+        assert row["q_hypothesis"] == 0.7
+        assert row["q_relevance"] == 0.6
+        assert row["q_composite"] == recorded["q_composite"]
+        assert row["scope_path"] == "parity.synapses"
         assert row["metadata"] == {"phase": 2}
+        assert row["created_at"] == recorded["created_at"]
+        assert row["updated_at"] == recorded["updated_at"]
 
     def test_tenant_isolation(self, sqlite_store, run):
         run(sqlite_store.record_synapse(tenant_id=TENANT, agent_id="agent-1", action_type="x"))

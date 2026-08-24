@@ -29,6 +29,11 @@ from ...core.exceptions import (
 from ...payloads import QuerySynapsesPayload, RecordSynapsePayload, UpdateSynapseQPayload
 from ...reward_policy import apply_node_execution_reward, is_trainable_tenant
 from ...storage.contracts import BrainStorageProtocol
+from ...storage.synapse_row_contract import (
+    validate_synapse_query_row,
+    validate_synapse_record_result,
+    validate_synapse_update_result,
+)
 from ..handler_base import BrainHandlerBase
 from ..helpers import (
     extract_token_from_context,
@@ -236,24 +241,7 @@ class SynapseHandlersMixin(BrainHandlerBase):
             metadata=params.metadata,
         )
 
-        return make_response(
-            payload={
-                "id": result.get("id"),
-                "agent_id": result.get("agent_id"),
-                "action_type": result.get("action_type"),
-                "node_role": result.get("node_role"),
-                "status": result.get("status"),
-                "q_action": result.get("q_action"),
-                "q_hypothesis": result.get("q_hypothesis"),
-                "q_relevance": result.get("q_relevance"),
-                "q_composite": result.get("q_composite"),
-                "scope_path": result.get("scope_path"),
-                "metadata": result.get("metadata", {}),
-                "created_at": str(result.get("created_at", "")),
-                "updated_at": str(result.get("updated_at", "")),
-            },
-            parent_unit=unit,
-        )
+        return make_response(payload=validate_synapse_record_result(result), parent_unit=unit)
 
     @grpc_stream_error_handler
     async def QuerySynapses(
@@ -287,34 +275,7 @@ class SynapseHandlersMixin(BrainHandlerBase):
             )
 
         for row in rows:
-            yield make_response(
-                payload={
-                    "id": row.get("id"),
-                    "graph_name": row.get("graph_name"),
-                    "graph_run_id": row.get("graph_run_id"),
-                    "node_id": row.get("node_id"),
-                    "node_name": row.get("node_name"),
-                    "agent_id": row.get("agent_id"),
-                    "action_type": row.get("action_type"),
-                    "action_data": row.get("action_data", {}),
-                    "action_data_ref": row.get("action_data_ref"),
-                    "context_summary": row.get("context_summary"),
-                    "thought_trace_ref": row.get("thought_trace_ref"),
-                    "content_hash": row.get("content_hash"),
-                    "node_role": row.get("node_role"),
-                    "fault_class": row.get("fault_class"),
-                    "status": row.get("status"),
-                    "q_action": row.get("q_action"),
-                    "q_hypothesis": row.get("q_hypothesis"),
-                    "q_relevance": row.get("q_relevance"),
-                    "q_composite": row.get("q_composite"),
-                    "scope_path": row.get("scope_path"),
-                    "metadata": row.get("metadata", {}),
-                    "created_at": str(row.get("created_at", "")),
-                    "updated_at": str(row.get("updated_at", "")),
-                },
-                parent_unit=unit,
-            )
+            yield make_response(payload=validate_synapse_query_row(row), parent_unit=unit)
 
     @grpc_error_handler
     async def UpdateSynapseQ(
@@ -357,17 +318,7 @@ class SynapseHandlersMixin(BrainHandlerBase):
                 message=f"Synapse {params.synapse_id!r} not found for this tenant",
             )
 
-        return make_response(
-            payload={
-                "id": result.get("id"),
-                "q_action": result.get("q_action"),
-                "q_hypothesis": result.get("q_hypothesis"),
-                "q_relevance": result.get("q_relevance"),
-                "q_composite": result.get("q_composite"),
-                "updated_at": str(result.get("updated_at", "")),
-            },
-            parent_unit=unit,
-        )
+        return make_response(payload=validate_synapse_update_result(result), parent_unit=unit)
 
 
 __all__ = ["SynapseHandlersMixin"]

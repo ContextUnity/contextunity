@@ -14,52 +14,15 @@ from contextunity.core import (
 
 from ..graph_enrichment.runner import GraphEnrichmentRunner
 from ..storage.protocols.document_graph import DocumentGraphStoragePort
+from ._shutdown import TaskShutdownTimeout, stop_owned_task
 from .brain_service import BrainService
 
 logger = get_contextunit_logger(__name__)
 
-_RUNNER_STOP_TIMEOUT_SECONDS = 2.0
-
 
 async def _stop_runner(task: asyncio.Task[None], stop: asyncio.Event) -> BaseException | None:
-    """Signal, then cancel and await a runner that does not stop promptly."""
-    stop.set()
-    cancelled_by_owner = False
-    if not task.done():
-        try:
-            await asyncio.wait_for(
-                asyncio.shield(task),
-                timeout=_RUNNER_STOP_TIMEOUT_SECONDS,
-            )
-        except TimeoutError:
-            task.cancel()
-            cancelled_by_owner = True
-            # Do not release the service drain while a mutator still owns work.
-            # A cancellation-resistant runner keeps shutdown fail-closed here.
-        except asyncio.CancelledError as cancellation:
-            current_task = asyncio.current_task()
-            if current_task is not None and current_task.cancelling():
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    return cancellation
-                except BaseException as exc:
-                    return BaseExceptionGroup(
-                        "Runner cancellation and cleanup failed",
-                        [cancellation, exc],
-                    )
-                return cancellation
-            return cancellation
-        except BaseException as exc:
-            return exc
-    try:
-        await task
-    except asyncio.CancelledError as exc:
-        return None if cancelled_by_owner else exc
-    except BaseException as exc:
-        return exc
-    return None
+    """Stop the runner without releasing the gRPC drain while it still runs."""
+    return await stop_owned_task(task, stop=stop)
 
 
 def _raise_lifecycle_failures(message: str, failures: list[BaseException]) -> None:
@@ -102,7 +65,6 @@ async def serve():
     # Verify the migration-owned schema; startup never bootstraps lifecycle DDL.
     await brain.storage.ensure_schema(
         vector_dim=brain_config.postgres.vector_dim,
-        allow_canonical_lifecycle_bootstrap=False,
     )
 
     brain_pb2_grpc.add_BrainServiceServicer_to_server(brain, server)
@@ -142,6 +104,13 @@ async def serve():
             if isinstance(runner_failure, asyncio.CancelledError):
                 raise runner_failure
             runner_shutdown_failures.append(runner_failure)
+            if isinstance(runner_failure, TaskShutdownTimeout):
+                # graceful_shutdown logs ordinary hook Exceptions before stopping gRPC.
+                # Keep the drain closed until this still-live mutator reaches a terminal state.
+                raise BaseExceptionGroup(
+                    "Brain runner shutdown left the service drain blocked",
+                    [runner_failure, asyncio.CancelledError()],
+                )
 
     runner_task = asyncio.create_task(
         GraphEnrichmentRunner(

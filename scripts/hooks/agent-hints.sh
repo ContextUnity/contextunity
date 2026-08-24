@@ -34,7 +34,7 @@ _agent_hint_pyright() {
 🤖 AGENT HINT — basedpyright failed (exit bit +4)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 • Read FIRST:  docs/architecture/type-boundaries.md
-• Procedure:   .agents/skills/contextunity-acdd/references/contract-boundaries.md
+• Procedure:   docs/architecture/type-boundaries.md
 • Run:         uv run basedpyright --project pyrightconfig.json --warnings  (0 errors, 0 warnings)
 • FORBIDDEN without inline justification:
     - Any / explicit Any

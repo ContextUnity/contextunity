@@ -40,7 +40,7 @@ closed training loop.
 A future provider-managed persistent-memory or online-learning API must follow
 the same propose -> authorize -> evaluate -> promote/rollback boundary. It is
 not a current platform contract: no manifest field or generic model-state API
-is added until a real backend exposes a usable lifecycle and an ACDD plan proves
+is added until a real backend exposes a usable lifecycle and an approved architecture plan proves
 a production caller. Research is tracked in
 `planner/plans/backlog/research/R-platform-persistent-state-governance-aoep-lite.md`,
 which absorbed the earlier stateful-model-memory-control research.

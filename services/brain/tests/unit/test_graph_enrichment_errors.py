@@ -18,7 +18,6 @@ from contextunity.brain.graph_enrichment import (
     GraphEnrichmentSemanticConflict,
     GraphEnrichmentSnapshotRejected,
     GraphEnrichmentSourceNotCurrent,
-    GraphUnavailable,
     durable_graph_enrichment_error_code,
 )
 
@@ -37,7 +36,6 @@ from contextunity.brain.graph_enrichment import (
         DocumentGraphAuthorityRejected,
         GraphEnrichmentPublicationFailed,
         GraphEnrichmentRetryExhausted,
-        GraphUnavailable,
     ),
 )
 def test_closed_graph_error_types_inherit_brain_contextunity_hierarchy(
@@ -64,7 +62,3 @@ def test_durable_codes_are_derived_from_closed_typed_errors(
     expected: str,
 ) -> None:
     assert durable_graph_enrichment_error_code(error) == expected
-
-
-def test_graph_unavailable_has_no_distinguishing_value_state() -> None:
-    assert GraphUnavailable() == GraphUnavailable()

@@ -42,19 +42,18 @@ Choose at most **1 primary skill** based on the target task:
 
 | Trigger | Skill |
 |---------|-------|
-| New platform capability / shared SDK surface / cross-service contract flow | **`contextunity-acdd`** (then the contract-boundaries reference + `tdd` as needed) |
-| `types.py`, `parsing.py`, SDK payloads, JSON/gRPC seams, `basedpyright` | **`contextunity-acdd`** → contract-boundaries + testing references |
-| `.proto` changes | Core invariants above + **`contextunity-acdd`** contract boundaries |
-| Exceptions, registry, config schemas | Core invariants above + **`contextunity-acdd`** contract boundaries |
-| Security interceptors / Authz | **`contextunity-acdd`** → security reference |
-| Implementation loop (Red-Green after ACDD or small fix) | `tdd` |
+| New platform capability / shared SDK surface / cross-service contract flow | approved architecture plan → `builder` |
+| `types.py`, `parsing.py`, SDK payloads, JSON/gRPC seams, `basedpyright` | type boundaries + `type-validation` + verification lanes |
+| `.proto` changes | Core invariants above + type boundaries + `proto-change` |
+| Exceptions, registry, config schemas | Core invariants above + type boundaries |
+| Security interceptors / Authz | `security-implementation` |
+| Implementation loop | `builder` |
 | File add/move/delete | Code Map refresh/query; never sync source into MemPalace |
 
 ## Workflow Routing (Slash Commands)
 
 | Command | Workflow |
 |---------|----------|
-| ACDD feature loop | [ContextUnity ACDD](../../.agents/skills/contextunity-acdd/SKILL.md) |
-| Contract boundaries | [contract-boundaries reference](../../.agents/skills/contextunity-acdd/references/contract-boundaries.md) |
-| Documentation standards | [/documentation-standard](../../.agents/skills/contextunity-acdd/references/documentation.md) |
-| gRPC Brain Client SDK | [/brain-sdk](../../.agents/skills/contextunity-acdd/references/workflows/brain-sdk.md) |
+| Contract boundaries | [type boundaries](../../docs/architecture/type-boundaries.md) |
+| Documentation standards | [docs policy](../../docs/README.md) |
+| gRPC Brain Client SDK | [Brain SDK](../../.agents/skills/core-contract-change/references/brain-sdk.md) |

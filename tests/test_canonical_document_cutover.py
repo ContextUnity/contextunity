@@ -16,7 +16,6 @@ from contextunity.brain.service.handlers.traces import TraceHandlersMixin
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.brain.storage.sqlite.schema import (
     build_core_ddl,
-    ensure_cell_source_lifecycle_cells,
     reject_legacy_documentation_for_clean_start,
 )
 from contextunity.core import ContextToken, ContextUnit, contextunit_pb2
@@ -109,7 +108,6 @@ def test_ansible_cutover_is_explicit_ordered_and_fail_closed(
     ordered_markers = (
         "stop every deployed writer",
         "preflight and stage the release",
-        "apply irreversible migration 0031",
         "start and verify Brain first",
         "start, verify, and resume Forge writers",
     )
@@ -117,14 +115,12 @@ def test_ansible_cutover_is_explicit_ordered_and_fail_closed(
     assert offsets == tuple(sorted(offsets))
     preflight_command = "contextunity.forge.documentation.preflight"
     assert preflight_command in playbook
-    assert playbook.index(preflight_command) < playbook.index("Apply migration 0031")
     assert "DeleteDocumentationCells|delete_documentation_cells" in playbook
     assert "IngestionService|forge_docs_worker|run_local_forge_docs_worker" in playbook
     assert "xargs" not in playbook
     assert "find " not in playbook
     assert "HealthStub" in playbook
     assert "HealthCheckResponse.SERVING" in playbook
-    assert "0031_cell_source_lifecycle" in playbook
     assert "Keep Brain stopped after failed startup or verification" in playbook
     assert "Return Brain to the stopped cutover state" in playbook
     assert "ignore_errors" not in role
@@ -322,44 +318,6 @@ def test_ansible_cutover_is_explicit_ordered_and_fail_closed(
     assert 'get_tool("log_execution_trace")' not in dispatcher_trace
     assert 'get_tool("log_execution_trace")' not in reflect
     assert "brain_log_execution_trace" not in node_factory + platform_executor + platform_registry
-
-
-def test_migration_blocks_preexisting_legacy_source_inventory() -> None:
-    migration = _text("services/brain/migrations/versions/0031_cell_source_lifecycle.py")
-    postgres_schema = _text("services/brain/src/contextunity/brain/storage/postgres/schema.py")
-
-    assert "_document_source_absence_preflight" in migration
-    assert "build_document_clean_start_preflight_sql" in migration
-    assert "allow_existing_canonical_lifecycle=False" in migration
-    assert "legacy source inventory blocks canonical clean start" in postgres_schema
-    assert migration.index("op.execute(_document_source_absence_preflight())") < migration.index(
-        "op.execute(_cell_source_schema())"
-    )
-
-
-def test_clean_start_rejects_legacy_documentation_before_any_lifecycle_schema_write() -> None:
-    """Both storage bootstraps use the same no-adoption clean-start boundary."""
-    migration = _text("services/brain/migrations/versions/0031_cell_source_lifecycle.py")
-    postgres_schema = _text("services/brain/src/contextunity/brain/storage/postgres/schema.py")
-    postgres_store = _text("services/brain/src/contextunity/brain/storage/postgres/store/base.py")
-    sqlite_schema = _text("services/brain/src/contextunity/brain/storage/sqlite/schema.py")
-    sqlite_store = _text("services/brain/src/contextunity/brain/storage/sqlite/store.py")
-
-    for source in (postgres_schema, sqlite_schema):
-        assert "legacy documentation cells block canonical clean start" in source
-        assert "legacy source inventory blocks canonical clean start" in source
-
-    assert migration.index("op.execute(_document_source_absence_preflight())") < migration.index(
-        "op.execute(_cell_source_schema())"
-    )
-    assert "build_document_clean_start_preflight_sql" in postgres_schema
-    assert postgres_store.index("build_document_clean_start_preflight_sql(") < postgres_store.index(
-        "build_preflight_rename_sql()"
-    )
-    assert "reject_legacy_documentation_for_clean_start" in sqlite_schema
-    assert sqlite_store.index("reject_legacy_documentation_for_clean_start(db)") < sqlite_store.index(
-        "apply_preflight_renames(db)"
-    )
 
 
 def test_canonical_cutover_has_no_backup_or_legacy_adoption_path() -> None:
@@ -582,48 +540,6 @@ def test_sqlite_clean_start_rejects_reserved_lifecycle_view_name() -> None:
         reject_legacy_documentation_for_clean_start(connection)
 
 
-def test_sqlite_pre_marker_cells_upgrade_does_not_trust_sql_substrings() -> None:
-    connection = sqlite3.connect(":memory:")
-    connection.execute(
-        """
-        CREATE TABLE cells (
-            id TEXT PRIMARY KEY,
-            tenant_id TEXT NOT NULL,
-            user_id TEXT,
-            cell_kind TEXT DEFAULT 'concept',
-            source_type TEXT,
-            source_id TEXT,
-            source_revision_id TEXT,
-            source_record_key TEXT,
-            source_ref TEXT,
-            title TEXT,
-            content TEXT NOT NULL,
-            struct_data TEXT,
-            keywords_text TEXT,
-            scope_path TEXT,
-            content_hash TEXT,
-            confidence REAL NOT NULL DEFAULT 0.5,
-            visibility TEXT NOT NULL DEFAULT 'tenant',
-            created_at TEXT DEFAULT (datetime('now')),
-            updated_at TEXT DEFAULT (datetime('now')),
-            CHECK ((source_id IS NULL AND source_revision_id IS NULL AND source_record_key IS NULL)
-                OR (source_id IS NOT NULL AND source_revision_id IS NOT NULL AND source_record_key IS NOT NULL)),
-            CHECK ('cell_source_revisions' <> '')
-        )
-        """
-    )
-    for statement in build_core_ddl():
-        if "CREATE TABLE IF NOT EXISTS cells" not in statement:
-            connection.execute(statement)
-
-    ensure_cell_source_lifecycle_cells(connection)
-
-    foreign_keys = connection.execute("PRAGMA foreign_key_list(cells)").fetchall()
-    indexes = {str(row[1]) for row in connection.execute("PRAGMA index_list(cells)").fetchall()}
-    assert foreign_keys
-    assert "idx_cells_source_revision" in indexes
-
-
 def test_sqlite_marker_rejects_persisted_foreign_key_violation() -> None:
     connection = _marked_sqlite_lifecycle(lambda statement: statement)
     connection.execute(
@@ -704,19 +620,6 @@ def test_sqlite_clean_start_rejects_legacy_source_inventory_before_lifecycle_sch
             ).fetchone()
             is None
         )
-
-
-def test_compose_blocks_writers_on_preflight_and_migration() -> None:
-    compose = _text("docker-compose.yml")
-
-    assert "forge-document-preflight:" in compose
-    assert "condition: service_completed_successfully" in compose
-    assert 'command: ["alembic", "-c", "alembic.ini", "upgrade", "0031_cell_source_lifecycle"]' in compose
-    assert "forge-jobs:" in compose
-    assert '["python", "-m", "contextunity.forge", "jobs", "worker"]' in compose
-    assert compose.index("forge-document-preflight:") < compose.index("brain-migrate:")
-    assert compose.index("brain-migrate:") < compose.index("brain:")
-    assert compose.index("brain:") < compose.index("forge-jobs:")
 
 
 @pytest.mark.parametrize(
@@ -1024,63 +927,6 @@ def test_ansible_cutover_legacy_writer_preflight_accepts_canonical_source_and_re
         text=True,
     )
     assert legacy.returncode != 0
-
-
-@pytest.mark.parametrize("configured", [False, True], ids=["default", "override"])
-def test_ansible_cutover_migration_uses_configured_credential_store(
-    tmp_path: Path,
-    configured: bool,
-) -> None:
-    cutover = yaml.safe_load(_text("infrastructure/ansible/playbooks/canonical_document_cutover.yml"))
-    migration_task = next(
-        task
-        for play in cutover
-        for task in play.get("tasks", [])
-        if task["name"]
-        == "Reject legacy documentation data before canonical schema initialization (Apply migration 0031)"
-    )
-    credential_store = tmp_path / "custom-credential-store"
-    invocation_log = tmp_path / "systemd-run.log"
-    fake_systemd_run = tmp_path / "systemd-run"
-    playbook = tmp_path / "cutover-migration.yml"
-
-    fake_systemd_run.write_text(
-        '#!/bin/sh\nset -eu\nprintf \'%s\\n\' "$*" > "$SYSTEMD_RUN_LOG"\n',
-        encoding="utf-8",
-    )
-    fake_systemd_run.chmod(0o755)
-    playbook.write_text(
-        yaml.safe_dump(
-            [
-                {
-                    "hosts": "localhost",
-                    "connection": "local",
-                    "gather_facts": False,
-                    "environment": {
-                        "PATH": f"{tmp_path}:{{{{ lookup('env', 'PATH') }}}}",
-                        "SYSTEMD_RUN_LOG": str(invocation_log),
-                    },
-                    "vars": ({"cu_credential_store_dir": str(credential_store)} if configured else {}),
-                    "tasks": [migration_task],
-                }
-            ],
-            sort_keys=False,
-        ),
-        encoding="utf-8",
-    )
-
-    result = subprocess.run(
-        ["ansible-playbook", "-i", "localhost,", str(playbook)],
-        cwd=REPOSITORY_ROOT,
-        capture_output=True,
-        check=False,
-        text=True,
-    )
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    invocation = invocation_log.read_text(encoding="utf-8")
-    expected_store = credential_store if configured else Path("/etc/credstore.encrypted")
-    assert f"LoadCredentialEncrypted=postgres_dsn:{expected_store}/postgres_dsn" in invocation
 
 
 def test_ansible_combined_credentials_fact_redacts_secret_from_verbose_output(

@@ -1,14 +1,12 @@
-"""Operational contract for the additive scope-path index migration."""
+"""Canonical v1 scope-path index contract."""
 
-from pathlib import Path
+from contextunity.brain.storage.postgres.schema import build_schema_sql
 
 
-def test_scope_path_index_migration_is_online_and_retry_safe() -> None:
-    migration = (
-        Path(__file__).parents[2] / "migrations" / "versions" / "0023_scope_path_retrieval.py"
-    ).read_text(encoding="utf-8")
+def test_scope_path_indexes_are_part_of_the_canonical_v1_schema() -> None:
+    schema = "\n".join(build_schema_sql(vector_dim=768))
 
-    assert "autocommit_block" in migration
-    assert "CREATE INDEX CONCURRENTLY" in migration
-    assert "DROP INDEX CONCURRENTLY" in migration
-    assert "indisvalid" in migration
+    assert "CREATE INDEX IF NOT EXISTS cells_scope_path_gist" in schema
+    assert "ON cells USING GIST (scope_path);" in schema
+    assert "CREATE INDEX IF NOT EXISTS cells_tenant_scope_path_idx" in schema
+    assert "ON cells (tenant_id, scope_path);" in schema
