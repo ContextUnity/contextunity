@@ -1,186 +1,273 @@
 # pyright: reportPrivateUsage=false
-"""SQLite lifecycle, migration, event, and retention ownership."""
+"""SQLite connection, event, and retention ownership."""
 
 from __future__ import annotations
 
+import fcntl
+import json
 import os
 import sqlite3
+import stat
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import cast
 
 from .contracts import JobState
 from .errors import ForgeJobStorageError
 from .repository_contract import (
-    _OWNED_TABLES,
-    _SCHEMA,
-    _SCHEMA_VERSION,
     MAX_EVENTS,
     MAX_TERMINAL_JOBS,
-    _columns,
-    _validate_schema,
 )
+
+_FileIdentity = tuple[int, int]
+_SidecarIdentities = tuple[_FileIdentity | None, _FileIdentity | None]
+_MAX_MANIFEST_BYTES = 4096
+_MANIFEST_NAME = "workspace-manifest.json"
+_JOBS_DATABASE_NAME = "forge-jobs.sqlite3"
+
+
+def _store_file_identity(path: Path, *, required: bool) -> _FileIdentity | None:
+    """Inspect one store file through a no-follow descriptor before SQLite sees it."""
+    flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW
+    try:
+        descriptor = os.open(path, flags)
+    except FileNotFoundError:
+        if not required:
+            return None
+        raise ForgeJobStorageError("Forge job storage file is missing") from None
+    except OSError as error:
+        raise ForgeJobStorageError("Forge job storage file is unsafe") from error
+    try:
+        details = os.fstat(descriptor)
+    finally:
+        os.close(descriptor)
+    if not stat.S_ISREG(details.st_mode):
+        raise ForgeJobStorageError("Forge job storage file is not regular")
+    if details.st_nlink != 1:
+        raise ForgeJobStorageError("Forge job storage file has multiple links")
+    if details.st_uid != os.getuid():
+        raise ForgeJobStorageError("Forge job storage has an unexpected owner")
+    if stat.S_IMODE(details.st_mode) != 0o600:
+        raise ForgeJobStorageError("Forge job storage has insecure permissions")
+    return details.st_dev, details.st_ino
+
+
+def _store_sidecars(database: Path) -> tuple[Path, Path]:
+    return (
+        database.with_name(f"{database.name}-wal"),
+        database.with_name(f"{database.name}-shm"),
+    )
+
+
+def _open_store_lock(directory: Path) -> int:
+    try:
+        descriptor = os.open(
+            directory,
+            os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_DIRECTORY,
+        )
+    except OSError as error:
+        raise ForgeJobStorageError("Forge job storage directory is unsafe") from error
+    details = os.fstat(descriptor)
+    if not stat.S_ISDIR(details.st_mode) or details.st_uid != os.getuid():
+        os.close(descriptor)
+        raise ForgeJobStorageError("Forge job storage directory is unsafe")
+    return descriptor
+
+
+def _validate_workspace_manifest(directory: int, *, workspace_id: str) -> None:
+    """Validate a cache manifest through its already-bound directory descriptor."""
+    descriptor = -1
+    try:
+        metadata = os.fstat(directory)
+        if stat.S_IMODE(metadata.st_mode) != 0o700:
+            raise ForgeJobStorageError("Forge job storage directory has insecure permissions")
+        descriptor = os.open(
+            _MANIFEST_NAME,
+            os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK,
+            dir_fd=directory,
+        )
+        before = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or before.st_uid != os.getuid()
+            or before.st_nlink != 1
+            or stat.S_IMODE(before.st_mode) != 0o600
+            or before.st_size > _MAX_MANIFEST_BYTES
+        ):
+            raise ForgeJobStorageError("Forge workspace manifest is unsafe")
+        encoded = os.read(descriptor, _MAX_MANIFEST_BYTES + 1)
+        after = os.fstat(descriptor)
+        current = os.stat(_MANIFEST_NAME, dir_fd=directory, follow_symlinks=False)
+        if (
+            len(encoded) > _MAX_MANIFEST_BYTES
+            or (before.st_dev, before.st_ino, before.st_size)
+            != (after.st_dev, after.st_ino, after.st_size)
+            or (before.st_dev, before.st_ino) != (current.st_dev, current.st_ino)
+        ):
+            raise ForgeJobStorageError("Forge workspace manifest changed during read")
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        raise ForgeJobStorageError("Forge workspace manifest is unsafe") from error
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    try:
+        payload = json.loads(encoded)
+    except (TypeError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ForgeJobStorageError("Forge workspace manifest is malformed") from error
+    if not isinstance(payload, dict):
+        raise ForgeJobStorageError("Forge workspace manifest does not match its cache directory")
+    values = cast(dict[str, object], payload)
+    if set(values) != {
+        "common_dir",
+        "common_dir_device",
+        "common_dir_inode",
+        "instance_token",
+        "root",
+        "version",
+        "workspace_id",
+    }:
+        raise ForgeJobStorageError("Forge workspace manifest is malformed")
+    if (
+        values["workspace_id"] != workspace_id
+        or not isinstance(values["version"], int)
+        or isinstance(values["version"], bool)
+        or not isinstance(values["root"], str)
+        or not isinstance(values["common_dir"], str)
+        or not isinstance(values["common_dir_device"], int)
+        or isinstance(values["common_dir_device"], bool)
+        or not isinstance(values["common_dir_inode"], int)
+        or isinstance(values["common_dir_inode"], bool)
+        or not isinstance(values["instance_token"], str)
+        or not values["instance_token"]
+    ):
+        raise ForgeJobStorageError("Forge workspace manifest does not match its cache directory")
 
 
 class RepositoryStorageMixin:
-    def __init__(self, database: Path) -> None:
-        self.database = database.parent.resolve() / database.name
-        self.database.parent.mkdir(parents=True, exist_ok=True)
-        self.database.parent.chmod(0o700)
-        self._initialize()
+    _database_identity: _FileIdentity
+    _open_store_lock = staticmethod(_open_store_lock)
+    _store_file_identity = staticmethod(_store_file_identity)
+    _store_sidecars = staticmethod(_store_sidecars)
+
+    def __init__(
+        self,
+        database: Path,
+        *,
+        create: bool = True,
+        workspace_id: str | None = None,
+        expected_directory_identity: _FileIdentity | None = None,
+        bound_directory_fd: int | None = None,
+    ) -> None:
+        self.database = database
+        self._database_directory = database.parent
+        self._database_name = database.name
+        self._create = create
+        self._workspace_id = workspace_id or self._database_directory.name
+        self._bound_directory_fd = bound_directory_fd
+        descriptor = self._open_store_directory()
+        try:
+            metadata = os.fstat(descriptor)
+            self._directory_identity = metadata.st_dev, metadata.st_ino
+            if (
+                expected_directory_identity is not None
+                and self._directory_identity != expected_directory_identity
+            ):
+                raise ForgeJobStorageError("Forge job storage directory was replaced")
+            if self._database_name == _JOBS_DATABASE_NAME:
+                _validate_workspace_manifest(descriptor, workspace_id=self._workspace_id)
+        finally:
+            os.close(descriptor)
+        initialize = getattr(self, "_initialize", None)
+        if not callable(initialize):
+            raise TypeError("Forge job repository requires canonical schema admission")
+        initialize()
+
+    @contextmanager
+    def _bound_store_directory(self) -> Generator[int]:
+        descriptor = self._open_store_directory()
+        try:
+            metadata = os.fstat(descriptor)
+            if (metadata.st_dev, metadata.st_ino) != self._directory_identity:
+                raise ForgeJobStorageError("Forge job storage directory was replaced")
+            if self._bound_directory_fd is None:
+                try:
+                    current = os.stat(self._database_directory, follow_symlinks=False)
+                except OSError as error:
+                    raise ForgeJobStorageError(
+                        "Forge job storage directory was replaced"
+                    ) from error
+                if (current.st_dev, current.st_ino) != self._directory_identity:
+                    raise ForgeJobStorageError("Forge job storage directory was replaced")
+            if self._database_name == _JOBS_DATABASE_NAME:
+                _validate_workspace_manifest(descriptor, workspace_id=self._workspace_id)
+            yield descriptor
+        finally:
+            os.close(descriptor)
+
+    def _open_store_directory(self) -> int:
+        if self._bound_directory_fd is None:
+            return self._open_store_lock(self._database_directory)
+        descriptor = os.open(
+            f"/proc/self/fd/{self._bound_directory_fd}/.",
+            os.O_RDONLY | os.O_CLOEXEC | os.O_DIRECTORY,
+        )
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid():
+            os.close(descriptor)
+            raise ForgeJobStorageError("Forge job storage directory is unsafe")
+        return descriptor
+
+    def _database_path(self, directory: int) -> Path:
+        return Path(f"/proc/self/fd/{directory}/{self._database_name}")
+
+    def _validate_store_files(
+        self, directory: int, *, expected_database: _FileIdentity | None = None
+    ) -> _FileIdentity:
+        database = self._database_path(directory)
+        database_identity = self._store_file_identity(database, required=True)
+        assert database_identity is not None
+        if expected_database is not None and database_identity != expected_database:
+            raise ForgeJobStorageError("Forge job storage database was replaced")
+        self._sidecar_identities(directory)
+        return database_identity
+
+    def _sidecar_identities(self, directory: int) -> _SidecarIdentities:
+        wal, shm = self._store_sidecars(self._database_path(directory))
+        return (
+            self._store_file_identity(wal, required=False),
+            self._store_file_identity(shm, required=False),
+        )
+
+    def _validate_sidecars(self, directory: int, expected: _SidecarIdentities) -> None:
+        current = self._sidecar_identities(directory)
+        if any(before is not None and after != before for before, after in zip(expected, current)):
+            raise ForgeJobStorageError("Forge job storage sidecar was replaced")
 
     @contextmanager
     def _connect(self) -> Generator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.database, timeout=10.0)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute("PRAGMA journal_mode=WAL")
-        connection.execute("PRAGMA synchronous=FULL")
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
-
-    def _initialize(self) -> None:
-        sidecars = (
-            self.database,
-            self.database.with_name(f"{self.database.name}-wal"),
-            self.database.with_name(f"{self.database.name}-shm"),
-        )
-        for path in sidecars:
-            if path.is_symlink():
-                raise ForgeJobStorageError("Forge job storage must not use symlinks")
-            if path.exists() and path.stat().st_uid != os.getuid():
-                raise ForgeJobStorageError("Forge job storage has an unexpected owner")
-        try:
-            with self._connect() as connection:
-                version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-                tables = {
-                    str(row[0])
-                    for row in connection.execute(
-                        "SELECT name FROM sqlite_master WHERE type='table'"
-                    ).fetchall()
-                    if row[0] != "sqlite_sequence"
-                }
-                if not tables:
-                    if version != 0:
-                        raise ForgeJobStorageError("Unsupported Forge job schema version")
-                    connection.executescript(_SCHEMA)
-                else:
-                    if version not in {1, 2, 3, 4, _SCHEMA_VERSION}:
-                        raise ForgeJobStorageError("Unsupported Forge job schema version")
-                    if tables != _OWNED_TABLES:
-                        raise ForgeJobStorageError("Unexpected Forge job database schema")
-                    if version < _SCHEMA_VERSION:
-                        self._migrate_to_v5(connection)
-                if int(connection.execute("PRAGMA user_version").fetchone()[0]) != _SCHEMA_VERSION:
-                    raise ForgeJobStorageError("Unsupported Forge job schema version")
-                _validate_schema(connection)
-                integrity = connection.execute("PRAGMA integrity_check(1)").fetchone()
-                if integrity is None or str(integrity[0]).lower() != "ok":
-                    raise ForgeJobStorageError("Forge job database integrity check failed")
-        except sqlite3.DatabaseError as error:
-            raise ForgeJobStorageError() from error
-        for path in sidecars:
-            if path.exists():
-                path.chmod(0o600)
-
-    @staticmethod
-    def _migrate_to_v5(connection: sqlite3.Connection) -> None:
-        """Atomically migrate a known v1-v4 repository to schema v5."""
-        columns = _columns(connection, "forge_jobs")
-        baseline = {
-            "job_id",
-            "workspace_id",
-            "kind",
-            "resource_key",
-            "resource_key_hash",
-            "revision",
-            "sequence",
-            "state",
-            "payload_json",
-            "attempt",
-            "max_attempts",
-            "lease_epoch",
-            "lease_owner",
-            "lease_expires_at",
-            "result_code",
-            "error_code",
-            "created_at",
-            "updated_at",
-        }
-        if not baseline.issubset(columns):
-            raise ForgeJobStorageError("Incomplete Forge job database schema")
-        connection.execute("BEGIN IMMEDIATE")
-        progress_migrations = {
-            "plan_digest": "ALTER TABLE forge_jobs ADD COLUMN plan_digest TEXT",
-            "items_total": (
-                "ALTER TABLE forge_jobs ADD COLUMN items_total INTEGER NOT NULL DEFAULT 0"
-            ),
-            "items_completed": (
-                "ALTER TABLE forge_jobs ADD COLUMN items_completed INTEGER NOT NULL DEFAULT 0"
-            ),
-            "items_failed": (
-                "ALTER TABLE forge_jobs ADD COLUMN items_failed INTEGER NOT NULL DEFAULT 0"
-            ),
-        }
-        for column, statement in progress_migrations.items():
-            if column not in columns:
-                connection.execute(statement)
-        if "admission_seq" not in columns:
-            connection.execute(
-                "ALTER TABLE forge_jobs ADD COLUMN admission_seq INTEGER NOT NULL DEFAULT 0"
+        with self._bound_store_directory() as lock_descriptor:
+            fcntl.flock(lock_descriptor, fcntl.LOCK_SH)
+            expected_database = self._validate_store_files(
+                lock_descriptor, expected_database=self._database_identity
             )
-        rows = connection.execute(
-            "SELECT job_id FROM forge_jobs ORDER BY created_at, rowid"
-        ).fetchall()
-        for admission_seq, row in enumerate(rows, 1):
-            connection.execute(
-                "UPDATE forge_jobs SET admission_seq=? WHERE job_id=?",
-                (admission_seq, row["job_id"]),
-            )
-        connection.execute("DROP INDEX IF EXISTS forge_jobs_claim")
-        connection.execute("DROP INDEX IF EXISTS forge_jobs_admission")
-        connection.execute(
-            "CREATE UNIQUE INDEX forge_jobs_admission ON forge_jobs(workspace_id, admission_seq)"
-        )
-        connection.execute(
-            "CREATE INDEX forge_jobs_claim ON forge_jobs(workspace_id, state, admission_seq)"
-        )
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS forge_document_lifecycle_receipts (
-                operation_id TEXT PRIMARY KEY,
-                workspace_id TEXT NOT NULL,
-                job_id TEXT NOT NULL,
-                document_key TEXT NOT NULL,
-                input_revision TEXT NOT NULL,
-                expected_revision_id TEXT NULL,
-                source_id TEXT NOT NULL,
-                revision_id TEXT NOT NULL,
-                previous_revision_id TEXT NULL,
-                outcome TEXT NOT NULL CHECK(
-                    outcome IN ('created','replaced','reactivated','deleted')
-                ),
-                state TEXT NOT NULL CHECK(state IN ('active','deleted')),
-                receipt_sequence INTEGER NOT NULL,
-                operation TEXT NOT NULL CHECK(
-                    operation IN ('create','replace','reactivate','delete')
-                ),
-                accepted_at REAL NOT NULL,
-                UNIQUE(workspace_id, operation_id),
-                UNIQUE(workspace_id, document_key, revision_id),
-                UNIQUE(workspace_id, receipt_sequence)
-            )
-            """
-        )
-        connection.execute(
-            "CREATE INDEX IF NOT EXISTS forge_document_lifecycle_receipts_newest "
-            "ON forge_document_lifecycle_receipts("
-            "workspace_id, document_key, receipt_sequence DESC)"
-        )
-        connection.execute("PRAGMA user_version=5")
+            expected_sidecars = self._sidecar_identities(lock_descriptor)
+            connection = sqlite3.connect(self._database_path(lock_descriptor), timeout=10.0)
+            try:
+                # Keep SQLite inside the descriptor-bound directory, then reject a
+                # visible cache replacement before exposing its connection.
+                self._validate_store_files(lock_descriptor, expected_database=expected_database)
+                self._validate_sidecars(lock_descriptor, expected_sidecars)
+                connection.row_factory = sqlite3.Row
+                connection.execute("PRAGMA foreign_keys=ON")
+                self._validate_store_files(lock_descriptor, expected_database=expected_database)
+                self._validate_sidecars(lock_descriptor, expected_sidecars)
+                with connection:
+                    yield connection
+            finally:
+                connection.close()
 
     @staticmethod
     def _next_admission_seq(connection: sqlite3.Connection, workspace_id: str) -> int:

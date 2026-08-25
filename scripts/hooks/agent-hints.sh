@@ -65,7 +65,8 @@ _agent_hint_pytest() {
 1. Reproduce the exact failure first (quiet, then short TB):
    UV_CACHE_DIR=/tmp/contextunity-uv-cache \\
      uv run --all-packages pytest <failed-test-or-dir> --lf -q --tb=short
-   Use -vv only if the short traceback is still opaque — once, then revert to -q.2. Classify the broken contract before editing:
+   Use -vv only if the short traceback is still opaque — once, then revert to -q.
+2. Classify the broken contract before editing:
    import/runtime, payload/schema, tenant/security, persistence, or behavior.
 3. Fix behavior, not assertions. Do not use skip/xfail or broad mocks to pass.
 4. Prove the test covers the bug:

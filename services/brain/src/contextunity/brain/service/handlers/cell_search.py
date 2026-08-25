@@ -65,10 +65,16 @@ def _summary_payload(
     *,
     decision: Literal["applied", "gate_off"],
     scope: SearchScope | None = None,
+    ranking_mode: Literal["semantic", "lexical"] | None = None,
+    degraded_reason: str | None = None,
 ) -> JsonDict:
     summary: JsonDict = {"decision": decision}
     if scope is not None:
         summary["effective_scope"] = _scope_payload(scope)
+    if ranking_mode is not None:
+        summary["ranking_mode"] = ranking_mode
+    if degraded_reason is not None:
+        summary["degraded_reason"] = degraded_reason
     return {"kind": "summary", "summary": summary}
 
 
@@ -114,6 +120,8 @@ class CellSearchHandlersMixin(BrainHandlerBase):
             payload=_summary_payload(
                 decision=result.summary.decision,
                 scope=result.summary.effective_scope,
+                ranking_mode=result.summary.ranking_mode,
+                degraded_reason=result.summary.degraded_reason,
             ),
             parent_unit=unit,
         )

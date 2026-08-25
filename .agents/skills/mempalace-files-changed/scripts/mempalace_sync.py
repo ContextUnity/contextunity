@@ -110,7 +110,7 @@ def build_mcp_arguments(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    canonical_planner = Path(__file__).resolve().parents[4].parent / "planner"
+    canonical_planner = Path(__file__).resolve().parents[4].parent.parent / "planner"
     parser.add_argument("--project", type=Path, default=canonical_planner)
     parser.add_argument("--wing", default="planner", choices=("planner",))
     parser.add_argument("--agent", default="contextunity")

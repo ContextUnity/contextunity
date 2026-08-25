@@ -1,22 +1,26 @@
 # Documentation as Brain memory
 
-ContextForge can parse Markdown into documentation cells and write them to the
-Brain `_doc` tenant. The current contract is implemented in
-`packages/core/src/contextunity/core/documentation.py`, Brain documentation
-authorization helpers, and Forge MCP documentation tools.
+ContextForge can parse supported document-source files into documentation cells
+and write them to the Brain `_doc` tenant. CU-487's canonical source-lifecycle
+owner is Brain's `SourceLifecycleUseCase` in
+`services/brain/src/contextunity/brain/source_lifecycle/__init__.py`; Forge
+document admission is defined by
+`services/forge/src/contextunity/forge/documentation/sources.py`.
 
 ## Implemented behavior
 
 - Forge scans only paths supplied to the tool or roots configured through
   `FORGE_DOC_ROOTS`, and every accepted source must live inside the ContextUnity
   monorepo. Planner plans and roadmaps belong to the MemPalace `planner` wing.
-- Every requested path is resolved below both `FORGE_WORKSPACE_ROOT` and the
-  ContextUnity monorepo root. Sibling Planner paths, symlinks, escapes,
-  non-Markdown files, and oversized files are rejected.
-- Markdown is chunked by headings and assigned stable source metadata.
+- Every requested path is resolved below the launcher-validated, server-owned
+  workspace and the ContextUnity monorepo root. Sibling Planner paths,
+  symlinks, escapes, unsupported extensions, and oversized files are rejected.
+  The accepted `DOCUMENT_SOURCE_EXTENSIONS` are `.md`, `.py`, `.proto`, `.yaml`,
+  and `.yml`.
+- Source text is chunked by headings and assigned stable source metadata.
 - Explicit `[DOC:<type>]` markers are validated. Unsupported markers fail;
   untagged prose is not treated as a typed code-documentation marker.
-- Forge sends generic Markdown ingestion through Brain `IngestDocument`; typed
+- Forge sends generic document-source ingestion through Brain `IngestDocument`; typed
   cell writers may use `UpsertCell` only when they already own the canonical
   BrainCell shape. Semantic retrieval uses `SearchCells`; bounded filtered
   listing uses `QueryCells`. There is no `StoreBrainCells` RPC.
@@ -33,17 +37,36 @@ contract.
 
 ## Local Forge MCP flow
 
-For a local agent host, run `contextunity local mcp`. It starts or reuses one
-local Brain process and runs Forge MCP over stdio. The CLI uses the configured
-Brain SQLite path and forwards the existing local credential; it does not mint
-credentials. Configure additional ContextUnity documentation roots through
+For a local agent host, run `contextunity local mcp`; it defaults to stdio and
+starts or reuses a per-user shared Brain lease. Worktree isolation requires
+each validated worktree to retain its own Forge workspace cache, jobs journal,
+and Code Map snapshot; it does not require unique Brain SQLite, loopback-port,
+or MCP runtime-base configuration.
+The CLI creates a private endpoint-scoped runtime signing secret and bounded
+`_doc` reader and writer bearers, so no user/operator credential or configured
+platform secret is required. Only Brain receives the signing secret; stdio Forge
+receives the reader bearer, the jobs worker alone receives the writer bearer,
+and Forge never mints credentials. Configure ContextUnity documentation roots through
 `FORGE_DOC_ROOTS` or pass explicit monorepo paths to the MCP toolset. Forge
 rejects `planner/`; synchronize Planner changes through the Planner-only
 MemPalace changed-set workflow.
 
-`contextunity local mcp --http` selects the MCP-only foreground supervisor and
-serves HTTP MCP on loopback. It does not start the full Router/Worker/dashboard
-stack. Use plain `contextunity local up` for the normal full local platform.
+The writer bearer remains worker-only in ordinary operation. Its sole bounded
+exception is guarded local stdio Forge and that docs worker receiving it only to
+synchronously purge one admitted local orphan worktree; it is not a general
+documentation-write capability and HTTP MCP never receives it.
+
+Canonical documentation identity is source-based: `DocumentSourceRef.document_key`
+is `forge:<workspace-id>:<workspace-path>`, each accepted revision has immutable
+`source_revision_id`, and records have stable `source_record_key`. MCP reads
+validate those fields, `source_record_ordinal`, and reference `locator/anchor`;
+semantic search applies the workspace `source_key_prefix` before ranking. Retired
+`service/doc_type/source_group/chunk_index` metadata is not reconstructed.
+
+`contextunity local mcp --http` selects the loopback HTTP MCP transport. Every
+HTTP call requires the bearer configured in `CU_FORGE_MCP_BEARER`; the
+documentation-writer bearer remains worker-only. Use plain `contextunity local
+up` for the normal full local platform.
 
 ## Planned governance
 

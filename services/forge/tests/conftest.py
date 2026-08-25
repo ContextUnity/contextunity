@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # Forge has no GPU test lane. Prevent pytest-randomly's Thinc reseeder plugin
 # from probing Torch/NVML during collection on hosts without a usable GPU driver.

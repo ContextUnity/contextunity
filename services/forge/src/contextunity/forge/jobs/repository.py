@@ -16,20 +16,26 @@ from .repository_contract import (
     MAX_SUBSCRIPTIONS,
     MAX_TERMINAL_JOBS,
     MAX_TEXT_CHARS,
+    EnqueuePolicy,
 )
+from .repository_receipts import RepositoryReceiptsMixin
+from .repository_schema import RepositorySchemaMixin
 from .repository_subscriptions import RepositorySubscriptionsMixin
 
 
 class ForgeJobRepository(
+    RepositorySchemaMixin,
     RepositoryAdmissionMixin,
     RepositoryClaimsMixin,
     RepositorySubscriptionsMixin,
+    RepositoryReceiptsMixin,
 ):
     """One workspace-scoped durable queue with fenced claims and subscriptions."""
 
 
 __all__ = [
     "ForgeJobRepository",
+    "EnqueuePolicy",
     "MAX_ACTIVE_JOBS",
     "MAX_CONSUMER_KEY_CHARS",
     "MAX_EVENTS",

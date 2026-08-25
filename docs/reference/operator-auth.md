@@ -7,15 +7,18 @@ how local and remote CLI/Forge/MCP clients authenticate against Brain admin RPCs
 
 | Path | Command | Token source | Production-safe |
 |------|---------|--------------|-----------------|
-| **Local dev** | `contextunity local init/up/mcp` | Auto-ensured platform HMAC (`CU_PLATFORM_SECRET`) | No — local stack only |
+| **Local dev** | `contextunity local init/up` | Auto-ensured platform HMAC (`CU_PLATFORM_SECRET`) | No — local stack only |
+| **Local MCP stdio** | `contextunity local mcp` | Launcher-minted local service bearers | No — local launcher only |
 | **Local scoped** | `contextunity local auth login --tenant demo` | HMAC mint, tenant-scoped | No — dev/user-like |
 | **Remote ops** | `contextunity auth login` | Shield `IssueSessionToken` | Yes |
 | **Bootstrap** | `contextunity local init` | Safe config/`.env` merge + default profile | No — first-run helper |
 
-Production and remote targets never auto-mint operator tokens. Local loopback
-startup idempotently reuses or renews the default profile before passing its
-bearer to Forge. Explicit `local auth login` remains for named/scoped profiles,
-rotation, recovery, and diagnostics.
+Production and remote targets never auto-mint operator tokens.
+`contextunity local up` idempotently reuses or renews the default profile before
+passing its bearer to Forge. `contextunity local mcp` is separate: its launcher
+mints only runtime-bound local service bearers, not an operator profile. Explicit
+`local auth login` remains for named/scoped profiles, rotation, recovery, and
+diagnostics.
 
 Local posture is a CLI-owned runtime fact. There is no `CU_LOCAL_MODE` switch:
 normal Brain, Router, Worker, Shield, and Forge entrypoints always start in
@@ -120,7 +123,6 @@ accepted for read/bootstrap but new logins write the explicit names above.
 contextunity local init         # safe config/.env merge + ensure profile=local
 contextunity local auth login   # optional explicit profile mint/recovery
 contextunity local up           # ensure/reuse/renew profile, then start the stack
-contextunity local mcp          # ensure/reuse/renew profile, then run stdio MCP
 ```
 
 **What `local up` does for Forge:**
@@ -145,10 +147,24 @@ Overrides: `CU_TOKEN`, `CU_FORGE_BOOTSTRAP_BEARER`.
 
 ### Local MCP for agent hosts
 
-`contextunity local mcp` is the preferred Codex/local-agent command. It runs
+`contextunity local mcp` is the preferred Codex/local-agent command. The MCP
+host must start it with its `cwd` set to a validated Git worktree. It runs
 Forge MCP over stdio, reuses a reachable Brain or owns one temporary Brain
-subprocess, and forwards the existing CLI profile bearer. It does not mint a
-second credential and does not require the full Router/Worker/dashboard stack.
+subprocess, and does not read `credentials.json`, resolve an operator profile,
+or forward a CLI operator bearer.
+
+After validating the worktree, the launcher creates an endpoint-scoped,
+mode-`0600` runtime signing secret and mints only short-lived local service
+bearers: a reader bearer for Forge and a writer bearer for the supervised jobs
+worker. The secret remains confined to the managed Brain. Five minutes before
+bearer expiry, the launcher exits cleanly so the MCP host can restart the leased
+runtime with fresh credentials. These are launcher-bound service credentials,
+not user operator credentials.
+
+The writer bearer remains worker-only in ordinary operation. Its sole bounded
+exception is guarded local stdio Forge and that supervised worker receiving it
+only to synchronously purge one admitted local orphan worktree; it is not a
+general Forge capability and HTTP MCP never receives it.
 
 `contextunity local mcp --http` instead selects the MCP-only foreground supervisor
 and serves Forge MCP over loopback HTTP. Plain `contextunity local up` starts
@@ -205,13 +221,14 @@ presented CLI bearer; remote Shield sessions use Shield project keys.
 | `CU_FORGE_BOOTSTRAP_BEARER` | Operator bearer (CLI `local up` sets this automatically) |
 | `CU_PLATFORM_SECRET` | Local HMAC verifier root for the presented bearer |
 | `CU_BRAIN_GRPC_URL` | Brain gRPC target (default `localhost:50051`) |
-| `CU_FORGE_MCP_BEARER` | Same bearer for MCP HTTP subprocess |
+| `CU_FORGE_MCP_BEARER` | Bearer for the MCP HTTP subprocess; not a stdio launcher input |
 
 The supported local launch is:
 
 ```bash
 contextunity local up
-# or: contextunity local mcp
+# stdio MCP is separate and uses launcher-bound service bearers:
+contextunity local mcp
 ```
 
 Direct `python -m contextunity.forge` is a normal service entrypoint and cannot
@@ -240,7 +257,8 @@ Brain `_require_admin_tenant_scope`: `admin:all` + omitted RPC tenant → all te
 
 1. Local `admin:all` mint is **never** a production auth path.
 2. Credentials file is operator-local state, not checked into git.
-3. Forge never reads `credentials.json` — CLI passes bearer via env on `local up`.
+3. Forge never reads `credentials.json`: `local up` passes an operator bearer,
+   while stdio MCP receives only launcher-bound service bearers.
 4. CLI validates `brain_url` / `target` before using a stored profile remotely.
 5. TTL is explicit: 24h platform admin, 7d scoped local, Shield TTL for remote.
 6. Local posture has no ENV/YAML switch; only CLI-owned process assembly may set it.

@@ -69,7 +69,7 @@ The findings listed above have direct implications for Phase 1 execution:
    * `services/view/` and `services/workshop/` are **merged into `services/forge/`** (complete). Ansible, CLI, and docs reference ContextForge.
    * The legacy privacy module is now `router/cortex/shadower/`, aligning with
      the RouterShadower canonical role. Internal imports, extras, Shield
-     cross-references, and generated API docs were updated.
+      cross-references and repository documentation were updated.
 
 3. **Continuous Integration:**
    * The `AdminGetKnowledgeNodes` → `AdminGetCells` proto/RPC rename is complete; `packages/core/protos/brain.proto` and generated stubs were regenerated on 2026-07-04.

@@ -22,4 +22,4 @@ Use this workflow when you need to explore a new API, validate an implementation
 ### 3. Transition to Production
 Once the design pattern is validated:
 1.  **Delete or Archive**: Leave the prototype file in the scratch directory for reference; do not check it into version control.
-2.  **TDD Ingestion**: Translate the lessons learned into a strict red-green-refactor loop using the `tdd` skill to implement the code in production files.
+2.  **Production ingestion**: Translate the lessons into an approved architecture slice, then use the direct `builder` red-green-refactor loop for production files.

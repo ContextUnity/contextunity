@@ -4,29 +4,38 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
+from contextunity.core.exceptions import ContextUnityError
 from contextunity.core.types import is_object_dict
 
 from contextunity.forge.documentation.jobs import enqueue_doc_refresh_job as enqueue_doc_refresh
-from contextunity.forge.documentation.sources import validate_document_source_path
-from contextunity.forge.jobs.contracts import CODE_MAP_REFRESH_KIND
+from contextunity.forge.documentation.sources import (
+    DOCUMENT_SOURCE_EXTENSIONS,
+    validate_document_source_path,
+)
+from contextunity.forge.jobs.contracts import (
+    CODE_MAP_REFRESH_KIND,
+    DOCS_REFRESH_KIND,
+    TERMINAL_JOB_STATES,
+    JobState,
+)
+from contextunity.forge.jobs.runtime import open_job_repository
 
+from . import checkpoint_job_admission as _checkpoint_job_admission
 from .checkpoint_support import (
-    _checkpoint_changed_set_fingerprint,
-    _checkpoint_job,
     _checkpoint_queue_batches,
     _failure_blocker,
     _is_source_path,
-    _parse_git_status,
     _workspace_doc_path,
 )
-from .code_map_service import _enqueue_code_map_refresh
+from .code_map.refresh_job import enqueue_code_map_refresh
+from .code_map_request import ChangedSetSelection, collect_changed_set
 from .constants import (
     _MAX_CHECKPOINT_EXPECTED_PATHS,
-    _MAX_CHECKPOINT_GIT_BYTES,
     _MAX_CHECKPOINT_PATH_CHARS,
 )
 from .contracts import (
@@ -37,7 +46,6 @@ from .contracts import (
     _DocumentationQueueOperation,
 )
 from .exceptions import (
-    LocalEvidenceError,
     LocalEvidenceInvalidArgumentError,
     LocalEvidenceInvariantError,
 )
@@ -45,11 +53,8 @@ from .identity import LocalWorkspace, normalize_relative_path, run_git
 
 
 @dataclass(frozen=True)
-class CheckpointSelection:
-    changed: list[_ChangedPath]
-    changed_set_fingerprint: str
-    selected_paths: list[str]
-    unowned_paths: list[str]
+class CheckpointSelection(ChangedSetSelection):
+    """Compatibility name for the leaf changed-set selection contract."""
 
 
 @dataclass(frozen=True)
@@ -59,8 +64,16 @@ class DocumentationPlan:
     operations: list[_DocumentationQueueOperation]
 
 
+@dataclass(frozen=True)
+class _DocumentationEnqueueReceipt:
+    job_id: str
+    state: JobState
+    sequence: int
+    revision: str
+
+
 def _is_indexable_document_path(path: str, selected: set[str]) -> bool:
-    if path not in selected or Path(path).suffix.lower() != ".md":
+    if path not in selected or Path(path).suffix.lower() not in DOCUMENT_SOURCE_EXTENSIONS:
         return False
     try:
         validate_document_source_path(path)
@@ -89,32 +102,37 @@ def collect_checkpoint_selection(
     expected: set[str],
     include_untracked: bool,
 ) -> CheckpointSelection:
-    status_args = [
-        "status",
-        "--porcelain=v1",
-        "-z",
-        "--untracked-files=all" if include_untracked else "--untracked-files=no",
-    ]
-    changed_bytes = run_git(
-        workspace.root,
-        *status_args,
-        max_output_bytes=_MAX_CHECKPOINT_GIT_BYTES,
-    )
-    changed = _parse_git_status(changed_bytes)
-    fingerprint = _checkpoint_changed_set_fingerprint(workspace, changed_bytes, changed)
-    all_paths = sorted(
-        {
-            candidate
-            for change in changed
-            for candidate in (change.path, change.original_path)
-            if candidate is not None
-        }
+    selection = collect_changed_set(
+        workspace,
+        expected=expected,
+        include_untracked=include_untracked,
+        run_git_operation=run_git,
     )
     return CheckpointSelection(
-        changed=changed,
-        changed_set_fingerprint=fingerprint,
-        selected_paths=[path for path in all_paths if not expected or path in expected],
-        unowned_paths=[path for path in all_paths if expected and path not in expected],
+        changed=selection.changed,
+        changed_set_fingerprint=selection.changed_set_fingerprint,
+        selected_paths=selection.selected_paths,
+        unowned_paths=selection.unowned_paths,
+    )
+
+
+def _admit_checkpoint_job(
+    workspace: LocalWorkspace,
+    *,
+    job_id: str,
+    kind: str,
+    consumer_key: str,
+    sequence: int | None = None,
+    revision: str | None = None,
+) -> CheckpointJob:
+    return _checkpoint_job_admission.admit_checkpoint_job(
+        workspace,
+        job_id=job_id,
+        kind=kind,
+        consumer_key=consumer_key,
+        sequence=sequence,
+        revision=revision,
+        open_repository=open_job_repository,
     )
 
 
@@ -124,28 +142,41 @@ def queue_checkpoint_code_map(
     selected_paths: list[str],
     refresh_code_map: Literal["auto", "force", "skip"],
     consumer_key: str,
+    enqueue_refresh: Callable[..., object] = enqueue_code_map_refresh,
 ) -> tuple[CheckpointCodeMap, list[CheckpointJob], list[str]]:
     source_changed = any(_is_source_path(path) for path in selected_paths)
     if refresh_code_map == "skip" or (not source_changed and refresh_code_map == "auto"):
         return CheckpointCodeMap(status="skipped"), [], []
     try:
-        queued = _enqueue_code_map_refresh(workspace, force=refresh_code_map == "force")
-        job = _checkpoint_job(
+        queued: object = enqueue_refresh(workspace, force=refresh_code_map == "force")
+        if not is_object_dict(queued):
+            raise LocalEvidenceInvariantError("Code Map queue returned a non-object result")
+        job_id = queued.get("job_id")
+        state = queued.get("state")
+        deduplicated = queued.get("deduplicated")
+        sequence = queued.get("sequence")
+        revision = queued.get("revision")
+        if (
+            not isinstance(job_id, str)
+            or not job_id
+            or state not in {"queued", "running"}
+            or not isinstance(deduplicated, bool)
+            or not isinstance(sequence, int)
+            or isinstance(sequence, bool)
+            or sequence < 1
+            or not isinstance(revision, str)
+            or not revision
+        ):
+            raise LocalEvidenceInvariantError("Code Map queue returned an invalid receipt")
+        job = _admit_checkpoint_job(
             workspace,
-            job_id=queued["job_id"],
+            job_id=job_id,
             kind=CODE_MAP_REFRESH_KIND,
-            state=queued["state"],
             consumer_key=consumer_key,
+            sequence=sequence,
+            revision=revision,
         )
-    except (
-        LocalEvidenceError,
-        KeyError,
-        OSError,
-        RuntimeError,
-        TypeError,
-        ValueError,
-        sqlite3.Error,
-    ) as error:
+    except (ContextUnityError, OSError, sqlite3.Error) as error:
         return (
             CheckpointCodeMap(status="blocked"),
             [],
@@ -228,7 +259,7 @@ def _enqueue_documentation_batch(
     workspace: LocalWorkspace,
     refresh_batch: list[str],
     deletion_batch: list[str],
-) -> str:
+) -> _DocumentationEnqueueReceipt:
     queued: object = enqueue_doc_refresh(
         paths=refresh_batch,
         deleted_source_paths=deletion_batch,
@@ -237,11 +268,27 @@ def _enqueue_documentation_batch(
     if not is_object_dict(queued):
         raise LocalEvidenceInvariantError("documentation queue returned a non-object result")
     job_id = queued.get("job_id")
-    if not isinstance(job_id, str) or not job_id:
-        raise LocalEvidenceInvariantError("documentation queue returned an invalid job id")
-    if queued.get("status") != "queued":
+    status = queued.get("status")
+    sequence = queued.get("sequence")
+    revision = queued.get("revision")
+    if (
+        not isinstance(job_id, str)
+        or not job_id
+        or status not in {"queued", "running", *TERMINAL_JOB_STATES}
+        or status == "superseded"
+        or not isinstance(sequence, int)
+        or isinstance(sequence, bool)
+        or sequence < 1
+        or not isinstance(revision, str)
+        or not revision
+    ):
         raise LocalEvidenceInvariantError("documentation queue did not accept the refresh")
-    return job_id
+    return _DocumentationEnqueueReceipt(
+        job_id=job_id,
+        state=cast(JobState, status),
+        sequence=sequence,
+        revision=revision,
+    )
 
 
 def queue_checkpoint_documentation(
@@ -265,19 +312,21 @@ def queue_checkpoint_documentation(
     jobs: list[CheckpointJob] = []
     for refresh_batch, deletion_batch in _checkpoint_queue_batches(plan.operations):
         try:
-            job_id = _enqueue_documentation_batch(
+            queued = _enqueue_documentation_batch(
                 workspace=workspace,
                 refresh_batch=refresh_batch,
                 deletion_batch=deletion_batch,
             )
-        except (
-            LocalEvidenceError,
-            OSError,
-            RuntimeError,
-            ValueError,
-            TypeError,
-            sqlite3.Error,
-        ) as error:
+            job_id = queued.job_id
+            job = _admit_checkpoint_job(
+                workspace,
+                job_id=job_id,
+                kind=DOCS_REFRESH_KIND,
+                consumer_key=consumer_key,
+                sequence=queued.sequence,
+                revision=queued.revision,
+            )
+        except (ContextUnityError, OSError, sqlite3.Error) as error:
             return (
                 CheckpointDocumentation(
                     status="blocked",
@@ -289,15 +338,7 @@ def queue_checkpoint_documentation(
                 [_failure_blocker("Documentation queue refresh", error)],
             )
         job_ids.append(job_id)
-        jobs.append(
-            _checkpoint_job(
-                workspace,
-                job_id=job_id,
-                kind="docs.refresh.v1",
-                state="queued",
-                consumer_key=consumer_key,
-            )
-        )
+        jobs.append(job)
     return (
         CheckpointDocumentation(
             status="queued",

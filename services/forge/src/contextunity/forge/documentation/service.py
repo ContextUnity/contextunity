@@ -9,8 +9,8 @@ from contextunity.core import BrainClient
 from contextunity.core.config import read_credential
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.logging import get_contextunit_logger
-from contextunity.core.permissions import Permissions
 from contextunity.core.tenant_policy import DOC_TENANT_ID
+from contextunity.core.token_utils import parse_token_string
 from contextunity.core.tokens import PlatformBound, ProjectBound
 
 from contextunity.forge.auth.operator_bearer import resolve_context_token_from_bearer
@@ -38,29 +38,63 @@ def discover_docs_for_refresh(
 
 @asynccontextmanager
 async def open_brain_for_refresh() -> AsyncGenerator[BrainClient]:
+    """Open Brain with the documentation worker's bounded writer bearer."""
+    async with _open_documentation_brain(
+        credential_name="forge_docs_service_bearer",
+        expected_profile="forge_docs_writer",
+        local_agent_id="local:forge-docs-worker",
+    ) as client:
+        yield client
+
+
+@asynccontextmanager
+async def open_brain_for_docs_read() -> AsyncGenerator[BrainClient]:
+    """Open Brain with the stdio MCP's bounded documentation read bearer."""
+    async with _open_documentation_brain(
+        credential_name="forge_docs_read_bearer",
+        expected_profile="forge_docs_reader",
+        local_agent_id="local:forge-docs-reader",
+    ) as client:
+        yield client
+
+
+@asynccontextmanager
+async def _open_documentation_brain(
+    *,
+    credential_name: str,
+    expected_profile: str,
+    local_agent_id: str,
+) -> AsyncGenerator[BrainClient]:
     config = get_config()
-    bearer = read_credential("forge_docs_service_bearer")
+    bearer = read_credential(credential_name)
     if not bearer:
         raise ConfigurationError(
-            "Documentation worker requires forge_docs_service_bearer",
+            f"Documentation service requires {credential_name}",
             code="CONFIGURATION_ERROR",
         )
-    token = resolve_context_token_from_bearer(bearer, config)
+    token = (
+        parse_token_string(bearer)
+        if config.local_mode
+        else resolve_context_token_from_bearer(bearer, config)
+    )
     if token is None:
         raise ConfigurationError(
-            "Documentation worker service bearer is invalid or expired",
+            "Documentation service bearer is invalid or expired",
             code="CONFIGURATION_ERROR",
         )
-    expected_permissions = (Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE)
+    from contextunity.core.permissions import brain_caller_permissions
+
+    expected_permissions = brain_caller_permissions(expected_profile)
     expected_binding = PlatformBound() if config.local_mode else ProjectBound(config.project_id)
     if (
         token.permissions != expected_permissions
         or token.allowed_tenants != (DOC_TENANT_ID,)
         or token.user_id is not None
         or token.project_binding != expected_binding
+        or (config.local_mode and token.agent_id != local_agent_id)
     ):
         raise ConfigurationError(
-            "Documentation worker service bearer exceeds or misses its authority",
+            "Documentation service bearer exceeds or misses its authority",
             code="CONFIGURATION_ERROR",
         )
     client = OperatorBrainClient(
@@ -87,5 +121,6 @@ __all__ = [
     "discover_docs_for_refresh",
     "documentation_tenant",
     "get_config",
+    "open_brain_for_docs_read",
     "open_brain_for_refresh",
 ]

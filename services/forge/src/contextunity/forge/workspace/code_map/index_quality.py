@@ -15,7 +15,7 @@ def _rpc_quality(connection: sqlite3.Connection) -> JsonObject:
     tested: set[str] = set()
     runtime_rpcs: dict[str, set[str]] = {}
     rows = connection.execute(
-        "SELECT src, dst, kind FROM edges "
+        "SELECT src, dst, kind FROM edge_relations "
         "WHERE kind IN ('calls_rpc', 'handles', 'tests') "
         "ORDER BY kind, src, dst"
     ).fetchall()
@@ -55,17 +55,16 @@ def quality_snapshot(
             "GROUP BY confidence ORDER BY confidence"
         )
     }
-    edge_total = sum(confidence.values())
-    unique_relations = int(
-        connection.execute(
-            "SELECT count(*) FROM (SELECT 1 FROM edges GROUP BY src, dst, kind)"
-        ).fetchone()[0]
+    unique_relations = int(connection.execute("SELECT count(*) FROM edges").fetchone()[0])
+    raw_occurrences = int(
+        connection.execute("SELECT coalesce(sum(occurrence_count), 0) FROM edges").fetchone()[0]
     )
     node_total = int(connection.execute("SELECT count(*) FROM nodes").fetchone()[0])
     isolated_nodes = int(
         connection.execute(
             "SELECT count(*) FROM nodes n WHERE NOT EXISTS "
-            "(SELECT 1 FROM edges e WHERE e.src = n.id OR e.dst = n.id)"
+            "(SELECT 1 FROM edges e "
+            "WHERE e.src_node_id = n.node_id OR e.dst_node_id = n.node_id)"
         ).fetchone()[0]
     )
     indexed_files = int(connection.execute("SELECT count(*) FROM files").fetchone()[0])
@@ -77,10 +76,11 @@ def quality_snapshot(
         },
         "nodes": {"total": node_total, "isolated": isolated_nodes},
         "edges": {
-            "total": edge_total,
+            "total": raw_occurrences,
             "confidence": confidence,
+            "raw_occurrences": raw_occurrences,
             "unique_relations": unique_relations,
-            "repeated_relations": edge_total - unique_relations,
+            "repeated_relations": raw_occurrences - unique_relations,
         },
         "rpcs": _rpc_quality(connection),
     }

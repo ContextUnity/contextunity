@@ -45,8 +45,8 @@ Use this skill when editing files in `packages/core` or modifying global config/
      uv run pytest tests/test_architecture_conformance.py
      ```
 
-6. **Refresh Generated API Reference**:
-   - If core public contracts, signatures, exceptions, or docstrings changed, run:
-     ```bash
-     python .agents/skills/griffe-api-docs/scripts/generate_api_docs.py
-     ```
+6. **Refresh Repo Map**:
+    - If core public contracts, signatures, exceptions, or docstrings changed, run:
+      ```bash
+      python .agents/skills/repo-map/scripts/generate_repo_map.py
+      ```

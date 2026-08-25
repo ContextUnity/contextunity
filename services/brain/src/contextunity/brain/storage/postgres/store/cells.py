@@ -187,13 +187,18 @@ class CellsMixin(PostgresStoreBase, ABC):
             if metadata_filter:
                 where_clauses.append("struct_data @> %(metadata_filter)s::jsonb")
                 params["metadata_filter"] = Json(metadata_filter)
+            order_by = (
+                "CAST(struct_data ->> 'source_record_ordinal' AS INTEGER), id"
+                if metadata_filter and isinstance(metadata_filter.get("source_key"), str)
+                else "created_at DESC, id"
+            )
             sql = f"""
                 SELECT id, tenant_id, cell_kind, content, struct_data as metadata,
                        content_hash, scope_path, source_type, source_ref,
                        confidence, visibility
                 FROM cells
                 WHERE {" AND ".join(where_clauses)}
-                ORDER BY created_at DESC
+                ORDER BY {order_by}
                 LIMIT %(limit)s
                 OFFSET %(offset)s
             """

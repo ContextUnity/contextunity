@@ -135,6 +135,7 @@ class SearchCellsMetadataFilter(StrictPayloadModel):
     """Optional bounded metadata predicates for canonical retrieval."""
 
     service: str | None = Field(default=None, min_length=1, max_length=256)
+    source_key_prefix: str | None = Field(default=None, min_length=1, max_length=2048)
 
 
 class SearchCell(StrictPayloadModel):
@@ -180,12 +181,22 @@ class SearchCellsSummary(StrictPayloadModel):
 
     decision: Literal["applied", "gate_off"]
     effective_scope: SearchScope | None = None
+    ranking_mode: Literal["semantic", "lexical"] | None = None
+    degraded_reason: str | None = Field(default=None, min_length=1, max_length=128)
 
     @model_validator(mode="after")
     def validate_decision(self) -> Self:
         """Require an effective scope exactly when retrieval was applied."""
         if (self.decision == "applied") != (self.effective_scope is not None):
             raise ValueError("applied requires effective_scope; gate_off forbids it")
+        if self.decision == "gate_off" and (self.ranking_mode is not None or self.degraded_reason is not None):
+            raise ValueError("gate_off forbids ranking metadata")
+        if self.decision == "applied" and self.ranking_mode is None:
+            self.ranking_mode = "semantic"
+        if self.ranking_mode == "semantic" and self.degraded_reason is not None:
+            raise ValueError("semantic ranking forbids degraded_reason")
+        if self.ranking_mode == "lexical" and self.degraded_reason is None:
+            raise ValueError("lexical ranking requires degraded_reason")
         return self
 
 

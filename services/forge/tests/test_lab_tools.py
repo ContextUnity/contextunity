@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from contextunity.forge.documentation.sources import chunk_markdown, sha256_text
+from contextunity.forge.documentation.sources import chunk_markdown, discover_docs, sha256_text
 from contextunity.forge.lab.mcp.tools.ingestion import discover_docs_for_refresh
 
 _chunk_markdown = chunk_markdown
@@ -27,6 +28,21 @@ class TestSha256:
         result = _sha256("test")
         assert len(result) == 64
         assert all(c in "0123456789abcdef" for c in result)
+
+    def test_retired_reference_path_has_no_component_identity(self, tmp_path: Path) -> None:
+        retired_directory = "docs/reference/" + "api"
+        retired = tmp_path / retired_directory / "services-brain.md"
+        retired.parent.mkdir(parents=True)
+        retired.write_text("retired\n", encoding="utf-8")
+
+        discovered = discover_docs(
+            workspace_path=tmp_path,
+            monorepo_path=tmp_path,
+            librarian_roots=(),
+            paths=[retired_directory],
+        )
+
+        assert discovered[0]["service"] == "contextunity"
 
 
 # ── Markdown chunker ───────────────────────────────────────────────────────────
@@ -189,7 +205,7 @@ class TestDiscoverDocs:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from contextunity.core import ContextToken
-        from contextunity.core.permissions import Permissions
+        from contextunity.core.permissions import brain_caller_permissions
         from contextunity.core.tokens import ProjectBound
 
         from contextunity.forge.documentation import service
@@ -206,7 +222,7 @@ class TestDiscoverDocs:
         token = ContextToken(
             token_id="forge-docs-worker",
             project_binding=ProjectBound("contextforge"),
-            permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE),
+            permissions=brain_caller_permissions("forge_docs_writer"),
             allowed_tenants=("_doc",),
         )
         monkeypatch.setattr(service, "read_credential", lambda _name: "signed-service-bearer")
@@ -220,10 +236,7 @@ class TestDiscoverDocs:
             async with service.open_brain_for_refresh() as brain:
                 assert isinstance(brain.token, ContextToken)
                 assert brain.token.allowed_tenants == ("_doc",)
-                assert brain.token.permissions == (
-                    Permissions.BRAIN_WRITE,
-                    Permissions.DOCS_WRITE,
-                )
+                assert brain.token.permissions == brain_caller_permissions("forge_docs_writer")
                 assert brain.token.user_id is None
 
         asyncio.run(inspect_token())
@@ -232,7 +245,7 @@ class TestDiscoverDocs:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from contextunity.core import ContextToken
-        from contextunity.core.permissions import Permissions
+        from contextunity.core.permissions import brain_caller_permissions
         from contextunity.core.tokens import PlatformBound
 
         from contextunity.forge.documentation import service
@@ -249,10 +262,12 @@ class TestDiscoverDocs:
         token = ContextToken(
             token_id="local-forge-docs-worker",
             project_binding=PlatformBound(),
-            permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE),
+            permissions=brain_caller_permissions("forge_docs_writer"),
             allowed_tenants=("_doc",),
+            agent_id="local:forge-docs-worker",
         )
         monkeypatch.setattr(service, "read_credential", lambda _name: "local-service-bearer")
+        monkeypatch.setattr(service, "parse_token_string", lambda _bearer: token)
         monkeypatch.setattr(
             service,
             "resolve_context_token_from_bearer",
@@ -270,7 +285,7 @@ class TestDiscoverDocs:
     ) -> None:
         from contextunity.core import ContextToken
         from contextunity.core.exceptions import ConfigurationError
-        from contextunity.core.permissions import Permissions
+        from contextunity.core.permissions import Permissions, brain_caller_permissions
         from contextunity.core.tokens import ProjectBound
 
         from contextunity.forge.documentation import service
@@ -293,7 +308,10 @@ class TestDiscoverDocs:
         broad = ContextToken(
             token_id="forge-docs-worker",
             project_binding=ProjectBound("contextforge"),
-            permissions=(Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE, Permissions.BRAIN_READ),
+            permissions=(
+                *brain_caller_permissions("forge_docs_writer"),
+                Permissions.WORKER_EXECUTE,
+            ),
             allowed_tenants=("_doc",),
         )
         monkeypatch.setattr(service, "read_credential", lambda _name: "signed-service-bearer")
@@ -305,6 +323,40 @@ class TestDiscoverDocs:
         with pytest.raises(ConfigurationError, match="exceeds or misses"):
             asyncio.run(open_client())
 
+    def test_local_document_worker_rejects_wrong_agent_identity(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from contextunity.core import ContextToken
+        from contextunity.core.exceptions import ConfigurationError
+        from contextunity.core.permissions import brain_caller_permissions
+        from contextunity.core.tokens import PlatformBound
+
+        from contextunity.forge.documentation import service
+
+        monkeypatch.setattr(
+            service,
+            "get_config",
+            lambda: SimpleNamespace(
+                project_id="contextforge", brain_url="localhost:50051", local_mode=True
+            ),
+        )
+        token = ContextToken(
+            token_id="wrong-local-forge-docs-agent",
+            project_binding=PlatformBound(),
+            permissions=brain_caller_permissions("forge_docs_writer"),
+            allowed_tenants=("_doc",),
+            agent_id="local:operator",
+        )
+        monkeypatch.setattr(service, "read_credential", lambda _name: "local-service-bearer")
+        monkeypatch.setattr(service, "parse_token_string", lambda _bearer: token)
+
+        async def open_client() -> None:
+            async with service.open_brain_for_refresh():
+                pytest.fail("wrong local agent identity must not open Brain")
+
+        with pytest.raises(ConfigurationError, match="exceeds or misses"):
+            asyncio.run(open_client())
+
     def test_discovers_platform_docs_and_rejects_planner(
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -313,7 +365,6 @@ class TestDiscoverDocs:
 
         monorepo = tmp_path / "contextunity"
         planner = tmp_path / "planner"
-        (monorepo / "docs" / "reference" / "api").mkdir(parents=True)
         (monorepo / "docs" / "architecture").mkdir(parents=True)
         (monorepo / "docs" / "contextunity-llm-context").mkdir(parents=True)
         (planner / "roadmap").mkdir(parents=True)
@@ -321,7 +372,6 @@ class TestDiscoverDocs:
         (planner / "web" / "node_modules" / "dependency").mkdir(parents=True)
         (monorepo / "AGENTS.md").write_text("root rules")
         (monorepo / "docs" / "architecture" / "brain.md").write_text("brain docs")
-        (monorepo / "docs" / "reference" / "api" / "services-brain.md").write_text("brain api")
         (monorepo / "docs" / "contextunity-llm-context" / "01_docs.md").write_text(
             "generated aggregate"
         )
@@ -354,8 +404,6 @@ class TestDiscoverDocs:
         assert by_path["AGENTS.md"]["source_group"] == "contextunity.workspace"
         assert by_path["docs/architecture/brain.md"]["service"] == "contextunity"
         assert by_path["docs/architecture/brain.md"]["source_group"] == "contextunity.docs"
-        assert by_path["docs/reference/api/services-brain.md"]["service"] == "brain"
-        assert by_path["docs/reference/api/services-brain.md"]["source_group"] == "contextunity.api"
         assert "planner/AGENTS.md" not in by_path
         assert "planner/roadmap/00_OVERVIEW.md" not in by_path
         assert not any("node_modules" in path for path in by_path)

@@ -106,6 +106,38 @@ class SearchPostgresParityMixin:
         assert any(result.node.visibility == "tenant" for result in tenant_visible_to_other_user)
 
     @pytest.mark.asyncio
+    async def test_source_key_prefix_wildcards_are_literals_before_limit(self, postgres_store):
+        marker = f"postgres literal source key prefix {time.time_ns()}"
+        prefix = "forge:current%_\\docs\\"
+        for index in range(5):
+            await postgres_store.upsert_cell(
+                tenant_id=TENANT,
+                cell_kind="documentation",
+                content=f"{marker} {marker} {marker}",
+                source_type="documentation",
+                metadata={"source_key": f"forge:current{index}x\\docs\\decoy{index}"},
+            )
+        wanted = await postgres_store.upsert_cell(
+            tenant_id=TENANT,
+            cell_kind="documentation",
+            content=marker,
+            source_type="documentation",
+            metadata={"source_key": f"{prefix}guide.md"},
+        )
+
+        results = await postgres_store.hybrid_search(
+            query_text=marker,
+            query_vec=[0.0] * 768,
+            tenant_id=TENANT,
+            source_types=["documentation"],
+            source_key_prefix=prefix,
+            candidate_k=1,
+            limit=1,
+        )
+
+        assert [result.node.id for result in results] == [wanted["id"]]
+
+    @pytest.mark.asyncio
     async def test_tenant_required_for_cell_write(self, postgres_store):
         """Cell writes reject a missing tenant before persistence."""
 

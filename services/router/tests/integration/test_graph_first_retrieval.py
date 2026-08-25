@@ -181,6 +181,8 @@ async def test_scope_path_retrieval_real_sdk_roundtrip(
         assert [item.id for item in result["results"]] == ["root"]
         assert result["search_summary"] == {
             "decision": "applied",
+            "ranking_mode": "semantic",
+            "degraded_reason": None,
             "effective_scope": {
                 "mode": "exact",
                 "path": "system.blueprints",

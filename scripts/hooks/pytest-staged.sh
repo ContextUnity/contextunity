@@ -14,6 +14,10 @@ if ((${#STAGED[@]} == 0)); then
   exit 0
 fi
 
+# Pre-commit points Git at the outer repository's temporary index. Tests that
+# create isolated fixture repositories must resolve their own Git metadata.
+unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE
+
 declare -A TEST_DIRS=()
 RUN_COMMERCE=0
 

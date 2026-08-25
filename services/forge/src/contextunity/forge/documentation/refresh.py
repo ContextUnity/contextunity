@@ -15,7 +15,7 @@ from contextunity.core.cell_source import (
     NormalizationProfile,
 )
 
-from .normalization import normalize_document_records
+from . import normalization
 from .sources import DiscoveredDoc, read_document_source_bytes, validate_document_source_path
 
 
@@ -56,7 +56,7 @@ async def ingest_discovered_document(
         raise ValueError("source_revision_changed")
     document_key = f"forge:{workspace_id}:{source_path}"
     workspace_scope = document_workspace_scope(workspace_id)
-    records = normalize_document_records(
+    records = normalization.normalize_document_records(
         source_path=source_path,
         raw=raw,
         input_revision=input_revision,
@@ -72,8 +72,8 @@ async def ingest_discovered_document(
             scope_path=workspace_scope,
             visibility="tenant",
             normalization_profile=NormalizationProfile(
-                profile_id="documentation-symbols",
-                profile_version="1.0.0",
+                profile_id=normalization.DOCUMENTATION_NORMALIZATION_PROFILE_ID,
+                profile_version=normalization.DOCUMENTATION_NORMALIZATION_PROFILE_VERSION,
             ),
             records=records,
         )

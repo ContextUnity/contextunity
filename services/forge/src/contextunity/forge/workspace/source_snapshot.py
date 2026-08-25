@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import stat
 import tempfile
-from collections.abc import Generator, Iterable
+from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -17,6 +18,7 @@ from contextunity.forge.workspace.exceptions import (
 )
 
 _READ_CHUNK_BYTES = 64 * 1024
+SnapshotCheck = Callable[[], None]
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,7 @@ class SourceSnapshot:
     root: Path
     paths: tuple[Path, ...]
     total_bytes: int
+    corpus_hash: str
 
 
 def _relative_parts(raw: str) -> tuple[str, ...]:
@@ -69,10 +72,15 @@ def _copy_bounded(
     *,
     max_file_bytes: int,
     remaining_total_bytes: int,
+    check: SnapshotCheck | None = None,
 ) -> int:
+    if check is not None:
+        check()
     allowed = min(max_file_bytes, remaining_total_bytes)
     consumed = 0
     destination.parent.mkdir(parents=True, exist_ok=True)
+    if check is not None:
+        check()
     destination_fd = os.open(
         destination,
         os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW,
@@ -80,13 +88,19 @@ def _copy_bounded(
     )
     try:
         while True:
+            if check is not None:
+                check()
             chunk = os.read(source_fd, min(_READ_CHUNK_BYTES, allowed - consumed + 1))
             if not chunk:
                 return consumed
+            if check is not None:
+                check()
             if consumed + len(chunk) > allowed:
                 raise LocalEvidenceUnavailableError("Workspace source exceeds its byte bound")
             view = memoryview(chunk)
             while view:
+                if check is not None:
+                    check()
                 written = os.write(destination_fd, view)
                 view = view[written:]
             consumed += len(chunk)
@@ -103,8 +117,11 @@ def source_snapshot(
     max_files: int,
     max_file_bytes: int,
     max_total_bytes: int,
+    check: SnapshotCheck | None = None,
 ) -> Generator[SourceSnapshot]:
     """Copy bounded regular files through one no-follow root capability."""
+    if check is not None:
+        check()
     paths = tuple(dict.fromkeys(relative_paths))
     if len(paths) > max_files:
         raise LocalEvidenceUnavailableError("Workspace source exceeds its file bound")
@@ -113,11 +130,17 @@ def source_snapshot(
     if cache_dir.is_symlink():
         raise LocalEvidenceInvalidArgumentError("Snapshot cache must not use symlinks")
     cache_dir.mkdir(parents=True, exist_ok=True)
+    if check is not None:
+        check()
     cache_dir.chmod(0o700)
+    if check is not None:
+        check()
     temporary = Path(tempfile.mkdtemp(prefix=".source-snapshot.", dir=cache_dir))
     temporary.chmod(0o700)
     root_fd: int | None = None
     try:
+        if check is not None:
+            check()
         root_fd = os.open(
             root,
             os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW,
@@ -125,6 +148,8 @@ def source_snapshot(
         copied: list[Path] = []
         consumed = 0
         for raw in paths:
+            if check is not None:
+                check()
             parts = _relative_parts(raw)
             source_fd = _open_regular_file(root_fd, parts)
             try:
@@ -134,11 +159,32 @@ def source_snapshot(
                     target,
                     max_file_bytes=max_file_bytes,
                     remaining_total_bytes=max_total_bytes - consumed,
+                    check=check,
                 )
                 copied.append(target)
             finally:
                 os.close(source_fd)
-        yield SourceSnapshot(root=temporary, paths=tuple(copied), total_bytes=consumed)
+        digest = hashlib.sha256()
+        for path in copied:
+            if check is not None:
+                check()
+            digest.update(path.relative_to(temporary).as_posix().encode())
+            digest.update(b"\0")
+            with path.open("rb") as handle:
+                while True:
+                    if check is not None:
+                        check()
+                    chunk = handle.read(_READ_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+            digest.update(b"\0")
+        yield SourceSnapshot(
+            root=temporary,
+            paths=tuple(copied),
+            total_bytes=consumed,
+            corpus_hash=digest.hexdigest(),
+        )
     finally:
         if root_fd is not None:
             os.close(root_fd)

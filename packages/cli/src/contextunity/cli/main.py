@@ -23,6 +23,7 @@ from contextunity.cli.commands.fault_spool import fault_spool_app
 from contextunity.cli.commands.forge import forge_app
 from contextunity.cli.commands.local_auth import local_auth_app
 from contextunity.cli.commands.local_data import local_data_app
+from contextunity.cli.commands.local_mcp import local_mcp_app
 from contextunity.cli.commands.memory import memory_app
 from contextunity.cli.commands.router import router_app
 from contextunity.cli.commands.tenant import tenant_app
@@ -84,7 +85,9 @@ logger = get_contextunit_logger(__name__)
 
 
 @app.command()
-def up(ctx: typer.Context) -> None:
+def up(
+    ctx: typer.Context,
+) -> None:
     """Start local platform with config-driven Redis/Shield wiring."""
     config_dir = _cli_context(ctx).config_dir
     target = "local"
@@ -122,11 +125,11 @@ def up(ctx: typer.Context) -> None:
         raise typer.Exit(1)
 
 
-# --- Local Sub-commands ---
 local_app = typer.Typer(help="Manage the local zero-infra platform.")
 app.add_typer(local_app, name="local")
 local_app.add_typer(local_auth_app, name="auth")
 local_app.add_typer(local_data_app)
+local_app.add_typer(local_mcp_app)
 
 
 @local_app.command("init")
@@ -170,35 +173,6 @@ def local_up_command(
 ) -> None:
     """Start the fully local, foreground platform supervisor."""
     _local_up(profile=profile)
-
-
-@local_app.command("mcp")
-def local_mcp_command(
-    http: Annotated[
-        bool,
-        typer.Option("--http", help="Expose Forge MCP over loopback HTTP instead of stdio."),
-    ] = False,
-) -> None:
-    """Run the dedicated local Brain + Forge MCP runtime."""
-    from contextunity.cli.local.credentials_gate import ensure_local_auth_ready
-
-    ensure_local_auth_ready()
-    if http:
-        import asyncio
-
-        from contextunity.cli.local import LocalSupervisor
-        from contextunity.cli.local.dev_mode import dev_mode_enabled
-
-        supervisor = LocalSupervisor(dev_mode=dev_mode_enabled(), mcp_mode=True)
-        try:
-            asyncio.run(supervisor.run_mcp_forever())
-        except KeyboardInterrupt:
-            pass
-        return
-
-    from contextunity.cli.local.mcp import run_local_mcp_stdio
-
-    raise typer.Exit(run_local_mcp_stdio())
 
 
 def _local_up(*, profile: str | None = None) -> None:
@@ -420,10 +394,8 @@ def contracts(
         console.print(f"  phase: {contract.phase}")
 
 
-# --- Config Sub-commands ---
 app.add_typer(config_app, name="config")
 
-# --- Auth + Forge (operator surface) ---
 app.add_typer(auth_app, name="auth")
 app.add_typer(forge_app, name="forge")
 app.add_typer(docs_app, name="docs")
@@ -431,7 +403,6 @@ app.add_typer(debug_app, name="debug")
 app.add_typer(fault_spool_app, name="fault-spool")
 app.add_typer(router_app, name="router")
 
-# --- Platform surface: tenant/agent/memory admin commands ---
 app.add_typer(tenant_app, name="tenant")
 app.add_typer(agent_app, name="agent")
 app.add_typer(memory_app, name="memory")

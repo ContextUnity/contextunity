@@ -56,7 +56,9 @@ class EmbeddingFailureResult(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    dlq_written: bool
+    status: Literal["completed", "failed", "rejected"] = "completed"
+    reason: str | None = None
+    dlq_written: bool = False
 
 
 class EmbeddingEnrichmentWorkflowRequest(EmbeddingEnrichmentRequest):

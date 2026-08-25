@@ -196,6 +196,7 @@ def record_metadata(
     record: CellSourceRecord,
     source_id: str,
     revision_id: str,
+    ordinal: int,
 ) -> JsonDict:
     """Build clean presentation metadata plus immutable lifecycle provenance."""
     metadata = JsonDict(record.presentation.model_dump(mode="json"))
@@ -207,6 +208,7 @@ def record_metadata(
             "source_id": source_id,
             "source_revision_id": revision_id,
             "source_record_key": record.record_key,
+            "source_record_ordinal": ordinal,
             "normalization_profile_id": command.normalization_profile.profile_id,
             "normalization_profile_version": command.normalization_profile.profile_version,
         }

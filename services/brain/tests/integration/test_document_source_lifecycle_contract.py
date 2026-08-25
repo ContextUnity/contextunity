@@ -221,10 +221,11 @@ async def test_document_source_lifecycle_roundtrip(
         ).fetchall()
         assert len(manifest) == 1 and manifest[0][0] == "root"
         cell = connection.execute(
-            "SELECT source_id, source_revision_id, source_record_key FROM cells WHERE id=?",
+            "SELECT source_id, source_revision_id, source_record_key, "
+            "json_extract(struct_data, '$.source_record_ordinal') FROM cells WHERE id=?",
             (manifest[0][1],),
         ).fetchone()
-        assert cell == (source[0], result_payload["revision_id"], "root")
+        assert cell == (source[0], result_payload["revision_id"], "root", 0)
 
     replayed = await _Client(_Stub(service)).ingest_document(command=command)
     assert replayed.replayed is True

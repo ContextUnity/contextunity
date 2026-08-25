@@ -257,7 +257,63 @@ async def test_text_fallback_does_not_load_a_provider_without_vector_storage() -
         dimension=3,
     )
 
-    assert await adapter.embed("documentation") == (0.0, 0.0, 0.0)
+    result = await adapter.embed("documentation")
+    assert result.vector == (0.0, 0.0, 0.0)
+    assert result.ranking_mode == "lexical"
+    assert result.degraded_reason == "vector_backend_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_text_fallback_does_not_load_unavailable_provider_with_vector_storage() -> None:
+    """Text retrieval stays usable when optional provider packages are unavailable."""
+    from contextunity.brain.search_cells import BrainSearchCellsEmbedder
+
+    class VectorStorage:
+        def vector_backend_available(self) -> bool:
+            return True
+
+    class NeverCalledEmbedder:
+        async def embed_query_async(self, text: str) -> list[float]:
+            _ = text
+            raise AssertionError("degraded runtime must not call the embedding provider")
+
+    adapter = BrainSearchCellsEmbedder(
+        storage=VectorStorage(),
+        embedder=NeverCalledEmbedder(),
+        dimension=3,
+        runtime_available=False,
+    )
+
+    result = await adapter.embed("documentation")
+    assert result.vector == (0.0, 0.0, 0.0)
+    assert result.ranking_mode == "lexical"
+    assert result.degraded_reason == "embedding_runtime_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_query_embedding_provider_failure_degrades_to_lexical_result() -> None:
+    """A provider failure after startup preserves canonical text retrieval."""
+    from contextunity.brain.core.exceptions import EmbeddingError
+    from contextunity.brain.search_cells import BrainSearchCellsEmbedder
+
+    class VectorStorage:
+        def vector_backend_available(self) -> bool:
+            return True
+
+    class FailingEmbedder:
+        async def embed_query_async(self, text: str) -> list[float]:
+            _ = text
+            raise EmbeddingError("provider unavailable")
+
+    result = await BrainSearchCellsEmbedder(
+        storage=VectorStorage(),
+        embedder=FailingEmbedder(),
+        dimension=3,
+    ).embed("documentation")
+
+    assert result.vector == (0.0, 0.0, 0.0)
+    assert result.ranking_mode == "lexical"
+    assert result.degraded_reason == "embedding_provider_unavailable"
 
 
 class TestHttpProviderFailsClosed:

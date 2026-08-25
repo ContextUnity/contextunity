@@ -23,6 +23,7 @@ class BrainHandlerBase:
     _admin_ops: AdminQueryProtocol
     duckdb: DuckDBStore | None
     embedder: Embedder
+    embedding_runtime_available: bool
     search_cells_use_case: SearchCellsUseCase
     cell_edge_use_case: CellEdgeUseCase
     source_lifecycle_use_case: SourceLifecycleUseCase
@@ -36,6 +37,7 @@ class BrainHandlerBase:
         storage: BrainStorageProtocol,
         duckdb: DuckDBStore | None,
         embedder: Embedder,
+        embedding_runtime_available: bool,
         search_cells_use_case: SearchCellsUseCase,
         cell_edge_use_case: CellEdgeUseCase,
         source_lifecycle_use_case: SourceLifecycleUseCase,
@@ -47,6 +49,7 @@ class BrainHandlerBase:
         self._admin_ops = create_admin_ops(storage)
         self.duckdb = duckdb
         self.embedder = embedder
+        self.embedding_runtime_available = embedding_runtime_available
         self.search_cells_use_case = search_cells_use_case
         self.cell_edge_use_case = cell_edge_use_case
         self.source_lifecycle_use_case = source_lifecycle_use_case

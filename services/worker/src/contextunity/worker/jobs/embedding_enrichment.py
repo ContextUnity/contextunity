@@ -19,6 +19,7 @@ from .embedding_enrichment_contracts import (
     EmbeddingFailureResult,
 )
 from .embedding_enrichment_runtime import (
+    apply_failure_transition,
     attempt_embedding_job,
     claim_embedding_jobs,
     decide_embedding_attempt,
@@ -51,8 +52,7 @@ async def fail_embedding_job_activity(
     request: EmbeddingFailureRequest,
 ) -> EmbeddingFailureResult:
     """Record terminal failure and one redacted DLQ event."""
-    written = await fail_embedding_job(request, error_code=request.error_code)
-    return EmbeddingFailureResult(dlq_written=written)
+    return await fail_embedding_job(request, error_code=request.error_code)
 
 
 @workflow.defn(name="EmbeddingEnrichmentSweepWorkflow")
@@ -99,15 +99,14 @@ class EmbeddingEnrichmentSweepWorkflow:
                     result.skipped += 1
                     break
                 if decision.action == "fail":
-                    failed = await workflow.execute_activity(
+                    transition = await workflow.execute_activity(
                         fail_embedding_job_activity,
                         args=[EmbeddingFailureRequest(**attempt_request.model_dump(), error_code=error_code)],
                         start_to_close_timeout=timedelta(minutes=2),
                         retry_policy=_ACTIVITY_RETRY,
                     )
-                    result.failed += 1
-                    if failed.dlq_written:
-                        result.dlq_events += 1
+                    if not apply_failure_transition(result, transition):
+                        return result
                     break
                 await workflow.sleep(timedelta(seconds=request.initial_backoff_seconds * (2**attempt)))
         return result

@@ -15,7 +15,7 @@ contextunity/
 │   ├── worker/             # Durable workflows — Temporal + Huey
 │   ├── shield/             # Enterprise security — firewall, tokens, secrets
 │   ├── view/               # Observability dashboard (Django + Admin gRPC)
-│   └── workshop/           # DX — MCP devtools, YAML compiler, scaffolding
+│   └── forge/              # DX — local MCP, Code Map, and documentation jobs
 ├── extensions/             # Domain modules
 │   ├── commerce/           # Django PIM, harvester, product matching
 │   ├── rag/                # HTTP/Telegram chat gateway
@@ -63,4 +63,4 @@ All services communicate via **gRPC** using the **ContextUnit** envelope. Protob
 
 ## License
 
-Proprietary — ContextUnity © 2024-2026 (Core/Router/Brain/Worker/Workshop: Apache 2.0 where marked in package `LICENSE.md`)
+Proprietary — ContextUnity © 2024-2026 (Core/Router/Brain/Worker/Forge: Apache 2.0 where marked in package `LICENSE.md`)

@@ -517,7 +517,7 @@ Check if this context authorizes access to a tenant.
 ### Function `from_token`
 
 ```python
-from_token(cls, token: ContextToken, token_string: str, *, project_binding: ProjectBinding | None = None, caller_kind: Literal['project', 'service', 'user', 'admin'] | None = None, active_tenant: str | None = None) -> VerifiedAuthContext
+from_token(token: ContextToken, token_string: str, *, project_binding: ProjectBinding | None = None, caller_kind: Literal['project', 'service', 'user', 'admin'] | None = None, active_tenant: str | None = None) -> VerifiedAuthContext
 ```
 
 Create from a verified ContextToken.
@@ -887,7 +887,7 @@ Path: `packages/core/src/contextunity/core/cell_source.py`
 ### Function `reject_nul`
 
 ```python
-reject_nul(cls, value: object) -> object
+reject_nul(value: object) -> object
 ```
 
 ## `contextunity.core.cell_source.CellSourceRecord`
@@ -907,7 +907,7 @@ Path: `packages/core/src/contextunity/core/cell_source.py`
 ### Function `validate_source_path`
 
 ```python
-validate_source_path(cls, value: str) -> str
+validate_source_path(value: str) -> str
 ```
 
 ## `contextunity.core.cell_source.DocumentationPresentation`
@@ -917,7 +917,7 @@ Path: `packages/core/src/contextunity/core/cell_source.py`
 ### Function `validate_source_path`
 
 ```python
-validate_source_path(cls, value: str) -> str
+validate_source_path(value: str) -> str
 ```
 
 ## `contextunity.core.cli`
@@ -1001,7 +1001,7 @@ CLI script to validate ContextUnity Project manifests.
 ### Function `cmd_validate`
 
 ```python
-cmd_validate(args) -> int
+cmd_validate(args: argparse.Namespace) -> int
 ```
 
 Execute the manifest validation routine.
@@ -1271,7 +1271,7 @@ Path: `packages/core/src/contextunity/core/config/models.py`
 ### Function `validate_url`
 
 ```python
-validate_url(cls, v: str) -> str
+validate_url(v: str) -> str
 ```
 
 Validate that the Redis connection URL uses an allowed scheme.
@@ -1303,7 +1303,7 @@ Enforce configuration constraints after model initialization.
 ### Function `validate_log_level`
 
 ```python
-validate_log_level(cls, v: object) -> LogLevel
+validate_log_level(v: object) -> LogLevel
 ```
 
 Convert a string representation of a log level to the LogLevel enum.
@@ -1401,7 +1401,7 @@ delete(key: str) -> int
 ### Function `eval`
 
 ```python
-eval(script: str, numkeys: int, args: RedisCommandPart = ()) -> RedisResponse
+eval(script: str, numkeys: int, *args: RedisCommandPart) -> RedisResponse
 ```
 
 ### Function `get`
@@ -1557,7 +1557,7 @@ Discover running service instances matching criteria from Redis.
 ### Function `register_service`
 
 ```python
-register_service(service: str, instance: str, endpoint: str, redis_url: str | None = None, tenants: list[str] | None = None, metadata: JsonDict | None = None, *, identity: ServiceRuntimeIdentity | None = None) -> [None] | None
+register_service(service: str, instance: str, endpoint: str, redis_url: str | None = None, tenants: list[str] | None = None, metadata: JsonDict | None = None, *, identity: ServiceRuntimeIdentity | None = None) -> asyncio.Task[None] | None
 ```
 
 Claim a registry row and refresh it only while this runtime owns it.
@@ -1819,7 +1819,7 @@ Path: `packages/core/src/contextunity/core/exceptions.py`
 ### Function `all_codes`
 
 ```python
-all_codes(cls) -> list[str]
+all_codes() -> list[str]
 ```
 
 Get all registered error codes.
@@ -1827,7 +1827,7 @@ Get all registered error codes.
 ### Function `from_code`
 
 ```python
-from_code(cls, code: str, message: str = '', details: object = {}) -> ContextUnityError
+from_code(code: str, message: str = '', **details: object) -> ContextUnityError
 ```
 
 Instantiate a ContextUnityError subclass using its registered error code.
@@ -1835,7 +1835,7 @@ Instantiate a ContextUnityError subclass using its registered error code.
 ### Function `get`
 
 ```python
-get(cls, code: str) -> type[ContextUnityError] | None
+get(code: str) -> type[ContextUnityError] | None
 ```
 
 Retrieve the exception class mapped to the given error code.
@@ -1843,7 +1843,7 @@ Retrieve the exception class mapped to the given error code.
 ### Function `register`
 
 ```python
-register(cls, code: str, error_class: type[ContextUnityError]) -> None
+register(code: str, error_class: type[ContextUnityError]) -> None
 ```
 
 Register an error code mapping to an exception class.
@@ -1919,7 +1919,7 @@ Extract a clean, one-line error message from a gRPC client exception.
 ### Function `wrap_client_error`
 
 ```python
-wrap_client_error(service: str, rpc_name: str) -> [None]
+wrap_client_error(service: str, rpc_name: str) -> contextlib.AbstractContextManager[None]
 ```
 
 Context manager to intercept gRPC client errors and raise a humanized PlatformServiceError.
@@ -1933,7 +1933,7 @@ gRPC error handling decorators for ContextUnity services.
 ### Function `get_grpc_status_code`
 
 ```python
-get_grpc_status_code(error: ContextUnityError)
+get_grpc_status_code(error: ContextUnityError) -> grpc.StatusCode
 ```
 
 Map a ContextUnityError to its corresponding gRPC StatusCode.
@@ -1941,7 +1941,7 @@ Map a ContextUnityError to its corresponding gRPC StatusCode.
 ### Function `grpc_error_handler`
 
 ```python
-grpc_error_handler(method: Callable[P, Coroutine[object, object, R]] | None = None, *, response_factory: GrpcUnaryErrorResponseFactory[R] | None = None) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'P'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'Coroutine'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'object'}, {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'object'}, {'cls': 'ExprName', 'member': 'grpc_error_handler', 'name': 'R'}], 'implicit': True}}], 'implicit': True}}]}, Callable[P, Coroutine[object, object, R]]] | Callable[P, Coroutine[object, object, R]]
+grpc_error_handler(method: Callable[P, Coroutine[object, object, R]] | None = None, *, response_factory: GrpcUnaryErrorResponseFactory[R] | None = None) -> Callable[[Callable[P, Coroutine[object, object, R]]], Callable[P, Coroutine[object, object, R]]] | Callable[P, Coroutine[object, object, R]]
 ```
 
 Decorator for unary gRPC service methods to handle exceptions cleanly.
@@ -1949,7 +1949,7 @@ Decorator for unary gRPC service methods to handle exceptions cleanly.
 ### Function `grpc_stream_error_handler`
 
 ```python
-grpc_stream_error_handler(method: Callable[P, AsyncIterator[StreamItem]] | None = None, *, response_factory: GrpcStreamErrorResponseFactory[StreamItem] | None = None) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'P'}, {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'AsyncIterator'}, 'slice': {'cls': 'ExprName', 'member': 'grpc_stream_error_handler', 'name': 'StreamItem'}}], 'implicit': True}}]}, Callable[P, AsyncIterator[StreamItem]]] | Callable[P, AsyncIterator[StreamItem]]
+grpc_stream_error_handler(method: Callable[P, AsyncIterator[StreamItem]] | None = None, *, response_factory: GrpcStreamErrorResponseFactory[StreamItem] | None = None) -> Callable[[Callable[P, AsyncIterator[StreamItem]]], Callable[P, AsyncIterator[StreamItem]]] | Callable[P, AsyncIterator[StreamItem]]
 ```
 
 Decorator for streaming gRPC service methods to handle exceptions cleanly.
@@ -1957,7 +1957,7 @@ Decorator for streaming gRPC service methods to handle exceptions cleanly.
 ### Function `grpc_sync_error_handler`
 
 ```python
-grpc_sync_error_handler(method: Callable[P, R] | None = None, *, response_factory: GrpcUnaryErrorResponseFactory[R] | None = None) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'grpc_sync_error_handler', 'name': 'Callable'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'grpc_sync_error_handler', 'name': 'P'}, {'cls': 'ExprName', 'member': 'grpc_sync_error_handler', 'name': 'R'}], 'implicit': True}}]}, Callable[P, R | None]] | Callable[P, R | None]
+grpc_sync_error_handler(method: Callable[P, R] | None = None, *, response_factory: GrpcUnaryErrorResponseFactory[R] | None = None) -> Callable[[Callable[P, R]], Callable[P, R | None]] | Callable[P, R | None]
 ```
 
 Decorator for synchronous unary gRPC service methods to handle exceptions cleanly.
@@ -2019,7 +2019,7 @@ TLS-aware gRPC channel and server credential factories.
 ### Function `bind_server_port`
 
 ```python
-bind_server_port(server, port: int | str, service_name: str = 'service', *, host: str = '0.0.0.0', instance_name: str = '', config: SharedConfig | None = None) -> None
+bind_server_port(server: grpc.aio.Server, port: int | str, service_name: str = 'service', *, host: str = '0.0.0.0', instance_name: str = '', config: SharedConfig | None = None) -> None
 ```
 
 Bind gRPC server to port with TLS if configured, log security status.
@@ -2027,7 +2027,7 @@ Bind gRPC server to port with TLS if configured, log security status.
 ### Function `create_channel`
 
 ```python
-create_channel(target: str, config: SharedConfig | None = None, *, tls_server_name_override: str | None = None)
+create_channel(target: str, config: SharedConfig | None = None, *, tls_server_name_override: str | None = None) -> grpc.aio.Channel
 ```
 
 Create an async gRPC channel — TLS if configured, insecure otherwise.
@@ -2035,7 +2035,7 @@ Create an async gRPC channel — TLS if configured, insecure otherwise.
 ### Function `create_channel_sync`
 
 ```python
-create_channel_sync(target: str, config: SharedConfig | None = None)
+create_channel_sync(target: str, config: SharedConfig | None = None) -> grpc.Channel
 ```
 
 Create a synchronous gRPC channel, applying TLS credentials if configured.
@@ -2043,7 +2043,7 @@ Create a synchronous gRPC channel, applying TLS credentials if configured.
 ### Function `create_server_credentials`
 
 ```python
-create_server_credentials(config: SharedConfig | None = None) -> | None
+create_server_credentials(config: SharedConfig | None = None) -> grpc.ServerCredentials | None
 ```
 
 Create gRPC server TLS credentials based on current configuration.
@@ -2051,7 +2051,7 @@ Create gRPC server TLS credentials based on current configuration.
 ### Function `graceful_shutdown`
 
 ```python
-graceful_shutdown(server, service_name: str = 'service', *, runtime_handle: ServiceRuntimeHandle | None = None, heartbeat_task: [None] | None = None, before_stop: AsyncShutdownHook | None = None, grace: float = 2) -> None
+graceful_shutdown(server: grpc.aio.Server, service_name: str = 'service', *, runtime_handle: ServiceRuntimeHandle | None = None, heartbeat_task: asyncio.Task[None] | None = None, before_stop: AsyncShutdownHook | None = None, grace: float = 2) -> None
 ```
 
 Drain one runtime, fence its derived state, then stop the gRPC server.
@@ -2067,7 +2067,7 @@ Host for Redis discovery endpoint — never ``0.0.0.0``.
 ### Function `start_grpc_server`
 
 ```python
-start_grpc_server(server, service_type: ServiceName, port: int | str, *, host: str = '', instance_name: str = '', tenants: list[str] | None = None, redis_url: str | None = None, config: SharedConfig | None = None) -> ServiceRuntimeHandle
+start_grpc_server(server: grpc.aio.Server, service_type: ServiceName, port: int | str, *, host: str = '', instance_name: str = '', tenants: list[str] | None = None, redis_url: str | None = None, config: SharedConfig | None = None) -> ServiceRuntimeHandle
 ```
 
 Start one gRPC runtime with official health and exact registry identity.
@@ -2145,7 +2145,7 @@ Path: `packages/core/src/contextunity/core/logging.py`
 ### Function `format`
 
 ```python
-format(record) -> str
+format(record: logging.LogRecord) -> str
 ```
 
 ## `contextunity.core.logging.ContextUnitLoggerAdapter`
@@ -2155,7 +2155,7 @@ Path: `packages/core/src/contextunity/core/logging.py`
 ### Function `error_exc`
 
 ```python
-error_exc(msg: str, args: object = (), *, exc: BaseException | None = None) -> None
+error_exc(msg: str, *args: object, exc: BaseException | None = None) -> None
 ```
 
 ### Function `process`
@@ -2486,7 +2486,7 @@ class ShieldSection
 
 Configuration for the Shield service, including compliance and security modes.
 
-_Module has 5 more public symbols; see JSON index for the complete list._
+_Module has 5 more public symbols; inspect source for the complete list._
 
 ## `contextunity.core.manifest.models.ContextUnityMigrationOverlay`
 
@@ -2529,7 +2529,7 @@ Path: `packages/core/src/contextunity/core/manifest/models.py`
 ### Function `reject_legacy_langfuse`
 
 ```python
-reject_legacy_langfuse(cls, value: object) -> object
+reject_legacy_langfuse(value: object) -> object
 ```
 
 Reject removed callback configuration with an actionable migration.
@@ -2765,7 +2765,7 @@ Path: `packages/core/src/contextunity/core/manifest/router.py`
 ### Function `val_default`
 
 ```python
-val_default(cls, value: str) -> str
+val_default(value: str) -> str
 ```
 
 Validate that the default embeddings model is provider-qualified.
@@ -2777,7 +2777,7 @@ Path: `packages/core/src/contextunity/core/manifest/router.py`
 ### Function `val_default`
 
 ```python
-val_default(cls, value: str) -> str
+val_default(value: str) -> str
 ```
 
 Validate that the default model is provider-qualified.
@@ -2785,7 +2785,7 @@ Validate that the default model is provider-qualified.
 ### Function `val_fallback`
 
 ```python
-val_fallback(cls, value: list[str] | None) -> list[str] | None
+val_fallback(value: list[str] | None) -> list[str] | None
 ```
 
 Validate that all fallback models are provider-qualified.
@@ -2793,7 +2793,7 @@ Validate that all fallback models are provider-qualified.
 ### Function `val_pinned_model`
 
 ```python
-val_pinned_model(cls, value: str | None) -> str | None
+val_pinned_model(value: str | None) -> str | None
 ```
 
 Require an executable catalog/model-registry key for explicit pins.
@@ -2825,7 +2825,7 @@ Path: `packages/core/src/contextunity/core/manifest/router.py`
 ### Function `val_default_safe_model`
 
 ```python
-val_default_safe_model(cls, value: str | None) -> str | None
+val_default_safe_model(value: str | None) -> str | None
 ```
 
 Require an executable catalog/model-registry key for the safe model.
@@ -2877,7 +2877,7 @@ Infer node type when omitted in manifest for better DX.
 ### Function `validate_tool_binding`
 
 ```python
-validate_tool_binding(cls, v: str | list[str] | None) -> str | list[str] | None
+validate_tool_binding(v: str | list[str] | None) -> str | list[str] | None
 ```
 
 Validate tool_binding format.
@@ -2885,7 +2885,7 @@ Validate tool_binding format.
 ### Function `validate_tool_refs`
 
 ```python
-validate_tool_refs(cls, v: list[str] | None) -> list[str] | None
+validate_tool_refs(v: list[str] | None) -> list[str] | None
 ```
 
 Validate tool ref format: required namespace prefix + identifier.
@@ -3231,7 +3231,7 @@ JSON/YAML external boundary for ContextUnity core.
 ### Function `json_dumps`
 
 ```python
-json_dumps(value: object, *, sort_keys: bool = False, ensure_ascii: bool = True, indent: int | None = None, default: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'json_dumps', 'name': 'object'}]}, object] | None = None) -> str
+json_dumps(value: object, *, sort_keys: bool = False, ensure_ascii: bool = True, indent: int | None = None, default: Callable[[object], object] | None = None) -> str
 ```
 
 Serialize a Python object to a JSON string.
@@ -3329,7 +3329,7 @@ True if ``payload`` is a PassByRef envelope rather than inline content.
 ### Function `maybe_pass_by_ref`
 
 ```python
-maybe_pass_by_ref(unit: ContextUnit, *, tenant_id: str, scope_path: str, brain_client: BlackboardRefClient, threshold_bytes: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_PASSBYREF_THRESHOLD_BYTES'}, ttl_seconds: int | None = None, created_by: str | None = None) -> ContextUnit
+maybe_pass_by_ref(unit: ContextUnit, *, tenant_id: str, scope_path: str, brain_client: BlackboardRefClient, threshold_bytes: int = DEFAULT_PASSBYREF_THRESHOLD_BYTES, ttl_seconds: int | None = None, created_by: str | None = None) -> ContextUnit
 ```
 
 Convert ``unit.payload`` to a PassByRef envelope if it exceeds the threshold.
@@ -3745,7 +3745,7 @@ SDK bootstrap entry point — ``register_and_start()``.
 ### Function `register_and_start`
 
 ```python
-register_and_start(*, config: ProjectBootstrapConfig | None = None, prompt_map: PromptMap | None = None, tool_handler: ToolHandler | None = None, background: bool = True, start_executor: bool = True, graceful_fallback: bool = True, manifest_path: str = '', router_url: str = '', project_id: str = '') -> | None
+register_and_start(*, config: ProjectBootstrapConfig | None = None, prompt_map: PromptMap | None = None, tool_handler: ToolHandler | None = None, background: bool = True, start_executor: bool = True, graceful_fallback: bool = True, manifest_path: str = '', router_url: str = '', project_id: str = '') -> threading.Thread | None
 ```
 
 Register project manifest with Router and start BiDi stream executor.
@@ -3819,7 +3819,7 @@ Retry-resilient bootstrap orchestration loop.
 ### Function `bootstrap_loop`
 
 ```python
-bootstrap_loop(router_url: str, project_id: str, payload: ToolPayload, tool_names: list[str], tool_handler: ToolHandler | None, resolved_secrets: dict[str, str] | None = None, shield_enabled: bool = False, shield_url: str = '', backend: AuthBackend | None = None, prompts: dict[str, str] | None = None, allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, delivery_resume_window_seconds: int = 300, delivery_max_cache_entries: int = 1024, delivery_max_message_bytes: int = {'cls': 'ExprBinOp', 'left': '256', 'operator': '*', 'right': '1024'}) -> None
+bootstrap_loop(router_url: str, project_id: str, payload: ToolPayload, tool_names: list[str], tool_handler: ToolHandler | None, resolved_secrets: dict[str, str] | None = None, shield_enabled: bool = False, shield_url: str = '', backend: AuthBackend | None = None, prompts: dict[str, str] | None = None, allowed_tenants: tuple[str, ...] = (), delivery_resume_window_seconds: int = 300, delivery_max_cache_entries: int = 1024, delivery_max_message_bytes: int = 256 * 1024) -> None
 ```
 
 Main bootstrap loop: [Shield token] → [Shield sync] → register → stream loop.
@@ -4213,7 +4213,7 @@ Append complete immutable CellEdge revisions by expected head.
 ### Function `search_cells`
 
 ```python
-search_cells(*, tenant_id: str, query_text: str, scope: SearchScope, cell_kinds: tuple[CellKind, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, source_types: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, metadata_filter: SearchCellsMetadataFilter | None = None, limit: int = 10) -> SearchCellsResult
+search_cells(*, tenant_id: str, query_text: str, scope: SearchScope, cell_kinds: tuple[CellKind, ...] = (), source_types: tuple[str, ...] = (), metadata_filter: SearchCellsMetadataFilter | None = None, limit: int = 10) -> SearchCellsResult
 ```
 
 Run the sole canonical SearchCells RPC and validate its full stream.
@@ -4923,7 +4923,7 @@ Path: `packages/core/src/contextunity/core/sdk/config.py`
 ### Function `from_env`
 
 ```python
-from_env(cls, overrides: str = {}) -> ProjectBootstrapConfig
+from_env(**overrides: str) -> ProjectBootstrapConfig
 ```
 
 Load config from os.environ with optional overrides.
@@ -4997,7 +4997,7 @@ Path: `packages/core/src/contextunity/core/sdk/contextunit.py`
 ### Function `from_protobuf`
 
 ```python
-from_protobuf(cls, unit_pb) -> ContextUnit
+from_protobuf(unit_pb: _cu_pb2.ContextUnit) -> ContextUnit
 ```
 
 Convert a generated protobuf ContextUnit message back to a Pydantic ContextUnit model.
@@ -5005,7 +5005,7 @@ Convert a generated protobuf ContextUnit message back to a Pydantic ContextUnit 
 ### Function `from_protobuf_bytes`
 
 ```python
-from_protobuf_bytes(cls, data: bytes, pb_module: ContextUnitProtoModule) -> ContextUnit
+from_protobuf_bytes(data: bytes, pb_module: ContextUnitProtoModule) -> ContextUnit
 ```
 
 Deserialize raw protobuf bytes directly to a Pydantic ContextUnit model.
@@ -5013,7 +5013,7 @@ Deserialize raw protobuf bytes directly to a Pydantic ContextUnit model.
 ### Function `to_protobuf`
 
 ```python
-to_protobuf(pb_module: ContextUnitProtoModule)
+to_protobuf(pb_module: ContextUnitProtoModule) -> _cu_pb2.ContextUnit
 ```
 
 Convert the Pydantic ContextUnit model to its generated protobuf message counterpart.
@@ -5701,7 +5701,7 @@ Convert a protobuf ``Struct`` (or other message) to ``ContextUnitPayload``.
 ### Function `wire_payload_from_proto_unit`
 
 ```python
-wire_payload_from_proto_unit(unit) -> ContextUnitPayload
+wire_payload_from_proto_unit(unit: contextunit_pb2.ContextUnit) -> ContextUnitPayload
 ```
 
 Extract ``ContextUnit.payload`` as ``ContextUnitPayload`` without Pydantic.
@@ -6043,7 +6043,7 @@ Shared gRPC service helpers — parse_unit / make_response.
 ### Function `contextunit_error_response_factory`
 
 ```python
-contextunit_error_response_factory(request: GrpcRequest, context: GrpcServicerContext, exc: Exception)
+contextunit_error_response_factory(request: GrpcRequest, context: GrpcServicerContext, exc: Exception) -> contextunit_pb2.ContextUnit
 ```
 
 Build a standardized ContextUnit error response for unary gRPC handlers.
@@ -6051,7 +6051,7 @@ Build a standardized ContextUnit error response for unary gRPC handlers.
 ### Function `make_response`
 
 ```python
-make_response(payload: Mapping[str, object], trace_id: str | UUID | None = None, security: SecurityScopes | None = None, parent_unit: ContextUnit | None = None)
+make_response(payload: Mapping[str, object], trace_id: str | UUID | None = None, security: SecurityScopes | None = None, parent_unit: ContextUnit | None = None) -> contextunit_pb2.ContextUnit
 ```
 
 Create a ContextUnit response protobuf message.
@@ -6059,7 +6059,7 @@ Create a ContextUnit response protobuf message.
 ### Function `parse_unit`
 
 ```python
-parse_unit(request) -> ContextUnit
+parse_unit(request: contextunit_pb2.ContextUnit) -> ContextUnit
 ```
 
 Parse a protobuf request into a ContextUnit.
@@ -6093,7 +6093,7 @@ format_grpc_error(exc: Exception) -> str
 ### Function `run_stream_loop`
 
 ```python
-run_stream_loop(router_url: str, project_id: str, tool_names: list[str], tool_handler: ToolHandler, register_fn: ManifestRegistrationCallback | None = None, backend: AuthBackend | None = None, *, allowed_tenants: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, resume_window_seconds: int = 300, max_cache_entries: int = 1024, max_message_bytes: int = {'cls': 'ExprBinOp', 'left': '256', 'operator': '*', 'right': '1024'}) -> None
+run_stream_loop(router_url: str, project_id: str, tool_names: list[str], tool_handler: ToolHandler, register_fn: ManifestRegistrationCallback | None = None, backend: AuthBackend | None = None, *, allowed_tenants: tuple[str, ...] = (), resume_window_seconds: int = 300, max_cache_entries: int = 1024, max_message_bytes: int = 256 * 1024) -> None
 ```
 
 Reconnect transport while retaining one process-local idempotency cache.
@@ -6241,7 +6241,7 @@ Raised when toolkit resolution fails (unknown name, duplicate, etc.).
 ### Function `tool`
 
 ```python
-tool(name: str | None = None, *, timeout: int = 30, retries: int = 2, retry_policy: Literal['exponential', 'linear', 'none'] = 'exponential') -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'tool', 'name': '_F'}]}, _F]
+tool(name: str | None = None, *, timeout: int = 30, retries: int = 2, retry_policy: Literal['exponential', 'linear', 'none'] = 'exponential') -> Callable[[_F], _F]
 ```
 
 Mark a method as a federated tool.
@@ -6253,13 +6253,13 @@ Path: `packages/core/src/contextunity/core/sdk/toolkit.py`
 ### Function `discover_tools`
 
 ```python
-discover_tools(cls, args: object = (), kwargs: object = {}) -> dict[str, ToolDefinition]
+discover_tools(*args: object, **kwargs: object) -> dict[str, ToolDefinition]
 ```
 
 ### Function `resolve`
 
 ```python
-resolve(cls, name: str) -> type[FederatedToolkit]
+resolve(name: str) -> type[FederatedToolkit]
 ```
 
 ## `contextunity.core.sdk.tools`
@@ -6295,7 +6295,7 @@ Singleton registry of ``BaseTool`` objects.
 ### Function `federated_tool`
 
 ```python
-federated_tool(name: str) -> Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'federated_tool', 'name': '_F'}]}, _F]
+federated_tool(name: str) -> Callable[[_F], _F]
 ```
 
 Decorator to register a project-side federated tool.
@@ -6347,7 +6347,7 @@ Path: `packages/core/src/contextunity/core/sdk/tools.py`
 ### Function `build_handler`
 
 ```python
-build_handler(cls) -> ToolHandler | None
+build_handler() -> ToolHandler | None
 ```
 
 Build a unified tool_handler callback from all registered tools.
@@ -6355,7 +6355,7 @@ Build a unified tool_handler callback from all registered tools.
 ### Function `clear`
 
 ```python
-clear(cls) -> None
+clear() -> None
 ```
 
 Clear all registrations. Used in tests.
@@ -6363,7 +6363,7 @@ Clear all registrations. Used in tests.
 ### Function `execute`
 
 ```python
-execute(cls, tool_name: str, args: ContextUnitPayload, auth_ctx: FederatedToolCallContext) -> ToolResult
+execute(tool_name: str, args: ContextUnitPayload, auth_ctx: FederatedToolCallContext) -> ToolResult
 ```
 
 Execute a registered tool inside an existing event loop.
@@ -6371,7 +6371,7 @@ Execute a registered tool inside an existing event loop.
 ### Function `has_tools`
 
 ```python
-has_tools(cls) -> bool
+has_tools() -> bool
 ```
 
 Return True if any tools are registered.
@@ -6379,7 +6379,7 @@ Return True if any tools are registered.
 ### Function `register`
 
 ```python
-register(cls, tool: BaseTool) -> None
+register(tool: BaseTool) -> None
 ```
 
 Register a tool instance. Called by the ``@federated_tool`` decorator.
@@ -6387,7 +6387,7 @@ Register a tool instance. Called by the ``@federated_tool`` decorator.
 ### Function `tool_names`
 
 ```python
-tool_names(cls) -> list[str]
+tool_names() -> list[str]
 ```
 
 Return a list of registered tool names.
@@ -6847,7 +6847,7 @@ SSRF-safe HTTP fetch helper.
 ### Function `fetch_safe_url`
 
 ```python
-fetch_safe_url(url: object, *, allow_local: bool = False, timeout_s: float = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_FETCH_TIMEOUT_S'}, max_bytes: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_MAX_FETCH_BYTES'}, headers: Mapping[str, str] | None = None) -> bytes
+fetch_safe_url(url: object, *, allow_local: bool = False, timeout_s: float = DEFAULT_FETCH_TIMEOUT_S, max_bytes: int = DEFAULT_MAX_FETCH_BYTES, headers: Mapping[str, str] | None = None) -> bytes
 ```
 
 Validate *url* against the SSRF policy, then fetch it with bounds.
@@ -6855,7 +6855,7 @@ Validate *url* against the SSRF policy, then fetch it with bounds.
 ### Function `fetch_safe_url_sync`
 
 ```python
-fetch_safe_url_sync(url: object, *, allow_local: bool = False, timeout_s: float = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_FETCH_TIMEOUT_S'}, max_bytes: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_MAX_FETCH_BYTES'}, headers: Mapping[str, str] | None = None) -> bytes
+fetch_safe_url_sync(url: object, *, allow_local: bool = False, timeout_s: float = DEFAULT_FETCH_TIMEOUT_S, max_bytes: int = DEFAULT_MAX_FETCH_BYTES, headers: Mapping[str, str] | None = None) -> bytes
 ```
 
 Synchronous variant of :func:`fetch_safe_url` for sync ingestion paths.
@@ -6897,7 +6897,7 @@ Path: `packages/core/src/contextunity/core/security/interceptors.py`
 ### Function `intercept_service`
 
 ```python
-intercept_service(continuation: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'intercept_service', 'name': 'grpc'}, {'cls': 'ExprName', 'member': None, 'name': 'HandlerCallDetails'}]}]}, Awaitable[[_RequestT, _ResponseT] | None]], handler_call_details) -> [_RequestT, _ResponseT] | None
+intercept_service(continuation: Callable[[grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler[_RequestT, _ResponseT] | None]], handler_call_details: grpc.HandlerCallDetails) -> grpc.RpcMethodHandler[_RequestT, _ResponseT] | None
 ```
 
 Intercept incoming gRPC calls for permission validation.
@@ -6961,7 +6961,7 @@ Own aggregate plus exact named-service health state.
 ### Function `install_standard_health`
 
 ```python
-install_standard_health(server, *, service: ServiceName) -> StandardGrpcHealthLifecycle
+install_standard_health(server: grpc.aio.Server, *, service: ServiceName) -> StandardGrpcHealthLifecycle
 ```
 
 Register the official health service before a gRPC server starts.
@@ -7291,25 +7291,25 @@ Path: `packages/core/src/contextunity/core/service_health/redis.py`
 ### Function `absent`
 
 ```python
-absent(cls) -> 'SnapshotReadResult'
+absent() -> 'SnapshotReadResult'
 ```
 
 ### Function `invalid`
 
 ```python
-invalid(cls) -> 'SnapshotReadResult'
+invalid() -> 'SnapshotReadResult'
 ```
 
 ### Function `stale_runtime`
 
 ```python
-stale_runtime(cls) -> 'SnapshotReadResult'
+stale_runtime() -> 'SnapshotReadResult'
 ```
 
 ### Function `valid`
 
 ```python
-valid(cls, snapshot: ServiceDegradationSnapshot) -> 'SnapshotReadResult'
+valid(snapshot: ServiceDegradationSnapshot) -> 'SnapshotReadResult'
 ```
 
 ## `contextunity.core.service_health.runtime`
@@ -7813,7 +7813,7 @@ Create gRPC metadata list with token.
 ### Function `extract_and_verify_token_from_grpc_metadata`
 
 ```python
-extract_and_verify_token_from_grpc_metadata(context, verifier_backend: AuthBackend) -> ContextToken | None
+extract_and_verify_token_from_grpc_metadata(context: grpc.ServicerContext, verifier_backend: AuthBackend) -> ContextToken | None
 ```
 
 Extract and securely verify ContextToken from gRPC metadata.
@@ -7821,7 +7821,7 @@ Extract and securely verify ContextToken from gRPC metadata.
 ### Function `extract_token_from_grpc_metadata`
 
 ```python
-extract_token_from_grpc_metadata(context) -> ContextToken | None
+extract_token_from_grpc_metadata(context: grpc.ServicerContext) -> ContextToken | None
 ```
 
 UNSAFE: Extract ContextToken from gRPC without verification.
@@ -7923,7 +7923,7 @@ Path: `packages/core/src/contextunity/core/token_utils/sdk.py`
 ### Function `intercept_unary_unary`
 
 ```python
-intercept_unary_unary(continuation: GrpcUnaryUnaryClientContinuation[_RequestT, _ResponseT], client_call_details, request: _RequestT) -> [_RequestT, _ResponseT]
+intercept_unary_unary(continuation: GrpcUnaryUnaryClientContinuation[_RequestT, _ResponseT], client_call_details: grpc.aio.ClientCallDetails, request: _RequestT) -> grpc.aio.UnaryUnaryCall[_RequestT, _ResponseT]
 ```
 
 Intercept outgoing unary-unary calls to inject the security token.
@@ -8051,7 +8051,7 @@ Token Minting, Attenuation, and Security Verification Registry.
 ### Function `get_brain_service_token`
 
 ```python
-get_brain_service_token(caller: str, *, allowed_tenants: Iterable[str] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, project_binding: ProjectBinding | None = None) -> ContextToken
+get_brain_service_token(caller: str, *, allowed_tenants: Iterable[str] = (), project_binding: ProjectBinding | None = None) -> ContextToken
 ```
 
 Return a cached service→Brain ContextToken with caller-appropriate permissions.
@@ -8059,7 +8059,7 @@ Return a cached service→Brain ContextToken with caller-appropriate permissions
 ### Function `mint_service_token`
 
 ```python
-mint_service_token(token_id: str, *, permissions: Iterable[str], ttl_s: float = {'cls': 'ExprName', 'member': None, 'name': '_DEFAULT_SERVICE_TTL'}, allowed_tenants: Iterable[str] = {'cls': 'ExprTuple', 'elements': [], 'implicit': False}, project_binding: ProjectBinding | None = None) -> ContextToken
+mint_service_token(token_id: str, *, permissions: Iterable[str], ttl_s: float = _DEFAULT_SERVICE_TTL, allowed_tenants: Iterable[str] = (), project_binding: ProjectBinding | None = None) -> ContextToken
 ```
 
 Mint or return a cached service-to-service ContextToken.

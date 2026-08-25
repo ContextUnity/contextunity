@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 
 from contextunity.core.config import get_env
@@ -21,6 +22,7 @@ _CLI_SUBCOMMANDS = frozenset(
         "docs",
     }
 )
+_SUPERVISED_STDIO_SIGNAL = b"contextunity-cli-supervised-stdio-v1\n"
 
 
 def _run_http() -> None:
@@ -43,6 +45,29 @@ def _run_mcp(argv: list[str]) -> None:
         transport = "http"
     elif "--sse" in argv:
         transport = "sse"
+
+    supervised_args = [arg for arg in argv if arg.startswith("--supervised-stdio-fd=")]
+    if transport == "stdio" and len(supervised_args) == 1:
+        fd: int | None = None
+        try:
+            fd = int(supervised_args[0].partition("=")[2])
+            signal = os.read(fd, len(_SUPERVISED_STDIO_SIGNAL) + 1)
+        except (OSError, ValueError) as error:
+            raise RuntimeError("Invalid supervised Forge stdio launch capability") from error
+        finally:
+            if fd is not None:
+                os.close(fd)
+        if signal != _SUPERVISED_STDIO_SIGNAL:
+            raise RuntimeError("Invalid supervised Forge stdio launch capability")
+        from contextunity.forge.mcp.server import local_mcp
+
+        local_mcp.run("stdio", show_banner=False)
+        return
+    if transport == "stdio":
+        raise RuntimeError(
+            "Standalone Forge stdio is unsupported; use `contextunity local mcp` "
+            "for the supervised writer lifecycle"
+        )
 
     from contextunity.forge.mcp.server import run
 

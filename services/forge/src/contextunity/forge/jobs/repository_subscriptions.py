@@ -32,7 +32,9 @@ class RepositorySubscriptionsMixin(RepositoryStorageMixin):
         job_id = _uuid(job_id, label="job ID")
         with self._connect() as connection:
             row = connection.execute(
-                "SELECT * FROM forge_jobs WHERE workspace_id=? AND job_id=?",
+                "SELECT job.*,successor.state AS successor_state FROM forge_jobs AS job "
+                "LEFT JOIN forge_jobs AS successor ON successor.job_id=job.successor_job_id "
+                "WHERE job.workspace_id=? AND job.job_id=?",
                 (workspace_id, job_id),
             ).fetchone()
         if row is None:
@@ -53,6 +55,12 @@ class RepositorySubscriptionsMixin(RepositoryStorageMixin):
             "items_failed": int(row["items_failed"]),
             "created_at": float(row["created_at"]),
             "updated_at": float(row["updated_at"]),
+            "successor_job_id": (
+                str(row["successor_job_id"]) if row["successor_job_id"] is not None else None
+            ),
+            "successor_state": _job_state(row["successor_state"])
+            if row["successor_state"] is not None
+            else None,
         }
 
     def subscribe(

@@ -41,8 +41,8 @@ description = "Start ContextForge HTTP dashboard (port 8300)"
 run = "uv run python -m contextunity.forge"
 
 [tasks.mcp]
-description = "Start ContextForge MCP server (stdio by default; pass --http or --sse)"
-run = "uv run python -m contextunity.forge mcp"
+description = "Start managed ContextForge MCP server (stdio by default; pass --http)"
+run = "contextunity local mcp"
 
 [tasks.dev]
 description = "Start ContextForge HTTP server in dev mode with autoreload"

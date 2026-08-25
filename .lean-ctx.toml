@@ -1,0 +1,12 @@
+disabled_tools = [
+    "ctx_graph",
+    "ctx_symbol",
+    "ctx_callgraph",
+    "ctx_impact",
+    "ctx_architecture",
+    "ctx_routes",
+    "ctx_smells",
+]
+
+[autonomy]
+auto_related = false

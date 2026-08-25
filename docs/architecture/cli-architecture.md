@@ -45,15 +45,24 @@ contextunity local mcp
 contextunity local mcp --http
 ```
 
-This is a stdio server command suitable for Codex and other local MCP hosts. It:
+`contextunity local mcp` is a stdio server command suitable for Codex and other
+local MCP hosts. A writable launch:
 
 1. applies the local MCP runtime profile;
 2. reuses a reachable Brain or owns one temporary Brain subprocess;
-3. runs Forge MCP over stdio in the foreground;
-4. starts the CLI-owned local Forge docs-worker wrapper as a separate
-   subprocess to drain the durable documentation refresh queue;
-5. optionally runs the documentation embedding loop;
-6. stops only the Brain and Forge subprocesses it created.
+3. rejects an incompatible write lease before Forge initialization;
+4. starts and waits for the mandatory CLI-owned Forge docs worker that drains
+   the durable documentation queue;
+5. runs Forge MCP over stdio in the foreground and fails the lifecycle if that
+   worker exits;
+6. terminates and reaps the owned worker before releasing its Brain lease, and
+   stops only any Brain subprocess it created.
+
+An MCP host must set this command's current working directory to a validated
+Git worktree. The launcher rejects another working directory rather
+than selecting an arbitrary repository. That validated `cwd` is the
+server-owned workspace identity; do not inject a workspace-root variable or
+per-worktree Brain, port, or runtime override.
 
 The dedicated MCP Brain uses `forge.mcp_brain_port` so it does not collide with
 a normal local stack. `CliConfig` resolves `forge.mcp_runtime_base_dir` from
@@ -66,9 +75,11 @@ The lease module does not read environment variables. Both CLI modes resolve
 the same configured Brain SQLite path. SQLite access remains owned by the Brain
 service; Forge talks to Brain via gRPC instead of opening the database directly.
 
-The command requires an existing local credential and forwards it to Brain. It
-validates that credential before acquiring Brain or starting any child process;
-it does not create or bypass Brain authorization. `FORGE_MCP_INSECURE=1` may
+The command does not read an existing operator credential. After validating the
+worktree, the launcher creates an endpoint-scoped runtime signing secret and
+mints short-lived, least-privilege reader and writer bearers for its Forge and
+jobs-worker children. It does not create or bypass user-facing Brain
+authorization. `FORGE_MCP_INSECURE=1` may
 relax HTTP development bind/startup checks, but HTTP/SSE still requires a
 verified per-request Bearer ContextToken. stdio trust remains a separate local
 launcher boundary.
@@ -76,15 +87,15 @@ launcher boundary.
 ## Ownership and shutdown
 
 `LocalSupervisor` owns embedded gRPC servers and any subprocesses it starts.
-The dedicated stdio launcher separately owns only its optional Brain child and
-the foreground Forge process. Both MCP modes also own one separate generic Forge jobs
-worker subprocess. Concurrent MCP sessions may each start a waiter; the
-workspace-cache worker lock selects the single active queue consumer. Both paths preserve
-externally started services and terminate and reap only their owned process
-groups on normal exit, startup failure, or interrupt. Development reload uses
-the worker's exact standalone command and Forge environment. Filesystem discovery,
-Brain mutation, and Code Map publication stay in the jobs worker, never in the
-MCP request or server process.
+The dedicated writable stdio launcher separately owns its optional Brain child,
+the foreground Forge process, and its mandatory Forge docs worker. Concurrent
+MCP sessions may each start a worker; the workspace-cache worker lock selects
+the single active queue consumer. Both paths preserve externally started
+services and terminate and reap only their owned process groups on normal exit,
+startup failure, or interrupt. Development reload uses the worker's exact
+standalone command and Forge environment. Filesystem discovery, Brain mutation,
+and Code Map publication stay in the jobs worker, never in the MCP request or
+server process.
 
 Use `contextunity status` for configured-service reachability and each
 subcommand's `--help` as the command-line authority.

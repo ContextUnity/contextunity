@@ -24,6 +24,7 @@ from .embedding_enrichment_contracts import (
     EmbeddingEnrichmentRequest,
     EmbeddingEnrichmentResult,
     EmbeddingEnrichmentWorkflowRequest,
+    EmbeddingFailureResult,
     EmbeddingJobReference,
 )
 
@@ -53,8 +54,29 @@ def _write_contract_changed(
     )
 
 
-_BRAIN_UNAVAILABLE = (OSError, PlatformServiceError, RuntimeError, TimeoutError)
-_TERMINAL_ERROR_CODES = frozenset({"dimension_mismatch", "configuration_invalid", "content_missing"})
+_TERMINAL_ERROR_CODES = frozenset(
+    {
+        "configuration_invalid",
+        "content_missing",
+        "dimension_mismatch",
+        "invalid_brain_response",
+        "stale_lease",
+    }
+)
+_NO_MUTATION_ERROR_CODES = frozenset({"invalid_brain_response", "stale_lease"})
+
+
+def _is_transient_brain_error(exc: Exception) -> bool:
+    """Admit only transport statuses that can recover without operator action."""
+    if isinstance(exc, TimeoutError):
+        return True
+    if not isinstance(exc, PlatformServiceError):
+        return False
+    import grpc
+
+    cause = exc.__cause__
+    code = cause.code() if isinstance(cause, grpc.RpcError) and callable(getattr(cause, "code", None)) else None
+    return code in {grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED}
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,8 +169,12 @@ async def claim_embedding_jobs(
             tenant_id=request.tenant_id,
             limit=get_config().embedding_enrichment.batch_size,
         )
-    except _BRAIN_UNAVAILABLE:
-        return EmbeddingEnrichmentResult(status="failed", tenant_id=request.tenant_id, reason="brain_unavailable"), []
+    except Exception as exc:
+        if _is_transient_brain_error(exc):
+            return EmbeddingEnrichmentResult(
+                status="failed", tenant_id=request.tenant_id, reason="brain_unavailable"
+            ), []
+        raise
     finally:
         if owned_client is not None:
             await owned_client.close()
@@ -175,8 +201,10 @@ async def attempt_embedding_job(
         outcome = await client.embed_claimed_cell(
             tenant_id=request.tenant_id, job_id=request.job_id, lease_id=request.lease_id
         )
-    except _BRAIN_UNAVAILABLE:
-        return EmbeddingAttemptResult(status="retryable", error_code="brain_unavailable")
+    except Exception as exc:
+        if _is_transient_brain_error(exc):
+            return EmbeddingAttemptResult(status="retryable", error_code="brain_unavailable")
+        raise
     finally:
         if owned_client is not None:
             await owned_client.close()
@@ -194,11 +222,14 @@ async def fail_embedding_job(
     *,
     error_code: str,
     brain: EmbeddingBrainClient | None = None,
-) -> bool:
+) -> EmbeddingFailureResult:
     """Record one terminal failure and emit its redacted DLQ event."""
     rejected = _validate_request(request)
     if rejected is not None:
-        return False
+        return EmbeddingFailureResult(status="rejected", reason=rejected.reason)
+    if error_code in _NO_MUTATION_ERROR_CODES:
+        status = "rejected" if error_code == "stale_lease" else "failed"
+        return EmbeddingFailureResult(status=status, reason=error_code)
     from contextunity.worker.config import get_config
 
     if brain is None:
@@ -208,23 +239,56 @@ async def fail_embedding_job(
         owned_client = None
         client = brain
     try:
-        await client.fail_cell_embedding_job(
+        outcome = await client.fail_cell_embedding_job(
             tenant_id=request.tenant_id,
             job_id=request.job_id,
             lease_id=request.lease_id,
             error_code=error_code,
         )
+    except Exception as exc:
+        if _is_transient_brain_error(exc):
+            return EmbeddingFailureResult(status="failed", reason="brain_unavailable")
+        raise
+    finally:
+        if owned_client is not None:
+            await owned_client.close()
+    status = outcome.get("status")
+    if status in {"skipped", "rejected"}:
+        reason = outcome.get("reason_code")
+        if not isinstance(reason, str):
+            return EmbeddingFailureResult(status="failed", reason="invalid_brain_response")
+        return EmbeddingFailureResult(
+            status="rejected",
+            reason=reason,
+        )
+    if status != "failed":
+        return EmbeddingFailureResult(status="failed", reason="invalid_brain_response")
+
+    try:
         await _write_dlq(
             LocalFileDlqWriter(get_config().embedding_enrichment.dlq_path),
             tenant_id=request.tenant_id,
             job_id=request.job_id,
             error_code=error_code,
         )
-    except _BRAIN_UNAVAILABLE:
+    except Exception:
+        return EmbeddingFailureResult(status="completed", reason="dlq_write_failed")
+    return EmbeddingFailureResult(status="completed", dlq_written=True)
+
+
+def apply_failure_transition(
+    result: EmbeddingEnrichmentResult,
+    transition: EmbeddingFailureResult,
+) -> bool:
+    """Apply one confirmed or rejected terminal-write transition to a sweep."""
+    if transition.status != "completed":
+        result.status = transition.status
+        result.reason = transition.reason
         return False
-    finally:
-        if owned_client is not None:
-            await owned_client.close()
+    result.failed += 1
+    result.reason = transition.reason
+    if transition.dlq_written:
+        result.dlq_events += 1
     return True
 
 
@@ -246,6 +310,8 @@ def decide_embedding_attempt(
         return EmbeddingAttemptDecision(action="ready", error_code=error_code)
     if outcome.status == "skipped":
         return EmbeddingAttemptDecision(action="skipped", error_code=error_code)
+    if outcome.status == "rejected":
+        return EmbeddingAttemptDecision(action="fail", error_code=error_code)
     if is_terminal_error(error_code) or attempt_index + 1 >= max_attempts:
         return EmbeddingAttemptDecision(action="fail", error_code=error_code)
     return EmbeddingAttemptDecision(action="retry", error_code=error_code)
@@ -304,6 +370,7 @@ async def _consume_embedding_batch(
     skipped = 0
     failed = 0
     dlq_events = 0
+    failure_reason: str | None = None
 
     for job_ref in jobs:
         attempt_req = EmbeddingAttemptRequest(
@@ -346,14 +413,25 @@ async def _consume_embedding_batch(
                         failed=failed,
                         dlq_events=dlq_events,
                     )
-                written = await fail_embedding_job(
+                transition = await fail_embedding_job(
                     attempt_req,
                     error_code=last_error,
                     brain=brain,
                 )
-                failed += 1
-                if written:
-                    dlq_events += 1
+                aggregate = EmbeddingEnrichmentResult(
+                    status="completed",
+                    tenant_id=request.tenant_id,
+                    claimed=claim_summary.claimed,
+                    ready=ready,
+                    skipped=skipped,
+                    failed=failed,
+                    dlq_events=dlq_events,
+                )
+                if not apply_failure_transition(aggregate, transition):
+                    return aggregate
+                failed = aggregate.failed
+                dlq_events = aggregate.dlq_events
+                failure_reason = aggregate.reason
                 break
             await sleeper(request.initial_backoff_seconds * (2**attempt_idx))
 
@@ -365,11 +443,13 @@ async def _consume_embedding_batch(
         skipped=skipped,
         failed=failed,
         dlq_events=dlq_events,
+        reason=failure_reason,
     )
 
 
 __all__ = [
     "EmbeddingAttemptDecision",
+    "apply_failure_transition",
     "attempt_embedding_job",
     "claim_embedding_jobs",
     "decide_embedding_attempt",

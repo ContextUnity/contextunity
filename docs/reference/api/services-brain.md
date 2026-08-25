@@ -7,8 +7,8 @@ Package: `contextunity.brain`
 Code path: `services/brain`
 Role: Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.
 
-Modules: `379`
-Public classes/functions/methods: `1025`
+Modules: `381`
+Public classes/functions/methods: `1034`
 
 ## `contextunity.brain`
 
@@ -185,7 +185,7 @@ Path: `services/brain/src/contextunity/brain/_cell_edge_contracts.py`
 ### Function `from_preflight`
 
 ```python
-from_preflight(cls, *, authority: DocumentGraphCellEdgeAuthority, request: CreateCellEdgesInput) -> 'PreparedDocumentGraphCellEdgeCommand'
+from_preflight(*, authority: DocumentGraphCellEdgeAuthority, request: CreateCellEdgesInput) -> 'PreparedDocumentGraphCellEdgeCommand'
 ```
 
 Deep-copy all mutable public inputs into frozen command values.
@@ -283,7 +283,7 @@ contextunity.brain CLI entry point.
 ### Function `main`
 
 ```python
-main(ctx)
+main(ctx: typer.Context)
 ```
 
 CLI entry point. Backwards-compatible argument routing.
@@ -291,7 +291,7 @@ CLI entry point. Backwards-compatible argument routing.
 ### Function `publish_ingestion`
 
 ```python
-publish_ingestion(assets_root: Path = {'arguments': ['...', {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'exists', 'value': 'True'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'file_okay', 'value': 'False'}, {'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'resolve_path', 'value': 'True'}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, tenant_id: str = {'arguments': ['...'], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, project_id: str = {'arguments': ['...'], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, scope_path: str | None = {'arguments': ['None'], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}, bearer_credential: str = {'arguments': ["'brain_ingestion_service_bearer'"], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}) -> None
+publish_ingestion(assets_root: Path = typer.Option(..., exists=True, file_okay=False, resolve_path=True), tenant_id: str = typer.Option(...), project_id: str = typer.Option(...), scope_path: str | None = typer.Option(None), bearer_credential: str = typer.Option('brain_ingestion_service_bearer')) -> None
 ```
 
 Publish complete admitted private-ingestion artifacts through Brain.
@@ -648,6 +648,14 @@ class StaleSourceRevisionError
 
 A source transition did not name the exact current revision.
 
+### Class `SynapseDataContractError`
+
+```python
+class SynapseDataContractError
+```
+
+Persisted BrainSynapse data violates its canonical public contract.
+
 ### Class `SynapseDecayDisabledError`
 
 ```python
@@ -983,7 +991,7 @@ Path: `services/brain/src/contextunity/brain/graph_enrichment/_models.py`
 ### Function `reject_published_state`
 
 ```python
-reject_published_state(cls, value: object) -> object
+reject_published_state(value: object) -> object
 ```
 
 ### Function `validate_error_shape`
@@ -1205,7 +1213,7 @@ Path: `services/brain/src/contextunity/brain/graph_enrichment/runner.py`
 ### Function `run_once`
 
 ```python
-run_once(stop: | None = None) -> None
+run_once(stop: asyncio.Event | None = None) -> None
 ```
 
 Claim at most the configured global concurrency across configured tenants.
@@ -1213,7 +1221,7 @@ Claim at most the configured global concurrency across configured tenants.
 ### Function `serve`
 
 ```python
-serve(stop, *, interval_seconds: float = 1.0) -> None
+serve(stop: asyncio.Event, *, interval_seconds: float = 1.0) -> None
 ```
 
 Sweep until the server-owned stop signal is set.
@@ -1293,7 +1301,7 @@ Result of batch processing with success/failure tracking.
 ### Function `batch_transform`
 
 ```python
-batch_transform(items: Sequence[T], *, core_cfg: BrainConfig, prompt_builder: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'list'}, 'slice': {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'tuple'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'batch_transform', 'name': 'int'}, {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'T'}], 'implicit': True}}}]}, str], result_parser: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'batch_transform', 'name': 'str'}, {'cls': 'ExprName', 'member': 'batch_transform', 'name': 'int'}]}, R | None], batch_size: int = 50, model: str | None = None, label: str = 'items') -> dict[int, R]
+batch_transform(items: Sequence[T], *, core_cfg: BrainConfig, prompt_builder: Callable[[list[tuple[int, T]]], str], result_parser: Callable[[str, int], R | None], batch_size: int = 50, model: str | None = None, label: str = 'items') -> dict[int, R]
 ```
 
 Batch transform items, returning dict of index -> result.
@@ -1301,7 +1309,7 @@ Batch transform items, returning dict of index -> result.
 ### Function `batch_validate`
 
 ```python
-batch_validate(items: Sequence[T], *, core_cfg: BrainConfig, prompt_builder: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_validate', 'name': 'list'}, 'slice': {'cls': 'ExprSubscript', 'left': {'cls': 'ExprName', 'member': 'batch_validate', 'name': 'tuple'}, 'slice': {'cls': 'ExprTuple', 'elements': [{'cls': 'ExprName', 'member': 'batch_validate', 'name': 'int'}, {'cls': 'ExprName', 'member': 'batch_validate', 'name': 'T'}], 'implicit': True}}}]}, str], batch_size: int = 50, model: str | None = None, parse_decision: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'batch_validate', 'name': 'str'}]}, bool] = {'body': {'cls': 'ExprCompare', 'comparators': [{'arguments': [], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': None, 'name': 's'}, {'cls': 'ExprName', 'member': None, 'name': 'upper'}]}}], 'left': "'VALUABLE'", 'operators': ['in']}, 'cls': 'ExprLambda', 'parameters': [{'annotation': None, 'cls': 'ExprParameter', 'default': None, 'kind': 'positional or keyword', 'name': 's'}]}, on_error: str = 'keep', label: str = 'items') -> set[int]
+batch_validate(items: Sequence[T], *, core_cfg: BrainConfig, prompt_builder: Callable[[list[tuple[int, T]]], str], batch_size: int = 50, model: str | None = None, parse_decision: Callable[[str], bool] = lambda s: 'VALUABLE' in s.upper(), on_error: str = 'keep', label: str = 'items') -> set[int]
 ```
 
 Batch validate items, returning indices of valid items.
@@ -1373,7 +1381,7 @@ Find first existing alternative directory.
 ### Function `iter_files`
 
 ```python
-iter_files(directory: Path, *, extensions: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': ["'.txt'", "'.md'"], 'implicit': False}, recursive: bool = False, skip_hidden: bool = True) -> Iterator[Path]
+iter_files(directory: Path, *, extensions: tuple[str, ...] = ('.txt', '.md'), recursive: bool = False, skip_hidden: bool = True) -> Iterator[Path]
 ```
 
 Iterate over files matching extensions in directory.
@@ -1381,7 +1389,7 @@ Iterate over files matching extensions in directory.
 ### Function `load_text_files`
 
 ```python
-load_text_files(directory: Path, *, extensions: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': ["'.txt'", "'.md'"], 'implicit': False}, transform: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'load_text_files', 'name': 'LoadedFile'}]}, LoadedFile | None] | None = None) -> list[LoadedFile]
+load_text_files(directory: Path, *, extensions: tuple[str, ...] = ('.txt', '.md'), transform: Callable[[LoadedFile], LoadedFile | None] | None = None) -> list[LoadedFile]
 ```
 
 Load all text files from directory.
@@ -1389,7 +1397,7 @@ Load all text files from directory.
 ### Function `read_text_file`
 
 ```python
-read_text_file(path: Path, *, encodings: tuple[str, ...] = {'cls': 'ExprTuple', 'elements': ["'utf-8'", "'cp1252'", "'latin-1'"], 'implicit': False}) -> LoadedFile | None
+read_text_file(path: Path, *, encodings: tuple[str, ...] = ('utf-8', 'cp1252', 'latin-1')) -> LoadedFile | None
 ```
 
 Read text file with encoding fallback.
@@ -1423,7 +1431,7 @@ Scans the assets directory and loads raw content.
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, TaxonomyEnrichmentResult], *, taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], *, taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None) -> list[ShadowRecord]
 ```
 
 Chunks the raw data and transforms it into ShadowRecords.
@@ -1655,7 +1663,7 @@ Filter out testimonial signature lines that shouldn't be treated as chapters.
 ### Function `get_taxonomy_enrichment`
 
 ```python
-get_taxonomy_enrichment(*, text: str, enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'get_taxonomy_enrichment', 'name': 'str'}]}, TaxonomyEnrichmentResult]) -> tuple[list[str], str, list[str]]
+get_taxonomy_enrichment(*, text: str, enrichment_func: Callable[[str], TaxonomyEnrichmentResult]) -> tuple[list[str], str, list[str]]
 ```
 
 Normalize taxonomy enrichment to keywords, summary, and parent categories.
@@ -1703,7 +1711,7 @@ Normalize UI text fields (quote/answer) to a clean, human-readable string.
 ### Function `parallel_map`
 
 ```python
-parallel_map(items: Iterable[T], fn: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'parallel_map', 'name': 'T'}]}, R], *, workers: int, ordered: bool = False, swallow_exceptions: bool = True) -> list[R | None]
+parallel_map(items: Iterable[T], fn: Callable[[T], R], *, workers: int, ordered: bool = False, swallow_exceptions: bool = True) -> list[R | None]
 ```
 
 Run fn(item) across items with bounded parallelism.
@@ -1907,7 +1915,7 @@ Load PDF files using PyMuPDF TOC for chapter extraction and pymupdf4llm for cont
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, **kwargs: object) -> list[ShadowRecord]
 ```
 
 Transform book data by chunking within chapters (by paragraphs, avoid mid-sentence breaks).
@@ -2039,7 +2047,7 @@ Split content by speaker changes using LLM.
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, **kwargs: object) -> list[ShadowRecord]
 ```
 
 Transform conversational transcripts into Q&A chunks.
@@ -2167,7 +2175,7 @@ Load .txt or .md files as-is.
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, **kwargs: object) -> list[ShadowRecord]
 ```
 
 Transform text data with taxonomy term matching for enhanced retrieval.
@@ -2217,7 +2225,7 @@ Load video transcripts from JSON files or youtube_transcript_api format.
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, **kwargs: object) -> list[ShadowRecord]
 ```
 
 Transform video data using sliding window chunking.
@@ -2251,7 +2259,7 @@ Load web content from multiple supported formats.
 ### Function `transform`
 
 ```python
-transform(data: list[RawData], enrichment_func: Callable[{'cls': 'ExprList', 'elements': [{'cls': 'ExprName', 'member': 'transform', 'name': 'str'}]}, TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, kwargs: object = {}) -> list[ShadowRecord]
+transform(data: list[RawData], enrichment_func: Callable[[str], TaxonomyEnrichmentResult], taxonomy_path: Path | None = None, config: IngestionConfig | None = None, core_cfg: BrainConfig | None = None, **kwargs: object) -> list[ShadowRecord]
 ```
 
 Transform web data using standard text splitting with taxonomy keywords.
@@ -2421,7 +2429,7 @@ Load a module through a narrowed dynamic-import boundary.
 ### Function `pymupdf4llm_to_markdown`
 
 ```python
-pymupdf4llm_to_markdown(path: str | Path, kwargs: object = {}) -> str
+pymupdf4llm_to_markdown(path: str | Path, **kwargs: object) -> str
 ```
 
 Convert PDF to markdown via pymupdf4llm when installed.
@@ -2511,13 +2519,13 @@ Path: `services/brain/src/contextunity/brain/ingestion/publication_receipts.py`
 ### Function `from_result`
 
 ```python
-from_result(cls, *, identity_hash: str, manifest_hash: str, operation_id: UUID, result: CellSourceResult) -> PublicationReceipt
+from_result(*, identity_hash: str, manifest_hash: str, operation_id: UUID, result: CellSourceResult) -> PublicationReceipt
 ```
 
 ### Function `load`
 
 ```python
-load(cls, path: Path, *, identity_hash: str) -> PublicationReceipt | None
+load(path: Path, *, identity_hash: str) -> PublicationReceipt | None
 ```
 
 ### Function `write`
@@ -2903,7 +2911,7 @@ Format timestamp.
 ### Function `generate_id`
 
 ```python
-generate_id(parts: str = ()) -> str
+generate_id(*parts: str) -> str
 ```
 
 Generate a stable SHA-256 identifier from string parts.
@@ -3359,7 +3367,7 @@ Path: `services/brain/src/contextunity/brain/payloads/memory.py`
 ### Function `validate_evidence_ref_kinds`
 
 ```python
-validate_evidence_ref_kinds(cls, refs: list[CanonicalEvidenceRef]) -> list[CanonicalEvidenceRef]
+validate_evidence_ref_kinds(refs: list[CanonicalEvidenceRef]) -> list[CanonicalEvidenceRef]
 ```
 
 ### Function `validate_guidance_kind`
@@ -3377,7 +3385,7 @@ Path: `services/brain/src/contextunity/brain/payloads/memory.py`
 ### Function `normalize_provider_detail_wire`
 
 ```python
-normalize_provider_detail_wire(cls, value: object) -> object
+normalize_provider_detail_wire(value: object) -> object
 ```
 
 Narrow canonical decimal uint64 strings after ContextUnit transport.
@@ -3722,6 +3730,14 @@ class SearchCellsUseCase
 
 Single Brain-owned canonical SearchCells application use case.
 
+### Class `SearchEmbeddingResult`
+
+```python
+class SearchEmbeddingResult
+```
+
+One query vector plus authoritative ranking degradation metadata.
+
 ### Class `SearchPermissionDenied`
 
 ```python
@@ -3741,7 +3757,7 @@ Minimal storage capability needed by the embedding adapter.
 ### Function `build_search_cells_use_case`
 
 ```python
-build_search_cells_use_case(*, storage: BrainStorageProtocol, embedder: Embedder, bulkhead: SearchCellsBulkhead, config: BrainConfig) -> 'SearchCellsUseCase'
+build_search_cells_use_case(*, storage: BrainStorageProtocol, embedder: Embedder, bulkhead: SearchCellsBulkhead, config: BrainConfig, embedding_runtime_available: bool = True) -> 'SearchCellsUseCase'
 ```
 
 Build the sole use case from resolved immutable service dependencies.
@@ -3777,7 +3793,7 @@ Path: `services/brain/src/contextunity/brain/search_cells.py`
 ### Function `embed`
 
 ```python
-embed(query_text: str) -> tuple[float, ...]
+embed(query_text: str) -> SearchEmbeddingResult
 ```
 
 ## `contextunity.brain.search_cells.BrainSearchCellsStore`
@@ -3837,7 +3853,7 @@ Path: `services/brain/src/contextunity/brain/search_cells.py`
 ### Function `embed`
 
 ```python
-embed(query_text: str) -> tuple[float, ...]
+embed(query_text: str) -> 'SearchEmbeddingResult'
 ```
 
 ## `contextunity.brain.search_cells.SearchCellsStore`
@@ -3895,7 +3911,7 @@ An owned task ignored both shutdown deadlines.
 ### Function `stop_owned_task`
 
 ```python
-stop_owned_task(task: [None], *, stop: | None = None) -> BaseException | None
+stop_owned_task(task: asyncio.Task[None], *, stop: asyncio.Event | None = None) -> BaseException | None
 ```
 
 Stop a task cooperatively, then by cancellation, without releasing ownership.
@@ -3987,7 +4003,7 @@ Generate vectors in one configured, deployment-wide vector space.
 ### Function `run_coroutine_sync`
 
 ```python
-run_coroutine_sync(factory: Callable[{'cls': 'ExprList', 'elements': []}, Coroutine[object, object, _T]]) -> _T
+run_coroutine_sync(factory: Callable[[], Coroutine[object, object, _T]]) -> _T
 ```
 
 Run an async provider call only outside an active event loop.
@@ -4299,7 +4315,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/admin.py`
 ### Function `AdminGetAnalyticsSummary`
 
 ```python
-AdminGetAnalyticsSummary(request, context)
+AdminGetAnalyticsSummary(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Rich analytics summary with per-hour breakdown, token costs, tool usage.
@@ -4307,7 +4323,7 @@ Rich analytics summary with per-hour breakdown, token costs, tool usage.
 ### Function `AdminGetCells`
 
 ```python
-AdminGetCells(request, context)
+AdminGetCells(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 List cells with optional tenant/kind filter (cross-tenant).
@@ -4315,7 +4331,7 @@ List cells with optional tenant/kind filter (cross-tenant).
 ### Function `AdminGetFilterOptions`
 
 ```python
-AdminGetFilterOptions(request, context)
+AdminGetFilterOptions(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Distinct filter values from execution traces for admin UI dropdowns.
@@ -4323,7 +4339,7 @@ Distinct filter values from execution traces for admin UI dropdowns.
 ### Function `AdminGetMemoryLayerStats`
 
 ```python
-AdminGetMemoryLayerStats(request, context)
+AdminGetMemoryLayerStats(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Cross-tenant memory layer stats.
@@ -4331,7 +4347,7 @@ Cross-tenant memory layer stats.
 ### Function `AdminGetSessionTraces`
 
 ```python
-AdminGetSessionTraces(request, context)
+AdminGetSessionTraces(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Fetch all traces for a given session_id (cross-tenant, admin-only).
@@ -4339,7 +4355,7 @@ Fetch all traces for a given session_id (cross-tenant, admin-only).
 ### Function `AdminGetSystemAnalytics`
 
 ```python
-AdminGetSystemAnalytics(request, context)
+AdminGetSystemAnalytics(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Cross-tenant system analytics aggregates.
@@ -4347,7 +4363,7 @@ Cross-tenant system analytics aggregates.
 ### Function `AdminGetTraceDetails`
 
 ```python
-AdminGetTraceDetails(request, context)
+AdminGetTraceDetails(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Get full trace details scoped to the resolved tenant.
@@ -4355,7 +4371,7 @@ Get full trace details scoped to the resolved tenant.
 ### Function `AdminSearchTraces`
 
 ```python
-AdminSearchTraces(request, context)
+AdminSearchTraces(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Cross-tenant trace search using canonical storage-backed filters.
@@ -4363,7 +4379,7 @@ Cross-tenant trace search using canonical storage-backed filters.
 ### Function `ListTenants`
 
 ```python
-ListTenants(request, context)
+ListTenants(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 List tenants the caller may administer.
@@ -4389,7 +4405,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/blackboard.py`
 ### Function `PruneExpiredBlackboard`
 
 ```python
-PruneExpiredBlackboard(request, context)
+PruneExpiredBlackboard(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Prune expired Blackboard records for one tenant.
@@ -4397,7 +4413,7 @@ Prune expired Blackboard records for one tenant.
 ### Function `ReadBlackboard`
 
 ```python
-ReadBlackboard(request, context)
+ReadBlackboard(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Read blackboard records by UUID(s) — strictly batched.
@@ -4405,7 +4421,7 @@ Read blackboard records by UUID(s) — strictly batched.
 ### Function `WriteBlackboard`
 
 ```python
-WriteBlackboard(request, context)
+WriteBlackboard(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Write data to the blackboard, return UUID reference.
@@ -4431,7 +4447,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/cell_edges.py`
 ### Function `CreateCellEdges`
 
 ```python
-CreateCellEdges(request, context)
+CreateCellEdges(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Decode exactly once, authorize the tenant selector, then create atomically.
@@ -4439,7 +4455,7 @@ Decode exactly once, authorize the tenant selector, then create atomically.
 ### Function `ReviseCellEdges`
 
 ```python
-ReviseCellEdges(request, context)
+ReviseCellEdges(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Decode exactly once, authorize the tenant selector, then revise atomically.
@@ -4447,7 +4463,7 @@ Decode exactly once, authorize the tenant selector, then revise atomically.
 ### Function `TraverseCellGraph`
 
 ```python
-TraverseCellGraph(request, context)
+TraverseCellGraph(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Return only current authorized topology; no Cell content is projected.
@@ -4473,7 +4489,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/cell_search.py`
 ### Function `SearchCells`
 
 ```python
-SearchCells(request, context) -> AsyncIterator
+SearchCells(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 Validate transport identity and encode one strict result stream.
@@ -4499,7 +4515,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/cell_write.py`
 ### Function `DeleteDocument`
 
 ```python
-DeleteDocument(request, context)
+DeleteDocument(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Apply one exact source-head logical deletion through the aggregate owner.
@@ -4507,7 +4523,7 @@ Apply one exact source-head logical deletion through the aggregate owner.
 ### Function `GetCell`
 
 ```python
-GetCell(request, context)
+GetCell(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Get one canonical BrainCell by id.
@@ -4515,7 +4531,7 @@ Get one canonical BrainCell by id.
 ### Function `IngestDocument`
 
 ```python
-IngestDocument(request, context)
+IngestDocument(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Validate and atomically apply one complete canonical source revision.
@@ -4523,7 +4539,7 @@ Validate and atomically apply one complete canonical source revision.
 ### Function `QueryCells`
 
 ```python
-QueryCells(request, context) -> AsyncIterator
+QueryCells(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 Query canonical BrainCells through bounded direct filters.
@@ -4531,7 +4547,7 @@ Query canonical BrainCells through bounded direct filters.
 ### Function `UpsertCell`
 
 ```python
-UpsertCell(request, context)
+UpsertCell(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Upsert one canonical BrainCell with content-hash idempotency.
@@ -4557,7 +4573,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/commerce.py`
 ### Function `MatchDuckDB`
 
 ```python
-MatchDuckDB(request, context)
+MatchDuckDB(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Execute high-speed DuckDB string/fuzzy matching on Parquet files fetched from S3.
@@ -4583,7 +4599,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/embedding.py`
 ### Function `ClaimCellEmbeddingJobs`
 
 ```python
-ClaimCellEmbeddingJobs(request, context)
+ClaimCellEmbeddingJobs(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Lease reference-only jobs for a tenant-scoped Worker sweep.
@@ -4591,7 +4607,7 @@ Lease reference-only jobs for a tenant-scoped Worker sweep.
 ### Function `EmbedClaimedCell`
 
 ```python
-EmbedClaimedCell(request, context)
+EmbedClaimedCell(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Generate and persist one vector for a valid lease.
@@ -4599,7 +4615,7 @@ Generate and persist one vector for a valid lease.
 ### Function `EnqueueCellEmbedding`
 
 ```python
-EnqueueCellEmbedding(request, context)
+EnqueueCellEmbedding(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Durably enqueue a current cell hash without invoking a provider.
@@ -4607,7 +4623,7 @@ Durably enqueue a current cell hash without invoking a provider.
 ### Function `FailCellEmbeddingJob`
 
 ```python
-FailCellEmbeddingJob(request, context)
+FailCellEmbeddingJob(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Record one terminal failure after Worker retry exhaustion.
@@ -4615,7 +4631,7 @@ Record one terminal failure after Worker retry exhaustion.
 ### Function `GetCellEmbeddingStatus`
 
 ```python
-GetCellEmbeddingStatus(request, context)
+GetCellEmbeddingStatus(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Read truthful status and vector presence for one cell.
@@ -4623,7 +4639,7 @@ Read truthful status and vector presence for one cell.
 ### Function `GetEmbeddingCapability`
 
 ```python
-GetEmbeddingCapability(request, context)
+GetEmbeddingCapability(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Report gate and storage readiness without invoking the embedder.
@@ -4649,7 +4665,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/memory.py`
 ### Function `AppendConversationRecord`
 
 ```python
-AppendConversationRecord(request, context)
+AppendConversationRecord(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Append one immutable tenant/user-scoped conversation record.
@@ -4657,7 +4673,7 @@ Append one immutable tenant/user-scoped conversation record.
 ### Function `ApplyConversationRetention`
 
 ```python
-ApplyConversationRetention(request, context)
+ApplyConversationRetention(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Apply explicit owner retention with immutable evidence fields.
@@ -4665,7 +4681,7 @@ Apply explicit owner retention with immutable evidence fields.
 ### Function `ApplyExecutionTraceRetention`
 
 ```python
-ApplyExecutionTraceRetention(request, context)
+ApplyExecutionTraceRetention(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Apply terminal Execution Trace retention without conversation selectors.
@@ -4673,7 +4689,7 @@ Apply terminal Execution Trace retention without conversation selectors.
 ### Function `GetConversationHistoryStats`
 
 ```python
-GetConversationHistoryStats(request, context)
+GetConversationHistoryStats(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Return content-free tenant statistics.
@@ -4681,7 +4697,7 @@ Return content-free tenant statistics.
 ### Function `QueryConversationHistory`
 
 ```python
-QueryConversationHistory(request, context) -> AsyncIterator
+QueryConversationHistory(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 Return one bounded canonical history projection.
@@ -4705,7 +4721,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/outcomes.py`
 ### Function `ReportOutcomeObservation`
 
 ```python
-ReportOutcomeObservation(request, context)
+ReportOutcomeObservation(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ## `contextunity.brain.service.handlers.synapses`
@@ -4729,7 +4745,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/synapses.py`
 ### Function `QuerySynapses`
 
 ```python
-QuerySynapses(request, context) -> AsyncIterator
+QuerySynapses(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 Query BrainSynapses, ranked by q_composite and bounded by limit.
@@ -4737,7 +4753,7 @@ Query BrainSynapses, ranked by q_composite and bounded by limit.
 ### Function `RecordSynapse`
 
 ```python
-RecordSynapse(request, context)
+RecordSynapse(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Record one BrainSynapse learning trace.
@@ -4745,7 +4761,7 @@ Record one BrainSynapse learning trace.
 ### Function `UpdateSynapseQ`
 
 ```python
-UpdateSynapseQ(request, context)
+UpdateSynapseQ(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Update Q-values/fault/status on one tenant-owned Synapse.
@@ -4771,7 +4787,7 @@ Path: `services/brain/src/contextunity/brain/service/handlers/traces.py`
 ### Function `ArchiveExecutionTraceArtifact`
 
 ```python
-ArchiveExecutionTraceArtifact(request, context)
+ArchiveExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Offload one finalized artifact through Worker and commit cold state by CAS.
@@ -4779,7 +4795,7 @@ Offload one finalized artifact through Worker and commit cold state by CAS.
 ### Function `FinalizeExecutionTraceArtifact`
 
 ```python
-FinalizeExecutionTraceArtifact(request, context)
+FinalizeExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Finalize one visible model response through protected CAS storage.
@@ -4787,7 +4803,7 @@ Finalize one visible model response through protected CAS storage.
 ### Function `GetExecutionTraceArtifact`
 
 ```python
-GetExecutionTraceArtifact(request, context)
+GetExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Authorize, unprotect and return one bounded model-attempt detail.
@@ -4795,7 +4811,7 @@ Authorize, unprotect and return one bounded model-attempt detail.
 ### Function `GetTraces`
 
 ```python
-GetTraces(request, context) -> AsyncIterator
+GetTraces(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 Get agent traces with optional filters.
@@ -4803,7 +4819,7 @@ Get agent traces with optional filters.
 ### Function `LogTrace`
 
 ```python
-LogTrace(request, context)
+LogTrace(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Log an agent execution trace.
@@ -4811,7 +4827,7 @@ Log an agent execution trace.
 ### Function `PurgeExecutionTraceArtifact`
 
 ```python
-PurgeExecutionTraceArtifact(request, context)
+PurgeExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Apply one C0 lifecycle-profile CAS purge and preserve a tombstone.
@@ -4819,7 +4835,7 @@ Apply one C0 lifecycle-profile CAS purge and preserve a tombstone.
 ### Function `ReserveExecutionTraceArtifact`
 
 ```python
-ReserveExecutionTraceArtifact(request, context)
+ReserveExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Protect and reserve provider-bound request content before model egress.
@@ -4827,7 +4843,7 @@ Protect and reserve provider-bound request content before model egress.
 ### Function `RestoreExecutionTraceArtifact`
 
 ```python
-RestoreExecutionTraceArtifact(request, context)
+RestoreExecutionTraceArtifact(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 Restore one cold artifact through Worker with identity/digest CAS.
@@ -4853,49 +4869,49 @@ Path: `services/brain/src/contextunity/brain/service/handlers/udb.py`
 ### Function `GetDebugCase`
 
 ```python
-GetDebugCase(request, context)
+GetDebugCase(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ### Function `QueryDebugCases`
 
 ```python
-QueryDebugCases(request, context) -> AsyncIterator
+QueryDebugCases(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 ### Function `QueryRecurringFaults`
 
 ```python
-QueryRecurringFaults(request, context) -> AsyncIterator
+QueryRecurringFaults(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> AsyncIterator[contextunit_pb2.ContextUnit]
 ```
 
 ### Function `ReopenDebugCase`
 
 ```python
-ReopenDebugCase(request, context)
+ReopenDebugCase(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ### Function `ReportFaultOccurrence`
 
 ```python
-ReportFaultOccurrence(request, context)
+ReportFaultOccurrence(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ### Function `ReportMitigationAttempt`
 
 ```python
-ReportMitigationAttempt(request, context)
+ReportMitigationAttempt(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ### Function `ReportRecoveryEvidence`
 
 ```python
-ReportRecoveryEvidence(request, context)
+ReportRecoveryEvidence(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ### Function `ResolveDebugCase`
 
 ```python
-ResolveDebugCase(request, context)
+ResolveDebugCase(request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext) -> contextunit_pb2.ContextUnit
 ```
 
 ## `contextunity.brain.service.helpers`
@@ -4923,7 +4939,7 @@ Derive the canonical tenant_id for this RPC.
 ### Function `validate_tenant_access`
 
 ```python
-validate_tenant_access(token: ContextToken | None, tenant_id: str, _context, *, operation: Literal['read', 'write'] = 'read', record_kind: str | None = None) -> None
+validate_tenant_access(token: ContextToken | None, tenant_id: str, _context: grpc.ServicerContext, *, operation: Literal['read', 'write'] = 'read', record_kind: str | None = None) -> None
 ```
 
 Validate the token grants access to the specified tenant.
@@ -4931,7 +4947,7 @@ Validate the token grants access to the specified tenant.
 ### Function `validate_tenant_write_policy`
 
 ```python
-validate_tenant_write_policy(token: ContextToken | None, tenant_id: str, _context, *, content: str | None = None, cell_kind: str | None = None, source_type: str | None = None, visibility: CellVisibility | str | None = None, record_kind: str = 'cell') -> None
+validate_tenant_write_policy(token: ContextToken | None, tenant_id: str, _context: grpc.ServicerContext, *, content: str | None = None, cell_kind: str | None = None, source_type: str | None = None, visibility: CellVisibility | str | None = None, record_kind: str = 'cell') -> None
 ```
 
 Enforce reserved-tenant write rules after permission validation.
@@ -4939,7 +4955,7 @@ Enforce reserved-tenant write rules after permission validation.
 ### Function `validate_token_for_read`
 
 ```python
-validate_token_for_read(_request: object, token: ContextToken | None, _context, *, required_permission: str | None = None) -> None
+validate_token_for_read(_request: object, token: ContextToken | None, _context: grpc.ServicerContext, *, required_permission: str | None = None) -> None
 ```
 
 Validate ContextToken for read operations.
@@ -4947,7 +4963,7 @@ Validate ContextToken for read operations.
 ### Function `validate_token_for_write`
 
 ```python
-validate_token_for_write(_request: object, token: ContextToken | None, _context, *, required_permission: str | None = None) -> None
+validate_token_for_write(_request: object, token: ContextToken | None, _context: grpc.ServicerContext, *, required_permission: str | None = None) -> None
 ```
 
 Validate ContextToken for write operations.
@@ -4955,7 +4971,7 @@ Validate ContextToken for write operations.
 ### Function `validate_user_access`
 
 ```python
-validate_user_access(token: ContextToken | None, user_id: str | None, _context) -> None
+validate_user_access(token: ContextToken | None, user_id: str | None, _context: grpc.ServicerContext) -> None
 ```
 
 Validate the token grants access to the specified user_id.
@@ -4999,10 +5015,10 @@ Create a gracefully degraded local Brain service.
 ### Function `validate_local_vector_support`
 
 ```python
-validate_local_vector_support(*, enrichment_enabled: bool, provider: str, has_sqlite_vec: bool) -> None
+validate_local_vector_support(*, enrichment_enabled: bool, provider: str, has_sqlite_vec: bool) -> bool
 ```
 
-Fail before local startup when enabled enrichment lacks its vector runtime.
+Return whether configured local vector enrichment can run.
 
 ## `contextunity.brain.service.local.LocalBrainServer`
 
@@ -5119,7 +5135,7 @@ Run full NLP enrichment on text.
 ### Function `get_instance`
 
 ```python
-get_instance(cls, language: str = 'en') -> NLPEnricher
+get_instance(language: str = 'en') -> NLPEnricher
 ```
 
 Retrieve the instance information.
@@ -5131,7 +5147,7 @@ Path: `services/brain/src/contextunity/brain/service/nlp.py`
 ### Function `extract`
 
 ```python
-extract(text: str, top_n: int = 5, ngram_range: tuple[int, int] = {'cls': 'ExprTuple', 'elements': ['1', '2'], 'implicit': False}, diversity: float = 0.5) -> list[str]
+extract(text: str, top_n: int = 5, ngram_range: tuple[int, int] = (1, 2), diversity: float = 0.5) -> list[str]
 ```
 
 Extract topics/keywords from text.
@@ -5393,7 +5409,7 @@ Use the canonical BrainCell hash policy for every revision-scoped Cell.
 ### Function `record_metadata`
 
 ```python
-record_metadata(*, command: CellSourceCommand, record: CellSourceRecord, source_id: str, revision_id: str) -> JsonDict
+record_metadata(*, command: CellSourceCommand, record: CellSourceRecord, source_id: str, revision_id: str, ordinal: int) -> JsonDict
 ```
 
 Build clean presentation metadata plus immutable lifecycle provenance.
@@ -5741,7 +5757,7 @@ Raw PostgreSQL catalog projection used by the v1 baseline proof.
 ### Function `catalog_ddl_digest`
 
 ```python
-catalog_ddl_digest(*, vector_dimension: int = {'cls': 'ExprName', 'member': None, 'name': 'VECTOR_DIMENSION'}) -> str
+catalog_ddl_digest(*, vector_dimension: int = VECTOR_DIMENSION) -> str
 ```
 
 Return the exact canonical DDL input digest for the v1 artifact.
@@ -5749,7 +5765,7 @@ Return the exact canonical DDL input digest for the v1 artifact.
 ### Function `catalog_from_json_text`
 
 ```python
-catalog_from_json_text(snapshot: str, *, require_canonical_extension_versions: bool = True) -> Catalog
+catalog_from_json_text(snapshot: str, *, require_canonical_extension_versions: bool = True, schema_name: str = 'brain') -> Catalog
 ```
 
 Strictly decode a catalog snapshot without SQL-definition normalization.
@@ -5757,7 +5773,7 @@ Strictly decode a catalog snapshot without SQL-definition normalization.
 ### Function `catalog_snapshot_select_sql`
 
 ```python
-catalog_snapshot_select_sql(*, vector_dimension: int = {'cls': 'ExprName', 'member': None, 'name': 'VECTOR_DIMENSION'}) -> str
+catalog_snapshot_select_sql(*, vector_dimension: int = VECTOR_DIMENSION) -> str
 ```
 
 Return the one read-only statement used by migration and startup validation.
@@ -5765,7 +5781,7 @@ Return the one read-only statement used by migration and startup validation.
 ### Function `catalog_snapshot_sql`
 
 ```python
-catalog_snapshot_sql(*, vector_dimension: int = {'cls': 'ExprName', 'member': None, 'name': 'VECTOR_DIMENSION'}) -> str
+catalog_snapshot_sql(*, vector_dimension: int = VECTOR_DIMENSION) -> str
 ```
 
 Return a read-only PostgreSQL catalog expression for the v1 schema.
@@ -5779,7 +5795,7 @@ Fail-closed, read-only PostgreSQL v1 catalog validation.
 ### Function `catalog_validation_query`
 
 ```python
-catalog_validation_query(*, vector_dimension: int = {'cls': 'ExprName', 'member': None, 'name': 'VECTOR_DIMENSION'}) -> str
+catalog_validation_query(*, vector_dimension: int = VECTOR_DIMENSION) -> str
 ```
 
 Return the sole catalog-read query used to validate the v1 baseline.
@@ -5787,7 +5803,7 @@ Return the sole catalog-read query used to validate the v1 baseline.
 ### Function `validate_catalog_snapshot`
 
 ```python
-validate_catalog_snapshot(snapshot: str, *, vector_dimension: int = {'cls': 'ExprName', 'member': None, 'name': 'VECTOR_DIMENSION'}) -> None
+validate_catalog_snapshot(snapshot: str, *, vector_dimension: int = VECTOR_DIMENSION, schema_name: str = 'brain') -> None
 ```
 
 Reject any catalog difference without mutating the connected database.
@@ -6069,7 +6085,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/models.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[CellSearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, source_key_prefix: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2) -> list[CellSearchResult]
 ```
 
 Perform hybrid (semantic + keyword) search over the vector storage.
@@ -6412,6 +6428,14 @@ Base PostgreSQL store with connection pool and schema isolation.
 
 Path: `services/brain/src/contextunity/brain/storage/postgres/store/base.py`
 
+### Function `admin_connection`
+
+```python
+admin_connection() -> AbstractAsyncContextManager[AsyncConnection[object]]
+```
+
+Return the explicit privileged connection for authorized admin operations.
+
 ### Function `close`
 
 ```python
@@ -6423,7 +6447,7 @@ Close the connection pool.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+ensure_schema(*, vector_dim: int = DEFAULT_EMBEDDING_DIMENSION) -> None
 ```
 
 Verify the sole migration-owned Brain v1 schema.
@@ -6768,6 +6792,14 @@ fetch_all(conn: PgConnection, query: str, params: Mapping[str, object]) -> list[
 
 Execute query and fetch all rows as dicts.
 
+### Function `fetch_all_normalized`
+
+```python
+fetch_all_normalized(conn: PgConnection, query: str, params: Mapping[str, object]) -> list[dict[str, object]]
+```
+
+Fetch rows after scalar normalization without dropping invalid values.
+
 ### Function `fetch_all_raw`
 
 ```python
@@ -6783,6 +6815,14 @@ fetch_cell_edge_command(conn: PgConnection, *, tenant_id: str, command_id: str) 
 ```
 
 Read one CellEdge command ledger row without JSON-normalizing BYTEA.
+
+### Function `set_admin_context`
+
+```python
+set_admin_context(conn: PgConnection, *, search_path: str | None = None) -> None
+```
+
+Set the privileged cross-tenant RLS context for authorized admin operations.
 
 ### Function `set_tenant_context`
 
@@ -6849,7 +6889,7 @@ Path: `services/brain/src/contextunity/brain/storage/postgres/store/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(kwargs: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, current_only: bool = False) -> list[CellSearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, source_key_prefix: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, current_only: bool = False, **kwargs: object) -> list[CellSearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -7609,7 +7649,7 @@ get_embedding_status(*, tenant_id: str, cell_id: str, content_hash: str | None, 
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, current_only: bool = False) -> list[CellSearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, source_key_prefix: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, current_only: bool = False, **_: object) -> list[CellSearchResult]
 ```
 
 Execute a unified search combining vector similarity and keyword search.
@@ -7701,7 +7741,7 @@ Delete this tenant's execution traces older than the threshold.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+ensure_schema(*, vector_dim: int = DEFAULT_EMBEDDING_DIMENSION) -> None
 ```
 
 Create or migration-verify the database tables and indices.
@@ -8097,7 +8137,7 @@ Revisioned canonical CellEdge storage for the SQLite backend.
 ### Function `cell_visible`
 
 ```python
-cell_visible(row, user_id: str | None) -> bool
+cell_visible(row: sqlite3.Row, user_id: str | None) -> bool
 ```
 
 ### Function `encode_json`
@@ -8161,7 +8201,7 @@ Return the complete evidence-owner set for one immutable revision.
 ### Function `record_applied_command`
 
 ```python
-record_applied_command(db, *, tenant_id: str, mutation: CreateCellEdgeMutation | ReviseCellEdgeMutation, projection: CellEdgeProjection) -> None
+record_applied_command(db: sqlite3.Connection, *, tenant_id: str, mutation: CreateCellEdgeMutation | ReviseCellEdgeMutation, projection: CellEdgeProjection) -> None
 ```
 
 Persist the canonical command ledger row bound to its exact projection.
@@ -8257,7 +8297,7 @@ Persist immutable revisions; never use conflict-update merge semantics.
 ### Function `cell_edge_evidence_visible`
 
 ```python
-cell_edge_evidence_visible(db, *, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...]) -> bool
+cell_edge_evidence_visible(db: sqlite3.Connection, *, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...]) -> bool
 ```
 
 Resolve evidence through the transaction-owned validation implementation.
@@ -8269,7 +8309,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/_cell_edges_validati
 ### Function `resolve_cell_edge_evidence`
 
 ```python
-resolve_cell_edge_evidence(db, *, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...]) -> bool
+resolve_cell_edge_evidence(db: sqlite3.Connection, *, tenant_id: str, user_id: str | None, project_id: str | None, refs: tuple[CellEdgeEvidenceRef, ...]) -> bool
 ```
 
 Resolve closed refs using an existing tenant-local transaction.
@@ -8305,7 +8345,7 @@ Exact SQLite v1 catalog validation with sqlite-vec ownership checks.
 ### Function `sqlite_v1_catalog_is_canonical`
 
 ```python
-sqlite_v1_catalog_is_canonical(db) -> bool
+sqlite_v1_catalog_is_canonical(db: sqlite3.Connection) -> bool
 ```
 
 Return whether durable objects are canonical, including sqlite-vec shadows.
@@ -8375,7 +8415,7 @@ SQLite v1 source-lifecycle schema facade owner.
 ### Function `ensure_cell_source_lifecycle_cells`
 
 ```python
-ensure_cell_source_lifecycle_cells(db) -> None
+ensure_cell_source_lifecycle_cells(db: sqlite3.Connection) -> None
 ```
 
 Verify the v1 source-lifecycle contract without modifying an existing DB.
@@ -8383,7 +8423,7 @@ Verify the v1 source-lifecycle contract without modifying an existing DB.
 ### Function `reject_legacy_documentation_for_clean_start`
 
 ```python
-reject_legacy_documentation_for_clean_start(db) -> None
+reject_legacy_documentation_for_clean_start(db: sqlite3.Connection) -> None
 ```
 
 Reject documentation inventory that cannot be part of a clean v1 baseline.
@@ -8427,7 +8467,7 @@ Hash the immutable manifest projection.
 ### Function `restore_source_history_delete_guards`
 
 ```python
-restore_source_history_delete_guards(cursor) -> None
+restore_source_history_delete_guards(cursor: sqlite3.Cursor) -> None
 ```
 
 Reinstall immutable-history delete guards after an authorized purge.
@@ -8435,7 +8475,7 @@ Reinstall immutable-history delete guards after an authorized purge.
 ### Function `result_from_row`
 
 ```python
-result_from_row(row, *, replayed: bool) -> CellSourceResult
+result_from_row(row: sqlite3.Row, *, replayed: bool) -> CellSourceResult
 ```
 
 Deserialize an immutable operation receipt.
@@ -8477,7 +8517,7 @@ current_cell_ids(*, tenant_id: str, cell_ids: Sequence[str]) -> frozenset[str]
 ### Function `enqueue_graph_enrichment_in_transaction`
 
 ```python
-enqueue_graph_enrichment_in_transaction(*, transaction, request: GraphEnrichmentRequest, retry_limit: int) -> object
+enqueue_graph_enrichment_in_transaction(*, transaction: sqlite3.Connection, request: GraphEnrichmentRequest, retry_limit: int) -> object
 ```
 
 ### Function `get_cell_source_replay`
@@ -8529,7 +8569,7 @@ Expose transaction validation through the storage protocol.
 ### Function `insert_derived_document_graph_cells_in_transaction`
 
 ```python
-insert_derived_document_graph_cells_in_transaction(*, transaction, snapshot: ImmutableSourceRevisionSnapshot, nodes: tuple[DerivedDocumentGraphNode, ...]) -> DerivedDocumentGraphCellReceipt
+insert_derived_document_graph_cells_in_transaction(*, transaction: sqlite3.Connection, snapshot: ImmutableSourceRevisionSnapshot, nodes: tuple[DerivedDocumentGraphNode, ...]) -> DerivedDocumentGraphCellReceipt
 ```
 
 Persist graph-owned Cells and mint an exact receipt from insert results.
@@ -8601,31 +8641,31 @@ SQLite source-purge dependency accounting and deletion.
 ### Function `base_dependency_count`
 
 ```python
-base_dependency_count(cursor, tenant_id: str, source_id: str) -> int
+base_dependency_count(cursor: sqlite3.Cursor, tenant_id: str, source_id: str) -> int
 ```
 
 ### Function `delete_source_dependents`
 
 ```python
-delete_source_dependents(cursor, tenant_id: str, source_id: str, graph_cell_ids: frozenset[str], graph_edge_ids: frozenset[str], vector_cell_ids: frozenset[str], edge_command_ids: list[str], edge_ingestion_ids: list[str]) -> None
+delete_source_dependents(cursor: sqlite3.Cursor, tenant_id: str, source_id: str, graph_cell_ids: frozenset[str], graph_edge_ids: frozenset[str], vector_cell_ids: frozenset[str], edge_command_ids: list[str], edge_ingestion_ids: list[str]) -> None
 ```
 
 ### Function `edge_dependency_count`
 
 ```python
-edge_dependency_count(cursor, tenant_id: str, source_id: str) -> int
+edge_dependency_count(cursor: sqlite3.Cursor, tenant_id: str, source_id: str) -> int
 ```
 
 ### Function `has_vector_table`
 
 ```python
-has_vector_table(cursor) -> bool
+has_vector_table(cursor: sqlite3.Cursor) -> bool
 ```
 
 ### Function `receipt_dependents`
 
 ```python
-receipt_dependents(cursor, tenant_id: str, source_cell_ids: frozenset[str]) -> tuple[list[str], list[str]]
+receipt_dependents(cursor: sqlite3.Cursor, tenant_id: str, source_cell_ids: frozenset[str]) -> tuple[list[str], list[str]]
 ```
 
 ## `contextunity.brain.storage.sqlite._source_lifecycle_read`
@@ -8649,7 +8689,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/_source_lifecycle_re
 ### Function `read_immutable_source_revision`
 
 ```python
-read_immutable_source_revision(*, tenant_id: str, source_id, source_revision_id) -> ImmutableSourceRevisionSnapshot
+read_immutable_source_revision(*, tenant_id: str, source_id: uuid.UUID, source_revision_id: uuid.UUID) -> ImmutableSourceRevisionSnapshot
 ```
 
 Read the exact active head and its immutable manifest projection.
@@ -8885,7 +8925,7 @@ JSON and vector serialization helpers for SQLite storage.
 ### Function `fetchone_row`
 
 ```python
-fetchone_row(cur) -> | None
+fetchone_row(cur: sqlite3.Cursor) -> sqlite3.Row | None
 ```
 
 Return a typed ``sqlite3.Row`` from ``fetchone()``, or ``None``.
@@ -8917,7 +8957,7 @@ Deserialize JSON string, None-safe.
 ### Function `row_to_dict`
 
 ```python
-row_to_dict(row) -> JsonDict
+row_to_dict(row: sqlite3.Row) -> JsonDict
 ```
 
 Convert sqlite3.Row to dict with JSON deserialization for known fields.
@@ -8925,7 +8965,7 @@ Convert sqlite3.Row to dict with JSON deserialization for known fields.
 ### Function `sqlite_cell`
 
 ```python
-sqlite_cell(row, key: str) -> object
+sqlite_cell(row: sqlite3.Row, key: str) -> object
 ```
 
 Read one column from a ``sqlite3.Row``.
@@ -8959,7 +8999,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/connection.py`
 ### Function `get_sqlite_connection`
 
 ```python
-get_sqlite_connection()
+get_sqlite_connection() -> sqlite3.Connection
 ```
 
 Public connection accessor for internal admin and reporting adapters.
@@ -8975,7 +9015,7 @@ Check if the sqlite vec condition is satisfied.
 ### Function `tenant_connection`
 
 ```python
-tenant_connection(tenant_id: str, user_id: str | None = None) -> AsyncContextManager
+tenant_connection(tenant_id: str, user_id: str | None = None) -> AsyncContextManager[sqlite3.Connection]
 ```
 
 Yield a SQLite connection (no RLS — tenant scope is application-level).
@@ -9249,7 +9289,7 @@ Path: `services/brain/src/contextunity/brain/storage/sqlite/search.py`
 ### Function `hybrid_search`
 
 ```python
-hybrid_search(_: object = {}, *, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, current_only: bool = False) -> list[CellSearchResult]
+hybrid_search(*, query_text: str, query_vec: list[float], tenant_id: str, candidate_k: int = 50, limit: int = 8, scope: ScopePath | None = None, scope_match: PathMatch = 'descendants', max_depth: int | None = None, cell_kinds: list[str] | None = None, source_types: list[str] | None = None, user_id: str | None = None, metadata_filter: dict[str, str] | None = None, source_key_prefix: str | None = None, fusion: str = 'weighted', rrf_k: int = 60, vector_weight: float = 0.8, text_weight: float = 0.2, current_only: bool = False, **_: object) -> list[CellSearchResult]
 ```
 
 Hybrid vector + text search with configurable fusion.
@@ -9297,7 +9337,7 @@ No-op — SQLite connections are per-call.
 ### Function `ensure_schema`
 
 ```python
-ensure_schema(*, vector_dim: int = {'cls': 'ExprName', 'member': None, 'name': 'DEFAULT_EMBEDDING_DIMENSION'}) -> None
+ensure_schema(*, vector_dim: int = DEFAULT_EMBEDDING_DIMENSION) -> None
 ```
 
 Schema is ensured on ``__init__``.
@@ -9467,7 +9507,7 @@ SQLite trace operations matching Postgres contract.
 ### Function `sqlite_row_to_json_dict`
 
 ```python
-sqlite_row_to_json_dict(row) -> JsonDict
+sqlite_row_to_json_dict(row: sqlite3.Row) -> JsonDict
 ```
 
 ## `contextunity.brain.storage.sqlite.traces.TracesMixin`
@@ -9587,6 +9627,50 @@ resolve_debug_case(*, tenant_id: str, command: ResolveDebugCase) -> DebugCase
 ```
 
 Resolve an open case only after comparable recovery evidence exists.
+
+## `contextunity.brain.storage.synapse_row_contract`
+
+Path: `services/brain/src/contextunity/brain/storage/synapse_row_contract.py`
+
+Canonical public BrainSynapse query-row contract.
+
+### Function `validate_synapse_query_row`
+
+```python
+validate_synapse_query_row(row: Mapping[str, object]) -> JsonDict
+```
+
+Return one closed public row or reject a malformed durable projection.
+
+### Function `validate_synapse_record_result`
+
+```python
+validate_synapse_record_result(row: Mapping[str, object]) -> JsonDict
+```
+
+Return the closed RecordSynapse receipt or reject malformed durable output.
+
+### Function `validate_synapse_update_result`
+
+```python
+validate_synapse_update_result(row: Mapping[str, object]) -> JsonDict
+```
+
+Return the closed UpdateSynapseQ receipt or reject malformed durable output.
+
+## `contextunity.brain.storage.tenant_context`
+
+Path: `services/brain/src/contextunity/brain/storage/tenant_context.py`
+
+Concrete tenant authority for ordinary Brain storage access.
+
+### Function `require_concrete_tenant_id`
+
+```python
+require_concrete_tenant_id(tenant_id: object) -> str
+```
+
+Reject non-tenant and wildcard identities before storage access.
 
 ## `contextunity.brain.udb_application`
 

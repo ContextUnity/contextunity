@@ -131,24 +131,83 @@ class ForgeSection(BaseModel):
         le=65535,
         description="Dedicated loopback Brain port for local MCP launchers",
     )
+    mcp_brain_read_deadline_ms: int = Field(
+        default=30_000,
+        ge=1_000,
+        le=120_000,
+        description="Server read deadline for cold local-vector MCP queries",
+    )
+    mcp_capacity_global: int = Field(
+        default=12,
+        ge=1,
+        le=64,
+        description="Aggregate cross-process Forge MCP in-flight call limit",
+    )
+    mcp_capacity_heavy: int = Field(
+        default=2,
+        ge=1,
+        description="Cross-process Forge MCP heavy-tool in-flight call limit",
+    )
+    mcp_capacity_long_poll: int = Field(
+        default=4,
+        ge=1,
+        description="Cross-process Forge MCP long-poll in-flight call limit",
+    )
+    code_map_refresh_quiet_delay_ms: int = Field(
+        default=300,
+        ge=0,
+        le=5000,
+        description="Code Map normal-refresh durable debounce quiet delay",
+    )
+    code_map_refresh_max_delay_ms: int = Field(
+        default=2000,
+        ge=0,
+        le=30000,
+        description="Code Map normal-refresh durable debounce maximum delay",
+    )
+    jobs_idle_poll_ms: int = Field(
+        default=100,
+        ge=50,
+        le=5000,
+        description="Forge durable-job worker idle poll interval",
+    )
+    code_map_cache_reuse_enabled: bool = Field(
+        default=False,
+        description="Enable admitted Code Map extraction-cache reuse",
+    )
     mcp_runtime_base_dir: Path = Field(
         default_factory=_default_mcp_runtime_base_dir,
         description="Base directory for cross-process local MCP runtime state",
     )
-    mcp_doc_embeddings_enabled: bool = Field(
-        default=True,
-        description="Enable Brain-owned `_doc` embeddings in dedicated local MCP modes",
+    mcp_brain_sqlite_path: Path | None = Field(
+        default=None,
+        description="Explicit isolated SQLite authority for dedicated local MCP Brain",
     )
 
-    @field_validator("mcp_runtime_base_dir", mode="before")
+    @field_validator("mcp_runtime_base_dir", "mcp_brain_sqlite_path", mode="before")
     @classmethod
-    def _normalize_mcp_runtime_base_dir(cls, value: object) -> Path:
+    def _normalize_mcp_runtime_base_dir(cls, value: object) -> Path | None:
         if isinstance(value, Path):
-            return value
-        if isinstance(value, str):
-            stripped = value.strip()
-            return Path(stripped) if stripped else Path(tempfile.gettempdir())
-        raise ValueError("forge.mcp_runtime_base_dir must be a filesystem path")
+            path = value
+        elif isinstance(value, str) and value.strip():
+            path = Path(value.strip())
+        elif value is None:
+            return None
+        else:
+            raise ValueError("Forge runtime paths must be filesystem paths")
+        if not path.is_absolute():
+            raise ValueError("Forge runtime paths must be absolute filesystem paths")
+        return path.expanduser().absolute()
+
+    @model_validator(mode="after")
+    def _validate_mcp_capacity_classes(self) -> ForgeSection:
+        if self.mcp_capacity_heavy > self.mcp_capacity_global:
+            raise ValueError("forge.mcp_capacity_heavy must not exceed forge.mcp_capacity_global")
+        if self.mcp_capacity_long_poll > self.mcp_capacity_global:
+            raise ValueError("forge.mcp_capacity_long_poll must not exceed forge.mcp_capacity_global")
+        if self.code_map_refresh_max_delay_ms < self.code_map_refresh_quiet_delay_ms:
+            raise ValueError("forge.code_map_refresh_max_delay_ms must not be less than quiet delay")
+        return self
 
     @property
     def mcp_brain_runtime_dir(self) -> Path:
@@ -188,7 +247,19 @@ def get_cli_config() -> CliConfig:
         _cli_config = load_service_config(
             CliConfig,
             "contextunity",
-            env_mappings={"CU_FORGE_MCP_RUNTIME_BASE_DIR": "forge.mcp_runtime_base_dir"},
+            env_mappings={
+                "CU_FORGE_MCP_BRAIN_PORT": "forge.mcp_brain_port",
+                "CU_FORGE_MCP_BRAIN_READ_DEADLINE_MS": "forge.mcp_brain_read_deadline_ms",
+                "CU_FORGE_MCP_CAPACITY_GLOBAL": "forge.mcp_capacity_global",
+                "CU_FORGE_MCP_CAPACITY_HEAVY": "forge.mcp_capacity_heavy",
+                "CU_FORGE_MCP_CAPACITY_LONG_POLL": "forge.mcp_capacity_long_poll",
+                "CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS": ("forge.code_map_refresh_quiet_delay_ms"),
+                "CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS": ("forge.code_map_refresh_max_delay_ms"),
+                "CU_FORGE_JOBS_IDLE_POLL_MS": "forge.jobs_idle_poll_ms",
+                "CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED": ("forge.code_map_cache_reuse_enabled"),
+                "CU_FORGE_MCP_RUNTIME_BASE_DIR": "forge.mcp_runtime_base_dir",
+                "CU_BRAIN_SQLITE_PATH": "forge.mcp_brain_sqlite_path",
+            },
             fallback_dirs=cli_fallback_dirs(),
         )
     return _cli_config

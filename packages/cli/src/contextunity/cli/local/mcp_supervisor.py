@@ -8,14 +8,27 @@ import subprocess
 from collections.abc import Awaitable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from pathlib import Path
 from typing import Protocol
 
 from contextunity.cli.local.env import (
+    build_service_command,
     is_forge_available,
     redact_endpoint_for_display,
 )
-from contextunity.cli.local.forge import start_forge_mcp_service
-from contextunity.cli.local.mcp_brain_runtime import BrainLease, acquire_brain_lease, runtime_state_path
+from contextunity.cli.local.forge import (
+    build_stdio_mcp_read_env,
+    credential_restart_delay,
+    mint_local_forge_docs_read_bearer,
+    mint_local_forge_docs_service_bearer,
+    start_forge_jobs_worker_service,
+)
+from contextunity.cli.local.mcp_brain_runtime import (
+    BrainLease,
+    acquire_brain_lease,
+    local_mcp_platform_secret,
+    runtime_state_path,
+)
 from contextunity.cli.local.runtime_env import build_mcp_runtime_env_overrides
 from contextunity.forge.mcp.write_contract import (
     LOCAL_MCP_LEASE_ID_ENV,
@@ -37,6 +50,9 @@ class McpRuntimeOwner(Protocol):
     shutdown_event: asyncio.Event
     mcp_brain_lease: BrainLease | None
 
+    @property
+    def workspace_root(self) -> Path: ...
+
     def start_service_subprocess(
         self,
         name: str,
@@ -56,7 +72,7 @@ class McpRuntimeOwner(Protocol):
         *,
         write_contract_context: LocalMcpWriteContractContext,
         write_enabled: bool,
-    ) -> None: ...
+    ) -> str: ...
 
     def ensure_mcp_brain(self) -> Awaitable[bool]: ...
 
@@ -67,44 +83,88 @@ def start_forge_mcp(
     owner: McpRuntimeOwner,
     mode: str,
     *,
-    write_contract_context: LocalMcpWriteContractContext | None = None,
-    write_enabled: bool = True,
-) -> None:
-    """Start Forge MCP with the local lease authority inherited by its children."""
+    write_contract_context: LocalMcpWriteContractContext,
+    write_enabled: bool,
+) -> str:
+    """Start isolated Forge MCP and return its bounded reader bearer."""
     if not is_forge_available():
         raise RuntimeError("contextunity-forge is required for local MCP mode")
-    env_overrides = build_mcp_runtime_env_overrides()
-    if write_contract_context is not None:
-        env_overrides.update(
+    from contextunity.cli.config import get_cli_config
+    from contextunity.cli.local.mcp_brain_runtime import runtime_operational_env
+    from contextunity.cli.local.runtime_env import local_mcp_brain_url
+
+    config = get_cli_config()
+    endpoint = local_mcp_brain_url()
+    runtime_secret = local_mcp_platform_secret(
+        endpoint,
+        runtime_dir=config.forge.mcp_brain_runtime_dir,
+    )
+    docs_read_bearer = mint_local_forge_docs_read_bearer(platform_secret=runtime_secret)
+    reader_env = build_stdio_mcp_read_env(build_mcp_runtime_env_overrides(workspace_root=owner.workspace_root))
+    reader_env.update(runtime_operational_env(endpoint, runtime_dir=config.forge.mcp_brain_runtime_dir))
+    write_contract_env = {
+        LOCAL_MCP_RUNTIME_STATE_ENV: str(write_contract_context.runtime_state_path),
+        LOCAL_MCP_LEASE_ID_ENV: write_contract_context.lease_id,
+        LOCAL_MCP_WRITE_ENABLED_ENV: "1" if write_enabled else "0",
+    }
+    reader_env.update(write_contract_env)
+    if write_enabled:
+        worker_bearer = mint_local_forge_docs_service_bearer(platform_secret=runtime_secret)
+        worker_env = build_mcp_runtime_env_overrides(workspace_root=owner.workspace_root)
+        worker_env.update(runtime_operational_env(endpoint, runtime_dir=config.forge.mcp_brain_runtime_dir))
+        worker_env.update(write_contract_env)
+        worker_env.update(
             {
-                LOCAL_MCP_RUNTIME_STATE_ENV: str(write_contract_context.runtime_state_path),
-                LOCAL_MCP_LEASE_ID_ENV: write_contract_context.lease_id,
-                LOCAL_MCP_WRITE_ENABLED_ENV: "1" if write_enabled else "0",
+                "CU_BRAIN_GRPC_URL": endpoint,
             }
         )
-    start_forge_mcp_service(
-        mode=mode,
-        env_overrides=env_overrides,
-        subprocesses=owner.subprocesses,
-        reader_tasks=owner.reader_tasks,
-        stream_output_fn=owner.stream_output,
-        start_worker=write_enabled,
+        start_forge_jobs_worker_service(
+            mode="subprocess",
+            env_overrides=worker_env,
+            subprocesses=owner.subprocesses,
+            reader_tasks=owner.reader_tasks,
+            stream_output_fn=owner.stream_output,
+            isolated_local_mcp=True,
+            service_bearer=worker_bearer,
+            workspace_root=owner.workspace_root,
+        )
+    reader_env["FORGE_DOCS_READ_BEARER"] = docs_read_bearer
+    reader_env["CU_FORGE_MCP_BEARER"] = docs_read_bearer
+    command, _ = build_service_command("forge-mcp")
+    forge_mcp = subprocess.Popen(
+        command,
+        cwd=str(owner.workspace_root),
+        env=reader_env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
     )
+    owner.subprocesses["forge-mcp"] = forge_mcp
+    owner.reader_tasks["forge-mcp"] = asyncio.ensure_future(owner.stream_output("forge-mcp", forge_mcp))
+    return docs_read_bearer
 
 
 async def ensure_mcp_brain(owner: McpRuntimeOwner) -> bool:
-    """Acquire one borrower lease for the shared local MCP Brain."""
+    """Acquire one borrower lease with the secret confined to Brain env."""
     from contextunity.cli.config import get_cli_config
     from contextunity.cli.local.runtime_env import local_mcp_brain_url
 
+    config = get_cli_config()
     endpoint = local_mcp_brain_url()
+    runtime_dir = config.forge.mcp_brain_runtime_dir
+    runtime_secret = local_mcp_platform_secret(endpoint, runtime_dir=runtime_dir)
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="contextunity-mcp-brain")
     future = asyncio.get_running_loop().run_in_executor(
         executor,
         partial(
             acquire_brain_lease,
             endpoint,
-            runtime_dir=get_cli_config().forge.mcp_brain_runtime_dir,
+            runtime_dir=runtime_dir,
+            workspace_root=owner.workspace_root,
+            brain_env_overrides={
+                "CU_PLATFORM_SECRET": runtime_secret,
+                "CU_BRAIN_READ_BULKHEAD_DEADLINE_MS": str(config.forge.mcp_brain_read_deadline_ms),
+            },
         ),
     )
     try:
@@ -154,33 +214,10 @@ async def ensure_mcp_brain(owner: McpRuntimeOwner) -> bool:
     return True
 
 
-async def _wait_for_embedding_readiness(
-    embedding_task: asyncio.Task[None],
-    ready: asyncio.Event,
-) -> None:
-    ready_task = asyncio.create_task(ready.wait())
-    try:
-        done, _pending = await asyncio.wait(
-            {embedding_task, ready_task},
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        if embedding_task in done:
-            await embedding_task
-            raise RuntimeError("Local MCP document embedding consumer stopped during startup")
-    finally:
-        if not ready_task.done():
-            ready_task.cancel()
-        await asyncio.gather(ready_task, return_exceptions=True)
-
-
-async def _wait_for_shutdown(owner: McpRuntimeOwner) -> None:
-    await owner.shutdown_event.wait()
-
-
 async def _wait_for_owned_process_exit(
     processes: dict[str, subprocess.Popen[bytes]],
 ) -> None:
-    """Fail the MCP lifecycle when any owned child process exits."""
+    """Fail the MCP lifecycle when an owned Forge child exits."""
     while True:
         for name, proc in tuple(processes.items()):
             if proc.poll() is not None:
@@ -189,17 +226,19 @@ async def _wait_for_owned_process_exit(
 
 
 async def _wait_for_brain_exit(lease: BrainLease) -> None:
-    """Fail the MCP lifecycle when its leased Brain becomes unavailable."""
+    """Fail when the leased Brain or its source contract becomes unavailable."""
     while await asyncio.to_thread(lease.runtime_alive):
         await asyncio.sleep(0.1)
-    raise RuntimeError("Local MCP Brain process exited unexpectedly")
+    raise RuntimeError("Local MCP managed runtime exited or its source contract changed")
 
 
-async def _wait_for_shutdown_or_embedding_failure(
-    owner: McpRuntimeOwner,
-    embedding_task: asyncio.Task[None] | None,
-) -> None:
-    shutdown_task = asyncio.create_task(_wait_for_shutdown(owner))
+async def _raise_runtime_error(message: str) -> None:
+    raise RuntimeError(message)
+
+
+async def _wait_for_shutdown_or_runtime_failure(owner: McpRuntimeOwner) -> None:
+    """Wait for shutdown, a Forge child exit, or the leased Brain to die."""
+    shutdown_task = asyncio.create_task(owner.shutdown_event.wait())
     owned_processes = {
         name: proc
         for name, proc in getattr(owner, "subprocesses", {}).items()
@@ -213,48 +252,38 @@ async def _wait_for_shutdown_or_embedding_failure(
         if brain_lease is not None and callable(runtime_alive)
         else None
     )
-    tasks = {shutdown_task}
+    tasks: set[asyncio.Task[object]] = {shutdown_task}
     if process_task is not None:
         tasks.add(process_task)
     if brain_task is not None:
         tasks.add(brain_task)
-    if embedding_task is not None:
-        tasks.add(embedding_task)
-    done: set[asyncio.Task[None]] = set()
+    done: set[asyncio.Task[object]] = set()
     try:
         done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         await asyncio.sleep(0)
         done.update(task for task in tasks if task.done())
         if shutdown_task in done:
-            if process_task is not None and process_task not in done:
-                for name, proc in owned_processes.items():
-                    if proc.poll() is not None:
-                        boundary_task = asyncio.create_task(
+            for name, proc in owned_processes.items():
+                if proc.poll() is not None:
+                    done.add(
+                        asyncio.create_task(
                             _raise_runtime_error(f"Local MCP child process exited unexpectedly: {name}")
                         )
-                        tasks.add(boundary_task)
-                        done.add(boundary_task)
-                        break
+                    )
+                    break
             if brain_task is not None and brain_task not in done and callable(runtime_alive):
                 if not await asyncio.to_thread(runtime_alive):
-                    boundary_task = asyncio.create_task(
-                        _raise_runtime_error("Local MCP Brain process exited unexpectedly")
-                    )
-                    tasks.add(boundary_task)
-                    done.add(boundary_task)
+                    done.add(asyncio.create_task(_raise_runtime_error("Local MCP Brain process exited unexpectedly")))
     finally:
         pending = tasks - done
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
     errors: list[BaseException] = []
-    done_tasks = tuple(done)
-    outcomes = await asyncio.gather(*done_tasks, return_exceptions=True)
-    for task, outcome in zip(done_tasks, outcomes, strict=True):
+    outcomes = await asyncio.gather(*done, return_exceptions=True)
+    for task, outcome in zip(done, outcomes, strict=True):
         if isinstance(outcome, BaseException):
             errors.append(outcome)
-        elif task is embedding_task:
-            errors.append(RuntimeError("Local MCP document embedding consumer stopped unexpectedly"))
         elif task is not shutdown_task:
             errors.append(RuntimeError("Local MCP mandatory lifecycle observer stopped unexpectedly"))
     if len(errors) == 1:
@@ -263,27 +292,9 @@ async def _wait_for_shutdown_or_embedding_failure(
         raise BaseExceptionGroup("Local MCP shutdown and runtime failure occurred concurrently", errors)
 
 
-async def _raise_runtime_error(message: str) -> None:
-    raise RuntimeError(message)
-
-
-async def _cleanup_mcp_lifecycle(
-    owner: McpRuntimeOwner,
-    embedding_task: asyncio.Task[None] | None,
-    *,
-    embedding_result_observed: bool = False,
-) -> list[BaseException]:
+async def _cleanup_mcp_lifecycle(owner: McpRuntimeOwner) -> list[BaseException]:
+    """Stop children before releasing the lease they require for document writes."""
     errors: list[BaseException] = []
-    if embedding_task is not None:
-        if not embedding_task.done():
-            embedding_task.cancel()
-        embedding_results = await asyncio.gather(embedding_task, return_exceptions=True)
-        if not embedding_result_observed:
-            errors.extend(
-                result
-                for result in embedding_results
-                if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError)
-            )
     try:
         await owner.shutdown()
     except BaseException as error:
@@ -317,27 +328,25 @@ async def _cleanup_mcp_lifecycle(
 
 
 async def run_mcp_lifecycle(owner: McpRuntimeOwner) -> None:
-    """Run one lease-authorized local MCP reader/writer lifecycle."""
+    """Run one lease-authorized lifecycle until shutdown or bearer rotation."""
     from contextunity.cli.config import get_cli_config
-    from contextunity.cli.local.doc_embeddings import run_doc_embedding_loop
     from contextunity.cli.local.runtime_env import local_mcp_brain_url
 
     loop = asyncio.get_running_loop()
-    installed_signals: list[signal.Signals] = []
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, owner.shutdown_event.set)
-        installed_signals.append(sig)
 
-    embedding_task: asyncio.Task[None] | None = None
-    embedding_result_observed = False
+    expiry_task: asyncio.Task[None] | None = None
+    runtime_task: asyncio.Task[None] | None = None
     failure: BaseException | None = None
     try:
         await owner.ensure_mcp_brain()
         brain_lease = owner.mcp_brain_lease
         if brain_lease is None or not brain_lease.lease_id:
             raise RuntimeError("Local MCP Brain lease is unavailable")
+        if not brain_lease.write_enabled:
+            raise RuntimeError("Local MCP write contract is incompatible with the active managed runtime")
         config = get_cli_config()
-        write_enabled = brain_lease.write_enabled
         write_contract_context = LocalMcpWriteContractContext(
             runtime_state_path=runtime_state_path(
                 local_mcp_brain_url(),
@@ -345,40 +354,35 @@ async def run_mcp_lifecycle(owner: McpRuntimeOwner) -> None:
             ),
             lease_id=brain_lease.lease_id,
         )
-        if config.forge.mcp_doc_embeddings_enabled and write_enabled:
-            ready = asyncio.Event()
-            embedding_task = asyncio.create_task(
-                run_doc_embedding_loop(
-                    brain_url=local_mcp_brain_url(),
-                    on_ready=ready.set,
-                    write_contract_context=write_contract_context,
-                )
-            )
-            try:
-                await _wait_for_embedding_readiness(embedding_task, ready)
-            except BaseException:
-                embedding_result_observed = embedding_task.done()
-                raise
-
-        owner.start_forge_mcp(
+        docs_read_bearer = owner.start_forge_mcp(
             mode="subprocess" if owner.dev_mode else "embedded",
             write_contract_context=write_contract_context,
-            write_enabled=write_enabled,
+            write_enabled=brain_lease.write_enabled,
         )
         console.print("[bold green]ContextUnity Brain + Forge MCP is running.[/bold green]")
-        try:
-            await _wait_for_shutdown_or_embedding_failure(owner, embedding_task)
-        finally:
-            embedding_result_observed = embedding_task is not None and embedding_task.done()
+        expiry_task = asyncio.create_task(asyncio.sleep(credential_restart_delay(docs_read_bearer)))
+        runtime_task = asyncio.create_task(_wait_for_shutdown_or_runtime_failure(owner))
+        done, pending = await asyncio.wait(
+            {runtime_task, expiry_task},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        for task in done:
+            await task
     except BaseException as error:
         failure = error
-    cleanup_errors = await _cleanup_mcp_lifecycle(
-        owner,
-        embedding_task,
-        embedding_result_observed=embedding_result_observed,
-    )
-    for sig in installed_signals:
-        loop.remove_signal_handler(sig)
+    finally:
+        if expiry_task is not None and not expiry_task.done():
+            expiry_task.cancel()
+            await asyncio.gather(expiry_task, return_exceptions=True)
+        if runtime_task is not None and not runtime_task.done():
+            runtime_task.cancel()
+            await asyncio.gather(runtime_task, return_exceptions=True)
+        cleanup_errors = await _cleanup_mcp_lifecycle(owner)
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.remove_signal_handler(sig)
     failures = ([failure] if failure is not None else []) + cleanup_errors
     if len(failures) == 1:
         raise failures[0]
