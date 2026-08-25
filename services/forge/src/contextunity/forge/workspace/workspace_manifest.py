@@ -162,11 +162,10 @@ def write_workspace_manifest(workspace: LocalWorkspace) -> None:
             os.close(directory)
 
 
-def read_workspace_manifest_from_directory(
-    cache_dir: Path, expected_workspace_id: str
+def read_workspace_manifest_from_descriptor(
+    directory: int, expected_workspace_id: str
 ) -> WorkspaceManifest:
-    """Read one bounded owner-only manifest through a no-follow descriptor."""
-    directory = open_directory(cache_dir)
+    """Read one bounded owner-only manifest through a validated directory descriptor."""
     descriptor = -1
     try:
         descriptor = os.open(
@@ -201,7 +200,6 @@ def read_workspace_manifest_from_directory(
     finally:
         if descriptor >= 0:
             os.close(descriptor)
-        os.close(directory)
     try:
         payload = json.loads(encoded)
     except (TypeError, UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -240,16 +238,13 @@ def read_workspace_manifest_from_directory(
     common_dir_text = values["common_dir"]
     common_dir_device = values["common_dir_device"]
     common_dir_inode = values["common_dir_inode"]
-    workspace_id = values["workspace_id"]
     instance_token = values["instance_token"]
     assert isinstance(root_text, str)
     assert isinstance(common_dir_text, str)
     assert isinstance(common_dir_device, int)
     assert isinstance(common_dir_inode, int)
-    assert isinstance(workspace_id, str)
     assert isinstance(instance_token, str)
-    root = Path(root_text)
-    common_dir = Path(common_dir_text)
+    root, common_dir = Path(root_text), Path(common_dir_text)
     try:
         canonical_root = root.resolve(strict=False)
         canonical_common_dir = common_dir.resolve(strict=False)
@@ -264,7 +259,7 @@ def read_workspace_manifest_from_directory(
         raise ConfigurationError("Forge workspace manifest paths must be canonical")
     return WorkspaceManifest(
         version=cast(int, values["version"]),
-        workspace_id=workspace_id,
+        workspace_id=expected_workspace_id,
         root=canonical_root,
         common_dir=canonical_common_dir,
         common_dir_identity=CommonDirectoryIdentity(
@@ -274,6 +269,16 @@ def read_workspace_manifest_from_directory(
         ),
         instance_token=instance_token,
     )
+
+
+def read_workspace_manifest_from_directory(
+    cache_dir: Path, expected_workspace_id: str
+) -> WorkspaceManifest:
+    directory = open_directory(cache_dir)
+    try:
+        return read_workspace_manifest_from_descriptor(directory, expected_workspace_id)
+    finally:
+        os.close(directory)
 
 
 def workspace_manifest(workspace: LocalWorkspace) -> WorkspaceManifest:

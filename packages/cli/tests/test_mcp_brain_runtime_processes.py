@@ -6,6 +6,7 @@ import multiprocessing
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Protocol
@@ -78,9 +79,7 @@ def _run_forked_borrowers_scenario(tmp_path: Path) -> None:
         first_release, second_release = context.Event(), context.Event()
 
         def borrower(ready: _Event, release: _Event) -> None:
-            lease = runtime.acquire_brain_lease(
-                "127.0.0.1:50151", runtime_dir=tmp_path, workspace_root=tmp_path
-            )
+            lease = runtime.acquire_brain_lease("127.0.0.1:50151", runtime_dir=tmp_path, workspace_root=tmp_path)
             ready.set()
             if not release.wait(timeout=5):
                 raise RuntimeError("test borrower release timed out")
@@ -125,7 +124,7 @@ def test_sigterm_releases_final_brain_lease(
 ) -> None:
     """SIGTERM must unwind the MCP launcher instead of orphaning its Brain."""
     from contextunity.cli import config as cli_config
-    from contextunity.cli.local import mcp, mcp_brain_runtime, runtime_env
+    from contextunity.cli.local import mcp, mcp_brain_contract, mcp_brain_runtime, runtime_env
     from contextunity.worker import config as worker_config
 
     released = tmp_path / "released"
@@ -134,6 +133,7 @@ def test_sigterm_releases_final_brain_lease(
     class _Lease:
         lease_id = "test-write-lease"
         write_enabled = True
+        worker_contract = mcp_brain_contract.local_mcp_forge_worker_fingerprint()
 
         @staticmethod
         def runtime_alive() -> bool:
@@ -177,7 +177,11 @@ def test_sigterm_releases_final_brain_lease(
         },
     )
     docs_worker = SimpleNamespace(poll=lambda: None)
-    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env, **_kwargs: (docs_worker, "active"))
+    def start_docs_worker(env: dict[str, str], **_kwargs: object) -> tuple[SimpleNamespace, str]:
+        assert env["CU_FORGE_LOCAL_MCP_WORKER_CONTRACT"] == _Lease.worker_contract
+        return docs_worker, "active"
+
+    monkeypatch.setattr(mcp, "_start_docs_worker", start_docs_worker)
     monkeypatch.setattr(
         mcp,
         "_terminate_docs_worker",
@@ -188,6 +192,72 @@ def test_sigterm_releases_final_brain_lease(
     assert mcp._run_local_mcp_stdio(workspace_root=tmp_path) == 128 + signal.SIGTERM
     assert released.read_text() == "released\n"
     assert worker_stopped.read_text() == "stopped\n"
+
+
+def test_reachability_timeout_terminates_and_reaps_only_started_process_group(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lease owner cleans up once without signalling a foreign group."""
+    from contextunity.cli.local import mcp_brain_contract, mcp_brain_process
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    owned = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True,
+    )
+    foreign = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True,
+    )
+    signals: list[tuple[int, signal.Signals | int]] = []
+    waits: list[float | None] = []
+    original_killpg = mcp_brain_process.os.killpg
+    original_wait = owned.wait
+
+    def killpg(process_group: int, signum: signal.Signals | int) -> None:
+        if signum != 0:
+            signals.append((process_group, signum))
+        original_killpg(process_group, signum)
+
+    def wait(timeout: float | None = None) -> int:
+        waits.append(timeout)
+        return original_wait(timeout=timeout)
+
+    def unreachable(_endpoint: str) -> tuple[bool, str]:
+        return False, "down"
+
+    def start(_log_path: Path, *, workspace_root: Path, env_overrides: dict[str, str] | None) -> subprocess.Popen[bytes]:
+        _ = (workspace_root, env_overrides)
+        return owned
+
+    original_monotonic = time.monotonic
+    monotonic_values = iter((0.0, 21.0))
+
+    def monotonic() -> float:
+        return next(monotonic_values, original_monotonic())
+
+    monkeypatch.setattr(mcp_brain_contract, "runtime_fingerprint", lambda: "current")
+    monkeypatch.setattr(mcp_brain_contract, "local_mcp_forge_worker_fingerprint", lambda: "worker-current")
+    monkeypatch.setattr(runtime, "check_endpoint_reachable", unreachable)
+    monkeypatch.setattr(mcp_brain_process, "check_endpoint_reachable", unreachable)
+    monkeypatch.setattr(mcp_brain_process, "start_brain", start)
+    monkeypatch.setattr(mcp_brain_process.time, "monotonic", monotonic)
+    monkeypatch.setattr(mcp_brain_process.os, "killpg", killpg)
+    monkeypatch.setattr(owned, "wait", wait)
+
+    try:
+        with pytest.raises(RuntimeError, match="did not become reachable"):
+            runtime.acquire_brain_lease("127.0.0.1:50151", runtime_dir=tmp_path, workspace_root=tmp_path)
+
+        assert signals == [(owned.pid, signal.SIGTERM)]
+        assert waits == [5.0]
+        assert foreign.poll() is None
+    finally:
+        for process in (owned, foreign):
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
 
 
 if __name__ == "__main__":

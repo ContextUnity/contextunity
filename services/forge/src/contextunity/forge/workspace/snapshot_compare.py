@@ -107,9 +107,7 @@ def _read_snapshot_items(
         if row_count > MAX_EDGES:
             raise unavailable("Persisted Code Map snapshot exceeds its item bound")
         edge = (
-            "\0".join(row)
-            if len(row) == 3 and all(isinstance(value, str) for value in row)
-            else ""
+            "\0".join(row) if len(row) == 3 and all(isinstance(value, str) for value in row) else ""
         )
         if (
             len(row) != 3

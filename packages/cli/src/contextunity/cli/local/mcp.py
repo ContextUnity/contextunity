@@ -194,6 +194,7 @@ def _run_local_mcp_stdio(*, workspace_root: Path) -> int:
     from contextunity.forge.mcp.write_contract import (
         LOCAL_MCP_LEASE_ID_ENV,
         LOCAL_MCP_RUNTIME_STATE_ENV,
+        LOCAL_MCP_WORKER_CONTRACT_ENV,
         LOCAL_MCP_WRITE_ENABLED_ENV,
         LocalMcpWriteContractContext,
     )
@@ -247,6 +248,9 @@ def _run_local_mcp_stdio(*, workspace_root: Path) -> int:
             write_enabled = bool(getattr(brain_lease, "write_enabled", False))
             if not write_enabled:
                 raise RuntimeError("Local MCP write contract is incompatible with the active managed runtime")
+            worker_contract = getattr(brain_lease, "worker_contract", None)
+            if not isinstance(worker_contract, str) or not worker_contract.startswith("sha256:"):
+                raise RuntimeError("Local MCP Forge worker contract is unavailable")
             lease_env = {
                 LOCAL_MCP_RUNTIME_STATE_ENV: str(write_contract_context.runtime_state_path),
                 LOCAL_MCP_LEASE_ID_ENV: write_contract_context.lease_id,
@@ -271,6 +275,7 @@ def _run_local_mcp_stdio(*, workspace_root: Path) -> int:
                     **runtime_env,
                     **lease_env,
                     "FORGE_DOCS_SERVICE_BEARER": docs_write_bearer,
+                    LOCAL_MCP_WORKER_CONTRACT_ENV: worker_contract,
                 }
                 docs_worker, _readiness = _start_docs_worker(worker_env, workspace_root=workspace_root)
             forge_cmd = [sys.executable, "-m", "contextunity.cli.local.forge_process", "mcp"]

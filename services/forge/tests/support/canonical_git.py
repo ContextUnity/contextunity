@@ -5,8 +5,8 @@ from __future__ import annotations
 import hashlib
 import io
 import tarfile
-from dataclasses import dataclass, field
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
 
@@ -269,9 +269,7 @@ class CanonicalGit:
 
     def _changed_tracked(self) -> list[str]:
         worktree = self._worktree_files()
-        return sorted(
-            name for name, blob in self.head_tree.items() if worktree.get(name) != blob
-        )
+        return sorted(name for name, blob in self.head_tree.items() if worktree.get(name) != blob)
 
     def _untracked_source_paths(self) -> list[str]:
         worktree = self._worktree_files()

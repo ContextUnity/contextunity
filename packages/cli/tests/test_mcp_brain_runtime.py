@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import signal
@@ -37,6 +38,10 @@ class _RuntimeTestSurface:
             {
                 "_persisted_document_contract_token": (mcp_brain_contract, "persisted_document_contract_token"),
                 "_runtime_fingerprint": (mcp_brain_contract, "runtime_fingerprint"),
+                "_local_mcp_forge_worker_fingerprint": (
+                    mcp_brain_contract,
+                    "local_mcp_forge_worker_fingerprint",
+                ),
                 "_RuntimeState": (mcp_brain_contract, "RuntimeState"),
                 "_STATE_SCHEMA": (mcp_brain_contract, "STATE_SCHEMA"),
                 "_WRITE_CONTRACT_UNAVAILABLE": (mcp_brain_contract, "WRITE_CONTRACT_UNAVAILABLE"),
@@ -108,7 +113,7 @@ def _persisted_document_contract_token(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep lifecycle tests focused on their own lease boundary."""
     from contextunity.cli import local
     from contextunity.cli.local import mcp_brain_contract as contract
-    from contextunity.cli.local import mcp_brain_runtime
+    from contextunity.cli.local import mcp_brain_process, mcp_brain_runtime, mcp_brain_state
 
     monkeypatch.setattr(local, "mcp_brain_runtime", _RuntimeTestSurface(mcp_brain_runtime))
 
@@ -123,6 +128,12 @@ def _persisted_document_contract_token(monkeypatch: pytest.MonkeyPatch) -> None:
             "normalization_profile_version": "1.0.0",
         },
     )
+    monkeypatch.setattr(contract, "local_mcp_forge_worker_fingerprint", lambda: "sha256:worker-current")
+
+    def current_process_identity(pid: int) -> str | None:
+        return mcp_brain_state.process_identity(pid)
+
+    monkeypatch.setattr(mcp_brain_process, "process_identity", current_process_identity)
 
 
 class _FakeProcess:
@@ -274,6 +285,7 @@ def test_runtime_acquisition_rejects_live_lease_limit_without_rewrite(
                         "pid": 8000 + index,
                         "process_identity": f"proc-{8000 + index}",
                         "write_contract": "current",
+                        "worker_contract": "sha256:worker-current",
                         "client_name": "live-client",
                         "acquired_order": index + 1,
                     }
@@ -340,6 +352,7 @@ def test_runtime_acquisition_prunes_stale_leases_at_the_limit(
                         "pid": 8000 + index,
                         "process_identity": f"gone-{index}",
                         "write_contract": "current",
+                        "worker_contract": "sha256:worker-current",
                         "client_name": "stale-client",
                         "acquired_order": index + 1,
                     }
@@ -396,8 +409,20 @@ def test_schema2_manifest_without_operational_profile_is_rejected_unchanged(
     assert state_path.read_bytes() == original
 
 
-def test_write_contract_fingerprint_covers_persisted_document_contract(
+@pytest.mark.parametrize(
+    ("component", "changed_value"),
+    (
+        ("cell_source_command_schema", "contextunity.cell-source-command/v2"),
+        ("cell_source_delete_schema", "contextunity.cell-source-delete/v2"),
+        ("forge_document_record_schema", "forge-document-record/v2"),
+        ("normalization_profile_id", "documentation-records"),
+        ("normalization_profile_version", "2.0.0"),
+    ),
+)
+def test_runtime_fingerprint_changes_for_each_persisted_document_component(
     monkeypatch: pytest.MonkeyPatch,
+    component: str,
+    changed_value: str,
 ) -> None:
     from contextunity.cli.local import mcp_brain_runtime as runtime
 
@@ -411,7 +436,7 @@ def test_write_contract_fingerprint_covers_persisted_document_contract(
     monkeypatch.setattr(runtime, "_persisted_document_contract_token", lambda: token.copy())
 
     before = runtime._runtime_fingerprint()
-    token["forge_document_record_schema"] = "forge-document-record/v2"
+    token[component] = changed_value
 
     assert runtime._runtime_fingerprint() != before
 
@@ -443,6 +468,43 @@ def test_persisted_document_contract_token_tracks_forge_writer_constants(
     }
     monkeypatch.setattr(normalization, "DOCUMENTATION_NORMALIZATION_PROFILE_VERSION", "2.0.0")
     assert contract.persisted_document_contract_token()["normalization_profile_version"] == "2.0.0"
+
+
+def test_runtime_fingerprint_hashes_the_exact_document_contract_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_brain_contract as contract
+
+    monkeypatch.undo()
+    document_token = contract.persisted_document_contract_token()
+    payload = {
+        "contract": "local-mcp-write/v1",
+        "persisted_document_contract": document_token,
+    }
+    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+
+    assert payload["persisted_document_contract"] == document_token
+    assert set(document_token) == {
+        "cell_source_command_schema",
+        "cell_source_delete_schema",
+        "forge_document_record_schema",
+        "normalization_profile_id",
+        "normalization_profile_version",
+    }
+    assert contract.runtime_fingerprint() == f"sha256:{hashlib.sha256(serialized).hexdigest()}"
+
+
+def test_worker_contract_fingerprint_tracks_only_semantic_worker_components(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_brain_contract as contract
+    from contextunity.forge.jobs import repository_contract
+
+    monkeypatch.undo()
+    before = contract.local_mcp_forge_worker_fingerprint()
+    monkeypatch.setattr(repository_contract, "FORGE_JOBS_SCHEMA", "forge-jobs/v2")
+
+    assert contract.local_mcp_forge_worker_fingerprint() != before
 
 
 def test_write_contract_fingerprint_excludes_capacity_profile(
@@ -1134,8 +1196,10 @@ def _assert_process_is_not_live(pid: int) -> None:
     pytest.fail(f"descendant {pid} survived managed Brain cleanup")
 
 
-def test_final_owner_reaps_departed_brain_process_group_descendant(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Owned cleanup must retain the leader PGID after it has exited."""
+def test_final_owner_rejects_departed_brain_process_group_descendant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A departed leader cannot authorize nonzero signals to its retained PGID."""
     from contextunity.cli.local import mcp_brain_process
     from contextunity.cli.local import mcp_brain_runtime as runtime
 
@@ -1173,10 +1237,11 @@ def test_final_owner_reaps_departed_brain_process_group_descendant(tmp_path: Pat
             _owned_process=leader,
             _owned_process_identity=leader_identity,
         )
-        lease.release()
+        with pytest.raises(RuntimeError, match="process group .* is still running"):
+            lease.release()
 
-        _assert_process_is_not_live(child_pid)
-        assert not state_path.exists()
+        assert Path(f"/proc/{child_pid}").exists()
+        assert state_path.exists()
     finally:
         try:
             os.killpg(leader.pid, signal.SIGKILL)
@@ -1184,11 +1249,11 @@ def test_final_owner_reaps_departed_brain_process_group_descendant(tmp_path: Pat
             pass
 
 
-def test_persisted_brain_stop_reaps_departed_process_group_descendant(
+def test_persisted_brain_stop_rejects_departed_process_group_descendant(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Persisted cleanup must use the retained PGID after its leader exits."""
+    """Persisted cleanup rejects a retained PGID after its leader exits."""
     from contextunity.cli.local import mcp_brain_process
     from contextunity.cli.local import mcp_brain_runtime as runtime
 
@@ -1200,9 +1265,10 @@ def test_persisted_brain_stop_reaps_departed_process_group_descendant(
         monkeypatch.setattr(mcp_brain_process, "_PROCESS_GROUP_TERMINATE_GRACE_SECONDS", 0.1)
         monkeypatch.setattr(mcp_brain_process, "_PROCESS_GROUP_KILL_GRACE_SECONDS", 0.5)
 
-        mcp_brain_process.stop_managed_process(leader.pid, leader_identity)
+        with pytest.raises(RuntimeError, match="process group .* is still running"):
+            mcp_brain_process.stop_managed_process(leader.pid, leader_identity)
 
-        _assert_process_is_not_live(child_pid)
+        assert Path(f"/proc/{child_pid}").exists()
     finally:
         try:
             os.killpg(leader.pid, signal.SIGKILL)
@@ -1210,8 +1276,10 @@ def test_persisted_brain_stop_reaps_departed_process_group_descendant(
             pass
 
 
-def test_final_owner_reaps_live_brain_group_descendant(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A live session leader is reaped while its resistant child is verified."""
+def test_final_owner_retains_resistant_descendant_after_leader_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Escalation cannot signal a resistant child after its leader exits."""
     from contextunity.cli.local import mcp_brain_process
     from contextunity.cli.local import mcp_brain_runtime as runtime
 
@@ -1249,11 +1317,12 @@ def test_final_owner_reaps_live_brain_group_descendant(tmp_path: Path, monkeypat
         )
 
         started_at = time.monotonic()
-        lease.release()
+        with pytest.raises(RuntimeError, match="process group .* is still running"):
+            lease.release()
 
         assert time.monotonic() - started_at < 2.0
-        _assert_process_is_not_live(child_pid)
-        assert not state_path.exists()
+        assert Path(f"/proc/{child_pid}").exists()
+        assert state_path.exists()
     finally:
         try:
             os.killpg(leader.pid, signal.SIGKILL)
@@ -1396,9 +1465,9 @@ def test_final_owner_retains_state_while_brain_descendant_survives_cleanup(
             patch.setattr(
                 mcp_brain_process.os,
                 "killpg",
-                lambda process_group, signum: None
-                if signum is signal.SIGKILL
-                else original_killpg(process_group, signum),
+                lambda process_group, signum: (
+                    None if signum is signal.SIGKILL else original_killpg(process_group, signum)
+                ),
             )
             with pytest.raises(RuntimeError, match="process group.*still running"):
                 lease.release()
@@ -1474,6 +1543,7 @@ def test_persisted_live_lease_rejects_incompatible_identity_before_writer_state_
                             "pid": server.pid,
                             "process_identity": process_identity,
                             "write_contract": fingerprint if compatible else "sha256:incompatible",
+                            "worker_contract": "sha256:worker-current",
                             "client_name": "real-lease-holder",
                             "acquired_order": 1,
                         }
@@ -1718,6 +1788,7 @@ def test_active_runtime_uses_its_owned_capacity_profile_for_new_borrowers(
                         "pid": 7002,
                         "process_identity": "proc-7002",
                         "write_contract": "current",
+                        "worker_contract": "sha256:worker-current",
                         "client_name": "existing-client",
                         "acquired_order": 1,
                     }
@@ -1761,6 +1832,7 @@ def test_dead_borrower_lease_is_pruned(
                         "pid": 9999,
                         "process_identity": "gone",
                         "write_contract": "current",
+                        "worker_contract": "sha256:worker-current",
                         "client_name": "dead-client",
                         "acquired_order": 1,
                     }
@@ -1811,6 +1883,7 @@ def test_current_managed_runtime_restarts_for_new_fingerprint_after_pruning_dead
                         "pid": 9999,
                         "process_identity": "gone",
                         "write_contract": "sha256:old",
+                        "worker_contract": "sha256:worker-current",
                         "client_name": "dead-client",
                         "acquired_order": 1,
                     }
@@ -1949,7 +2022,9 @@ def test_stale_unreachable_managed_runtime_rebinds_incompatible_fingerprint(
 
     monkeypatch.setattr(runtime, "check_endpoint_reachable", probe)
     monkeypatch.setattr(runtime, "_runtime_fingerprint", lambda: "sha256:new")
-    monkeypatch.setattr(runtime, "_process_identity", lambda pid: f"proc-{pid}-reused" if pid == 7001 else f"proc-{pid}")
+    monkeypatch.setattr(
+        runtime, "_process_identity", lambda pid: f"proc-{pid}-reused" if pid == 7001 else f"proc-{pid}"
+    )
     monkeypatch.setattr(runtime, "_start_brain", start)
     monkeypatch.setattr(runtime, "_stop_managed_process", lambda pid, _identity: stops.append(pid))
 
@@ -1964,4 +2039,5 @@ def test_stale_unreachable_managed_runtime_rebinds_incompatible_fingerprint(
     assert state["pid"] == 7002
     assert state["process_identity"] == "proc-7002"
     assert state["leases"][lease.lease_id]["write_contract"] == "sha256:new"
+    assert state["leases"][lease.lease_id]["worker_contract"] == "sha256:worker-current"
     lease.release()

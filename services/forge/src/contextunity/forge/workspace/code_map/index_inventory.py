@@ -25,6 +25,8 @@ SEARCH_PROJECTION_COUNT_METADATA_KEY = "search_projection_count"
 
 _SCHEMA_ENTRY_QUERY = "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
 _PAYLOAD_BLOB_CHUNK_BYTES = 64 * 1024
+
+
 def _normalize_schema_sql(value: str) -> str:
     return " ".join(value.split()).casefold()
 

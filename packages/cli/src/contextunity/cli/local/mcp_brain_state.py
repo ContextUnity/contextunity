@@ -178,6 +178,7 @@ def read_state(
         or sequence < 0
         or any(
             not isinstance(lease.get("write_contract"), str)
+            or not isinstance(lease.get("worker_contract"), str)
             or not isinstance(lease.get("client_name"), str)
             or not isinstance(lease.get("acquired_order"), int)
             or int(lease.get("acquired_order", 0)) < 1
@@ -188,6 +189,7 @@ def read_state(
         state["fingerprint"] = WRITE_CONTRACT_UNAVAILABLE
         for order, (_lease_id, lease) in enumerate(state["leases"].items(), start=1):
             lease["write_contract"] = WRITE_CONTRACT_UNAVAILABLE
+            lease["worker_contract"] = WRITE_CONTRACT_UNAVAILABLE
             lease["client_name"] = process_name(lease["pid"])
             lease["acquired_order"] = order
         state["lease_sequence"] = len(state["leases"])

@@ -168,9 +168,7 @@ def validate_workspace_purge_plan(
         or not isinstance(raw_items, list)
         or len(raw_items) > MAX_PURGE_RECEIPTS
         or payload.get("tombstone")
-        != workspace_purge_tombstone_name(
-            workspace_id=workspace_id, instance_token=instance_token
-        )
+        != workspace_purge_tombstone_name(workspace_id=workspace_id, instance_token=instance_token)
     ):
         raise ForgeJobHandlerError("invalid_workspace_purge_job", retryable=False)
     items: list[WorkspacePurgePlanItem] = []
@@ -194,9 +192,7 @@ def validate_workspace_purge_plan(
             raise ForgeJobHandlerError("invalid_workspace_purge_job", retryable=False)
         if not all(
             is_canonical_uuid(value) for value in (operation_id, source_id, revision_id)
-        ) or (
-            expected is not None and not is_canonical_uuid(expected)
-        ):
+        ) or (expected is not None and not is_canonical_uuid(expected)):
             raise ForgeJobHandlerError("invalid_workspace_purge_job", retryable=False)
         if len(input_revision) != 64 or input_revision.lower() != input_revision:
             raise ForgeJobHandlerError("invalid_workspace_purge_job", retryable=False)

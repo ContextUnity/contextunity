@@ -11,36 +11,61 @@ from .index_types import JsonObject
 MAX_SELECTOR_CANDIDATES = 16
 
 
-def resolve_selector(connection: sqlite3.Connection, selector: str) -> list[str]:
+def resolve_selector(
+    connection: sqlite3.Connection,
+    selector: str,
+) -> list[str]:
+    """Return the bounded selector projection retained for compatibility callers."""
+    candidates, _ = _resolve_selector(
+        connection, selector, candidate_limit=MAX_SELECTOR_CANDIDATES
+    )
+    return candidates[:MAX_SELECTOR_CANDIDATES]
+
+
+def _resolve_selector(
+    connection: sqlite3.Connection,
+    selector: str,
+    *,
+    candidate_limit: int,
+) -> tuple[list[str], int]:
+    """Return bounded selector candidates and their exact total count."""
+    limit = min(MAX_SELECTOR_CANDIDATES, max(0, candidate_limit))
     if ":" not in selector:
-        rows = connection.execute(
-            "SELECT id FROM nodes WHERE name = ? OR qualname = ? ORDER BY path, line",
+        return _selector_candidates(
+            connection,
+            "SELECT id, path, line FROM nodes WHERE name = ? OR qualname = ?",
             (selector, selector),
-        ).fetchall()
-        return [str(row[0]) for row in rows]
+            limit,
+        )
     kind, value = selector.split(":", 1)
     if kind == "file":
         path = PurePosixPath(value)
         if not value or path.is_absolute() or ".." in path.parts:
-            return []
-        rows = connection.execute(
-            "SELECT id FROM nodes WHERE kind = 'module' AND path = ? ORDER BY path, line",
+            return [], 0
+        return _selector_candidates(
+            connection,
+            "SELECT id, path, line FROM nodes WHERE kind = 'module' AND path = ?",
             (path.as_posix(),),
-        ).fetchall()
+            limit,
+        )
     elif kind == "handler":
-        rows = connection.execute(
-            "SELECT DISTINCT n.id FROM nodes n JOIN edge_relations e ON e.dst = n.id "
+        return _selector_candidates(
+            connection,
+            "SELECT DISTINCT n.id, n.path, n.line FROM nodes n "
+            "JOIN edge_relations e ON e.dst = n.id "
             "WHERE e.kind = 'handles' AND (n.name = ? OR n.qualname = ?)",
             (value, value),
-        ).fetchall()
+            limit,
+        )
     elif kind == "rpc":
         escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        rows = connection.execute(
-            "SELECT id FROM nodes WHERE kind = 'rpc' "
-            "AND (name = ? OR qualname = ? OR qualname LIKE ? ESCAPE '\\') "
-            "ORDER BY path, line",
+        return _selector_candidates(
+            connection,
+            "SELECT id, path, line FROM nodes WHERE kind = 'rpc' "
+            "AND (name = ? OR qualname = ? OR qualname LIKE ? ESCAPE '\\')",
             (value, value, f"%.{escaped}"),
-        ).fetchall()
+            limit,
+        )
     else:
         actual = {
             "class": "class",
@@ -57,39 +82,66 @@ def resolve_selector(connection: sqlite3.Connection, selector: str) -> list[str]
             "test": "test",
         }.get(kind)
         if not actual:
-            return []
+            return [], 0
         if actual == "function":
-            rows = connection.execute(
-                "SELECT id FROM nodes WHERE kind IN ('function', 'test') "
+            return _selector_candidates(
+                connection,
+                "SELECT id, path, line FROM nodes WHERE kind IN ('function', 'test') "
                 "AND (name = ? OR qualname = ?)",
                 (value, value),
-            ).fetchall()
+                limit,
+            )
         elif actual == "rpc":
             if "." not in value:
-                rows = connection.execute(
-                    "SELECT id FROM nodes WHERE kind = 'rpc' AND (name = ? OR qualname = ?) "
-                    "ORDER BY path, line, id",
+                return _selector_candidates(
+                    connection,
+                    "SELECT id, path, line FROM nodes WHERE kind = 'rpc' "
+                    "AND (name = ? OR qualname = ?)",
                     (value, value),
-                ).fetchall()
+                    limit,
+                )
             elif value.count(".") == 1:
-                rows = connection.execute(
-                    "SELECT id FROM nodes WHERE kind = 'rpc' "
-                    "AND (qualname = ? OR substr(qualname, -?) = ?) "
-                    "ORDER BY path, line, id",
+                return _selector_candidates(
+                    connection,
+                    "SELECT id, path, line FROM nodes WHERE kind = 'rpc' "
+                    "AND (qualname = ? OR substr(qualname, -?) = ?)",
                     (value, len(value) + 1, f".{value}"),
-                ).fetchall()
+                    limit,
+                )
             else:
-                rows = connection.execute(
-                    "SELECT id FROM nodes WHERE kind = 'rpc' AND qualname = ? "
-                    "ORDER BY path, line, id",
+                return _selector_candidates(
+                    connection,
+                    "SELECT id, path, line FROM nodes WHERE kind = 'rpc' AND qualname = ?",
                     (value,),
-                ).fetchall()
+                    limit,
+                )
         else:
-            rows = connection.execute(
-                "SELECT id FROM nodes WHERE kind = ? AND (name = ? OR qualname = ?)",
+            return _selector_candidates(
+                connection,
+                "SELECT id, path, line FROM nodes WHERE kind = ? AND (name = ? OR qualname = ?)",
                 (actual, value, value),
-            ).fetchall()
-    return [str(row[0]) for row in rows]
+                limit,
+            )
+
+
+def _selector_candidates(
+    connection: sqlite3.Connection,
+    query: str,
+    params: tuple[object, ...],
+    candidate_limit: int,
+) -> tuple[list[str], int]:
+    """Bound candidate rows while retaining an exact ambiguity count."""
+    rows = connection.execute(
+        "SELECT candidates.id FROM ("
+        f"{query}"
+        ") AS candidates ORDER BY candidates.path, candidates.line, candidates.id LIMIT ?",
+        (*params, candidate_limit + 1),
+    ).fetchall()
+    candidate_ids = [str(row[0]) for row in rows]
+    if len(candidate_ids) <= candidate_limit:
+        return candidate_ids, len(candidate_ids)
+    count_row = connection.execute(f"SELECT COUNT(*) FROM ({query})", params).fetchone()
+    return candidate_ids, int(count_row[0])
 
 
 def literal_query_terms(term: str) -> tuple[str, ...]:
@@ -117,16 +169,18 @@ def resolve_one(
     candidate_limit: int = MAX_SELECTOR_CANDIDATES,
 ) -> tuple[JsonObject, set[str]]:
     """Resolve one traversal selector, exposing bounded ambiguity without guessing."""
-    resolved = resolve_selector(connection, selector)
-    if not resolved:
+    resolved, candidate_count = _resolve_selector(
+        connection, selector, candidate_limit=candidate_limit
+    )
+    if not candidate_count:
         return {"status": "not_found", "selector": selector, "candidates": []}, set()
-    if len(resolved) > 1:
-        candidate_ids = set(resolved[: min(MAX_SELECTOR_CANDIDATES, candidate_limit)])
+    if candidate_count > 1:
+        candidate_ids = set(resolved[: min(MAX_SELECTOR_CANDIDATES, max(0, candidate_limit))])
         return (
             {
                 "status": "ambiguous",
                 "selector": selector,
-                "candidate_count": len(resolved),
+                "candidate_count": candidate_count,
                 "candidates": _nodes_by_id(connection, candidate_ids),
             },
             set(),

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from contextunity.forge.jobs.contracts import TERMINAL_JOB_STATES, JobState
+from contextunity.forge.jobs.repository import ForgeJobRepository
 from contextunity.forge.jobs.runtime import open_job_repository
 
 from .contracts import CheckpointJob
@@ -18,9 +21,11 @@ def admit_checkpoint_job(
     consumer_key: str,
     sequence: int | None = None,
     revision: str | None = None,
+    open_repository: Callable[[LocalWorkspace], ForgeJobRepository] | None = None,
 ) -> CheckpointJob:
     """Validate a queue receipt against its durable job and subscription records."""
-    repository = open_job_repository(workspace)
+    repository_factory = open_job_repository if open_repository is None else open_repository
+    repository = repository_factory(workspace)
 
     def authoritative_status() -> tuple[JobState, int, str]:
         status = repository.status(workspace_id=workspace.workspace_id, job_id=job_id)

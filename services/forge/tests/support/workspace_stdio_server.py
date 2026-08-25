@@ -188,7 +188,11 @@ def _install_heavy_workspace_cancellation_barrier() -> None:
         from contextunity.forge.workspace import ast_search
 
         def blocked_ast_grep(
-            _command: list[str], *, cwd: Path, timeout_seconds: int, check: Callable[[], None] | None = None
+            _command: list[str],
+            *,
+            cwd: Path,
+            timeout_seconds: int,
+            check: Callable[[], None] | None = None,
         ) -> tuple[bytes, bytes]:
             assert check is not None
             check()

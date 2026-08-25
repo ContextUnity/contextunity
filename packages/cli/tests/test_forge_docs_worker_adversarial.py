@@ -163,8 +163,7 @@ def test_readiness_pipe_accepts_safe_failure_diagnostic() -> None:
         with pytest.raises(RuntimeError) as raised:
             read_forge_jobs_worker_readiness(read_fd, _FakeProcess(exit_code=7))
         assert str(raised.value) == (
-            "Forge jobs worker startup failed: CONFIGURATION_ERROR: "
-            "Forge workspace manifest has an invalid schema"
+            "Forge jobs worker startup failed: CONFIGURATION_ERROR: Forge workspace manifest has an invalid schema"
         )
     finally:
         os.close(read_fd)
@@ -832,7 +831,9 @@ async def test_reload_uses_exact_worker_command_and_forge_env(
         got_cwd, got_env = cwd, (dict(env) if env is not None else None)
         return restarted
 
-    monkeypatch.setattr("contextunity.cli.local.supervisor_process.build_forge_subprocess_env", lambda **_: dict(expected))
+    monkeypatch.setattr(
+        "contextunity.cli.local.supervisor_process.build_forge_subprocess_env", lambda **_: dict(expected)
+    )
     monkeypatch.setattr("contextunity.cli.local.supervisor_process.subprocess.Popen", fake_popen)
     monkeypatch.setattr("contextunity.cli.local.supervisor_process.time.sleep", lambda _: None)
     s = LocalSupervisor.__new__(LocalSupervisor)
@@ -896,6 +897,13 @@ def _patch_stdio(mp: pytest.MonkeyPatch) -> None:
     mp.setattr(mcp, "_credential_restart_delay", lambda _bearer: 86_100.0)
 
 
+def _matching_worker_contract() -> str:
+    """Return the semantic token exposed by a real local Brain lease."""
+    from contextunity.cli.local.mcp_brain_contract import local_mcp_forge_worker_fingerprint
+
+    return local_mcp_forge_worker_fingerprint()
+
+
 def test_stdio_generates_bearer_and_starts_all_local_document_workers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -907,6 +915,7 @@ def test_stdio_generates_bearer_and_starts_all_local_document_workers(
     class _Lease:
         lease_id = "local-stdio-lease"
         write_enabled = True
+        worker_contract = _matching_worker_contract()
 
         @staticmethod
         def runtime_alive() -> bool:
@@ -956,6 +965,7 @@ def test_stdio_generates_bearer_and_starts_all_local_document_workers(
     assert "CU_FORGE_MCP_BEARER" not in worker_envs[0]
     assert "CU_PLATFORM_SECRET" not in worker_envs[0]
     assert worker_envs[0]["CU_FORGE_LOCAL_MCP_WRITE_ENABLED"] == "1"
+    assert worker_envs[0]["CU_FORGE_LOCAL_MCP_WORKER_CONTRACT"] == _matching_worker_contract()
     assert events == [
         "brain_acquire",
         "jobs_worker_start",
@@ -974,6 +984,7 @@ def test_stdio_success_releases_owned_resources_in_order(monkeypatch: pytest.Mon
     class _Lease:
         lease_id = "active-lease"
         write_enabled = True
+        worker_contract = _matching_worker_contract()
 
         @staticmethod
         def runtime_alive() -> bool:
@@ -999,6 +1010,7 @@ def test_stdio_success_releases_owned_resources_in_order(monkeypatch: pytest.Mon
         return _Lease()
 
     def worker(_e: dict[str, str], **_kwargs: object) -> _FakeProcess:
+        assert _e["CU_FORGE_LOCAL_MCP_WORKER_CONTRACT"] == _matching_worker_contract()
         events.append("docs_worker_spawn")
         return _FakeProcess(pid=9, exit_code=0), "active"
 
@@ -1227,6 +1239,7 @@ def test_stdio_retains_brain_lease_when_jobs_worker_survives_cleanup(
     class _Lease:
         lease_id = "active-lease"
         write_enabled = True
+        worker_contract = _matching_worker_contract()
 
         @staticmethod
         def runtime_alive() -> bool:
@@ -1242,7 +1255,12 @@ def test_stdio_retains_brain_lease_when_jobs_worker_survives_cleanup(
     )
     monkeypatch.setattr(mcp, "build_forge_subprocess_env", lambda **_kwargs: {})
     monkeypatch.setattr(mcp_brain_runtime, "acquire_brain_lease", lambda *_a, **_k: _Lease())
-    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env, **_kwargs: (worker, "active"))
+
+    def start_docs_worker(env: dict[str, str], **_kwargs: object) -> tuple[_FakeProcess, str]:
+        assert env["CU_FORGE_LOCAL_MCP_WORKER_CONTRACT"] == _matching_worker_contract()
+        return worker, "active"
+
+    monkeypatch.setattr(mcp, "_start_docs_worker", start_docs_worker)
     monkeypatch.setattr(mcp.subprocess, "Popen", lambda *_args, **_kwargs: _FakeProcess(pid=11, exit_code=0))
     monkeypatch.setattr(mcp.os, "killpg", lambda *_args: None)
 

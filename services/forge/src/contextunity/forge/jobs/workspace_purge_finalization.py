@@ -112,7 +112,7 @@ def _workspace(target: AdmittedOrphanWorkspace) -> LocalWorkspace:
     return LocalWorkspace(
         root=Path(target["root"]),
         workspace_root=Path(target["root"]).parent,
-        cache_dir=Path(target["cache_dir"]),
+        cache_dir=Path(target.get("fenced_cache_dir", target["cache_dir"])),
         workspace_id=target["workspace_id"],
         common_dir=Path(target["common_dir"]),
         common_dir_identity=CommonDirectoryIdentity(
@@ -130,9 +130,13 @@ def _assert_terminal(
     workspace_id: str,
     job_id: str,
     tombstone: str,
+    directory_fd: int | None = None,
 ) -> None:
     repository = ForgeJobRepository(
-        database_directory / "forge-jobs.sqlite3", create=False, workspace_id=workspace_id
+        database_directory / "forge-jobs.sqlite3",
+        create=False,
+        workspace_id=workspace_id,
+        bound_directory_fd=directory_fd,
     )
     authority = repository.workspace_purge_authority(workspace_id=workspace_id, job_id=job_id)
     if authority is None or authority["tombstone"] != tombstone:
@@ -296,24 +300,47 @@ def finalize_workspace_purge(
         revalidate()
     _check(deadline=deadline, cancelled=cancelled, guard=cleanup_guard)
     _assert_terminal(
-        Path(target["cache_dir"]),
+        Path(target.get("fenced_cache_dir", target["cache_dir"])),
         workspace_id=target["workspace_id"],
         job_id=job_id,
         tombstone=tombstone.name,
+        directory_fd=target.get("fenced_cache_fd"),
     )
     try:
-        with workspace_lock(_workspace(target)):
+        with workspace_lock(
+            _workspace(target), directory_fd=target.get("fenced_cache_fd")
+        ):
             if revalidate is not None:
                 revalidate()
             _check(deadline=deadline, cancelled=cancelled, guard=cleanup_guard)
             parent_descriptor = _open_directory(parent)
             try:
+                source = os.stat(
+                    target["workspace_id"], dir_fd=parent_descriptor, follow_symlinks=False
+                )
+                if (source.st_dev, source.st_ino) != (
+                    target.get("cache_dir_device"),
+                    target.get("cache_dir_inode"),
+                ):
+                    raise ForgeJobHandlerError("workspace_target_invalid", retryable=False)
                 os.rename(
                     target["workspace_id"],
                     tombstone.name,
                     src_dir_fd=parent_descriptor,
                     dst_dir_fd=parent_descriptor,
                 )
+                moved = os.stat(tombstone.name, dir_fd=parent_descriptor, follow_symlinks=False)
+                if (moved.st_dev, moved.st_ino) != (
+                    target.get("cache_dir_device"),
+                    target.get("cache_dir_inode"),
+                ):
+                    os.rename(
+                        tombstone.name,
+                        target["workspace_id"],
+                        src_dir_fd=parent_descriptor,
+                        dst_dir_fd=parent_descriptor,
+                    )
+                    raise ForgeJobHandlerError("workspace_target_invalid", retryable=False)
             finally:
                 os.close(parent_descriptor)
         parent_descriptor = _open_directory(parent)

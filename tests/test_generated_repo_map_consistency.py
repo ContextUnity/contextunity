@@ -12,7 +12,6 @@ from types import ModuleType
 
 import pytest
 
-
 REPOSITORY_ROOT = Path(__file__).parents[1]
 GENERATOR = REPOSITORY_ROOT / ".agents" / "skills" / "repo-map" / "scripts" / "generate_repo_map.py"
 
@@ -65,9 +64,7 @@ def test_rendering_canonicalizes_component_order_and_counts(tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize("existing_mode", [None, 0o2640])
-def test_publication_preserves_mode_and_replaces_atomically(
-    tmp_path: Path, existing_mode: int | None
-) -> None:
+def test_publication_preserves_mode_and_replaces_atomically(tmp_path: Path, existing_mode: int | None) -> None:
     generator = _generator_module()
     target = tmp_path / "output.txt"
     if existing_mode is not None:
@@ -98,9 +95,7 @@ def test_publication_rejects_target_symlink_and_parent_escape(tmp_path: Path) ->
     outside.mkdir()
     (allowed_root / "escaped").symlink_to(outside, target_is_directory=True)
     with pytest.raises(RuntimeError, match="symlink component|escapes declared root"):
-        generator._stage_file(
-            allowed_root / "escaped" / "output.txt", allowed_root, "output", "replacement\n"
-        )
+        generator._stage_file(allowed_root / "escaped" / "output.txt", allowed_root, "output", "replacement\n")
 
     assert destination.read_text(encoding="utf-8") == "unchanged\n"
     assert not stage.exists()
@@ -129,9 +124,7 @@ def test_repository_generator_check_is_non_mutating() -> None:
     assert second == first
 
 
-def test_currentness_check_rejects_stale_map_without_writing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_currentness_check_rejects_stale_map_without_writing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     generator = _generator_module()
     target = tmp_path / "docs" / "repo_map.txt"
     target.parent.mkdir(parents=True)

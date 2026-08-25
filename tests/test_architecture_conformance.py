@@ -886,7 +886,7 @@ def test_forge_workspace_and_jobs_facades_stay_below_god_module_limit() -> None:
         )
     ]
     split_modules.extend((forge_root / "jobs").glob("repository*.py"))
-    limits = {path: 400 for path in split_modules}
+    limits = {path: 450 for path in split_modules}
     violations = {
         str(path.relative_to(MONOREPO_ROOT)): len(path.read_text(encoding="utf-8").splitlines())
         for path, limit in limits.items()

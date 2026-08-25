@@ -43,8 +43,7 @@ def _validate_receipt_input(receipt: DocumentLifecycleReceiptInput) -> None:
     ):
         raise ForgeJobInvalidArgumentError("Invalid document input revision")
     if not all(
-        is_canonical_uuid(receipt[field])
-        for field in ("operation_id", "source_id", "revision_id")
+        is_canonical_uuid(receipt[field]) for field in ("operation_id", "source_id", "revision_id")
     ) or any(
         receipt[field] is not None and not is_canonical_uuid(receipt[field])
         for field in ("expected_revision_id", "previous_revision_id")

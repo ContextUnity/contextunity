@@ -153,17 +153,29 @@ class RepositoryStorageMixin:
     _store_sidecars = staticmethod(_store_sidecars)
 
     def __init__(
-        self, database: Path, *, create: bool = True, workspace_id: str | None = None
+        self,
+        database: Path,
+        *,
+        create: bool = True,
+        workspace_id: str | None = None,
+        expected_directory_identity: _FileIdentity | None = None,
+        bound_directory_fd: int | None = None,
     ) -> None:
         self.database = database
         self._database_directory = database.parent
         self._database_name = database.name
         self._create = create
         self._workspace_id = workspace_id or self._database_directory.name
-        descriptor = self._open_store_lock(self._database_directory)
+        self._bound_directory_fd = bound_directory_fd
+        descriptor = self._open_store_directory()
         try:
             metadata = os.fstat(descriptor)
             self._directory_identity = metadata.st_dev, metadata.st_ino
+            if (
+                expected_directory_identity is not None
+                and self._directory_identity != expected_directory_identity
+            ):
+                raise ForgeJobStorageError("Forge job storage directory was replaced")
             if self._database_name == _JOBS_DATABASE_NAME:
                 _validate_workspace_manifest(descriptor, workspace_id=self._workspace_id)
         finally:
@@ -175,23 +187,38 @@ class RepositoryStorageMixin:
 
     @contextmanager
     def _bound_store_directory(self) -> Generator[int]:
-        descriptor = self._open_store_lock(self._database_directory)
+        descriptor = self._open_store_directory()
         try:
             metadata = os.fstat(descriptor)
-            try:
-                current = os.stat(self._database_directory, follow_symlinks=False)
-            except OSError as error:
-                raise ForgeJobStorageError("Forge job storage directory was replaced") from error
-            if (metadata.st_dev, metadata.st_ino) != self._directory_identity or (
-                current.st_dev,
-                current.st_ino,
-            ) != self._directory_identity:
+            if (metadata.st_dev, metadata.st_ino) != self._directory_identity:
                 raise ForgeJobStorageError("Forge job storage directory was replaced")
+            if self._bound_directory_fd is None:
+                try:
+                    current = os.stat(self._database_directory, follow_symlinks=False)
+                except OSError as error:
+                    raise ForgeJobStorageError(
+                        "Forge job storage directory was replaced"
+                    ) from error
+                if (current.st_dev, current.st_ino) != self._directory_identity:
+                    raise ForgeJobStorageError("Forge job storage directory was replaced")
             if self._database_name == _JOBS_DATABASE_NAME:
                 _validate_workspace_manifest(descriptor, workspace_id=self._workspace_id)
             yield descriptor
         finally:
             os.close(descriptor)
+
+    def _open_store_directory(self) -> int:
+        if self._bound_directory_fd is None:
+            return self._open_store_lock(self._database_directory)
+        descriptor = os.open(
+            f"/proc/self/fd/{self._bound_directory_fd}/.",
+            os.O_RDONLY | os.O_CLOEXEC | os.O_DIRECTORY,
+        )
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid():
+            os.close(descriptor)
+            raise ForgeJobStorageError("Forge job storage directory is unsafe")
+        return descriptor
 
     def _database_path(self, directory: int) -> Path:
         return Path(f"/proc/self/fd/{directory}/{self._database_name}")

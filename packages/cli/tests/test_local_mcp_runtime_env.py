@@ -592,6 +592,7 @@ def test_stdio_mcp_children_confine_runtime_platform_secret_and_restore_parent_a
     lease = SimpleNamespace(
         lease_id="read-only-lease",
         write_enabled=True,
+        worker_contract=f"sha256:{'a' * 64}",
         runtime_alive=lambda: True,
         release=lambda: released.append(True),
     )
@@ -633,7 +634,7 @@ def test_stdio_mcp_children_confine_runtime_platform_secret_and_restore_parent_a
     monkeypatch.setattr(
         mcp,
         "_start_docs_worker",
-        lambda env, **_kwargs: (worker_envs.append(dict(env)) or (SimpleNamespace(poll=lambda: 0), "active")),
+        lambda env, **_kwargs: worker_envs.append(dict(env)) or (SimpleNamespace(poll=lambda: 0), "active"),
     )
     worker_cleanup: list[object] = []
     monkeypatch.setattr(mcp, "_terminate_docs_worker", worker_cleanup.append)
@@ -710,6 +711,7 @@ def test_stdio_forge_and_worker_children_receive_exact_role_environments(
     lease = SimpleNamespace(
         lease_id="lease-1",
         write_enabled=True,
+        worker_contract=f"sha256:{'a' * 64}",
         runtime_alive=lambda: True,
         release=lambda: None,
     )
@@ -834,6 +836,7 @@ def test_stdio_forge_and_worker_children_receive_exact_role_environments(
         **canonical_runtime,
         **lease_fields,
         "FORGE_DOCS_SERVICE_BEARER": "writer",
+        "CU_FORGE_LOCAL_MCP_WORKER_CONTRACT": f"sha256:{'a' * 64}",
     }
     assert len(worker_cleanup) == 1
     assert dict(os.environ) == parent_env
@@ -854,6 +857,13 @@ def test_stdio_mcp_sessions_share_persisted_document_authority_and_reap_children
         port = listener.getsockname()[1]
     runtime_base = tmp_path / "runtime"
     config_path = tmp_path / "contextunity.yml"
+    home_dir = tmp_path / "home"
+    ambient_cache = tmp_path / "ambient-cache"
+    workspace_cache = tmp_path / "workspace-cache"
+    home_dir.mkdir()
+    ambient_cache.mkdir()
+    ambient_sentinel = ambient_cache / "must-remain-untouched"
+    ambient_sentinel.write_text("ambient-cache", encoding="utf-8")
     configured_root = tmp_path / "configured-other-worktree"
     configured_root.mkdir()
     invocation_root = Path.cwd().resolve()
@@ -870,7 +880,9 @@ def test_stdio_mcp_sessions_share_persisted_document_authority_and_reap_children
         env = os.environ | {
             "CU_CONTEXTUNITY_CONFIG_FILE": str(config_path),
             "CU_BRAIN_SQLITE_PATH": str(sqlite_path),
-            "FORGE_WORKSPACE_CACHE_ROOT": str(tmp_path / "workspace-cache"),
+            "FORGE_WORKSPACE_CACHE_ROOT": str(workspace_cache),
+            "HOME": str(home_dir),
+            "XDG_CACHE_HOME": str(ambient_cache),
             "MONOREPO_ROOT": str(configured_root),
             "UV_CACHE_DIR": "/tmp/contextunity-uv-cache",
         }
@@ -934,6 +946,8 @@ def test_stdio_mcp_sessions_share_persisted_document_authority_and_reap_children
                 _terminate_process_identity_boundedly(brain_identity)
             for identity in child_identities.values():
                 _terminate_process_identity_boundedly(identity)
+    assert ambient_sentinel.read_text(encoding="utf-8") == "ambient-cache"
+    assert tuple(ambient_cache.iterdir()) == (ambient_sentinel,)
 
 
 @pytest.mark.skipif(

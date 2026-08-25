@@ -113,14 +113,36 @@ def query_code_map(
     effective_view: Literal["full", "paths-only", "summary"] = view or "summary"
     effective_profile = profile or ("release" if operation == "diff-impact" else "runtime")
     database = code_map_currentness.index_database(workspace)
-    try:
-        index_current = code_map_currentness.index_current_with_deadline(
-            workspace, database, deadline, current=current_override
-        )
-    except LocalEvidenceUnavailableError as error:
-        return code_map_currentness.freshness_unavailable_result(
-            workspace, operation=operation, database=database, error=error, deadline=deadline
-        )
+    certificate = code_map_verification.active_generation(workspace)
+    source_revision: tuple[str, str] | None = certificate.source_revision if certificate else None
+    if certificate is not None:
+        try:
+            source_revision = code_map_currentness.source_revision(
+                workspace.root, database, check=deadline.require_remaining
+            )
+        except (OSError, LocalEvidenceUnavailableError) as error:
+            unavailable = (
+                error
+                if isinstance(error, LocalEvidenceUnavailableError)
+                else LocalEvidenceUnavailableError("Unable to capture Code Map freshness")
+            )
+            return code_map_currentness.freshness_unavailable_result(
+                workspace,
+                operation=operation,
+                database=database,
+                error=unavailable,
+                deadline=deadline,
+            )
+        index_current = certificate.source_current
+    else:
+        try:
+            index_current = code_map_currentness.index_current_with_deadline(
+                workspace, database, deadline, current=current_override
+            )
+        except LocalEvidenceUnavailableError as error:
+            return code_map_currentness.freshness_unavailable_result(
+                workspace, operation=operation, database=database, error=error, deadline=deadline
+            )
     index_fingerprint = ""
     index_state: CodeMapIndexState = "current"
     stale_diagnostic: JsonDict = {}
@@ -128,9 +150,14 @@ def query_code_map(
         index_fingerprint, index_state, stale_diagnostic = (
             code_map_currentness.stale_index_diagnostic(workspace, database, request=request)
         )
+    mismatch = (
+        certificate is not None
+        and source_revision is not None
+        and certificate.source_revision != source_revision
+    )
     queued: EnqueueResult | None = None
     refresh_warning_code: str | None = None
-    if refresh == "force" or refresh == "auto" and not index_current:
+    if refresh == "force" or refresh == "auto" and (not index_current or mismatch):
         queued, refresh_warning_code = code_map_currentness.try_enqueue_code_map_refresh(
             workspace,
             force=refresh == "force",
@@ -159,11 +186,9 @@ def query_code_map(
             result=stale_diagnostic,
             refresh_warning_code=refresh_warning_code,
         )
-    certificate = code_map_verification.active_generation(workspace)
-    source_revision: tuple[str, str] | None = certificate.source_revision if certificate else None
     if certificate is not None:
         index_current = certificate.source_current
-    if current_override is _ORIGINAL_INDEX_CURRENT:
+    if certificate is None and current_override is _ORIGINAL_INDEX_CURRENT:
         try:
             source_revision = code_map_currentness.source_revision(
                 workspace.root, database, check=deadline.require_remaining
@@ -181,13 +206,31 @@ def query_code_map(
                 error=unavailable,
                 deadline=deadline,
             )
-    mismatch = (
-        certificate is not None
-        and source_revision is not None
-        and certificate.source_revision != source_revision
-    )
     if mismatch:
-        certificate, index_current = None, False
+        stale_result: JsonDict = {
+            "status": "stale",
+            "database_state": "stale",
+            "refresh_required": True,
+        }
+        if queued is not None:
+            return code_map_currentness.pending_result(
+                workspace,
+                operation=operation,
+                queued=queued,
+                index_state="stale",
+                index_fingerprint="",
+                result_available=False,
+                result=stale_result,
+            )
+        return CodeMapStaleResult(
+            workspace_id=workspace.workspace_id,
+            index_state="stale",
+            index_fingerprint="",
+            result_available=False,
+            operation=operation,
+            result=stale_result,
+            refresh_warning_code=refresh_warning_code,
+        )
     if certificate is None and source_revision is not None and not mismatch:
         try:
             certificate = code_map_verification.verify_snapshot(

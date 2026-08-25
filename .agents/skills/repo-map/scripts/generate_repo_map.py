@@ -32,13 +32,62 @@ class Component:
 
 
 COMPONENTS: tuple[Component, ...] = (
-    Component("packages-core", "ContextUnity Core", "packages/core", "packages/core/src", "contextunity.core", "Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts."),
-    Component("packages-cli", "ContextUnity CLI", "packages/cli", "packages/cli/src", "contextunity.cli", "Unified local platform CLI, config commands, local supervisor, operational entrypoints."),
-    Component("services-brain", "ContextBrain", "services/brain", "services/brain/src", "contextunity.brain", "Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends."),
-    Component("services-router", "ContextRouter", "services/router", "services/router/src", "contextunity.router", "Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking."),
-    Component("services-shield", "ContextShield", "services/shield", "services/shield/src", "contextunity.shield", "Policy, firewall, secrets, signing, delegation, PKI/security boundaries."),
-    Component("services-forge", "ContextForge", "services/forge", "services/forge/src", "contextunity.forge", "Observability dashboards (GridViewSpec) and unified MCP devtools surface."),
-    Component("services-worker", "ContextWorker", "services/worker", "services/worker/src", "contextunity.worker", "Workflow/job execution, scheduling, Worker service API."),
+    Component(
+        "packages-core",
+        "ContextUnity Core",
+        "packages/core",
+        "packages/core/src",
+        "contextunity.core",
+        "Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.",
+    ),
+    Component(
+        "packages-cli",
+        "ContextUnity CLI",
+        "packages/cli",
+        "packages/cli/src",
+        "contextunity.cli",
+        "Unified local platform CLI, config commands, local supervisor, operational entrypoints.",
+    ),
+    Component(
+        "services-brain",
+        "ContextBrain",
+        "services/brain",
+        "services/brain/src",
+        "contextunity.brain",
+        "Memory service: knowledge, graph, episodic/user facts, Blackboard, traces, storage backends.",
+    ),
+    Component(
+        "services-router",
+        "ContextRouter",
+        "services/router",
+        "services/router/src",
+        "contextunity.router",
+        "Graph compiler/runtime, model/tool routing, federated execution, telemetry, privacy masking.",
+    ),
+    Component(
+        "services-shield",
+        "ContextShield",
+        "services/shield",
+        "services/shield/src",
+        "contextunity.shield",
+        "Policy, firewall, secrets, signing, delegation, PKI/security boundaries.",
+    ),
+    Component(
+        "services-forge",
+        "ContextForge",
+        "services/forge",
+        "services/forge/src",
+        "contextunity.forge",
+        "Observability dashboards (GridViewSpec) and unified MCP devtools surface.",
+    ),
+    Component(
+        "services-worker",
+        "ContextWorker",
+        "services/worker",
+        "services/worker/src",
+        "contextunity.worker",
+        "Workflow/job execution, scheduling, Worker service API.",
+    ),
 )
 
 EXCLUDED_PARTS = frozenset({"__pycache__", ".venv", "node_modules", "migrations", "static", "locale", "egg-info"})
@@ -81,9 +130,7 @@ def _mapping(value: object) -> dict[str, object] | None:
         return None
 
 
-def _walk_public(
-    node: dict[str, object], *, modules: set[str], symbols: set[str]
-) -> None:
+def _walk_public(node: dict[str, object], *, modules: set[str], symbols: set[str]) -> None:
     members = _mapping(node.get("members"))
     if members is None:
         return
@@ -98,11 +145,7 @@ def _walk_public(
         qualified = _text(member.get("path")) or _text(member.get("name"))
         if kind == "module" and qualified:
             modules.add(qualified)
-        elif (
-            kind in {"class", "function"}
-            and not member.get("is_private")
-            and not member.get("is_special")
-        ):
+        elif kind in {"class", "function"} and not member.get("is_private") and not member.get("is_special"):
             if qualified:
                 symbols.add(qualified)
                 modules.add(qualified.rsplit(".", 1)[0] if "." in qualified else qualified)
@@ -152,10 +195,7 @@ def component_map(component: Component, source_root: Path) -> dict[str, object]:
         node = _mapping(value)
         if node is not None:
             _walk_public(node, modules=modules, symbols=symbols)
-    module_counts = {
-        name: sum(symbol.startswith(f"{name}.") for symbol in symbols)
-        for name in sorted(modules)
-    }
+    module_counts = {name: sum(symbol.startswith(f"{name}.") for symbol in symbols) for name in sorted(modules)}
     return {
         "id": component.id,
         "title": component.title,
@@ -224,9 +264,7 @@ def _component_key(component: dict[str, object]) -> tuple[str, str, str, str]:
     )
 
 
-def render_repo_map(
-    source_root: Path, generated_at: str, components: list[dict[str, object]]
-) -> str:
+def render_repo_map(source_root: Path, generated_at: str, components: list[dict[str, object]]) -> str:
     """Render one canonical repo-map payload without publishing it."""
     component_by_id = {component.id: component for component in COMPONENTS}
     lines = [
@@ -246,16 +284,18 @@ def render_repo_map(
     ]
     for entry in sorted(components, key=_component_key):
         component = component_by_id.get(_text(entry.get("id")))
-        lines.extend([
-            f"### {_text(entry.get('title'))}",
-            "",
-            f"- Path: `{_text(entry.get('path'))}`",
-            f"- Package: `{_text(entry.get('package'))}`",
-            f"- Role: {_text(entry.get('role'))}",
-            f"- Modules indexed: {entry.get('module_count', 0)}",
-            f"- Public symbols indexed: {entry.get('symbol_count', 0)}",
-            "",
-        ])
+        lines.extend(
+            [
+                f"### {_text(entry.get('title'))}",
+                "",
+                f"- Path: `{_text(entry.get('path'))}`",
+                f"- Package: `{_text(entry.get('package'))}`",
+                f"- Role: {_text(entry.get('role'))}",
+                f"- Modules indexed: {entry.get('module_count', 0)}",
+                f"- Public symbols indexed: {entry.get('symbol_count', 0)}",
+                "",
+            ]
+        )
         if component is not None:
             lines.append("Key anchors:")
             lines.extend(f"- `{anchor}`" for anchor in anchor_files(source_root, component))
@@ -269,9 +309,7 @@ def render_repo_map(
                 key=lambda item: (-item[1], item[0]),
             )[:6]
             if dense:
-                lines.extend(
-                    ["", "Symbol-dense modules:", *(f"- `{name}` ({count} symbols)" for name, count in dense)]
-                )
+                lines.extend(["", "Symbol-dense modules:", *(f"- `{name}` ({count} symbols)" for name, count in dense)])
         lines.append("")
     lines.extend(
         [
@@ -360,6 +398,7 @@ def write_repo_map(source_root: Path, generated_at: str, components: list[dict[s
     stage = _stage_file(target, root, "repo-map", render_repo_map(root, generated_at, components))
     _publish_file(stage, target, root)
     return target
+
 
 def default_contextunity_root() -> Path:
     """Resolve the checkout from the script location or current directory."""

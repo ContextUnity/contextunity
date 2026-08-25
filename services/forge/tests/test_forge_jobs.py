@@ -469,9 +469,12 @@ def test_terminal_workspace_purge_fences_normal_jobs_until_finalization(
             revision="competing",
             payload={},
         )
-    assert repository.claim_job(
-        job_id=competing["job_id"], workspace_id=workspace_id, owner="worker-2"
-    ) is None
+    assert (
+        repository.claim_job(
+            job_id=competing["job_id"], workspace_id=workspace_id, owner="worker-2"
+        )
+        is None
+    )
 
     finalized = workspace_purge_finalization.finalize_workspace_purge(
         target, cache_parent=cache_parent, job_id=admitted["job_id"]
@@ -507,9 +510,10 @@ def test_malformed_terminal_purge_authority_still_fences_normal_jobs(
         )
         connection.commit()
 
-    assert repository.workspace_purge_authority(
-        workspace_id="workspace-1", job_id=admitted["job_id"]
-    ) is None
+    assert (
+        repository.workspace_purge_authority(workspace_id="workspace-1", job_id=admitted["job_id"])
+        is None
+    )
     with pytest.raises(ForgeJobCapacityError):
         repository.enqueue(
             workspace_id="workspace-1",
@@ -531,9 +535,12 @@ def test_malformed_terminal_purge_authority_still_fences_normal_jobs(
             revision="competing",
             payload={},
         )
-    assert repository.claim_job(
-        job_id=competing["job_id"], workspace_id="workspace-1", owner="worker-2"
-    ) is None
+    assert (
+        repository.claim_job(
+            job_id=competing["job_id"], workspace_id="workspace-1", owner="worker-2"
+        )
+        is None
+    )
 
 
 def test_empty_tombstone_recovery_requires_the_exact_instance_token_hash(tmp_path: Path) -> None:
@@ -1049,6 +1056,7 @@ def test_repository_rejects_replaced_database_before_sqlite_open(
         connection.execute("CREATE TABLE unrelated(value TEXT)")
     replacement.chmod(0o600)
     replacement.replace(database)
+
     def fail_connect(*_args: object, **_kwargs: object) -> Never:
         pytest.fail("replaced database reached sqlite3.connect")
 
@@ -1070,6 +1078,7 @@ def test_repository_rejects_unsafe_sidecar_before_sqlite_open(
     target.write_bytes(b"sidecar")
     target.chmod(0o600)
     database.with_name(f"{database.name}{suffix}").symlink_to(target)
+
     def fail_connect(*_args: object, **_kwargs: object) -> Never:
         pytest.fail("unsafe sidecar reached sqlite3.connect")
 
@@ -1456,9 +1465,10 @@ def test_claim_job_never_claims_an_older_queued_workspace_job(
             payload={},
         )
 
-    assert repository.claim_job(
-        job_id=older["job_id"], workspace_id="workspace-1", owner="ordinary"
-    ) is None
+    assert (
+        repository.claim_job(job_id=older["job_id"], workspace_id="workspace-1", owner="ordinary")
+        is None
+    )
 
     claim = repository.claim_job(
         job_id=admitted["job_id"], workspace_id="workspace-1", owner="purge"
@@ -1825,12 +1835,11 @@ async def test_runner_records_worker_contract_loss_after_claim(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
-async def test_worker_releases_versioned_lock_when_contract_is_inactive(
+async def test_worker_does_not_acquire_lock_when_contract_is_inactive(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.forge.jobs import worker
-    from contextunity.forge.jobs.worker_lock import ForgeWorkerLock
     from contextunity.forge.workspace.identity import LocalWorkspace
 
     cache = tmp_path / "cache"
@@ -1860,14 +1869,137 @@ async def test_worker_releases_versioned_lock_when_contract_is_inactive(
         worker_contract=contract,
     )
 
-    lock_path = cache / "forge-jobs-worker.lock"
-    assert json.loads(lock_path.read_text()) == {
-        "contract": contract,
-        "pid": os.getpid(),
-        "schema": 1,
-    }
-    with ForgeWorkerLock(lock_path, timeout_seconds=0.1, owner_contract=contract):
-        pass
+    assert not (cache / "forge-jobs-worker.lock").exists()
+
+
+@pytest.mark.asyncio
+async def test_worker_once_skips_artifact_reconciliation_when_contract_is_inactive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.jobs import worker
+    from contextunity.forge.workspace.identity import LocalWorkspace
+
+    workspace = LocalWorkspace(
+        root=tmp_path,
+        workspace_root=tmp_path.parent,
+        cache_dir=tmp_path,
+        workspace_id="workspace-1",
+    )
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    monkeypatch.setattr(
+        worker,
+        "reconcile_terminal_code_map_artifacts",
+        lambda *_args: pytest.fail("inactive worker must not reconcile artifacts"),
+    )
+
+    assert not await worker.run_worker_once(
+        job_repository=repository,
+        job_workspace=workspace,
+        job_registry=ForgeJobRegistry(),
+        job_owner="worker-1",
+        active_guard=lambda: False,
+    )
+
+
+@pytest.mark.asyncio
+async def test_worker_skips_standby_when_contract_lapses_during_lock_attempt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.jobs import worker
+    from contextunity.forge.workspace.identity import LocalWorkspace
+
+    class Lock:
+        def try_acquire(self) -> bool:
+            active[0] = False
+            return False
+
+        def release(self) -> None:
+            return None
+
+    workspace = LocalWorkspace(
+        root=tmp_path,
+        workspace_root=tmp_path.parent,
+        cache_dir=tmp_path,
+        workspace_id="workspace-1",
+    )
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    active = [True]
+    readiness: list[str] = []
+    monkeypatch.setattr(worker, "resolve_job_workspace", lambda: workspace)
+    monkeypatch.setattr(worker, "open_job_repository", lambda _workspace: repository)
+    monkeypatch.setattr(worker, "ForgeWorkerLock", lambda *_args, **_kwargs: Lock())
+    monkeypatch.setattr(worker, "register_code_map_refresh_job", lambda *_args: None)
+    monkeypatch.setattr(worker, "register_documentation_jobs", lambda *_args: None)
+    monkeypatch.setattr(
+        repository,
+        "recover_interrupted",
+        lambda **_kwargs: pytest.fail("inactive worker must not recover jobs"),
+    )
+
+    await worker.run_worker(
+        once=False,
+        poll_seconds=0.1,
+        active_guard=lambda: active[0],
+        readiness=readiness.append,
+    )
+
+    assert readiness == []
+
+
+@pytest.mark.asyncio
+async def test_worker_skips_activation_after_contract_lapses_during_recovery(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.forge.jobs import worker
+    from contextunity.forge.workspace.identity import LocalWorkspace
+
+    class Lock:
+        def acquire(self) -> None:
+            return None
+
+        def release(self) -> None:
+            return None
+
+    workspace = LocalWorkspace(
+        root=tmp_path,
+        workspace_root=tmp_path.parent,
+        cache_dir=tmp_path,
+        workspace_id="workspace-1",
+    )
+    repository = ForgeJobRepository(tmp_path / "jobs.sqlite3")
+    active = [True]
+    readiness: list[str] = []
+    activations: list[str] = []
+    monkeypatch.setattr(worker, "resolve_job_workspace", lambda: workspace)
+    monkeypatch.setattr(worker, "open_job_repository", lambda _workspace: repository)
+    monkeypatch.setattr(worker, "ForgeWorkerLock", lambda *_args, **_kwargs: Lock())
+    monkeypatch.setattr(worker, "register_code_map_refresh_job", lambda *_args: None)
+    monkeypatch.setattr(worker, "register_documentation_jobs", lambda *_args: None)
+
+    def recover_interrupted(**_kwargs: object) -> int:
+        active[0] = False
+        return 0
+
+    monkeypatch.setattr(repository, "recover_interrupted", recover_interrupted)
+    monkeypatch.setattr(
+        worker,
+        "run_worker_once",
+        lambda **_kwargs: pytest.fail("inactive worker must not run jobs"),
+    )
+
+    await worker.run_worker(
+        once=True,
+        poll_seconds=0.1,
+        active_guard=lambda: active[0],
+        readiness=readiness.append,
+        on_active=lambda: activations.append("active"),
+    )
+
+    assert activations == []
+    assert readiness == []
 
 
 def test_renewed_lease_prevents_takeover(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

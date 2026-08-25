@@ -39,9 +39,7 @@ def link_python(
     function_by_id = {fact.node_id: fact for fact in functions}
     for fact in functions:
         facts.searchable(fact.node_id, searchable_python_content(fact.node))
-    aliases_by_module = {
-        unit.module: _imports(unit, module_ids, symbols, facts) for unit in units
-    }
+    aliases_by_module = {unit.module: _imports(unit, module_ids, symbols, facts) for unit in units}
     composed_methods = composed_client_methods(units, functions, aliases_by_module)
     _class_relations(units, aliases_by_module, symbols, functions, facts)
     for fact in functions:
@@ -130,9 +128,7 @@ def _import_aliases(
             for alias in item.names:
                 aliases[alias.asname or alias.name.split(".")[0]] = alias.name
                 if target := module_ids.get(alias.name):
-                    facts.edge(
-                        Edge(owner_id, target, "imports", path, item.lineno, alias.name)
-                    )
+                    facts.edge(Edge(owner_id, target, "imports", path, item.lineno, alias.name))
         elif isinstance(item, ast.ImportFrom):
             base = _import_base(
                 module,
@@ -148,13 +144,9 @@ def _import_aliases(
                 qualified = f"{base}.{alias.name}" if base else alias.name
                 aliases[alias.asname or alias.name] = qualified
                 if target := module_ids.get(qualified):
-                    facts.edge(
-                        Edge(owner_id, target, "imports", path, item.lineno, qualified)
-                    )
+                    facts.edge(Edge(owner_id, target, "imports", path, item.lineno, qualified))
                 if target := symbols.get(qualified):
-                    facts.edge(
-                        Edge(owner_id, target, "imports", path, item.lineno, qualified)
-                    )
+                    facts.edge(Edge(owner_id, target, "imports", path, item.lineno, qualified))
     return aliases
 
 

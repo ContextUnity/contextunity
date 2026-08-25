@@ -144,6 +144,9 @@ def _create_mcp(
             "- `get_workspace_job_status` — Read bounded local maintenance status\n"
             "- `subscribe_workspace_job` / `read_workspace_job_events` — Pull redacted events\n"
             "- `acknowledge_workspace_job_events` — Advance a scoped local cursor\n"
+            "- `worktree` — List or initialize same-common-dir worktree manifests, compare two "
+            "persisted Code Map snapshots, or purge one admitted orphan worktree cache. This "
+            "stdio-only tool never mutates Git or refreshes a Code Map.\n"
         )
     server = FastMCP(
         "contextunity.forge",

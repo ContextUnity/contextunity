@@ -57,50 +57,70 @@ def _rpc_classifications(
 ) -> tuple[list[JsonObject], bool]:
     """Classify bounded RPC wiring evidence without treating index absence as runtime proof."""
     probe = connection.execute(
-        "SELECT * FROM nodes WHERE kind='rpc' ORDER BY name, path, line LIMIT ?",
+        "WITH rpc_probe AS ("
+        "SELECT id, name, qualname, path, line, generated FROM nodes "
+        "WHERE kind = 'rpc' ORDER BY name, path, line LIMIT ?"
+        "), rpc_name_counts AS ("
+        "SELECT name, count(*) AS name_count FROM nodes WHERE kind = 'rpc' GROUP BY name"
+        "), caller_evidence AS ("
+        "SELECT rpc.id AS rpc_id, count(DISTINCT edge.src) AS caller_count "
+        "FROM rpc_probe rpc JOIN edge_relations edge "
+        "ON edge.dst = rpc.id AND edge.kind = 'calls_rpc' GROUP BY rpc.id"
+        "), handler_evidence AS ("
+        "SELECT rpc.id AS rpc_id, count(DISTINCT edge.dst) AS handler_count "
+        "FROM rpc_probe rpc JOIN edge_relations edge "
+        "ON edge.src = rpc.id AND edge.kind = 'handles' GROUP BY rpc.id"
+        "), runtime_nodes AS ("
+        "SELECT rpc.id AS rpc_id, edge.src AS node_id FROM rpc_probe rpc "
+        "JOIN edge_relations edge ON edge.dst = rpc.id AND edge.kind = 'calls_rpc' "
+        "UNION SELECT rpc.id AS rpc_id, edge.dst AS node_id FROM rpc_probe rpc "
+        "JOIN edge_relations edge ON edge.src = rpc.id AND edge.kind = 'handles'"
+        "), test_evidence AS ("
+        "SELECT rpc.id AS rpc_id, edge.src AS test_id FROM rpc_probe rpc "
+        "JOIN edge_relations edge ON edge.dst = rpc.id AND edge.kind = 'tests' "
+        "UNION SELECT runtime.rpc_id, edge.src AS test_id FROM runtime_nodes runtime "
+        "JOIN edge_relations edge ON edge.dst = runtime.node_id AND edge.kind = 'tests'"
+        "), test_counts AS ("
+        "SELECT rpc_id, count(*) AS test_count FROM test_evidence GROUP BY rpc_id"
+        ") SELECT rpc.id, rpc.name, rpc.qualname, rpc.path, rpc.line, rpc.generated, "
+        "names.name_count, coalesce(callers.caller_count, 0) AS caller_count, "
+        "coalesce(handlers.handler_count, 0) AS handler_count, "
+        "coalesce(tests.test_count, 0) AS test_count FROM rpc_probe rpc "
+        "JOIN rpc_name_counts names ON names.name = rpc.name "
+        "LEFT JOIN caller_evidence callers ON callers.rpc_id = rpc.id "
+        "LEFT JOIN handler_evidence handlers ON handlers.rpc_id = rpc.id "
+        "LEFT JOIN test_counts tests ON tests.rpc_id = rpc.id "
+        "ORDER BY rpc.name, rpc.path, rpc.line",
         (limit + 1,),
     ).fetchall()
-    name_counts = Counter(
-        str(row[0])
-        for row in connection.execute("SELECT name FROM nodes WHERE kind='rpc'").fetchall()
-    )
     items: list[JsonObject] = []
     for rpc in probe[:limit]:
         rpc_id = str(rpc["id"])
         name = str(rpc["name"])
-        incoming = _edges_for_ids(connection, {rpc_id}, "in")
-        outgoing = _edges_for_ids(connection, {rpc_id}, "out")
-        callers = {str(edge["src"]) for edge in incoming if edge["kind"] == "calls_rpc"}
-        handlers = {str(edge["dst"]) for edge in outgoing if edge["kind"] == "handles"}
-        runtime = callers | handlers
-        direct_tests = {str(edge["src"]) for edge in incoming if edge["kind"] == "tests"}
-        indirect_tests = {
-            str(edge["src"])
-            for edge in _edges_for_ids(connection, runtime, "in")
-            if edge["kind"] == "tests"
-        }
-        tests = direct_tests | indirect_tests
+        caller_count = int(rpc["caller_count"])
+        handler_count = int(rpc["handler_count"])
+        test_count = int(rpc["test_count"])
         rationale = _RPC_ALLOWLIST.get(name)
-        if name_counts[name] > 1:
+        if int(rpc["name_count"]) > 1:
             classification = "ambiguous"
         elif rationale is not None:
             classification = "intentionally_external"
-        elif bool(rpc["generated"]) and not callers and not handlers and not tests:
+        elif bool(rpc["generated"]) and not caller_count and not handler_count and not test_count:
             classification = "generated_declaration_only"
-        elif not handlers:
+        elif not handler_count:
             classification = "missing_handler"
-        elif not callers:
+        elif not caller_count:
             classification = "missing_production_caller"
-        elif not tests:
+        elif not test_count:
             classification = "missing_test"
         else:
             classification = "complete"
         missing = [
             label
             for label, evidence in (
-                ("handler", handlers),
-                ("production_caller", callers),
-                ("direct_or_indirect_test", tests),
+                ("handler", handler_count),
+                ("production_caller", caller_count),
+                ("direct_or_indirect_test", test_count),
             )
             if not evidence
         ]
@@ -113,9 +133,9 @@ def _rpc_classifications(
             "line": int(rpc["line"]),
             "classification": classification,
             "missing": missing[:limit],
-            "caller_count": len(callers),
-            "handler_count": len(handlers),
-            "test_count": len(tests),
+            "caller_count": caller_count,
+            "handler_count": handler_count,
+            "test_count": test_count,
         }
         if missing_count > limit:
             item["missing_count"] = missing_count

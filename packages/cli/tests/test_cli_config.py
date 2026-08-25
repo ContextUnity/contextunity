@@ -246,12 +246,16 @@ def test_local_mcp_http_routes_bounded_auth_only_to_forge_server(
     monkeypatch.setattr("contextunity.cli.local.runtime_env.resolve_local_mcp_workspace_root", lambda: workspace_root)
     monkeypatch.setattr(local, "LocalSupervisor", _Supervisor)
     monkeypatch.setattr(mcp_supervisor, "is_forge_available", lambda: True)
-    monkeypatch.setattr(mcp_supervisor, "build_mcp_runtime_env_overrides", lambda **_kwargs: {"PATH": os.environ["PATH"]})
+    monkeypatch.setattr(
+        mcp_supervisor, "build_mcp_runtime_env_overrides", lambda **_kwargs: {"PATH": os.environ["PATH"]}
+    )
     monkeypatch.setattr(mcp_supervisor, "local_mcp_platform_secret", lambda *_args, **_kwargs: "platform-secret")
     monkeypatch.setattr(mcp_supervisor, "mint_local_forge_docs_read_bearer", lambda **_kwargs: "bounded-reader")
     monkeypatch.setattr(mcp_supervisor, "mint_local_forge_docs_service_bearer", lambda **_kwargs: "bounded-writer")
     monkeypatch.setattr(mcp_supervisor, "start_forge_jobs_worker_service", start_worker)
-    monkeypatch.setattr(mcp_supervisor, "build_service_command", lambda _name: ([sys.executable, "-c", child_script], None))
+    monkeypatch.setattr(
+        mcp_supervisor, "build_service_command", lambda _name: ([sys.executable, "-c", child_script], None)
+    )
     monkeypatch.setattr(mcp_supervisor.asyncio, "ensure_future", lambda awaitable: getattr(awaitable, "close")())
     monkeypatch.setattr(
         "contextunity.cli.config.get_cli_config",
@@ -400,7 +404,7 @@ def test_stdio_mcp_acquires_and_releases_shared_brain_lease(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Codex stdio launcher brackets Forge with one shared Brain lease."""
-    from contextunity.cli.local import mcp, mcp_brain_runtime
+    from contextunity.cli.local import mcp, mcp_brain_contract, mcp_brain_runtime
 
     runtime_profile = {
         "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
@@ -438,6 +442,7 @@ def test_stdio_mcp_acquires_and_releases_shared_brain_lease(
     class FakeLease:
         lease_id = "test-write-lease"
         write_enabled = True
+        worker_contract = mcp_brain_contract.local_mcp_forge_worker_fingerprint()
 
         @staticmethod
         def runtime_alive() -> bool:
@@ -495,6 +500,7 @@ def test_stdio_mcp_acquires_and_releases_shared_brain_lease(
     assert command[4].startswith("--supervised-stdio-fd=")
     assert {key: forge_env[key] for key in runtime_profile} == runtime_profile
     assert {key: docs_worker_env[key] for key in runtime_profile} == runtime_profile
+    assert docs_worker_env["CU_FORGE_LOCAL_MCP_WORKER_CONTRACT"] == FakeLease.worker_contract
     assert stopped_workers == [docs_worker]
     assert released is True
 
@@ -503,7 +509,7 @@ def test_stdio_mcp_releases_shared_brain_when_forge_exits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Forge exit releases the borrower without assuming process ownership."""
-    from contextunity.cli.local import mcp, mcp_brain_runtime
+    from contextunity.cli.local import mcp, mcp_brain_contract, mcp_brain_runtime
 
     runtime_profile = {
         "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
@@ -547,13 +553,13 @@ def test_stdio_mcp_releases_shared_brain_when_forge_exits(
     )
     docs_worker = SimpleNamespace(poll=lambda: None)
     stopped_workers: list[object] = []
-    monkeypatch.setattr(mcp, "_start_docs_worker", lambda _env, *, workspace_root: (docs_worker, "active"))
     monkeypatch.setattr(mcp, "_terminate_docs_worker", stopped_workers.append)
     released = False
 
     class FakeLease:
         lease_id = "test-write-lease"
         write_enabled = True
+        worker_contract = mcp_brain_contract.local_mcp_forge_worker_fingerprint()
 
         @staticmethod
         def runtime_alive() -> bool:
@@ -562,6 +568,13 @@ def test_stdio_mcp_releases_shared_brain_when_forge_exits(
         def release(self) -> None:
             nonlocal released
             released = True
+
+    def start_docs_worker(env: dict[str, str], *, workspace_root: Path) -> tuple[SimpleNamespace, str]:
+        _ = workspace_root
+        assert env["CU_FORGE_LOCAL_MCP_WORKER_CONTRACT"] == FakeLease.worker_contract
+        return docs_worker, "active"
+
+    monkeypatch.setattr(mcp, "_start_docs_worker", start_docs_worker)
 
     monkeypatch.setattr(
         mcp_brain_runtime,

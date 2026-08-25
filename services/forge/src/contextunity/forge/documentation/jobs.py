@@ -218,10 +218,12 @@ def register_documentation_jobs(
             repository.bind_plan(claim, plan_digest=plan_digest, items_total=len(operations))
         except ForgeJobConflictError as error:
             raise ForgeJobHandlerError("operation_set_changed", retryable=False) from error
-        completed = failed = operation_index = 0
+        completed = claim["items_completed"]
+        failed = claim["items_failed"]
+        position = completed + failed
         replayed_same_plan = False
-        while operation_index < len(operations):
-            operation = operations[operation_index]
+        while position < len(operations):
+            operation = operations[position]
             try:
                 repository.assert_claim_active(claim)
                 if operation["operation"] == "delete":
@@ -231,6 +233,7 @@ def register_documentation_jobs(
                 else:
                     await _upsert(operation, workspace, claim=claim, repository=repository)
                 completed += 1
+                position += 1
             except ForgeJobHandlerError as error:
                 if error.error_code == "source_revision_changed":
                     latest_operations = await asyncio.to_thread(_operations, claim, workspace)
@@ -252,19 +255,18 @@ def register_documentation_jobs(
                                 "source_revision_changed", retryable=True
                             ) from error
                         replayed_same_plan = True
-                        operations, operation_index = latest_operations, 0
-                        completed = max(completed, claim["items_completed"])
-                        failed = max(failed, claim["items_failed"])
+                        operations = latest_operations
                         continue
                     return
                 if error.retryable or error.error_code == "brain_stale_source_revision":
                     raise
                 failed += 1
+                position += 1
                 repository.update_progress(
                     claim,
                     items_total=len(operations),
-                    items_completed=max(completed, claim["items_completed"]),
-                    items_failed=max(failed, claim["items_failed"]),
+                    items_completed=completed,
+                    items_failed=failed,
                 )
                 if operation["operation"] == "delete":
                     raise
@@ -272,10 +274,9 @@ def register_documentation_jobs(
             repository.update_progress(
                 claim,
                 items_total=len(operations),
-                items_completed=max(completed, claim["items_completed"]),
-                items_failed=max(failed, claim["items_failed"]),
+                items_completed=completed,
+                items_failed=failed,
             )
-            operation_index += 1
         if failed:
             raise ForgeJobHandlerError("documentation_item_failed", retryable=False)
         repository.update_progress(

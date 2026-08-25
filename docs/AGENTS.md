@@ -32,6 +32,7 @@ for Forge MCP runtime, `_doc`, queue, CLI, and staleness work.
 | `session_checkpoint` | STDIO | Refresh changed Code Map and documentation once per Git changed set |
 | `get_workspace_job_status` | STDIO | Inspect one durable workspace-maintenance job |
 | `subscribe_workspace_job` / `read_workspace_job_events` / `acknowledge_workspace_job_events` | STDIO | Consume bounded resumable workspace-job events |
+| `worktree` | STDIO | List or initialize same-common-dir worktree manifests, compare two persisted Code Map snapshots, or purge one admitted orphan worktree cache. This stdio-only tool never mutates Git or refreshes a Code Map. |
 
 `list_docs`, full-corpus stats, source discovery, lint, and tests are not Forge
 MCP tools.

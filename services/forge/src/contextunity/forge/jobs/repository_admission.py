@@ -18,7 +18,8 @@ from .contracts import (
     SuccessorReplacementResult,
 )
 from .errors import (
-    ForgeJobCapacityError, ForgeJobConflictError,
+    ForgeJobCapacityError,
+    ForgeJobConflictError,
     ForgeJobHandlerError,
     ForgeJobInvalidArgumentError,
 )
@@ -39,8 +40,10 @@ from .repository_storage import RepositoryStorageMixin
 
 
 def _ready_at(now: float, first_requested_at: float, policy: EnqueuePolicy) -> float:
-    return now if policy.immediately_eligible else min(
-        first_requested_at + policy.max_delay_seconds, now + policy.quiet_delay_seconds
+    return (
+        now
+        if policy.immediately_eligible
+        else min(first_requested_at + policy.max_delay_seconds, now + policy.quiet_delay_seconds)
     )
 
 
@@ -109,7 +112,9 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                 raise ForgeJobCapacityError()
             if workspace_purge_instance_token is not None:
                 payload = build_workspace_purge_payload_from_latest_active_receipts(
-                    connection, workspace=workspace_id, instance_token=workspace_purge_instance_token,
+                    connection,
+                    workspace=workspace_id,
+                    instance_token=workspace_purge_instance_token,
                     receipt_from_row=_receipt_from_row,
                 )
             encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
@@ -303,8 +308,11 @@ class RepositoryAdmissionMixin(RepositoryStorageMixin):
                 "AND revision=? AND state IN ('queued','running') AND job_id<>? "
                 "ORDER BY sequence DESC LIMIT 1",
                 (
-                    claim["workspace_id"], claim["kind"], claim["resource_key"],
-                    revision, claim["job_id"],
+                    claim["workspace_id"],
+                    claim["kind"],
+                    claim["resource_key"],
+                    revision,
+                    claim["job_id"],
                 ),
             ).fetchone()
             if existing is not None:

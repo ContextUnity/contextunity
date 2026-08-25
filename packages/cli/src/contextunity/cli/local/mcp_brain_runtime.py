@@ -41,6 +41,7 @@ class BrainLease:
     runtime_dir: Path
     started: bool
     write_contract: str = _contract.WRITE_CONTRACT_UNAVAILABLE
+    worker_contract: str = _contract.WRITE_CONTRACT_UNAVAILABLE
     write_enabled: bool = False
     _owned_process: _contract.Process | None = None
     _owned_process_identity: str | None = None
@@ -62,7 +63,11 @@ class BrainLease:
         try:
             with _runtime_files.RuntimeLock(_state.lock_path(self.endpoint, runtime_dir=self.runtime_dir)):
                 state = _state.read_state(state_path)
-                if state is None or self.lease_id not in state["leases"] or not _state.managed_process_is_current(state):
+                if (
+                    state is None
+                    or self.lease_id not in state["leases"]
+                    or not _state.managed_process_is_current(state)
+                ):
                     return False
             reachable, _detail = check_endpoint_reachable(self.endpoint)
             return reachable
@@ -140,6 +145,9 @@ def acquire_brain_lease(
     fingerprint = _contract.runtime_fingerprint()
     if fingerprint == _contract.WRITE_CONTRACT_UNAVAILABLE:
         raise RuntimeError("Local MCP persisted document contract is unavailable")
+    worker_contract = _contract.local_mcp_forge_worker_fingerprint()
+    if worker_contract == _contract.WRITE_CONTRACT_UNAVAILABLE:
+        raise RuntimeError("Local MCP Forge worker contract is unavailable")
     _process.validate_brain_env_overrides(brain_env_overrides)
     _runtime_files.ensure_secure_runtime_dir(runtime_dir)
     state_path = _state.runtime_state_path(endpoint, runtime_dir=runtime_dir)
@@ -155,6 +163,7 @@ def acquire_brain_lease(
         "process_identity": borrower_identity,
         "client_name": _state.process_name(borrower_pid),
         "write_contract": fingerprint,
+        "worker_contract": worker_contract,
         "acquired_order": 0,
     }
 
@@ -268,6 +277,7 @@ def acquire_brain_lease(
         runtime_dir=runtime_dir,
         started=started,
         write_contract=fingerprint,
+        worker_contract=worker_contract,
         write_enabled=write_enabled,
         _owned_process=started_process,
         _owned_process_identity=started_process_identity,

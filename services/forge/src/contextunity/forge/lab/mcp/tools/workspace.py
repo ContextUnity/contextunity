@@ -278,7 +278,7 @@ def register(mcp: FastMCP) -> None:
         title="Manage Local Worktree Evidence",
         description=(
             "List or initialize same-common-dir worktree manifests, compare two persisted "
-            "Code Map snapshots, or purge one admitted orphan worktree. "
+            "Code Map snapshots, or purge one admitted orphan worktree cache. "
             "This stdio-only tool never mutates Git or refreshes a Code Map."
         ),
         tags={"local", "worktree", "query"},

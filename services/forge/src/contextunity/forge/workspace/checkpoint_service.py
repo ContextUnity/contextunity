@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+from threading import RLock
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from pydantic import Field
 
@@ -31,6 +33,8 @@ from .constants import (
 from .contracts import SessionCheckpointReceipt
 from .identity import workspace_lock
 from .runtime import _workspace
+
+_CHECKPOINT_THREAD_LOCK = RLock()
 
 
 def session_checkpoint(
@@ -71,9 +75,11 @@ def session_checkpoint(
         refresh_docs=refresh_docs,
         include_untracked=include_untracked,
     )
-    consumer_key = f"checkpoint:{request_fingerprint[:32]}"
+    # The fingerprint keeps observation associated with the durable request; the
+    # fixed-width call nonce keeps each checkpoint invocation's cursor private.
+    consumer_key = f"checkpoint:{request_fingerprint[:32]}:{uuid4().hex}"
 
-    with workspace_lock(workspace):
+    with _CHECKPOINT_THREAD_LOCK, workspace_lock(workspace):
         receipt_path = _receipt_path(workspace, request_fingerprint)
         if prior := _load_receipt(receipt_path):
             return _refresh_checkpoint_projection(

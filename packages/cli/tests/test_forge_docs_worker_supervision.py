@@ -266,12 +266,12 @@ def test_local_jobs_worker_activates_forge_local_config(
     monkeypatch.setattr("contextunity.forge.jobs.worker.run_worker", run_worker)
     monkeypatch.setattr(
         forge_jobs_worker,
-        "require_inherited_local_mcp_write_contract",
+        "require_inherited_local_mcp_worker_contract",
         lambda: expected_contract,
     )
     monkeypatch.setattr(
         forge_jobs_worker,
-        "runtime_write_contract_fingerprint",
+        "local_mcp_forge_worker_fingerprint",
         lambda: expected_contract,
     )
     monkeypatch.setenv("FORGE_DOCS_SERVICE_BEARER", "bounded-writer")
@@ -324,12 +324,12 @@ def test_local_jobs_worker_guard_detects_loaded_source_drift(
     fingerprints = iter((expected_contract, f"sha256:{'b' * 64}"))
     monkeypatch.setattr(
         forge_jobs_worker,
-        "require_inherited_local_mcp_write_contract",
+        "require_inherited_local_mcp_worker_contract",
         lambda: expected_contract,
     )
     monkeypatch.setattr(
         forge_jobs_worker,
-        "runtime_write_contract_fingerprint",
+        "local_mcp_forge_worker_fingerprint",
         lambda: next(fingerprints),
     )
     guard = forge_jobs_worker.LocalForgeJobsWorkerGuard(

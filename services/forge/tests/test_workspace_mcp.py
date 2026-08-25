@@ -511,7 +511,9 @@ async def test_stdio_heavy_workspace_cancellation_holds_capacity_until_cleanup(
             while True:
                 try:
                     lease = McpCapacityAdmission(
-                        CapacitySettings(runtime_dir, global_limit=2, heavy_limit=1, long_poll_limit=1)
+                        CapacitySettings(
+                            runtime_dir, global_limit=2, heavy_limit=1, long_poll_limit=1
+                        )
                     ).acquire(tool_name)
                 except ForgeMcpCapacityError:
                     if time.monotonic() >= deadline:
@@ -568,11 +570,7 @@ def _assert_accepted_documentation_receipt(
     from contextunity.forge.jobs.contracts import DOCS_REFRESH_KIND
 
     documentation = receipt.documentation
-    jobs = [
-        job
-        for job in receipt.jobs
-        if job.kind == DOCS_REFRESH_KIND
-    ]
+    jobs = [job for job in receipt.jobs if job.kind == DOCS_REFRESH_KIND]
     workspace = tools.current_workspace()
     repository = open_job_repository(workspace)
     assert documentation.job_ids == [job.job_id for job in jobs]
@@ -2253,7 +2251,11 @@ def test_ast_grep_broad_root_prunes_blocked_dependencies_and_keeps_shield_source
     _build_code_map_for_test(tools)
 
     def assert_snapshot(
-        command: list[str], *, cwd: Path, timeout_seconds: int, check: Callable[[], None] | None = None
+        command: list[str],
+        *,
+        cwd: Path,
+        timeout_seconds: int,
+        check: Callable[[], None] | None = None,
     ) -> tuple[bytes, bytes]:
         assert check is not None
         check()
@@ -2675,9 +2677,10 @@ def test_ast_grep_no_match_exit_is_an_empty_success(
     process = _FakeAstGrepProcess(return_code=1)
     monkeypatch.setattr(ast_search.subprocess, "Popen", lambda *_args, **_kwargs: process)
 
-    assert ast_search._run_ast_grep(
-        ["ast-grep", "run"], cwd=workspace, timeout_seconds=1
-    ) == (b"", b"")
+    assert ast_search._run_ast_grep(["ast-grep", "run"], cwd=workspace, timeout_seconds=1) == (
+        b"",
+        b"",
+    )
 
 
 def test_ast_grep_oversized_stderr_rejects_without_partial_success(
@@ -3256,6 +3259,7 @@ def test_session_checkpoint_converts_typed_code_map_failure_to_blocker(
     source.parent.mkdir(parents=True)
     source.write_text("def sample() -> str:\n    return 'ok'\n", encoding="utf-8")
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
+
     def queue_checkpoint_code_map(
         local_workspace: LocalWorkspace,
         *,
@@ -3521,8 +3525,8 @@ def test_session_checkpoint_projects_code_map_enqueue_status_race(
     workspace: Path, monkeypatch: pytest.MonkeyPatch, durable_state: str, terminal_state: str
 ) -> None:
     from contextunity.forge.workspace import checkpoint_service
-    from contextunity.forge.workspace.code_map import refresh_job
     from contextunity.forge.workspace import service as tools
+    from contextunity.forge.workspace.code_map import refresh_job
 
     source = workspace / "services" / "demo" / "example.py"
     source.parent.mkdir(parents=True)
@@ -3573,8 +3577,8 @@ def test_session_checkpoint_blocks_inconsistent_code_map_durable_receipt(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from contextunity.forge.workspace import checkpoint_service
-    from contextunity.forge.workspace.code_map import refresh_job
     from contextunity.forge.workspace import service as tools
+    from contextunity.forge.workspace.code_map import refresh_job
 
     source = workspace / "services" / "demo" / "example.py"
     source.parent.mkdir(parents=True)
@@ -4368,9 +4372,7 @@ def test_worktree_init_replacement_generation_fails_before_cache_or_manifest_wri
     sibling = workspace.parent / "sibling"
     sibling.mkdir()
     common_dir = workspace / ".git"
-    monkeypatch.setattr(
-        identity, "run_git", _same_common_dir_git((workspace, sibling), common_dir)
-    )
+    monkeypatch.setattr(identity, "run_git", _same_common_dir_git((workspace, sibling), common_dir))
     monkeypatch.setattr(tools, "get_config", lambda: _config(workspace))
     current = tools.current_workspace()
     expected_cache = (
@@ -4850,6 +4852,7 @@ async def test_worktree_mcp_registration_rejects_malformed_fields_before_service
     from pydantic import ValidationError
 
     calls: list[dict[str, object]] = []
+
     def worktree(**kwargs: object) -> object:
         calls.append(kwargs)
         return {"action": "list", "worktrees": []}

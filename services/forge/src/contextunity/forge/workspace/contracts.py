@@ -24,14 +24,25 @@ from contextunity.forge.workspace.worktree_contracts import (
 )
 
 __all__ = [
-    "SnapshotDiffSummary", "SnapshotFingerprint", "WorktreeDiffResponse",
-    "WorktreeEntry", "WorktreeInitResponse", "WorktreeListResponse", "WorktreePurgeResponse",
-    "WorktreeRequest", "WorktreeResponse", "WorktreeStore",
-    "_ChangedPath", "_DocumentationQueueOperation",
+    "SnapshotDiffSummary",
+    "SnapshotFingerprint",
+    "WorktreeDiffResponse",
+    "WorktreeEntry",
+    "WorktreeInitResponse",
+    "WorktreeListResponse",
+    "WorktreePurgeResponse",
+    "WorktreeRequest",
+    "WorktreeResponse",
+    "WorktreeStore",
+    "_ChangedPath",
+    "_DocumentationQueueOperation",
 ]
 
+
 class _StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
 CodeMapIndexState = Literal["current", "stale", "missing", "invalid"]
 
 _SELECTOR_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"

@@ -1051,6 +1051,7 @@ async def test_three_stdio_clients_share_twelve_slots_and_survive_thirteenth_rej
             for client_index in range(3)
             for call_index in range(4)
         ]
+
         async def held_call(client_index: int, call_id: str):
             deadline = time.monotonic() + 5
             while True:

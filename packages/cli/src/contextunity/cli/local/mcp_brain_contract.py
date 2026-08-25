@@ -16,6 +16,7 @@ class LeaseRecord(TypedDict):
     pid: int
     process_identity: str
     write_contract: NotRequired[str]
+    worker_contract: NotRequired[str]
     client_name: NotRequired[str]
     acquired_order: NotRequired[int]
 
@@ -99,6 +100,16 @@ def runtime_fingerprint() -> str:
         return WRITE_CONTRACT_UNAVAILABLE
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+
+def local_mcp_forge_worker_fingerprint() -> str:
+    """Return the semantic token required by one local Forge jobs-worker lease."""
+    try:
+        from contextunity.forge.mcp.write_contract import local_mcp_forge_worker_fingerprint as worker_fingerprint
+
+        return worker_fingerprint()
+    except Exception:
+        return WRITE_CONTRACT_UNAVAILABLE
 
 
 def runtime_write_contract_fingerprint() -> str:

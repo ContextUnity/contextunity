@@ -35,6 +35,8 @@ def enclosing_symbols(
         )
     except (OSError, LocalEvidenceUnavailableError):
         return "stale", "", [None] * len(coordinates)
+    if not database.is_file():
+        return "missing", "", [None] * len(coordinates)
     results: list[JsonDict | None] = []
     try:
         with code_map_verification.database_connection(workspace) as (connection, _generation):

@@ -34,6 +34,8 @@ from .workspace_manifest import (  # isort: skip
 )
 
 GitOutputLimitError = _workspace_git.GitOutputLimitError
+
+
 def run_git(
     root: Path,
     *args: str,
@@ -275,11 +277,17 @@ def workspace_instance_is_current(workspace: LocalWorkspace) -> bool:
 
 
 @contextmanager
-def workspace_lock(workspace: LocalWorkspace) -> Generator[None]:
+def workspace_lock(
+    workspace: LocalWorkspace, *, directory_fd: int | None = None
+) -> Generator[None]:
     """Serialize publication of workspace-derived cache artifacts."""
     import fcntl
 
-    directory = _open_directory(workspace.cache_dir)
+    directory = (
+        os.open(f"/proc/self/fd/{directory_fd}/.", os.O_RDONLY | os.O_CLOEXEC | os.O_DIRECTORY)
+        if directory_fd is not None
+        else _open_directory(workspace.cache_dir)
+    )
     descriptor = -1
     locked = False
     try:

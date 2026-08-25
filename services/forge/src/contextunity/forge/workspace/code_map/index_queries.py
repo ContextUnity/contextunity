@@ -58,6 +58,7 @@ def explain(
         profile=profile,
     )
 
+
 __all__ = [
     "MAX_DISCOVERY_TERMS",
     "MAX_GRAPH_NODES",

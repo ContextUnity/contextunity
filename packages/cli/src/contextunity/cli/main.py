@@ -39,6 +39,7 @@ app = typer.Typer(
 )
 console = Console()
 
+
 @dataclass
 class CliContext:
     """Mutable state shared across Typer subcommands."""
@@ -48,8 +49,10 @@ class CliContext:
 
 _CLI_STATE = CliContext()
 
+
 def _cli_context(_ctx: typer.Context) -> CliContext:
     return _CLI_STATE
+
 
 @app.command()
 def version() -> None:
@@ -57,6 +60,7 @@ def version() -> None:
     from contextunity.cli import __version__
 
     console.print(f"ContextUnity CLI v{__version__}")
+
 
 @app.callback()
 def main_callback(
@@ -76,7 +80,9 @@ def main_callback(
         reset_cli_config()
         reset_core_config()
 
+
 logger = get_contextunit_logger(__name__)
+
 
 @app.command()
 def up(
@@ -118,11 +124,13 @@ def up(
         console.print(f"[red]Error: Unknown target: {target}. Valid targets are 'local' or 'stack:*'.[/red]")
         raise typer.Exit(1)
 
+
 local_app = typer.Typer(help="Manage the local zero-infra platform.")
 app.add_typer(local_app, name="local")
 local_app.add_typer(local_auth_app, name="auth")
 local_app.add_typer(local_data_app)
 local_app.add_typer(local_mcp_app)
+
 
 @local_app.command("init")
 def local_init_command(
@@ -155,6 +163,7 @@ def local_init_command(
 
     console.print("\n[bold cyan]Next:[/bold cyan] [bold]contextunity local up[/bold]")
 
+
 @local_app.command("up")
 def local_up_command(
     profile: Annotated[
@@ -164,6 +173,7 @@ def local_up_command(
 ) -> None:
     """Start the fully local, foreground platform supervisor."""
     _local_up(profile=profile)
+
 
 def _local_up(*, profile: str | None = None) -> None:
     """Run the foreground supervisor after preparing only its selected credential profile."""
@@ -188,10 +198,12 @@ def _local_up(*, profile: str | None = None) -> None:
     except KeyboardInterrupt:
         pass  # Handled inside supervisor
 
+
 def _local_systemd_profile(profile: str | None) -> str:
     from contextunity.core.config import resolve_operator_profile
 
     return profile or resolve_operator_profile(default="local")
+
 
 @local_app.command("start")
 def local_start_command(
@@ -207,6 +219,7 @@ def local_start_command(
         raise typer.Exit(1) from exc
     console.print(f"[green]Started {unit}[/green]")
 
+
 @local_app.command("status")
 def local_status_command(
     profile: Annotated[str | None, typer.Option("--profile", help="Local operator profile instance.")] = None,
@@ -220,6 +233,7 @@ def local_status_command(
         console.print(f"[red]Local status rejected:[/red] {exc}")
         raise typer.Exit(1) from exc
     console.print(state)
+
 
 @local_app.command("stop")
 def local_stop_command(
@@ -235,6 +249,7 @@ def local_stop_command(
         console.print(f"[red]Local stop rejected:[/red] {exc}")
         raise typer.Exit(1) from exc
     console.print(f"[green]Stopped local profile {unit_profile}[/green]")
+
 
 @app.command()
 def tui(
@@ -257,6 +272,7 @@ def tui(
         console.print(f"[red]TUI target rejected:[/red] {exc}")
         raise typer.Exit(1) from exc
     run_tui(target)
+
 
 @app.command()
 def status(
@@ -322,6 +338,7 @@ def status(
                 color = "green" if ok else "yellow"
                 console.print(f"- [{color}]{name}[/{color}] {display_endpoint} ({detail})")
 
+
 @app.command("contracts")
 def contracts(
     json: Annotated[bool, typer.Option("--json", help="Output contracts in JSON format.")] = False,
@@ -375,6 +392,7 @@ def contracts(
         console.print(f"  local parity: {'yes' if contract.local_parity else 'no'}")
         console.print(f"  failure: {contract.failure_behavior}")
         console.print(f"  phase: {contract.phase}")
+
 
 app.add_typer(config_app, name="config")
 

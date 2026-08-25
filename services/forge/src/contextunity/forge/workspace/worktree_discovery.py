@@ -86,9 +86,7 @@ def discover_workspaces(
     )
     identities: dict[Path, tuple[CommonDirectoryIdentity, str, str]] = {}
     for root in roots:
-        git_root = Path(
-            git_runner(root, "rev-parse", "--show-toplevel").decode().strip()
-        ).resolve()
+        git_root = Path(git_runner(root, "rev-parse", "--show-toplevel").decode().strip()).resolve()
         if git_root != root:
             raise ConfigurationError("Git worktree discovery returned a non-canonical root")
         common_dir_identity, legacy_id, instance_token = workspace_identity(root)
@@ -129,34 +127,46 @@ def discover_workspaces(
                     ) from error
                 try:
                     metadata = _workspace_manifest.validate_cache_directory(descriptor)
+                    if tombstone:
+                        if stat.S_IMODE(metadata.st_mode) != 0o700:
+                            raise ConfigurationError("Forge workspace purge tombstone is unsafe")
+                        continue
+                    name = entry.name
+                    if len(name) != 24 or not all(
+                        character in "0123456789abcdef" for character in name
+                    ):
+                        raise ConfigurationError("Forge workspace cache identity is invalid")
+                    try:
+                        os.stat(
+                            _workspace_manifest.WORKSPACE_MANIFEST_NAME,
+                            dir_fd=descriptor,
+                            follow_symlinks=False,
+                        )
+                    except FileNotFoundError:
+                        continue
+                    manifest = _workspace_manifest.read_workspace_manifest_from_descriptor(
+                        descriptor, name
+                    )
+                    current_metadata = os.stat(
+                        entry.name, dir_fd=parent_descriptor, follow_symlinks=False
+                    )
+                    if (current_metadata.st_dev, current_metadata.st_ino) != (
+                        metadata.st_dev,
+                        metadata.st_ino,
+                    ):
+                        raise ConfigurationError(
+                            "Forge workspace cache directory was replaced during manifest read"
+                        )
+                    cache_dir = cache_parent / name
+                    if manifest.workspace_id != name or manifest.root in manifests_by_root:
+                        raise ConfigurationError("Forge workspace manifest identity is ambiguous")
+                    if manifest.common_dir_identity != current.common_dir_identity:
+                        raise ConfigurationError(
+                            "Forge workspace manifest belongs to a foreign repository"
+                        )
+                    manifests_by_root[manifest.root] = (manifest, cache_dir)
                 finally:
                     os.close(descriptor)
-                cache_dir = cache_parent / entry.name
-                if tombstone:
-                    if stat.S_IMODE(metadata.st_mode) != 0o700:
-                        raise ConfigurationError("Forge workspace purge tombstone is unsafe")
-                    continue
-                name = entry.name
-                if len(name) != 24 or not all(
-                    character in "0123456789abcdef" for character in name
-                ):
-                    raise ConfigurationError("Forge workspace cache identity is invalid")
-                manifest_path = cache_dir / _workspace_manifest.WORKSPACE_MANIFEST_NAME
-                marker_path = cache_dir / ".workspace-instance"
-                if not manifest_path.exists() and not manifest_path.is_symlink():
-                    if marker_path.exists() or marker_path.is_symlink():
-                        raise ConfigurationError("Forge legacy workspace cache lacks a manifest")
-                    continue
-                manifest = _workspace_manifest.read_workspace_manifest_from_directory(
-                    cache_dir, name
-                )
-                if manifest.workspace_id != name or manifest.root in manifests_by_root:
-                    raise ConfigurationError("Forge workspace manifest identity is ambiguous")
-                if manifest.common_dir_identity != current.common_dir_identity:
-                    raise ConfigurationError(
-                        "Forge workspace manifest belongs to a foreign repository"
-                    )
-                manifests_by_root[manifest.root] = (manifest, cache_dir)
     finally:
         os.close(parent_descriptor)
 

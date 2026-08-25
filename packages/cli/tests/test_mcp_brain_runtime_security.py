@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import multiprocessing
+import signal
 import stat
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -202,11 +205,13 @@ def test_runtime_state_is_private_and_replaces_symlink_without_following_it(tmp_
 def test_final_owner_reaps_exact_process_when_state_is_missing_or_corrupt(
     tmp_path: Path,
     state_payload: str | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from contextunity.cli.local import mcp_brain_process
     from contextunity.cli.local import mcp_brain_runtime as runtime
 
     endpoint = "127.0.0.1:50151"
-    process = _OwnedProcess(7202)
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
     state_path = runtime.runtime_state_path(endpoint, runtime_dir=tmp_path)
     if state_payload is not None:
         tmp_path.mkdir(mode=0o700, exist_ok=True)
@@ -221,15 +226,30 @@ def test_final_owner_reaps_exact_process_when_state_is_missing_or_corrupt(
         _owned_process_identity="owned-process",
     )
 
-    if state_payload is None:
-        lease.release()
-    else:
-        with pytest.raises(RuntimeError, match="runtime state is invalid"):
-            lease.release()
-        assert state_path.read_text(encoding="utf-8") == state_payload
+    original_wait = process.wait
 
-    assert process.terminated
-    assert process.waited
+    def short_wait(timeout: float | None = None) -> int:
+        _ = timeout
+        return original_wait(timeout=0.2)
+
+    def missing_process_identity(_pid: int) -> None:
+        return None
+
+    monkeypatch.setattr(mcp_brain_process, "process_identity", missing_process_identity)
+    monkeypatch.setattr(process, "wait", short_wait)
+    try:
+        if state_payload is None:
+            lease.release()
+        else:
+            with pytest.raises(RuntimeError, match="runtime state is invalid"):
+                lease.release()
+            assert state_path.read_text(encoding="utf-8") == state_payload
+
+        assert process.returncode == -signal.SIGTERM
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=5)
 
 
 def test_transient_unreachable_managed_brain_with_live_leases_is_not_replaced(
@@ -247,10 +267,11 @@ def test_transient_unreachable_managed_brain_with_live_leases_is_not_replaced(
 
     endpoint = "127.0.0.1:50151"
     state_path = runtime.runtime_state_path(endpoint, runtime_dir=tmp_path)
+    current_document_contract = mcp_brain_contract.runtime_fingerprint()
     state = mcp_brain_contract.RuntimeState(
         schema=2,
         endpoint=endpoint,
-        fingerprint="current",
+        fingerprint=current_document_contract,
         capacity={"global_limit": 12, "heavy_limit": 2, "long_poll_limit": 4},
         pid=7203,
         process_identity="proc-7203",
@@ -258,7 +279,8 @@ def test_transient_unreachable_managed_brain_with_live_leases_is_not_replaced(
             "live": {
                 "pid": 7204,
                 "process_identity": "proc-7204",
-                "write_contract": "current",
+                "write_contract": current_document_contract,
+                "worker_contract": mcp_brain_contract.local_mcp_forge_worker_fingerprint(),
                 "client_name": "pytest",
                 "acquired_order": 1,
             }
@@ -276,7 +298,7 @@ def test_transient_unreachable_managed_brain_with_live_leases_is_not_replaced(
     )
     mcp_brain_state.write_state(state_path, state)
     stops: list[int] = []
-    monkeypatch.setattr(mcp_brain_contract, "runtime_fingerprint", lambda: "current")
+    monkeypatch.setattr(mcp_brain_contract, "runtime_fingerprint", lambda: current_document_contract)
     monkeypatch.setattr(mcp_brain_state, "process_identity", lambda pid: f"proc-{pid}")
     monkeypatch.setattr(runtime, "check_endpoint_reachable", lambda _endpoint: (False, "down"))
     monkeypatch.setattr(mcp_brain_process, "stop_managed_process", lambda pid, _identity: stops.append(pid))

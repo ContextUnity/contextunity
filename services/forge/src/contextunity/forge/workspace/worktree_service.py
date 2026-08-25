@@ -3,23 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-import errno
 import hashlib
-import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, ValidationError
 
 from contextunity.forge.config import get_config
-from contextunity.forge.jobs.errors import (
-    ForgeJobCapacityError,
-    ForgeJobHandlerError,
-    ForgeJobStorageError,
-)
+from contextunity.forge.jobs.errors import ForgeJobCapacityError, ForgeJobHandlerError
 from contextunity.forge.jobs.registry import ForgeJobRegistry
-from contextunity.forge.jobs.repository import ForgeJobRepository
 from contextunity.forge.jobs.runner import run_forge_job_once
 from contextunity.forge.jobs.workspace_purge import (
     PURGE_TOTAL_DEADLINE_SECONDS,
@@ -36,11 +30,14 @@ from . import runtime as _runtime
 from . import snapshot_diff as _snapshot_diff
 from .exceptions import LocalEvidenceInvalidArgumentError, LocalEvidenceUnavailableError
 from .identity import (
+    CommonDirectoryIdentity,
     DiscoveredWorkspace,
     discover_workspaces,
     resolve_workspace_root,
     workspace_cache_parent,
 )
+from .purge_admission import acquire_purge_worker_fence, open_tracked_purge_repository
+from .purge_target import admit_orphan_target, revalidate_orphan_target
 from .workspace_manifest import workspace_from_manifest
 from .worktree_contracts import (
     LocalWorkspace,
@@ -60,14 +57,8 @@ def _cache_root() -> Path:
     return Path(getattr(config, "workspace_cache_root", config.local_evidence_cache_root))
 
 
-def _sync_runtime() -> None:
-    _runtime.get_config = get_config
-    _runtime._cache_root = _cache_root
-
-
 def _workspace() -> LocalWorkspace:
-    _sync_runtime()
-    return _runtime._workspace()
+    return _runtime.workspace_for_config(get_config())
 
 
 def _worktree_entry(record: DiscoveredWorkspace) -> WorktreeEntry:
@@ -106,76 +97,12 @@ def _discovered_worktrees() -> tuple[DiscoveredWorkspace, ...]:
     return discover_workspaces(current, cache_root=_cache_root())
 
 
-def _root_is_absent(path: str) -> bool:
-    """Treat only an absent pathname as an orphan; dangling links are live residuals."""
-    try:
-        os.lstat(path)
-    except OSError as error:
-        if error.errno in {errno.ENOENT, errno.ENOTDIR}:
-            return True
-        raise LocalEvidenceUnavailableError("purge target root is unavailable") from error
-    return False
-
-
 def _purge_target(record: DiscoveredWorkspace) -> AdmittedOrphanWorkspace:
-    """Bind an orphan record to the only cache directory its handler may remove."""
-    current = _workspace()
-    target = workspace_from_manifest(_cache_root(), record.workspace_id)
-    if (
-        target.common_dir_identity is None
-        or current.common_dir_identity is None
-        or record.state != "orphaned"
-        or target.workspace_id == current.workspace_id
-        or target.root != record.root
-        or target.common_dir != record.common_dir
-        or target.common_dir_identity != current.common_dir_identity
-        or target.instance_token != record.instance_token
-    ):
-        raise LocalEvidenceInvalidArgumentError("purge requires one orphaned workspace identity")
-    return {
-        "workspace_id": target.workspace_id,
-        "root": str(target.root),
-        "common_dir": str(target.common_dir),
-        "common_dir_device": target.common_dir_identity.device,
-        "common_dir_inode": target.common_dir_identity.inode,
-        "cache_dir": str(target.cache_dir),
-        "instance_token": target.instance_token,
-    }
+    return admit_orphan_target(record, current=_workspace(), cache_root=_cache_root())
 
 
 def _revalidate_orphan_target(target: AdmittedOrphanWorkspace) -> None:
-    """Reject source resurrection or any manifest substitution before destructive effects."""
-    if not _root_is_absent(target["root"]):
-        raise LocalEvidenceInvalidArgumentError("purge target worktree still exists")
-    current = _workspace()
-    if current.common_dir_identity is None or (
-        target["common_dir_device"],
-        target["common_dir_inode"],
-    ) != (current.common_dir_identity.device, current.common_dir_identity.inode):
-        raise LocalEvidenceInvalidArgumentError("purge target repository generation was replaced")
-    record = next(
-        (item for item in _discovered_worktrees() if item.workspace_id == target["workspace_id"]),
-        None,
-    )
-    if (
-        record is None
-        or record.state != "orphaned"
-        or str(record.root) != target["root"]
-        or str(record.common_dir) != target["common_dir"]
-        or record.instance_token != target["instance_token"]
-        or record.cache_dir is None
-        or str(record.cache_dir) != target["cache_dir"]
-    ):
-        raise LocalEvidenceInvalidArgumentError("purge target is no longer an admitted orphan")
-
-
-def _open_tracked_purge_repository(workspace: LocalWorkspace) -> ForgeJobRepository:
-    """Require the orphan's existing, schema-validated receipt inventory before admission."""
-    try:
-        repository = ForgeJobRepository(workspace.cache_dir / "forge-jobs.sqlite3", create=False)
-    except ForgeJobStorageError as error:
-        raise LocalEvidenceInvalidArgumentError("purge target is untracked") from error
-    return repository
+    revalidate_orphan_target(target, current=_workspace(), records=_discovered_worktrees)
 
 
 def _purge_effect_guard() -> None:
@@ -189,16 +116,18 @@ def _purge_effect_guard() -> None:
     require_local_mcp_write_contract()
 
 
-def _finalize_workspace_purge(target: AdmittedOrphanWorkspace, *, job_id: str) -> None:
+def _finalize_workspace_purge(
+    target: AdmittedOrphanWorkspace, *, job_id: str, revalidate: Callable[[], None]
+) -> None:
     """Move a terminal cache into its owner-bound tombstone before cleanup."""
     try:
-        _revalidate_orphan_target(target)
+        revalidate()
         finalize_workspace_purge(
             target,
             cache_parent=workspace_cache_parent(_cache_root()),
             job_id=job_id,
             cleanup_guard=_purge_effect_guard,
-            revalidate=lambda: _revalidate_orphan_target(target),
+            revalidate=revalidate,
             deadline=time.monotonic() + PURGE_TOTAL_DEADLINE_SECONDS,
             cancelled=_code_map_query.workspace_request_cancelled,
         )
@@ -215,6 +144,10 @@ def _purge_workspace(workspace_id: str) -> WorktreePurgeResponse:
         workspace_cache_parent(_cache_root()), workspace_id
     )
     if recovery is not None:
+        recovery_fence = acquire_purge_worker_fence(
+            workspace_cache_parent(_cache_root()) / recovery["tombstone"]
+        )
+        recovered = False
         try:
             resume_workspace_purge_finalization(
                 recovery,
@@ -223,10 +156,15 @@ def _purge_workspace(workspace_id: str) -> WorktreePurgeResponse:
                 deadline=time.monotonic() + PURGE_TOTAL_DEADLINE_SECONDS,
                 cancelled=_code_map_query.workspace_request_cancelled,
             )
+            recovered = True
         except ForgeJobHandlerError as error:
             if error.retryable:
                 raise LocalEvidenceUnavailableError("purge cleanup is retryable") from error
             raise LocalEvidenceInvalidArgumentError("purge cleanup did not complete") from error
+        finally:
+            if not recovered:
+                recovery_fence.discard()
+            recovery_fence.release()
         return WorktreePurgeResponse(
             workspace_id=recovery["workspace_id"], job_id=recovery["job_id"] or ""
         )
@@ -234,55 +172,112 @@ def _purge_workspace(workspace_id: str) -> WorktreePurgeResponse:
     record = next((item for item in records if item.workspace_id == workspace_id), None)
     if record is None:
         raise LocalEvidenceInvalidArgumentError("purge requires an initialized workspace identity")
-    target = _purge_target(record)
-    _revalidate_orphan_target(target)
-    _purge_effect_guard()
-    target_workspace = workspace_from_manifest(_cache_root(), workspace_id)
-    repository = _open_tracked_purge_repository(target_workspace)
-    revision = hashlib.sha256(
-        (
-            f"{target['workspace_id']}\0{target['root']}\0{target['common_dir']}\0"
-            f"{target['common_dir_device']}\0{target['common_dir_inode']}"
-        ).encode()
-    ).hexdigest()
+    if record.cache_dir is None:
+        raise LocalEvidenceInvalidArgumentError("purge requires an initialized workspace identity")
+    cache_before_fence = record.cache_dir.stat(follow_symlinks=False)
+    worker_fence = acquire_purge_worker_fence(record.cache_dir)
+    completed = False
     try:
-        admission = repository.admit_workspace_purge(
+        if worker_fence.directory_identity != (
+            cache_before_fence.st_dev,
+            cache_before_fence.st_ino,
+        ):
+            raise LocalEvidenceInvalidArgumentError("purge target cache was replaced")
+        worker_fence.assert_directory(record.cache_dir)
+        records = _discovered_worktrees()
+        record = next((item for item in records if item.workspace_id == workspace_id), None)
+        if record is None:
+            raise LocalEvidenceInvalidArgumentError(
+                "purge requires an initialized workspace identity"
+            )
+        target = _purge_target(record)
+        target["fenced_cache_dir"] = str(worker_fence.directory_path)
+        target["fenced_cache_fd"] = worker_fence.directory_fd
+        def revalidate_target() -> None:
+            try:
+                worker_fence.assert_directory(Path(target["cache_dir"]))
+            except OSError as error:
+                raise LocalEvidenceInvalidArgumentError(
+                    "purge target cache was replaced"
+                ) from error
+            _revalidate_orphan_target(target)
+
+        def revalidate_orphan(_target: AdmittedOrphanWorkspace) -> None:
+            revalidate_target()
+
+        revalidate_target()
+        _purge_effect_guard()
+        target_workspace = LocalWorkspace(
+            root=Path(target["root"]),
+            workspace_root=Path(target["root"]).parent,
+            cache_dir=Path(target["fenced_cache_dir"]),
             workspace_id=target["workspace_id"],
-            revision=revision,
+            common_dir=Path(target["common_dir"]),
+            common_dir_identity=CommonDirectoryIdentity(
+                path=Path(target["common_dir"]),
+                device=target["common_dir_device"],
+                inode=target["common_dir_inode"],
+            ),
             instance_token=target["instance_token"],
         )
-    except ForgeJobCapacityError as error:
-        raise LocalEvidenceUnavailableError(
-            "purge waits for the target workspace's active job"
-        ) from error
-    registry = ForgeJobRegistry()
-    register_workspace_purge_job(
-        registry,
-        repository,
-        target=target,
-        revalidate_orphan=_revalidate_orphan_target,
-        write_guard=_purge_effect_guard,
-        cancelled=_code_map_query.workspace_request_cancelled,
-    )
-    asyncio.run(
-        run_forge_job_once(
-            repository,
-            target["workspace_id"],
-            registry,
-            owner="forge-mcp-purge",
-            job_id=admission["job_id"],
-            effect_guard=_purge_effect_guard,
+        repository = open_tracked_purge_repository(
+            target_workspace,
+            expected_cache_identity=worker_fence.directory_identity,
+            directory_fd=worker_fence.directory_fd,
         )
-    )
-    status = repository.status(workspace_id=target["workspace_id"], job_id=admission["job_id"])
-    if status["state"] != "succeeded":
-        if status["state"] in {"queued", "running"}:
-            raise LocalEvidenceUnavailableError("purge job is retryable")
-        if status["state"] == "failed" and status["result_code"] == "retry_exhausted":
-            raise LocalEvidenceUnavailableError("purge job exhausted retryable attempts")
-        raise LocalEvidenceInvalidArgumentError("purge job did not complete")
-    _finalize_workspace_purge(target, job_id=admission["job_id"])
-    return WorktreePurgeResponse(workspace_id=target["workspace_id"], job_id=admission["job_id"])
+        revalidate_target()
+        revision = hashlib.sha256(
+            (
+                f"{target['workspace_id']}\0{target['root']}\0{target['common_dir']}\0"
+                f"{target['common_dir_device']}\0{target['common_dir_inode']}\0"
+                f"{target.get('cache_dir_device')}\0{target.get('cache_dir_inode')}"
+            ).encode()
+        ).hexdigest()
+        try:
+            admission = repository.admit_workspace_purge(
+                workspace_id=target["workspace_id"],
+                revision=revision,
+                instance_token=target["instance_token"],
+            )
+        except ForgeJobCapacityError as error:
+            raise LocalEvidenceUnavailableError(
+                "purge waits for the target workspace's active job"
+            ) from error
+        registry = ForgeJobRegistry()
+        register_workspace_purge_job(
+            registry,
+            repository,
+            target=target,
+            revalidate_orphan=revalidate_orphan,
+            write_guard=_purge_effect_guard,
+            cancelled=_code_map_query.workspace_request_cancelled,
+        )
+        asyncio.run(
+            run_forge_job_once(
+                repository,
+                target["workspace_id"],
+                registry,
+                owner="forge-mcp-purge",
+                job_id=admission["job_id"],
+                effect_guard=_purge_effect_guard,
+            )
+        )
+        status = repository.status(workspace_id=target["workspace_id"], job_id=admission["job_id"])
+        if status["state"] != "succeeded":
+            if status["state"] in {"queued", "running"}:
+                raise LocalEvidenceUnavailableError("purge job is retryable")
+            if status["state"] == "failed" and status["result_code"] == "retry_exhausted":
+                raise LocalEvidenceUnavailableError("purge job exhausted retryable attempts")
+            raise LocalEvidenceInvalidArgumentError("purge job did not complete")
+        _finalize_workspace_purge(target, job_id=admission["job_id"], revalidate=revalidate_target)
+        completed = True
+        return WorktreePurgeResponse(
+            workspace_id=target["workspace_id"], job_id=admission["job_id"]
+        )
+    finally:
+        if not completed:
+            worker_fence.discard()
+        worker_fence.release()
 
 
 def worktree(

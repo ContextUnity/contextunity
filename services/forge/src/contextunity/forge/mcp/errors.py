@@ -70,13 +70,21 @@ class ContextUnityMcpErrorMiddleware(Middleware):
     ) -> ToolResult:
         try:
             return await call_next(context)
+        except ToolError as error:
+            typed = _contextunity_error(error)
+            if typed is None:
+                raise
+            raise ToolError(_error_payload(typed)) from None
         except McpError:
             raise
         except Exception as error:
             typed = _contextunity_error(error)
             if typed is None:
-                raise
-            raise ToolError(_error_payload(typed)) from error
+                tool_name = getattr(context.message, "name", "")
+                if isinstance(tool_name, str) and tool_name:
+                    raise ToolError(f"Error calling tool {tool_name!r}") from None
+                raise ToolError("Error calling tool") from None
+            raise ToolError(_error_payload(typed)) from None
 
 
 __all__ = ["ContextUnityMcpErrorMiddleware"]

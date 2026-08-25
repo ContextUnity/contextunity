@@ -9,7 +9,6 @@ import re
 from pathlib import Path
 from typing import Literal, TypedDict
 
-from contextunity.cli.local.mcp_brain_runtime import runtime_write_contract_fingerprint
 from contextunity.cli.local.write_contract_guard import LocalMcpBackgroundWriterGuard
 from contextunity.core.config import get_env
 from contextunity.core.exceptions import ConfigurationError, ContextUnityError
@@ -19,8 +18,17 @@ from contextunity.forge.mcp.write_contract import (
     LOCAL_MCP_RUNTIME_STATE_ENV,
     LocalMcpWriteContractContext,
     McpWriteContractUnavailableError,
-    require_inherited_local_mcp_write_contract,
+    local_mcp_forge_worker_fingerprint,
+    require_inherited_local_mcp_worker_contract,
 )
+
+
+# Compatibility seam for process-supervision tests and downstream launch adapters.
+# Its target remains the lease-local semantic worker-token validator.
+def require_inherited_local_mcp_write_contract() -> str:
+    """Return the inherited lease-local Forge worker token."""
+    return require_inherited_local_mcp_worker_contract()
+
 
 _READINESS_FD_ENV = "CU_FORGE_JOBS_READINESS_FD"
 _READINESS_FRAME_LIMIT = 512
@@ -46,9 +54,7 @@ class _FailureDiagnostic(TypedDict):
 
 def _is_safe_failure_code(value: object) -> bool:
     return (
-        isinstance(value, str)
-        and len(value) <= _FAILURE_CODE_LIMIT
-        and _SAFE_FAILURE_CODE.fullmatch(value) is not None
+        isinstance(value, str) and len(value) <= _FAILURE_CODE_LIMIT and _SAFE_FAILURE_CODE.fullmatch(value) is not None
     )
 
 
@@ -115,8 +121,8 @@ class LocalForgeJobsWorkerGuard(LocalMcpBackgroundWriterGuard):
     def __init__(self, expected_contract: str, *, check_interval_seconds: float = 5.0) -> None:
         super().__init__(
             expected_contract,
-            contract_check=require_inherited_local_mcp_write_contract,
-            source_fingerprint=runtime_write_contract_fingerprint,
+            contract_check=require_inherited_local_mcp_worker_contract,
+            source_fingerprint=local_mcp_forge_worker_fingerprint,
             check_interval_seconds=check_interval_seconds,
         )
 

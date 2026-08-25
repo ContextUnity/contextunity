@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import stat
 from pathlib import Path
@@ -86,6 +87,75 @@ def test_workspace_discovery_rejects_cache_directory_modes_wider_than_0700(
     else:
         with pytest.raises(ConfigurationError, match="cache directory is unsafe"):
             identity.discover_workspaces(current, cache_root=cache_root)
+
+
+def test_worktree_list_ignores_aba_forged_manifest_during_descriptor_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pathname ABA cannot admit a forged manifest while listing worktrees."""
+    from contextunity.forge.workspace import workspace_manifest, worktree_service
+    from contextunity.forge.workspace.worktree_contracts import (
+        WorkspaceManifest,
+        WorktreeListResponse,
+    )
+
+    current, cache_root = _current_workspace(tmp_path, monkeypatch)
+    forged = tmp_path / "forged-cache"
+    displaced = tmp_path / "displaced-cache"
+    original_manifest = current.cache_dir / "workspace-manifest.json"
+    original_manifest_bytes = original_manifest.read_bytes()
+    forged_root = tmp_path / "forged-root"
+    forged_root.mkdir()
+    forged_manifest = json.loads(original_manifest_bytes)
+    forged_manifest["root"] = str(forged_root)
+    forged_manifest["instance_token"] = "forged-instance"
+    forged.mkdir(mode=0o700)
+    (forged / "workspace-manifest.json").write_text(
+        json.dumps(forged_manifest), encoding="utf-8"
+    )
+    (forged / "workspace-manifest.json").chmod(0o600)
+    before = {
+        path.name: path.read_bytes()
+        for path in current.cache_dir.iterdir()
+        if path.is_file()
+    }
+    read_manifest = workspace_manifest.read_workspace_manifest_from_descriptor
+    replaced = False
+
+    def replace_before_descriptor_read(descriptor: int, workspace_id: str) -> WorkspaceManifest:
+        nonlocal replaced
+        current.cache_dir.replace(displaced)
+        forged.replace(current.cache_dir)
+        replaced = True
+        try:
+            return read_manifest(descriptor, workspace_id)
+        finally:
+            current.cache_dir.replace(forged)
+            displaced.replace(current.cache_dir)
+
+    monkeypatch.setattr(
+        workspace_manifest,
+        "read_workspace_manifest_from_descriptor",
+        replace_before_descriptor_read,
+    )
+    monkeypatch.setattr(worktree_service, "_workspace", lambda: current)
+    monkeypatch.setattr(worktree_service, "_cache_root", lambda: cache_root)
+
+    listed = worktree_service.worktree(action="list")
+
+    assert replaced
+    assert isinstance(listed, WorktreeListResponse)
+    assert [(item.root, item.state) for item in listed.worktrees] == [
+        (str(current.root), "active")
+    ]
+    assert str(forged_root) not in {item.root for item in listed.worktrees}
+    assert (current.cache_dir / "workspace-manifest.json").read_bytes() == original_manifest_bytes
+    assert {
+        path.name: path.read_bytes()
+        for path in current.cache_dir.iterdir()
+        if path.is_file()
+    } == before
+    assert not any(path.name.endswith(".purging") for path in current.cache_dir.parent.iterdir())
 
 
 @pytest.mark.parametrize("reader", ("directory", "manifest"))
@@ -241,6 +311,54 @@ def test_workspace_discovery_does_not_retain_identity_git_patch(
 
     assert identity.discover_workspaces(current, cache_root=cache_root)
     assert ("worktree", "list", "--porcelain", "-z") in canonical_calls
+
+
+def test_worktree_list_keeps_legacy_cache_without_manifest_uninitialized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A legacy cache must not block an uninitialized same-common-dir worktree."""
+    from contextunity.core.exceptions import ConfigurationError
+
+    from contextunity.forge.workspace import identity, workspace_git, worktree_service
+    from contextunity.forge.workspace.worktree_contracts import WorktreeListResponse
+
+    root = tmp_path / "current"
+    sibling = tmp_path / "legacy-linked"
+    common_dir = tmp_path / "common"
+    cache_root = tmp_path / "cache"
+    root.mkdir()
+    sibling.mkdir()
+    common_dir.mkdir()
+    monkeypatch.setattr(
+        workspace_git,
+        "run_git",
+        _same_common_dir_runner((root, sibling), common_dir),
+    )
+    current = identity.resolve_workspace_root(root, cache_root=cache_root)
+    legacy_id = hashlib.sha256(f"{sibling}\0{common_dir}".encode()).hexdigest()[:24]
+    legacy_cache = current.cache_dir.parent / legacy_id
+    legacy_cache.mkdir(mode=0o700)
+    marker = legacy_cache / ".workspace-instance"
+    marker.write_text("legacy\n", encoding="utf-8")
+    marker.chmod(0o600)
+    monkeypatch.setattr(worktree_service, "_workspace", lambda: current)
+    monkeypatch.setattr(worktree_service, "_cache_root", lambda: cache_root)
+
+    listed = worktree_service.worktree(action="list")
+
+    assert isinstance(listed, WorktreeListResponse)
+    entries = {entry.root: entry for entry in listed.worktrees}
+    assert entries[str(root)].state == "active"
+    assert entries[str(sibling)].state == "uninitialized"
+    assert not entries[str(sibling)].jobs_store_present
+    assert not entries[str(sibling)].code_map.present
+    assert marker.exists()
+    assert not (legacy_cache / "workspace-manifest.json").exists()
+
+    (legacy_cache / "workspace-manifest.json").symlink_to(root / "outside-manifest")
+
+    with pytest.raises(ConfigurationError, match="Forge workspace manifest is unsafe"):
+        worktree_service.worktree(action="list")
 
 
 def test_workspace_owner_import_boundaries_have_no_facade_cycles() -> None:

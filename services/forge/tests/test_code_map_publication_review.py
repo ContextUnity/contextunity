@@ -303,7 +303,9 @@ async def test_repeated_cancellation_waits_for_publication_fence(
 
     monkeypatch.setattr(refresh_job, "require_local_mcp_write_contract", lambda: None)
     monkeypatch.setattr(refresh_job, "desired_code_map_revision", requested_revision)
-    monkeypatch.setattr(refresh_job.code_map_publication, "build_validate_and_publish_code_map", staged_build)
+    monkeypatch.setattr(
+        refresh_job.code_map_publication, "build_validate_and_publish_code_map", staged_build
+    )
     monkeypatch.setattr(repository, "complete_with_fenced_effect", blocked_complete)
     registry = ForgeJobRegistry()
     refresh_job.register_code_map_refresh_job(registry, repository, workspace)

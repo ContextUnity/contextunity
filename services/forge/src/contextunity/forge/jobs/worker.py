@@ -18,7 +18,7 @@ from contextunity.forge.jobs.registry import ForgeJobRegistry
 from contextunity.forge.jobs.repository import ForgeJobRepository
 from contextunity.forge.jobs.runner import run_forge_job_once
 from contextunity.forge.jobs.runtime import open_job_repository, resolve_job_workspace
-from contextunity.forge.jobs.worker_lock import ForgeWorkerLock
+from contextunity.forge.jobs.worker_lock import ForgeWorkerLock, worker_lock_path
 from contextunity.forge.workspace.code_map.refresh_job import (
     reconcile_terminal_code_map_artifacts,
     register_code_map_refresh_job,
@@ -29,6 +29,8 @@ from contextunity.forge.workspace.identity import (
 )
 
 logger = get_contextunit_logger(__name__)
+
+FORGE_MAINTENANCE_HANDLER_PROTOCOL = "v1"
 
 
 async def run_worker_once(
@@ -46,6 +48,11 @@ async def run_worker_once(
             active_guard is None or active_guard()
         )
 
+    if active_guard is not None and not active_guard():
+        logger.warning(
+            "Forge jobs worker skipped artifact reconciliation after contract replacement"
+        )
+        return False
     reconcile_terminal_code_map_artifacts(job_workspace, job_repository)
 
     if active_guard is None:
@@ -79,6 +86,9 @@ async def run_worker(
     """Drain jobs, reporting startup once and each successful active transition."""
     if not math.isfinite(poll_seconds) or not 0.05 <= poll_seconds <= 60.0:
         raise ValueError("poll_seconds must be between 0.05 and 60")
+    if active_guard is not None and not active_guard():
+        logger.warning("Forge jobs worker stopped before runtime initialization")
+        return
     poll_seconds = min(poll_seconds, get_config().jobs_idle_poll_ms / 1000.0)
     job_workspace = resolve_job_workspace()
     job_repository = open_job_repository(job_workspace)
@@ -86,28 +96,36 @@ async def run_worker(
     register_code_map_refresh_job(job_registry, job_repository, job_workspace)
     register_documentation_jobs(job_registry, job_repository, job_workspace)
     job_owner = f"forge-worker:{os.getpid()}:{uuid.uuid4()}"
-    worker_lock_path = job_workspace.cache_dir / "forge-jobs-worker.lock"
+    lock_path = worker_lock_path(job_workspace.cache_dir)
     worker_lock = (
-        ForgeWorkerLock(worker_lock_path, timeout_seconds=5.0 if once else None)
+        ForgeWorkerLock(lock_path, timeout_seconds=5.0 if once else None)
         if worker_contract is None
         else ForgeWorkerLock(
-            worker_lock_path,
+            lock_path,
             timeout_seconds=5.0 if once else None,
             owner_contract=worker_contract,
         )
     )
     standby_reported = False
     if once:
+        if active_guard is not None and not active_guard():
+            logger.warning("Forge jobs worker stopped before lock acquisition")
+            return
         worker_lock.acquire()
     else:
-        while not worker_lock.try_acquire():
+        while True:
             if active_guard is not None and not active_guard():
                 logger.warning("Forge jobs worker stopped while awaiting its write contract")
                 return
+            if worker_lock.try_acquire():
+                break
             if not workspace_instance_is_current(job_workspace):
                 logger.warning("Forge jobs worker stopped while awaiting its workspace")
                 return
             if readiness is not None and not standby_reported:
+                if active_guard is not None and not active_guard():
+                    logger.warning("Forge jobs worker stopped before standby readiness")
+                    return
                 readiness("standby")
                 standby_reported = True
             await asyncio.sleep(min(poll_seconds, 0.1))
@@ -116,9 +134,18 @@ async def run_worker(
             logger.warning("Forge jobs worker stopped after write-contract replacement")
             return
         job_repository.recover_interrupted(workspace_id=job_workspace.workspace_id)
+        if active_guard is not None and not active_guard():
+            logger.warning("Forge jobs worker stopped after recovery lost its write contract")
+            return
         if on_active is not None:
+            if active_guard is not None and not active_guard():
+                logger.warning("Forge jobs worker stopped before active callback")
+                return
             on_active()
         if readiness is not None and not standby_reported:
+            if active_guard is not None and not active_guard():
+                logger.warning("Forge jobs worker stopped before active readiness")
+                return
             readiness("active")
         while True:
             if not workspace_instance_is_current(job_workspace) or (

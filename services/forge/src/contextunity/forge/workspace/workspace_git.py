@@ -179,9 +179,16 @@ def parse_worktree_porcelain(encoded: bytes) -> tuple[Path, ...]:
         raise ConfigurationError("Git worktree discovery exceeds its byte bound")
     records = encoded.split(b"\0\0")
     roots: list[Path] = []
+    seen_roots: set[Path] = set()
+    bare_seen = False
+    nonempty_record_count = 0
     for record in records:
         if not record:
             continue
+        is_first_record = nonempty_record_count == 0
+        nonempty_record_count += 1
+        if nonempty_record_count > MAX_DISCOVERED_WORKTREES:
+            raise ConfigurationError("Git worktree discovery exceeds its item bound")
         fields = record.split(b"\0")
         if not fields or not fields[0].startswith(b"worktree "):
             raise ConfigurationError("Git worktree porcelain is malformed")
@@ -205,7 +212,13 @@ def parse_worktree_porcelain(encoded: bytes) -> tuple[Path, ...]:
             if key in {b"detached", b"bare"} and separator:
                 raise ConfigurationError("Git worktree porcelain is malformed")
             seen_fields.add(key)
-        if b"HEAD" not in seen_fields:
+        is_bare = b"bare" in seen_fields
+        is_prunable = b"prunable" in seen_fields
+        if is_bare:
+            if bare_seen or not is_first_record or seen_fields != {b"worktree", b"bare"}:
+                raise ConfigurationError("Git worktree porcelain is malformed")
+            bare_seen = True
+        elif b"HEAD" not in seen_fields:
             raise ConfigurationError("Git worktree porcelain is malformed")
         try:
             raw_root = fields[0][len(b"worktree ") :].decode("utf-8")
@@ -214,13 +227,18 @@ def parse_worktree_porcelain(encoded: bytes) -> tuple[Path, ...]:
         path = Path(raw_root)
         if not raw_root or not path.is_absolute():
             raise ConfigurationError("Git worktree path is not canonical")
+        if is_prunable:
+            continue
         try:
             root = path.resolve(strict=True)
         except OSError as error:
             raise ConfigurationError("Git worktree path is unavailable") from error
-        if str(root) != raw_root or root in roots:
+        if str(root) != raw_root or root in seen_roots:
             raise ConfigurationError("Git worktree identity is ambiguous")
-        roots.append(root)
-        if len(roots) > MAX_DISCOVERED_WORKTREES:
+        seen_roots.add(root)
+        if len(seen_roots) > MAX_DISCOVERED_WORKTREES:
             raise ConfigurationError("Git worktree discovery exceeds its item bound")
+        if is_bare:
+            continue
+        roots.append(root)
     return tuple(roots)

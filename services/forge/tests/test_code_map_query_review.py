@@ -83,9 +83,10 @@ def test_public_query_rejects_correlated_snapshot_deletion_before_execution(
         connection.execute("DELETE FROM files WHERE path=?", (path,))
         connection.commit()
         assert connection.execute("PRAGMA quick_check").fetchone() == ("ok",)
-        assert connection.execute(
-            "SELECT value FROM metadata WHERE key='corpus_hash'"
-        ).fetchone() == original_corpus_hash
+        assert (
+            connection.execute("SELECT value FROM metadata WHERE key='corpus_hash'").fetchone()
+            == original_corpus_hash
+        )
 
     assert code_map_query_owner.index_builder.is_current(root, database) is False
     result = service.code_map_query(operation="query", selector="target", refresh="never")
@@ -440,9 +441,8 @@ async def test_cancelled_enclosing_symbols_interrupts_its_owned_connection(
             return self.connection.__exit__(*args)
 
         def execute(self, sql: str, *args: Any, **kwargs: Any) -> Any:
-            if (
-                sql.startswith("SELECT * FROM nodes")
-                and args == (("services/demo/graph.py", 1, 1),)
+            if sql.startswith("SELECT * FROM nodes") and args == (
+                ("services/demo/graph.py", 1, 1),
             ):
                 started.set()
                 return self.connection.execute(
@@ -1013,6 +1013,7 @@ def test_snapshot_store_rejects_active_instance_drift_but_keeps_orphan_snapshot_
     source.write_text("def target() -> None:\n    pass\n", encoding="utf-8")
     _build(service)
     workspace = service.current_workspace()
+
     def replaced_workspace(_workspace: object) -> bool:
         return False
 
@@ -1811,6 +1812,7 @@ def test_public_worktree_list_uses_persisted_snapshot_without_git_or_source_read
 ) -> None:
     """Active and orphan list projections remain persisted-snapshot reads after source drift."""
     from contextunity.forge.workspace import snapshot_diff
+
     root = tmp_path / "workspace"
     root.mkdir()
     service = _prepare_public_service(root, monkeypatch)
@@ -1875,6 +1877,7 @@ def test_public_worktree_diff_uses_persisted_snapshots_without_git_or_source_rea
 ) -> None:
     """A stale active source does not alter descriptor-bound persisted diff admission."""
     from contextunity.forge.workspace import snapshot_diff
+
     root = tmp_path / "workspace"
     root.mkdir()
     service = _prepare_public_service(root, monkeypatch)
@@ -1951,6 +1954,7 @@ def test_public_worktree_list_uses_persisted_inventory_without_reconstruction(
             ),
         ),
     )
+
     def load_workspace(_cache_root: object, _workspace_id: str) -> Any:
         return workspace
 
@@ -1995,6 +1999,7 @@ def test_public_worktree_list_rejects_unknown_or_missing_snapshot_schema_object(
             ),
         ),
     )
+
     def load_workspace(_cache_root: object, _workspace_id: str) -> Any:
         return workspace
 
@@ -2088,9 +2093,7 @@ async def test_cancelled_snapshot_diff_releases_descriptor_resources_for_reuse(
     started = threading.Event()
     read_items = cast(Callable[..., object], getattr(snapshot_compare, "_read_snapshot_items"))
 
-    def blocked_snapshot_items(
-        connection: sqlite3.Connection, *, check: Any = None
-    ) -> Any:
+    def blocked_snapshot_items(connection: sqlite3.Connection, *, check: Any = None) -> Any:
         started.set()
         while not query_owner.workspace_request_cancelled():
             threading.Event().wait(0.01)

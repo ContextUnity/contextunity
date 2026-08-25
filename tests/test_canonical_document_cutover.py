@@ -1,7 +1,7 @@
 """Static release-boundary regressions for the Wave 3 hard cutover."""
 
-import asyncio
 import ast
+import asyncio
 import json
 import os
 import sqlite3
@@ -345,9 +345,7 @@ def test_generated_router_api_matches_typed_terminal_trace_signature() -> None:
     )
     parameters = [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
     annotations = {
-        argument.arg: ast.unparse(argument.annotation)
-        for argument in parameters
-        if argument.annotation is not None
+        argument.arg: ast.unparse(argument.annotation) for argument in parameters if argument.annotation is not None
     }
 
     assert annotations["terminal_snapshot"] == "TerminalTraceSnapshot"

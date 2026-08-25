@@ -8,6 +8,7 @@ remote MCP transport opts into this guard.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import stat
@@ -23,8 +24,10 @@ from contextunity.forge.lab.core.exceptions import ContextForgeLabError
 LOCAL_MCP_RUNTIME_STATE_ENV: Final = "CU_FORGE_LOCAL_MCP_RUNTIME_STATE"
 LOCAL_MCP_LEASE_ID_ENV: Final = "CU_FORGE_LOCAL_MCP_LEASE_ID"
 LOCAL_MCP_WRITE_ENABLED_ENV: Final = "CU_FORGE_LOCAL_MCP_WRITE_ENABLED"
+LOCAL_MCP_WORKER_CONTRACT_ENV: Final = "CU_FORGE_LOCAL_MCP_WORKER_CONTRACT"
 _MAX_PUBLIC_VALUE_LENGTH: Final = 80
 _RUNTIME_STATE_SCHEMA: Final = 2
+_WORKER_CONTRACT_UNAVAILABLE: Final = "unavailable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,6 +251,47 @@ def _context_from_environment() -> LocalMcpWriteContractContext | None:
     return LocalMcpWriteContractContext(runtime_state_path=Path(state_path), lease_id=lease_id)
 
 
+def local_mcp_forge_worker_fingerprint() -> str:
+    """Return the semantic Forge maintenance-worker contract token."""
+    try:
+        from contextunity.core.cell_source import (
+            CELL_SOURCE_COMMAND_SCHEMA,
+            CELL_SOURCE_DELETE_SCHEMA,
+        )
+
+        from contextunity.forge.documentation.models import FORGE_DOCUMENT_RECORD_SCHEMA
+        from contextunity.forge.documentation.normalization import (
+            DOCUMENTATION_NORMALIZATION_PROFILE_ID,
+            DOCUMENTATION_NORMALIZATION_PROFILE_VERSION,
+        )
+        from contextunity.forge.jobs.repository_contract import (
+            FORGE_JOBS_CLAIM_LEASE_PROTOCOL,
+            FORGE_JOBS_SCHEMA,
+        )
+        from contextunity.forge.jobs.worker import FORGE_MAINTENANCE_HANDLER_PROTOCOL
+        from contextunity.forge.workspace.code_map.index_inventory import INDEX_VERSION
+        from contextunity.forge.workspace.code_map.index_schema import SCHEMA_VERSION
+
+        payload = {
+            "code_map_index_version": INDEX_VERSION,
+            "code_map_schema_version": SCHEMA_VERSION,
+            "forge_jobs_claim_lease_protocol": FORGE_JOBS_CLAIM_LEASE_PROTOCOL,
+            "forge_jobs_schema": FORGE_JOBS_SCHEMA,
+            "forge_maintenance_handler_protocol": FORGE_MAINTENANCE_HANDLER_PROTOCOL,
+            "persisted_document_contract": {
+                "cell_source_command_schema": CELL_SOURCE_COMMAND_SCHEMA,
+                "cell_source_delete_schema": CELL_SOURCE_DELETE_SCHEMA,
+                "forge_document_record_schema": FORGE_DOCUMENT_RECORD_SCHEMA,
+                "normalization_profile_id": DOCUMENTATION_NORMALIZATION_PROFILE_ID,
+                "normalization_profile_version": DOCUMENTATION_NORMALIZATION_PROFILE_VERSION,
+            },
+        }
+    except Exception:
+        return _WORKER_CONTRACT_UNAVAILABLE
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+
 def _authorized_contract_hash(context: LocalMcpWriteContractContext) -> str:
     """Validate one explicit local lease context and return its active contract hash."""
     if not context.lease_id:
@@ -282,6 +326,25 @@ def _authorized_contract_hash(context: LocalMcpWriteContractContext) -> str:
     )
 
 
+def _authorized_worker_contract(context: LocalMcpWriteContractContext, inherited_token: str) -> str:
+    """Authorize only the worker token bound to this live private lease."""
+    _authorized_contract_hash(context)
+    state = _private_state(context.runtime_state_path)
+    borrower = _live_lease_records(state).get(context.lease_id)
+    if borrower is None:
+        raise McpWriteContractUnavailableError()
+    lease_token = borrower.get("worker_contract")
+    current_token = local_mcp_forge_worker_fingerprint()
+    if (
+        not isinstance(lease_token, str)
+        or lease_token != inherited_token
+        or current_token == _WORKER_CONTRACT_UNAVAILABLE
+        or lease_token != current_token
+    ):
+        raise McpWriteContractUnavailableError()
+    return current_token
+
+
 def require_local_mcp_write_contract(
     context: LocalMcpWriteContractContext | None = None,
 ) -> str | None:
@@ -305,13 +368,25 @@ def require_inherited_local_mcp_write_contract() -> str:
     return _authorized_contract_hash(local_context)
 
 
+def require_inherited_local_mcp_worker_contract() -> str:
+    """Require the lease-local semantic token before Forge worker activity."""
+    local_context = _context_from_environment()
+    inherited_token = os.environ.get(LOCAL_MCP_WORKER_CONTRACT_ENV, "")
+    if local_context is None or os.environ.get(LOCAL_MCP_WRITE_ENABLED_ENV) != "1":
+        raise McpWriteContractUnavailableError()
+    return _authorized_worker_contract(local_context, inherited_token)
+
+
 __all__ = [
     "LOCAL_MCP_LEASE_ID_ENV",
     "LOCAL_MCP_RUNTIME_STATE_ENV",
+    "LOCAL_MCP_WORKER_CONTRACT_ENV",
     "LOCAL_MCP_WRITE_ENABLED_ENV",
     "LocalMcpWriteContractContext",
     "McpWriteContractMismatchError",
     "McpWriteContractUnavailableError",
+    "local_mcp_forge_worker_fingerprint",
     "require_inherited_local_mcp_write_contract",
+    "require_inherited_local_mcp_worker_contract",
     "require_local_mcp_write_contract",
 ]

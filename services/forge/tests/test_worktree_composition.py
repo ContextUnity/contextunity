@@ -162,9 +162,10 @@ def test_snapshot_diff_rejects_correlated_inventory_deletion_with_original_corpu
         connection.execute("DELETE FROM files WHERE path=?", (path,))
         connection.commit()
         assert connection.execute("PRAGMA quick_check").fetchone() == ("ok",)
-        assert connection.execute(
-            "SELECT value FROM metadata WHERE key='corpus_hash'"
-        ).fetchone() == original_corpus_hash
+        assert (
+            connection.execute("SELECT value FROM metadata WHERE key='corpus_hash'").fetchone()
+            == original_corpus_hash
+        )
 
     with pytest.raises(LocalEvidenceUnavailableError):
         snapshot_diff.snapshot_store(workspace)

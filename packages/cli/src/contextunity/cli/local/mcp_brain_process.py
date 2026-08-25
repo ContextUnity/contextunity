@@ -66,7 +66,6 @@ def wait_until_reachable(endpoint: str, process: Process, *, expected_identity: 
         if reachable:
             return
         time.sleep(0.1)
-    stop_just_started_process(process, expected_identity=expected_identity)
     raise RuntimeError(f"Local Brain did not become reachable at {endpoint}")
 
 
@@ -77,6 +76,46 @@ def _signal_process_group(process_group: int, signum: signal.Signals | int) -> b
     except ProcessLookupError:
         return False
     return True
+
+
+def _signal_owned_process_group(
+    process_group: int,
+    signum: signal.Signals,
+    *,
+    expected_identity: str,
+) -> bool:
+    """Signal a group only while its leader PID is provably the captured process."""
+    observed_identity = process_identity(process_group)
+    if observed_identity is None:
+        return False
+    if observed_identity != expected_identity:
+        raise RuntimeError("Local MCP Brain PID identity changed before process-group termination")
+    return _signal_process_group(process_group, signum)
+
+
+def _signal_owned_leader(
+    leader: Process,
+    signum: signal.Signals,
+    *,
+    expected_identity: str,
+) -> None:
+    """Signal only a live directly owned child or an identity-fenced leader."""
+    if isinstance(leader, subprocess.Popen):
+        if leader.poll() is None:
+            if signum == signal.SIGTERM:
+                leader.terminate()
+            else:
+                leader.kill()
+        return
+    observed_identity = process_identity(leader.pid)
+    if observed_identity is None:
+        return
+    if observed_identity != expected_identity:
+        raise RuntimeError("Local MCP Brain PID identity changed before process-group termination")
+    if signum == signal.SIGTERM:
+        leader.terminate()
+    else:
+        leader.kill()
 
 
 def _wait_for_process_group_exit(
@@ -104,23 +143,27 @@ def _terminate_managed_process_group(
     expected_identity: str,
     leader: Process | None = None,
 ) -> None:
-    """Fence a live PID, then terminate and verify its retained process group."""
-    observed_identity = process_identity(process_group)
-    if observed_identity is not None and observed_identity != expected_identity:
-        raise RuntimeError("Local MCP Brain PID identity changed before process-group termination")
-
-    group_signalled = _signal_process_group(process_group, signal.SIGTERM)
+    """Terminate a retained group, fencing each nonzero signal against PID reuse."""
+    group_signalled = _signal_owned_process_group(
+        process_group,
+        signal.SIGTERM,
+        expected_identity=expected_identity,
+    )
     if not group_signalled and leader is not None:
-        leader.terminate()
+        _signal_owned_leader(leader, signal.SIGTERM, expected_identity=expected_identity)
     if _wait_for_process_group_exit(
         process_group,
         timeout=_PROCESS_GROUP_TERMINATE_GRACE_SECONDS,
         leader=leader,
     ):
         return
-    group_signalled = _signal_process_group(process_group, signal.SIGKILL)
+    group_signalled = _signal_owned_process_group(
+        process_group,
+        signal.SIGKILL,
+        expected_identity=expected_identity,
+    )
     if not group_signalled and leader is not None:
-        leader.kill()
+        _signal_owned_leader(leader, signal.SIGKILL, expected_identity=expected_identity)
     if _wait_for_process_group_exit(
         process_group,
         timeout=_PROCESS_GROUP_KILL_GRACE_SECONDS,

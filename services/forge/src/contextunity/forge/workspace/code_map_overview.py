@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import sqlite3
-from collections import Counter
 from pathlib import PurePosixPath
 
 from contextunity.core.types import JsonDict
 
 from .code_map.index_types import JsonObject
+from .code_map_overview_boundaries import overview_boundaries
+from .code_map_overview_topology import overview_topology
 from .exceptions import LocalEvidenceInvalidArgumentError
+
+_MAX_OVERVIEW_IMPORT_EDGES = 2_048
 
 _PROFILE_EDGES = {
     "runtime": ("calls", "calls_rpc", "handles", "references"),
@@ -29,11 +32,6 @@ _PROFILE_EDGES = {
         "uses_permission",
     ),
 }
-
-
-def _component(path: str) -> str:
-    parts = PurePosixPath(path).parts
-    return "/".join(parts[:2]) if len(parts) >= 2 else path
 
 
 def _directory_scope_sql(prefix: str, alias: str) -> tuple[str, list[object]]:
@@ -187,12 +185,12 @@ def architecture_overview(
         alias="n",
     )
     where = f"WHERE {' AND '.join(scope)}" if scope else ""
-    node_rows = connection.execute(
-        f"SELECT kind, path, is_test FROM nodes n {where} ORDER BY path, kind",
-        scope_values,
-    ).fetchall()
-    kind_counts = Counter(str(row["kind"]) for row in node_rows)
-    component_counts = Counter(_component(str(row["path"])) for row in node_rows)
+    topology = overview_topology(
+        connection,
+        where=where,
+        scope_values=scope_values,
+        limit=limit,
+    )
 
     edge_kinds = _PROFILE_EDGES[profile]
     marks = ",".join("?" for _ in edge_kinds)
@@ -246,73 +244,31 @@ def architecture_overview(
             }
         )
 
-    module_scope_sql = ""
-    module_scope_values: tuple[object, ...] = ()
-    for prefix in (component, path_prefix):
-        if prefix:
-            source_clause, source_values = _directory_scope_sql(prefix, "s")
-            destination_clause, destination_values = _directory_scope_sql(prefix, "d")
-            module_scope_sql += f" AND ({source_clause} OR {destination_clause})"
-            module_scope_values += (*source_values, *destination_values)
     cycle_scope_sql = ""
     if source_class == "production":
         cycle_scope_sql += " AND s.is_test = 0 AND d.is_test = 0"
     elif source_class == "test":
         cycle_scope_sql += " AND s.is_test = 1 AND d.is_test = 1"
-    boundary_rows = connection.execute(
-        f"SELECT e.kind, e.path, e.line, e.evidence, e.confidence, "
-        "s.path AS src_path, d.path AS dst_path, s.is_test AS src_is_test, "
-        "d.is_test AS dst_is_test, s.qualname AS src_qualname, "
-        "d.qualname AS dst_qualname FROM edge_relations e "
-        "JOIN nodes s ON s.id = e.src JOIN nodes d ON d.id = e.dst "
-        f"WHERE e.kind IN ({marks}) AND e.confidence IN ('exact', 'high') " + module_scope_sql + " "
-        "ORDER BY e.path, e.line, e.id",
-        (*edge_kinds, *module_scope_values),
-    ).fetchall()
-    boundaries: list[JsonDict] = []
-    boundary_counts: Counter[tuple[str, str]] = Counter()
-    boundary_evidence_truncated = False
-    for row in boundary_rows:
-        if source_class == "production" and (bool(row["src_is_test"]) or bool(row["dst_is_test"])):
-            continue
-        if source_class == "test" and not (bool(row["src_is_test"]) or bool(row["dst_is_test"])):
-            continue
-        source_component = _component(str(row["src_path"]))
-        target_component = _component(str(row["dst_path"]))
-        if source_component == target_component:
-            continue
-        if component and not (
-            _matches_directory(str(row["src_path"]), component)
-            or _matches_directory(str(row["dst_path"]), component)
-        ):
-            continue
-        if path_prefix and not (
-            _matches_directory(str(row["src_path"]), path_prefix)
-            or _matches_directory(str(row["dst_path"]), path_prefix)
-        ):
-            continue
-        boundary_counts[(source_component, target_component)] += 1
-        if len(boundaries) < limit:
-            boundaries.append(
-                {
-                    "source_component": source_component,
-                    "target_component": target_component,
-                    "kind": str(row["kind"]),
-                    "path": str(row["path"]),
-                    "line": int(row["line"]),
-                    "evidence": str(row["evidence"]),
-                    "confidence": str(row["confidence"]),
-                }
-            )
-        else:
-            boundary_evidence_truncated = True
+    boundary_counts, boundaries, boundary_evidence_truncated = overview_boundaries(
+        connection,
+        edge_kinds=edge_kinds,
+        component=component,
+        path_prefix=path_prefix,
+        source_class=source_class,
+        limit=limit,
+    )
 
-    module_edges = connection.execute(
+    module_probe = connection.execute(
         "SELECT s.qualname, d.qualname, s.path, d.path FROM edge_relations e "
         "JOIN nodes s ON s.id = e.src JOIN nodes d ON d.id = e.dst "
         "WHERE e.kind = 'imports' AND e.confidence IN ('exact', 'high') "
-        "AND s.kind = 'module' AND d.kind = 'module'" + cycle_scope_sql,
+        "AND s.kind = 'module' AND d.kind = 'module'"
+        + cycle_scope_sql
+        + " ORDER BY e.path, e.line, e.id LIMIT ?",
+        (_MAX_OVERVIEW_IMPORT_EDGES + 1,),
     ).fetchall()
+    import_edges_truncated = len(module_probe) > _MAX_OVERVIEW_IMPORT_EDGES
+    module_edges = module_probe[:_MAX_OVERVIEW_IMPORT_EDGES]
     graph: dict[str, set[str]] = {}
     module_paths: dict[str, str] = {}
     for row in module_edges:
@@ -335,7 +291,7 @@ def architecture_overview(
 
     scoped_cycles = [cycle for cycle in all_cycles if cycle_intersects_scope(cycle)]
     cycles = scoped_cycles[:limit]
-    cycles_truncated = len(scoped_cycles) > limit
+    cycles_truncated = import_edges_truncated or _all_cycles_truncated or len(scoped_cycles) > limit
 
     return {
         "scope": {
@@ -344,21 +300,10 @@ def architecture_overview(
             "source_class": source_class or "any",
             "profile": profile,
         },
-        "topology": {
-            "node_count": len(node_rows),
-            "node_kinds": dict(sorted(kind_counts.items())),
-            "components": [
-                {"component": name, "node_count": count}
-                for name, count in component_counts.most_common(limit)
-            ],
-            "component_count": len(component_counts),
-        },
+        "topology": topology,
         "hotspots": hotspots,
         "hotspots_truncated": len(hotspot_rows) > limit,
-        "boundary_counts": [
-            {"source": source, "target": target, "edge_count": count}
-            for (source, target), count in boundary_counts.most_common(limit)
-        ],
+        "boundary_counts": boundary_counts,
         "boundary_evidence": boundaries,
         "boundaries_truncated": boundary_evidence_truncated,
         "dependency_cycles": [

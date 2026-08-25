@@ -344,9 +344,7 @@ async def test_verification_rejects_source_mutation_before_its_final_capture(
             _write(tmp_path, "services/demo/worker.py", "def changed() -> None: pass\n")
         return real_capture(captured_workspace)
 
-    monkeypatch.setattr(
-        code_map_verification, "_captured_generation", mutate_before_final_capture
-    )
+    monkeypatch.setattr(code_map_verification, "_captured_generation", mutate_before_final_capture)
 
     with pytest.raises(LocalEvidenceUnavailableError, match="changed during verification"):
         await code_map_verification.verify(workspace)

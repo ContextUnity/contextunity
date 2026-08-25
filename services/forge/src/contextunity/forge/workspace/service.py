@@ -218,8 +218,7 @@ class RemovalConfigInput(_RemovalForbiddenInput):
         Field(
             pattern=rf"^{_NAME_PATTERN}$",
             description=(
-                "Replacement configuration key; the server derives the internal "
-                "`config:` selector."
+                "Replacement configuration key; the server derives the internal `config:` selector."
             ),
             examples=["forge.removal_proof_enabled"],
         ),

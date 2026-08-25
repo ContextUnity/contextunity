@@ -125,7 +125,6 @@ def _admit_checkpoint_job(
     sequence: int | None = None,
     revision: str | None = None,
 ) -> CheckpointJob:
-    _checkpoint_job_admission.open_job_repository = open_job_repository
     return _checkpoint_job_admission.admit_checkpoint_job(
         workspace,
         job_id=job_id,
@@ -133,6 +132,7 @@ def _admit_checkpoint_job(
         consumer_key=consumer_key,
         sequence=sequence,
         revision=revision,
+        open_repository=open_job_repository,
     )
 
 
