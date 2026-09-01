@@ -21,6 +21,11 @@
   "experimental": {
     "codebase_search": true
   },
+  "permission": {
+    "external_directory": {
+      "$HOME/ContextUnity/projects/traverse/**": "allow"
+    }
+  },
   "plugin": [],
   "agent": {
     "general": {
