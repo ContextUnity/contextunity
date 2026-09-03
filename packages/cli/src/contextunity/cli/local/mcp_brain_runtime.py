@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 import uuid
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -30,6 +31,46 @@ def _stop_owned_process(process: _contract.Process, expected_identity: str | Non
     if expected_identity is None:
         raise RuntimeError("Local MCP Brain owned process identity is unavailable")
     _process.stop_just_started_process(process, expected_identity=expected_identity)
+
+
+def _stop_just_started_process(
+    process: _contract.Process | None,
+    process_identity: str | None,
+) -> None:
+    """Reap only a process that this acquisition started."""
+    if process is None or process_identity is None:
+        return
+    _stop_owned_process(process, process_identity)
+
+
+def _rollback_published_state(
+    runtime_directory: _runtime_files.RuntimeDirectory,
+    state_name: str,
+    published_state_identity: tuple[int, int] | None,
+) -> None:
+    """Remove only a state manifest still owned by the failed acquisition."""
+    if published_state_identity is None:
+        return
+    try:
+        if runtime_directory.unlink_file(state_name, expected_identity=published_state_identity):
+            runtime_directory.fsync()
+    except OSError:
+        pass
+
+
+def _restore_pre_acquisition_state(
+    state_path: Path,
+    state: _contract.RuntimeState,
+    runtime_directory: _runtime_files.RuntimeDirectory,
+    published_state_identity: tuple[int, int],
+) -> None:
+    """Restore and sync an existing runtime manifest only while its failed join remains current."""
+    _state.write_state(
+        state_path,
+        state,
+        runtime_directory=runtime_directory,
+        expected_current_identity=published_state_identity,
+    )
 
 
 @dataclass(slots=True)
@@ -61,14 +102,18 @@ class BrainLease:
             return False
         state_path = _state.runtime_state_path(self.endpoint, runtime_dir=self.runtime_dir)
         try:
-            with _runtime_files.RuntimeLock(_state.lock_path(self.endpoint, runtime_dir=self.runtime_dir)):
-                state = _state.read_state(state_path)
-                if (
-                    state is None
-                    or self.lease_id not in state["leases"]
-                    or not _state.managed_process_is_current(state)
+            with _runtime_files.RuntimeDirectory.open(self.runtime_dir) as runtime_directory:
+                with _runtime_files.RuntimeLock(
+                    _state.lock_path(self.endpoint, runtime_dir=self.runtime_dir),
+                    runtime_directory=runtime_directory,
                 ):
-                    return False
+                    state = _state.read_state(state_path, runtime_directory=runtime_directory)
+                    if (
+                        state is None
+                        or self.lease_id not in state["leases"]
+                        or not _state.managed_process_is_current(state)
+                    ):
+                        return False
             reachable, _detail = check_endpoint_reachable(self.endpoint)
             return reachable
         except BaseException:
@@ -79,41 +124,46 @@ class BrainLease:
         if self._released:
             return
         _runtime_files.require_supported_platform()
-        _runtime_files.ensure_secure_runtime_dir(self.runtime_dir)
         state_path = _state.runtime_state_path(self.endpoint, runtime_dir=self.runtime_dir)
-        with _runtime_files.RuntimeLock(_state.lock_path(self.endpoint, runtime_dir=self.runtime_dir)):
-            try:
-                state = _state.read_state(state_path)
-            except BaseException:
-                if self._owned_process is not None:
-                    _stop_owned_process(self._owned_process, self._owned_process_identity)
-                self._owned_process = None
-                self._owned_process_identity = None
-                self._released = True
-                raise
-            if state is None:
-                if self._owned_process is not None:
-                    _stop_owned_process(self._owned_process, self._owned_process_identity)
-                self._owned_process = None
-                self._owned_process_identity = None
-                self._released = True
-                return
-            _state.prune_dead_leases(state)
-            leases = state["leases"]
-            leases.pop(self.lease_id, None)
-            if leases:
-                _state.elect_active_write_contract(state)
-                _state.write_state(state_path, state)
-            else:
-                pid = state["pid"]
-                identity = state["process_identity"]
-                if self._owned_process is not None:
-                    if self._owned_process_identity != identity:
-                        raise RuntimeError("Local MCP Brain owned process identity does not match runtime state")
-                    _stop_owned_process(self._owned_process, self._owned_process_identity)
-                if self._owned_process is None or self._owned_process.pid != pid:
-                    _process.stop_managed_process(pid, identity)
-                state_path.unlink(missing_ok=True)
+        with _runtime_files.RuntimeDirectory.open(self.runtime_dir) as runtime_directory:
+            with _runtime_files.RuntimeLock(
+                _state.lock_path(self.endpoint, runtime_dir=self.runtime_dir),
+                runtime_directory=runtime_directory,
+            ):
+                try:
+                    state = _state.read_state(state_path, runtime_directory=runtime_directory)
+                except BaseException:
+                    if self._owned_process is not None:
+                        _stop_owned_process(self._owned_process, self._owned_process_identity)
+                    self._owned_process = None
+                    self._owned_process_identity = None
+                    self._released = True
+                    raise
+                if state is None:
+                    if self._owned_process is not None:
+                        _stop_owned_process(self._owned_process, self._owned_process_identity)
+                    self._owned_process = None
+                    self._owned_process_identity = None
+                    self._released = True
+                    return
+                state_identity = runtime_directory.file_identity(state_path.name)
+                _state.prune_dead_leases(state)
+                leases = state["leases"]
+                leases.pop(self.lease_id, None)
+                if leases:
+                    _state.elect_active_write_contract(state)
+                    _state.write_state(state_path, state, runtime_directory=runtime_directory)
+                else:
+                    pid = state["pid"]
+                    identity = state["process_identity"]
+                    if self._owned_process is not None:
+                        if self._owned_process_identity != identity:
+                            raise RuntimeError("Local MCP Brain owned process identity does not match runtime state")
+                        _stop_owned_process(self._owned_process, self._owned_process_identity)
+                    if self._owned_process is None or self._owned_process.pid != pid:
+                        _process.stop_managed_process(pid, identity)
+                    if runtime_directory.unlink_file(state_path.name, expected_identity=state_identity):
+                        runtime_directory.fsync()
         self._owned_process = None
         self._owned_process_identity = None
         self._released = True
@@ -149,7 +199,6 @@ def acquire_brain_lease(
     if worker_contract == _contract.WRITE_CONTRACT_UNAVAILABLE:
         raise RuntimeError("Local MCP Forge worker contract is unavailable")
     _process.validate_brain_env_overrides(brain_env_overrides)
-    _runtime_files.ensure_secure_runtime_dir(runtime_dir)
     state_path = _state.runtime_state_path(endpoint, runtime_dir=runtime_dir)
     capacity = _state.runtime_capacity_state()
     operational_profile = _state.runtime_operational_profile()
@@ -171,105 +220,118 @@ def acquire_brain_lease(
     write_enabled = False
     started_process: _contract.Process | None = None
     started_process_identity: str | None = None
-    with _runtime_files.RuntimeLock(_state.lock_path(endpoint, runtime_dir=runtime_dir)):
-        try:
-            state = _state.read_state(state_path, legacy_capacity=capacity)
-            if state is not None and state["endpoint"] != endpoint:
-                raise RuntimeError("Local MCP Brain runtime endpoint is ambiguous")
-            reachable, _detail = check_endpoint_reachable(endpoint)
-            if state is not None:
-                managed = _state.managed_process_is_current(state)
-                _ = _state.prune_dead_leases(state)
-                _ = _state.elect_active_write_contract(state)
-                if state["fingerprint"] != fingerprint:
-                    if state["fingerprint"] == _contract.WRITE_CONTRACT_UNAVAILABLE or state["leases"]:
-                        raise RuntimeError("Local MCP write contract is incompatible with the active managed runtime")
-                    if managed and reachable:
+    published_state_identity: tuple[int, int] | None = None
+    pre_acquisition_state: _contract.RuntimeState | None = None
+    with _runtime_files.RuntimeDirectory.open(runtime_dir) as runtime_directory:
+        with _runtime_files.RuntimeLock(
+            _state.lock_path(endpoint, runtime_dir=runtime_dir),
+            runtime_directory=runtime_directory,
+        ):
+            try:
+                state = _state.read_state(state_path, legacy_capacity=capacity, runtime_directory=runtime_directory)
+                if state is not None and state["endpoint"] != endpoint:
+                    raise RuntimeError("Local MCP Brain runtime endpoint is ambiguous")
+                reachable, _detail = check_endpoint_reachable(endpoint)
+                if state is not None:
+                    pre_acquisition_state = deepcopy(state)
+                    managed = _state.managed_process_is_current(state)
+                    _ = _state.prune_dead_leases(state)
+                    _ = _state.elect_active_write_contract(state)
+                    if state["fingerprint"] != fingerprint:
+                        if state["fingerprint"] == _contract.WRITE_CONTRACT_UNAVAILABLE or state["leases"]:
+                            raise RuntimeError(
+                                "Local MCP write contract is incompatible with the active managed runtime"
+                            )
+                        if managed and reachable:
+                            _process.stop_managed_process(state["pid"], state["process_identity"])
+                            managed = False
+                            reachable = False
+                    sequence = _state.preflight_lease_admission(
+                        state, lease_id=lease_id, lease=lease_record, fingerprint=fingerprint
+                    )
+                else:
+                    managed = False
+                    sequence = _state.preflight_lease_admission(
+                        _contract.RuntimeState(
+                            schema=_contract.STATE_SCHEMA,
+                            endpoint=endpoint,
+                            fingerprint=fingerprint,
+                            capacity=capacity,
+                            pid=9_999_999_999,
+                            process_identity="0" * 64,
+                            leases={},
+                            lease_sequence=0,
+                            operational_profile=operational_profile,
+                        ),
+                        lease_id=lease_id,
+                        lease=lease_record,
+                        fingerprint=fingerprint,
+                    )
+                if reachable and not managed:
+                    raise RuntimeError(
+                        f"Reachable Brain at {endpoint} is not managed by the local MCP runtime; "
+                        "stop it or configure a different forge.mcp_brain_port"
+                    )
+                if managed and not reachable and state is not None and state["leases"]:
+                    raise RuntimeError(
+                        "The managed local MCP Brain is temporarily unreachable while active borrowers remain"
+                    )
+                if not reachable:
+                    if managed and state is not None:
                         _process.stop_managed_process(state["pid"], state["process_identity"])
-                        managed = False
-                        reachable = False
-                sequence = _state.preflight_lease_admission(
-                    state,
-                    lease_id=lease_id,
-                    lease=lease_record,
-                    fingerprint=fingerprint,
-                )
-            else:
-                managed = False
-                sequence = _state.preflight_lease_admission(
-                    _contract.RuntimeState(
+                    log_path = state_path.with_suffix(".log")
+                    started_process = _process.start_brain(
+                        log_path, workspace_root=workspace_root, env_overrides=brain_env_overrides
+                    )
+                    started_process_identity = _state.process_identity(started_process.pid)
+                    if started_process_identity is None:
+                        raise RuntimeError("Cannot identify the started local MCP Brain process")
+                    _process.wait_until_reachable(
+                        endpoint,
+                        started_process,
+                        expected_identity=started_process_identity,
+                        log_path=log_path,
+                    )
+                    started = True
+                    state = _contract.RuntimeState(
                         schema=_contract.STATE_SCHEMA,
                         endpoint=endpoint,
                         fingerprint=fingerprint,
                         capacity=capacity,
-                        pid=9_999_999_999,
-                        process_identity="0" * 64,
+                        pid=started_process.pid,
+                        process_identity=started_process_identity,
                         leases={},
                         lease_sequence=0,
                         operational_profile=operational_profile,
-                    ),
-                    lease_id=lease_id,
-                    lease=lease_record,
-                    fingerprint=fingerprint,
+                    )
+                if state is None:
+                    raise RuntimeError("Local MCP Brain runtime state is unavailable")
+                leases = state["leases"]
+                if not leases:
+                    state["fingerprint"] = fingerprint
+                state["lease_sequence"] = sequence
+                lease_record["acquired_order"] = sequence
+                leases[lease_id] = lease_record
+                write_enabled = (
+                    fingerprint != _contract.WRITE_CONTRACT_UNAVAILABLE and state["fingerprint"] == fingerprint
                 )
-
-            if reachable and not managed:
-                raise RuntimeError(
-                    f"Reachable Brain at {endpoint} is not managed by the local MCP runtime; "
-                    "stop it or configure a different forge.mcp_brain_port"
-                )
-            if managed and not reachable and state is not None and state["leases"]:
-                raise RuntimeError(
-                    "The managed local MCP Brain is temporarily unreachable while active borrowers remain"
-                )
-            if not reachable:
-                if managed and state is not None:
-                    _process.stop_managed_process(state["pid"], state["process_identity"])
-                log_path = state_path.with_suffix(".log")
-                started_process = _process.start_brain(
-                    log_path,
-                    workspace_root=workspace_root,
-                    env_overrides=brain_env_overrides,
-                )
-                started_process_identity = _state.process_identity(started_process.pid)
-                if started_process_identity is None:
-                    raise RuntimeError("Cannot identify the started local MCP Brain process")
-                _process.wait_until_reachable(
-                    endpoint,
-                    started_process,
-                    expected_identity=started_process_identity,
-                )
-                started = True
-                state = _contract.RuntimeState(
-                    schema=_contract.STATE_SCHEMA,
-                    endpoint=endpoint,
-                    fingerprint=fingerprint,
-                    capacity=capacity,
-                    pid=started_process.pid,
-                    process_identity=started_process_identity,
-                    leases={},
-                    lease_sequence=0,
-                    operational_profile=operational_profile,
-                )
-
-            if state is None:
-                raise RuntimeError("Local MCP Brain runtime state is unavailable")
-            leases = state["leases"]
-            if not leases:
-                state["fingerprint"] = fingerprint
-            state["lease_sequence"] = sequence
-            lease_record["acquired_order"] = sequence
-            leases[lease_id] = lease_record
-            write_enabled = fingerprint != _contract.WRITE_CONTRACT_UNAVAILABLE and state["fingerprint"] == fingerprint
-            _state.write_state(state_path, state)
-        except BaseException:
-            if started_process is not None and started_process_identity is not None:
-                _stop_owned_process(started_process, started_process_identity)
-                try:
-                    state_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
-            raise
+                _state.write_state(state_path, state, runtime_directory=runtime_directory)
+                published_state_identity = runtime_directory.file_identity(state_path.name)
+            except _state.PublishedStateSyncError as error:
+                if started_process is None and pre_acquisition_state is not None:
+                    _restore_pre_acquisition_state(
+                        state_path,
+                        pre_acquisition_state,
+                        runtime_directory,
+                        error.identity,
+                    )
+                _stop_just_started_process(started_process, started_process_identity)
+                _rollback_published_state(runtime_directory, state_path.name, error.identity)
+                raise
+            except BaseException:
+                _stop_just_started_process(started_process, started_process_identity)
+                _rollback_published_state(runtime_directory, state_path.name, published_state_identity)
+                raise
 
     return BrainLease(
         endpoint=endpoint,

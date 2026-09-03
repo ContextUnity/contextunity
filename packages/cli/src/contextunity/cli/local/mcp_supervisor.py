@@ -31,8 +31,11 @@ from contextunity.cli.local.mcp_brain_runtime import (
 )
 from contextunity.cli.local.runtime_env import build_mcp_runtime_env_overrides
 from contextunity.forge.mcp.write_contract import (
+    LOCAL_MCP_EXPECTED_ENDPOINT_ENV,
     LOCAL_MCP_LEASE_ID_ENV,
+    LOCAL_MCP_RUNTIME_DIR_ENV,
     LOCAL_MCP_RUNTIME_STATE_ENV,
+    LOCAL_MCP_WORKER_CONTRACT_ENV,
     LOCAL_MCP_WRITE_ENABLED_ENV,
     LocalMcpWriteContractContext,
 )
@@ -104,11 +107,17 @@ def start_forge_mcp(
     reader_env.update(runtime_operational_env(endpoint, runtime_dir=config.forge.mcp_brain_runtime_dir))
     write_contract_env = {
         LOCAL_MCP_RUNTIME_STATE_ENV: str(write_contract_context.runtime_state_path),
+        LOCAL_MCP_RUNTIME_DIR_ENV: str(write_contract_context.runtime_dir),
         LOCAL_MCP_LEASE_ID_ENV: write_contract_context.lease_id,
+        LOCAL_MCP_EXPECTED_ENDPOINT_ENV: write_contract_context.expected_endpoint,
         LOCAL_MCP_WRITE_ENABLED_ENV: "1" if write_enabled else "0",
     }
     reader_env.update(write_contract_env)
     if write_enabled:
+        brain_lease = owner.mcp_brain_lease
+        worker_contract = getattr(brain_lease, "worker_contract", "")
+        if not isinstance(worker_contract, str) or not worker_contract.startswith("sha256:"):
+            raise RuntimeError("Local MCP Forge worker contract is unavailable")
         worker_bearer = mint_local_forge_docs_service_bearer(platform_secret=runtime_secret)
         worker_env = build_mcp_runtime_env_overrides(workspace_root=owner.workspace_root)
         worker_env.update(runtime_operational_env(endpoint, runtime_dir=config.forge.mcp_brain_runtime_dir))
@@ -116,6 +125,7 @@ def start_forge_mcp(
         worker_env.update(
             {
                 "CU_BRAIN_GRPC_URL": endpoint,
+                LOCAL_MCP_WORKER_CONTRACT_ENV: worker_contract,
             }
         )
         start_forge_jobs_worker_service(
@@ -352,7 +362,9 @@ async def run_mcp_lifecycle(owner: McpRuntimeOwner) -> None:
                 local_mcp_brain_url(),
                 runtime_dir=config.forge.mcp_brain_runtime_dir,
             ),
+            runtime_dir=config.forge.mcp_brain_runtime_dir,
             lease_id=brain_lease.lease_id,
+            expected_endpoint=local_mcp_brain_url(),
         )
         docs_read_bearer = owner.start_forge_mcp(
             mode="subprocess" if owner.dev_mode else "embedded",

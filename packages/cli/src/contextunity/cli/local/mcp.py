@@ -14,6 +14,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Generator, NoReturn
 
+from contextunity.cli.local import mcp_brain_runtime_files as _runtime_files
 from contextunity.cli.local.forge import (
     FORGE_JOBS_WORKER_COMMAND,
     ForgeJobsReadiness,
@@ -24,6 +25,8 @@ from contextunity.cli.local.forge import (
     mint_local_forge_docs_service_bearer,
     read_forge_jobs_worker_readiness,
 )
+from contextunity.cli.local.mcp_child_lifecycle import LOCAL_MCP_LAUNCHER_PID_ENV
+from contextunity.cli.local.mcp_process_diagnostics import child_startup_diagnostic
 from contextunity.cli.local.supervisor_process import terminate_process
 
 
@@ -116,22 +119,30 @@ def _run_forge_with_supervision(
     runtime_alive: Callable[[], bool],
     embedding_thread: object | None = None,
     pass_fds: tuple[int, ...] = (),
+    stderr_log: Path,
 ) -> int:
     """Run Forge while supervising children and the acquired source contract."""
     _ = embedding_thread  # Embeddings are owned by the jobs worker, not this launcher.
-    forge = subprocess.Popen(
-        command,
-        cwd=cwd,
-        env=env,
-        start_new_session=True,
-        pass_fds=pass_fds,
-    )
+    _runtime_files.ensure_secure_runtime_dir(stderr_log.parent)
+    descriptor = _runtime_files.open_secure_fd(stderr_log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    with os.fdopen(descriptor, "ab") as log:
+        forge = subprocess.Popen(
+            command,
+            cwd=cwd,
+            env=env,
+            stderr=log,
+            start_new_session=True,
+            pass_fds=pass_fds,
+        )
     next_runtime_check = 0.0
     try:
         while True:
             forge_status = forge.poll()
             if forge_status is not None:
                 _terminate_owned_process(forge, owner="Forge MCP")
+                if forge_status != 0:
+                    detail = child_startup_diagnostic(stderr_log)
+                    raise RuntimeError(f"Local Forge MCP exited with code {forge_status}; diagnostic: {detail}")
                 return forge_status
             if docs_worker is not None:
                 worker_status = docs_worker.poll()
@@ -192,7 +203,9 @@ def _run_local_mcp_stdio(*, workspace_root: Path) -> int:
         runtime_state_path,
     )
     from contextunity.forge.mcp.write_contract import (
+        LOCAL_MCP_EXPECTED_ENDPOINT_ENV,
         LOCAL_MCP_LEASE_ID_ENV,
+        LOCAL_MCP_RUNTIME_DIR_ENV,
         LOCAL_MCP_RUNTIME_STATE_ENV,
         LOCAL_MCP_WORKER_CONTRACT_ENV,
         LOCAL_MCP_WRITE_ENABLED_ENV,
@@ -241,7 +254,9 @@ def _run_local_mcp_stdio(*, workspace_root: Path) -> int:
                         brain_url,
                         runtime_dir=config.forge.mcp_brain_runtime_dir,
                     ),
+                    runtime_dir=config.forge.mcp_brain_runtime_dir,
                     lease_id=lease_id,
+                    expected_endpoint=brain_url,
                 )
             if write_contract_context is None:
                 raise RuntimeError("Local MCP Brain lease context is unavailable")
@@ -253,7 +268,9 @@ def _run_local_mcp_stdio(*, workspace_root: Path) -> int:
                 raise RuntimeError("Local MCP Forge worker contract is unavailable")
             lease_env = {
                 LOCAL_MCP_RUNTIME_STATE_ENV: str(write_contract_context.runtime_state_path),
+                LOCAL_MCP_RUNTIME_DIR_ENV: str(write_contract_context.runtime_dir),
                 LOCAL_MCP_LEASE_ID_ENV: write_contract_context.lease_id,
+                LOCAL_MCP_EXPECTED_ENDPOINT_ENV: write_contract_context.expected_endpoint,
                 LOCAL_MCP_WRITE_ENABLED_ENV: "1" if write_enabled else "0",
             }
             runtime_env.update(
@@ -276,6 +293,7 @@ def _run_local_mcp_stdio(*, workspace_root: Path) -> int:
                     **lease_env,
                     "FORGE_DOCS_SERVICE_BEARER": docs_write_bearer,
                     LOCAL_MCP_WORKER_CONTRACT_ENV: worker_contract,
+                    LOCAL_MCP_LAUNCHER_PID_ENV: str(os.getpid()),
                 }
                 docs_worker, _readiness = _start_docs_worker(worker_env, workspace_root=workspace_root)
             forge_cmd = [sys.executable, "-m", "contextunity.cli.local.forge_process", "mcp"]
@@ -295,6 +313,7 @@ def _run_local_mcp_stdio(*, workspace_root: Path) -> int:
                     runtime_alive=brain_lease.runtime_alive,
                     embedding_thread=None,
                     pass_fds=(read_fd,),
+                    stderr_log=config.forge.mcp_brain_runtime_dir / f"forge-mcp-{os.getpid():016x}.stderr.log",
                 )
             finally:
                 os.close(read_fd)

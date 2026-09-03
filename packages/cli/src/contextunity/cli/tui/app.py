@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, Protocol, cast, override
+from typing import TYPE_CHECKING, ClassVar, Protocol, override
 
 from contextunity.cli.local.tui_target import LocalTuiTarget
 from contextunity.cli.tui.config import render_config_tab
@@ -15,20 +15,12 @@ from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, ScrollableContainer
 from textual.widgets import Footer, Header, Input, RichLog, TabbedContent, TabPane
 
-
-class _HealthIdentity(Protocol):
-    service: str
-    instance: str
-
-
-class _HealthView(Protocol):
-    identity: _HealthIdentity | None
-    liveness: str
-    degradation: str
+if TYPE_CHECKING:
+    from contextunity.core.service_health.models import ServiceHealthView
 
 
 class _HealthReader(Protocol):
-    async def read(self) -> tuple[_HealthView, ...]: ...
+    async def read(self) -> tuple[ServiceHealthView, ...]: ...
 
     async def aclose(self) -> None: ...
 
@@ -68,8 +60,9 @@ class LocalTuiApp(App[None]):
 
             config = get_cli_config()
             if health_reader is None:
-                module = __import__("contextunity.core.service_" + "health.reader", fromlist=["ServiceHealthReader"])
-                health_reader = cast(_HealthReader, module.ServiceHealthReader(config))
+                from contextunity.core.service_health.reader import ServiceHealthReader
+
+                health_reader = ServiceHealthReader(config)
             if max_log_lines is None:
                 max_log_lines = config.cli.tui.max_log_lines
         self._target = target

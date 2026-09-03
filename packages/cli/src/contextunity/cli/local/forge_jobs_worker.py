@@ -9,12 +9,15 @@ import re
 from pathlib import Path
 from typing import Literal, TypedDict
 
+from contextunity.cli.local.mcp_child_lifecycle import launcher_parent_pid, wait_for_launcher_exit
 from contextunity.cli.local.write_contract_guard import LocalMcpBackgroundWriterGuard
 from contextunity.core.config import get_env
 from contextunity.core.exceptions import ConfigurationError, ContextUnityError
 from contextunity.core.logging import redact_secrets
 from contextunity.forge.mcp.write_contract import (
+    LOCAL_MCP_EXPECTED_ENDPOINT_ENV,
     LOCAL_MCP_LEASE_ID_ENV,
+    LOCAL_MCP_RUNTIME_DIR_ENV,
     LOCAL_MCP_RUNTIME_STATE_ENV,
     LocalMcpWriteContractContext,
     McpWriteContractUnavailableError,
@@ -130,10 +133,17 @@ class LocalForgeJobsWorkerGuard(LocalMcpBackgroundWriterGuard):
 def _local_mcp_write_contract_context() -> LocalMcpWriteContractContext:
     """Build the inherited local-MCP writer context for the embedding consumer."""
     state_path = (get_env(LOCAL_MCP_RUNTIME_STATE_ENV) or "").strip()
+    runtime_dir = (get_env(LOCAL_MCP_RUNTIME_DIR_ENV) or str(Path(state_path).parent)).strip()
     lease_id = (get_env(LOCAL_MCP_LEASE_ID_ENV) or "").strip()
-    if not state_path or not lease_id:
+    expected_endpoint = (get_env(LOCAL_MCP_EXPECTED_ENDPOINT_ENV) or get_env("CU_BRAIN_GRPC_URL") or "").strip()
+    if not state_path or not runtime_dir or not lease_id or not expected_endpoint:
         raise McpWriteContractUnavailableError()
-    return LocalMcpWriteContractContext(runtime_state_path=Path(state_path), lease_id=lease_id)
+    return LocalMcpWriteContractContext(
+        runtime_state_path=Path(state_path),
+        runtime_dir=Path(runtime_dir),
+        lease_id=lease_id,
+        expected_endpoint=expected_endpoint,
+    )
 
 
 async def _run_local_forge_jobs_worker(
@@ -148,6 +158,7 @@ async def _run_local_forge_jobs_worker(
     from contextunity.forge.jobs.worker import run_worker
 
     expected_contract = require_inherited_local_mcp_write_contract()
+    parent_pid = launcher_parent_pid()
     activate_local_service_config("forge")
     active_guard = LocalForgeJobsWorkerGuard(expected_contract)
     if not active_guard():
@@ -182,8 +193,12 @@ async def _run_local_forge_jobs_worker(
 
     worker_task = asyncio.create_task(worker)
     embedding_task = asyncio.create_task(run_embeddings_after_takeover())
+    launcher_task = asyncio.create_task(wait_for_launcher_exit(parent_pid)) if parent_pid is not None else None
+    tasks = {worker_task, embedding_task}
+    if launcher_task is not None:
+        tasks.add(launcher_task)
     done, pending = await asyncio.wait(
-        {worker_task, embedding_task},
+        tasks,
         return_when=asyncio.FIRST_COMPLETED,
     )
     for task in pending:

@@ -68,6 +68,10 @@ class LocalTuiTargetResolver:
 
     def resolve(self, *, profile: str | None = None, endpoint: str | None = None) -> LocalTuiTarget:
         """Return the one local target, or fail before any Router client exists."""
+        router_url: str | None = None
+        if endpoint is not None:
+            router_url = self._resolve_loopback_endpoint(endpoint)
+
         if (get_env("CU_TOKEN") or "").strip():
             raise ConfigurationError(
                 "CU_TOKEN is not accepted by `contextunity tui`; use a stored local profile.",
@@ -78,12 +82,20 @@ class LocalTuiTargetResolver:
         from contextunity.cli.local.systemd import validate_local_profile_name
 
         profile_name = validate_local_profile_name(profile_name)
+
+        config: _CliTargetConfig | None = None
+        if router_url is None:
+            config = self._config_loader()
+            router_url = self._resolve_loopback_endpoint(config.router_url or "localhost:50050")
+        assert router_url is not None
+
         stored = self._profile_loader(profile_name)
         if stored is None:
             self._renewal_required(profile_name, "no stored credential exists")
         assert stored is not None
 
-        config = self._config_loader()
+        if config is None:
+            config = self._config_loader()
         brain_url = config.brain_url or "localhost:50051"
         self._validate_profile(profile_name, stored, brain_url=brain_url)
 
@@ -100,8 +112,6 @@ class LocalTuiTargetResolver:
         if not token.has_permission(Permissions.ROUTER_INTROSPECT):
             self._renewal_required(profile_name, "credential lacks router:introspect")
 
-        raw_endpoint = endpoint if endpoint is not None else (config.router_url or "localhost:50050")
-        router_url = self._resolve_loopback_endpoint(raw_endpoint)
         return LocalTuiTarget(profile=profile_name, router_url=router_url, token=token)
 
     def _validate_profile(self, profile_name: str, profile: CredentialProfile, *, brain_url: str) -> None:

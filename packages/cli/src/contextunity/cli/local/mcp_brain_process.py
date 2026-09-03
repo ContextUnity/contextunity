@@ -14,12 +14,15 @@ from contextunity.cli.local.env import build_service_env, check_endpoint_reachab
 from contextunity.cli.local.mcp_brain_contract import Process
 from contextunity.cli.local.mcp_brain_state import process_identity
 from contextunity.cli.local.runtime_env import build_mcp_runtime_env_overrides
+from contextunity.core.logging import redact_secrets
 
 _STARTUP_TIMEOUT_SECONDS = 20.0
 _RESERVED_WORKSPACE_ENV = frozenset({"MONOREPO_ROOT", "FORGE_WORKSPACE_ROOT"})
 _PROCESS_GROUP_TERMINATE_GRACE_SECONDS = 5.0
 _PROCESS_GROUP_KILL_GRACE_SECONDS = 2.0
 _PROCESS_GROUP_PROBE_INTERVAL_SECONDS = 0.05
+_STARTUP_DIAGNOSTIC_MAX_BYTES = 4 * 1024
+_STARTUP_DIAGNOSTIC_MAX_CHARS = 1_024
 
 
 def validate_brain_env_overrides(env_overrides: dict[str, str] | None) -> None:
@@ -56,12 +59,39 @@ def start_brain(
         )
 
 
-def wait_until_reachable(endpoint: str, process: Process, *, expected_identity: str) -> None:
+def _startup_diagnostic(log_path: Path) -> str:
+    """Return a bounded, redacted tail from the private child startup log."""
+    try:
+        descriptor = _runtime_files.open_secure_fd(log_path, os.O_RDONLY)
+    except (OSError, RuntimeError):
+        return "unavailable"
+    try:
+        end = os.lseek(descriptor, 0, os.SEEK_END)
+        _ = os.lseek(descriptor, max(0, end - _STARTUP_DIAGNOSTIC_MAX_BYTES), os.SEEK_SET)
+        payload = os.read(descriptor, _STARTUP_DIAGNOSTIC_MAX_BYTES)
+    except OSError:
+        return "unavailable"
+    finally:
+        os.close(descriptor)
+    normalized = " ".join(redact_secrets(payload.decode("utf-8", errors="replace")).split())
+    if len(normalized) > _STARTUP_DIAGNOSTIC_MAX_CHARS:
+        normalized = "…" + normalized[-(_STARTUP_DIAGNOSTIC_MAX_CHARS - 1) :]
+    return normalized or "no output"
+
+
+def wait_until_reachable(
+    endpoint: str,
+    process: Process,
+    *,
+    expected_identity: str,
+    log_path: Path,
+) -> None:
     deadline = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         returncode = process.poll()
         if returncode is not None:
-            raise RuntimeError(f"Local Brain exited during startup with code {returncode}")
+            detail = _startup_diagnostic(log_path)
+            raise RuntimeError(f"Local Brain exited during startup with code {returncode}; diagnostic: {detail}")
         reachable, _detail = check_endpoint_reachable(endpoint)
         if reachable:
             return

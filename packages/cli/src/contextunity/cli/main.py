@@ -7,8 +7,6 @@ Provides `contextunity` command for local development:
 
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
@@ -27,6 +25,7 @@ from contextunity.cli.commands.local_mcp import local_mcp_app
 from contextunity.cli.commands.memory import memory_app
 from contextunity.cli.commands.router import router_app
 from contextunity.cli.commands.tenant import tenant_app
+from contextunity.cli.invocation import begin_cli_invocation
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from rich.console import Console
@@ -40,20 +39,6 @@ app = typer.Typer(
 console = Console()
 
 
-@dataclass
-class CliContext:
-    """Mutable state shared across Typer subcommands."""
-
-    config_dir: str | None = None
-
-
-_CLI_STATE = CliContext()
-
-
-def _cli_context(_ctx: typer.Context) -> CliContext:
-    return _CLI_STATE
-
-
 @app.command()
 def version() -> None:
     """Show ContextUnity version."""
@@ -64,41 +49,26 @@ def version() -> None:
 
 @app.callback()
 def main_callback(
-    _ctx: typer.Context,
+    ctx: typer.Context,
     config_dir: Annotated[
         str | None,
         typer.Option("--config-dir", help="Path to the directory containing configuration files."),
     ] = None,
 ) -> None:
     """Global callback — passes CLI-level options to subcommands via context."""
-    if config_dir is not None:
-        _CLI_STATE.config_dir = config_dir
-        os.environ["CU_CONFIG_DIR"] = config_dir  # nosec — explicit CLI operator override
-        from contextunity.cli.config import reset_cli_config
-        from contextunity.core.config import reset_core_config
-
-        reset_cli_config()
-        reset_core_config()
+    begin_cli_invocation(ctx, config_dir)
 
 
 logger = get_contextunit_logger(__name__)
 
 
 @app.command()
-def up(
-    ctx: typer.Context,
-) -> None:
+def up() -> None:
     """Start local platform with config-driven Redis/Shield wiring."""
-    config_dir = _cli_context(ctx).config_dir
     target = "local"
 
     try:
-        from contextunity.cli.config import get_cli_config, reset_cli_config
-
-        # If explicit config_dir provided, reset singleton so factory re-reads
-        if config_dir:
-            os.environ["CU_CONFIG_DIR"] = config_dir  # nosec — CLI bootstrap override
-            reset_cli_config()
+        from contextunity.cli.config import get_cli_config
 
         config = get_cli_config()
         target = config.cli.default_target
@@ -354,13 +324,13 @@ def contracts(
     """Show typed command behavior contracts for implemented CLI commands."""
     command_contracts = list_command_contracts()
     if out:
-        output_path = Path(out).expanduser()
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-
         fmt = format.strip().lower()
         if fmt not in {"markdown", "json"}:
             console.print("[red]Invalid --format. Use 'markdown' or 'json'.[/red]")
             raise typer.Exit(1)
+
+        output_path = Path(out).expanduser()
+        output_path.parent.mkdir(parents=True, exist_ok=True)
 
         if fmt == "json":
             import json as json_lib
@@ -377,7 +347,7 @@ def contracts(
         import json as json_lib
 
         payload = [contract.model_dump(mode="json") for contract in command_contracts]
-        console.print(json_lib.dumps(payload, indent=2))
+        typer.echo(json_lib.dumps(payload, indent=2))
         return
 
     console.print("[bold green]CLI Command Contracts[/bold green]")

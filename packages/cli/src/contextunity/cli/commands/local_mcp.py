@@ -49,7 +49,7 @@ def local_mcp_reset_command(
         typer.Option("--yes", "-y", help="Delete the resolved disposable MCP state."),
     ] = False,
 ) -> None:
-    """Dry-run or reset stopped dedicated MCP Brain/jobs state."""
+    """Dry-run or reset stopped dedicated MCP admission state only."""
     from contextunity.cli.local.mcp_reset import reset_local_mcp_state
 
     try:

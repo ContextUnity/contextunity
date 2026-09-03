@@ -250,7 +250,7 @@ def config_show(
         import json as json_lib
 
         shield_url = _display_value("url", cli_config.shield.url, show_secrets=show_secrets)
-        console.print(
+        typer.echo(
             json_lib.dumps(
                 {
                     "config_dir_env": config_dir_env,

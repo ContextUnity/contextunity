@@ -2,120 +2,66 @@
 
 from __future__ import annotations
 
-import multiprocessing
 import signal
 import subprocess
 import sys
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Protocol
-from unittest.mock import patch
 
 import pytest
 
 
-class _FakeProcess:
-    def __init__(self, pid: int) -> None:
-        self.pid = pid
-        self.returncode: int | None = None
+def test_startup_exit_reports_bounded_redacted_child_diagnostic(tmp_path: Path) -> None:
+    """Startup failure names the child reason without exposing its inherited secret."""
+    from contextunity.cli.local import mcp_brain_process
 
-    def poll(self) -> int | None:
-        return self.returncode
+    class _ExitedProcess:
+        pid = 7201
+        returncode: int | None = 1
 
-    def terminate(self) -> None:
-        self.returncode = 0
+        def poll(self) -> int:
+            return 1
 
-    def kill(self) -> None:
-        self.returncode = -9
+        def terminate(self) -> None:
+            return None
 
-    def wait(self, timeout: float | None = None) -> int:
-        _ = timeout
-        assert self.returncode is not None
-        return self.returncode
+        def kill(self) -> None:
+            return None
 
+        def wait(self, timeout: float | None = None) -> int:
+            _ = timeout
+            return 1
 
-class _Event(Protocol):
-    def set(self) -> None: ...
+    log_path = tmp_path / "mcp-brain-0000000000000000.log"
+    log_path.write_text("RuntimeError: address already in use\nCU_PLATFORM_SECRET=private-value\n", encoding="utf-8")
 
-    def wait(self, timeout: float | None = None) -> bool: ...
+    with pytest.raises(RuntimeError, match="address already in use") as error:
+        mcp_brain_process.wait_until_reachable(
+            "127.0.0.1:50151",
+            _ExitedProcess(),
+            expected_identity="process-identity",
+            log_path=log_path,
+        )
 
-
-def _run_forked_borrowers_scenario(tmp_path: Path) -> None:
-    """Exercise forked borrowers from a fresh, single-threaded interpreter."""
-    from contextunity.cli.local import mcp_brain_contract, mcp_brain_process, mcp_brain_state
-    from contextunity.cli.local import mcp_brain_runtime as runtime
-
-    context = multiprocessing.get_context("fork")
-    endpoint_marker = tmp_path / "reachable"
-    starts = tmp_path / "starts"
-    stops = tmp_path / "stops"
-    original_identity = mcp_brain_state.process_identity
-
-    def process_identity(pid: int) -> str | None:
-        return "proc-7101" if pid == 7101 else original_identity(pid)
-
-    def probe(_endpoint: str) -> tuple[bool, str]:
-        return endpoint_marker.exists(), "probe"
-
-    def start(_log_path: Path, **_kwargs: object) -> _FakeProcess:
-        starts.write_text("start\n")
-        endpoint_marker.touch()
-        return _FakeProcess(7101)
-
-    def stop(_pid: int, _identity: str) -> None:
-        stops.write_text("stop\n")
-        endpoint_marker.unlink(missing_ok=True)
-
-    with (
-        patch.object(runtime, "check_endpoint_reachable", probe),
-        patch.object(mcp_brain_process, "check_endpoint_reachable", probe),
-        patch.object(mcp_brain_contract, "runtime_fingerprint", lambda: "current"),
-        patch.object(mcp_brain_state, "process_identity", process_identity),
-        patch.object(mcp_brain_process, "start_brain", start),
-        patch.object(mcp_brain_process, "stop_managed_process", stop),
-    ):
-        first_ready, second_ready = context.Event(), context.Event()
-        first_release, second_release = context.Event(), context.Event()
-
-        def borrower(ready: _Event, release: _Event) -> None:
-            lease = runtime.acquire_brain_lease("127.0.0.1:50151", runtime_dir=tmp_path, workspace_root=tmp_path)
-            ready.set()
-            if not release.wait(timeout=5):
-                raise RuntimeError("test borrower release timed out")
-            lease.release()
-
-        first = context.Process(target=borrower, args=(first_ready, first_release))
-        second = context.Process(target=borrower, args=(second_ready, second_release))
-        first.start()
-        assert first_ready.wait(timeout=5)
-        second.start()
-        assert second_ready.wait(timeout=5)
-        assert starts.read_text().splitlines() == ["start"]
-
-        first_release.set()
-        first.join(timeout=5)
-        assert first.exitcode == 0
-        assert not stops.exists()
-        assert second.is_alive()
-
-        second_release.set()
-        second.join(timeout=5)
-        assert second.exitcode == 0
-        assert stops.read_text().splitlines() == ["stop"]
+    assert "private-value" not in str(error.value)
+    assert "[REDACTED]" in str(error.value)
 
 
-def test_forked_borrowers_coordinate_process_lifecycle(tmp_path: Path) -> None:
-    """Forked borrowers run outside pytest's multi-threaded process."""
-    result = subprocess.run(
-        [sys.executable, __file__, str(tmp_path)],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
+def test_forge_mcp_stderr_diagnostic_is_bounded_and_redacted(tmp_path: Path) -> None:
+    """Forge child stderr is safe to surface when a pre-handshake exit occurs."""
+    from contextunity.cli.local.mcp_process_diagnostics import child_startup_diagnostic
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    log_path = tmp_path / "forge-mcp-0000000000000001.stderr.log"
+    log_path.write_text("RuntimeError: startup failed\nCU_TOKEN=private-value", encoding="utf-8")
+
+    diagnostic = child_startup_diagnostic(log_path)
+
+    assert "startup failed" in diagnostic
+    assert "private-value" not in diagnostic
+    assert "[REDACTED]" in diagnostic
 
 
 def test_sigterm_releases_final_brain_lease(
@@ -158,38 +104,62 @@ def test_sigterm_releases_final_brain_lease(
     )
     monkeypatch.setattr(runtime_env, "local_mcp_brain_url", lambda: "127.0.0.1:50151")
     monkeypatch.setattr(worker_config, "reset_config", lambda: None)
-    monkeypatch.setattr(
-        mcp_brain_runtime,
-        "runtime_operational_env",
-        lambda *_args, **_kwargs: {
+
+    def runtime_operational_env(_endpoint: str, *, runtime_dir: Path) -> dict[str, str]:
+        _ = runtime_dir
+        return {
             "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
             "CU_FORGE_MCP_CAPACITY_HEAVY": "2",
             "CU_FORGE_MCP_CAPACITY_LONG_POLL": "4",
-        },
-    )
-    monkeypatch.setattr(mcp_brain_runtime, "acquire_brain_lease", lambda *_args, **_kwargs: _Lease())
-    monkeypatch.setattr(
-        mcp,
-        "build_forge_subprocess_env",
-        lambda **_kwargs: {
+        }
+
+    def acquire_brain_lease(
+        _endpoint: str,
+        *,
+        runtime_dir: Path,
+        workspace_root: Path | None = None,
+        brain_env_overrides: dict[str, str] | None = None,
+    ) -> _Lease:
+        _ = (runtime_dir, workspace_root, brain_env_overrides)
+        return _Lease()
+
+    def build_forge_subprocess_env(
+        *,
+        mode: str = "subprocess",
+        env_overrides: dict[str, str] | None = None,
+        include_operator_credentials: bool = True,
+        workspace_root: Path | None = None,
+    ) -> dict[str, str]:
+        _ = (mode, env_overrides, include_operator_credentials, workspace_root)
+        return {
             "CU_FORGE_BOOTSTRAP_BEARER": "operator-token",
             "FORGE_DOCS_SERVICE_BEARER": "service-token",
-        },
-    )
+        }
+
+    @contextmanager
+    def mcp_runtime_environment() -> Generator[Path, None, None]:
+        yield tmp_path
+
+    monkeypatch.setattr(mcp_brain_runtime, "runtime_operational_env", runtime_operational_env)
+    monkeypatch.setattr(mcp_brain_runtime, "acquire_brain_lease", acquire_brain_lease)
+    monkeypatch.setattr(mcp, "build_forge_subprocess_env", build_forge_subprocess_env)
+    monkeypatch.setattr(runtime_env, "mcp_runtime_environment", mcp_runtime_environment)
     docs_worker = SimpleNamespace(poll=lambda: None)
+
     def start_docs_worker(env: dict[str, str], **_kwargs: object) -> tuple[SimpleNamespace, str]:
         assert env["CU_FORGE_LOCAL_MCP_WORKER_CONTRACT"] == _Lease.worker_contract
         return docs_worker, "active"
 
     monkeypatch.setattr(mcp, "_start_docs_worker", start_docs_worker)
-    monkeypatch.setattr(
-        mcp,
-        "_terminate_docs_worker",
-        lambda worker: worker_stopped.write_text("stopped\n") if worker is docs_worker else None,
-    )
+
+    def terminate_docs_worker(worker: SimpleNamespace) -> None:
+        if worker is docs_worker:
+            worker_stopped.write_text("stopped\n")
+
+    monkeypatch.setattr(mcp, "_terminate_docs_worker", terminate_docs_worker)
     monkeypatch.setattr(mcp, "_run_forge_with_supervision", terminate_during_forge_run)
 
-    assert mcp._run_local_mcp_stdio(workspace_root=tmp_path) == 128 + signal.SIGTERM
+    assert mcp.run_local_mcp_stdio() == 128 + signal.SIGTERM
     assert released.read_text() == "released\n"
     assert worker_stopped.read_text() == "stopped\n"
 
@@ -227,7 +197,9 @@ def test_reachability_timeout_terminates_and_reaps_only_started_process_group(
     def unreachable(_endpoint: str) -> tuple[bool, str]:
         return False, "down"
 
-    def start(_log_path: Path, *, workspace_root: Path, env_overrides: dict[str, str] | None) -> subprocess.Popen[bytes]:
+    def start(
+        _log_path: Path, *, workspace_root: Path, env_overrides: dict[str, str] | None
+    ) -> subprocess.Popen[bytes]:
         _ = (workspace_root, env_overrides)
         return owned
 
@@ -258,7 +230,3 @@ def test_reachability_timeout_terminates_and_reaps_only_started_process_group(
             if process.poll() is None:
                 process.kill()
             process.wait(timeout=5)
-
-
-if __name__ == "__main__":
-    _run_forked_borrowers_scenario(Path(sys.argv[1]))

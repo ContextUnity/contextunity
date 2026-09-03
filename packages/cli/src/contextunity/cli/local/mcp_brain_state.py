@@ -26,6 +26,15 @@ _RUNTIME_STATE_MAX_BYTES = 64 * 1024
 _RUNTIME_STATE_MAX_LEASES = 64
 
 
+class PublishedStateSyncError(RuntimeError):
+    """Report a published state whose containing directory did not synchronize."""
+
+    def __init__(self, state_name: str, identity: tuple[int, int]) -> None:
+        super().__init__("Local MCP Brain runtime state was published but directory sync failed")
+        self.state_name = state_name
+        self.identity = identity
+
+
 def endpoint_slug(endpoint: str) -> str:
     return hashlib.sha256(endpoint.encode()).hexdigest()[:16]
 
@@ -37,23 +46,27 @@ def runtime_state_path(endpoint: str, *, runtime_dir: Path) -> Path:
 
 def local_mcp_platform_secret(endpoint: str, *, runtime_dir: Path) -> str:
     """Return one generated mode-0600 signing secret scoped to this managed runtime."""
-    _runtime_files.ensure_secure_runtime_dir(runtime_dir)
     path = runtime_dir / f"mcp-brain-{endpoint_slug(endpoint)}.secret"
-    with _runtime_files.RuntimeLock(path.with_suffix(".secret.lock")):
-        try:
-            descriptor = _runtime_files.open_secure_fd(path, os.O_RDONLY)
-        except FileNotFoundError:
-            secret = secrets.token_urlsafe(48)
-            descriptor = _runtime_files.open_secure_fd(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-            with os.fdopen(descriptor, "w", encoding="utf-8") as secret_file:
-                _ = secret_file.write(secret)
-            path.chmod(0o600, follow_symlinks=False)
+    with _runtime_files.RuntimeDirectory.open(runtime_dir) as runtime_directory:
+        with _runtime_files.RuntimeLock(path.with_suffix(".secret.lock"), runtime_directory=runtime_directory):
+            try:
+                descriptor = runtime_directory.open_file(path.name, os.O_RDONLY)
+            except FileNotFoundError:
+                secret = secrets.token_urlsafe(48)
+                descriptor = runtime_directory.open_file(path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+                try:
+                    encoded_secret = secret.encode()
+                    _ = os.write(descriptor, encoded_secret)
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
+                runtime_directory.fsync()
+                return secret
+            with os.fdopen(descriptor, encoding="utf-8") as secret_file:
+                secret = secret_file.read().strip()
+            if len(secret) < 48:
+                raise RuntimeError("Local MCP runtime signing secret is invalid")
             return secret
-        with os.fdopen(descriptor, encoding="utf-8") as secret_file:
-            secret = secret_file.read().strip()
-        if len(secret) < 48:
-            raise RuntimeError("Local MCP runtime signing secret is invalid")
-        return secret
 
 
 def lock_path(endpoint: str, *, runtime_dir: Path) -> Path:
@@ -151,11 +164,21 @@ def read_state(
     path: Path,
     *,
     legacy_capacity: CapacityState | None = None,
+    runtime_directory: _runtime_files.RuntimeDirectory | None = None,
 ) -> RuntimeState | None:
+    if not _runtime_files.is_runtime_state_name(path.name):
+        raise RuntimeError("Local MCP runtime state filename is invalid")
     try:
-        descriptor = _runtime_files.open_secure_fd(path, os.O_RDONLY)
+        if runtime_directory is None:
+            with _runtime_files.RuntimeDirectory.open(path.parent) as opened_directory:
+                return _read_state(path, opened_directory)
+        return _read_state(path, runtime_directory)
     except FileNotFoundError:
         return None
+
+
+def _read_state(path: Path, runtime_directory: _runtime_files.RuntimeDirectory) -> RuntimeState:
+    descriptor = runtime_directory.open_file(path.name, os.O_RDONLY)
     try:
         with os.fdopen(descriptor, "rb") as state_file:
             raw_state = state_file.read(_RUNTIME_STATE_MAX_BYTES + 1)
@@ -237,20 +260,56 @@ def inspect_brain_runtime(endpoint: str, *, runtime_dir: Path) -> BrainRuntimeIn
     }
 
 
-def write_state(path: Path, state: RuntimeState) -> None:
-    _runtime_files.ensure_secure_runtime_dir(path.parent)
+def write_state(
+    path: Path,
+    state: RuntimeState,
+    *,
+    runtime_directory: _runtime_files.RuntimeDirectory | None = None,
+    expected_current_identity: tuple[int, int] | None = None,
+) -> None:
+    if not _runtime_files.is_runtime_state_name(path.name):
+        raise RuntimeError("Local MCP runtime state filename is invalid")
     encoded_state = json.dumps(state, sort_keys=True).encode()
     if len(encoded_state) > _RUNTIME_STATE_MAX_BYTES:
         raise RuntimeError("Local MCP Brain runtime state exceeds its byte limit")
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
-    descriptor = _runtime_files.open_secure_fd(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    if runtime_directory is None:
+        with _runtime_files.RuntimeDirectory.open(path.parent) as opened_directory:
+            _write_state(path.name, encoded_state, opened_directory, expected_current_identity)
+        return
+    _write_state(path.name, encoded_state, runtime_directory, expected_current_identity)
+
+
+def _write_state(
+    state_name: str,
+    encoded_state: bytes,
+    runtime_directory: _runtime_files.RuntimeDirectory,
+    expected_current_identity: tuple[int, int] | None,
+) -> None:
+    temporary_name = f".{state_name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+    descriptor = runtime_directory.open_file(temporary_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    temporary_identity: tuple[int, int] | None = None
     try:
-        with os.fdopen(descriptor, "wb") as state_file:
-            _ = state_file.write(encoded_state)
-        temporary.replace(path)
-        path.chmod(0o600, follow_symlinks=False)
+        temporary_identity = (metadata := os.fstat(descriptor)).st_dev, metadata.st_ino
+        written = os.write(descriptor, encoded_state)
+        if written != len(encoded_state):
+            raise RuntimeError("Local MCP Brain runtime state write was incomplete")
+        os.fsync(descriptor)
+        os.close(descriptor)
+        descriptor = -1
+        if expected_current_identity is not None:
+            if runtime_directory.file_identity(state_name) != expected_current_identity:
+                raise RuntimeError("Local MCP Brain runtime state changed before restoration")
+        runtime_directory.replace_file(temporary_name, state_name)
+        published_identity = runtime_directory.file_identity(state_name)
+        try:
+            runtime_directory.fsync()
+        except OSError as error:
+            raise PublishedStateSyncError(state_name, published_identity) from error
     except BaseException:
-        temporary.unlink(missing_ok=True)
+        if descriptor != -1:
+            os.close(descriptor)
+        if temporary_identity is not None:
+            _ = runtime_directory.unlink_file(temporary_name, expected_identity=temporary_identity)
         raise
 
 

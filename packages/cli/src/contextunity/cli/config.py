@@ -144,7 +144,7 @@ class ForgeSection(BaseModel):
         description="Aggregate cross-process Forge MCP in-flight call limit",
     )
     mcp_capacity_heavy: int = Field(
-        default=2,
+        default=5,
         ge=1,
         description="Cross-process Forge MCP heavy-tool in-flight call limit",
     )
