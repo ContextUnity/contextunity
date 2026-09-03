@@ -17,9 +17,11 @@ Services may define thin subclasses for service-specific errors:
 
 from __future__ import annotations
 
+import re
 from typing import TypedDict, TypeVar
+from urllib.parse import urlsplit
 
-from .logging import get_contextunit_logger
+from .logging import get_contextunit_logger, redact_secrets
 
 __all__ = [
     # Base hierarchy (infrastructure — KEEP)
@@ -45,6 +47,19 @@ __all__ = [
 ]
 
 logger = get_contextunit_logger(__name__)
+
+_REDIS_URL = re.compile(r"(?i)\brediss?://[^\s'\"<>]+")
+
+
+def _redact_redis_text(text: str) -> str:
+    """Redact Redis credentials from one client-visible string."""
+    return redact_secrets(_REDIS_URL.sub("[REDACTED REDIS URL]", text))
+
+
+def _redact_redis_detail(value: object) -> object:
+    """Redact Redis credentials from one client-visible detail value."""
+    return _redact_redis_text(value) if isinstance(value, str) else value
+
 
 # ---- Exception Hierarchy ----------------------------------------------------
 
@@ -181,7 +196,15 @@ class RedisConnectionError(StorageError):
 
     code: str = "REDIS_CONNECTION_ERROR"
 
-    def __init__(self, cause: Exception, url: str | None = None, **kwargs: object) -> None:
+    def __init__(
+        self,
+        cause: Exception | None = None,
+        url: str | None = None,
+        *,
+        message: str | None = None,
+        code: str | None = None,
+        **kwargs: object,
+    ) -> None:
         """Initialize the Redis connection error with context.
 
         Args:
@@ -192,12 +215,22 @@ class RedisConnectionError(StorageError):
         hint = ""
         safe_url = ""
         if url is not None:
-            safe_url = url.split("@")[-1]
+            # Client-facing errors must not retain credentials, paths, or query values.
+            safe_url = urlsplit(url).netloc.rsplit("@", 1)[-1]
             if url.startswith("rediss://"):
                 hint = " (Hint: URL uses rediss:// (TLS) but server may not support TLS — try redis:// instead)"
-        message = f"{cause} at {safe_url}{hint}" if safe_url else str(cause)
-        super().__init__(message=message, cause=str(cause), safe_url=safe_url)
-        self.details.update(kwargs)
+        cause_type = type(cause).__name__ if cause is not None else "unavailable"
+        default_message = (
+            f"Redis connection failed ({cause_type}) at {safe_url}{hint}"
+            if safe_url
+            else (f"Redis connection failed ({cause_type}){hint}")
+        )
+        safe_message = _redact_redis_text(message) if message else default_message
+        safe_details = {
+            key: _redact_redis_detail(value) for key, value in kwargs.items() if key not in {"cause", "safe_url", "url"}
+        }
+        super().__init__(message=safe_message, code=code, cause=cause_type, safe_url=safe_url)
+        self.details.update(safe_details)
         self.__cause__: BaseException | None = cause
 
 

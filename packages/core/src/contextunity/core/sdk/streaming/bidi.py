@@ -7,10 +7,11 @@ import random
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID, uuid4
 
 import grpc
@@ -44,8 +45,6 @@ RECONNECT_GRACEFUL_MIN = 1.0
 RECONNECT_GRACEFUL_JITTER = 2.0
 HEARTBEAT_INTERVAL = 30
 TOKEN_TTL_STREAM = 3600
-_session_counter = 0
-_session_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -59,6 +58,79 @@ class FederatedToolCallContext:
     user_id: str | None = None
     operation_id: str = ""
     idempotency_key: str = ""
+
+
+class _CancellableStream(Protocol):
+    """Minimal synchronous gRPC stream surface needed for cancellation."""
+
+    def __iter__(self) -> Iterator[contextunit_pb2.ContextUnit]: ...
+
+    def cancel(self) -> bool: ...
+
+
+class StreamLoopControl:
+    """Own cancellation and the currently live transport for one stream loop."""
+
+    def __init__(self) -> None:
+        self._cancelled = threading.Event()
+        self._admission_lock = threading.Lock()
+        self._wait_condition = threading.Condition(self._admission_lock)
+        self._channel: grpc.Channel | None = None
+        self._stream: _CancellableStream | None = None
+
+    @property
+    def is_cancelled(self) -> bool:
+        """Whether the loop has been asked to stop."""
+
+        return self._cancelled.is_set()
+
+    def wait(self, timeout: float) -> bool:
+        """Wait for cancellation, returning true when cancellation interrupted it."""
+
+        with self._wait_condition:
+            if self._cancelled.is_set():
+                return True
+            self._wait_condition.wait(timeout)
+            return self._cancelled.is_set()
+
+    def cancel(self) -> None:
+        """Stop waits and cancel the currently bound gRPC transport."""
+
+        with self._admission_lock:
+            self._cancelled.set()
+            stream = self._stream
+            channel = self._channel
+            self._wait_condition.notify_all()
+        if stream is not None:
+            stream.cancel()
+        if channel is not None:
+            channel.close()
+
+    @contextmanager
+    def admission(self) -> Generator[bool, None, None]:
+        """Serialize cancellation against one reconnect or stream-start admission."""
+
+        with self._admission_lock:
+            yield not self._cancelled.is_set()
+
+    def bind_channel(self, channel: grpc.Channel) -> None:
+        """Bind a live channel within an active admission."""
+
+        self._channel = channel
+
+    def bind_stream(self, stream: _CancellableStream) -> None:
+        """Bind a live stream within an active admission."""
+
+        self._stream = stream
+
+    def release(self, channel: grpc.Channel, stream: _CancellableStream | None) -> None:
+        """Clear bindings that belong to a completed stream session."""
+
+        with self._admission_lock:
+            if self._channel is channel:
+                self._channel = None
+            if self._stream is stream:
+                self._stream = None
 
 
 class _DeliveryCacheCapacityError(RuntimeError):
@@ -165,13 +237,6 @@ class _DeliveryCache:
             self._items[request.delivery_id] = value
 
 
-def _next_session() -> int:
-    global _session_counter
-    with _session_lock:
-        _session_counter += 1
-        return _session_counter
-
-
 def format_grpc_error(exc: Exception) -> str:
     try:
         if isinstance(exc, grpc.RpcError):
@@ -203,22 +268,42 @@ def run_stream_loop(
     resume_window_seconds: int = 300,
     max_cache_entries: int = 1024,
     max_message_bytes: int = 256 * 1024,
+    control: StreamLoopControl | None = None,
+    on_reconnect: Callable[[], None] | None = None,
 ) -> None:
-    """Reconnect transport while retaining one process-local idempotency cache."""
+    """Reconnect transport while retaining one process-local idempotency cache.
+
+    ``control.cancel()`` closes the active transport and interrupts pending
+    reconnect waits. ``on_reconnect`` runs after each successful re-registration
+    and directly before the following stream is opened.
+    """
 
     delay = RECONNECT_DELAY_MIN
     executor_instance_id = uuid4()
     cache = _DeliveryCache(max_cache_entries)
-    while True:
-        session = _next_session()
+    loop_control = control or StreamLoopControl()
+    session = 0
+    while not loop_control.is_cancelled:
+        session += 1
         if session > 1 and register_fn is not None:
             try:
-                _ = register_fn()
+                with loop_control.admission() as admitted:
+                    if not admitted:
+                        break
+                    _ = register_fn()
             except Exception as exc:
+                if loop_control.is_cancelled:
+                    break
                 logger.warning("Re-registration failed: %s", format_grpc_error(exc))
-                time.sleep(delay)
+                if loop_control.wait(delay):
+                    break
                 delay = min(delay * 2, RECONNECT_DELAY_MAX)
                 continue
+            if on_reconnect is not None:
+                with loop_control.admission() as admitted:
+                    if not admitted:
+                        break
+                    on_reconnect()
         try:
             _run_stream(
                 router_url,
@@ -232,12 +317,19 @@ def run_stream_loop(
                 cache=cache,
                 resume_window_seconds=resume_window_seconds,
                 max_message_bytes=max_message_bytes,
+                control=loop_control,
             )
             delay = RECONNECT_DELAY_MIN
-            time.sleep(RECONNECT_GRACEFUL_MIN + random.random() * RECONNECT_GRACEFUL_JITTER)
+            if loop_control.is_cancelled:
+                break
+            if loop_control.wait(RECONNECT_GRACEFUL_MIN + random.random() * RECONNECT_GRACEFUL_JITTER):
+                break
         except Exception as exc:
+            if loop_control.is_cancelled:
+                break
             logger.warning("Delivery stream disconnected: %s", format_grpc_error(exc))
-            time.sleep(delay)
+            if loop_control.wait(delay):
+                break
             delay = min(delay * 2, RECONNECT_DELAY_MAX)
 
 
@@ -254,6 +346,7 @@ def _run_stream(
     cache: _DeliveryCache,
     resume_window_seconds: int,
     max_message_bytes: int,
+    control: StreamLoopControl,
 ) -> None:
     from contextunity.core import ContextUnit, contextunit_pb2, router_pb2_grpc
     from contextunity.core.grpc_utils import create_channel_sync
@@ -269,8 +362,9 @@ def _run_stream(
     effective_tenants = allowed_tenants or (project_id,)
     allowed_tools = frozenset(tool_names)
     metadata = _create_stream_metadata(token, backend)
-    channel = create_channel_sync(router_url)
     response_queue: queue.Queue[contextunit_pb2.ContextUnit | None] = queue.Queue()
+    channel: grpc.Channel | None = None
+    responses: _CancellableStream | None = None
 
     def request_generator() -> Iterator[contextunit_pb2.ContextUnit]:
         ready = ExecutorReady(
@@ -294,9 +388,17 @@ def _run_stream(
             yield outgoing
 
     try:
-        stub = router_pb2_grpc.RouterServiceStub(channel)
-        responses = stub.ToolExecutorStream(request_generator(), metadata=metadata, wait_for_ready=True)
+        with control.admission() as admitted:
+            if not admitted:
+                return
+            channel = create_channel_sync(router_url)
+            control.bind_channel(channel)
+            stub = router_pb2_grpc.RouterServiceStub(channel)
+            responses = stub.ToolExecutorStream(request_generator(), metadata=metadata, wait_for_ready=True)
+            control.bind_stream(responses)
         for wire in responses:
+            if control.is_cancelled:
+                return
             from contextunity.core.sdk.payload import wire_payload_from_field
 
             raw = wire_payload_from_field(wire.payload)
@@ -330,8 +432,10 @@ def _run_stream(
             else:
                 raise ValueError("message direction is not accepted from Router")
     finally:
-        response_queue.put(None)
-        channel.close()
+        if channel is not None:
+            response_queue.put(None)
+            control.release(channel, responses)
+            channel.close()
         logger.info("Delivery stream session %d closed", session)
 
 

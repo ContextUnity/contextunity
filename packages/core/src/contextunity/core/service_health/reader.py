@@ -4,23 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import math
 import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
-from http.client import HTTPConnection
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
 import grpc
+import httpx
 from contextunity.core.config import SharedConfig
 from contextunity.core.discovery import ServiceInfo, discover_services
+from contextunity.core.exceptions import ContextUnityError
 from contextunity.core.grpc_utils import create_channel
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.parsing import json_loads
 from grpc_health.v1 import health_pb2, health_pb2_grpc
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from .config import ResolvedServiceDegradationConfig, resolve_service_degradation_config
 from .models import ServiceHealthView, ServiceLivenessState, ServiceName, ServiceRuntimeIdentity
@@ -30,6 +32,38 @@ logger = get_contextunit_logger(__name__)
 
 
 _SERVICE_NAME_ADAPTER: TypeAdapter[ServiceName] = TypeAdapter(ServiceName)
+ServiceHealthReaderTimeoutPhase = Literal["read", "dns", "discovery", "probe"]
+
+
+class ServiceHealthReaderTimeouts(BaseModel):
+    """Validated deadlines for one service-health reader instance."""
+
+    model_config = ConfigDict(allow_inf_nan=False, extra="forbid", frozen=True, validate_default=True)
+
+    read_seconds: float = Field(default=5.0, gt=0.0, le=60.0)
+    dns_seconds: float = Field(default=1.0, gt=0.0, le=30.0)
+    discovery_seconds: float = Field(default=2.0, gt=0.0, le=30.0)
+    probe_seconds: float = Field(default=1.0, gt=0.0, le=30.0)
+
+
+class ServiceHealthReaderTimeoutError(ContextUnityError):
+    """A bounded reader operation exceeded its configured deadline."""
+
+    code = "DEADLINE_EXCEEDED"
+
+    def __init__(self, phase: ServiceHealthReaderTimeoutPhase, timeout_seconds: float) -> None:
+        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be finite and positive")
+        self.phase = phase
+        self.timeout_seconds = timeout_seconds
+        super().__init__(message=f"Service-health {phase} timed out", phase=phase, timeout_seconds=timeout_seconds)
+
+
+def _log_timeout(error: ServiceHealthReaderTimeoutError) -> None:
+    """Emit only the safe, typed timeout diagnostic."""
+    logger.warning(
+        "Service-health timeout: code=%s phase=%s timeout_seconds=%s", error.code, error.phase, error.timeout_seconds
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,11 +77,10 @@ class _ResolvedEndpoint:
         return f"[{self.address}]:{self.port}" if ":" in self.address else f"{self.address}:{self.port}"
 
 
-_DNS_RESOLUTION_TIMEOUT_SECONDS = 1.0
 _RESOLVER_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="service-health-dns")
 
 
-async def _resolve_safe_endpoint(endpoint: str) -> _ResolvedEndpoint:
+async def _resolve_safe_endpoint(endpoint: str, *, timeout_seconds: float) -> _ResolvedEndpoint:
     if "://" in endpoint or "/" in endpoint or "@" in endpoint:
         raise ValueError("service endpoint must be host:port only")
     try:
@@ -61,13 +94,16 @@ async def _resolve_safe_endpoint(endpoint: str) -> _ResolvedEndpoint:
     if not host or port is None or not 1 <= port <= 65_535:
         raise ValueError("service endpoint requires a bounded host and port")
     loop = asyncio.get_running_loop()
-    infos = await asyncio.wait_for(
-        loop.run_in_executor(
-            _RESOLVER_EXECUTOR,
-            partial(socket.getaddrinfo, host, port, type=socket.SOCK_STREAM),
-        ),
-        timeout=_DNS_RESOLUTION_TIMEOUT_SECONDS,
-    )
+    try:
+        infos = await asyncio.wait_for(
+            loop.run_in_executor(
+                _RESOLVER_EXECUTOR,
+                partial(socket.getaddrinfo, host, port, type=socket.SOCK_STREAM),
+            ),
+            timeout=timeout_seconds,
+        )
+    except asyncio.TimeoutError as exc:
+        raise ServiceHealthReaderTimeoutError("dns", timeout_seconds) from exc
     if not infos:
         raise ValueError("service endpoint did not resolve")
     addresses: list[str] = []
@@ -105,16 +141,15 @@ class _SnapshotStore(Protocol):
     async def close(self) -> None: ...
 
 
-_DISCOVERY_TIMEOUT_SECONDS = 2.0
-_READ_TIMEOUT_SECONDS = 5.0
 _MAX_CONCURRENT_PROBES = 16
 
 
 class ServiceHealthReader:
     """Build bounded views without allowing degradation to govern liveness."""
 
-    def __init__(self, config: SharedConfig) -> None:
+    def __init__(self, config: SharedConfig, *, timeouts: ServiceHealthReaderTimeouts | None = None) -> None:
         self._config = config
+        self._timeouts = timeouts or ServiceHealthReaderTimeouts()
         self._previous_active: dict[tuple[str, str, str], float] = {}
         self._store: _SnapshotStore | None = None
         self._store_lock = asyncio.Lock()
@@ -132,10 +167,13 @@ class ServiceHealthReader:
                         redis_url=redis_config.url,
                         max_results=128,
                     ),
-                    timeout=_DISCOVERY_TIMEOUT_SECONDS,
+                    timeout=self._timeouts.discovery_seconds,
                 ),
                 key=lambda row: (row.service, row.instance),
             )
+        except asyncio.TimeoutError:
+            _log_timeout(ServiceHealthReaderTimeoutError("discovery", self._timeouts.discovery_seconds))
+            return ()
         except Exception as exc:
             logger.warning("Service-health discovery unavailable: %s", type(exc).__name__)
             return ()
@@ -177,12 +215,13 @@ class ServiceHealthReader:
             asyncio.create_task(self._read_row(row, identity, key, store, semaphore, store_failed))
             for row, identity, key in valid_rows
         ]
-        done, pending = await asyncio.wait(tasks, timeout=_READ_TIMEOUT_SECONDS)
+        done, pending = await asyncio.wait(tasks, timeout=self._timeouts.read_seconds)
         for task in pending:
             task.cancel()
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
             logger.warning("Service-health read timed out for %d peer(s)", len(pending))
+            _log_timeout(ServiceHealthReaderTimeoutError("read", self._timeouts.read_seconds))
         views = [task.result() for task in done if not task.cancelled()]
         if store is not None and store_failed[0]:
             await self._discard_store(store)
@@ -273,7 +312,10 @@ class ServiceHealthReader:
         target = row.health_target
         assert target is not None
         try:
-            endpoint = await _resolve_safe_endpoint(row.endpoint)
+            endpoint = await _resolve_safe_endpoint(row.endpoint, timeout_seconds=self._timeouts.dns_seconds)
+        except ServiceHealthReaderTimeoutError as exc:
+            _log_timeout(exc)
+            return "unavailable"
         except (OSError, TimeoutError, ValueError):
             return "unavailable"
         if target.transport == "grpc":
@@ -289,10 +331,12 @@ class ServiceHealthReader:
                     raise TypeError("official gRPC health stub does not satisfy Check contract")
                 response = await stub_candidate.Check(
                     health_pb2.HealthCheckRequest(service=target.health_service),
-                    timeout=1.0,
+                    timeout=self._timeouts.probe_seconds,
                 )
                 return "serving" if response.status == health_pb2.HealthCheckResponse.SERVING else "not_serving"
-            except grpc.RpcError:
+            except grpc.RpcError as exc:
+                if exc.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
+                    _log_timeout(ServiceHealthReaderTimeoutError("probe", self._timeouts.probe_seconds))
                 return "unreachable"
             except Exception as exc:
                 logger.warning("Service-health gRPC probe unavailable: %s", type(exc).__name__)
@@ -303,30 +347,42 @@ class ServiceHealthReader:
                         await channel.close()
                     except Exception as exc:
                         logger.warning("Service-health gRPC channel cleanup failed: %s", type(exc).__name__)
-        return await asyncio.to_thread(self._probe_http, endpoint, target.health_path)
+        try:
+            return await self._probe_http(endpoint, target.health_path, self._timeouts.probe_seconds)
+        except ServiceHealthReaderTimeoutError as exc:
+            _log_timeout(exc)
+            return "unreachable"
 
     @staticmethod
-    def _probe_http(
-        endpoint: _ResolvedEndpoint,
-        path: str | None,
+    async def _probe_http(
+        endpoint: _ResolvedEndpoint, path: str | None, timeout_seconds: float
     ) -> ServiceLivenessState:
-        connection = HTTPConnection(endpoint.address, endpoint.port, timeout=1.0)
+        host = f"[{endpoint.host}]" if ":" in endpoint.host else endpoint.host
+        address = f"[{endpoint.address}]" if ":" in endpoint.address else endpoint.address
+        url = f"http://{address}:{endpoint.port}{path or '/healthz'}"
         try:
-            host = f"[{endpoint.host}]" if ":" in endpoint.host else endpoint.host
-            host_header = f"{host}:{endpoint.port}"
-            connection.request("GET", path or "/healthz", headers={"Host": host_header})
-            response = connection.getresponse()
-            if response.status != 200:
-                return "not_serving"
-            body = response.read(1_025)
-            if len(body) > 1_024:
-                return "not_serving"
-            payload = json_loads(body)
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(timeout_seconds), trust_env=False, follow_redirects=False
+            ) as client:
+                async with client.stream("GET", url, headers={"Host": f"{host}:{endpoint.port}"}) as response:
+                    if response.status_code != 200:
+                        return "not_serving"
+                    body = bytearray()
+                    async for chunk in response.aiter_raw(chunk_size=1_025):
+                        body.extend(chunk)
+                        if len(body) > 1_024:
+                            return "not_serving"
+            payload = json_loads(bytes(body))
             return "serving" if payload == {"status": "ok"} else "not_serving"
-        except Exception:
+        except httpx.TimeoutException as exc:
+            raise ServiceHealthReaderTimeoutError("probe", timeout_seconds) from exc
+        except httpx.HTTPError:
             return "unreachable"
-        finally:
-            connection.close()
 
 
-__all__ = ["ServiceHealthReader"]
+__all__ = [
+    "ServiceHealthReader",
+    "ServiceHealthReaderTimeoutError",
+    "ServiceHealthReaderTimeoutPhase",
+    "ServiceHealthReaderTimeouts",
+]

@@ -10,9 +10,10 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING
 
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_binding
-from contextunity.core.types import JsonDict, is_json_dict, is_object_dict, is_object_list
+from contextunity.core.types import JsonDict, is_json_dict, is_object_list
 
 from ..types import PromptMap, ToolHandler, ToolPayload
 from .loop import bootstrap_loop
@@ -21,6 +22,7 @@ from .manifest import (
     extract_node_prompts,
     load_manifest,
     resolve_prompt_refs,
+    sanitize_router_registration_bundle,
     sign_prompt_integrity,
 )
 
@@ -184,7 +186,7 @@ def _register_and_start_impl(
 
         raise ConfigurationError(f"Manifest validation failed: {str(e)}") from e
 
-    _resolve_toolkits(manifest)
+    resolve_toolkits(manifest)
 
     config.validate_service_urls(manifest)
 
@@ -195,7 +197,7 @@ def _register_and_start_impl(
     prompts_for_shield = extract_node_prompts(manifest_dict) if shield_enabled else {}
     bundle = generator.generate_router_registration_bundle()
     if shield_enabled:
-        _strip_resolved_prompt_text(bundle)
+        sanitize_router_registration_bundle(bundle)
     worker_bindings = generator.generate_worker_bindings()
 
     from contextunity.core.sdk.identity import set_required_services, set_worker_bindings
@@ -271,7 +273,7 @@ def _register_and_start_impl(
         return None
 
 
-def _resolve_toolkits(manifest: ContextUnityProject) -> None:
+def resolve_toolkits(manifest: ContextUnityProject) -> None:
     """Read toolkits from manifest and instantiate them, registering bound methods as tools.
 
     Args:
@@ -285,7 +287,6 @@ def _resolve_toolkits(manifest: ContextUnityProject) -> None:
 
     from contextunity.core.manifest.models import RouterNodeMeta, ToolkitOverride, ToolkitRef
     from contextunity.core.sdk.toolkit import FederatedToolkit, ToolkitResolutionError
-    from contextunity.core.sdk.tools import ToolRegistry
 
     # Collect global toolkit refs
     global_refs = manifest.router.toolkits or []
@@ -351,7 +352,7 @@ def _resolve_toolkits(manifest: ContextUnityProject) -> None:
                     setattr(defn.fn, "tool_config", defn.config)
                     ToolRegistry.register(FunctionTool(global_tool_name, defn.fn))
                     logger.debug("Registered federated tool '%s' from toolkit '%s'", global_tool_name, tk_name)
-                except ValueError:
+                except ConfigurationError:
                     # If it's already registered globally, we can silently skip since the handler is reused
                     pass
 
@@ -407,25 +408,3 @@ def _extract_stream_tool_names(bundle: object) -> list[str]:
                 names.add(name)
 
     return sorted(names)
-
-
-def _strip_resolved_prompt_text(bundle: object) -> None:
-    """Remove Shield-backed prompt text from the Router registration bundle."""
-    graph_raw: object = getattr(bundle, "graph", {})
-    if not is_object_dict(graph_raw):
-        return
-
-    for graph_entry in graph_raw.values():
-        if not is_object_dict(graph_entry):
-            continue
-        config = graph_entry.get("config")
-        nodes = graph_entry.get("nodes")
-        if not is_object_dict(config) or not is_object_list(nodes):
-            continue
-        for node_raw in nodes:
-            if not is_object_dict(node_raw):
-                continue
-            node_name = node_raw.get("name")
-            prompt_ref = node_raw.get("prompt_ref")
-            if isinstance(node_name, str) and isinstance(prompt_ref, str) and prompt_ref.strip():
-                config.pop(f"{node_name}_prompt", None)

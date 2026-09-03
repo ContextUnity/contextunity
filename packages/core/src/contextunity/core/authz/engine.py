@@ -7,7 +7,7 @@ Usage::
     decision = authorize(
         auth_ctx,
         permission="brain:read",
-        tenant_id="nszu",
+        tenant_id="acme",
     )
     if not decision.allowed:
         context.abort(grpc.StatusCode.PERMISSION_DENIED, decision.reason)
@@ -116,8 +116,8 @@ def authorize(
     Examples:
         >>> authorize(ctx, permission="brain:read")
         >>> authorize(ctx, tool_name="sql", tool_scope="read",
-        ...           tool_policy=sql_policy, tenant_id="nszu")
-        >>> authorize(ctx, registration_project_id="nszu")
+        ...           tool_policy=sql_policy, tenant_id="acme")
+        >>> authorize(ctx, registration_project_id="acme")
         >>> authorize(ctx, graph_name="rag_retrieval")
     """
     from .context import VerifiedAuthContext

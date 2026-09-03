@@ -31,6 +31,10 @@ from contextunity.core.types import ContextUnitPayload, JsonDict
 
 from ...contextunit import ContextUnit
 
+# Matches Brain GetTracesPayload / AdminSearchTracesPayload upper bound.
+GET_TRACES_DEFAULT_LIMIT = 20
+GET_TRACES_MAX_LIMIT = 1000
+
 if TYPE_CHECKING:
     from .base import BrainClientBase as _MixinBase
 else:
@@ -171,11 +175,36 @@ class TraceMixin(_MixinBase):
         result = ContextUnit.from_protobuf(response_pb)
         return ExecutionTraceArtifactFinalizationReceipt.model_validate(result.payload)
 
+    async def get_execution_trace_artifact(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        user_id: str,
+        artifact_id: UUID,
+    ) -> JsonDict:
+        """Read one tenant/project/user-scoped protected artifact."""
+        unit = ContextUnit(
+            payload={
+                "tenant_id": tenant_id,
+                "project_id": project_id,
+                "user_id": user_id,
+                "artifact_id": str(artifact_id),
+            },
+            provenance=["sdk:brain_client:get_trace_artifact"],
+        )
+        with wrap_client_error("Brain", "GetExecutionTraceArtifact"):
+            response_pb = await self._stub.GetExecutionTraceArtifact(
+                unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata()
+            )
+        return as_json_dict(ContextUnit.from_protobuf(response_pb).payload)
+
     async def archive_execution_trace_artifact(
         self,
         *,
         tenant_id: str,
         project_id: str,
+        user_id: str,
         artifact_id: UUID,
         expected_revision: int,
         lifecycle_profile_id: str,
@@ -185,6 +214,7 @@ class TraceMixin(_MixinBase):
             payload={
                 "tenant_id": tenant_id,
                 "project_id": project_id,
+                "user_id": user_id,
                 "artifact_id": str(artifact_id),
                 "expected_revision": expected_revision,
                 "lifecycle_profile_id": lifecycle_profile_id,
@@ -202,6 +232,7 @@ class TraceMixin(_MixinBase):
         *,
         tenant_id: str,
         project_id: str,
+        user_id: str,
         artifact_id: UUID,
         expected_revision: int,
         lifecycle_profile_id: str,
@@ -211,6 +242,7 @@ class TraceMixin(_MixinBase):
             payload={
                 "tenant_id": tenant_id,
                 "project_id": project_id,
+                "user_id": user_id,
                 "artifact_id": str(artifact_id),
                 "expected_revision": expected_revision,
                 "lifecycle_profile_id": lifecycle_profile_id,
@@ -223,30 +255,63 @@ class TraceMixin(_MixinBase):
             )
         return as_json_dict(ContextUnit.from_protobuf(response_pb).payload)
 
+    async def purge_execution_trace_artifact(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        user_id: str,
+        artifact_id: UUID,
+        expected_revision: int,
+        lifecycle_profile_id: str,
+    ) -> JsonDict:
+        """CAS-purge one protected artifact and retain a user-bound tombstone."""
+        unit = ContextUnit(
+            payload={
+                "tenant_id": tenant_id,
+                "project_id": project_id,
+                "user_id": user_id,
+                "artifact_id": str(artifact_id),
+                "expected_revision": expected_revision,
+                "lifecycle_profile_id": lifecycle_profile_id,
+            },
+            provenance=["sdk:brain_client:purge_trace_artifact"],
+        )
+        with wrap_client_error("Brain", "PurgeExecutionTraceArtifact"):
+            response_pb = await self._stub.PurgeExecutionTraceArtifact(
+                unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata()
+            )
+        return as_json_dict(ContextUnit.from_protobuf(response_pb).payload)
+
     async def get_traces(
         self,
         *,
         tenant_id: str,
+        user_id: str,
         agent_id: str | None = None,
         session_id: str | None = None,
-        limit: int = 20,
+        limit: int = GET_TRACES_DEFAULT_LIMIT,
         since: str | None = None,
     ) -> list[TraceRecord]:
-        """Get agent execution traces.
+        """Get agent execution traces owned by one authenticated user.
 
         Args:
             tenant_id: Tenant identifier for isolation.
+            user_id: Required owner identity; must match the signed token user.
             agent_id: Optional filter by agent.
             session_id: Optional filter by session.
-            limit: Maximum number of traces to return.
+            limit: Maximum number of traces to return (1 through GET_TRACES_MAX_LIMIT).
             since: ISO timestamp — only return traces after this time.
 
         Returns:
             List of trace dicts with id, agent_id, graph_name, etc.
         """
+        if limit < 1 or limit > GET_TRACES_MAX_LIMIT:
+            raise ValueError(f"get_traces limit must be between 1 and {GET_TRACES_MAX_LIMIT}")
         unit = ContextUnit(
             payload={
                 "tenant_id": tenant_id,
+                "user_id": user_id,
                 "agent_id": agent_id or "",
                 "session_id": session_id or "",
                 "limit": limit,
@@ -290,4 +355,4 @@ class TraceMixin(_MixinBase):
         return traces
 
 
-__all__ = ["TraceMixin"]
+__all__ = ["GET_TRACES_DEFAULT_LIMIT", "GET_TRACES_MAX_LIMIT", "TraceMixin"]

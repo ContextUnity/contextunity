@@ -86,7 +86,7 @@ class Permissions:
     # ── Registration ────────────────────────────────────
     TOOLS_REGISTER: str = "tools:register"  # Generic — register for ANY project
     # Use Permissions.register(project_id) for project-specific:
-    #   "tools:register:nszu" — register only for 'nszu' project
+    #   "tools:register:acme" — register only for 'acme' project
 
     # ── Admin ───────────────────────────────────────────
     ADMIN_READ: str = "admin:read"
@@ -146,14 +146,14 @@ class Permissions:
         """Build a project-specific registration permission.
 
         Args:
-            project_id: Project identifier (e.g., "nszu").
+            project_id: Project identifier (e.g., "acme").
 
         Returns:
-            str: Permission string like ``"tools:register:nszu"``.
+            str: Permission string like ``"tools:register:acme"``.
 
         Examples:
-            >>> Permissions.register("nszu")
-            'tools:register:nszu'
+            >>> Permissions.register("acme")
+            'tools:register:acme'
         """
         return f"tools:register:{project_id}"
 
@@ -162,10 +162,10 @@ class Permissions:
         """Build a project-specific manifest introspection permission.
 
         Args:
-            project_id: Registered project identifier (e.g., ``"nszu"``).
+            project_id: Registered project identifier (e.g., ``"acme"``).
 
         Returns:
-            str: Permission string like ``"router:introspect:nszu"``.
+            str: Permission string like ``"router:introspect:acme"``.
         """
         return f"router:introspect:{project_id}"
 

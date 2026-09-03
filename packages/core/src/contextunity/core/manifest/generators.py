@@ -191,6 +191,8 @@ class ArtifactGenerator:
 
             # Serialize via Pydantic — strict, no None leaks
             entry = graph_model.model_dump(exclude_none=True, by_alias=True)
+            # Toolkits are project bootstrap composition input, not a Router GraphEntry field.
+            entry.pop("toolkits", None)
             # Replace raw config with the enriched version (model_key, fallback, PII, bindings)
             entry["config"] = graph_config
             # Keep runtime as wire JSON sibling (never folded into config above).

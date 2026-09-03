@@ -1,6 +1,6 @@
 """Closed federated delivery protocol and project-side streaming bridge."""
 
-from .bidi import FederatedToolCallContext, run_stream_loop
+from .bidi import FederatedToolCallContext, StreamLoopControl, run_stream_loop
 from .delivery import (
     DELIVERY_SCHEMA_V1,
     AcceptedAck,
@@ -29,6 +29,7 @@ __all__ = [
     "FederatedToolCallContext",
     "FinalDeliveryReceipt",
     "RouterKeepalive",
+    "StreamLoopControl",
     "ToolDeliveryEnvelope",
     "parse_delivery_message",
     "run_stream_loop",

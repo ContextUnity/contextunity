@@ -18,8 +18,8 @@ Set by bootstrap — not meant to be called by project code directly::
 
     from contextunity.core.sdk.identity import set_project_identity
     set_project_identity(
-        project_id="nszu",
-        allowed_tenants=("nszu", "nszu-staging"),
+        project_id="acme",
+        allowed_tenants=("acme", "acme-staging"),
     )
 """
 

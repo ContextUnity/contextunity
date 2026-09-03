@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from contextunity.core.router_pb2_grpc import RouterServiceAsyncStub
     from contextunity.core.sdk.models import UnitMetrics
     from contextunity.core.sdk.types import TokenProviderFactory
+    from contextunity.core.signing.protocols import AuthBackend
 
     _RouterBase: TypeAlias = BaseServiceClient[RouterServiceAsyncStub]
 else:
@@ -70,6 +71,8 @@ class RouterClient(_RouterBase):
         self,
         host: str | None = None,
         token: ContextToken | TokenProviderFactory | None = None,
+        tenant_id: str | None = None,
+        auth_backend: AuthBackend | None = None,
     ) -> None:
         """Initialize the async RouterClient.
 
@@ -77,7 +80,12 @@ class RouterClient(_RouterBase):
             host: Optional explicit gRPC host address.
             token: Token object or lazy pre-signed bearer provider for Router access.
         """
-        super().__init__(host=host, token=token)
+        super().__init__(
+            host=host,
+            token=token,
+            tenant_id=tenant_id,
+            auth_backend=auth_backend,
+        )
 
     async def execute_node(
         self,

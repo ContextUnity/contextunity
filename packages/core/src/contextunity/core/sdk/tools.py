@@ -26,11 +26,11 @@ import asyncio
 import inspect
 import logging
 from collections.abc import Callable
-from typing import TYPE_CHECKING, TypeVar, override
+from typing import TYPE_CHECKING, ParamSpec, TypeVar, override
 
 from contextunity.core.exceptions import ConfigurationError, ContextUnityError
 from contextunity.core.sdk.payload import normalize_tool_result
-from contextunity.core.sdk.types import FederatedToolHandler, ToolResult
+from contextunity.core.sdk.types import ToolResult
 from contextunity.core.types import ContextUnitPayload
 
 if TYPE_CHECKING:
@@ -42,6 +42,11 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Base tool hierarchy
 # ---------------------------------------------------------------------------
+
+
+# The registry stores callables with heterogeneous signatures and invokes them
+# only after inspecting their accepted keyword parameters at runtime.
+type _ReflectiveToolCallable = Callable[..., object]
 
 
 class BaseTool(abc.ABC):
@@ -98,11 +103,11 @@ class FunctionTool(BaseTool):
     """A tool created by wrapping a plain function via ``@federated_tool``."""
 
     name: str
-    fn: FederatedToolHandler
+    fn: _ReflectiveToolCallable
     is_async: bool
     sig_params: set[str]
 
-    def __init__(self, name: str, fn: FederatedToolHandler) -> None:
+    def __init__(self, name: str, fn: _ReflectiveToolCallable) -> None:
         """Initialize a FunctionTool wrapper.
 
         Args:
@@ -335,27 +340,30 @@ class ToolRegistry:
 # @federated_tool decorator
 # ---------------------------------------------------------------------------
 
-_F = TypeVar("_F", bound=FederatedToolHandler)
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
 
 
-def federated_tool(name: str) -> Callable[[_F], _F]:
+def federated_tool(name: str) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
     """Decorator to register a project-side federated tool.
 
     Args:
         name: The name to register the tool under.
 
     Returns:
-        Callable[[_F], _F]: The decorator function wrapping and registering the target.
+        Callable[[Callable[_P, _R]], Callable[_P, _R]]: The decorator function wrapping
+            and registering the target.
     """
 
-    def decorator(fn: _F) -> _F:
+    def decorator(fn: Callable[_P, _R]) -> Callable[_P, _R]:
         """Wrap and register the federated tool.
 
         Args:
             fn: The target function/callable to wrap.
 
         Returns:
-            _F: The original function/callable unchanged (registered in registry).
+            Callable[_P, _R]: The original function/callable unchanged (registered in
+                registry).
         """
         tool = FunctionTool(name, fn)
         ToolRegistry.register(tool)

@@ -9,16 +9,22 @@ revocation are delegated to ``backend_resolver``.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, TypeVar, override
 
 import grpc
 from contextunity.core.grpc_metadata import invocation_metadata_as_dict
 from contextunity.core.logging import get_contextunit_logger
-from contextunity.core.types import GrpcServicerContext
 
 from ..tokens import ContextToken
+from .interceptor_request_policy import (
+    build_denial_handler,
+    check_permission,
+    extract_rpc_name,
+    mask_token_id,
+    should_skip,
+)
 
 if TYPE_CHECKING:
     from ..auth_posture import AuthRuntimePosture
@@ -29,91 +35,9 @@ logger = get_contextunit_logger(__name__)
 _RequestT = TypeVar("_RequestT")
 _ResponseT = TypeVar("_ResponseT")
 
-# Exact official methods that bypass token permission checks.
-_PUBLIC_METHODS = frozenset(
-    {
-        "/grpc.health.v1.Health/Check",
-        "/grpc.health.v1.Health/Watch",
-        "/grpc.reflection.v1.ServerReflection/ServerReflectionInfo",
-        "/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo",
-    }
-)
-
-
-# ── Helpers ──────────────────────────────────────────────────────
-
-
-def mask_token_id(token_id: str | None) -> str:
-    """Mask a token id for logs/errors — show only the first and last chars.
-
-    Returns ``"<none>"`` for empty input. Short ids are returned as-is once
-    they are too short to meaningfully mask.
-    """
-    if not token_id:
-        return "<none>"
-    tid = token_id.strip()
-    if not tid:
-        return "<none>"
-    if len(tid) <= 12:
-        return tid
-    return f"{tid[:4]}…{tid[-4:]}"
-
-
-def _extract_rpc_name(full_method: str) -> str:
-    """Extract RPC name from fully-qualified method string.
-
-    Args:
-        full_method (str): The full method parameter.
-
-    Returns:
-        str: The resulting string value.
-    """
-    return full_method.rsplit("/", 1)[-1] if "/" in full_method else full_method
-
-
-def _should_skip(method: str) -> bool:
-    """Check if this method should skip permission checks.
-
-    Args:
-        method (str): The method parameter.
-
-    Returns:
-        bool: True if the operation was successful, False otherwise.
-    """
-    return method in _PUBLIC_METHODS
-
-
-# ── Permission check ────────────────────────────────────────────
-
-
-def check_permission(
-    token: ContextToken,
-    required: str,
-    *,
-    tenant_id: str | None = None,
-) -> str | None:
-    """Check if token has the required permission and tenant access.
-
-    Uses ``token.has_permission()`` which is inheritance-aware
-    (``admin:all`` implies ``brain:read``, etc.).
-
-    Args:
-        token: The caller's ContextToken.
-        required: The exact permission string needed (e.g. ``brain:read``).
-        tenant_id: If provided, also checks tenant isolation.
-
-    Returns:
-        None if allowed, or a human-readable denial reason.
-    """
-    if not token.has_permission(required):
-        return f"missing permission: {required}"
-
-    if tenant_id and hasattr(token, "can_access_tenant"):
-        if not token.can_access_tenant(tenant_id):
-            return f"tenant access denied: {tenant_id}"
-
-    return None
-
+# Stable public re-exports retained for existing consumers.
+_extract_rpc_name = extract_rpc_name
+_should_skip = should_skip
 
 # ── Unified Interceptor ─────────────────────────────────────────
 
@@ -228,10 +152,10 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         method: str = getattr(handler_call_details, "method", "") or ""
 
         # Skip health checks / reflection
-        if _should_skip(method):
+        if should_skip(method):
             return await continuation(handler_call_details)
 
-        rpc_name = _extract_rpc_name(method)
+        rpc_name = extract_rpc_name(method)
         raw_metadata = getattr(handler_call_details, "invocation_metadata", None)
         metadata = invocation_metadata_as_dict(raw_metadata)
 
@@ -249,25 +173,13 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         # Build Verifier Backend & Verify Token
         token: ContextToken | None = None
         binding_error: str | None = None
-        caller_id = "anonymous"
-        tenant_info = ""
-
         if token_str:
-            from ..token_utils import parse_token_string, verify_token_string
-
-            # For logging only: parse without verification
-            unsafe_token = parse_token_string(token_str)
-            if unsafe_token:
-                caller_id = unsafe_token.agent_id or unsafe_token.token_id or "unknown"
-                if unsafe_token.allowed_tenants:
-                    tenant_info = f" tenants={list(unsafe_token.allowed_tenants)}"
+            from ..token_utils import verify_token_string
 
             logger.info(
-                "%s RPC %s | caller=%s%s",
+                "%s RPC %s | caller=unverified",
                 self._service_name,
                 rpc_name,
-                caller_id,
-                tenant_info,
             )
 
             backend = await self._build_verifier_backend(token_str)
@@ -282,6 +194,15 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                     token = await self._retry_with_fresh_key(token_str)
 
                 if token is not None:
+                    caller_id = token.agent_id or token.token_id or "unknown"
+                    tenant_info = f" tenants={list(token.allowed_tenants)}" if token.allowed_tenants else ""
+                    logger.info(
+                        "%s RPC %s | caller=%s%s",
+                        self._service_name,
+                        rpc_name,
+                        caller_id,
+                        tenant_info,
+                    )
                     parts = token_str.rsplit(".", 2)
                     kid = parts[0] if len(parts) == 3 else ""
                     verifier_project_id, _, key_version = kid.partition(":")
@@ -348,8 +269,17 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                 deny_code = grpc.StatusCode.PERMISSION_DENIED
 
         if deny_reason:
-            return await self._build_denial_handler(
-                rpc_name, deny_reason, deny_code, continuation, handler_call_details
+            from ..authz.context import reset_auth_context
+
+            reset_auth_context()
+            return await build_denial_handler(
+                logger=logger,
+                service_name=self._service_name,
+                rpc_name=rpc_name,
+                deny_reason=deny_reason,
+                deny_code=deny_code,
+                continuation=continuation,
+                handler_call_details=handler_call_details,
             )
 
         logger.debug(
@@ -374,6 +304,9 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
 
     async def _retry_with_fresh_key(self, token_str: str) -> ContextToken | None:
         """Re-fetch Ed25519 key from Shield and retry verification once.
+
+        Pre-verification retry diagnostics use only a fixed failure
+        classification and never expose unverified token components.
 
         Args:
             token_str (str): The raw string representation of the token.
@@ -427,78 +360,9 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
                     kid,
                 )
             return token
-        except Exception as retry_exc:
-            logger.debug(
-                "%s key-refresh retry failed for %s: %s",
-                self._service_name,
-                kid,
-                retry_exc,
-            )
+        except Exception:
+            logger.debug("%s session key-refresh retry failed", self._service_name)
             return None
-
-    async def _build_denial_handler(
-        self,
-        rpc_name: str,
-        deny_reason: str,
-        deny_code: grpc.StatusCode,
-        continuation: Callable[
-            [grpc.HandlerCallDetails],
-            Awaitable[grpc.RpcMethodHandler[_RequestT, _ResponseT] | None],
-        ],
-        handler_call_details: grpc.HandlerCallDetails,
-    ) -> grpc.RpcMethodHandler[_RequestT, _ResponseT]:
-        """Construct the appropriate denial handler based on stream type.
-
-        Args:
-            rpc_name (str): The rpc name parameter.
-            deny_reason (str): The deny reason parameter.
-            deny_code (grpc.StatusCode): The deny code parameter.
-            continuation (Any): The continuation parameter.
-            handler_call_details (Any): The handler call details parameter.
-        """
-        logger.warning(
-            "%s DENIED '%s' — %s",
-            self._service_name,
-            rpc_name,
-            deny_reason,
-        )
-
-        _deny_msg = f"{self._service_name}: {rpc_name} denied — {deny_reason}"
-        _deny_status = deny_code
-
-        async def _denied_unary_unary(_request: object, context: GrpcServicerContext) -> None:
-            await context.abort(_deny_status, _deny_msg)
-
-        async def _denied_unary_stream(_request: object, context: GrpcServicerContext) -> AsyncIterator[object]:
-            await context.abort(_deny_status, _deny_msg)
-            for _ in ():
-                yield _
-
-        async def _denied_stream_unary(_request_iterator: AsyncIterator[object], context: GrpcServicerContext) -> None:
-            await context.abort(_deny_status, _deny_msg)
-
-        async def _denied_stream_stream(
-            _request_iterator: AsyncIterator[object], context: GrpcServicerContext
-        ) -> AsyncIterator[object]:
-            await context.abort(_deny_status, _deny_msg)
-            for _ in ():
-                yield _
-
-        handler = await continuation(handler_call_details)
-        if not handler:
-            return grpc.unary_unary_rpc_method_handler(_denied_unary_unary)
-
-        req_stream = getattr(handler, "request_streaming", False)
-        res_stream = getattr(handler, "response_streaming", False)
-
-        if req_stream and res_stream:
-            return grpc.stream_stream_rpc_method_handler(_denied_stream_stream)
-        elif req_stream:
-            return grpc.stream_unary_rpc_method_handler(_denied_stream_unary)
-        elif res_stream:
-            return grpc.unary_stream_rpc_method_handler(_denied_unary_stream)
-        else:
-            return grpc.unary_unary_rpc_method_handler(_denied_unary_unary)
 
 
 __all__ = [

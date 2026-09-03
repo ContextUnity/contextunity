@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Generic, TypeVar
+from typing import Generic, NewType, TypeVar
 
 from contextunity.core.types import ConfigFactory, ConfigMapping, JsonDict, is_json_dict, is_json_value
 from pydantic import BaseModel
@@ -202,7 +202,16 @@ def load_service_config(
 
 # ── Singleton cached config ─────────────────────────────────────────
 
+CoreConfigIdentity = NewType("CoreConfigIdentity", int)
+
+
 _core_config: SharedConfig | None = None
+_core_config_identity = CoreConfigIdentity(0)
+
+
+def _advance_core_config_identity() -> None:
+    global _core_config_identity
+    _core_config_identity = CoreConfigIdentity(_core_config_identity + 1)
 
 
 def get_core_config() -> SharedConfig:
@@ -213,10 +222,16 @@ def get_core_config() -> SharedConfig:
     return _core_config
 
 
+def get_core_config_identity() -> CoreConfigIdentity:
+    """Return the current identity for state derived from the Core configuration."""
+    return _core_config_identity
+
+
 def reset_core_config() -> None:
     """Reset the cached singleton so the next ``get_core_config()`` re-reads env."""
     global _core_config
     _core_config = None
+    _advance_core_config_identity()
 
 
 # ── Service Config Registry ─────────────────────────────────────────
@@ -244,9 +259,11 @@ class ServiceConfigRegistry(Generic[_T]):
         global _core_config
         if isinstance(config, SharedConfig):
             _core_config = config
+            _advance_core_config_identity()
 
     def reset(self) -> None:
         global _core_config
         if _core_config is self._instance:
             _core_config = None
+            _advance_core_config_identity()
         self._instance = None

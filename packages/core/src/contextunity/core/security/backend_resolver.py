@@ -233,6 +233,9 @@ async def build_verifier_backend(
       1. Resolve the trusted runtime posture (or consume the supplied result)
       2. Admit exactly one candidate authority for the token family
       3. Build the bounded verifier selected by ``kid``
+
+    Pre-verification diagnostics may report only a fixed candidate-family
+    classification. They must not expose raw token or ``kid`` components.
     """
     parts = token_str.rsplit(".", 2)
     if len(parts) != 3:
@@ -240,7 +243,7 @@ async def build_verifier_backend(
 
     kid = parts[0]
     if ":" not in kid:
-        logger.warning("Rejecting token with legacy non-composite kid: %s", kid)
+        logger.warning("Rejecting token with legacy verifier identifier")
         return None
 
     project_id, key_version = kid.split(":", 1)
@@ -263,7 +266,7 @@ async def build_verifier_backend(
             logger.warning("Rejecting Shield session token while Shield authority is disabled")
             return None
         if not shield_url:
-            logger.warning("No Shield URL configured for session token project %s", project_id)
+            logger.warning("No Shield URL configured for session verifier candidate")
             return None
         cache_key = (shield_url, kid)
         cached = _session_verifiers.get(cache_key)
@@ -273,7 +276,7 @@ async def build_verifier_backend(
         return await _bootstrap_ed25519_from_shield(project_id, kid, shield_url, service_name, config=config)
 
     if "hmac" not in key_version:
-        logger.warning("Rejecting token with unsupported key version: %s", key_version)
+        logger.warning("Rejecting token with unsupported verifier candidate")
         return None
     if posture.shield_enabled:
         if not (posture.is_local and allow_local_platform_hmac and project_id == "platform"):
@@ -288,15 +291,12 @@ async def build_verifier_backend(
             platform_secret=config.security.platform_secret,
             project_secret=config.security.project_secret,
         )
-    except ValueError as exc:
-        logger.error("Auth secret configuration rejected: %s", exc)
+    except ValueError:
+        logger.error("Auth secret configuration rejected")
         return None
     if not secret:
         logger.warning(
-            "No CU_PLATFORM_SECRET found for HMAC verifier candidate %s (kid=%s, key_version=%s)",
-            project_id,
-            kid,
-            key_version,
+            "No CU_PLATFORM_SECRET found for HMAC verifier candidate",
         )
         return None
 
@@ -333,8 +333,8 @@ async def _bootstrap_ed25519_from_shield(
         except ImportError:
             logger.error("contextunity.shield not installed, cannot verify Ed25519 tokens")
             return None
-    except Exception as e:
-        logger.warning("Failed bootstrap public-key fetch from Shield for %s: %s", kid, e)
+    except Exception:
+        logger.warning("Failed bootstrap public-key fetch from Shield")
         return None
 
 

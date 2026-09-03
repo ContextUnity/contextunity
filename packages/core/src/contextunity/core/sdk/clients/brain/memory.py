@@ -95,7 +95,7 @@ class MemoryMixin(_MixinBase):
         limit: int = 100,
         offset: int = 0,
     ) -> list[ConversationRecord]:
-        """Run one bounded canonical history projection."""
+        """Run one bounded projection with an optional session ownership constraint."""
         unit = ContextUnit(
             payload={
                 "tenant_id": tenant_id,

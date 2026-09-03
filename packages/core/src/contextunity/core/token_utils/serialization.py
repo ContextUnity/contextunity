@@ -164,14 +164,7 @@ def verify_token_string(
 
     verified_payload = verifier_backend.verify(token_str)
     if verified_payload is None:
-        token_preview = None
-        try:
-            parsed = parse_token_string(token_str)
-            if parsed:
-                token_preview = f"tenant={parsed.allowed_tenants}, id={parsed.token_id}"
-        except Exception:
-            pass
-        logger.warning(f"Token signature verification failed. Rejecting token. [Preview: {token_preview}]")
+        logger.warning("Token signature verification failed. Rejecting token.")
         return None
 
     try:

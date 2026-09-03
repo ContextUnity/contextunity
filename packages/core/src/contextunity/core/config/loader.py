@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 from contextunity.core.parsing import yaml_load
-from contextunity.core.types import ConfigMapping, is_json_dict
+from contextunity.core.types import ConfigMapping, JsonValue, is_json_dict
 
 # Production directory — Ansible drops per-service config here.
 SYSTEM_CONFIG_DIR = Path("/etc/contextunity")
@@ -98,16 +98,22 @@ def read_service_file(
     return {}
 
 
-def _strip_secrets(data: ConfigMapping) -> None:
-    """Recursively remove secret-like keys from a dictionary.
+def _strip_secrets(data: ConfigMapping | list[JsonValue]) -> None:
+    """Recursively remove secret-like keys from mappings and lists.
 
     Args:
-        data: The dictionary to inspect and modify in-place.
+        data: The JSON configuration value to inspect and modify in-place.
     """
+    if isinstance(data, list):
+        for value in data:
+            if is_json_dict(value) or isinstance(value, list):
+                _strip_secrets(value)
+        return
+
     for key in list(data.keys()):
         if key in _SECRET_KEYS:
             _ = data.pop(key, None)
-        elif is_json_dict(nested_value := data[key]):
+        elif is_json_dict(nested_value := data[key]) or isinstance(nested_value, list):
             _strip_secrets(nested_value)
 
 

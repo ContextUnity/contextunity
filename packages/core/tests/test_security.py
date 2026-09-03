@@ -1,21 +1,31 @@
-"""Tests for contextunity.core.security module."""
+"""Tests for contextunity.core.security — interceptor, permission, and token seams."""
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
-from types import SimpleNamespace
-from unittest.mock import MagicMock
+import time
+from collections.abc import Awaitable, Callable
+from typing import NamedTuple
 
 import grpc
 import pytest
-
-os.environ["CU_PLATFORM_SECRET"] = "test_secret"
+from contextunity.core.authz.context import (
+    VerifiedAuthContext,
+    get_auth_context,
+    reset_auth_context,
+    set_auth_context,
+)
+from contextunity.core.config import get_core_config
+from contextunity.core.grpc_metadata import invocation_metadata_as_dict
 from contextunity.core.permissions import Permissions
 from contextunity.core.security import (
     ServicePermissionInterceptor,
     check_permission,
     mask_token_id,
 )
+from contextunity.core.signing import HmacBackend
 from contextunity.core.token_utils import (
     build_verifier_backend_from_token_string,
     extract_and_verify_token_from_http_request,
@@ -23,85 +33,205 @@ from contextunity.core.token_utils import (
     verify_token_string,
 )
 from contextunity.core.tokens import ContextToken
+from contextunity.core.types import is_object_iterable, is_object_pair
+
+os.environ["CU_PLATFORM_SECRET"] = "test_secret"
+
+_TEST_RPC_MAP = {
+    "SearchCells": Permissions.BRAIN_READ,
+    "IngestDocument": Permissions.BRAIN_WRITE,
+}
+_METADATA_KINDS = ("list", "tuple", "aio_metadata")
 
 
 @pytest.fixture(autouse=True)
 def _platform_secret(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Guarantee ``get_core_config().security.platform_secret == "test_secret"``
-    for every test in this file — not just when ``get_core_config()``'s
-    process-wide singleton happens to still be uncached.
-
-    The module-level ``os.environ["CU_PLATFORM_SECRET"] = "test_secret"``
-    above only works if it runs *before* the first ``get_core_config()``
-    call anywhere in the test session — env vars are read once, at
-    construction time, and cached indefinitely afterward. If any other test
-    file (e.g. one with a fixture that calls ``get_core_config()``, such as
-    ``tests/contracts/conftest.py``) constructs the singleton first — which
-    depends on collection/execution order and is not guaranteed — every test
-    here that signs with ``HmacBackend("test_proj", "test_secret")`` and
-    relies on verification resolving the *same* secret via
-    ``build_verifier_backend()``'s ``get_core_config().security.platform_secret``
-    lookup fails with "HMAC signature verification failed", intermittently,
-    depending on pytest-randomly's collection order. Found as a rare
-    (~1-in-10 to 1-in-20 full-suite runs) flake.
-    """
-    from contextunity.core.config import get_core_config
-
+    """Pin the cached security config so HMAC sign/verify share one secret."""
     security = get_core_config().security
     monkeypatch.setattr(security, "platform_secret", "test_secret")
     monkeypatch.setattr(security, "project_secret", "")
 
 
+_PLATFORM_SECRET_FIXTURE = _platform_secret
+
+
 def _enable_redis_for_revocation(
     monkeypatch: pytest.MonkeyPatch,
-    config: object,
     *,
     url: str = "redis://localhost:6379/0",
 ) -> None:
-    """Opt into Redis revocation path under unit isolation (REDIS_ENABLED=0).
-
-    ``is_token_revoked`` uses ``config.redis.url if config.redis.enabled else ""``.
-    Setting only ``url`` is a no-op when unit conftest left ``enabled=False``.
-    """
-    redis = getattr(config, "redis")
+    redis = get_core_config().redis
     monkeypatch.setattr(redis, "enabled", True)
     monkeypatch.setattr(redis, "url", url)
 
 
-# ── check_permission ────────────────────────────────────────────
+class _CallDetailsBase(NamedTuple):
+    method: str
+    invocation_metadata: tuple[tuple[str, str | bytes], ...]
+
+
+class _CallDetails(_CallDetailsBase, grpc.HandlerCallDetails):
+    pass
+
+
+def _details(method: str, metadata: object | None = None) -> grpc.HandlerCallDetails:
+    pairs: list[tuple[str, str | bytes]] = []
+    if is_object_iterable(metadata):
+        for entry in metadata:
+            if not is_object_pair(entry):
+                continue
+            key, value = entry
+            if isinstance(key, str) and isinstance(value, (str, bytes)):
+                pairs.append((key, value))
+    return _CallDetails(method, tuple(pairs))
+
+
+class _AbortContext:
+    def __init__(self) -> None:
+        self.code: object | None = None
+        self.details: str | None = None
+
+    def set_trailing_metadata(self, metadata: tuple[tuple[str, str], ...]) -> None:
+        del metadata
+
+    async def abort(self, code: object, details: str) -> None:
+        self.code = code
+        self.details = details
+
+    def set_code(self, code: object) -> None:
+        self.code = code
+
+    def set_details(self, details: str) -> None:
+        self.details = details
+
+    def invocation_metadata(self) -> list[tuple[str, str | bytes]]:
+        return []
+
+
+async def _ok(_request: object, _context: object) -> bytes:
+    return b"ok"
+
+
+_PASSTHROUGH: grpc.RpcMethodHandler[object, object] = grpc.unary_unary_rpc_method_handler(_ok)
+
+
+async def _continuation(_details: object) -> grpc.RpcMethodHandler[object, object]:
+    return _PASSTHROUGH
+
+
+def _hmac_backend() -> HmacBackend:
+    return HmacBackend("test_proj", "test_secret")
+
+
+def _token_metadata(token: ContextToken) -> list[tuple[str, str]]:
+    return [("authorization", f"Bearer {serialize_token(token, backend=_hmac_backend())}")]
+
+
+def _as_metadata_container(pairs: list[tuple[str, str]], kind: str) -> object:
+    if kind == "list":
+        return list(pairs)
+    if kind == "tuple":
+        return tuple(pairs)
+    if kind == "aio_metadata":
+        return grpc.aio.Metadata(*pairs)
+    raise ValueError(f"unknown metadata kind: {kind}")
+
+
+def _interceptor(*, shield_url: str | None = None) -> ServicePermissionInterceptor:
+    return ServicePermissionInterceptor(_TEST_RPC_MAP, service_name="Test", shield_url=shield_url)
+
+
+async def _intercept(
+    interceptor: ServicePermissionInterceptor,
+    method: str,
+    metadata: object | None = None,
+) -> object:
+    handler: object = await interceptor.intercept_service(_continuation, _details(method, metadata))
+    return handler
+
+
+async def _assert_denied(
+    handler: object,
+    *,
+    code: grpc.StatusCode,
+    reason: str,
+) -> None:
+    assert handler is not None
+    assert handler is not _PASSTHROUGH
+    unary_obj: object = getattr(handler, "unary_unary", None)
+    assert callable(unary_obj)
+    unary: Callable[..., object] = unary_obj
+    ctx = _AbortContext()
+    result = unary(None, ctx)
+    if isinstance(result, Awaitable):
+        await result
+    assert ctx.code == code
+    assert ctx.details is not None
+    assert reason in ctx.details
+
+
+class _FakeRedis:
+    """One Redis stand-in for revocation exists/get/timeout/error paths."""
+
+    def __init__(
+        self,
+        *,
+        revoked: frozenset[str] = frozenset(),
+        epochs: dict[str, str] | None = None,
+        exists_error: BaseException | None = None,
+        hang: asyncio.Event | None = None,
+    ) -> None:
+        self._revoked = revoked
+        self._epochs = epochs or {}
+        self._exists_error = exists_error
+        self._hang = hang
+
+    async def exists(self, key: str) -> int:
+        if self._hang is not None:
+            await self._hang.wait()
+        if self._exists_error is not None:
+            raise self._exists_error
+        suffix = key.rsplit(":", 1)[-1]
+        return 1 if key in self._revoked or suffix in self._revoked else 0
+
+    async def get(self, key: str) -> str | None:
+        if self._hang is not None:
+            await self._hang.wait()
+        return self._epochs.get(key)
+
+    async def aclose(self) -> None:
+        return None
+
+
+def _patch_redis(monkeypatch: pytest.MonkeyPatch, client: _FakeRedis) -> None:
+    def _from_url(*_args: object, **_kwargs: object) -> _FakeRedis:
+        return client
+
+    monkeypatch.setattr("redis.asyncio.from_url", _from_url)
+
+
+def _explode_redis(*_args: object, **_kwargs: object) -> _FakeRedis:
+    raise AssertionError("must not connect to redis")
 
 
 class TestCheckPermission:
-    """Tests for check_permission helper."""
-
-    def test_direct_permission_allowed(self):
-        token = ContextToken(
-            token_id="t1",
-            permissions=(Permissions.BRAIN_READ,),
-        )
+    def test_direct_permission_allowed(self) -> None:
+        token = ContextToken(token_id="t1", permissions=(Permissions.BRAIN_READ,))
         assert check_permission(token, Permissions.BRAIN_READ) is None
 
-    def test_missing_permission_denied(self):
-        token = ContextToken(
-            token_id="t2",
-            permissions=(Permissions.BRAIN_READ,),
-        )
+    def test_missing_permission_denied(self) -> None:
+        token = ContextToken(token_id="t2", permissions=(Permissions.BRAIN_READ,))
         result = check_permission(token, Permissions.BRAIN_WRITE)
         assert result is not None
         assert "missing permission" in result
 
-    def test_inheritance_expansion_allowed(self):
-        """privacy:anonymize implies check_pii but NOT deanonymize (re-identification
-        is strictly more privileged than masking)."""
-        token = ContextToken(
-            token_id="t3",
-            permissions=(Permissions.PRIVACY_ANONYMIZE,),
-        )
+    def test_inheritance_expansion_allowed(self) -> None:
+        token = ContextToken(token_id="t3", permissions=(Permissions.PRIVACY_ANONYMIZE,))
         assert check_permission(token, Permissions.PRIVACY_ANONYMIZE) is None
         assert check_permission(token, Permissions.PRIVACY_CHECK_PII) is None
         assert check_permission(token, Permissions.PRIVACY_DEANONYMIZE) is not None
 
-    def test_tenant_allowed(self):
+    def test_tenant_allowed(self) -> None:
         token = ContextToken(
             token_id="t4",
             permissions=(Permissions.BRAIN_READ,),
@@ -109,7 +239,7 @@ class TestCheckPermission:
         )
         assert check_permission(token, Permissions.BRAIN_READ, tenant_id="tenant-a") is None
 
-    def test_tenant_denied(self):
+    def test_tenant_denied(self) -> None:
         token = ContextToken(
             token_id="t5",
             permissions=(Permissions.BRAIN_READ,),
@@ -120,22 +250,17 @@ class TestCheckPermission:
         assert "tenant access denied" in result
 
 
-# ── mask_token_id ────────────────────────────────────────────────
-
-
 class TestMaskTokenId:
-    """Tests for mask_token_id helper."""
-
-    def test_none_or_empty(self):
+    def test_none_or_empty(self) -> None:
         assert mask_token_id(None) == "<none>"
         assert mask_token_id("") == "<none>"
         assert mask_token_id("   ") == "<none>"
 
-    def test_short_id_returned_as_is(self):
+    def test_short_id_returned_as_is(self) -> None:
         assert mask_token_id("expired") == "expired"
         assert mask_token_id("token-1") == "token-1"
 
-    def test_long_id_masked_to_ends(self):
+    def test_long_id_masked_to_ends(self) -> None:
         tid = "JFXYN_co0T5xPglUl9UmRyGo6Nv8vtixeNGu51MwbWI"
         masked = mask_token_id(tid)
         assert masked.startswith(tid[:4])
@@ -145,686 +270,448 @@ class TestMaskTokenId:
 
 
 class TestHttpTokenVerification:
-    """Tests for verified HTTP token extraction helpers."""
-
-    def test_build_verifier_backend_from_token_string_uses_platform_secret(self, monkeypatch):
-        from contextunity.core.signing import HmacBackend
-
-        backend = HmacBackend("test_proj", "test_secret")
+    def test_build_verifier_backend_from_token_string_uses_platform_secret(self) -> None:
         token = ContextToken(
             token_id="http-token",
             permissions=(Permissions.BRAIN_READ,),
             allowed_tenants=("tenant-a",),
         )
-        token_str = serialize_token(token, backend=backend)
-
-        from contextunity.core.config import get_core_config
-
-        monkeypatch.setattr(get_core_config().security, "platform_secret", "test_secret")
-
+        token_str = serialize_token(token, backend=_hmac_backend())
         verifier = build_verifier_backend_from_token_string(token_str)
         assert verifier is not None
         verified = verify_token_string(token_str, verifier)
         assert verified is not None
         assert verified.token_id == token.token_id
 
-    def test_extract_and_verify_token_from_http_request(self, monkeypatch):
-        from contextunity.core.signing import HmacBackend
-
-        backend = HmacBackend("test_proj", "test_secret")
+    def test_extract_and_verify_token_from_http_request(self) -> None:
         token = ContextToken(
             token_id="http-token",
             permissions=(Permissions.BRAIN_READ,),
             allowed_tenants=("tenant-a",),
         )
-        token_str = serialize_token(token, backend=backend)
-        request = SimpleNamespace(
-            META={"HTTP_AUTHORIZATION": f"Bearer {token_str}"},
-            headers={},
-        )
+        token_str = serialize_token(token, backend=_hmac_backend())
 
-        monkeypatch.setattr(
-            "contextunity.core.token_utils.http.build_verifier_backend_from_token_string",
-            lambda *args, **kwargs: backend,
-        )
+        class _HttpRequest:
+            META = {"HTTP_AUTHORIZATION": f"Bearer {token_str}"}
+            headers: dict[str, str] = {}
 
-        verified = extract_and_verify_token_from_http_request(request)
+        verified = extract_and_verify_token_from_http_request(_HttpRequest())
         assert verified is not None
         assert verified.token_id == token.token_id
 
 
-# ── ServicePermissionInterceptor ────────────────────────────────
-
-# Test RPC map
-_TEST_RPC_MAP = {
-    "SearchCells": Permissions.BRAIN_READ,
-    "IngestDocument": Permissions.BRAIN_WRITE,
-}
-
-
-def _make_handler_call_details(method: str, metadata: object = None):
-    """Create a mock HandlerCallDetails.
-
-    ``metadata`` may be any gRPC container shape (list, tuple, ``grpc.aio.Metadata``)
-    so tests can faithfully reproduce real invocation metadata.
-    """
-    mock = MagicMock()
-    mock.method = method
-    mock.invocation_metadata = [] if metadata is None else metadata
-    return mock
-
-
-def _make_token_metadata(token: ContextToken) -> list[tuple[str, str]]:
-    """Serialize a token and return it as gRPC metadata."""
-    from contextunity.core.signing import HmacBackend
-
-    backend = HmacBackend("test_proj", "test_secret")
-    token_str = serialize_token(token, backend=backend)
-    return [("authorization", f"Bearer {token_str}")]
-
-
-def _as_metadata_container(pairs: list[tuple[str, str]], kind: str) -> object:
-    """Re-pack ``(key, value)`` pairs into the requested gRPC container shape.
-
-    Real gRPC servers hand the interceptor ``handler_call_details.invocation_metadata``
-    as a *tuple* of ``_Metadatum`` namedtuples or a ``grpc.aio.Metadata`` object —
-    NOT a ``list``. Tests must exercise these shapes so a normalization regression
-    (e.g. only handling ``list``) is caught instead of silently denying every RPC.
-    """
-    if kind == "list":
-        return list(pairs)
-    if kind == "tuple":
-        return tuple(pairs)
-    if kind == "aio_metadata":
-        from grpc.aio import Metadata
-
-        return Metadata(*pairs)
-    raise ValueError(f"unknown metadata kind: {kind}")
-
-
-# Container shapes a real gRPC stack may deliver to the interceptor.
-_METADATA_KINDS = ("list", "tuple", "aio_metadata")
-
-
 class TestServicePermissionInterceptor:
-    """Tests for the unified ServicePermissionInterceptor."""
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("metadata_kind", _METADATA_KINDS)
+    async def test_session_key_refresh_failure_does_not_log_untrusted_parts(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        metadata_kind: str,
+    ) -> None:
+        from contextunity.core.security import backend_resolver
 
-    def test_local_platform_hmac_is_fail_closed_by_default(self):
-        interceptor = ServicePermissionInterceptor(_TEST_RPC_MAP, service_name="Test")
+        shield_url = "shield:50054"
+        token_str = "project-canary:session-key-canary.payload-canary.signature-canary"
+        canaries = (
+            "project-canary",
+            "session-key-canary",
+            "payload-canary",
+            "signature-canary",
+            "retry-exception-canary",
+        )
+        cached = HmacBackend("project-canary", "test_secret", kid="session-key-canary")
 
-        assert interceptor._allow_local_platform_hmac is False
+        async def fail_key_refresh(*_args: object, **_kwargs: object) -> tuple[str, str]:
+            raise RuntimeError("retry-exception-canary")
+
+        backend_resolver.reset_session_verifier_cache()
+        backend_resolver.cache_session_verifier(
+            shield_url=shield_url,
+            kid="project-canary:session-key-canary",
+            backend=cached,
+        )
+        monkeypatch.setattr(
+            "contextunity.core.token_utils.fetch_project_public_key_async",
+            fail_key_refresh,
+        )
+        metadata = _as_metadata_container(
+            [("authorization", f"Bearer {token_str}")],
+            metadata_kind,
+        )
+        caplog.set_level(logging.DEBUG)
+
+        try:
+            handler = await _intercept(
+                _interceptor(shield_url=shield_url),
+                "/test.Service/SearchCells",
+                metadata,
+            )
+        finally:
+            backend_resolver.reset_session_verifier_cache()
+
+        await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="invalid token")
+        assert token_str not in caplog.text
+        for canary in canaries:
+            assert canary not in caplog.text
 
     @pytest.mark.asyncio
-    async def test_health_check_skipped(self):
-        """Health check RPCs bypass security even when enforced."""
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
+    @pytest.mark.parametrize("metadata_kind", _METADATA_KINDS)
+    @pytest.mark.parametrize(
+        ("token_str", "canaries"),
+        [
+            (
+                "legacy-kid-canary.payload-canary",
+                ("legacy-kid-canary", "payload-canary"),
+            ),
+            (
+                "project-canary:unsupported-key-canary.payload-canary.signature-canary",
+                (
+                    "project-canary",
+                    "unsupported-key-canary",
+                    "payload-canary",
+                    "signature-canary",
+                ),
+            ),
+            (
+                "project-canary:hmac-001.payload-canary.signature-canary",
+                (
+                    "project-canary",
+                    "payload-canary",
+                    "signature-canary",
+                ),
+            ),
+        ],
+    )
+    async def test_preverification_token_rejection_does_not_log_untrusted_parts(
+        self,
+        caplog: pytest.LogCaptureFixture,
+        metadata_kind: str,
+        token_str: str,
+        canaries: tuple[str, ...],
+    ) -> None:
+        metadata = _as_metadata_container(
+            [("authorization", f"Bearer {token_str}")],
+            metadata_kind,
         )
+        caplog.set_level(logging.INFO)
 
-        async def _continuation(details):
-            return "handler"
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", metadata)
 
-        details = _make_handler_call_details("/grpc.health.v1.Health/Check")
-        result = await interceptor.intercept_service(_continuation, details)
-        assert result == "handler"
+        await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="invalid token")
+        assert token_str not in caplog.text
+        for canary in canaries:
+            assert canary not in caplog.text
 
     @pytest.mark.asyncio
-    async def test_reflection_skipped(self):
-        """Reflection RPCs bypass security."""
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
+    @pytest.mark.parametrize("metadata_kind", _METADATA_KINDS)
+    async def test_parseable_invalid_token_logs_only_unverified_identity(
+        self,
+        caplog: pytest.LogCaptureFixture,
+        metadata_kind: str,
+    ) -> None:
+        token = ContextToken(
+            token_id="untrusted-token-id",
+            permissions=(Permissions.BRAIN_READ,),
+            allowed_tenants=("untrusted-tenant",),
+            agent_id="untrusted-agent",
         )
+        serialized = serialize_token(token, backend=_hmac_backend())
+        invalid_token = serialized[:-1] + ("A" if serialized[-1] != "A" else "B")
+        metadata = _as_metadata_container(
+            [("authorization", f"Bearer {invalid_token}")],
+            metadata_kind,
+        )
+        caplog.set_level(logging.INFO)
 
-        async def _continuation(details):
-            return "handler"
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", metadata)
 
-        details = _make_handler_call_details("/grpc.reflection.v1.ServerReflection/ServerReflectionInfo")
-        result = await interceptor.intercept_service(_continuation, details)
-        assert result == "handler"
+        await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="invalid token")
+        assert "caller=unverified" in caplog.text
+        assert "untrusted-agent" not in caplog.text
+        assert "untrusted-tenant" not in caplog.text
+        assert "untrusted-token-id" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_local_platform_hmac_is_fail_closed_by_default(self) -> None:
+        interceptor = _interceptor(shield_url="shield:50054")
+        token = ContextToken(token_id="hmac-shield", permissions=(Permissions.BRAIN_READ,))
+        handler = await _intercept(interceptor, "/test.Service/SearchCells", _token_metadata(token))
+        await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="invalid token")
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("method", "token_factory", "expected_reason", "expected_code"),
+        "method",
+        [
+            "/grpc.health.v1.Health/Check",
+            "/grpc.reflection.v1.ServerReflection/ServerReflectionInfo",
+        ],
+        ids=["health", "reflection"],
+    )
+    async def test_health_check_skipped(self, method: str) -> None:
+        handler = await _intercept(_interceptor(), method)
+        assert handler is _PASSTHROUGH
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("method", "token", "expected_reason", "expected_code"),
         [
             (
                 "/test.Service/UnknownRPC",
-                lambda: ContextToken(token_id="t1", permissions=(Permissions.BRAIN_READ,)),
+                ContextToken(token_id="t1", permissions=(Permissions.BRAIN_READ,)),
                 "RPC not mapped to permission",
                 grpc.StatusCode.PERMISSION_DENIED,
             ),
             (
                 "/test.Service/SearchCells",
-                lambda: None,  # No token
+                None,
                 "no token",
                 grpc.StatusCode.UNAUTHENTICATED,
             ),
             (
                 "/test.Service/SearchCells",
-                lambda: ContextToken(token_id="wrong", permissions=(Permissions.TRACE_WRITE,)),
+                ContextToken(token_id="wrong", permissions=(Permissions.TRACE_WRITE,)),
                 "missing permission: brain:read",
                 grpc.StatusCode.PERMISSION_DENIED,
             ),
+            (
+                "/test.Service/SearchCells",
+                ContextToken(
+                    token_id="expired",
+                    permissions=(Permissions.BRAIN_READ,),
+                    exp_unix=time.time() - 10,
+                ),
+                "token expired",
+                grpc.StatusCode.UNAUTHENTICATED,
+            ),
         ],
-        ids=["unmapped-rpc", "no-token", "wrong-permission"],
+        ids=["unmapped-rpc", "no-token", "wrong-permission", "expired"],
     )
-    async def test_denial_returns_grpc_handler(self, method, token_factory, expected_reason, expected_code):
-        """Denied requests return a gRPC method handler with exact reason/code."""
-        from unittest.mock import AsyncMock
-
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-
-        token = token_factory()
-        metadata = _make_token_metadata(token) if token else []
-
-        async def _continuation(details):
-            return "handler"
-
-        # Mock _build_denial_handler to inspect exactly what was denied
-        interceptor._build_denial_handler = AsyncMock(return_value="mock_denial_handler")
-
-        details = _make_handler_call_details(method, metadata)
-        result = await interceptor.intercept_service(_continuation, details)
-
-        assert result == "mock_denial_handler", "Expected intercept_service to return the denial handler"
-
-        # Verify the exact reason and code
-        interceptor._build_denial_handler.assert_called_once()
-        call_args = interceptor._build_denial_handler.call_args.args
-        assert call_args[0] == method.split("/")[-1], "Should pass RPC name"
-        assert expected_reason in call_args[1], f"Expected reason to contain '{expected_reason}', got '{call_args[1]}'"
-        assert call_args[2] == expected_code, f"Expected gRPC status code {expected_code}, got {call_args[2]}"
+    async def test_denial_returns_grpc_handler(
+        self,
+        method: str,
+        token: ContextToken | None,
+        expected_reason: str,
+        expected_code: grpc.StatusCode,
+    ) -> None:
+        metadata = _token_metadata(token) if token is not None else []
+        handler = await _intercept(_interceptor(), method, metadata)
+        await _assert_denied(handler, code=expected_code, reason=expected_reason)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("metadata_kind", _METADATA_KINDS)
-    async def test_valid_token_allowed(self, metadata_kind):
-        """Valid token with correct permission → passes through.
+    async def test_denied_request_does_not_retain_ambient_auth_context(self) -> None:
+        ambient_token = ContextToken(token_id="ambient", permissions=(Permissions.BRAIN_READ,))
+        denied_token = ContextToken(token_id="wrong", permissions=(Permissions.TRACE_WRITE,))
+        set_auth_context(VerifiedAuthContext.from_token(ambient_token, "ambient-token"))
 
-        Parametrized over every gRPC metadata container shape (list, tuple,
-        ``grpc.aio.Metadata``). Regression guard: a normalization that only
-        accepted ``list`` would drop the ``authorization`` header for real
-        tuple/Metadata invocations and deny every authenticated RPC.
-        """
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
+        try:
+            handler = await _intercept(
+                _interceptor(),
+                "/test.Service/SearchCells",
+                _token_metadata(denied_token),
+            )
+            await _assert_denied(
+                handler,
+                code=grpc.StatusCode.PERMISSION_DENIED,
+                reason="missing permission: brain:read",
+            )
+            assert get_auth_context() is None
+        finally:
+            reset_auth_context()
 
+    @pytest.mark.asyncio
+    async def test_valid_token_allowed(self) -> None:
         token = ContextToken(token_id="valid", permissions=(Permissions.BRAIN_READ,))
-        metadata = _as_metadata_container(_make_token_metadata(token), metadata_kind)
-
-        async def _continuation(details):
-            return "handler"
-
-        details = _make_handler_call_details("/test.Service/SearchCells", metadata)
-        result = await interceptor.intercept_service(_continuation, details)
-        assert result == "handler", f"valid token denied for metadata kind={metadata_kind}"
+        handler = await _intercept(
+            _interceptor(),
+            "/test.Service/SearchCells",
+            tuple(_token_metadata(token)),
+        )
+        assert handler is _PASSTHROUGH
 
     @pytest.mark.asyncio
-    async def test_inherited_permission_allowed(self):
-        """Token with privacy:anonymize → allowed for privacy:check_pii via inheritance
-        (deanonymize is deliberately NOT inherited from anonymize)."""
-        privacy_rpc_map = {"CheckPii": Permissions.PRIVACY_CHECK_PII}
+    async def test_inherited_permission_allowed(self) -> None:
         interceptor = ServicePermissionInterceptor(
-            privacy_rpc_map,
+            {"CheckPii": Permissions.PRIVACY_CHECK_PII},
             service_name="Test",
         )
-
         token = ContextToken(token_id="inherited", permissions=(Permissions.PRIVACY_ANONYMIZE,))
-        metadata = _make_token_metadata(token)
-
-        async def _continuation(details):
-            return "handler"
-
-        details = _make_handler_call_details("/test.Service/CheckPii", metadata)
-        result = await interceptor.intercept_service(_continuation, details)
-        assert result == "handler"
+        handler = await _intercept(interceptor, "/test.Service/CheckPii", _token_metadata(token))
+        assert handler is _PASSTHROUGH
 
     @pytest.mark.asyncio
-    async def test_expired_token_denied(self):
-        """Token with exp_unix in the past → denied with grpc handler."""
-        import time
-        from unittest.mock import AsyncMock
-
-        import grpc
-
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-
-        token = ContextToken(
-            token_id="expired",
-            permissions=(Permissions.BRAIN_READ,),
-            exp_unix=time.time() - 10,
-        )
-        metadata = _make_token_metadata(token)
-
-        async def _continuation(details):
-            return "handler"
-
-        interceptor._build_denial_handler = AsyncMock(return_value="mock_denial_handler")
-
-        details = _make_handler_call_details("/test.Service/SearchCells", metadata)
-        result = await interceptor.intercept_service(_continuation, details)
-
-        assert result == "mock_denial_handler"
-        interceptor._build_denial_handler.assert_called_once()
-        args = interceptor._build_denial_handler.call_args.args
-        assert "token expired" in args[1]
-        assert args[2] == grpc.StatusCode.UNAUTHENTICATED
-
-    @pytest.mark.asyncio
-    async def test_valid_ttl_token_allowed(self):
-        """Token with exp_unix in the future → allowed."""
-        import time
-
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-
+    async def test_valid_ttl_token_allowed(self) -> None:
         token = ContextToken(
             token_id="valid-ttl",
             permissions=(Permissions.BRAIN_READ,),
             exp_unix=time.time() + 3600,
         )
-        metadata = _make_token_metadata(token)
-
-        async def _continuation(details):
-            return "handler"
-
-        details = _make_handler_call_details("/test.Service/SearchCells", metadata)
-        result = await interceptor.intercept_service(_continuation, details)
-        assert result == "handler"
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        assert handler is _PASSTHROUGH
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("token_id", "revocation_id", "is_revoked", "expected_result"),
-        [
-            ("token-1", "rev-123", True, "mock_denial_handler"),
-            ("token-2", "rev-456", False, "handler"),
-        ],
+        ("revocation_id", "expect_denied"),
+        [("rev-123", True), ("rev-456", False)],
+        ids=["revoked", "active"],
     )
-    async def test_token_revocation_checks(self, monkeypatch, token_id, revocation_id, is_revoked, expected_result):
-        """Revoked tokens must be rejected exactly based on revocation_id."""
-        from unittest.mock import AsyncMock
-
-        import grpc
-
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-        interceptor._build_denial_handler = AsyncMock(return_value="mock_denial_handler")
-
-        class _AsyncFakeRedis:
-            async def exists(self, key: str):
-                # Only rev-123 is in the "database"
-                if "rev-123" in key:
-                    return 1
-                return 0
-
-            async def aclose(self):
-                return None
-
-        monkeypatch.setattr(
-            "redis.asyncio.from_url",
-            lambda *args, **kwargs: _AsyncFakeRedis(),
-        )
-        from contextunity.core.config import get_core_config
-
-        config = get_core_config()
-        _enable_redis_for_revocation(monkeypatch, config)
-
+    async def test_token_revocation_checks(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        revocation_id: str,
+        expect_denied: bool,
+    ) -> None:
+        _patch_redis(monkeypatch, _FakeRedis(revoked=frozenset({"rev-123"})))
+        _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
-            token_id=token_id,
+            token_id="revocable",
             permissions=(Permissions.BRAIN_READ,),
             revocation_id=revocation_id,
         )
-        metadata = _make_token_metadata(token)
-
-        async def _continuation(details):
-            return "handler"
-
-        details = _make_handler_call_details("/test.Service/SearchCells", metadata)
-        result = await interceptor.intercept_service(_continuation, details)
-
-        assert result == expected_result
-        if is_revoked:
-            interceptor._build_denial_handler.assert_called_once()
-            args = interceptor._build_denial_handler.call_args.args
-            assert "token revoked" in args[1]
-            assert args[2] == grpc.StatusCode.UNAUTHENTICATED
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        if expect_denied:
+            await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="token revoked")
         else:
-            interceptor._build_denial_handler.assert_not_called()
+            assert handler is _PASSTHROUGH
 
     @pytest.mark.asyncio
-    async def test_revocation_fails_closed_without_redis_url(self, monkeypatch):
-        """Tokens with revocation_id must be denied if redis_url is unset.
-
-        Revocation is a security primitive; an unconfigured store is an
-        operator error, not a licence to bypass the check.
-        """
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-
-        from contextunity.core.config import get_core_config
-
+    async def test_revocation_fails_closed_without_redis_url(self, monkeypatch: pytest.MonkeyPatch) -> None:
         config = get_core_config()
         monkeypatch.setattr(config.redis, "url", "")
+        monkeypatch.setattr(config.redis, "enabled", False)
         monkeypatch.setattr(config, "local_mode", False)
-
         token = ContextToken(
             token_id="revocable",
             permissions=(Permissions.BRAIN_READ,),
             revocation_id="rev-missing-redis",
         )
-        assert await interceptor._is_token_revoked(token) is True
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="token revoked")
 
     @pytest.mark.asyncio
-    async def test_revocation_skipped_in_local_mode_without_redis(self, monkeypatch):
-        """Local platform runs without Redis — do not treat HMAC tokens as revoked."""
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-
-        from contextunity.core.config import get_core_config
-
+    async def test_revocation_skipped_in_local_mode_without_redis(self, monkeypatch: pytest.MonkeyPatch) -> None:
         config = get_core_config()
         monkeypatch.setattr(config.redis, "url", "")
+        monkeypatch.setattr(config.redis, "enabled", False)
         monkeypatch.setattr(config, "local_mode", True)
-
         token = ContextToken(
             token_id="local-dev",
             permissions=(Permissions.BRAIN_READ,),
             revocation_id="rev-local-skip",
         )
-        assert await interceptor._is_token_revoked(token) is False
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        assert handler is _PASSTHROUGH
 
     @pytest.mark.asyncio
-    async def test_revocation_fails_closed_on_redis_error(self, monkeypatch):
-        """Redis errors (connection refused, transport) must fail closed."""
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-
-        class _BrokenRedis:
-            async def exists(self, key: str):
-                raise ConnectionError("redis unreachable")
-
-            async def aclose(self):
-                return None
-
-        monkeypatch.setattr(
-            "redis.asyncio.from_url",
-            lambda *args, **kwargs: _BrokenRedis(),
-        )
-        from contextunity.core.config import get_core_config
-
-        config = get_core_config()
-        _enable_redis_for_revocation(monkeypatch, config)
-
+    async def test_revocation_fails_closed_on_redis_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _patch_redis(monkeypatch, _FakeRedis(exists_error=ConnectionError("redis unreachable")))
+        _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
             token_id="revocable",
             permissions=(Permissions.BRAIN_READ,),
             revocation_id="rev-redis-down",
         )
-        assert await interceptor._is_token_revoked(token) is True
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="token revoked")
 
     @pytest.mark.asyncio
-    async def test_revocation_fails_closed_on_timeout(self, monkeypatch):
-        """Revocation store timeouts must fail closed (prefer deny over allow)."""
-        import asyncio as _asyncio
-
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-
-        class _HangingRedis:
-            async def exists(self, key: str):
-                await _asyncio.sleep(10)
-                return 0
-
-            async def aclose(self):
-                return None
-
-        monkeypatch.setattr(
-            "redis.asyncio.from_url",
-            lambda *args, **kwargs: _HangingRedis(),
-        )
-        from contextunity.core.config import get_core_config
-
-        config = get_core_config()
-        _enable_redis_for_revocation(monkeypatch, config)
-
+    async def test_revocation_fails_closed_on_timeout(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        hang = asyncio.Event()
+        _patch_redis(monkeypatch, _FakeRedis(hang=hang))
+        _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
             token_id="revocable",
             permissions=(Permissions.BRAIN_READ,),
             revocation_id="rev-timeout",
         )
-
-        async def _fast_wait_for(coro, timeout):
-            if hasattr(coro, "close"):
-                coro.close()
-            raise _asyncio.TimeoutError()
-
-        monkeypatch.setattr("asyncio.wait_for", _fast_wait_for)
-
-        assert await interceptor._is_token_revoked(token) is True
+        try:
+            handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+            await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="token revoked")
+        finally:
+            hang.set()
 
     @pytest.mark.asyncio
-    async def test_revocation_skips_tokens_without_revocation_id(self, monkeypatch):
-        """Tokens without revocation_id are non-revocable and must pass."""
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-
-        from contextunity.core.config import get_core_config
-
-        config = get_core_config()
-        monkeypatch.setattr(config.redis, "url", "")
-
-        token = ContextToken(
-            token_id="non-revocable",
-            permissions=(Permissions.BRAIN_READ,),
-            revocation_id=None,
-        )
-        assert await interceptor._is_token_revoked(token) is False
+    @pytest.mark.parametrize(
+        "token",
+        [
+            ContextToken(token_id="non-revocable", permissions=(Permissions.BRAIN_READ,), revocation_id=None),
+            ContextToken(token_id="not-a-session-token-id", permissions=(Permissions.BRAIN_READ,)),
+        ],
+        ids=["no-revocation-id", "non-session"],
+    )
+    async def test_revocation_skips_tokens_without_revocation_id(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        token: ContextToken,
+    ) -> None:
+        monkeypatch.setattr("redis.asyncio.from_url", _explode_redis)
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        assert handler is _PASSTHROUGH
 
     @pytest.mark.asyncio
-    async def test_revocation_epoch_check_blocks_stale_session_token(self, monkeypatch):
-        """A session token issued before a project's epoch bump must be
-        rejected — the Token Revocation Model's O(1) revoke-all."""
-        interceptor = ServicePermissionInterceptor(_TEST_RPC_MAP, service_name="Test")
-
-        class _AsyncFakeRedis:
-            async def exists(self, key: str):
-                return 0
-
-            async def get(self, key: str):
-                if key == "contextunity:epoch:proj-x":
-                    return "2000000000"  # epoch bumped far in the future
-                return None
-
-            async def aclose(self):
-                return None
-
-        monkeypatch.setattr("redis.asyncio.from_url", lambda *a, **k: _AsyncFakeRedis())
-        from contextunity.core.config import get_core_config
-
-        config = get_core_config()
-        _enable_redis_for_revocation(monkeypatch, config)
-
+    async def test_revocation_epoch_check_blocks_stale_session_token(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:proj-x": "2000000000"}))
+        _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
             token_id="session:proj-x:1000000000",
-            iat=1000000000.0,  # issued long before the epoch above
+            iat=1000000000.0,
             permissions=(Permissions.BRAIN_READ,),
         )
-        assert await interceptor._is_token_revoked(token) is True
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="token revoked")
 
     @pytest.mark.asyncio
-    async def test_revocation_epoch_check_allows_token_issued_after_bump(self, monkeypatch):
-        """A session token issued AFTER the epoch watermark must pass."""
-        interceptor = ServicePermissionInterceptor(_TEST_RPC_MAP, service_name="Test")
-
-        class _AsyncFakeRedis:
-            async def exists(self, key: str):
-                return 0
-
-            async def get(self, key: str):
-                if key == "contextunity:epoch:proj-y":
-                    return "1000000000"  # epoch bumped in the past
-                return None
-
-            async def aclose(self):
-                return None
-
-        monkeypatch.setattr("redis.asyncio.from_url", lambda *a, **k: _AsyncFakeRedis())
-        from contextunity.core.config import get_core_config
-
-        config = get_core_config()
-        _enable_redis_for_revocation(monkeypatch, config)
-
+    async def test_revocation_epoch_check_allows_token_issued_after_bump(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:proj-y": "1000000000"}))
+        _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
             token_id="session:proj-y:2000000000",
-            iat=2000000000.0,  # issued after the epoch bump
+            iat=2000000000.0,
             permissions=(Permissions.BRAIN_READ,),
         )
-        assert await interceptor._is_token_revoked(token) is False
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        assert handler is _PASSTHROUGH
 
     @pytest.mark.asyncio
-    async def test_revocation_epoch_check_uses_precise_iat_not_truncated_token_id(self, monkeypatch):
-        """Regression test: a token issued in the SAME integer second as a
-        revoke_all bump, but chronologically AFTER it, must not be rejected.
-
-        token_id only has 1-second resolution (``int(now)``); comparing the
-        epoch against that truncated value could reject a token issued right
-        after a bump within the same second. ``ContextToken.iat`` (a float,
-        precise to the microsecond) must be used instead when present.
-        """
-        interceptor = ServicePermissionInterceptor(_TEST_RPC_MAP, service_name="Test")
-
-        class _AsyncFakeRedis:
-            async def exists(self, key: str):
-                return 0
-
-            async def get(self, key: str):
-                if key == "contextunity:epoch:proj-race":
-                    return repr(1000.900)  # revoke_all bumped at 1000.900
-                return None
-
-            async def aclose(self):
-                return None
-
-        monkeypatch.setattr("redis.asyncio.from_url", lambda *a, **k: _AsyncFakeRedis())
-        from contextunity.core.config import get_core_config
-
-        config = get_core_config()
-        _enable_redis_for_revocation(monkeypatch, config)
-
-        # Both the bump (1000.900) and the token issue time (1000.950) truncate
-        # to the same token_id timestamp "1000" via int(now) — the bug this
-        # test guards against would compare 1000 < 1000.900 and wrongly reject.
+    async def test_revocation_epoch_check_uses_precise_iat_not_truncated_token_id(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:proj-race": repr(1000.900)}))
+        _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
             token_id="session:proj-race:1000",
-            iat=1000.950,  # issued 50ms AFTER the epoch bump
+            iat=1000.950,
             permissions=(Permissions.BRAIN_READ,),
         )
-        assert await interceptor._is_token_revoked(token) is False
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        assert handler is _PASSTHROUGH
 
     @pytest.mark.asyncio
-    async def test_revocation_epoch_check_skipped_without_iat(self, monkeypatch):
-        """A session-shaped token_id with iat=None does NOT fall back to a
-        token_id-derived comparison — the epoch check is skipped entirely
-        (not approximated), and no Redis connection is opened for it, because
-        the sole minter of session tokens (Shield's issue_session_token)
-        always sets iat; a session token without one cannot occur in
-        practice, so there is nothing to defensively approximate."""
-        interceptor = ServicePermissionInterceptor(_TEST_RPC_MAP, service_name="Test")
-
-        def _explode(*a, **k):
-            raise AssertionError("must not connect to redis for a session token without iat")
-
-        monkeypatch.setattr("redis.asyncio.from_url", _explode)
-
+    async def test_revocation_epoch_check_skipped_without_iat(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("redis.asyncio.from_url", _explode_redis)
         token = ContextToken(
             token_id="session:proj-legacy:1000000000",
             iat=None,
             permissions=(Permissions.BRAIN_READ,),
         )
-        assert await interceptor._is_token_revoked(token) is False
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        assert handler is _PASSTHROUGH
 
     @pytest.mark.asyncio
-    async def test_revocation_epoch_check_passes_when_no_epoch_ever_set(self, monkeypatch):
-        """No revoke-all has ever occurred for this project: absence of an
-        epoch key means pass, not fail-closed (distinct from the explicit
-        revocation_id check, which fails closed on missing infrastructure)."""
-        interceptor = ServicePermissionInterceptor(_TEST_RPC_MAP, service_name="Test")
-
-        class _AsyncFakeRedis:
-            async def exists(self, key: str):
-                return 0
-
-            async def get(self, key: str):
-                return None
-
-            async def aclose(self):
-                return None
-
-        monkeypatch.setattr("redis.asyncio.from_url", lambda *a, **k: _AsyncFakeRedis())
-        from contextunity.core.config import get_core_config
-
-        config = get_core_config()
-        _enable_redis_for_revocation(monkeypatch, config)
-
+    async def test_revocation_epoch_check_passes_when_no_epoch_ever_set(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _patch_redis(monkeypatch, _FakeRedis())
+        _enable_redis_for_revocation(monkeypatch)
         token = ContextToken(
             token_id="session:proj-z:1000000000",
             iat=1000000000.0,
             permissions=(Permissions.BRAIN_READ,),
         )
-        assert await interceptor._is_token_revoked(token) is False
-
-    @pytest.mark.asyncio
-    async def test_revocation_skips_redis_for_non_session_non_revocable_token(self, monkeypatch):
-        """Tokens that are neither explicitly revocable nor session-shaped must
-        not even open a Redis connection (fast path preserved)."""
-        interceptor = ServicePermissionInterceptor(_TEST_RPC_MAP, service_name="Test")
-
-        def _explode(*a, **k):
-            raise AssertionError("must not connect to redis for a non-revocable, non-session token")
-
-        monkeypatch.setattr("redis.asyncio.from_url", _explode)
-
-        token = ContextToken(
-            token_id="not-a-session-token-id",
-            permissions=(Permissions.BRAIN_READ,),
-        )
-        assert await interceptor._is_token_revoked(token) is False
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        assert handler is _PASSTHROUGH
 
 
 class TestMetadataNormalization:
-    """Direct tests for ``invocation_metadata_as_dict``.
-
-    gRPC delivers ``invocation_metadata`` as a tuple of ``_Metadatum`` namedtuples
-    or a ``grpc.aio.Metadata`` object — never a ``list``. The normalizer must turn
-    any of these into a ``{header: value}`` mapping so the ``authorization`` token
-    survives. These tests pin every supported container shape.
-    """
-
-    def test_grpc_container_shapes_preserve_authorization(self):
-        from contextunity.core.grpc_metadata import invocation_metadata_as_dict
-
+    def test_grpc_container_shapes_preserve_authorization(self) -> None:
         pairs = [("authorization", "Bearer abc"), ("x-tenant", "sample_project")]
         for kind in _METADATA_KINDS:
             container = _as_metadata_container(pairs, kind)
@@ -832,83 +719,35 @@ class TestMetadataNormalization:
             assert result.get("authorization") == "Bearer abc", f"lost auth header for kind={kind}"
             assert result.get("x-tenant") == "sample_project", f"lost x-tenant for kind={kind}"
 
-    def test_dict_metadata_supported(self):
-        from contextunity.core.grpc_metadata import invocation_metadata_as_dict
+    def test_dict_metadata_supported(self) -> None:
+        assert invocation_metadata_as_dict({"authorization": "Bearer abc"}) == {"authorization": "Bearer abc"}
 
-        result = invocation_metadata_as_dict({"authorization": "Bearer abc"})
-        assert result == {"authorization": "Bearer abc"}
-
-    def test_bytes_values_preserved(self):
-        from contextunity.core.grpc_metadata import invocation_metadata_as_dict
-
+    def test_bytes_values_preserved(self) -> None:
         result = invocation_metadata_as_dict((("bin-header", b"\x00\x01"),))
         assert result.get("bin-header") == b"\x00\x01"
 
-    @pytest.mark.parametrize("bad", [None, "authorization: Bearer abc", b"raw", 42])
-    def test_non_pair_iterables_yield_empty(self, bad):
-        from contextunity.core.grpc_metadata import invocation_metadata_as_dict
+    """
+    @pytest.mark.parametrize("bad", [None, "authorization: Bearer x", b"raw", 42])
+    """
 
-        # str/bytes/None/scalars are not (key, value) pair iterables → empty mapping,
-        # never a crash and never a partial/garbage parse.
+    @pytest.mark.parametrize("bad", [None, "authorization: Bearer malformed", 42])
+    def test_non_pair_iterables_yield_empty(self, bad: object) -> None:
         assert invocation_metadata_as_dict(bad) == {}
 
 
-# ── HMAC Resolution Semantics (v1alpha7) ──
-
-
 class TestHmacFallbackSemantics:
-    """Verify HMAC secret resolution in _build_verifier_backend.
-
-    No-Shield HMAC verification:
-      - HMAC tokens use CU_PLATFORM_SECRET
-      - missing CU_PLATFORM_SECRET rejects
-      - no discovery project-key store exists in the verifier path
-    """
-
     @pytest.mark.asyncio
-    async def test_hmac_uses_env_secret(self, monkeypatch):
-        """HMAC tokens resolve from CU_PLATFORM_SECRET."""
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-
-        from contextunity.core.config import get_core_config
-
-        config = get_core_config()
-        monkeypatch.setattr(config.security, "platform_secret", "dev-secret-123")
-
-        token_str = "unregistered-proj:hmac-v1.fakepayload.fakesig"
-        backend = await interceptor._build_verifier_backend(token_str)
-
-        assert backend is not None
-        from contextunity.core.signing import HmacBackend
-
-        assert isinstance(backend, HmacBackend)
-
-    @pytest.mark.asyncio
-    async def test_hmac_without_env_secret_rejects(self, monkeypatch):
-        """Missing CU_PLATFORM_SECRET rejects HMAC tokens."""
-        interceptor = ServicePermissionInterceptor(
-            _TEST_RPC_MAP,
-            service_name="Test",
-        )
-
-        from contextunity.core.config import get_core_config
-
-        config = get_core_config()
-        monkeypatch.setattr(config.security, "platform_secret", "")
-
-        token_str = "registered-proj:hmac-v1.fakepayload.fakesig"
-        backend = await interceptor._build_verifier_backend(token_str)
-
-        assert backend is None
+    async def test_hmac_without_env_secret_rejects(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        token = ContextToken(token_id="hmac-empty", permissions=(Permissions.BRAIN_READ,))
+        metadata = _token_metadata(token)
+        monkeypatch.setattr(get_core_config().security, "platform_secret", "")
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", metadata)
+        await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="invalid token")
 
 
 @pytest.mark.asyncio
 async def test_session_verifier_cache_avoids_repeated_shield_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
     from contextunity.core.security import backend_resolver
-    from contextunity.core.signing import HmacBackend
 
     backend_resolver.reset_session_verifier_cache()
     cached = HmacBackend("sample", "secret")

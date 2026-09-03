@@ -38,6 +38,9 @@ class BrainAdminMixin(_MixinBase):
         tenant_id: str | None = None,
         service: str | None = None,
         agent_id: str | None = None,
+        graph_name: str | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
         status: TraceTerminalStatus | str | None = None,
         hours: int | None = None,
         limit: int = 100,
@@ -51,6 +54,12 @@ class BrainAdminMixin(_MixinBase):
             wire["tenant_id"] = tenant_id
         if agent_id is not None:
             wire["agent_id"] = agent_id
+        if graph_name is not None:
+            wire["graph_name"] = graph_name
+        if user_id is not None:
+            wire["user_id"] = user_id
+        if session_id is not None:
+            wire["session_id"] = session_id
         if status is not None:
             wire["status"] = validate_trace_terminal_status(status)
         if hours is not None:
@@ -62,6 +71,9 @@ class BrainAdminMixin(_MixinBase):
         *,
         tenant_id: str | None = None,
         agent_id: str | None = None,
+        graph_name: str | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
         status: TraceTerminalStatus | str | None = None,
         hours: int | None = None,
         limit: int = 100,
@@ -71,6 +83,9 @@ class BrainAdminMixin(_MixinBase):
         payload = await self.admin_search_traces(
             tenant_id=tenant_id,
             agent_id=agent_id,
+            graph_name=graph_name,
+            user_id=user_id,
+            session_id=session_id,
             status=status,
             hours=hours,
             limit=limit,

@@ -12,9 +12,10 @@ import sys
 from pathlib import Path
 
 from contextunity.core.logging import get_contextunit_logger
+from contextunity.core.manifest.models import RouterRegistrationBundle
 from contextunity.core.parsing import yaml_load
 from contextunity.core.sdk.payload import get_json_dict, get_json_dict_list, get_str
-from contextunity.core.types import JsonDict, is_json_dict, is_json_value
+from contextunity.core.types import JsonDict, is_json_dict, is_json_value, is_object_dict, is_object_list
 
 from ..types import PromptMap
 
@@ -486,6 +487,32 @@ def extract_node_prompts(manifest_dict: JsonDict) -> dict[str, str]:
             key = f"{graph_key}/{node_name}" if graph_key else node_name
             prompts[key] = prompt_value
     return prompts
+
+
+def sanitize_router_registration_bundle(bundle: RouterRegistrationBundle) -> None:
+    """Remove Shield-resolved prompt text before Router registration.
+
+    Prompt text remains in the bundle when a node has no non-blank
+    ``prompt_ref``. Malformed graph entries are left untouched.
+    """
+    graph_raw: object = bundle.graph
+    if not is_object_dict(graph_raw):
+        return
+
+    for graph_entry in graph_raw.values():
+        if not is_object_dict(graph_entry):
+            continue
+        config = graph_entry.get("config")
+        nodes = graph_entry.get("nodes")
+        if not is_object_dict(config) or not is_object_list(nodes):
+            continue
+        for node_raw in nodes:
+            if not is_object_dict(node_raw):
+                continue
+            node_name = node_raw.get("name")
+            prompt_ref = node_raw.get("prompt_ref")
+            if isinstance(node_name, str) and isinstance(prompt_ref, str) and prompt_ref.strip():
+                config.pop(f"{node_name}_prompt", None)
 
 
 _resolve_prompt_refs = resolve_prompt_refs

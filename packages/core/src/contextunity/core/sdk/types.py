@@ -148,10 +148,11 @@ class AgenticGuidanceEvidenceWire(TypedDict):
 
 
 class ExecutionTraceArtifactIdentityWire(TypedDict):
-    """Immutable tenant/project/run/provider-attempt artifact identity."""
+    """Immutable tenant/project/user/run/provider-attempt artifact identity."""
 
     tenant_id: str
     project_id: str
+    user_id: str
     trace_id: str
     graph_run_id: str
     invocation_id: str

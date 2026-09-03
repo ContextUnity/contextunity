@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable, Coroutine
 
 import grpc
 import pytest
 from contextunity.core.exceptions import ConfigurationError, ContextUnityError
 from contextunity.core.grpc_errors import (
-    _extract_request_context,
     get_grpc_status_code,
     grpc_error_handler,
 )
@@ -19,19 +19,19 @@ class _AioShapedContext:
     """Minimal context matching ``grpc.aio.ServicerContext`` surface used by core."""
 
     def __init__(self) -> None:
-        self.code: object | None = None
+        self.code: grpc.StatusCode | None = None
         self.details: str | None = None
         self.trailing: tuple[tuple[str, str], ...] = ()
 
     def set_trailing_metadata(self, metadata: tuple[tuple[str, str], ...]) -> None:
         self.trailing = metadata
 
-    async def abort(self, code: object, details: str) -> None:
+    async def abort(self, code: grpc.StatusCode, details: str) -> None:
         self.code = code
         self.details = details
         raise asyncio.CancelledError("aborted")
 
-    def set_code(self, code: object) -> None:
+    def set_code(self, code: grpc.StatusCode) -> None:
         self.code = code
 
     def set_details(self, details: str) -> None:
@@ -41,21 +41,25 @@ class _AioShapedContext:
         return ()
 
 
+async def failing_rpc(_service: object, _request: object, context: _AioShapedContext) -> object:
+    """Raise the typed configuration failure at the unary-servicer seam."""
+    raise ConfigurationError("registration failed for test")
+
+
+async def failing_shield_rpc(_service: object, _request: object, context: _AioShapedContext) -> object:
+    """Raise an unlisted Shield code through the unary-servicer seam."""
+    raise ContextUnityError("Shield failure for test", code="SHIELD_UNLISTED_FAILURE")
+
+
+async def failing_unlisted_rpc(_service: object, _request: object, context: _AioShapedContext) -> object:
+    """Raise a code without a registered service prefix through the unary-servicer seam."""
+    raise ContextUnityError("Generic failure for test", code="UNLISTED_FAILURE")
+
+
 def test_grpc_servicer_context_protocol_matches_aio_shape() -> None:
     """``grpc.aio.ServicerContext`` lacks ``get_trailing_metadata``; protocol must not require it."""
     assert not hasattr(grpc.aio.ServicerContext, "get_trailing_metadata")
     assert isinstance(_AioShapedContext(), GrpcServicerContext)
-
-
-def test_extract_request_context_accepts_aio_shaped_context() -> None:
-    """Error handler must not raise when real aio context shape is passed."""
-    request = object()
-    context = _AioShapedContext()
-    extracted_request, extracted_context = _extract_request_context(
-        (object(), request, context),
-    )
-    assert extracted_request is request
-    assert extracted_context is context
 
 
 @pytest.mark.parametrize(
@@ -75,18 +79,40 @@ def test_cell_source_lifecycle_faults_have_expected_grpc_statuses(
 
 
 @pytest.mark.asyncio
-async def test_grpc_error_handler_does_not_mask_with_context_typeerror() -> None:
-    """Handler exceptions must map to gRPC status, not ``GrpcServicerContext`` TypeError."""
+async def test_grpc_error_handler_preserves_configuration_error_contract() -> None:
+    """The public unary decorator preserves typed code, detail, and metadata."""
 
-    class _Service:
-        @grpc_error_handler
-        async def FailingRpc(self, _request: object, context: _AioShapedContext) -> object:
-            raise ConfigurationError("registration failed for test")
-
-    svc = _Service()
+    handled_rpc = grpc_error_handler(failing_rpc)
     ctx = _AioShapedContext()
     with pytest.raises(asyncio.CancelledError, match="aborted"):
-        await svc.FailingRpc(object(), ctx)
+        await handled_rpc(object(), object(), ctx)
     assert ctx.code == grpc.StatusCode.FAILED_PRECONDITION
-    assert ctx.details is not None
-    assert "registration failed" in ctx.details
+    assert ctx.details == "[CONFIGURATION_ERROR] registration failed for test"
+    assert ctx.trailing == (("error-code", "CONFIGURATION_ERROR"),)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rpc", "error_code", "message", "status"),
+    [
+        (failing_shield_rpc, "SHIELD_UNLISTED_FAILURE", "Shield failure for test", grpc.StatusCode.FAILED_PRECONDITION),
+        (failing_unlisted_rpc, "UNLISTED_FAILURE", "Generic failure for test", grpc.StatusCode.INTERNAL),
+    ],
+    ids=("shield-prefix", "generic-fallback"),
+)
+async def test_grpc_error_handler_distinguishes_shield_prefix_from_generic_fallback(
+    rpc: Callable[[object, object, _AioShapedContext], Coroutine[object, object, object]],
+    error_code: str,
+    message: str,
+    status: grpc.StatusCode,
+) -> None:
+    """Unlisted Shield codes are distinct from the generic INTERNAL fallback."""
+    handled_rpc = grpc_error_handler(rpc)
+    ctx = _AioShapedContext()
+
+    with pytest.raises(asyncio.CancelledError, match="aborted"):
+        await handled_rpc(object(), object(), ctx)
+
+    assert ctx.code is status
+    assert ctx.details == f"[{error_code}] {message}"
+    assert ctx.trailing == (("error-code", error_code),)

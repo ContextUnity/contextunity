@@ -13,11 +13,13 @@ Module structure::
     └── factory.py    ← get_core_config, load_service_config, ServiceConfigRegistry
 """
 
-from .env import get_bool_env, get_env, read_credential, set_env_default
+from .env import get_bool_env, get_env, override_env, read_credential, set_env_default
 from .factory import (
     SHARED_ENV_MAPPINGS,
+    CoreConfigIdentity,
     ServiceConfigRegistry,
     get_core_config,
+    get_core_config_identity,
     load_service_config,
     reset_core_config,
 )
@@ -41,12 +43,15 @@ __all__ = [
     # Factory
     "load_service_config",
     "get_core_config",
+    "get_core_config_identity",
     "reset_core_config",
+    "CoreConfigIdentity",
     "ServiceConfigRegistry",
     "SHARED_ENV_MAPPINGS",
     # Env helpers
     "get_env",
     "get_bool_env",
+    "override_env",
     "set_env_default",
     "read_credential",
     # Loader

@@ -70,9 +70,9 @@ def has_registration_access(
         bool: True if registration is allowed, False otherwise.
 
     Examples:
-        >>> has_registration_access(("tools:register:nszu",), "nszu")
+        >>> has_registration_access(("tools:register:acme",), "acme")
         True
-        >>> has_registration_access(("tools:register:nszu",), "acme")
+        >>> has_registration_access(("tools:register:acme",), "other")
         False
     """
     perm_set = set(permissions)

@@ -37,6 +37,7 @@ SERVICE_SESSION_PERMISSION_PROFILES: Final[dict[str, tuple[str, ...]]] = {
         Permissions.MEMORY_READ,
         Permissions.MEMORY_WRITE,
         Permissions.TRACE_WRITE,
+        Permissions.ROUTER_EXECUTE,
     ),
     "shield": (
         Permissions.SHIELD_SECRETS_READ,
@@ -82,6 +83,7 @@ BRAIN_CALLER_PERMISSION_PROFILES: Final[dict[str, tuple[str, ...]]] = {
         Permissions.MEMORY_WRITE,
         Permissions.TRACE_WRITE,
         Permissions.WORKER_EXECUTE,
+        Permissions.ROUTER_EXECUTE,
     ),
     "view": (
         Permissions.BRAIN_READ,

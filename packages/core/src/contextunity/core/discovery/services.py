@@ -179,7 +179,7 @@ class ServiceInfo:
     """Information about a running service instance."""
 
     service: str  # e.g. "brain", "router", "worker"
-    instance: str  # e.g. "shared", "nszu", "default"
+    instance: str  # e.g. "shared", "acme", "default"
     endpoint: str  # e.g. "localhost:50051"
     tenants: list[str] = field(default_factory=list)  # e.g. ["traverse", "pinkpony"] or [] = all
     metadata: JsonDict = field(default_factory=dict)  # optional extra info

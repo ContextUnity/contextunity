@@ -5,7 +5,7 @@ This achieves zero-knowledge verification — compromising a verifier
 does NOT allow minting new tokens.
 Wire format: kid.payload_b64.signature_b64 (3 parts)
 Key generation:
-    from contextunity.shield.signing.ed25519 import Ed25519Backend
+    from contextunity.core.ed25519 import Ed25519Backend
     Ed25519Backend.generate_keypair("keys/signing.key", "keys/signing.pub")
 Dependencies: cryptography (already in ecosystem).
 """

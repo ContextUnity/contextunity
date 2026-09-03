@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Protocol, TypedDict, TypeGuard, runtime_checkable
 
-from contextunity.core.types import JsonDict, is_json_dict, is_object_dict
+from contextunity.core.types import JsonDict, is_json_dict, is_object_dict, is_object_mapping
 
 
 class TokenPayloadDict(TypedDict, total=False):
@@ -74,6 +74,11 @@ class HttpLikeRequest(Protocol):
     def context_token(self) -> object: ...
 
 
+def _is_string_keyed_mapping(value: object) -> TypeGuard[Mapping[str, object]]:
+    """Narrow an arbitrary mapping to the HTTP header key contract."""
+    return is_object_mapping(value) and all(isinstance(key, str) for key in value)
+
+
 def request_meta(request: object) -> Mapping[str, object] | None:
     """Return request META mapping when present."""
     meta = getattr(request, "META", None)
@@ -85,7 +90,7 @@ def request_meta(request: object) -> Mapping[str, object] | None:
 def request_headers(request: object) -> Mapping[str, object] | None:
     """Return request headers mapping when present."""
     headers = getattr(request, "headers", None)
-    if is_object_dict(headers):
+    if _is_string_keyed_mapping(headers):
         return headers
     return None
 

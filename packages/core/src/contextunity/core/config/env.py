@@ -8,6 +8,7 @@ from systemd ``LoadCredential`` paths with env fallback.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 # ── Environment helpers ──────────────────────────────────────────────
@@ -62,6 +63,21 @@ def set_env_default(name: str, value: str) -> None:
         value: The default value to set.
     """
     _ = os.environ.setdefault(name, value)
+
+
+def override_env(name: str, value: str | None) -> Callable[[], None]:
+    """Apply an optional process-local override and return its exact restoration callback."""
+    previous = os.environ.get(name)
+    if value is not None:
+        os.environ[name] = value
+
+    def restore() -> None:
+        if previous is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = previous
+
+    return restore
 
 
 def load_dotenv_chain(*, max_parents: int = 8) -> None:

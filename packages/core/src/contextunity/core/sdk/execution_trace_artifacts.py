@@ -36,6 +36,7 @@ class ExecutionTraceArtifactIdentity(_StrictArtifactModel):
 
     tenant_id: str = Field(min_length=1, max_length=128, pattern=_SAFE_ID_PATTERN)
     project_id: str = Field(min_length=1, max_length=128, pattern=_SAFE_ID_PATTERN)
+    user_id: str = Field(min_length=1, max_length=128, pattern=_SAFE_ID_PATTERN)
     trace_id: UUID
     graph_run_id: UUID
     invocation_id: UUID

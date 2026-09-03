@@ -16,7 +16,7 @@ Usage::
 
     # In handler:
     auth_ctx = get_auth_context()
-    decision = authorize(auth_ctx, permission="brain:read", tenant_id="nszu")
+    decision = authorize(auth_ctx, permission="brain:read", tenant_id="acme")
 """
 
 from __future__ import annotations
