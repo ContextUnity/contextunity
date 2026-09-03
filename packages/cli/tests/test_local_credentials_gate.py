@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,7 @@ SECRET = "test-secret-for-cli-auth"
 
 
 @pytest.fixture(autouse=True)
-def _reset_config(monkeypatch: pytest.MonkeyPatch) -> None:
+def reset_config(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
     from contextunity.cli.config import reset_cli_config
 
     monkeypatch.delenv("CU_LOCAL_MODE", raising=False)

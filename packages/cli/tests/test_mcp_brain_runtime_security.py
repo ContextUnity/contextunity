@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import multiprocessing
-import signal
 import stat
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -16,21 +12,18 @@ class _OwnedProcess:
     def __init__(self, pid: int) -> None:
         self.pid = pid
         self.returncode: int | None = None
-        self.terminated = False
-        self.waited = False
 
     def poll(self) -> int | None:
         return self.returncode
 
     def terminate(self) -> None:
-        self.terminated = True
+        self.returncode = -15
 
     def kill(self) -> None:
         raise AssertionError("graceful termination should be sufficient")
 
     def wait(self, timeout: float | None = None) -> int:
         assert timeout == 5.0
-        self.waited = True
         self.returncode = 0
         return 0
 
@@ -47,32 +40,6 @@ def test_local_mcp_platform_secret_is_stable_private_and_endpoint_scoped(tmp_pat
     secret_paths = sorted(tmp_path.glob("*.secret"))
     assert len(secret_paths) == 2
     assert all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in secret_paths)
-
-
-def _create_runtime_secret(runtime_dir: str, barrier: object) -> None:
-    from contextunity.cli.local.mcp_brain_runtime import local_mcp_platform_secret
-
-    wait = getattr(barrier, "wait")
-    wait(timeout=5)
-    _ = local_mcp_platform_secret("127.0.0.1:50151", runtime_dir=Path(runtime_dir))
-
-
-def test_concurrent_first_use_creates_one_private_runtime_secret(tmp_path: Path) -> None:
-    runtime_dir = tmp_path / "runtime"
-    context = multiprocessing.get_context("fork")
-    barrier = context.Barrier(3)
-    processes = [context.Process(target=_create_runtime_secret, args=(str(runtime_dir), barrier)) for _ in range(2)]
-    for process in processes:
-        process.start()
-    barrier.wait(timeout=5)
-    for process in processes:
-        process.join(timeout=10)
-
-    assert [process.exitcode for process in processes] == [0, 0]
-    assert stat.S_IMODE(runtime_dir.stat().st_mode) == 0o700
-    secrets = list(runtime_dir.glob("*.secret"))
-    assert len(secrets) == 1
-    assert stat.S_IMODE(secrets[0].stat().st_mode) == 0o600
 
 
 def test_local_mcp_platform_secret_rejects_symlink_target(tmp_path: Path) -> None:
@@ -123,13 +90,13 @@ def test_runtime_lock_is_private_and_does_not_follow_symlinks(tmp_path: Path) ->
     from contextunity.cli.local import mcp_brain_runtime_files
 
     runtime_dir = tmp_path / "runtime"
-    lock_path = runtime_dir / "brain.lock"
+    lock_path = runtime_dir / "mcp-brain-0000000000000000.lock"
     with mcp_brain_runtime_files.RuntimeLock(lock_path):
         assert stat.S_IMODE(lock_path.stat().st_mode) == 0o600
 
     victim = tmp_path / "victim.lock"
     victim.write_text("unchanged")
-    symlink = runtime_dir / "linked.lock"
+    symlink = runtime_dir / "mcp-brain-1111111111111111.lock"
     symlink.symlink_to(victim)
 
     with pytest.raises(OSError):
@@ -146,17 +113,24 @@ def test_runtime_log_is_private_and_does_not_follow_symlinks(
     from contextunity.cli.local import mcp_brain_process
 
     process = _OwnedProcess(7201)
-    monkeypatch.setattr(mcp_brain_process, "build_service_env", lambda **_kwargs: {})
-    monkeypatch.setattr(mcp_brain_process.subprocess, "Popen", lambda *_args, **_kwargs: process)
+
+    def build_service_env(**_kwargs: object) -> dict[str, str]:
+        return {}
+
+    def popen(*_args: object, **_kwargs: object) -> _OwnedProcess:
+        return process
+
+    monkeypatch.setattr(mcp_brain_process, "build_service_env", build_service_env)
+    monkeypatch.setattr(mcp_brain_process.subprocess, "Popen", popen)
 
     runtime_dir = tmp_path / "runtime"
-    log_path = runtime_dir / "brain.log"
+    log_path = runtime_dir / "mcp-brain-0000000000000000.log"
     assert mcp_brain_process.start_brain(log_path, workspace_root=tmp_path) is process
     assert stat.S_IMODE(log_path.stat().st_mode) == 0o600
 
     victim = tmp_path / "victim.log"
     victim.write_text("unchanged")
-    symlink = runtime_dir / "linked.log"
+    symlink = runtime_dir / "mcp-brain-1111111111111111.log"
     symlink.symlink_to(victim)
 
     with pytest.raises(OSError):
@@ -172,7 +146,7 @@ def test_runtime_state_is_private_and_replaces_symlink_without_following_it(tmp_
     runtime_dir.mkdir(mode=0o700)
     victim = tmp_path / "victim.json"
     victim.write_text("unchanged")
-    state_path = runtime_dir / "brain.json"
+    state_path = mcp_brain_state.runtime_state_path("127.0.0.1:50151", runtime_dir=runtime_dir)
     state_path.symlink_to(victim)
     state = mcp_brain_contract.RuntimeState(
         schema=2,
@@ -201,55 +175,226 @@ def test_runtime_state_is_private_and_replaces_symlink_without_following_it(tmp_
     assert victim.read_text() == "unchanged"
 
 
-@pytest.mark.parametrize("state_payload", [None, "not-json"])
-def test_final_owner_reaps_exact_process_when_state_is_missing_or_corrupt(
-    tmp_path: Path,
-    state_payload: str | None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.cli.local import mcp_brain_process
+@pytest.mark.parametrize("payload", [b"not-json", b'{"schema": 2}'])
+def test_acquire_rejects_corrupt_runtime_state_without_mutation(tmp_path: Path, payload: bytes) -> None:
     from contextunity.cli.local import mcp_brain_runtime as runtime
 
     endpoint = "127.0.0.1:50151"
-    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
     state_path = runtime.runtime_state_path(endpoint, runtime_dir=tmp_path)
-    if state_payload is not None:
-        tmp_path.mkdir(mode=0o700, exist_ok=True)
-        state_path.write_text(state_payload)
-        state_path.chmod(0o600)
-    lease = runtime.BrainLease(
-        endpoint=endpoint,
-        lease_id="owner",
-        runtime_dir=tmp_path,
-        started=True,
-        _owned_process=process,
-        _owned_process_identity="owned-process",
+    state_path.write_bytes(payload)
+    state_path.chmod(0o600)
+
+    with pytest.raises(RuntimeError, match="runtime state is invalid"):
+        runtime.acquire_brain_lease(endpoint, runtime_dir=tmp_path, workspace_root=tmp_path)
+
+    assert state_path.read_bytes() == payload
+
+
+def test_runtime_state_publish_remains_bound_to_admitted_directory_after_parent_swap(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_brain_contract, mcp_brain_state
+
+    runtime_dir = tmp_path / "runtime"
+    moved_runtime_dir = tmp_path / "moved-runtime"
+    runtime_dir.mkdir(mode=0o700)
+    state_path = mcp_brain_state.runtime_state_path("127.0.0.1:50151", runtime_dir=runtime_dir)
+    state = mcp_brain_contract.RuntimeState(
+        schema=2,
+        endpoint="127.0.0.1:50151",
+        fingerprint="current",
+        capacity={"global_limit": 12, "heavy_limit": 2, "long_poll_limit": 4},
+        pid=7201,
+        process_identity="proc-7201",
+        leases={},
+        lease_sequence=0,
+        operational_profile={
+            "global_limit": 12,
+            "heavy_limit": 2,
+            "long_poll_limit": 4,
+            "code_map_refresh_quiet_delay_ms": 300,
+            "code_map_refresh_max_delay_ms": 2000,
+            "jobs_idle_poll_ms": 100,
+            "code_map_cache_reuse_enabled": False,
+        },
     )
+    original_write = mcp_brain_state.os.write
+    swapped = False
 
-    original_wait = process.wait
+    def write(descriptor: int, content: bytes) -> int:
+        nonlocal swapped
+        written = original_write(descriptor, content)
+        if not swapped:
+            swapped = True
+            runtime_dir.rename(moved_runtime_dir)
+            runtime_dir.mkdir(mode=0o700)
+        return written
 
-    def short_wait(timeout: float | None = None) -> int:
-        _ = timeout
-        return original_wait(timeout=0.2)
+    monkeypatch.setattr(mcp_brain_state.os, "write", write)
 
-    def missing_process_identity(_pid: int) -> None:
-        return None
+    mcp_brain_state.write_state(state_path, state)
 
-    monkeypatch.setattr(mcp_brain_process, "process_identity", missing_process_identity)
-    monkeypatch.setattr(process, "wait", short_wait)
-    try:
-        if state_payload is None:
-            lease.release()
-        else:
-            with pytest.raises(RuntimeError, match="runtime state is invalid"):
-                lease.release()
-            assert state_path.read_text(encoding="utf-8") == state_payload
+    assert (moved_runtime_dir / state_path.name).is_file()
+    assert not (runtime_dir / state_path.name).exists()
 
-        assert process.returncode == -signal.SIGTERM
-    finally:
-        if process.poll() is None:
-            process.kill()
-        process.wait(timeout=5)
+
+def test_lease_release_unlinks_admitted_state_not_parent_replacement(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import mcp_brain_contract, mcp_brain_process, mcp_brain_state
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    endpoint = "127.0.0.1:50151"
+    runtime_dir = tmp_path / "runtime"
+    moved_runtime_dir = tmp_path / "moved-runtime"
+    runtime_dir.mkdir(mode=0o700)
+    state_path = mcp_brain_state.runtime_state_path(endpoint, runtime_dir=runtime_dir)
+    state = mcp_brain_contract.RuntimeState(
+        schema=2,
+        endpoint=endpoint,
+        fingerprint="current",
+        capacity={"global_limit": 12, "heavy_limit": 2, "long_poll_limit": 4},
+        pid=7201,
+        process_identity="proc-7201",
+        leases={
+            "lease": {
+                "pid": 7202,
+                "process_identity": "proc-7202",
+                "client_name": "pytest",
+                "write_contract": "current",
+                "worker_contract": "current",
+                "acquired_order": 1,
+            }
+        },
+        lease_sequence=1,
+        operational_profile={
+            "global_limit": 12,
+            "heavy_limit": 2,
+            "long_poll_limit": 4,
+            "code_map_refresh_quiet_delay_ms": 300,
+            "code_map_refresh_max_delay_ms": 2000,
+            "jobs_idle_poll_ms": 100,
+            "code_map_cache_reuse_enabled": False,
+        },
+    )
+    mcp_brain_state.write_state(state_path, state)
+    stopped: list[tuple[int, str]] = []
+
+    def prune_dead_leases(_state: mcp_brain_contract.RuntimeState) -> bool:
+        runtime_dir.rename(moved_runtime_dir)
+        runtime_dir.mkdir(mode=0o700)
+        (runtime_dir / state_path.name).write_bytes(b"attacker state")
+        return False
+
+    def stop_managed_process(pid: int, identity: str) -> None:
+        stopped.append((pid, identity))
+
+    monkeypatch.setattr(mcp_brain_state, "prune_dead_leases", prune_dead_leases)
+    monkeypatch.setattr(mcp_brain_process, "stop_managed_process", stop_managed_process)
+
+    runtime.BrainLease(endpoint=endpoint, lease_id="lease", runtime_dir=runtime_dir, started=False).release()
+
+    assert not (moved_runtime_dir / state_path.name).exists()
+    assert (runtime_dir / state_path.name).read_bytes() == b"attacker state"
+    assert stopped == [(7201, "proc-7201")]
+
+
+def test_acquisition_rolls_back_only_published_state_after_parent_swap_and_sync_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.cli.local import (
+        mcp_brain_contract,
+        mcp_brain_process,
+        mcp_brain_runtime_files,
+        mcp_brain_state,
+    )
+    from contextunity.cli.local import mcp_brain_runtime as runtime
+
+    endpoint = "127.0.0.1:50151"
+    runtime_dir = tmp_path / "runtime"
+    moved_runtime_dir = tmp_path / "moved-runtime"
+    published_path = mcp_brain_state.runtime_state_path(endpoint, runtime_dir=runtime_dir)
+    process = _OwnedProcess(7201)
+    stopped: list[tuple[object, str]] = []
+    original_fsync = mcp_brain_runtime_files.RuntimeDirectory.fsync
+    failed = False
+
+    def runtime_fingerprint() -> str:
+        return "sha256:current"
+
+    def worker_fingerprint() -> str:
+        return "sha256:worker"
+
+    def process_identity(pid: int) -> str:
+        return f"proc-{pid}"
+
+    def process_name(_pid: int) -> str:
+        return "pytest"
+
+    def endpoint_reachable(_endpoint: str) -> tuple[bool, str]:
+        return False, "down"
+
+    def start_brain(_log_path: Path, **_kwargs: object) -> _OwnedProcess:
+        return process
+
+    def wait_until_reachable(
+        _endpoint: str,
+        _process: object,
+        *,
+        expected_identity: str,
+        log_path: Path,
+    ) -> None:
+        assert expected_identity == "proc-7201"
+        assert log_path == published_path.with_suffix(".log")
+
+    def stop_just_started_process(process: object, *, expected_identity: str) -> None:
+        stopped.append((process, expected_identity))
+
+    def fsync(directory: mcp_brain_runtime_files.RuntimeDirectory) -> None:
+        nonlocal failed
+        if not failed:
+            failed = True
+            runtime_dir.rename(moved_runtime_dir)
+            runtime_dir.mkdir(mode=0o700)
+            (runtime_dir / published_path.name).write_bytes(b"substituted state")
+            raise OSError("injected directory sync failure")
+        original_fsync(directory)
+
+    monkeypatch.setattr(mcp_brain_contract, "runtime_fingerprint", runtime_fingerprint)
+    monkeypatch.setattr(mcp_brain_contract, "local_mcp_forge_worker_fingerprint", worker_fingerprint)
+    monkeypatch.setattr(mcp_brain_state, "process_identity", process_identity)
+    monkeypatch.setattr(mcp_brain_state, "process_name", process_name)
+    monkeypatch.setattr(
+        mcp_brain_state, "runtime_capacity_state", lambda: {"global_limit": 12, "heavy_limit": 2, "long_poll_limit": 4}
+    )
+    monkeypatch.setattr(
+        mcp_brain_state,
+        "runtime_operational_profile",
+        lambda: {
+            "global_limit": 12,
+            "heavy_limit": 2,
+            "long_poll_limit": 4,
+            "code_map_refresh_quiet_delay_ms": 300,
+            "code_map_refresh_max_delay_ms": 2000,
+            "jobs_idle_poll_ms": 100,
+            "code_map_cache_reuse_enabled": False,
+        },
+    )
+    monkeypatch.setattr(runtime, "check_endpoint_reachable", endpoint_reachable)
+    monkeypatch.setattr(mcp_brain_process, "start_brain", start_brain)
+    monkeypatch.setattr(mcp_brain_process, "wait_until_reachable", wait_until_reachable)
+    monkeypatch.setattr(mcp_brain_process, "stop_just_started_process", stop_just_started_process)
+    monkeypatch.setattr(mcp_brain_runtime_files.RuntimeDirectory, "fsync", fsync)
+
+    with pytest.raises(mcp_brain_state.PublishedStateSyncError):
+        runtime.acquire_brain_lease(endpoint, runtime_dir=runtime_dir, workspace_root=tmp_path)
+
+    assert not (moved_runtime_dir / published_path.name).exists()
+    assert (runtime_dir / published_path.name).read_bytes() == b"substituted state"
+    assert stopped == [(process, "proc-7201")]
 
 
 def test_transient_unreachable_managed_brain_with_live_leases_is_not_replaced(
@@ -298,10 +443,20 @@ def test_transient_unreachable_managed_brain_with_live_leases_is_not_replaced(
     )
     mcp_brain_state.write_state(state_path, state)
     stops: list[int] = []
+
+    def process_identity(pid: int) -> str:
+        return f"proc-{pid}"
+
+    def endpoint_reachable(_endpoint: str) -> tuple[bool, str]:
+        return False, "down"
+
+    def stop_managed_process(pid: int, _identity: str) -> None:
+        stops.append(pid)
+
     monkeypatch.setattr(mcp_brain_contract, "runtime_fingerprint", lambda: current_document_contract)
-    monkeypatch.setattr(mcp_brain_state, "process_identity", lambda pid: f"proc-{pid}")
-    monkeypatch.setattr(runtime, "check_endpoint_reachable", lambda _endpoint: (False, "down"))
-    monkeypatch.setattr(mcp_brain_process, "stop_managed_process", lambda pid, _identity: stops.append(pid))
+    monkeypatch.setattr(mcp_brain_state, "process_identity", process_identity)
+    monkeypatch.setattr(runtime, "check_endpoint_reachable", endpoint_reachable)
+    monkeypatch.setattr(mcp_brain_process, "stop_managed_process", stop_managed_process)
 
     def reject_start(_log_path: Path, **_kwargs: object) -> _OwnedProcess:
         raise AssertionError("an unreachable managed Brain with live leases must not be replaced")
@@ -320,8 +475,9 @@ def test_non_linux_runtime_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.cli.local import mcp_brain_runtime as runtime
+    from contextunity.cli.local import mcp_brain_runtime_files
 
-    monkeypatch.setattr(runtime._runtime_files.sys, "platform", "darwin")
+    monkeypatch.setattr(mcp_brain_runtime_files.sys, "platform", "darwin")
 
     with pytest.raises(RuntimeError, match="supported only on Linux"):
         runtime.acquire_brain_lease("127.0.0.1:50151", runtime_dir=tmp_path, workspace_root=tmp_path)

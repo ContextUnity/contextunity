@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from contextunity.cli.local.tui_target import LocalTuiTarget
 from contextunity.cli.tui import projects
 from contextunity.core.permissions import Permissions
@@ -21,7 +22,7 @@ def _target() -> LocalTuiTarget:
     )
 
 
-def test_tui_introspection_uses_resolved_profile_target(monkeypatch) -> None:
+def test_tui_introspection_uses_resolved_profile_target(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: dict[str, object] = {}
 
     def fake_fetch_introspection_registrations(

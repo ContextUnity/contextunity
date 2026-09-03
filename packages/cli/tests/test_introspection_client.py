@@ -9,7 +9,7 @@ from contextunity.cli.introspection_client import (
 
 
 def test_parse_introspection_project_round_trip() -> None:
-    wire = {
+    wire: dict[str, object] = {
         "project_id": "demo",
         "tools": [{"name": "search", "type": "platform"}],
         "graphs": {
@@ -28,16 +28,32 @@ def test_parse_introspection_project_round_trip() -> None:
         },
     }
     parsed = parse_introspection_project(wire)
-    assert parsed["project_id"] == "demo"
-    assert parsed["tools"][0]["name"] == "search"
-    assert parsed["graphs"]["main"]["nodes"][0]["model"] == "gpt-test"
-    assert parsed["graphs"]["main"]["edges"][0]["from_"] == "n1"
-    assert parsed["policy"]["default_llm"] == "gpt-test"
-    assert parsed["services"]["brain"]["enabled"] is True
+    assert parsed.get("project_id") == "demo"
+    tools = parsed.get("tools")
+    graphs = parsed.get("graphs")
+    policy = parsed.get("policy")
+    services = parsed.get("services")
+    assert tools is not None
+    assert graphs is not None
+    assert policy is not None
+    assert services is not None
+    assert tools[0].get("name") == "search"
+    main = graphs.get("main")
+    assert main is not None
+    nodes = main.get("nodes")
+    edges = main.get("edges")
+    assert nodes is not None
+    assert edges is not None
+    assert nodes[0].get("model") == "gpt-test"
+    assert edges[0].get("from_") == "n1"
+    assert policy.get("default_llm") == "gpt-test"
+    brain = services.get("brain")
+    assert brain is not None
+    assert brain.get("enabled") is True
 
 
 def test_extract_introspection_projects_skips_invalid_rows() -> None:
-    payload = {
+    payload: dict[str, object] = {
         "projects": [
             {"project_id": "ok", "tools": []},
             {"no_id": True},
@@ -46,4 +62,4 @@ def test_extract_introspection_projects_skips_invalid_rows() -> None:
     }
     out = extract_introspection_projects(payload)
     assert len(out) == 1
-    assert out[0]["project_id"] == "ok"
+    assert out[0].get("project_id") == "ok"

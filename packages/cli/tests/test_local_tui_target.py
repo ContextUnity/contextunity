@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import socket
-from types import SimpleNamespace
-from typing import Any
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
 import pytest
+from contextunity.cli.local import tui_target as tui_target_module
 from contextunity.cli.local.tui_target import LocalTuiTargetResolver
 from contextunity.core.exceptions import ConfigurationError, SecurityError
-from contextunity.core.operator_credentials import KIND_LOCAL_PLATFORM_ADMIN, TARGET_LOCAL
+from contextunity.core.operator_credentials import (
+    KIND_LOCAL_PLATFORM_ADMIN,
+    TARGET_LOCAL,
+    CredentialProfile,
+)
 from contextunity.core.permissions import Permissions
 from contextunity.core.tokens import ContextToken, PlatformBound
 
 
-def _platform_profile() -> dict[str, Any]:
+def _platform_profile() -> CredentialProfile:
     return {
         "token": "stored-bearer",
         "kind": KIND_LOCAL_PLATFORM_ADMIN,
@@ -38,21 +43,34 @@ def _platform_token(*, include_introspect: bool = True) -> ContextToken:
     )
 
 
-def _loopback_dns(host: str, port: int, **_kwargs: object) -> list[tuple[object, ...]]:
+def _loopback_dns(host: str, port: int, **_kwargs: object) -> Sequence[tuple[object, ...]]:
     return [
         (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port)),
         (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", port, 0, 0)),
     ]
 
 
+def _mixed_dns(host: str, port: int, **_kwargs: object) -> Sequence[tuple[object, ...]]:
+    return [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port)),
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("198.51.100.7", port)),
+    ]
+
+
+@dataclass(frozen=True)
+class _TargetConfig:
+    brain_url: str = "localhost:50051"
+    router_url: str = "localhost:50050"
+
+
 def _resolver(
     *,
-    profile: dict[str, Any] | None = None,
+    profile: CredentialProfile | None = None,
     token: ContextToken | None = None,
-    dns: object = _loopback_dns,
+    dns: Callable[..., Sequence[tuple[object, ...]]] = _loopback_dns,
 ) -> LocalTuiTargetResolver:
     return LocalTuiTargetResolver(
-        config_loader=lambda: SimpleNamespace(brain_url="localhost:50051", router_url="localhost:50050"),
+        config_loader=_TargetConfig,
         profile_loader=lambda _name: profile if profile is not None else _platform_profile(),
         token_verifier=lambda _bearer: token if token is not None else _platform_token(),
         dns_resolver=dns,
@@ -68,6 +86,10 @@ def test_resolves_one_verified_platform_profile_to_loopback_target(monkeypatch: 
     assert target.router_url == "127.0.0.1:50050"
     assert target.token == _platform_token()
 
+    default_target = _resolver().resolve(profile="local")
+
+    assert default_target == target
+
 
 def test_rejects_env_bearer_before_reading_or_dialing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CU_TOKEN", "override-is-forbidden")
@@ -81,7 +103,7 @@ def test_rejects_malformed_profile_before_loader_or_rpc(monkeypatch: pytest.Monk
     monkeypatch.delenv("CU_TOKEN", raising=False)
     calls: list[str] = []
     resolver = LocalTuiTargetResolver(
-        config_loader=lambda: SimpleNamespace(brain_url="localhost:50051", router_url="localhost:50050"),
+        config_loader=_TargetConfig,
         profile_loader=lambda name: calls.append(name) or _platform_profile(),
         token_verifier=lambda _bearer: _platform_token(),
         dns_resolver=_loopback_dns,
@@ -96,7 +118,7 @@ def test_rejects_malformed_profile_before_loader_or_rpc(monkeypatch: pytest.Monk
 def test_rejects_tampered_stored_token_with_renewal_guidance(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CU_TOKEN", raising=False)
     resolver = LocalTuiTargetResolver(
-        config_loader=lambda: SimpleNamespace(brain_url="localhost:50051", router_url="localhost:50050"),
+        config_loader=_TargetConfig,
         profile_loader=lambda _name: _platform_profile(),
         token_verifier=lambda _bearer: (_ for _ in ()).throw(SecurityError("tampered token")),
         dns_resolver=_loopback_dns,
@@ -114,17 +136,44 @@ def test_rejects_scoped_or_legacy_permission_profile_before_rpc(monkeypatch: pyt
         resolver.resolve(profile="local", endpoint="localhost:50050")
 
 
-def test_rejects_remote_or_mixed_dns_endpoint_before_rpc(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("CU_TOKEN", raising=False)
+@pytest.mark.parametrize(
+    ("endpoint", "dns", "error"),
+    [
+        ("remote:router.example.com:50050", _loopback_dns, "remote"),
+        ("localhost:50050", _mixed_dns, "loopback"),
+    ],
+)
+@pytest.mark.parametrize("env_bearer", [None, "override-is-forbidden"])
+def test_rejects_explicit_remote_or_mixed_endpoint_before_env_or_loaders(
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint: str,
+    dns: Callable[..., Sequence[tuple[object, ...]]],
+    error: str,
+    env_bearer: str | None,
+) -> None:
+    if env_bearer is None:
+        monkeypatch.delenv("CU_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("CU_TOKEN", env_bearer)
 
-    with pytest.raises(ConfigurationError, match="remote"):
-        _resolver().resolve(profile="local", endpoint="remote:router.example.com:50050")
+    def config_loader() -> _TargetConfig:
+        pytest.fail("config loader must not run")
 
-    def mixed_dns(host: str, port: int, **_kwargs: object) -> list[tuple[object, ...]]:
-        return [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port)),
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("198.51.100.7", port)),
-        ]
+    def profile_loader(_name: str) -> CredentialProfile:
+        pytest.fail("profile loader must not run")
 
-    with pytest.raises(ConfigurationError, match="loopback"):
-        _resolver(dns=mixed_dns).resolve(profile="local", endpoint="localhost:50050")
+    def token_verifier(_bearer: str) -> ContextToken:
+        pytest.fail("token verifier must not run")
+
+    def profile_name_resolver(*, default: str) -> str:
+        pytest.fail("implicit profile resolver must not run")
+
+    monkeypatch.setattr(tui_target_module, "resolve_operator_profile", profile_name_resolver)
+
+    with pytest.raises(ConfigurationError, match=error):
+        LocalTuiTargetResolver(
+            config_loader=config_loader,
+            profile_loader=profile_loader,
+            token_verifier=token_verifier,
+            dns_resolver=dns,
+        ).resolve(endpoint=endpoint)

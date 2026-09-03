@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from contextunity.cli.main import app
+from pytest import MonkeyPatch
 from typer.testing import CliRunner
 
 
@@ -16,7 +18,7 @@ def test_router_validate_rejects_invalid_manifest(tmp_path: Path) -> None:
     assert "invalid" in result.stdout.lower() or "error" in result.stdout.lower()
 
 
-def test_router_model_pool_lists_catalog(monkeypatch, tmp_path: Path) -> None:
+def test_router_model_pool_lists_catalog(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:
     catalog = tmp_path / "models.yml"
     catalog.write_text(
         "version: 1\nmodels:\n  - id: local/fast\n    provider: local\n"
@@ -34,4 +36,16 @@ def test_router_model_pool_lists_catalog(monkeypatch, tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 0, result.stdout
-    assert "local/fast" in result.stdout
+    payload = json.loads(result.stdout)
+    assert payload == {
+        "count": 1,
+        "models": [
+            {
+                "allowed_tenants": ["demo"],
+                "latency_class": "low",
+                "model_id": "local/fast",
+                "provider": "local",
+                "quality_floor": 0.5,
+            }
+        ],
+    }

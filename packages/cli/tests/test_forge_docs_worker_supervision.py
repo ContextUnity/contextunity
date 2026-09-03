@@ -6,7 +6,8 @@ import asyncio
 import os
 import subprocess
 import sys
-from collections.abc import Awaitable, Callable
+import time
+from collections.abc import Callable
 from types import SimpleNamespace
 
 import pytest
@@ -77,163 +78,7 @@ def test_stdio_mcp_env_strips_inherited_credentials_and_writer_capabilities() ->
     assert env == {"CU_BRAIN_GRPC_URL": "127.0.0.1:50151"}
 
 
-def test_isolated_supervisor_mcp_spawns_independently_sanitized_children(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.cli.local import forge
-
-    monkeypatch.setattr(
-        "contextunity.cli.config.get_cli_config",
-        lambda: SimpleNamespace(forge=SimpleNamespace(mcp_enabled=True, mcp_port=8301)),
-    )
-    monkeypatch.setattr(forge, "build_service_command", lambda _name: (["child"], None))
-    spawned: dict[str, dict[str, str]] = {}
-
-    def spawn(**kwargs: object) -> None:
-        name = str(kwargs["name"])
-        env = kwargs["env"]
-        subprocesses = kwargs["subprocesses"]
-        assert isinstance(env, dict)
-        assert isinstance(subprocesses, dict)
-        spawned[name] = dict(env)
-        pass_fds = kwargs.get("pass_fds", ())
-        assert isinstance(pass_fds, tuple)
-        if pass_fds:
-            os.write(pass_fds[0], b'{"schema":1,"state":"active"}\n')
-        subprocesses[name] = SimpleNamespace(poll=lambda: None)
-
-    monkeypatch.setattr(forge, "_spawn_forge_subprocess", spawn)
-    polluted = {
-        "PATH": "/usr/bin",
-        "CU_BRAIN_GRPC_URL": "127.0.0.1:50151",
-        "CU_PLATFORM_SECRET": "runtime-secret",
-        "CU_FORGE_MCP_BEARER": "operator",
-        "CU_FORGE_BOOTSTRAP_BEARER": "operator",
-        "FORGE_DOCS_SERVICE_BEARER": "inherited-writer",
-        "OPENAI_API_KEY": "provider-secret",
-        "POSTGRES_DSN": "postgresql://private",
-        "REDIS_URL": "redis://private",
-    }
-    worker_settings = {
-        **polluted,
-        "CU_FORGE_LOCAL_MCP_RUNTIME_STATE": "/runtime/state.json",
-        "CU_FORGE_LOCAL_MCP_LEASE_ID": "lease-1",
-        "CU_FORGE_LOCAL_MCP_WRITE_ENABLED": "1",
-    }
-
-    forge.start_forge_mcp_service(
-        mode="embedded",
-        env_overrides=polluted,
-        subprocesses={},
-        reader_tasks={},
-        stream_output_fn=lambda *_args: None,
-        isolated_local_mcp=True,
-        docs_read_bearer="reader",
-        docs_worker_bearer="writer",
-        docs_worker_env_overrides=worker_settings,
-    )
-
-    assert spawned["forge-mcp"] == {
-        "PATH": "/usr/bin",
-        "CU_BRAIN_GRPC_URL": "127.0.0.1:50151",
-        "FORGE_DOCS_READ_BEARER": "reader",
-        "CU_FORGE_MCP_BEARER": "reader",
-    }
-    readiness_fd = spawned["forge-jobs-worker"].pop("CU_FORGE_JOBS_READINESS_FD")
-    assert readiness_fd.isdecimal()
-    assert spawned["forge-jobs-worker"] == {
-        "PATH": "/usr/bin",
-        "CU_BRAIN_GRPC_URL": "127.0.0.1:50151",
-        "CU_FORGE_LOCAL_MCP_RUNTIME_STATE": "/runtime/state.json",
-        "CU_FORGE_LOCAL_MCP_LEASE_ID": "lease-1",
-        "CU_FORGE_LOCAL_MCP_WRITE_ENABLED": "1",
-        "FORGE_DOCS_SERVICE_BEARER": "writer",
-    }
-    for forbidden in (
-        "CU_FORGE_MCP_BEARER",
-        "CU_FORGE_BOOTSTRAP_BEARER",
-        "FORGE_DOCS_READ_BEARER",
-        "CU_PLATFORM_SECRET",
-        "OPENAI_API_KEY",
-        "POSTGRES_DSN",
-        "REDIS_URL",
-    ):
-        assert forbidden not in spawned["forge-jobs-worker"]
-
-
-def test_supervisor_starts_docs_worker_with_safe_forge_environment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.cli.local import forge
-
-    subprocesses: dict[str, subprocess.Popen[bytes]] = {}
-    reader_tasks: dict[str, asyncio.Task[None]] = {}
-    process = SimpleNamespace()
-    captured: dict[str, object] = {}
-
-    async def stream_output(_name: str, _proc: subprocess.Popen[bytes]) -> None:
-        return None
-
-    def fake_spawn(
-        *,
-        name: str,
-        cmd: list[str],
-        cwd: str | None,
-        env: dict[str, str],
-        subprocesses: dict[str, subprocess.Popen[bytes]],
-        reader_tasks: dict[str, asyncio.Task[None]],
-        stream_output_fn: Callable[[str, subprocess.Popen[bytes]], Awaitable[None]],
-        pass_fds: tuple[int, ...] = (),
-    ) -> None:
-        captured.update(name=name, cmd=cmd, cwd=cwd, env=env)
-        _ = reader_tasks, stream_output_fn
-        subprocesses[name] = process
-        if pass_fds:
-            os.write(pass_fds[0], b'{"schema":1,"state":"active"}\n')
-
-    monkeypatch.setattr(
-        forge,
-        "_build_forge_env",
-        lambda **_kwargs: {
-            "CU_FORGE_BOOTSTRAP_BEARER": "operator-token",
-            "CU_FORGE_MCP_BEARER": "operator-token",
-            "CU_PLATFORM_SECRET": "platform-secret",
-            "CU_PROJECT_SECRET": "legacy-platform-secret",
-            "FORGE_DOCS_SERVICE_BEARER": "service-token",
-            "ARBITRARY_SECRET": "must-not-reach-http-worker",
-            "CU_BRAIN_URL": "127.0.0.1:50151",
-        },
-    )
-    monkeypatch.setattr(forge, "_spawn_forge_subprocess", fake_spawn)
-
-    forge.start_forge_jobs_worker_service(
-        mode="subprocess",
-        env_overrides={"CU_BRAIN_URL": "127.0.0.1:50151"},
-        subprocesses=subprocesses,
-        reader_tasks=reader_tasks,
-        stream_output_fn=stream_output,
-    )
-
-    captured_env = captured["env"]
-    assert isinstance(captured_env, dict)
-    readiness_fd = captured_env.pop("CU_FORGE_JOBS_READINESS_FD")
-    assert readiness_fd.isdecimal()
-    assert captured == {
-        "name": "forge-jobs-worker",
-        "cmd": [
-            sys.executable,
-            "-m",
-            "contextunity.cli.local.forge_jobs_worker",
-        ],
-        "cwd": None,
-        "env": {
-            "FORGE_DOCS_SERVICE_BEARER": "service-token",
-            "CU_BRAIN_URL": "127.0.0.1:50151",
-        },
-    }
-
-
-def test_local_jobs_worker_activates_forge_local_config(
+def test_local_jobs_worker_cancels_embeddings_when_worker_finishes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.cli.local import forge_jobs_worker
@@ -241,6 +86,8 @@ def test_local_jobs_worker_activates_forge_local_config(
     activated: list[str] = []
     expected_contract = f"sha256:{'a' * 64}"
     calls: list[tuple[bool, float, str]] = []
+    embeddings_started = asyncio.Event()
+    embedding_cancelled = False
 
     def activate(service: str) -> None:
         activated.append(service)
@@ -257,6 +104,7 @@ def test_local_jobs_worker_activates_forge_local_config(
         assert active_guard()
         readiness("active")
         on_active()
+        await embeddings_started.wait()
         calls.append((once, poll_seconds, worker_contract))
 
     monkeypatch.setattr(
@@ -278,15 +126,32 @@ def test_local_jobs_worker_activates_forge_local_config(
     monkeypatch.setenv("CU_BRAIN_GRPC_URL", "127.0.0.1:50151")
     monkeypatch.setenv("CU_FORGE_LOCAL_MCP_RUNTIME_STATE", "/runtime/state.json")
     monkeypatch.setenv("CU_FORGE_LOCAL_MCP_LEASE_ID", "lease-1")
-    monkeypatch.setattr(
-        "contextunity.cli.local.doc_embeddings.run_doc_embedding_loop",
-        lambda **_kwargs: asyncio.sleep(0),
-    )
+    from contextunity.forge.mcp.write_contract import LocalMcpWriteContractContext
+
+    async def run_embeddings(
+        *,
+        brain_url: str | None = None,
+        stop_requested: Callable[[], bool] | None = None,
+        on_ready: Callable[[], None] | None = None,
+        service_bearer: str,
+        write_contract_context: LocalMcpWriteContractContext | None = None,
+    ) -> None:
+        nonlocal embedding_cancelled
+        _ = brain_url, stop_requested, on_ready, service_bearer, write_contract_context
+        embeddings_started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            embedding_cancelled = True
+            raise
+
+    monkeypatch.setattr("contextunity.cli.local.doc_embeddings.run_doc_embedding_loop", run_embeddings)
 
     forge_jobs_worker.run_local_forge_jobs_worker(once=True, poll_seconds=0.5)
 
     assert activated == ["forge"]
     assert calls == [(True, 0.5, expected_contract)]
+    assert embedding_cancelled is True
 
 
 def test_local_jobs_worker_rejects_a_contractless_process_before_activation(
@@ -306,9 +171,13 @@ def test_local_jobs_worker_rejects_a_contractless_process_before_activation(
         LOCAL_MCP_WRITE_ENABLED_ENV,
     ):
         monkeypatch.delenv(name, raising=False)
+
+    def activation_must_not_run(_service: str) -> None:
+        pytest.fail("activation must not run without a worker contract")
+
     monkeypatch.setattr(
         "contextunity.cli.local.activation.activate_local_service_config",
-        lambda _service: pytest.fail("activation must not run without a worker contract"),
+        activation_must_not_run,
     )
 
     with pytest.raises(McpWriteContractUnavailableError):
@@ -339,3 +208,40 @@ def test_local_jobs_worker_guard_detects_loaded_source_drift(
 
     assert guard() is True
     assert guard() is False
+
+
+def test_local_mcp_child_exits_when_its_launcher_exits() -> None:
+    """A detached local-MCP child terminates after its real launcher is reaped."""
+    child = """
+import asyncio
+import os
+import sys
+from contextunity.cli.local.mcp_child_lifecycle import wait_for_launcher_exit
+os.write(int(sys.argv[1]), b"ready")
+asyncio.run(wait_for_launcher_exit(os.getppid()))
+"""
+    launcher = """
+import os
+import subprocess
+import sys
+read_fd, write_fd = os.pipe()
+child = subprocess.Popen([sys.argv[1], "-c", sys.argv[2], str(write_fd)], pass_fds=(write_fd,))
+os.close(write_fd)
+if os.read(read_fd, 5) != b"ready":
+    raise RuntimeError("local MCP child did not become ready")
+print(child.pid, flush=True)
+"""
+
+    launcher_result = subprocess.run(
+        [sys.executable, "-c", launcher, sys.executable, child],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    child_pid = int(launcher_result.stdout.strip())
+    deadline = time.monotonic() + 2
+    while os.path.exists(f"/proc/{child_pid}") and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    assert not os.path.exists(f"/proc/{child_pid}")

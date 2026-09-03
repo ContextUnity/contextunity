@@ -1,9 +1,36 @@
 """Bounded read-only journal presentation helpers."""
 
 import asyncio
+from collections.abc import Awaitable
 
+import pytest
 from contextunity.cli.local import journal
 from contextunity.cli.local.journal import sanitize_journal_line
+
+
+class _PendingJournalStdout:
+    async def read(self, _limit: int) -> bytes:
+        return await asyncio.Future[bytes]()
+
+
+class _ReapableJournalProcess:
+    def __init__(self) -> None:
+        self.stdout = _PendingJournalStdout()
+        self.returncode: int | None = None
+        self.terminate_calls = 0
+        self.kill_calls = 0
+        self.wait_calls = 0
+
+    async def wait(self) -> int:
+        self.wait_calls += 1
+        self.returncode = 0
+        return 0
+
+    def terminate(self) -> None:
+        self.terminate_calls += 1
+
+    def kill(self) -> None:
+        self.kill_calls += 1
 
 
 def test_journal_text_is_redacted_and_literal_before_retention() -> None:
@@ -24,38 +51,32 @@ def test_journal_json_secret_is_redacted_before_retention() -> None:
     assert "[redacted]" in sanitized
 
 
-def test_journal_total_deadline_covers_read_and_process_exit(monkeypatch) -> None:
-    class _Stdout:
-        async def read(self, _limit: int) -> bytes:
-            await asyncio.sleep(1.05)
-            return b"safe\n"
+def test_read_unit_journal_deadline_reaps_child_after_terminate_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _ReapableJournalProcess()
+    timeouts: list[float] = []
 
-    class _Process:
-        stdout = _Stdout()
-        returncode: int | None = None
-
-        def __init__(self) -> None:
-            self.terminated = False
-
-        async def wait(self) -> int:
-            if not self.terminated:
-                await asyncio.sleep(1.05)
-            self.returncode = 0
-            return 0
-
-        def terminate(self) -> None:
-            self.terminated = True
-            self.returncode = 0
-
-        def kill(self) -> None:
-            self.terminate()
-
-    process = _Process()
-
-    async def _create_process(*_args: object, **_kwargs: object) -> _Process:
+    async def create_process(*_args: object, **_kwargs: object) -> _ReapableJournalProcess:
         return process
 
-    monkeypatch.setattr(journal.asyncio, "create_subprocess_exec", _create_process)
+    async def time_out(awaitable: Awaitable[object], *, timeout: float) -> object:
+        task = asyncio.ensure_future(awaitable)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        timeouts.append(timeout)
+        raise TimeoutError
+
+    monkeypatch.setattr(journal.asyncio, "create_subprocess_exec", create_process)
+    monkeypatch.setattr(journal.asyncio, "wait_for", time_out)
 
     assert asyncio.run(journal.read_unit_journal("contextunity-local@local.service")) is None
-    assert process.terminated
+    assert process.terminate_calls == 1
+    assert process.kill_calls == 1
+    assert process.wait_calls == 1
+    assert len(timeouts) == 2
+    assert timeouts[0] > 0
+    assert timeouts[-1] == 1.0

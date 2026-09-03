@@ -4,21 +4,46 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from contextunity.cli.local.tui_target import LocalTuiTarget
 from contextunity.cli.tui.app import LocalTuiApp
 from contextunity.cli.tui.widgets import BufferedRichLog
+from contextunity.core.config import SharedConfig
 from contextunity.core.permissions import Permissions
+from contextunity.core.service_health.models import ServiceHealthView
+from contextunity.core.service_health.reader import ServiceHealthReader
 from contextunity.core.tokens import ContextToken, PlatformBound
 from textual.widgets import Input
 from typer.testing import CliRunner
 
 
-class _Reader:
-    def __init__(self) -> None:
-        self.closed = 0
+class ObservingHealthReader(ServiceHealthReader):
+    def __init__(self, config: SharedConfig) -> None:
+        super().__init__(config)
+        self.events: list[str] = []
+
+    async def read(self) -> tuple[ServiceHealthView, ...]:
+        self.events.append("read")
+        return ()
 
     async def aclose(self) -> None:
-        self.closed += 1
+        self.events.append("close")
+        await super().aclose()
+
+
+class _Resolver:
+    def __init__(self, target: LocalTuiTarget, events: list[str]) -> None:
+        self._target = target
+        self._events = events
+
+    def resolve(self, *, profile: str | None, endpoint: str | None) -> LocalTuiTarget:
+        self._events.extend((f"resolve:{profile}", f"endpoint:{endpoint}"))
+        return self._target
+
+
+class _JournalManager:
+    def existing_unit(self, profile: str) -> object:
+        return object()
 
 
 def _target() -> LocalTuiTarget:
@@ -34,50 +59,53 @@ def _target() -> LocalTuiTarget:
     )
 
 
-def test_connect_and_disconnect_never_own_service_lifecycle() -> None:
-    reader = _Reader()
-    app = LocalTuiApp(_target(), health_reader=reader)
+def test_mount_and_unmount_closes_injected_reader_without_service_ownership() -> None:
+    reader = ObservingHealthReader(SharedConfig())
+    app = LocalTuiApp(_target(), health_reader=reader, max_log_lines=10)
 
-    asyncio.run(app.on_unmount())
+    async def exercise() -> None:
+        async with app.run_test():
+            assert reader.events == ["read"]
 
-    assert not hasattr(app, "_svc")
-    assert not hasattr(app, "action_restart_all")
-    assert reader.closed == 1
+    asyncio.run(exercise())
+
+    assert reader.events == ["read", "close"]
 
 
-def test_tui_command_resolves_target_before_launch(monkeypatch) -> None:
+def test_tui_command_resolves_target_before_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     from contextunity.cli import main
-    from contextunity.cli import tui as tui_package
-    from contextunity.cli.local import tui_target
 
     target = _target()
-    calls: dict[str, object] = {}
+    events: list[str] = []
+    launched: list[LocalTuiTarget] = []
 
-    class _Resolver:
-        def resolve(self, *, profile: str | None, endpoint: str | None) -> LocalTuiTarget:
-            calls["profile"] = profile
-            calls["endpoint"] = endpoint
-            return target
+    def resolve_target() -> _Resolver:
+        return _Resolver(target, events)
 
-    monkeypatch.setattr(tui_target, "LocalTuiTargetResolver", _Resolver)
-    monkeypatch.setattr(tui_package, "run_tui", lambda value: calls.update(target=value))
+    def launch_tui(value: LocalTuiTarget) -> None:
+        events.append("launch")
+        launched.append(value)
+
+    monkeypatch.setattr("contextunity.cli.local.tui_target.LocalTuiTargetResolver", resolve_target)
+    monkeypatch.setattr("contextunity.cli.tui.run_tui", launch_tui)
 
     result = CliRunner().invoke(main.app, ["tui", "--profile", "local", "--endpoint", "localhost:50050"])
 
     assert result.exit_code == 0, result.stdout
-    assert calls == {"profile": "local", "endpoint": "localhost:50050", "target": target}
+    assert events == ["resolve:local", "endpoint:localhost:50050", "launch"]
+    assert launched == [target]
 
 
-def test_slash_filter_is_display_only_and_never_refreshes_journal(monkeypatch) -> None:
-    reader = _Reader()
-    app = LocalTuiApp(_target(), health_reader=reader, max_log_lines=10)
-    refreshes = 0
+def test_slash_filter_is_display_only_and_never_refreshes_journal(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = LocalTuiApp(_target(), max_log_lines=10)
+    journal_reads: list[object] = []
 
-    async def no_journal_refresh() -> None:
-        nonlocal refreshes
-        refreshes += 1
+    async def read_journal(unit: object) -> list[str]:
+        journal_reads.append(unit)
+        return ["startup journal row"]
 
-    monkeypatch.setattr(app, "_refresh_logs", no_journal_refresh)
+    monkeypatch.setattr("contextunity.cli.local.systemd.UserSystemdManager", _JournalManager)
+    monkeypatch.setattr("contextunity.cli.local.journal.read_unit_journal", read_journal)
 
     async def exercise() -> None:
         async with app.run_test() as pilot:
@@ -89,9 +117,9 @@ def test_slash_filter_is_display_only_and_never_refreshes_journal(monkeypatch) -
             filter_input.value = "literal.*"
             await pilot.press("enter")
             assert not filter_input.display
-            assert log.iter_buffer_lines() == ("literal.* source row",)
+            assert log.iter_buffer_lines() == ("startup journal row", "literal.* source row")
             await pilot.press("ctrl+l")
-            assert log.iter_buffer_lines() == ("literal.* source row",)
+            assert log.iter_buffer_lines() == ("startup journal row", "literal.* source row")
 
     asyncio.run(exercise())
-    assert refreshes == 1
+    assert len(journal_reads) == 1

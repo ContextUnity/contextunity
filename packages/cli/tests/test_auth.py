@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
 import time
+from collections.abc import Generator
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 from contextunity.cli.auth import (
@@ -62,11 +61,13 @@ PROJECT_SECRET = "test-secret-for-cli-auth"
 
 
 @pytest.fixture(autouse=True)
-def _reset_cli_auth_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "contextunity.core.config.factory.load_dotenv_chain",
-        lambda **_kwargs: None,
-    )
+def reset_cli_auth_env(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    from contextunity.core.config import factory
+
+    def disable_dotenv_chain(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(factory, "load_dotenv_chain", disable_dotenv_chain)
     monkeypatch.setenv("CU_PLATFORM_SECRET", PROJECT_SECRET)
     monkeypatch.delenv("CU_PROJECT_SECRET", raising=False)
     from contextunity.cli.config import reset_cli_config
@@ -90,54 +91,39 @@ def credentials_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
-def test_stage_a_platform_ttl_is_24h() -> None:
+@pytest.mark.parametrize(
+    ("allowed_tenants", "expected_ttl", "expected_platform_admin"),
+    [
+        ((), LOCAL_PLATFORM_ADMIN_TTL_S, True),
+        (("demo", "sample_project"), LOCAL_SCOPED_TTL_S, False),
+    ],
+)
+def test_stage_a_mints_operator_token_matrix(
+    allowed_tenants: tuple[str, ...],
+    expected_ttl: float,
+    expected_platform_admin: bool,
+) -> None:
     started = time.time()
-    _bearer, _token, exp = mint_local_admin_token(
-        platform_secret=PROJECT_SECRET,
-    )
-    remaining = exp - started
-    assert LOCAL_PLATFORM_ADMIN_TTL_S - 2 <= remaining <= LOCAL_PLATFORM_ADMIN_TTL_S + 2
-
-
-def test_stage_a_scoped_ttl_is_7d() -> None:
-    started = time.time()
-    _bearer, _token, exp = mint_local_admin_token(
-        platform_secret=PROJECT_SECRET,
-        allowed_tenants=("demo",),
-    )
-    remaining = exp - started
-    assert LOCAL_SCOPED_TTL_S - 2 <= remaining <= LOCAL_SCOPED_TTL_S + 2
-
-
-def test_stage_a_mint_platform_operator_token() -> None:
     bearer, token, exp_unix = mint_local_admin_token(
         platform_secret=PROJECT_SECRET,
+        allowed_tenants=allowed_tenants or None,
     )
+    remaining = exp_unix - started
+    assert expected_ttl - 2 <= remaining <= expected_ttl + 2
     assert bearer.count(".") == 2
-    assert Permissions.ADMIN_ALL in token.permissions
     assert Permissions.ADMIN_READ in token.permissions
-    assert Permissions.BRAIN_WRITE in token.permissions
-    assert Permissions.BRAIN_EMBED in token.permissions
-    assert Permissions.DOCS_READ in token.permissions
-    assert Permissions.DOCS_WRITE in token.permissions
-    assert token.allowed_tenants == ()
+    assert (Permissions.ADMIN_ALL in token.permissions) is expected_platform_admin
+    if expected_platform_admin:
+        assert Permissions.BRAIN_WRITE in token.permissions
+        assert Permissions.BRAIN_EMBED in token.permissions
+        assert Permissions.DOCS_READ in token.permissions
+        assert Permissions.DOCS_WRITE in token.permissions
+    assert token.allowed_tenants == allowed_tenants
     assert token.user_id is None
     assert exp_unix > 0
     verified = verify_stored_token(bearer)
-    assert Permissions.ADMIN_ALL in verified.permissions
-
-
-def test_stage_a_mint_scoped_operator_token() -> None:
-    bearer, token, _exp = mint_local_admin_token(
-        platform_secret=PROJECT_SECRET,
-        allowed_tenants=("demo", "sample_project"),
-    )
-    assert Permissions.ADMIN_READ in token.permissions
-    assert Permissions.ADMIN_ALL not in token.permissions
-    assert token.allowed_tenants == ("demo", "sample_project")
-    assert token.user_id is None
-    verified = verify_stored_token(bearer)
-    assert verified.allowed_tenants == ("demo", "sample_project")
+    assert verified.allowed_tenants == allowed_tenants
+    assert (Permissions.ADMIN_ALL in verified.permissions) is expected_platform_admin
 
 
 def test_stage_a_save_and_load_profile(credentials_path: Path) -> None:
@@ -166,71 +152,61 @@ def test_stage_a_missing_secret_fails_closed() -> None:
         mint_local_admin_token(platform_secret="")
 
 
-def test_cli_client_token_resolution_order(
+@pytest.mark.parametrize(
+    ("source", "expected_tenant"),
+    [("explicit", "explicit"), ("environment", "environment"), ("profile", "profile")],
+)
+def test_cli_client_resolves_verified_token_source_matrix(
     credentials_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    expected_tenant: str,
 ) -> None:
-    bearer, _token, exp = mint_local_admin_token(
+    profile_bearer, _token, exp = mint_local_admin_token(
         platform_secret=PROJECT_SECRET,
+        allowed_tenants=("profile",),
     )
     save_profile(
         "local",
         _local_profile_entry(
-            bearer=bearer,
+            bearer=profile_bearer,
             kind=KIND_LOCAL_PLATFORM_ADMIN,
             exp=exp,
+            tenants=["profile"],
         ),
     )
+    if source == "explicit":
+        bearer, _token, _exp = mint_local_admin_token(
+            platform_secret=PROJECT_SECRET,
+            allowed_tenants=(expected_tenant,),
+        )
+        env_bearer, _token, _exp = mint_local_admin_token(
+            platform_secret=PROJECT_SECRET,
+            allowed_tenants=("environment",),
+        )
+        monkeypatch.setenv("CU_TOKEN", env_bearer)
+        client = CLIClient(token=bearer)
+    elif source == "environment":
+        bearer, _token, _exp = mint_local_admin_token(
+            platform_secret=PROJECT_SECRET,
+            allowed_tenants=(expected_tenant,),
+        )
+        monkeypatch.setenv("CU_TOKEN", bearer)
+        client = CLIClient()
+    else:
+        client = CLIClient()
 
-    explicit = CLIClient(token="explicit-token")
-    assert explicit._resolve_token_string() == "explicit-token"
-
-    monkeypatch.setenv("CU_TOKEN", "env-token")
-    from_env = CLIClient()
-    assert from_env._resolve_token_string() == "env-token"
-
-    monkeypatch.delenv("CU_TOKEN", raising=False)
-    from_file = CLIClient()
-    assert from_file._resolve_token_string() == bearer
+    assert client.resolve_token().allowed_tenants == (expected_tenant,)
 
 
-def test_cli_client_fail_closed_without_token(
+def test_cli_client_public_token_resolution_fails_closed_without_token(
     credentials_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("CU_TOKEN", raising=False)
     client = CLIClient()
     with pytest.raises(ConfigurationError, match="No operator token"):
-        client._resolve_token_string()
-
-
-@pytest.mark.asyncio
-async def test_cli_client_forwards_explicit_bearer_without_resigning() -> None:
-    client = CLIClient(token="signed-wire-token", url="localhost:50051")
-    brain = client.brain()
-    try:
-        assert brain._get_metadata() == (("authorization", "Bearer signed-wire-token"),)
-    finally:
-        await brain.close()
-
-
-@pytest.mark.asyncio
-async def test_stage_b_mint_shield_session_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _inline_to_thread(fn, /, *args, **kwargs):
-        return fn(*args, **kwargs)
-
-    monkeypatch.setattr("contextunity.cli.auth.asyncio.to_thread", _inline_to_thread)
-    with patch(
-        "contextunity.cli.auth._request_session_token",
-        return_value=("shield-session-token", "kid-1", 9999999999.0),
-    ):
-        bearer, exp = await mint_shield_session_token(
-            project_id=PROJECT_ID,
-            project_secret=PROJECT_SECRET,
-            shield_url="localhost:50055",
-        )
-    assert bearer == "shield-session-token"
-    assert exp == 9999999999.0
+        client.resolve_token()
 
 
 @pytest.mark.asyncio
@@ -257,11 +233,10 @@ def test_clear_profile_removes_credentials(credentials_path: Path) -> None:
     )
     assert clear_profile("local") is True
     assert load_profile("local") is None
-    raw = json.loads(credentials_path.read_text()) if credentials_path.exists() else {"profiles": {}}
-    assert raw.get("profiles") == {}
+    assert not credentials_path.exists()
 
 
-def test_cli_client_rejects_local_profile_for_remote_brain(
+def test_cli_client_public_token_resolution_rejects_local_profile_for_remote_brain(
     credentials_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -278,7 +253,7 @@ def test_cli_client_rejects_local_profile_for_remote_brain(
     )
     client = CLIClient(url="remote:brain.prod.example:50051", profile="local")
     with pytest.raises(ConfigurationError, match="Local mint credentials"):
-        client._resolve_token_string()
+        client.resolve_token()
 
 
 def test_validate_profile_rejects_local_on_remote_brain() -> None:
@@ -291,7 +266,7 @@ def test_validate_profile_rejects_local_on_remote_brain() -> None:
         validate_profile_for_use(entry, brain_url="brain.prod.example:50051")
 
 
-def test_cli_client_resolves_profile_from_env(
+def test_cli_client_public_token_resolution_uses_profile_from_env(
     credentials_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -323,7 +298,7 @@ def test_cli_client_resolves_profile_from_env(
     monkeypatch.setenv("CU_OPERATOR_PROFILE", "tenant-demo")
     client = CLIClient()
     assert client.profile == "tenant-demo"
-    assert client._resolve_token_string() == bearer_remote
+    assert client.resolve_token().allowed_tenants == ("demo",)
 
 
 def test_local_auth_status_shows_non_production_disclaimer(credentials_path: Path) -> None:

@@ -283,6 +283,7 @@ def test_absent_identity_reaps_exact_popen_child_without_group_signal(
         if process.poll() is None:
             process.kill()
         process.wait(timeout=5)
+        process.stdout.close()
 
 
 def test_absent_leader_then_reused_group_never_receives_nonzero_signal(
