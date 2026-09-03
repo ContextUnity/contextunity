@@ -1,9 +1,11 @@
-"""Tests for contextunity.core.logging module."""
+"""Logging: safe preview, secret redaction, and fail-closed formatted emission."""
 
 from __future__ import annotations
 
-import json
 import logging
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -16,227 +18,169 @@ from contextunity.core import (
     safe_preview,
     setup_logging,
 )
+from contextunity.core.config import reset_core_config
+from contextunity.core.narrowing import as_str
+from contextunity.core.parsing import json_dumps, json_loads
+from contextunity.core.types import JsonDict, is_json_dict, is_object_dict
+
+pytestmark = pytest.mark.unit
+
+_SK_TOKEN = "sk-" + ("a" * 32)
+_HEX_KEY = "ab" * 16
+_BEARER_TOKEN = "abc123def456"
+_BEARER_SCHEME = "Bearer"
+_CUSTOM_SECRET = "hunter2"
+_PASSWORD_LEAK = 'password: "secret123"'
+_BEARER_LEAK = f"Authorization: {_BEARER_SCHEME} {_BEARER_TOKEN}"
+_API_KEY_LEAK = f"api_key: {_SK_TOKEN}"
+_HEX_LEAK = f"token: {_HEX_KEY}"
+_CUSTOM_PASSWORD_LEAK = f"password: {_CUSTOM_SECRET}"
+_BENIGN = "This is a normal message without secrets"
 
 
-class TestSafePreview:
-    """Tests for safe_preview function.
-
-    Score 3: +2 behavior (observability contract), +1 fast.
-    """
-
-    @pytest.mark.parametrize(
-        ("value", "limit", "check"),
-        [
-            (None, 200, lambda r: r == ""),
-            ("hello", 200, lambda r: r == "hello"),
-            ("hello\n\tworld  test", 200, lambda r: r == "hello world test"),
-            ("a" * 300, 100, lambda r: len(r) == 100 and r.endswith("\u2026")),
-            ({"key": "value"}, 200, lambda r: "key" in r and "value" in r),
-            ([1, 2, "test"], 200, lambda r: "test" in r),
-        ],
-        ids=["none", "string", "whitespace", "truncation", "dict", "list"],
-    )
-    def test_safe_preview(self, value, limit, check) -> None:
-        result = safe_preview(value, limit=limit)
-        assert check(result), f"Failed for {value!r}: got {result!r}"
-
-
-class TestRedactSecrets:
-    """Tests for redact_secrets function.
-
-    Score 4: +2 protects security (secret leakage prevention), +2 fails when broken.
-    """
-
-    @pytest.mark.parametrize(
-        ("text", "must_contain", "must_not_contain"),
-        [
-            ('password: "secret123"', "[REDACTED]", "secret123"),
-            ("api_key: sk-1234567890abcdef", "[REDACTED]", "sk-1234567890"),
-            ("Authorization: Bearer abc123def456", "[REDACTED]", "abc123def456"),
-        ],
-        ids=["password", "api-key", "bearer"],
-    )
-    def test_secrets_redacted(self, text, must_contain, must_not_contain) -> None:
-        result = redact_secrets(text)
-        assert must_contain in result
-        assert must_not_contain not in result
-
-    def test_normal_text_unchanged(self) -> None:
-        """Normal text without secrets passes through unchanged."""
-        text = "This is a normal message without secrets"
-        assert redact_secrets(text) == text
-
-    def test_custom_replacement(self) -> None:
-        """Custom replacement string is used."""
-        result = redact_secrets("password: secret123", replacement="[HIDDEN]")
-        assert "[HIDDEN]" in result
-
-
-class TestSetupLogging:
-    """Tests for setup_logging function."""
-
-    @pytest.fixture(autouse=True)
-    def _restore_log_level(self):
-        """Restore root logger state after each test to prevent contamination."""
-        root = logging.getLogger()
-        original_level = root.level
-        original_handlers = root.handlers[:]
+@contextmanager
+def _restore_root_logger() -> Generator[None]:
+    root = logging.getLogger()
+    original_level = root.level
+    original_handlers = root.handlers[:]
+    try:
         yield
+    finally:
         root.setLevel(original_level)
         root.handlers = original_handlers
 
-    def test_setup_with_config(self) -> None:
-        """Test logging setup with SharedConfig."""
-        config = SharedConfig(log_level=LogLevel.DEBUG)
-        setup_logging(config=config, json_format=False)
 
-        root_logger = logging.getLogger()
-        assert root_logger.level == logging.DEBUG
+def _compose_core_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    for name in (
+        "LOG_LEVEL",
+        "REDIS_ENABLED",
+        "REDIS_URL",
+        "SERVICE_NAME",
+        "SERVICE_VERSION",
+        "CU_CONFIG_DIR",
+        "CONTEXTUNITY_CONFIG_DIR",
+        "CU_CORE_CONFIG_FILE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("", encoding="utf-8")
+    (tmp_path / "core.yml").write_text("log_level: ERROR\n", encoding="utf-8")
 
-    def test_setup_with_env(self) -> None:
-        """Test logging setup loading from environment."""
-        import os
 
-        from contextunity.core.config import reset_core_config
+def _json_object(value: object) -> JsonDict:
+    if not is_json_dict(value):
+        raise AssertionError("expected JSON object")
+    return value
 
-        os.environ["LOG_LEVEL"] = "WARNING"
-        reset_core_config()
-        try:
+
+def _extra_mapping(bound: Mapping[str, object]) -> Mapping[str, object]:
+    extra_obj = bound.get("extra")
+    if not is_object_dict(extra_obj):
+        raise AssertionError("adapter extra must be a mapping")
+    return extra_obj
+
+
+@pytest.mark.parametrize(
+    ("value", "limit", "expected"),
+    [
+        (None, 200, ""),
+        ("hello", 200, "hello"),
+        ("hello\n\tworld  test", 200, "hello world test"),
+        ("a" * 300, 100, ("a" * 99) + "\u2026"),
+        ({"key": "value"}, 200, json_dumps({"key": "value"}, ensure_ascii=False, default=str)),
+        ([1, 2, "test"], 200, json_dumps([1, 2, "test"], ensure_ascii=False, default=str)),
+    ],
+    ids=["none", "string", "whitespace", "truncation", "dict", "list"],
+)
+def test_safe_preview_collapses_whitespace_and_truncates(
+    value: object,
+    limit: int,
+    expected: str,
+) -> None:
+    assert safe_preview(value, limit=limit) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "replacement", "exact", "forbidden"),
+    [
+        (_PASSWORD_LEAK, "[REDACTED]", False, "secret123"),
+        (_API_KEY_LEAK, "[REDACTED]", False, _SK_TOKEN),
+        (_BEARER_LEAK, "[REDACTED]", False, _BEARER_TOKEN),
+        (_HEX_LEAK, "[REDACTED]", False, _HEX_KEY),
+        (_CUSTOM_PASSWORD_LEAK, "[HIDDEN]", False, _CUSTOM_SECRET),
+        (_BENIGN, "[REDACTED]", True, ""),
+    ],
+    ids=["password", "api-key", "bearer", "hex", "custom-replacement", "unchanged"],
+)
+def test_redact_secrets_strips_credential_material(
+    text: str,
+    replacement: str,
+    exact: bool,
+    forbidden: str,
+) -> None:
+    result = redact_secrets(text, replacement=replacement)
+    if exact:
+        assert result == text
+        return
+    assert forbidden in text
+    assert replacement in result
+    assert forbidden not in result
+
+
+def test_setup_logging_applies_shared_config_log_level() -> None:
+    with _restore_root_logger():
+        setup_logging(config=SharedConfig(log_level=LogLevel.DEBUG), json_format=False)
+        assert logging.getLogger().level == logging.DEBUG
+
+
+def test_setup_logging_applies_env_log_level(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _compose_core_config(monkeypatch, tmp_path)
+    monkeypatch.setenv("LOG_LEVEL", "WARNING")
+    reset_core_config()
+    try:
+        with _restore_root_logger():
             setup_logging(json_format=False)
-            root_logger = logging.getLogger()
-            assert root_logger.level == logging.WARNING
-        finally:
-            os.environ.pop("LOG_LEVEL", None)
-            reset_core_config()
-
-    def test_json_format(self, capsys: pytest.CaptureFixture) -> None:
-        """Test JSON format output."""
-        import json
-
-        config = SharedConfig(log_level=LogLevel.INFO)
-        setup_logging(config=config, json_format=True)
-
-        logger = get_contextunit_logger("test")
-        logger.info("Test message")
-
-        # Capture stderr output (where StreamHandler writes)
-        captured = capsys.readouterr()
-        stderr_output = captured.err.strip()
-
-        # Verify it's valid JSON
-        assert stderr_output.startswith("{")
-        data = json.loads(stderr_output)
-        assert data["level"] == "INFO"
-        assert data["message"] == "Test message"
-        assert data["logger"] == "test"
-
-    def test_plain_format(self, capsys: pytest.CaptureFixture) -> None:
-        """Test plain text format output."""
-        config = SharedConfig(log_level=LogLevel.INFO)
-        setup_logging(config=config, json_format=False)
-
-        logger = get_contextunit_logger("test")
-        logger.info("Test message")
-
-        # Capture stderr output (where StreamHandler writes)
-        captured = capsys.readouterr()
-        stderr_output = captured.err.strip()
-
-        # Verify it's plain text format
-        assert "INFO" in stderr_output
-        assert "test" in stderr_output
-        assert "Test message" in stderr_output
-        assert not stderr_output.startswith("{")  # Not JSON
+            assert logging.getLogger().level == logging.WARNING
+    finally:
+        reset_core_config()
 
 
-class TestContextUnitLogger:
-    """Tests for ContextUnit logger adapter."""
+@pytest.mark.parametrize("json_format", [True, False], ids=["json", "plain"])
+def test_emitted_logs_redact_secrets_and_bind_trace_context(
+    json_format: bool,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    trace_id = uuid4()
+    unit_id = uuid4()
+    with _restore_root_logger():
+        setup_logging(config=SharedConfig(log_level=LogLevel.INFO), json_format=json_format)
+        logger = get_contextunit_logger("cu.logging.probe", trace_id=trace_id, unit_id=unit_id)
+        logger.info(_PASSWORD_LEAK, extra={"note": _PASSWORD_LEAK})
+        stderr_output = capsys.readouterr().err.strip()
+    assert "secret123" not in stderr_output
+    assert "[REDACTED]" in stderr_output
+    assert str(trace_id) in stderr_output
 
-    def test_logger_with_trace_id(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Test logger with trace_id."""
-        trace_id = uuid4()
-        logger = get_contextunit_logger("test", trace_id=trace_id)
-
-        with caplog.at_level(logging.INFO):
-            logger.info("Test message")
-
-        assert len(caplog.records) > 0
-        record = caplog.records[0]
-        assert hasattr(record, "trace_id") or str(trace_id) in str(record)
-
-    def test_logger_with_unit(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Test logger with ContextUnit."""
-        unit = ContextUnit(
-            unit_id=uuid4(),
-            trace_id=uuid4(),
-            payload={"test": "data"},
-        )
-
-        logger = get_contextunit_logger("test")
-
-        with caplog.at_level(logging.INFO):
-            logger.info("Processing unit", unit=unit)
-
-        assert len(caplog.records) > 0
-
-    def test_logger_without_context(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Test logger without trace context."""
-        logger = get_contextunit_logger("test")
-
-        with caplog.at_level(logging.INFO):
-            logger.info("Test message")
-
-        assert len(caplog.records) > 0
+    if json_format:
+        payload = _json_object(json_loads(stderr_output))
+        assert as_str(payload["level"]) == "INFO"
+        assert as_str(payload["logger"]) == "cu.logging.probe"
+        assert as_str(payload["trace_id"]) == str(trace_id)
+        assert as_str(payload["unit_id"]) == str(unit_id)
+        assert "secret123" not in as_str(payload["message"])
+        assert "[REDACTED]" in as_str(payload["message"])
+        assert "secret123" not in as_str(payload["note"])
+        assert "[REDACTED]" in as_str(payload["note"])
+    else:
+        assert not stderr_output.lstrip().startswith("{")
+        assert str(unit_id) not in stderr_output
 
 
-class TestContextUnitFormatter:
-    """Tests for ContextUnitFormatter."""
-
-    def test_json_format(self) -> None:
-        """Test JSON formatter."""
-        from contextunity.core.logging import ContextUnitFormatter
-
-        formatter = ContextUnitFormatter(json_format=True)
-        record = logging.LogRecord(
-            name="test",
-            level=logging.INFO,
-            pathname="",
-            lineno=0,
-            msg="Test message",
-            args=(),
-            exc_info=None,
-        )
-        record.trace_id = uuid4()
-
-        result = formatter.format(record)
-
-        # Should be valid JSON
-        data = json.loads(result)
-        assert data["level"] == "INFO"
-        assert "trace_id" in data
-
-    def test_plain_format(self) -> None:
-        """Test plain text formatter."""
-        from contextunity.core.logging import ContextUnitFormatter
-
-        formatter = ContextUnitFormatter(json_format=False)
-        record = logging.LogRecord(
-            name="test",
-            level=logging.INFO,
-            pathname="",
-            lineno=0,
-            msg="Test message",
-            args=(),
-            exc_info=None,
-        )
-        record.trace_id = uuid4()
-
-        result = formatter.format(record)
-
-        # Should be plain text
-        assert "INFO" in result
-        assert "Test message" in result
-        assert "trace_id" in result
-
-
-pytestmark = pytest.mark.unit
+def test_logger_adapter_binds_contextunit_ids() -> None:
+    unit = ContextUnit(payload={"test": "data"})
+    adapter = get_contextunit_logger("cu.logging.probe")
+    kwargs: dict[str, object] = {"unit": unit}
+    _, bound = adapter.process("Processing unit", kwargs)
+    extra = _extra_mapping(bound)
+    assert extra["trace_id"] == unit.trace_id
+    assert extra["unit_id"] == unit.unit_id

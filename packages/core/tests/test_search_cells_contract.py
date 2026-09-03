@@ -1,14 +1,39 @@
-"""Canonical SearchCells contract tests."""
+"""Canonical SearchCells request construction and generated wire shape."""
 
 import pytest
+from contextunity.core.sdk.clients.brain.search_cells import encode_search_cells_request
+from contextunity.core.search_cells import SearchCellsRequest, SearchScope
+from contextunity.core.types import JsonDict
 from pydantic import ValidationError
+
+_BASE_REQUEST: JsonDict = {
+    "tenant_id": "tenant-1",
+    "query_text": "bounded query",
+    "scope": {"mode": "tenant"},
+}
+_CANONICAL_REQUEST_KEYS = frozenset(
+    {
+        "tenant_id",
+        "query_text",
+        "scope",
+        "cell_kinds",
+        "source_types",
+        "metadata_filter",
+        "limit",
+    }
+)
+_PROHIBITED_LEGACY_FIELDS = (
+    "capability",
+    "cells_only",
+    "scope_policy",
+    "ranking_mode",
+    "unknown",
+)
 
 
 def test_contract_shape_matrix() -> None:
     """SearchScope accepts only the three explicit path/depth shapes."""
-    from contextunity.core.search_cells import SearchScope
-
-    valid = (
+    valid: tuple[JsonDict, ...] = (
         {"mode": "tenant"},
         {"mode": "exact", "path": "system.blueprints"},
         {
@@ -20,7 +45,7 @@ def test_contract_shape_matrix() -> None:
     for payload in valid:
         assert SearchScope.model_validate(payload).model_dump(exclude_none=True) == payload
 
-    invalid = (
+    invalid: tuple[JsonDict, ...] = (
         {"mode": "tenant", "path": "system"},
         {"mode": "tenant", "max_depth": 1},
         {"mode": "exact"},
@@ -37,26 +62,38 @@ def test_contract_shape_matrix() -> None:
             SearchScope.model_validate(payload)
 
 
-def test_request_rejects_unbounded_source_types() -> None:
-    from contextunity.core.search_cells import SearchCellsRequest
-
+@pytest.mark.parametrize(
+    "override",
+    (
+        {"source_types": ["x" * 129]},
+        {"cell_kinds": ["fact", "fact"]},
+        {"cell_kinds": ["unknown"]},
+        *({field: "legacy"} for field in _PROHIBITED_LEGACY_FIELDS),
+    ),
+)
+def test_request_rejects_invalid_filters(override: JsonDict) -> None:
+    payload: JsonDict = {**_BASE_REQUEST, **override}
     with pytest.raises(ValidationError):
-        SearchCellsRequest.model_validate(
-            {
-                "tenant_id": "tenant-1",
-                "query_text": "bounded query",
-                "scope": {"mode": "tenant"},
-                "source_types": ["x" * 129],
-            }
-        )
+        SearchCellsRequest.model_validate(payload)
 
 
 def test_request_encoder_emits_only_the_canonical_wire_shape() -> None:
-    """Legacy capability and primitive scope-policy fields have no encoding path."""
-    from contextunity.core.sdk.clients.brain.search_cells import (
-        encode_search_cells_request,
-    )
-    from contextunity.core.search_cells import SearchCellsRequest
+    """Generated request payload is the closed canonical key set."""
+    defaults = SearchCellsRequest.model_validate(_BASE_REQUEST)
+    default_wire = encode_search_cells_request(defaults)
+    assert defaults.cell_kinds == ()
+    assert frozenset(default_wire) == _CANONICAL_REQUEST_KEYS
+    assert default_wire == {
+        "tenant_id": "tenant-1",
+        "query_text": "bounded query",
+        "scope": {"mode": "tenant"},
+        "cell_kinds": [],
+        "source_types": [],
+        "metadata_filter": {},
+        "limit": 10,
+    }
+    for field in _PROHIBITED_LEGACY_FIELDS:
+        assert field not in default_wire
 
     request = SearchCellsRequest.model_validate(
         {
@@ -68,15 +105,14 @@ def test_request_encoder_emits_only_the_canonical_wire_shape() -> None:
                 "max_depth": 3,
             },
             "cell_kinds": ["fact", "summary"],
-            # ``docs`` is a bounded-open legacy producer label; the reserved
-            # ``_doc`` documentation path canonically uses ``documentation``.
             "source_types": ["docs"],
             "metadata_filter": {"service": "brain"},
             "limit": 5,
         }
     )
-
-    assert encode_search_cells_request(request) == {
+    wire = encode_search_cells_request(request)
+    assert frozenset(wire) == _CANONICAL_REQUEST_KEYS
+    assert wire == {
         "tenant_id": "tenant-1",
         "query_text": "bounded query",
         "scope": {
@@ -89,3 +125,5 @@ def test_request_encoder_emits_only_the_canonical_wire_shape() -> None:
         "metadata_filter": {"service": "brain"},
         "limit": 5,
     }
+    for field in _PROHIBITED_LEGACY_FIELDS:
+        assert field not in wire

@@ -1,4 +1,4 @@
-"""Tests for manifest tenant scope resolution and token attenuation."""
+"""Manifest tenant-scope deny/allow through public resolve and token cover seams."""
 
 from __future__ import annotations
 
@@ -8,10 +8,15 @@ from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.manifest.tenants import (
     require_token_covers_allowed_tenants,
     resolve_effective_allowed_tenants,
-    validate_tenant_subset,
 )
 from contextunity.core.permissions.validation import validate_attenuation_tenants
-from contextunity.core.tokens import ContextToken, TokenBuilder
+from contextunity.core.tokens import ContextToken, ProjectBound, TokenBuilder
+
+pytestmark = pytest.mark.unit
+
+
+def _auth_context(token: ContextToken) -> VerifiedAuthContext:
+    return VerifiedAuthContext.from_token(token, "raw-token", project_binding=ProjectBound("sample_project"))
 
 
 def test_resolve_effective_allowed_tenants_graph_node_narrowing() -> None:
@@ -26,10 +31,9 @@ def test_resolve_effective_allowed_tenants_graph_node_narrowing() -> None:
 
 def test_resolve_effective_allowed_tenants_rejects_graph_exceeding_project() -> None:
     with pytest.raises(ConfigurationError):
-        validate_tenant_subset(
-            ["other"],
-            project_scope=["sample_project"],
-            context="Graph",
+        resolve_effective_allowed_tenants(
+            project_tenants=["sample_project"],
+            graph_tenants=["other"],
         )
 
 
@@ -99,11 +103,8 @@ def test_require_token_covers_allowed_tenants_accepts_verified_auth_context() ->
         permissions=("tools:register:sample_project",),
         allowed_tenants=("sample_project", "sample_project-staging"),
     )
-    from contextunity.core.tokens import ProjectBound
-
-    auth_ctx = VerifiedAuthContext.from_token(token, "raw-token", project_binding=ProjectBound("sample_project"))
     require_token_covers_allowed_tenants(
-        auth_ctx,
+        _auth_context(token),
         allowed_tenants=["sample_project", "sample_project-staging"],
         project_id="sample_project",
     )
@@ -115,12 +116,9 @@ def test_require_token_covers_allowed_tenants_rejects_missing_scope_on_auth_cont
         permissions=("tools:register:sample_project",),
         allowed_tenants=("sample_project",),
     )
-    from contextunity.core.tokens import ProjectBound
-
-    auth_ctx = VerifiedAuthContext.from_token(token, "raw-token", project_binding=ProjectBound("sample_project"))
     with pytest.raises(SecurityError):
         require_token_covers_allowed_tenants(
-            auth_ctx,
+            _auth_context(token),
             allowed_tenants=["sample_project", "sample_project-staging"],
             project_id="sample_project",
         )
@@ -131,13 +129,9 @@ def test_require_token_covers_allowed_tenants_rejects_empty_non_admin_scope() ->
         token_id="bootstrap",
         permissions=("tools:register:sample_project",),
     )
-    from contextunity.core.tokens import ProjectBound
-
-    auth_ctx = VerifiedAuthContext.from_token(token, "raw-token", project_binding=ProjectBound("sample_project"))
-
     with pytest.raises(SecurityError):
         require_token_covers_allowed_tenants(
-            auth_ctx,
+            _auth_context(token),
             allowed_tenants=["sample_project"],
             project_id="sample_project",
         )

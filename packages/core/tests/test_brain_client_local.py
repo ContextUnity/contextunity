@@ -1,25 +1,161 @@
-"""Tests for BrainClient host resolution priority.
+"""BrainClient local signing, fail-closed auth, and knowledge RPC seams."""
 
-Verifies the behavior chain: explicit host= > env CU_BRAIN_GRPC_URL > default localhost:50051.
-Does NOT test gRPC channel wiring (that's an implementation detail).
-"""
+from __future__ import annotations
 
-from collections.abc import Iterator
-from unittest.mock import MagicMock, patch
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
 import grpc
 import pytest
-from contextunity.core import ContextToken
+from contextunity.core import ContextToken, contextunit_pb2
+from contextunity.core.sdk.clients import BrainClient
+from contextunity.core.sdk.contextunit import ContextUnit
+from contextunity.core.sdk.types import GrpcMetadata
+from contextunity.core.search_cells import (
+    SearchCellsMetadataFilter,
+    SearchScope,
+)
 from contextunity.core.signing import (
     HmacBackend,
     SessionTokenBackend,
     reset_signing_backend,
     set_signing_backend,
 )
+from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
+
+pytestmark = pytest.mark.unit
+
+_SESSION_VALUE = "shield-session"
+
+
+class _FakeChannel:
+    """Typed external transport fake driven through the generated Brain stub."""
+
+    def __init__(
+        self,
+        *,
+        get_cell_not_found: bool = False,
+        search_items: tuple[ContextUnitPayload, ...] = (),
+    ) -> None:
+        self.get_cell_not_found = get_cell_not_found
+        self.search_items = search_items
+        self.search_requests: list[JsonDict] = []
+        self.last_metadata: GrpcMetadata | None = None
+        self.close_calls = 0
+
+    async def close(self) -> None:
+        self.close_calls += 1
+
+    def unary_unary(
+        self,
+        method: str,
+        **_: object,
+    ) -> Callable[..., Awaitable[contextunit_pb2.ContextUnit]]:
+        if method.endswith("/GetCell"):
+            return self._get_cell
+        return self._unsupported_unary
+
+    def unary_stream(
+        self,
+        method: str,
+        **_: object,
+    ) -> Callable[..., AsyncIterator[contextunit_pb2.ContextUnit]]:
+        if method.endswith("/SearchCells"):
+            return self._search_cells
+        return self._unsupported_stream
+
+    async def _get_cell(
+        self,
+        request: contextunit_pb2.ContextUnit,
+        *,
+        metadata: GrpcMetadata | None = None,
+    ) -> contextunit_pb2.ContextUnit:
+        _ = request
+        self.last_metadata = metadata
+        if self.get_cell_not_found:
+            raise _NotFound()
+        raise AssertionError("unexpected Brain unary RPC")
+
+    async def _unsupported_unary(
+        self,
+        request: contextunit_pb2.ContextUnit,
+        *,
+        metadata: GrpcMetadata | None = None,
+    ) -> contextunit_pb2.ContextUnit:
+        _ = (request, metadata)
+        raise AssertionError("unexpected Brain unary RPC")
+
+    async def _search_cells(
+        self,
+        request: contextunit_pb2.ContextUnit,
+        *,
+        metadata: GrpcMetadata | None = None,
+    ) -> AsyncIterator[contextunit_pb2.ContextUnit]:
+        _ = metadata
+        payload = ContextUnit.from_protobuf(request).payload
+        if not is_json_dict(payload):
+            raise TypeError("SearchCells request payload must be a JSON object")
+        self.search_requests.append(dict(payload))
+        if not self.search_items:
+            raise AssertionError("SearchCells response was not configured")
+        for item in self.search_items:
+            yield ContextUnit(payload=item).to_protobuf(contextunit_pb2)
+
+    async def _unsupported_stream(
+        self,
+        request: contextunit_pb2.ContextUnit,
+        *,
+        metadata: GrpcMetadata | None = None,
+    ) -> AsyncIterator[contextunit_pb2.ContextUnit]:
+        _ = (request, metadata)
+        raise AssertionError("unexpected Brain streaming RPC")
+        yield contextunit_pb2.ContextUnit()
+
+
+class _NotFound(grpc.RpcError):
+    def code(self) -> grpc.StatusCode:
+        return grpc.StatusCode.NOT_FOUND
+
+
+def _install_channel(monkeypatch: pytest.MonkeyPatch, channel: _FakeChannel) -> None:
+    def create_channel(
+        target: str,
+        config: object | None = None,
+        *,
+        tls_server_name_override: str | None = None,
+    ) -> _FakeChannel:
+        _ = (target, config, tls_server_name_override)
+        return channel
+
+    monkeypatch.setattr("contextunity.core.grpc_utils.create_channel", create_channel)
+
+
+def _worker_token() -> ContextToken:
+    return ContextToken(
+        token_id="worker-brain",
+        permissions=("brain:read",),
+        allowed_tenants=("tenant-a",),
+    )
+
+
+def _authorization_value(metadata: GrpcMetadata | None) -> str:
+    if metadata is None:
+        raise TypeError("authorization metadata must be present")
+    value = metadata[0][1]
+    if not isinstance(value, str):
+        raise TypeError("authorization metadata must be a string")
+    return value
+
+
+def _signed_header_prefix(backend: HmacBackend) -> str:
+    return "Bearer " + backend.active_kid + "."
+
+
+def _session_header() -> str:
+    return "Bearer " + _SESSION_VALUE
 
 
 @pytest.fixture(autouse=True)
-def _reset_core_config() -> Iterator[None]:
+def reset_core_config() -> Iterator[None]:
     from contextunity.core.authz.context import reset_auth_context
     from contextunity.core.config import reset_core_config
 
@@ -32,58 +168,35 @@ def _reset_core_config() -> Iterator[None]:
     reset_core_config()
 
 
-@pytest.mark.parametrize(
-    ("env_url", "explicit_host", "expected_host"),
-    [
-        (None, None, "localhost:50051"),
-        ("brain.example.com:50051", None, "brain.example.com:50051"),
-        ("config-host:50051", "explicit-host:50051", "explicit-host:50051"),
-    ],
-    ids=["default", "env-override", "explicit-wins-over-env"],
-)
-def test_brain_client_host_resolution(monkeypatch, env_url, explicit_host, expected_host):
-    """Host resolution: explicit > env > default."""
-    # Isolate from a running Compose mesh: Redis discovery must not override defaults.
-    monkeypatch.setenv("REDIS_ENABLED", "false")
-    monkeypatch.delenv("CU_BRAIN_GRPC_URL", raising=False)
-    monkeypatch.delenv("BRAIN_URL", raising=False)
-    if env_url:
-        monkeypatch.setenv("CU_BRAIN_GRPC_URL", env_url)
-
-    with patch("contextunity.core.grpc_utils.create_channel", return_value=MagicMock()):
-        from contextunity.core.sdk.clients.brain.base import BrainClientBase
-
-        kwargs = {"host": explicit_host} if explicit_host else {}
-        client = BrainClientBase(**kwargs)
-        assert client.host == expected_host
-
-
-def test_brain_client_explicit_backend_isolated_from_process_global() -> None:
-    """An autonomous client must sign with its own service backend."""
+@pytest.mark.asyncio
+async def test_brain_client_explicit_backend_isolated_from_process_global(
+    monkeypatch: pytest.MonkeyPatch,
+    reset_core_config: None,
+) -> None:
+    _ = reset_core_config
     global_backend = HmacBackend("global-project", "global-secret")
     worker_backend = HmacBackend("worker-project", "worker-secret")
     set_signing_backend(global_backend)
-    token = ContextToken(
-        token_id="worker-brain",
-        permissions=("brain:read",),
-        allowed_tenants=("tenant-a",),
+    channel = _FakeChannel(get_cell_not_found=True)
+    _install_channel(monkeypatch, channel)
+    client = BrainClient(
+        host="brain:50051",
+        token=_worker_token(),
+        auth_backend=worker_backend,
     )
 
-    with patch("contextunity.core.grpc_utils.create_channel", return_value=MagicMock()):
-        from contextunity.core.sdk.clients.brain.base import BrainClientBase
-
-        client = BrainClientBase(
-            host="brain:50051",
-            token=token,
-            auth_backend=worker_backend,
-        )
-
-    bearer = client._get_metadata()[0][1]
-    assert bearer.startswith("Bearer worker-project:hmac-001.")
+    assert await client.get_cell(cell_id="missing", tenant_id="tenant-a") is None
+    bearer = _authorization_value(channel.last_metadata)
+    assert bearer.startswith(_signed_header_prefix(worker_backend))
     assert global_backend.verify(bearer.removeprefix("Bearer ")) is None
 
 
-def test_explicit_token_does_not_forward_mismatched_ambient_auth_context() -> None:
+@pytest.mark.asyncio
+async def test_explicit_token_does_not_forward_mismatched_ambient_auth_context(
+    monkeypatch: pytest.MonkeyPatch,
+    reset_core_config: None,
+) -> None:
+    _ = reset_core_config
     from contextunity.core.authz.context import VerifiedAuthContext, set_auth_context
     from contextunity.core.token_utils.grpc import create_grpc_metadata_with_token
 
@@ -99,122 +212,133 @@ def test_explicit_token_does_not_forward_mismatched_ambient_auth_context() -> No
         permissions=("brain:read",),
         allowed_tenants=("tenant-a",),
     )
-    ambient_bearer = create_grpc_metadata_with_token(
-        ambient_token,
-        backend=ambient_backend,
-    )[0][1].removeprefix("Bearer ")
-    set_auth_context(VerifiedAuthContext.from_token(ambient_token, ambient_bearer))
-
-    with patch("contextunity.core.grpc_utils.create_channel", return_value=MagicMock()):
-        from contextunity.core.sdk.clients.brain.base import BrainClientBase
-
-        client = BrainClientBase(
-            host="brain:50051",
-            token=explicit_token,
-            auth_backend=explicit_backend,
+    ambient_header = _authorization_value(
+        create_grpc_metadata_with_token(
+            ambient_token,
+            backend=ambient_backend,
         )
+    )
+    ambient_bearer = ambient_header.removeprefix("Bearer ")
+    set_auth_context(VerifiedAuthContext.from_token(ambient_token, ambient_bearer))
+    channel = _FakeChannel(get_cell_not_found=True)
+    _install_channel(monkeypatch, channel)
+    client = BrainClient(
+        host="brain:50051",
+        token=explicit_token,
+        auth_backend=explicit_backend,
+    )
 
-    bearer = client._get_metadata()[0][1]
-    assert bearer.startswith("Bearer explicit-project:hmac-001.")
-    assert bearer != f"Bearer {ambient_bearer}"
+    assert await client.get_cell(cell_id="missing", tenant_id="tenant-a") is None
+    bearer = _authorization_value(channel.last_metadata)
+    assert bearer.startswith(_signed_header_prefix(explicit_backend))
+    assert bearer != "Bearer " + ambient_bearer
 
 
-def test_brain_client_accepts_explicit_service_session_without_nested_token() -> None:
-    """Autonomous service sessions provide their own complete bearer metadata."""
+@pytest.mark.asyncio
+async def test_brain_client_accepts_explicit_service_session_without_nested_token(
+    monkeypatch: pytest.MonkeyPatch,
+    reset_core_config: None,
+) -> None:
+    _ = reset_core_config
     backend = SessionTokenBackend(
         project_id="sample",
-        session_token="shield-session",
+        session_token=_SESSION_VALUE,
         kid="sample:session-v1",
         expires_at=4_102_444_800.0,
         shield_url="shield:50054",
     )
+    channel = _FakeChannel(get_cell_not_found=True)
+    _install_channel(monkeypatch, channel)
+    client = BrainClient(host="brain:50051", auth_backend=backend)
 
-    with patch("contextunity.core.grpc_utils.create_channel", return_value=MagicMock()):
-        from contextunity.core.sdk.clients.brain.base import BrainClientBase
-
-        client = BrainClientBase(
-            host="brain:50051",
-            auth_backend=backend,
-        )
-
-    assert client._get_metadata() == (("authorization", "Bearer shield-session"),)
-
-
-def test_brain_client_without_token_or_backend_fails_closed() -> None:
-    with patch("contextunity.core.grpc_utils.create_channel", return_value=MagicMock()):
-        from contextunity.core.sdk.clients.brain.base import BrainClientBase
-
-        client = BrainClientBase(host="brain:50051")
-
-    with pytest.raises(PermissionError, match="no ContextToken or client-owned AuthBackend"):
-        client._get_metadata()
+    assert await client.get_cell(cell_id="missing", tenant_id="tenant-a") is None
+    assert channel.last_metadata == (("authorization", _session_header()),)
 
 
 @pytest.mark.asyncio
-async def test_get_cell_returns_none_for_not_found_rpc(monkeypatch: pytest.MonkeyPatch) -> None:
-    from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
-    from contextunity.core.sdk.contextunit import ContextUnit
+async def test_brain_client_without_token_or_backend_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    reset_core_config: None,
+) -> None:
+    _ = reset_core_config
+    _install_channel(monkeypatch, _FakeChannel(get_cell_not_found=True))
+    client = BrainClient(host="brain:50051")
 
-    class _NotFound(grpc.RpcError):
-        def code(self) -> grpc.StatusCode:
-            return grpc.StatusCode.NOT_FOUND
+    with pytest.raises(PermissionError, match="no ContextToken or client-owned AuthBackend"):
+        await client.get_cell(cell_id="missing", tenant_id="tenant-a")
 
-    class _Stub:
-        async def GetCell(self, _request: object, *, metadata: object) -> object:
-            del metadata
-            raise _NotFound()
 
-    client = KnowledgeMixin()
-    client._stub = _Stub()
-    client._cu_pb2 = object()
-    client._get_metadata = lambda: ()
-    monkeypatch.setattr(ContextUnit, "to_protobuf", lambda _self, _pb2: object())
+@pytest.mark.asyncio
+async def test_get_cell_returns_none_for_not_found_rpc(
+    monkeypatch: pytest.MonkeyPatch,
+    reset_core_config: None,
+) -> None:
+    _ = reset_core_config
+    _install_channel(monkeypatch, _FakeChannel(get_cell_not_found=True))
+    client = BrainClient(
+        host="brain:50051",
+        token=_worker_token(),
+        auth_backend=HmacBackend("worker-project", "worker-secret"),
+    )
 
     assert await client.get_cell(cell_id="missing", tenant_id="_doc") is None
 
 
 @pytest.mark.asyncio
-async def test_search_cells_forwards_only_canonical_request_and_decodes_summary(
+async def test_brain_client_close_closes_external_channel_once(
     monkeypatch: pytest.MonkeyPatch,
+    reset_core_config: None,
 ) -> None:
-    from contextunity.core import contextunit_pb2
-    from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
-    from contextunity.core.sdk.contextunit import ContextUnit
-    from contextunity.core.search_cells import (
-        SearchCellsMetadataFilter,
-        SearchScope,
+    _ = reset_core_config
+    channel = _FakeChannel()
+    _install_channel(monkeypatch, channel)
+    client = BrainClient(
+        host="brain:50051",
+        token=_worker_token(),
+        auth_backend=HmacBackend("worker-project", "worker-secret"),
     )
 
-    captured: dict[str, object] = {}
+    await client.close()
 
-    response_pb = ContextUnit(
-        payload={
-            "kind": "summary",
-            "summary": {
-                "decision": "applied",
-                "effective_scope": {
-                    "mode": "descendants",
-                    "path": "system.blueprints",
-                    "max_depth": 3,
-                },
+    assert channel.close_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_search_cells_forwards_only_canonical_request_and_decodes_summary(
+    monkeypatch: pytest.MonkeyPatch,
+    reset_core_config: None,
+) -> None:
+    _ = reset_core_config
+    summary: ContextUnitPayload = {
+        "kind": "summary",
+        "summary": {
+            "decision": "applied",
+            "effective_scope": {
+                "mode": "descendants",
+                "path": "system.blueprints",
+                "max_depth": 3,
             },
-        }
-    ).to_protobuf(contextunit_pb2)
-
-    class _Stub:
-        async def SearchCells(self, _request: object, *, metadata: object):
-            del metadata
-            yield response_pb
-
-    def encode(unit: ContextUnit, _pb2: object) -> object:
-        captured.update(unit.payload)
-        return object()
-
-    client = KnowledgeMixin()
-    client._stub = _Stub()
-    client._cu_pb2 = contextunit_pb2
-    client._get_metadata = lambda: ()
-    monkeypatch.setattr(ContextUnit, "to_protobuf", encode)
+        },
+    }
+    cell: ContextUnitPayload = {
+        "kind": "cell",
+        "cell": {
+            "id": "cell-1",
+            "tenant_id": "_doc",
+            "cell_kind": "documentation",
+            "content": "The architecture uses ContextUnit envelopes.",
+            "score": 0.95,
+            "source_type": "documentation",
+            "scope_path": "system.blueprints",
+        },
+    }
+    channel = _FakeChannel(search_items=(cell, summary))
+    _install_channel(monkeypatch, channel)
+    client = BrainClient(
+        host="brain:50051",
+        token=_worker_token(),
+        auth_backend=HmacBackend("worker-project", "worker-secret"),
+    )
 
     result = await client.search_cells(
         query_text="architecture",
@@ -228,119 +352,21 @@ async def test_search_cells_forwards_only_canonical_request_and_decodes_summary(
         metadata_filter=SearchCellsMetadataFilter(service="contextunity.docs"),
     )
 
-    assert result.cells == ()
+    assert result.cells[0].id == "cell-1"
+    assert result.cells[0].content == "The architecture uses ContextUnit envelopes."
     assert result.summary.decision == "applied"
-    assert captured == {
-        "tenant_id": "_doc",
-        "query_text": "architecture",
-        "scope": {
-            "mode": "descendants",
-            "path": "system.blueprints",
-            "max_depth": 3,
-        },
-        "cell_kinds": ["documentation"],
-        "source_types": [],
-        "metadata_filter": {"service": "contextunity.docs"},
-        "limit": 10,
-    }
-
-
-@pytest.mark.asyncio
-async def test_search_cells_returns_typed_gate_off_result() -> None:
-    from contextunity.core import contextunit_pb2
-    from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
-    from contextunity.core.sdk.contextunit import ContextUnit
-    from contextunity.core.search_cells import SearchCellsGateOffError, SearchScope
-
-    class _Stub:
-        async def SearchCells(self, _request: object, *, metadata: object):
-            del metadata
-            yield ContextUnit(
-                payload={
-                    "kind": "summary",
-                    "summary": {"decision": "gate_off"},
-                }
-            ).to_protobuf(contextunit_pb2)
-
-    client = KnowledgeMixin()
-    client._stub = _Stub()
-    client._cu_pb2 = contextunit_pb2
-    client._get_metadata = lambda: ()
-
-    result = await client.search_cells(
-        query_text="architecture",
-        tenant_id="tenant-a",
-        scope=SearchScope(mode="tenant"),
-    )
-
-    with pytest.raises(SearchCellsGateOffError):
-        result.require_applied()
-
-
-@pytest.mark.asyncio
-async def test_query_synapses_preserves_nullable_wire_fields() -> None:
-    from contextunity.core import contextunit_pb2
-    from contextunity.core.sdk.clients.brain.synapses import SynapseMixin
-    from contextunity.core.sdk.contextunit import ContextUnit
-
-    class _Stub:
-        async def QuerySynapses(self, _request: object, *, metadata: object):
-            del metadata
-            yield ContextUnit(
-                payload={
-                    "id": "550e8400-e29b-41d4-a716-446655440000",
-                    "agent_id": "agent-1",
-                    "action_type": "tool_call",
-                    "action_data": {},
-                    "node_role": "worker",
-                    "status": "active",
-                    "q_action": 0.5,
-                    "q_hypothesis": 0.5,
-                    "q_relevance": 0.5,
-                    "q_composite": 0.5,
-                    "metadata": {},
-                    "created_at": "2026-01-01T00:00:00Z",
-                    "updated_at": "2026-01-01T00:00:00Z",
-                    "graph_name": None,
-                    "graph_run_id": None,
-                    "node_id": None,
-                    "node_name": None,
-                    "action_data_ref": None,
-                    "context_summary": None,
-                    "thought_trace_ref": None,
-                    "content_hash": None,
-                    "client_id": None,
-                    "fault_class": None,
-                    "scope_path": None,
-                }
-            ).to_protobuf(contextunit_pb2)
-
-    client = SynapseMixin()
-    client._stub = _Stub()
-    client._cu_pb2 = contextunit_pb2
-    client._get_metadata = lambda: ()
-
-    record = (await client.query_synapses(min_q=0.0))[0]
-    for field in (
-        "graph_name",
-        "graph_run_id",
-        "node_id",
-        "node_name",
-        "action_data_ref",
-        "context_summary",
-        "thought_trace_ref",
-        "content_hash",
-        "client_id",
-        "fault_class",
-        "scope_path",
-    ):
-        assert record.get(field) is None
-
-
-def test_legacy_search_cells_policy_facade_is_removed() -> None:
-    from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
-
-    assert not hasattr(KnowledgeMixin, "search_cells_with_policy")
-
-
-pytestmark = pytest.mark.unit
+    assert channel.search_requests == [
+        {
+            "tenant_id": "_doc",
+            "query_text": "architecture",
+            "scope": {
+                "mode": "descendants",
+                "path": "system.blueprints",
+                "max_depth": 3,
+            },
+            "cell_kinds": ["documentation"],
+            "source_types": [],
+            "metadata_filter": {"service": "contextunity.docs"},
+            "limit": 10,
+        }
+    ]

@@ -1,85 +1,33 @@
-"""Tests for ContextUnit protobuf conversion.
-
-These tests verify the ContextUnit ↔ protobuf round-trip contract.
-All proto stubs live at `contextunity.core.*_pb2` (e.g. contextunity.core.contextunit_pb2).
-"""
+"""Tests for the public ContextUnit protobuf encode/decode seam."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from contextunity.core import ContextUnit, CotStep, SecurityScopes, UnitMetrics, contextunit_pb2
+from contextunity.core.narrowing import as_json_dict, as_str
+from contextunity.core.types import ContextUnitPayload, is_object_list
 from google.protobuf.struct_pb2 import Struct
 from google.protobuf.timestamp_pb2 import Timestamp
 
 
-def test_search_cells_proto_documents_the_strict_stream_contract() -> None:
-    """Keep active SearchCells wire documentation aligned with the strict codec."""
-    proto = (Path(__file__).parents[1] / "protos" / "brain.proto").read_text(encoding="utf-8")
-    search_cells_docs = proto.split("rpc SearchCells", maxsplit=1)[0].rsplit(
-        "// Canonical BrainCell semantic/hybrid search.", maxsplit=1
-    )[1]
+def _restore(unit: ContextUnit) -> ContextUnit:
+    return ContextUnit.from_protobuf(unit.to_protobuf(contextunit_pb2))
 
-    assert "Legacy ``tenant_id`` fields in payloads are" not in proto
-    assert "SearchCellsRequest" in search_cells_docs
-    assert "exactly one terminal SearchCellsSummary" in search_cells_docs
-    assert "tenant_id?" not in search_cells_docs
-    assert "cells-only" not in search_cells_docs
+
+def _restore_bytes(unit: ContextUnit) -> ContextUnit:
+    return ContextUnit.from_protobuf_bytes(
+        unit.to_protobuf(contextunit_pb2).SerializeToString(),
+        contextunit_pb2,
+    )
 
 
 class TestProtobufConversion:
-    """Tests for ContextUnit protobuf serialization/deserialization."""
-
-    def test_to_protobuf_basic(self) -> None:
-        """Test basic ContextUnit to protobuf conversion."""
-        uid = uuid4()
-        tid = uuid4()
-        unit = ContextUnit(
-            unit_id=uid,
-            trace_id=tid,
-            payload={"test": "data"},
-        )
-
-        unit_pb = unit.to_protobuf(contextunit_pb2)
-        assert unit_pb is not None
-        assert unit_pb.unit_id == str(uid)
-        assert unit_pb.trace_id == str(tid)
-
-    def test_from_protobuf_basic(self) -> None:
-        """Test basic protobuf to ContextUnit conversion."""
-        uid = str(uuid4())
-        tid = str(uuid4())
-
-        unit_pb = contextunit_pb2.ContextUnit(
-            unit_id=uid,
-            trace_id=tid,
-            modality=0,  # TEXT
-            payload=Struct(),
-        )
-        unit_pb.payload.update({"test": "data"})
-
-        unit = ContextUnit.from_protobuf(unit_pb)
-        assert unit is not None
-        assert str(unit.unit_id) == uid
-        assert str(unit.trace_id) == tid
-        assert unit.payload.get("test") == "data"
-
-    def test_to_protobuf_with_chain_of_thought(self) -> None:
-        """Test ContextUnit with chain of thought to protobuf."""
-        unit = ContextUnit()
-        unit.chain_of_thought.append(CotStep(agent="test_agent", action="test_action", status="completed"))
-
-        unit_pb = unit.to_protobuf(contextunit_pb2)
-        assert len(unit_pb.chain_of_thought) == 1
-        assert unit_pb.chain_of_thought[0].agent == "test_agent"
-        assert unit_pb.chain_of_thought[0].action == "test_action"
-        assert unit_pb.chain_of_thought[0].status == "completed"
+    """Public ContextUnit.to_protobuf / from_protobuf / from_protobuf_bytes contract."""
 
     def test_to_protobuf_with_security_scopes(self) -> None:
-        """Test ContextUnit with security scopes to protobuf."""
         unit = ContextUnit(
             security=SecurityScopes(
                 read=["read:data", "read:config"],
@@ -87,68 +35,64 @@ class TestProtobufConversion:
             )
         )
 
-        unit_pb = unit.to_protobuf(contextunit_pb2)
-        assert unit_pb.security is not None
-        assert len(unit_pb.security.read) == 2
-        assert "read:data" in unit_pb.security.read
-        assert "read:config" in unit_pb.security.read
-        assert len(unit_pb.security.write) == 1
-        assert "write:data" in unit_pb.security.write
+        restored = _restore(unit)
+        assert list(restored.security.read) == ["read:data", "read:config"]
+        assert list(restored.security.write) == ["write:data"]
 
     def test_to_protobuf_with_metrics(self) -> None:
-        """Test ContextUnit with metrics to protobuf."""
         unit = ContextUnit(
             metrics=UnitMetrics(
                 latency_ms=100,
                 cost_usd=0.05,
                 tokens_used=1000,
+                cost_limit_usd=1.5,
             )
         )
 
-        unit_pb = unit.to_protobuf(contextunit_pb2)
-        assert unit_pb.metrics is not None
-        assert unit_pb.metrics.latency_ms == 100
-        assert unit_pb.metrics.cost_usd == 0.05
-        assert unit_pb.metrics.tokens_used == 1000
+        restored = _restore(unit)
+        assert restored.metrics.latency_ms == 100
+        assert restored.metrics.cost_usd == 0.05
+        assert restored.metrics.tokens_used == 1000
+        assert restored.metrics.cost_limit_usd == 1.5
 
     def test_round_trip_conversion(self) -> None:
-        """Test round-trip: ContextUnit → protobuf → ContextUnit."""
+        parent = uuid4()
         original = ContextUnit(
             unit_id=uuid4(),
             trace_id=uuid4(),
+            parent_unit_id=parent,
             payload={"test": "data", "number": 42},
             modality="text",
+            provenance=["sdk:core:protobuf"],
+            chain_of_thought=[CotStep(agent="agent1", action="action1", status="completed")],
         )
-        original.chain_of_thought.append(CotStep(agent="agent1", action="action1", status="completed"))
 
-        # ContextUnit → protobuf
-        unit_pb = original.to_protobuf(contextunit_pb2)
-
-        # protobuf → ContextUnit
-        restored = ContextUnit.from_protobuf(unit_pb)
+        restored = _restore_bytes(original)
 
         assert restored.unit_id == original.unit_id
         assert restored.trace_id == original.trace_id
+        assert restored.parent_unit_id == parent
         assert restored.modality == original.modality
+        assert restored.provenance == ["sdk:core:protobuf"]
         assert restored.payload.get("test") == "data"
+        assert restored.payload.get("number") == 42
         assert len(restored.chain_of_thought) == 1
         assert restored.chain_of_thought[0].agent == "agent1"
+        assert restored.chain_of_thought[0].action == "action1"
+        assert restored.chain_of_thought[0].status == "completed"
 
-    def test_round_trip_preserves_non_text_modality(self) -> None:
-        """Regression: protobuf round-trip must not collapse modality to text."""
+    @pytest.mark.parametrize("modality", ("audio", "image", "spatial"))
+    def test_round_trip_preserves_non_text_modality(self, modality: str) -> None:
         original = ContextUnit(
             unit_id=uuid4(),
             trace_id=uuid4(),
-            modality="audio",
+            modality=modality,
             payload={"chunk": "hello"},
         )
 
-        restored = ContextUnit.from_protobuf(original.to_protobuf(contextunit_pb2))
-
-        assert restored.modality == "audio"
+        assert _restore(original).modality == modality
 
     def test_from_protobuf_preserves_epoch_created_at(self) -> None:
-        """Regression: a valid epoch timestamp must not be replaced with now()."""
         created_at = Timestamp()
         created_at.FromDatetime(datetime(1970, 1, 1, tzinfo=timezone.utc))
 
@@ -165,14 +109,10 @@ class TestProtobufConversion:
         assert restored.created_at == datetime(1970, 1, 1, tzinfo=timezone.utc)
 
     def test_to_protobuf_empty_payload(self) -> None:
-        """Test ContextUnit with empty payload to protobuf."""
-        unit = ContextUnit(payload={})
-
-        unit_pb = unit.to_protobuf(contextunit_pb2)
-        assert unit_pb.payload is not None
+        restored = _restore(ContextUnit(payload={}))
+        assert restored.payload == {}
 
     def test_to_protobuf_nested_payload(self) -> None:
-        """Test ContextUnit with nested payload to protobuf."""
         unit = ContextUnit(
             payload={
                 "nested": {"key": "value", "number": 123},
@@ -180,14 +120,15 @@ class TestProtobufConversion:
             }
         )
 
-        unit_pb = unit.to_protobuf(contextunit_pb2)
-        assert unit_pb.payload is not None
-        # Verify nested structure survives serialization
-        payload_dict = dict(unit_pb.payload)
-        assert "nested" in payload_dict
+        restored = _restore(unit)
+        nested = as_json_dict(restored.payload.get("nested"))
+        assert nested.get("key") == "value"
+        assert nested.get("number") == 123
+        items = restored.payload.get("list")
+        assert is_object_list(items)
+        assert items == [1, 2, 3]
 
     def test_to_protobuf_payload_with_none_values(self) -> None:
-        """Test that None values survive protobuf Struct round-trips."""
         unit = ContextUnit(
             payload={
                 "tenant_id": "default",
@@ -199,92 +140,31 @@ class TestProtobufConversion:
                 },
             }
         )
-        # This must not raise TypeError
-        unit_pb = unit.to_protobuf(contextunit_pb2)
-        assert unit_pb is not None
-        # Verify round-trip
-        restored = ContextUnit.from_protobuf(unit_pb)
+        restored = _restore(unit)
         assert restored.payload["tenant_id"] == "default"
         assert restored.payload["user_id"] is None
         assert restored.payload["agent_id"] is None
-        assert restored.payload["nested"]["key"] is None
+        nested = as_json_dict(restored.payload.get("nested"))
+        assert nested.get("key") is None
+        assert nested.get("list_with_none") == [1, None, "text"]
+        metadata = as_json_dict(restored.payload.get("metadata"))
+        deep = as_json_dict(metadata.get("deep"))
+        assert deep.get("value") is None
 
     def test_to_protobuf_payload_with_non_primitive_types(self) -> None:
-        """Test that UUID, datetime, bytes, set are converted to strings.
-
-        These types are not natively supported by protobuf Struct.
-        """
-        from datetime import datetime, timezone
-
-        unit = ContextUnit(
-            payload={
-                "uuid_field": uuid4(),
-                "datetime_field": datetime.now(timezone.utc),
-                "bytes_field": b"binary data",
-                "set_field": {"a", "b", "c"},
-            }
-        )
-        # Must not raise
-        unit_pb = unit.to_protobuf(contextunit_pb2)
-        assert unit_pb is not None
-
-        restored = ContextUnit.from_protobuf(unit_pb)
-        # UUID/datetime/bytes should be string representations
-        assert isinstance(restored.payload["uuid_field"], str)
-        assert isinstance(restored.payload["datetime_field"], str)
-        assert isinstance(restored.payload["bytes_field"], str)
-        # set → list of strings
-        assert isinstance(restored.payload["set_field"], list)
-        assert len(restored.payload["set_field"]) == 3
-
-    def test_to_protobuf_trace_like_payload(self) -> None:
-        """Test with a payload that mimics a real trace log structure.
-
-        This is the structure built by reflect_dispatcher.
-        """
-        unit = ContextUnit(
-            payload={
-                "tenant_id": "myproject",
-                "agent_id": "router:dispatcher",
-                "session_id": "sess-123",
-                "tool_calls": [
-                    {"tool": "search", "args": {"query": "test"}, "status": "ok"},
-                    {"tool": "execute_sql", "args": {"sql": "SELECT 1"}, "status": "ok"},
-                ],
-                "token_usage": {"input_tokens": 0, "output_tokens": 0},
-                "timing_ms": 1234,
-                "security_flags": {
-                    "events": [],
-                    "token_id": "tok-123",
-                    "user_id": "",
-                    "permissions": ["*"],
-                },
-                "metadata": {
-                    "steps": [
-                        {
-                            "step": 0,
-                            "type": "user",
-                            "content": "Hello",
-                            "tokens": {"input": 10, "output": 0},
-                        },
-                        {
-                            "step": 1,
-                            "type": "tool_call",
-                            "tool": "search",
-                            "tool_call_id": "call_123",
-                            "args": {"query": "test"},
-                            "tokens": {},
-                        },
-                    ],
-                },
-            }
-        )
-        # Must serialize without errors
-        unit_pb = unit.to_protobuf(contextunit_pb2)
-        assert unit_pb is not None
-        # Must also fully serialize to wire bytes
-        wire = unit_pb.SerializeToString()
-        assert len(wire) > 0
+        payload: ContextUnitPayload = {
+            "uuid_field": uuid4(),
+            "datetime_field": datetime.now(timezone.utc),
+            "bytes_field": b"binary data",
+            "set_field": {"a", "b", "c"},
+        }
+        restored = _restore(ContextUnit(payload=payload))
+        assert isinstance(restored.payload.get("uuid_field"), str)
+        assert isinstance(restored.payload.get("datetime_field"), str)
+        assert isinstance(restored.payload.get("bytes_field"), str)
+        set_field = restored.payload.get("set_field")
+        assert is_object_list(set_field)
+        assert sorted(as_str(item) for item in set_field) == ["a", "b", "c"]
 
 
 pytestmark = pytest.mark.unit

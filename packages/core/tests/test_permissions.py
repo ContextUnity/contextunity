@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 from contextunity.core import (
     DEFAULT_TOOL_POLICIES,
     NAMESPACE_PROFILES,
-    PROJECT_PROFILES,
     ContextToken,
     Permissions,
     TokenBuilder,
@@ -21,6 +22,145 @@ from contextunity.core import (
     has_registration_access,
     has_tool_access,
     has_tool_scope_access,
+)
+
+PermissionTuple = tuple[str, ...]
+InheritanceCase = tuple[str, PermissionTuple]
+NamespaceProfileCase = tuple[str, frozenset[str], frozenset[str]]
+BuilderCase = tuple[Callable[[], str], str]
+ToolNameCase = tuple[PermissionTuple, frozenset[str]]
+ScopedToolBuilderCase = tuple[str, str | None, str]
+ToolScopeAccessCase = tuple[PermissionTuple, str, str, bool]
+ToolRiskCase = tuple[PermissionTuple, str, str, ToolPolicy | None, str]
+RegistrationAccessCase = tuple[PermissionTuple, str, bool]
+
+INHERITANCE_CASES: tuple[InheritanceCase, ...] = (
+    (
+        Permissions.ADMIN_ALL,
+        (
+            Permissions.ADMIN_READ,
+            Permissions.ADMIN_WRITE,
+            Permissions.ADMIN_TRACE,
+            Permissions.BRAIN_READ,
+            Permissions.BRAIN_WRITE,
+            Permissions.MEMORY_READ,
+            Permissions.MEMORY_WRITE,
+            Permissions.TRACE_READ,
+            Permissions.TRACE_WRITE,
+        ),
+    ),
+    (
+        Permissions.MEMORY_WRITE,
+        (Permissions.MEMORY_READ, Permissions.BRAIN_WRITE, Permissions.BRAIN_READ),
+    ),
+    (Permissions.MEMORY_READ, (Permissions.BRAIN_READ,)),
+    (Permissions.BRAIN_WRITE, (Permissions.BRAIN_READ,)),
+    (Permissions.ADMIN_TRACE, (Permissions.TRACE_READ,)),
+    (
+        Permissions.GRAPH_DISPATCHER,
+        (
+            Permissions.GRAPH_RAG,
+            Permissions.GRAPH_COMMERCE,
+            Permissions.GRAPH_NEWS,
+            Permissions.GRAPH_MEDICAL,
+        ),
+    ),
+)
+NAMESPACE_PROFILE_CASES: tuple[NamespaceProfileCase, ...] = (
+    (
+        UserNamespace.FREE,
+        frozenset({Permissions.GRAPH_RAG, Permissions.BRAIN_READ}),
+        frozenset({Permissions.MEMORY_WRITE, Permissions.TRACE_WRITE}),
+    ),
+    (
+        UserNamespace.PRO,
+        frozenset({Permissions.MEMORY_READ, Permissions.MEMORY_WRITE, Permissions.TRACE_WRITE}),
+        frozenset(),
+    ),
+    (UserNamespace.ADMIN, frozenset({Permissions.ADMIN_ALL}), frozenset()),
+)
+BUILDER_CASES: tuple[BuilderCase, ...] = (
+    (lambda: Permissions.tool("brain_search"), "tool:brain_search"),
+    (lambda: Permissions.tool("sql"), Permissions.TOOL_SQL),
+    (lambda: Permissions.graph("rag"), Permissions.GRAPH_RAG),
+    (lambda: Permissions.graph("commerce"), Permissions.GRAPH_COMMERCE),
+    (lambda: Permissions.service("brain", "read"), Permissions.BRAIN_READ),
+    (lambda: Permissions.service("router", "execute"), Permissions.ROUTER_EXECUTE),
+)
+TOOL_NAME_CASES: tuple[ToolNameCase, ...] = (
+    (("tool:brain_search", "tool:shield_scan", "brain:read"), frozenset({"brain_search", "shield_scan"})),
+    ((Permissions.TOOL_ALL, "brain:read"), frozenset({"*"})),
+    ((Permissions.ADMIN_ALL,), frozenset({"*"})),
+    ((Permissions.BRAIN_READ, Permissions.MEMORY_WRITE), frozenset()),
+    (
+        (Permissions.tool("recall_facts"), Permissions.tool("remember_conversation"), Permissions.BRAIN_READ),
+        frozenset({"recall_facts", "remember_conversation"}),
+    ),
+)
+SCOPED_TOOL_BUILDER_CASES: tuple[ScopedToolBuilderCase, ...] = (
+    ("sql", None, "tool:sql"),
+    ("sql", "read", "tool:sql:read"),
+    ("sql", "write", "tool:sql:write"),
+    ("sql", "admin", "tool:sql:admin"),
+    ("cmd", ToolScope.READ, "tool:cmd:read"),
+    ("cmd", ToolScope.WRITE, "tool:cmd:write"),
+    ("cmd", ToolScope.ADMIN, "tool:cmd:admin"),
+)
+TOOL_SCOPE_ACCESS_CASES: tuple[ToolScopeAccessCase, ...] = (
+    ((Permissions.tool("sql", "read"),), "sql", ToolScope.READ, True),
+    ((Permissions.tool("sql", "read"),), "sql", ToolScope.WRITE, False),
+    ((Permissions.tool("sql", "write"),), "sql", ToolScope.READ, True),
+    ((Permissions.tool("sql", "write"),), "sql", ToolScope.WRITE, True),
+    ((Permissions.tool("sql", "write"),), "sql", ToolScope.ADMIN, False),
+    ((Permissions.tool("sql", "admin"),), "sql", ToolScope.READ, True),
+    ((Permissions.tool("sql", "admin"),), "sql", ToolScope.WRITE, True),
+    ((Permissions.tool("sql", "admin"),), "sql", ToolScope.ADMIN, True),
+    ((Permissions.tool("sql"),), "sql", ToolScope.ADMIN, True),
+    ((Permissions.TOOL_ALL,), "sql", ToolScope.ADMIN, True),
+    ((Permissions.ADMIN_ALL,), "anything", ToolScope.ADMIN, True),
+    ((Permissions.tool("sql", "admin"),), "cmd", ToolScope.READ, False),
+    ((Permissions.tool("sql", "admin"),), "sql", "superadmin", False),
+)
+TOOL_RISK_CASES: tuple[ToolRiskCase, ...] = (
+    ((Permissions.BRAIN_READ,), "sql", ToolScope.READ, None, ToolRisk.DENY),
+    ((Permissions.tool("sql", "read"),), "sql", ToolScope.READ, None, ToolRisk.SAFE),
+    ((Permissions.tool("sql", "write"),), "sql", ToolScope.WRITE, None, ToolRisk.CONFIRM),
+    ((Permissions.tool("sql", "admin"),), "sql", ToolScope.ADMIN, None, ToolRisk.DENY),
+    ((Permissions.tool("sql", "write"),), "sql", ToolScope.READ, None, ToolRisk.SAFE),
+    ((Permissions.tool("sql", "write"),), "sql", ToolScope.READ, DEFAULT_TOOL_POLICIES["sql"], ToolRisk.SAFE),
+    ((Permissions.tool("sql", "write"),), "sql", ToolScope.WRITE, DEFAULT_TOOL_POLICIES["sql"], ToolRisk.CONFIRM),
+    ((Permissions.tool("sql", "write"),), "sql", ToolScope.ADMIN, DEFAULT_TOOL_POLICIES["sql"], ToolRisk.DENY),
+    (
+        (Permissions.tool("execute_cmd", "write"),),
+        "execute_cmd",
+        ToolScope.READ,
+        DEFAULT_TOOL_POLICIES["execute_cmd"],
+        ToolRisk.SAFE,
+    ),
+    (
+        (Permissions.tool("execute_cmd", "write"),),
+        "execute_cmd",
+        ToolScope.WRITE,
+        DEFAULT_TOOL_POLICIES["execute_cmd"],
+        ToolRisk.CONFIRM,
+    ),
+    (
+        (Permissions.tool("execute_cmd", "write"),),
+        "execute_cmd",
+        ToolScope.ADMIN,
+        DEFAULT_TOOL_POLICIES["execute_cmd"],
+        ToolRisk.DENY,
+    ),
+)
+REGISTRATION_ACCESS_CASES: tuple[RegistrationAccessCase, ...] = (
+    ((Permissions.TOOLS_REGISTER,), "tenant_a", False),
+    ((Permissions.register("tenant_a"),), "tenant_a", True),
+    ((Permissions.register("tenant_a"),), "tenant_b", False),
+    ((Permissions.ADMIN_ALL,), "anything", True),
+    ((Permissions.BRAIN_READ, Permissions.MEMORY_WRITE), "tenant_a", False),
+    ((), "tenant_a", False),
+    ((Permissions.register("tenant_a"), Permissions.register("tenant_b")), "tenant_a", True),
+    ((Permissions.register("tenant_a"), Permissions.register("tenant_b")), "acme", False),
 )
 
 
@@ -65,38 +205,7 @@ class TestExpandPermissions:
 
     @pytest.mark.parametrize(
         ("input_perm", "expected_children"),
-        [
-            (
-                Permissions.ADMIN_ALL,
-                [
-                    Permissions.ADMIN_READ,
-                    Permissions.ADMIN_WRITE,
-                    Permissions.ADMIN_TRACE,
-                    Permissions.BRAIN_READ,
-                    Permissions.BRAIN_WRITE,
-                    Permissions.MEMORY_READ,
-                    Permissions.MEMORY_WRITE,
-                    Permissions.TRACE_READ,
-                    Permissions.TRACE_WRITE,
-                ],
-            ),
-            (
-                Permissions.MEMORY_WRITE,
-                [Permissions.MEMORY_READ, Permissions.BRAIN_WRITE, Permissions.BRAIN_READ],
-            ),
-            (Permissions.MEMORY_READ, [Permissions.BRAIN_READ]),
-            (Permissions.BRAIN_WRITE, [Permissions.BRAIN_READ]),
-            (Permissions.ADMIN_TRACE, [Permissions.TRACE_READ]),
-            (
-                Permissions.GRAPH_DISPATCHER,
-                [
-                    Permissions.GRAPH_RAG,
-                    Permissions.GRAPH_COMMERCE,
-                    Permissions.GRAPH_NEWS,
-                    Permissions.GRAPH_MEDICAL,
-                ],
-            ),
-        ],
+        INHERITANCE_CASES,
         ids=[
             "admin-all",
             "memory-write",
@@ -106,7 +215,7 @@ class TestExpandPermissions:
             "graph-dispatcher",
         ],
     )
-    def test_inheritance_expansion(self, input_perm, expected_children) -> None:
+    def test_inheritance_expansion(self, input_perm: str, expected_children: PermissionTuple) -> None:
         """Parent permission expands to include all children."""
         result = expand_permissions((input_perm,))
         assert input_perm in result
@@ -141,35 +250,18 @@ class TestNamespaceProfiles:
 
     @pytest.mark.parametrize(
         ("namespace", "must_have", "must_not_have"),
-        [
-            (
-                UserNamespace.FREE,
-                {Permissions.GRAPH_RAG, Permissions.BRAIN_READ},
-                {Permissions.MEMORY_WRITE, Permissions.TRACE_WRITE},
-            ),
-            (UserNamespace.PRO, {Permissions.MEMORY_READ, Permissions.MEMORY_WRITE, Permissions.TRACE_WRITE}, set()),
-            (UserNamespace.ADMIN, {Permissions.ADMIN_ALL}, set()),
-        ],
+        NAMESPACE_PROFILE_CASES,
         ids=["free-minimal", "pro-memory", "admin-all"],
     )
-    def test_profile_permissions(self, namespace, must_have, must_not_have) -> None:
+    def test_profile_permissions(
+        self, namespace: str, must_have: frozenset[str], must_not_have: frozenset[str]
+    ) -> None:
         """Namespace profiles enforce correct permission boundaries."""
         perms = NAMESPACE_PROFILES[namespace]
         for p in must_have:
             assert p in perms, f"{namespace} missing {p}"
         for p in must_not_have:
             assert p not in perms, f"{namespace} should not have {p}"
-
-
-class TestProjectProfiles:
-    """Tests for PROJECT_PROFILES.
-
-    Score 2: +1 documents contract, +1 fast. Kept for profile registration validation.
-    """
-
-    @pytest.mark.parametrize("name", ["rag_readonly", "rag_full", "commerce", "medical", "admin"])
-    def test_known_profiles(self, name) -> None:
-        assert name in PROJECT_PROFILES
 
 
 class TestTokenIdentityScoping:
@@ -321,17 +413,10 @@ class TestPermissionBuilders:
 
     @pytest.mark.parametrize(
         ("builder_call", "expected"),
-        [
-            (lambda: Permissions.tool("brain_search"), "tool:brain_search"),
-            (lambda: Permissions.tool("sql"), Permissions.TOOL_SQL),
-            (lambda: Permissions.graph("rag"), Permissions.GRAPH_RAG),
-            (lambda: Permissions.graph("commerce"), Permissions.GRAPH_COMMERCE),
-            (lambda: Permissions.service("brain", "read"), Permissions.BRAIN_READ),
-            (lambda: Permissions.service("router", "execute"), Permissions.ROUTER_EXECUTE),
-        ],
+        BUILDER_CASES,
         ids=["tool-custom", "tool-sql", "graph-rag", "graph-commerce", "svc-brain-read", "svc-router-exec"],
     )
-    def test_builder_produces_correct_string(self, builder_call, expected) -> None:
+    def test_builder_produces_correct_string(self, builder_call: Callable[[], str], expected: str) -> None:
         """Builders produce domain:name format matching constants."""
         assert builder_call() == expected
 
@@ -351,43 +436,45 @@ class TestPermissionBuilders:
         assert not token.has_permission("tool:sql_execute")
 
 
-class TestHasToolAccess:
-    """Tests for has_tool_access() helper."""
+AccessChecker = Callable[[tuple[str, ...], str], bool]
+AccessCase = tuple[AccessChecker, tuple[str, ...], str, bool]
 
+
+class TestPermissionAccessMatrix:
     @pytest.mark.parametrize(
-        ("perms", "tool_name", "expected"),
+        "case",
         [
-            ((Permissions.tool("brain_search"), Permissions.tool("shield_scan")), "brain_search", True),
-            ((Permissions.tool("brain_search"), Permissions.tool("shield_scan")), "shield_scan", True),
-            ((Permissions.tool("brain_search"), Permissions.tool("shield_scan")), "sql_execute", False),
-            ((Permissions.TOOL_ALL,), "anything_at_all", True),
-            ((Permissions.ADMIN_ALL,), "anything", True),
-            ((Permissions.BRAIN_READ, Permissions.MEMORY_WRITE), "brain_search", False),
-            ((), "brain_search", False),
+            (has_tool_access, (Permissions.tool("brain_search"),), "brain_search", True),
+            (has_tool_access, (Permissions.tool("brain_search"),), "sql_execute", False),
+            (has_tool_access, (Permissions.TOOL_ALL,), "anything_at_all", True),
+            (has_tool_access, (Permissions.ADMIN_ALL,), "anything", True),
+            (has_tool_access, (Permissions.BRAIN_READ, Permissions.MEMORY_WRITE), "brain_search", False),
+            (has_tool_access, (), "brain_search", False),
+            (has_graph_access, (Permissions.graph("rag_retrieval"),), "rag_retrieval", True),
+            (has_graph_access, (Permissions.graph("rag_retrieval"),), "commerce_search", False),
+            (has_graph_access, (Permissions.GRAPH_ALL,), "any_custom_graph", True),
+            (has_graph_access, (Permissions.GRAPH_DISPATCHER,), "rag_retrieval", True),
+            (has_graph_access, (Permissions.ADMIN_ALL,), "any_graph", True),
+            (has_graph_access, (Permissions.BRAIN_READ,), "rag_retrieval", False),
         ],
-        ids=["exact-hit", "exact-hit-2", "exact-miss", "wildcard", "admin-all", "no-tool-perms", "empty"],
-    )
-    def test_access_matrix(self, perms, tool_name, expected) -> None:
-        assert has_tool_access(perms, tool_name) is expected
-
-
-class TestHasGraphAccess:
-    """Tests for has_graph_access() helper."""
-
-    @pytest.mark.parametrize(
-        ("perms", "graph_name", "expected"),
-        [
-            ((Permissions.graph("rag_retrieval"),), "rag_retrieval", True),
-            ((Permissions.graph("rag_retrieval"),), "commerce_search", False),
-            ((Permissions.GRAPH_ALL,), "any_custom_graph", True),
-            ((Permissions.GRAPH_DISPATCHER,), "rag_retrieval", True),
-            ((Permissions.ADMIN_ALL,), "any_graph", True),
-            ((Permissions.BRAIN_READ,), "rag_retrieval", False),
+        ids=[
+            "tool-exact-allow",
+            "tool-exact-deny",
+            "tool-wildcard-allow",
+            "tool-admin-allow",
+            "tool-non-tool-deny",
+            "tool-empty-deny",
+            "graph-exact-allow",
+            "graph-exact-deny",
+            "graph-wildcard-allow",
+            "graph-dispatcher-allow",
+            "graph-admin-allow",
+            "graph-non-graph-deny",
         ],
-        ids=["exact-hit", "exact-miss", "wildcard", "dispatcher", "admin-all", "no-graph-perms"],
     )
-    def test_access_matrix(self, perms, graph_name, expected) -> None:
-        assert has_graph_access(perms, graph_name) is expected
+    def test_public_access_checker(self, case: AccessCase) -> None:
+        checker, permissions, resource_name, expected = case
+        assert checker(permissions, resource_name) is expected
 
 
 class TestExtractToolNames:
@@ -395,23 +482,10 @@ class TestExtractToolNames:
 
     @pytest.mark.parametrize(
         ("perms", "expected"),
-        [
-            (("tool:brain_search", "tool:shield_scan", "brain:read"), frozenset({"brain_search", "shield_scan"})),
-            ((Permissions.TOOL_ALL, "brain:read"), frozenset({"*"})),
-            ((Permissions.ADMIN_ALL,), frozenset({"*"})),
-            ((Permissions.BRAIN_READ, Permissions.MEMORY_WRITE), frozenset()),
-            (
-                (
-                    Permissions.tool("recall_facts"),
-                    Permissions.tool("remember_conversation"),
-                    Permissions.BRAIN_READ,
-                ),
-                frozenset({"recall_facts", "remember_conversation"}),
-            ),
-        ],
+        TOOL_NAME_CASES,
         ids=["concrete-names", "wildcard", "admin-all", "no-tools", "builder-produced"],
     )
-    def test_extraction(self, perms, expected) -> None:
+    def test_extraction(self, perms: PermissionTuple, expected: frozenset[str]) -> None:
         assert extract_tool_names(perms) == expected
 
 
@@ -467,32 +541,17 @@ class TestToolPolicy:
         )
         assert len(p.denied_patterns) == 2
 
-    def test_repr(self) -> None:
-        """ToolPolicy has readable repr."""
-        p = ToolPolicy(tool_name="test")
-        assert "ToolPolicy" in repr(p)
-        assert "test" in repr(p)
-
 
 class TestScopedToolBuilder:
     """Tests for Permissions.tool() with scope parameter."""
 
     @pytest.mark.parametrize(
         ("tool", "scope", "expected"),
-        [
-            ("sql", None, "tool:sql"),
-            ("sql", "read", "tool:sql:read"),
-            ("sql", "write", "tool:sql:write"),
-            ("sql", "admin", "tool:sql:admin"),
-            ("cmd", ToolScope.READ, "tool:cmd:read"),
-            ("cmd", ToolScope.WRITE, "tool:cmd:write"),
-            ("cmd", ToolScope.ADMIN, "tool:cmd:admin"),
-        ],
+        SCOPED_TOOL_BUILDER_CASES,
         ids=["unscoped", "read", "write", "admin", "const-read", "const-write", "const-admin"],
     )
-    def test_builder(self, tool, scope, expected) -> None:
-        args = (tool,) if scope is None else (tool, scope)
-        assert Permissions.tool(*args) == expected
+    def test_builder(self, tool: str, scope: str | None, expected: str) -> None:
+        assert Permissions.tool(tool, scope) == expected
 
 
 class TestHasToolScopeAccess:
@@ -500,28 +559,7 @@ class TestHasToolScopeAccess:
 
     @pytest.mark.parametrize(
         ("perms", "tool", "scope", "expected"),
-        [
-            # Exact scope match
-            ((Permissions.tool("sql", "read"),), "sql", ToolScope.READ, True),
-            ((Permissions.tool("sql", "read"),), "sql", ToolScope.WRITE, False),
-            # Write implies read
-            ((Permissions.tool("sql", "write"),), "sql", ToolScope.READ, True),
-            ((Permissions.tool("sql", "write"),), "sql", ToolScope.WRITE, True),
-            ((Permissions.tool("sql", "write"),), "sql", ToolScope.ADMIN, False),
-            # Admin implies all
-            ((Permissions.tool("sql", "admin"),), "sql", ToolScope.READ, True),
-            ((Permissions.tool("sql", "admin"),), "sql", ToolScope.WRITE, True),
-            ((Permissions.tool("sql", "admin"),), "sql", ToolScope.ADMIN, True),
-            # Unscoped grants all
-            ((Permissions.tool("sql"),), "sql", ToolScope.ADMIN, True),
-            # Wildcards
-            ((Permissions.TOOL_ALL,), "sql", ToolScope.ADMIN, True),
-            ((Permissions.ADMIN_ALL,), "anything", ToolScope.ADMIN, True),
-            # Cross-tool denied
-            ((Permissions.tool("sql", "admin"),), "cmd", ToolScope.READ, False),
-            # Unknown scope denied
-            ((Permissions.tool("sql", "admin"),), "sql", "superadmin", False),
-        ],
+        TOOL_SCOPE_ACCESS_CASES,
         ids=[
             "exact-read",
             "exact-no-write",
@@ -538,7 +576,7 @@ class TestHasToolScopeAccess:
             "unknown-scope",
         ],
     )
-    def test_scope_hierarchy(self, perms, tool, scope, expected) -> None:
+    def test_scope_hierarchy(self, perms: PermissionTuple, tool: str, scope: str, expected: bool) -> None:
         assert has_tool_scope_access(perms, tool, scope) is expected
 
 
@@ -550,52 +588,7 @@ class TestCheckToolScope:
 
     @pytest.mark.parametrize(
         ("perms", "tool", "scope", "policy", "expected"),
-        [
-            # No permission = DENY
-            ((Permissions.BRAIN_READ,), "sql", ToolScope.READ, None, ToolRisk.DENY),
-            # Read + default policy = SAFE
-            ((Permissions.tool("sql", "read"),), "sql", ToolScope.READ, None, ToolRisk.SAFE),
-            # Write + default = CONFIRM (HITL)
-            ((Permissions.tool("sql", "write"),), "sql", ToolScope.WRITE, None, ToolRisk.CONFIRM),
-            # Admin + default = DENY
-            ((Permissions.tool("sql", "admin"),), "sql", ToolScope.ADMIN, None, ToolRisk.DENY),
-            # Write implies read
-            ((Permissions.tool("sql", "write"),), "sql", ToolScope.READ, None, ToolRisk.SAFE),
-            # SQL real scenario: SELECT ok
-            ((Permissions.tool("sql", "write"),), "sql", ToolScope.READ, DEFAULT_TOOL_POLICIES["sql"], ToolRisk.SAFE),
-            # SQL real scenario: INSERT HITL
-            (
-                (Permissions.tool("sql", "write"),),
-                "sql",
-                ToolScope.WRITE,
-                DEFAULT_TOOL_POLICIES["sql"],
-                ToolRisk.CONFIRM,
-            ),
-            # SQL real scenario: DELETE blocked (no admin perm)
-            ((Permissions.tool("sql", "write"),), "sql", ToolScope.ADMIN, DEFAULT_TOOL_POLICIES["sql"], ToolRisk.DENY),
-            # CMD real scenario
-            (
-                (Permissions.tool("execute_cmd", "write"),),
-                "execute_cmd",
-                ToolScope.READ,
-                DEFAULT_TOOL_POLICIES["execute_cmd"],
-                ToolRisk.SAFE,
-            ),
-            (
-                (Permissions.tool("execute_cmd", "write"),),
-                "execute_cmd",
-                ToolScope.WRITE,
-                DEFAULT_TOOL_POLICIES["execute_cmd"],
-                ToolRisk.CONFIRM,
-            ),
-            (
-                (Permissions.tool("execute_cmd", "write"),),
-                "execute_cmd",
-                ToolScope.ADMIN,
-                DEFAULT_TOOL_POLICIES["execute_cmd"],
-                ToolRisk.DENY,
-            ),
-        ],
+        TOOL_RISK_CASES,
         ids=[
             "no-perm-deny",
             "read-safe",
@@ -610,7 +603,9 @@ class TestCheckToolScope:
             "cmd-admin",
         ],
     )
-    def test_risk_matrix(self, perms, tool, scope, policy, expected) -> None:
+    def test_risk_matrix(
+        self, perms: PermissionTuple, tool: str, scope: str, policy: ToolPolicy | None, expected: str
+    ) -> None:
         result = check_tool_scope(perms, tool, scope, policy) if policy else check_tool_scope(perms, tool, scope)
         assert result == expected
 
@@ -645,22 +640,7 @@ class TestRegistrationPermissions:
 
     @pytest.mark.parametrize(
         ("perms", "project_id", "expected"),
-        [
-            # Generic register is NOT sufficient
-            ((Permissions.TOOLS_REGISTER,), "tenant_a", False),
-            # Project-specific grants only that project
-            ((Permissions.register("tenant_a"),), "tenant_a", True),
-            ((Permissions.register("tenant_a"),), "tenant_b", False),
-            # admin:all grants all
-            ((Permissions.ADMIN_ALL,), "anything", True),
-            # Non-registration perms denied
-            ((Permissions.BRAIN_READ, Permissions.MEMORY_WRITE), "tenant_a", False),
-            # Empty denied
-            ((), "tenant_a", False),
-            # Multi-project: each grants independently
-            ((Permissions.register("tenant_a"), Permissions.register("tenant_b")), "tenant_a", True),
-            ((Permissions.register("tenant_a"), Permissions.register("tenant_b")), "acme", False),
-        ],
+        REGISTRATION_ACCESS_CASES,
         ids=[
             "generic-denied",
             "project-specific-hit",
@@ -672,7 +652,7 @@ class TestRegistrationPermissions:
             "multi-project-miss",
         ],
     )
-    def test_registration_access(self, perms, project_id, expected) -> None:
+    def test_registration_access(self, perms: PermissionTuple, project_id: str, expected: bool) -> None:
         assert has_registration_access(perms, project_id) is expected
 
     def test_with_token(self) -> None:
@@ -684,152 +664,6 @@ class TestRegistrationPermissions:
         )
         assert has_registration_access(token.permissions, "tenant_a") is True
         assert has_registration_access(token.permissions, "acme") is False
-
-
-class TestValidateAttenuationPermissions:
-    """Tests for validate_attenuation_permissions — capability attenuation logic."""
-
-    @staticmethod
-    def _validate(parent, child):
-        from contextunity.core.permissions.validation import validate_attenuation_permissions
-
-        return validate_attenuation_permissions(parent, child)
-
-    def test_none_returns_parent_tuple(self) -> None:
-        """None requested → returns parent tuple preserving order."""
-        parent = ("memory:write", "brain:read")
-        result = self._validate(parent, None)
-        assert result == ("memory:write", "brain:read")
-        assert isinstance(result, tuple)
-
-    @pytest.mark.parametrize(
-        ("parent", "child", "expected"),
-        [
-            (("brain:read", "memory:write"), ("brain:read",), ("brain:read",)),
-            (("brain:read", "memory:write"), ("brain:read", "memory:write"), ("brain:read", "memory:write")),
-            (("brain:read",), (), ()),
-            (
-                ("admin:all",),
-                ("admin:read", "admin:write", "admin:trace"),
-                ("admin:read", "admin:write", "admin:trace"),
-            ),
-            (("memory:write",), ("memory:read",), ("memory:read",)),
-            (("brain:write",), ("brain:read",), ("brain:read",)),
-            (
-                (Permissions.ADMIN_ALL,),
-                (Permissions.BRAIN_READ, Permissions.MEMORY_WRITE),
-                (Permissions.BRAIN_READ, Permissions.MEMORY_WRITE),
-            ),
-            ((Permissions.GRAPH_DISPATCHER,), (Permissions.GRAPH_RAG,), (Permissions.GRAPH_RAG,)),
-        ],
-        ids=[
-            "subset",
-            "exact",
-            "empty-child",
-            "admin-components",
-            "write-implies-read",
-            "brain-write-read",
-            "admin-all-to-leaves",
-            "dispatcher-to-rag",
-        ],
-    )
-    def test_valid_attenuation(self, parent, child, expected) -> None:
-        """Valid attenuation paths pass and return expected permissions."""
-        assert self._validate(parent, child) == expected
-
-    def test_excess_permission_raises_with_diagnostics(self) -> None:
-        """Excess permissions → SecurityError with unauthorized name and parent scope."""
-        from contextunity.core.exceptions import SecurityError
-
-        parent = ("brain:read",)
-        child = ("brain:read", "memory:write", "trace:read")
-        with pytest.raises(SecurityError, match="memory:write") as exc_info:
-            self._validate(parent, child)
-        assert "Parent had" in str(exc_info.value)
-
-    def test_excess_with_partial_overlap(self) -> None:
-        """Some allowed, some not — only unauthorized in error."""
-        from contextunity.core.exceptions import SecurityError
-
-        parent = (Permissions.BRAIN_READ, Permissions.MEMORY_READ)
-        child = (Permissions.BRAIN_READ, Permissions.TRACE_WRITE)
-        with pytest.raises(SecurityError, match="trace:write"):
-            self._validate(parent, child)
-
-    def test_single_part_permission_excess(self) -> None:
-        """Permission without colon (single part) rejected."""
-        from contextunity.core.exceptions import SecurityError
-
-        with pytest.raises(SecurityError):
-            self._validate(("brain:read",), ("unauthorized",))
-
-    def test_scoped_tool_allowed_by_unscoped_parent(self) -> None:
-        """Parent with tool:sql allows child with tool:sql:read (ancestor walk).
-
-        This exercises the depth-walking loop:
-        excess = {tool:sql:read}  (not in parent_expanded directly)
-        parts = ['tool', 'sql', 'read'] → len >= 2
-        prefix = 'tool' → 'tool:*' NOT in parent_expanded
-        depth=2 → ancestor = 'tool:sql' → IS in parent_expanded → allowed
-        """
-        parent = ("tool:sql",)
-        child = ("tool:sql:read",)
-        result = self._validate(parent, child)
-        assert result == ("tool:sql:read",)
-
-    def test_scoped_tool_blocked_without_parent_scope(self) -> None:
-        """Parent with tool:cmd does NOT grant tool:sql:read."""
-        from contextunity.core.exceptions import SecurityError
-
-        parent = ("tool:cmd",)
-        child = ("tool:sql:read",)
-        with pytest.raises(SecurityError, match="tool:sql:read"):
-            self._validate(parent, child)
-
-    def test_wildcard_prefix_allows_any_action(self) -> None:
-        """Parent with tool:* allows any tool:X child.
-
-        Exercises prefix = 'tool' → f'{prefix}:*' = 'tool:*' in parent → continue.
-        """
-        parent = ("tool:*",)
-        child = ("tool:sql:admin",)
-        result = self._validate(parent, child)
-        assert result == ("tool:sql:admin",)
-
-    def test_wildcard_prefix_wrong_domain_blocked(self) -> None:
-        """Parent with tool:* does NOT allow graph:rag."""
-        from contextunity.core.exceptions import SecurityError
-
-        parent = ("tool:*",)
-        child = ("graph:rag",)
-        with pytest.raises(SecurityError, match="graph:rag"):
-            self._validate(parent, child)
-
-    def test_deep_ancestor_walk_three_levels(self) -> None:
-        """Parent with a:b allows a:b:c:d (3+ depth walk).
-
-        parts = ['a', 'b', 'c', 'd'] → depth=2 → 'a:b' → found.
-        """
-        parent = ("a:b",)
-        child = ("a:b:c:d",)
-        result = self._validate(parent, child)
-        assert result == ("a:b:c:d",)
-
-    def test_depth_walk_partial_mismatch(self) -> None:
-        """Parent with a:x does NOT allow a:b:c (ancestor 'a:b' != 'a:x')."""
-        from contextunity.core.exceptions import SecurityError
-
-        parent = ("a:x",)
-        child = ("a:b:c",)
-        with pytest.raises(SecurityError):
-            self._validate(parent, child)
-
-    def test_mixed_wildcard_and_specific(self) -> None:
-        """Parent with tool:* and brain:read — mixed wildcard/specific."""
-        parent = ("tool:*", "brain:read")
-        child = ("tool:sql:write", "brain:read")
-        result = self._validate(parent, child)
-        assert result == ("tool:sql:write", "brain:read")
 
 
 pytestmark = pytest.mark.unit

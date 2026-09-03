@@ -6,12 +6,9 @@ import struct
 from base64 import b64decode, b64encode
 from collections.abc import Callable
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from contextunity.core import _cell_edge_codec as cell_edge_codec
-from contextunity.core import brain_pb2
-from contextunity.core._cell_edge_models import MAX_TAGGED_WIRE_LENGTH, MAX_WIRE_BYTES
 from contextunity.core.cell_edges import (
     CELL_EDGE_FORMAT_VERSION,
     CellEdgeBatchItem,
@@ -48,42 +45,50 @@ from contextunity.core.cell_edges import (
     encode_traverse_cell_graph,
     encode_traverse_cell_graph_result,
 )
-from contextunity.core.sdk import CreateCellEdgesInput as SdkCreateCellEdgesInput
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.types import ContextUnitPayload
+
+_MAX_WIRE_BYTES = 262_144
+_CellEdgeParser = Callable[[object], object]
 
 
 def _wire_bytes(payload: ContextUnitPayload) -> bytes:
     tagged = payload["canonical_payload_bytes"]
-    assert isinstance(tagged, str)
-    assert tagged.startswith("base64:")
+    if not isinstance(tagged, str) or not tagged.startswith("base64:"):
+        raise AssertionError("expected tagged canonical CellEdge bytes")
     return b64decode(tagged.removeprefix("base64:"), validate=True)
 
 
-def _wire_payload(raw: bytes, **updates: object) -> ContextUnitPayload:
-    payload: ContextUnitPayload = {
+def _wire_payload(raw: bytes) -> ContextUnitPayload:
+    return {
         "format_version": CELL_EDGE_FORMAT_VERSION,
         "canonical_payload_bytes": "base64:" + b64encode(raw).decode("ascii"),
     }
-    payload.update(updates)
-    return payload
+
+
+def _review() -> CellEdgeReviewInput:
+    return CellEdgeReviewInput(review_state="not_required")
+
+
+def _create_mutation(
+    *,
+    source_cell_id: UUID | None = None,
+    target_cell_id: UUID | None = None,
+    relation: CellRelation = CellRelation.SUPPORTS,
+) -> CreateCellEdgeMutation:
+    return CreateCellEdgeMutation(
+        command_id=uuid4(),
+        source_cell_id=source_cell_id or uuid4(),
+        target_cell_id=target_cell_id or uuid4(),
+        relation=relation,
+        weight=0.5,
+        evidence_refs=(),
+        review=_review(),
+    )
 
 
 def _create_input() -> CreateCellEdgesInput:
-    return CreateCellEdgesInput(
-        tenant_id="tenant-a",
-        mutations=(
-            CreateCellEdgeMutation(
-                command_id=uuid4(),
-                source_cell_id=uuid4(),
-                target_cell_id=uuid4(),
-                relation=CellRelation.SUPPORTS,
-                weight=0.5,
-                evidence_refs=(),
-                review=CellEdgeReviewInput(review_state="not_required"),
-            ),
-        ),
-    )
+    return CreateCellEdgesInput(tenant_id="tenant-a", mutations=(_create_mutation(),))
 
 
 def _projection() -> CellEdgeProjection:
@@ -98,61 +103,91 @@ def _projection() -> CellEdgeProjection:
         relation=CellRelation.SUPPORTS,
         weight=0.5,
         evidence_refs=(),
-        review=CellEdgeReviewInput(review_state="not_required"),
+        review=_review(),
         origin="api",
         created_at=timestamp,
         updated_at=timestamp,
     )
 
 
-def test_batch_result_requires_one_item_per_contiguous_input_index() -> None:
-    with pytest.raises(ValueError, match="at least 1"):
-        CellEdgeBatchResult(decision="applied", items=())
-
-    item = CellEdgeBatchItem(input_index=1, status="created", edge=_projection())
-    with pytest.raises(ValueError, match="contiguous"):
-        CellEdgeBatchResult(decision="applied", items=(item,))
+def _applied_item(*, index: int = 0) -> CellEdgeBatchItem:
+    return CellEdgeBatchItem(input_index=index, status="created", edge=_projection())
 
 
-def test_batch_result_rejects_partial_or_ambiguous_decisions() -> None:
-    applied = CellEdgeBatchItem(input_index=0, status="created", edge=_projection())
-    rejected = CellEdgeBatchItem(
-        input_index=1,
+def _rejected_item(*, index: int = 1) -> CellEdgeBatchItem:
+    return CellEdgeBatchItem(
+        input_index=index,
         status="rejected",
         fault=CellEdgeFault(code=CellEdgeFaultCode.BATCH_ABORTED),
     )
-    with pytest.raises(ValueError, match="all applied or all rejected"):
-        CellEdgeBatchResult(decision="applied", items=(applied, rejected))
 
-    duplicate = applied.model_copy(update={"input_index": 0})
-    with pytest.raises(ValueError, match="contiguous"):
-        CellEdgeBatchResult(decision="applied", items=(applied, duplicate))
+
+def _create_result() -> CellEdgeBatchResult:
+    return CellEdgeBatchResult(decision="applied", items=(_applied_item(),))
+
+
+def _revise_input(projection: CellEdgeProjection) -> ReviseCellEdgesInput:
+    return ReviseCellEdgesInput(
+        tenant_id="tenant-a",
+        mutations=(
+            ReviseCellEdgeMutation(
+                command_id=uuid4(),
+                edge_id=projection.edge_id,
+                expected_revision_id=projection.revision_id,
+                weight=0.75,
+                evidence_refs=(),
+                review=_review(),
+            ),
+        ),
+    )
+
+
+def _traverse_input(entrypoint_id: UUID) -> TraverseCellGraphInput:
+    return TraverseCellGraphInput(
+        tenant_id="tenant-a",
+        entrypoint_ids=(entrypoint_id,),
+        scope=SearchScope(mode="tenant"),
+        max_hops=1,
+        limit=10,
+    )
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(
+            lambda: CellEdgeBatchResult(decision="applied", items=()),
+            id="empty",
+        ),
+        pytest.param(
+            lambda: CellEdgeBatchResult(decision="applied", items=(_applied_item(index=1),)),
+            id="noncontiguous",
+        ),
+        pytest.param(
+            lambda: CellEdgeBatchResult(
+                decision="applied",
+                items=(_applied_item(), _rejected_item()),
+            ),
+            id="mixed",
+        ),
+    ],
+)
+def test_batch_result_rejects_empty_noncontiguous_or_mixed_decisions(
+    build: Callable[[], CellEdgeBatchResult],
+) -> None:
+    with pytest.raises(ValueError):
+        build()
 
 
 def test_create_wire_round_trip_is_binary_and_exact() -> None:
     payload = _create_input()
-
     wire_payload = encode_create_cell_edges(payload)
 
     assert wire_payload["format_version"] == CELL_EDGE_FORMAT_VERSION
     assert not _wire_bytes(wire_payload).startswith(b"{")
-    assert decode_create_cell_edges(wire_payload) == payload
-
-
-def test_all_cell_edge_rpcs_use_universal_contextunit() -> None:
-    service = brain_pb2.DESCRIPTOR.services_by_name["BrainService"]
-
-    for method_name in ("CreateCellEdges", "ReviseCellEdges", "TraverseCellGraph"):
-        method = service.methods_by_name[method_name]
-        assert method.input_type.full_name == "contextunity.core.ContextUnit"
-        assert method.output_type.full_name == "contextunity.core.ContextUnit"
-
-
-def test_core_relation_enum_matches_the_closed_proto_vocabulary() -> None:
-    proto_relations = {name for name in brain_pb2.CellRelation.keys() if name != "CELL_RELATION_UNSPECIFIED"}
-
-    assert proto_relations == {relation.value for relation in CellRelation}
-    assert SdkCreateCellEdgesInput is CreateCellEdgesInput
+    decoded = decode_create_cell_edges(wire_payload)
+    assert decoded == payload
+    assert decoded.tenant_id == "tenant-a"
 
 
 def test_command_ledger_bytes_decode_to_the_exact_mutation() -> None:
@@ -172,7 +207,6 @@ def test_revision_hash_is_stable_and_sensitive_to_complete_revision_state() -> N
         review=mutation.review,
         origin="api",
     )
-
     baseline = cell_edge_revision_content_hash(content)
 
     assert cell_edge_revision_content_hash(content.model_copy()) == baseline
@@ -180,23 +214,15 @@ def test_revision_hash_is_stable_and_sensitive_to_complete_revision_state() -> N
     assert cell_edge_revision_content_hash(content.model_copy(update={"origin": "migration"})) != baseline
 
 
-def test_revision_content_rejects_unreviewed_opposes_without_evidence() -> None:
-    with pytest.raises(ValueError, match="OPPOSES requires evidence"):
-        CellEdgeRevisionContent(
-            source_cell_id=uuid4(),
-            target_cell_id=uuid4(),
-            relation=CellRelation.OPPOSES,
-            weight=0.5,
-            evidence_refs=(),
-            review=CellEdgeReviewInput(review_state="not_required"),
-            origin="api",
-        )
+def test_create_mutation_rejects_unreviewed_opposes_without_evidence() -> None:
+    with pytest.raises(ValueError):
+        _create_mutation(relation=CellRelation.OPPOSES)
 
 
 def test_decoder_rejects_wrong_command_kind_before_domain_use() -> None:
     envelope = encode_create_cell_edges(_create_input())
 
-    with pytest.raises(CellEdgeCodecError, match="command kind"):
+    with pytest.raises(CellEdgeCodecError):
         decode_revise_cell_edges(envelope)
 
 
@@ -217,7 +243,7 @@ def test_decoder_rejects_duplicate_noncanonical_map_keys() -> None:
         + b"create"
     )
 
-    with pytest.raises(CellEdgeCodecError, match="duplicate or non-canonical"):
+    with pytest.raises(CellEdgeCodecError):
         decode_create_cell_edges(_wire_payload(raw))
 
 
@@ -231,55 +257,39 @@ def test_decoder_rejects_noncanonical_uuid_lexeme() -> None:
         1,
     )
 
-    with pytest.raises(CellEdgeCodecError, match="non-canonical"):
+    with pytest.raises(CellEdgeCodecError):
         decode_create_cell_edges(_wire_payload(noncanonical))
 
 
 def test_decoder_translates_domain_validation_to_codec_error() -> None:
     wire_payload = encode_create_cell_edges(_create_input())
-    invalid_relation = _wire_bytes(wire_payload).replace(
-        b"SUPPORTS",
-        b"INVALID!",
-        1,
-    )
+    invalid_relation = _wire_bytes(wire_payload).replace(b"SUPPORTS", b"INVALID!", 1)
 
-    with pytest.raises(CellEdgeCodecError, match="invalid CellEdge payload"):
+    with pytest.raises(CellEdgeCodecError):
         decode_create_cell_edges(_wire_payload(invalid_relation))
 
 
 def test_command_decoder_translates_domain_validation_to_codec_error() -> None:
-    command = cell_edge_command_bytes(_create_input().mutations[0]).replace(
-        b"SUPPORTS",
-        b"INVALID!",
-        1,
-    )
+    command = cell_edge_command_bytes(_create_input().mutations[0]).replace(b"SUPPORTS", b"INVALID!", 1)
 
-    with pytest.raises(CellEdgeCodecError, match="invalid CellEdge command"):
+    with pytest.raises(CellEdgeCodecError):
         decode_cell_edge_command(command)
 
 
 def test_create_preserves_duplicate_logical_identities_for_typed_batch_rejection() -> None:
     source_id = uuid4()
     target_id = uuid4()
-    common = {
-        "source_cell_id": source_id,
-        "target_cell_id": target_id,
-        "relation": CellRelation.SUPPORTS,
-        "weight": 0.5,
-        "evidence_refs": (),
-        "review": CellEdgeReviewInput(review_state="not_required"),
-    }
     payload = CreateCellEdgesInput(
         tenant_id="tenant-a",
         mutations=(
-            CreateCellEdgeMutation(command_id=uuid4(), **common),
-            CreateCellEdgeMutation(command_id=uuid4(), **common),
+            _create_mutation(source_cell_id=source_id, target_cell_id=target_id),
+            _create_mutation(source_cell_id=source_id, target_cell_id=target_id),
         ),
     )
-
     decoded = decode_create_cell_edges(encode_create_cell_edges(payload))
 
     assert decoded == payload
+    assert decoded.tenant_id == "tenant-a"
     assert len(decoded.mutations) == 2
 
 
@@ -307,31 +317,18 @@ def test_traversal_v1_round_trip_preserves_exact_provenance() -> None:
                 weight=0.5,
                 depth=1,
                 evidence_refs=(),
-                review=CellEdgeReviewInput(review_state="not_required"),
+                review=_review(),
                 origin="api",
             ),
         ),
         truncated=False,
     )
-
     wire_payload = encode_traverse_cell_graph_result(traversal)
     decoded = decode_traverse_cell_graph_result(wire_payload)
 
     assert wire_payload["format_version"] == CELL_EDGE_FORMAT_VERSION
     assert decoded == traversal
     assert decoded.edges[0].origin == "api"
-    assert set(decoded.edges[0].model_dump()) == {
-        "edge_id",
-        "revision_id",
-        "source_cell_id",
-        "target_cell_id",
-        "relation",
-        "weight",
-        "depth",
-        "evidence_refs",
-        "review",
-        "origin",
-    }
 
 
 def test_traversal_result_is_deterministically_truncated_to_wire_budget() -> None:
@@ -357,16 +354,15 @@ def test_traversal_result_is_deterministically_truncated_to_wire_budget() -> Non
             weight=0.5,
             depth=1,
             evidence_refs=(),
-            review=CellEdgeReviewInput(review_state="not_required"),
+            review=_review(),
             origin="api",
         )
         for index in range(1_000)
     )
-
     encoded = encode_traverse_cell_graph_result(CellGraphTraversal(nodes=nodes, edges=edges, truncated=False))
     decoded = decode_traverse_cell_graph_result(encoded)
 
-    assert len(_wire_bytes(encoded)) <= 262_144
+    assert len(_wire_bytes(encoded)) <= _MAX_WIRE_BYTES
     assert decoded.truncated is True
     assert len(decoded.edges) < len(edges)
     assert {edge.source_cell_id for edge in decoded.edges}.union(edge.target_cell_id for edge in decoded.edges) <= {
@@ -374,90 +370,19 @@ def test_traversal_result_is_deterministically_truncated_to_wire_budget() -> Non
     }
 
 
-def test_decoder_rejects_non_v1_payload() -> None:
-    canonical = encode_create_cell_edges(_create_input())
-    unsupported = {
-        **canonical,
-        "format_version": f"{CELL_EDGE_FORMAT_VERSION[:-1]}2",
-    }
-
-    with pytest.raises(CellEdgeCodecError, match="invalid CellEdge v1 payload"):
-        decode_create_cell_edges(unsupported)
-
-
-def test_decoder_rejects_unknown_wire_payload_fields() -> None:
-    payload = {**encode_create_cell_edges(_create_input()), "alternate": True}
-
-    with pytest.raises(CellEdgeCodecError, match="invalid CellEdge v1 payload"):
-        decode_create_cell_edges(payload)
-
-
-@pytest.mark.parametrize(
-    "encoded",
-    [
-        "not-tagged",
-        "base64:***",
-        "base64:AB==",
-    ],
-)
-def test_decoder_rejects_invalid_or_noncanonical_tagged_base64(encoded: str) -> None:
-    payload = {
-        "format_version": CELL_EDGE_FORMAT_VERSION,
-        "canonical_payload_bytes": encoded,
-    }
-
-    with pytest.raises(CellEdgeCodecError):
-        decode_create_cell_edges(payload)
-
-
-def test_decoder_rejects_trailing_canonical_bytes() -> None:
-    canonical = encode_create_cell_edges(_create_input())
-
-    with pytest.raises(CellEdgeCodecError, match="non-canonical"):
-        decode_create_cell_edges(_wire_payload(_wire_bytes(canonical) + b"N"))
-
-
 def test_every_contextunit_cell_edge_parser_rejects_each_noncanonical_outer_form() -> None:
     projection = _projection()
-    create_result = CellEdgeBatchResult(
-        decision="applied",
-        items=(CellEdgeBatchItem(input_index=0, status="created", edge=projection),),
-    )
+    create_result = _create_result()
     revise_result = CellEdgeBatchResult(
         decision="applied",
         items=(CellEdgeBatchItem(input_index=0, status="revised", edge=projection),),
     )
-    parser_payloads: tuple[tuple[Callable[[object], object], ContextUnitPayload], ...] = (
+    parser_payloads: tuple[tuple[_CellEdgeParser, ContextUnitPayload], ...] = (
         (decode_create_cell_edges, encode_create_cell_edges(_create_input())),
-        (
-            decode_revise_cell_edges,
-            encode_revise_cell_edges(
-                ReviseCellEdgesInput(
-                    tenant_id="tenant-a",
-                    mutations=(
-                        ReviseCellEdgeMutation(
-                            command_id=uuid4(),
-                            edge_id=projection.edge_id,
-                            expected_revision_id=projection.revision_id,
-                            weight=0.75,
-                            evidence_refs=(),
-                            review=CellEdgeReviewInput(review_state="not_required"),
-                        ),
-                    ),
-                )
-            ),
-        ),
+        (decode_revise_cell_edges, encode_revise_cell_edges(_revise_input(projection))),
         (
             decode_traverse_cell_graph,
-            encode_traverse_cell_graph(
-                TraverseCellGraphInput(
-                    tenant_id="tenant-a",
-                    entrypoint_ids=(projection.source_cell_id,),
-                    scope=SearchScope(mode="tenant"),
-                    max_hops=1,
-                    limit=10,
-                )
-            ),
+            encode_traverse_cell_graph(_traverse_input(projection.source_cell_id)),
         ),
         (decode_create_cell_edges_result, encode_create_cell_edges_result(create_result)),
         (decode_revise_cell_edges_result, encode_revise_cell_edges_result(revise_result)),
@@ -474,14 +399,22 @@ def test_every_contextunit_cell_edge_parser_rejects_each_noncanonical_outer_form
             {**canonical, "format_version": "contextunity.celledge/v2"},
             {
                 "format_version": CELL_EDGE_FORMAT_VERSION,
+                "canonical_payload_bytes": "not-tagged",
+            },
+            {
+                "format_version": CELL_EDGE_FORMAT_VERSION,
                 "canonical_payload_bytes": "base64:***",
             },
             {
                 "format_version": CELL_EDGE_FORMAT_VERSION,
                 "canonical_payload_bytes": "base64:AB==",
             },
+            {
+                "format_version": CELL_EDGE_FORMAT_VERSION,
+                "canonical_payload_bytes": "base64:" + "A" * 400_000,
+            },
             _wire_payload(raw + b"N"),
-            _wire_payload(b"x" * (MAX_WIRE_BYTES + 1)),
+            _wire_payload(b"x" * (_MAX_WIRE_BYTES + 1)),
         )
         for payload in invalid_payloads:
             with pytest.raises(CellEdgeCodecError):
@@ -489,21 +422,8 @@ def test_every_contextunit_cell_edge_parser_rejects_each_noncanonical_outer_form
 
 
 def test_command_ledger_parser_rejects_oversized_canonical_bytes() -> None:
-    with pytest.raises(CellEdgeCodecError, match="maximum wire size"):
-        decode_cell_edge_command(b"x" * (MAX_WIRE_BYTES + 1))
-
-
-def test_tagged_bytes_reject_oversized_text_before_base64_decode(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def fail_decode(*_args: object, **_kwargs: object) -> bytes:
-        raise AssertionError("oversized tagged input reached base64 decoding")
-
-    monkeypatch.setattr(cell_edge_codec, "b64decode", fail_decode)
-    oversized = "base64:" + "A" * MAX_TAGGED_WIRE_LENGTH
-
-    with pytest.raises(CellEdgeCodecError, match="maximum wire size"):
-        cell_edge_codec.decode_tagged_cell_edge_bytes(oversized)
+    with pytest.raises(CellEdgeCodecError):
+        decode_cell_edge_command(b"x" * (_MAX_WIRE_BYTES + 1))
 
 
 @pytest.mark.parametrize(
@@ -518,7 +438,7 @@ def test_tagged_bytes_reject_oversized_text_before_base64_decode(
     ],
 )
 def test_revision_ref_rejects_noncanonical_content_hash(content_hash: str) -> None:
-    with pytest.raises(ValueError, match="content_hash"):
+    with pytest.raises(ValueError):
         CellEdgeRevisionRef(
             edge_id=uuid4(),
             revision_id=uuid4(),

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import pytest
 from contextunity.core.manifest.bundle_hash import compute_registration_bundle_hash
+
+pytestmark = pytest.mark.unit
 
 
 def _bundle() -> dict[str, object]:
@@ -15,7 +18,7 @@ def _bundle() -> dict[str, object]:
 
 def test_registration_bundle_hash_is_stable_for_equal_canonical_content() -> None:
     first = _bundle()
-    reordered = {
+    reordered: dict[str, object] = {
         "models": first["models"],
         "tools": first["tools"],
         "prompts": first["prompts"],
@@ -40,7 +43,7 @@ def test_registration_bundle_hash_changes_for_each_material_runtime_surface() ->
 
 
 def test_registration_bundle_hash_changes_when_inline_secret_rotates() -> None:
-    original = {"project_id": "acme", "secrets": {"api_key": "old"}}
-    rotated = {"project_id": "acme", "secrets": {"api_key": "new"}}
+    original: dict[str, object] = {"project_id": "acme", "secrets": {"api_key": "old"}}
+    rotated: dict[str, object] = {"project_id": "acme", "secrets": {"api_key": "new"}}
 
     assert compute_registration_bundle_hash(original) != compute_registration_bundle_hash(rotated)

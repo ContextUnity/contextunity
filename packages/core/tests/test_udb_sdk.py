@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Literal, Protocol
 from uuid import uuid4
 
 import pytest
 from contextunity.core import contextunit_pb2
 from contextunity.core.sdk.clients import BrainClient
 from contextunity.core.sdk.contextunit import ContextUnit
+from contextunity.core.trace_inspection import TraceInspection
+from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
 from contextunity.core.udb import (
     DebugCase,
     DebugCaseDetail,
@@ -21,6 +26,112 @@ from contextunity.core.udb import (
     UdbComparisonKey,
 )
 from google.protobuf.json_format import MessageToDict
+
+
+class _UnaryRpc(Protocol):
+    async def __call__(
+        self,
+        request: contextunit_pb2.ContextUnit,
+        metadata: object = None,
+    ) -> contextunit_pb2.ContextUnit: ...
+
+
+class _StreamingRpc(Protocol):
+    def __call__(
+        self,
+        request: contextunit_pb2.ContextUnit,
+        metadata: object = None,
+    ) -> AsyncIterator[contextunit_pb2.ContextUnit]: ...
+
+
+@dataclass
+class _RpcCapture:
+    payload: JsonDict = field(default_factory=dict)
+    provenance: tuple[str, ...] = ()
+    rpc_name: str | None = None
+
+
+class _RecordingChannel:
+    """External transport boundary driven by the generated BrainServiceStub."""
+
+    def __init__(
+        self,
+        *,
+        capture: _RpcCapture,
+        unary: dict[str, ContextUnitPayload],
+        streams: dict[str, list[ContextUnitPayload]],
+    ) -> None:
+        self._capture = capture
+        self._unary = unary
+        self._streams = streams
+
+    def _record(self, path: str, request: contextunit_pb2.ContextUnit) -> str:
+        rpc_name = path.rsplit("/", maxsplit=1)[-1]
+        self._capture.rpc_name = rpc_name
+        self._capture.payload = _as_payload(MessageToDict(request.payload))
+        self._capture.provenance = tuple(request.provenance)
+        return rpc_name
+
+    def unary_unary(self, path: str, **_options: object) -> _UnaryRpc:
+        async def invoke(
+            request: contextunit_pb2.ContextUnit,
+            metadata: object = None,
+        ) -> contextunit_pb2.ContextUnit:
+            _ = metadata
+            rpc_name = self._record(path, request)
+            return _unit(self._unary[rpc_name])
+
+        return invoke
+
+    def unary_stream(self, path: str, **_options: object) -> _StreamingRpc:
+        async def invoke(
+            request: contextunit_pb2.ContextUnit,
+            metadata: object = None,
+        ) -> AsyncIterator[contextunit_pb2.ContextUnit]:
+            _ = metadata
+            rpc_name = self._record(path, request)
+            for item in self._streams[rpc_name]:
+                yield _unit(item)
+
+        return invoke
+
+    async def close(self) -> None:
+        return None
+
+
+def _bearer() -> str:
+    return "test-token"
+
+
+def _as_payload(value: object) -> JsonDict:
+    if not is_json_dict(value):
+        raise TypeError("expected JSON object payload")
+    return dict(value)
+
+
+def _unit(payload: ContextUnitPayload) -> contextunit_pb2.ContextUnit:
+    return ContextUnit(payload=payload).to_protobuf(contextunit_pb2)
+
+
+def _connect(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    unary: dict[str, ContextUnitPayload] | None = None,
+    streams: dict[str, list[ContextUnitPayload]] | None = None,
+) -> tuple[BrainClient, _RpcCapture]:
+    capture = _RpcCapture()
+    channel = _RecordingChannel(
+        capture=capture,
+        unary=unary or {},
+        streams=streams or {},
+    )
+
+    def create_recording_channel(target: str) -> _RecordingChannel:
+        _ = target
+        return channel
+
+    monkeypatch.setattr("contextunity.core.grpc_utils.create_channel", create_recording_channel)
+    return BrainClient(host="localhost:9", token=_bearer), capture
 
 
 def _occurrence() -> FaultOccurrence:
@@ -63,64 +174,8 @@ def _case(occurrence: FaultOccurrence) -> DebugCase:
     )
 
 
-@pytest.mark.asyncio
-async def test_brain_sdk_reports_closed_occurrence_and_parses_case() -> None:
-    occurrence = _occurrence()
-    expected = _case(occurrence)
-    captured: dict[str, object] = {}
-
-    class _Stub:
-        async def ReportFaultOccurrence(self, request, metadata=None):
-            captured["payload"] = MessageToDict(request.payload)
-            return ContextUnit(payload={"case": expected.model_dump(mode="json")}).to_protobuf(contextunit_pb2)
-
-    client = BrainClient.__new__(BrainClient)
-    client._stub = _Stub()
-    client._cu_pb2 = contextunit_pb2
-    client._get_metadata = lambda: ()
-
-    result = await client.report_fault_occurrence(occurrence)
-
-    assert result == expected
-    assert captured["payload"] == {"occurrence": occurrence.model_dump(mode="json")}
-
-
-@pytest.mark.asyncio
-async def test_brain_sdk_consumes_bounded_debug_case_stream() -> None:
-    occurrence = _occurrence()
-    expected = _case(occurrence)
-    captured: dict[str, object] = {}
-
-    class _Stub:
-        async def QueryDebugCases(self, request, metadata=None):
-            captured["payload"] = MessageToDict(request.payload)
-            for _ in range(2):
-                yield ContextUnit(payload={"case": expected.model_dump(mode="json")}).to_protobuf(contextunit_pb2)
-
-    client = BrainClient.__new__(BrainClient)
-    client._stub = _Stub()
-    client._cu_pb2 = contextunit_pb2
-    client._get_metadata = lambda: ()
-
-    result = await client.query_debug_cases(DebugCaseQuery(limit=2))
-
-    assert result == [expected, expected]
-    assert captured["payload"] == {
-        "query": {
-            "state": None,
-            "minimum_fault_count": 1.0,
-            "trace_id": None,
-            "graph_run_id": None,
-            "limit": 2.0,
-        }
-    }
-
-
-@pytest.mark.asyncio
-async def test_brain_sdk_gets_bounded_debug_case_detail_with_typed_trace_refs() -> None:
-    occurrence = _occurrence().model_copy(update={"trace_id": uuid4(), "graph_run_id": uuid4()})
-    case = _case(occurrence)
-    detail = DebugCaseDetail(
+def _detail(occurrence: FaultOccurrence, case: DebugCase) -> DebugCaseDetail:
+    return DebugCaseDetail(
         case=case,
         occurrences=(
             DebugCaseOccurrenceView(
@@ -160,61 +215,96 @@ async def test_brain_sdk_gets_bounded_debug_case_detail_with_typed_trace_refs() 
             ),
         ),
     )
-    captured: dict[str, object] = {}
 
-    class _Stub:
-        async def GetDebugCase(self, request, metadata=None):
-            captured["payload"] = MessageToDict(request.payload)
-            return ContextUnit(payload={"detail": detail.model_dump(mode="json")}).to_protobuf(contextunit_pb2)
 
-    client = BrainClient.__new__(BrainClient)
-    client._stub = _Stub()
-    client._cu_pb2 = contextunit_pb2
-    client._get_metadata = lambda: ()
+UdbRpc = Literal["report", "query", "recurring", "detail"]
 
-    result = await client.get_debug_case_detail(case.case_id, history_limit=5)
 
-    assert result == detail
-    assert captured["payload"] == {
-        "case_id": str(case.case_id),
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rpc", ("report", "query", "recurring", "detail"))
+async def test_brain_sdk_udb_rpcs_roundtrip_typed_payloads(
+    monkeypatch: pytest.MonkeyPatch,
+    rpc: UdbRpc,
+) -> None:
+    occurrence = _occurrence().model_copy(update={"trace_id": uuid4(), "graph_run_id": uuid4()})
+    expected = _case(occurrence)
+    detail = _detail(occurrence, expected)
+    case_payload: ContextUnitPayload = {"case": _as_payload(expected.model_dump(mode="json"))}
+    detail_payload: ContextUnitPayload = {"detail": _as_payload(detail.model_dump(mode="json"))}
+    client, captured = _connect(
+        monkeypatch,
+        unary={
+            "ReportFaultOccurrence": case_payload,
+            "GetDebugCase": detail_payload,
+        },
+        streams={
+            "QueryDebugCases": [case_payload, case_payload, case_payload],
+            "QueryRecurringFaults": [case_payload, case_payload, case_payload],
+        },
+    )
+
+    if rpc == "report":
+        result = await client.report_fault_occurrence(occurrence)
+        assert result == expected
+        assert captured.rpc_name == "ReportFaultOccurrence"
+        assert captured.payload == {"occurrence": occurrence.model_dump(mode="json")}
+        return
+    if rpc in {"query", "recurring"}:
+        query = DebugCaseQuery(limit=2)
+        if rpc == "query":
+            cases = await client.query_debug_cases(query, tenant_id="acme")
+            expected_rpc = "QueryDebugCases"
+        else:
+            cases = await client.query_recurring_faults(query, tenant_id="acme")
+            expected_rpc = "QueryRecurringFaults"
+        assert cases == [expected, expected]
+        assert captured.rpc_name == expected_rpc
+        assert captured.provenance == (f"sdk:brain_client:{expected_rpc.lower()}",)
+        assert captured.payload == {
+            "query": {
+                "state": None,
+                "minimum_fault_count": 1.0,
+                "trace_id": None,
+                "graph_run_id": None,
+                "limit": 2.0,
+            },
+            "tenant_id": "acme",
+        }
+        return
+
+    got = await client.get_debug_case_detail(expected.case_id, history_limit=5)
+    assert got == detail
+    assert captured.rpc_name == "GetDebugCase"
+    assert captured.payload == {
+        "case_id": str(expected.case_id),
         "include_history": True,
         "history_limit": 5.0,
     }
 
 
 @pytest.mark.asyncio
-async def test_trace_inspection_is_typed_and_drops_legacy_sensitive_fields() -> None:
-    from contextunity.core.trace_inspection import TraceInspection
-
+async def test_trace_inspection_projects_closed_operator_safe_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     trace_id = uuid4()
+    trace_payload: ContextUnitPayload = {
+        "trace": {
+            "id": str(trace_id),
+            "tenant_id": "acme",
+            "agent_id": "agent-a",
+            "graph_name": "rag",
+            "timing_ms": 12,
+            "terminal_status": "succeeded",
+            "metadata": {"secret": "must-not-render"},
+            "prompt_evidence": {"raw": "must-not-render"},
+            "tool_calls": [{"arguments": "must-not-render"}],
+            "steps": [{"name": "must-not-render"}],
+        }
+    }
+    client, _captured = _connect(monkeypatch, unary={"AdminGetTraceDetails": trace_payload})
 
-    class _Stub:
-        async def AdminGetTraceDetails(self, request, metadata=None):
-            return ContextUnit(
-                payload={
-                    "trace": {
-                        "id": str(trace_id),
-                        "tenant_id": "acme",
-                        "agent_id": "agent-a",
-                        "graph_name": "rag",
-                        "timing_ms": 12,
-                        "terminal_status": "succeeded",
-                        "metadata": {"secret": "must-not-render"},
-                        "prompt_evidence": {"raw": "must-not-render"},
-                        "tool_calls": [{"arguments": "must-not-render"}],
-                        "steps": [{"name": "must-not-render"}],
-                    }
-                }
-            ).to_protobuf(contextunit_pb2)
-
-    client = BrainClient.__new__(BrainClient)
-    client._stub = _Stub()
-    client._cu_pb2 = contextunit_pb2
-    client._get_metadata = lambda: ()
-
-    result = await client.get_trace_inspection(str(trace_id))
-
-    assert result == TraceInspection(
+    inspected = await client.get_trace_inspection(str(trace_id))
+    expected = TraceInspection(
         id=trace_id,
         tenant_id="acme",
         agent_id="agent-a",
@@ -222,7 +312,9 @@ async def test_trace_inspection_is_typed_and_drops_legacy_sensitive_fields() -> 
         timing_ms=12,
         terminal_status="succeeded",
     )
-    assert set(result.model_dump(mode="json")) == {
+
+    assert inspected == expected
+    assert set(expected.model_dump(mode="json")) == {
         "id",
         "tenant_id",
         "agent_id",
@@ -235,9 +327,44 @@ async def test_trace_inspection_is_typed_and_drops_legacy_sensitive_fields() -> 
 
 
 @pytest.mark.asyncio
-async def test_admin_trace_search_rejects_noncanonical_status_before_rpc() -> None:
-    client = BrainClient.__new__(BrainClient)
+async def test_admin_trace_search_rejects_noncanonical_status_before_rpc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, captured = _connect(monkeypatch)
     with pytest.raises(ValueError, match="terminal Trace status"):
         await client.admin_search_traces(status="")
     with pytest.raises(ValueError, match="terminal Trace status"):
         await client.admin_search_traces(status="unknown")
+    assert captured.rpc_name is None
+    assert captured.payload == {}
+    assert captured.provenance == ()
+
+
+@pytest.mark.asyncio
+async def test_admin_trace_search_forwards_optional_trace_identity_filters_and_omits_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The universal admin-search wire preserves server-side trace filters."""
+    client, captured = _connect(monkeypatch, unary={"AdminSearchTraces": {"traces": [], "total": 0}})
+
+    await client.admin_search_traces(
+        tenant_id="acme",
+        graph_name="support",
+        user_id="operator-1",
+        session_id="session-1",
+    )
+
+    assert captured.rpc_name == "AdminSearchTraces"
+    assert captured.payload == {
+        "tenant_id": "acme",
+        "graph_name": "support",
+        "user_id": "operator-1",
+        "session_id": "session-1",
+        "limit": 100,
+        "offset": 0,
+    }
+
+    client, captured = _connect(monkeypatch, unary={"AdminSearchTraces": {"traces": [], "total": 0}})
+    await client.admin_search_traces()
+
+    assert captured.payload == {"limit": 100, "offset": 0}

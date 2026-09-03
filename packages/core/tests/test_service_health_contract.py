@@ -125,10 +125,12 @@ def test_service_degradation_config_rejects_conflicting_bounds_and_disabled_redi
             refresh_interval_seconds=5,
         )
 
-    config = SharedConfig(
-        local_mode=False,
-        redis={"enabled": False, "url": "redis://localhost:6379/0"},
-        service_degradation={"enabled": True, "environment": "prod"},
+    config = SharedConfig.model_validate(
+        {
+            "local_mode": False,
+            "redis": {"enabled": False, "url": "redis://localhost:6379/0"},
+            "service_degradation": {"enabled": True, "environment": "prod"},
+        }
     )
     assert resolve_service_degradation_config(config) is None
 

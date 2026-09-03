@@ -1,13 +1,12 @@
-"""Tests for service configuration infrastructure (YAML + TOML)."""
+"""YAML/TOML discovery, secret stripping, and load_service_config override seams."""
 
 from __future__ import annotations
 
-import os
-import textwrap
 from pathlib import Path
-from unittest.mock import patch
+from typing import Literal
 
 import pytest
+import yaml
 from contextunity.core.config import (
     ServiceConfig,
     SharedConfig,
@@ -15,28 +14,24 @@ from contextunity.core.config import (
     load_service_config,
     read_service_file,
 )
-from pydantic import BaseModel, Field
+from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.types import JsonDict
+from pydantic import BaseModel, Field, ValidationError
 
-# ── Helpers & fixtures ───────────────────────────────────────────────
+_LOADER = "contextunity.core.config.loader"
 
 
 class DemoModelsConfig(BaseModel):
-    """Nested demo model for merge regression tests."""
-
     default_llm: str = "default-model"
     fallback_llms: list[str] = Field(default_factory=list)
 
 
 class DemoRouterConfig(BaseModel):
-    """Nested demo router section for merge regression tests."""
-
     port: int = 9000
     tenants: list[str] = Field(default_factory=list)
 
 
 class DemoServiceConfig(ServiceConfig):
-    """Minimal service config for testing."""
-
     demo_port: int = Field(default=9090)
     demo_name: str = Field(default="demo")
     demo_debug: bool = Field(default=False)
@@ -44,349 +39,360 @@ class DemoServiceConfig(ServiceConfig):
     router: DemoRouterConfig = Field(default_factory=DemoRouterConfig)
 
 
-@pytest.fixture()
-def yaml_dir(tmp_path: Path) -> Path:
-    """Create a temp directory usable as config root."""
-    return tmp_path
+class _RequiredDemoConfig(DemoServiceConfig):
+    required_token: str
 
 
-@pytest.fixture()
-def yaml_file(yaml_dir: Path) -> Path:
-    """Write a simple YAML config and return the path."""
-    p = yaml_dir / "demo.yml"
-    p.write_text(
-        textwrap.dedent("""\
-        log_level: DEBUG
-        demo_port: 7070
-        demo_name: from-yaml
-        """),
-        encoding="utf-8",
-    )
-    return p
+def _compose_service_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, contents: str = "") -> Path:
+    for name in (
+        "LOG_LEVEL",
+        "REDIS_ENABLED",
+        "REDIS_URL",
+        "SERVICE_NAME",
+        "SERVICE_VERSION",
+        "DEV_MODE",
+        "CU_CONFIG_DIR",
+        "CONTEXTUNITY_CONFIG_DIR",
+        "CU_DEMO_CONFIG_FILE",
+        "DEMO_HOST",
+        "DEMO_PORT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("", encoding="utf-8")
+    config_path = tmp_path / "demo.yml"
+    config_path.write_text(contents, encoding="utf-8")
+    return config_path
 
 
-@pytest.fixture()
-def toml_file(yaml_dir: Path) -> Path:
-    """Write a simple TOML config and return the path."""
-    p = yaml_dir / "demo.toml"
-    p.write_text(
-        textwrap.dedent("""\
-        log_level = "DEBUG"
-        demo_port = 8080
-        demo_name = "from-toml"
-        """),
-        encoding="utf-8",
-    )
-    return p
-
-
-# ── ServiceConfig inheritance ────────────────────────────────────────
+def _clear_discovery_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CU_DEMO_CONFIG_FILE", raising=False)
+    monkeypatch.delenv("CU_CONTEXTUNITY_CONFIG_FILE", raising=False)
+    monkeypatch.delenv("CU_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("CONTEXTUNITY_CONFIG_DIR", raising=False)
 
 
 class TestServiceConfig:
-    """Verify ServiceConfig is a proper SharedConfig subclass."""
-
-    def test_inherits_shared_config(self) -> None:
-        assert issubclass(ServiceConfig, SharedConfig)
-
     def test_extra_allowed(self) -> None:
-        """ServiceConfig allows unknown fields (extra=ignore)."""
-        cfg = ServiceConfig(unknown_field="ok")  # type: ignore[call-arg]
+        cfg = ServiceConfig.model_validate({"unknown_field": "ok"})
         assert isinstance(cfg, SharedConfig)
-
-    def test_subclass_can_add_fields(self) -> None:
-        cfg = DemoServiceConfig(demo_port=1234)
-        assert cfg.demo_port == 1234
-        # Inherited SharedConfig defaults
+        assert "unknown_field" not in cfg.model_dump()
         assert cfg.brain_url == "localhost:50051"
 
 
-# ── read_service_file ───────────────────────────────────────────────
-# Note: code lives in config.loader, so mock paths target that module.
-
-_LOADER = "contextunity.core.config.loader"
-
-
 class TestReadServiceFile:
-    """Test config file discovery chain (YAML + TOML).
-
-    Resolution order:
-      1. CU_{SERVICE}_CONFIG_FILE env   (explicit file)
-      2. CU_CONFIG_DIR/{service}.yml    (explicit dir, overrides fallback)
-      3. fallback_dirs/{service}.yml    (default: [CWD])
-      4. /etc/contextunity/{service}.yml (system fallback)
-    """
-
-    def test_returns_empty_when_no_file(self) -> None:
-        with patch(f"{_LOADER}.SYSTEM_CONFIG_DIR", Path("/nonexistent")):
-            with patch.dict(os.environ, {}, clear=True):
-                with patch(f"{_LOADER}.Path.cwd", return_value=Path("/nonexistent")):
-                    assert read_service_file("demo") == {}
-
-    def test_reads_system_yaml(self, yaml_file: Path) -> None:
-        """System dir fallback picks up {service}.yml."""
-        system_dir = yaml_file.parent
-        with patch(f"{_LOADER}.SYSTEM_CONFIG_DIR", system_dir):
-            with patch.dict(os.environ, {}, clear=True):
-                with patch(f"{_LOADER}.Path.cwd", return_value=Path("/nonexistent")):
-                    result = read_service_file("demo")
-        assert result["log_level"] == "DEBUG"
-        assert result["demo_port"] == 7070
-
-    def test_reads_system_toml(self, toml_file: Path) -> None:
-        system_dir = toml_file.parent
-        with patch(f"{_LOADER}.SYSTEM_CONFIG_DIR", system_dir):
-            with patch.dict(os.environ, {}, clear=True):
-                with patch(f"{_LOADER}.Path.cwd", return_value=Path("/nonexistent")):
-                    result = read_service_file("demo")
-        assert result["demo_port"] == 8080
-        assert result["demo_name"] == "from-toml"
-
-    def test_yaml_has_priority_over_toml(self, yaml_file: Path, toml_file: Path) -> None:
-        """When both YAML and TOML exist in the same dir, YAML wins."""
-        system_dir = yaml_file.parent  # same dir for both
-        with patch(f"{_LOADER}.SYSTEM_CONFIG_DIR", system_dir):
-            with patch.dict(os.environ, {}, clear=True):
-                with patch(f"{_LOADER}.Path.cwd", return_value=Path("/nonexistent")):
-                    result = read_service_file("demo")
-        assert result["demo_port"] == 7070  # from YAML, not 8080 from TOML
-
-    def test_env_file_override(self, yaml_file: Path) -> None:
-        """CU_{SERVICE}_CONFIG_FILE points to a specific file (highest priority)."""
-        with patch(f"{_LOADER}.SYSTEM_CONFIG_DIR", Path("/nonexistent")):
-            with patch.dict(os.environ, {"CU_DEMO_CONFIG_FILE": str(yaml_file)}, clear=True):
-                result = read_service_file("demo")
-        assert result["demo_name"] == "from-yaml"
-
-    def test_cu_config_dir_override(self, yaml_dir: Path) -> None:
-        """CU_CONFIG_DIR points to a directory containing {service}.yml."""
-        cfg = yaml_dir / "demo.yml"
-        cfg.write_text("demo_port: 3333\n", encoding="utf-8")
-
-        with patch(f"{_LOADER}.SYSTEM_CONFIG_DIR", Path("/nonexistent")):
-            env = {"CU_CONFIG_DIR": str(yaml_dir)}
-            with patch.dict(os.environ, env, clear=True):
-                with patch(f"{_LOADER}.Path.cwd", return_value=Path("/nonexistent")):
-                    result = read_service_file("demo")
-        assert result["demo_port"] == 3333
-
-    def test_cwd_is_default_search_dir(self, yaml_dir: Path) -> None:
-        """Services find {service}.yml directly in CWD (no .contextunity/ subdir)."""
-        (yaml_dir / "demo.yml").write_text("demo_debug: true\n", encoding="utf-8")
-
-        with patch(f"{_LOADER}.SYSTEM_CONFIG_DIR", Path("/nonexistent")):
-            with patch.dict(os.environ, {}, clear=True):
-                with patch(f"{_LOADER}.Path.cwd", return_value=yaml_dir):
-                    result = read_service_file("demo")
-        assert result["demo_debug"] is True
-
-    def test_cwd_beats_system(self, yaml_dir: Path, tmp_path: Path) -> None:
-        """CWD config takes priority over system /etc/."""
-        system_dir = tmp_path / "system"
-        system_dir.mkdir()
-        (system_dir / "demo.yml").write_text("demo_port: 7070\n", encoding="utf-8")
-
-        # CWD has demo.yml with different port
-        (yaml_dir / "demo.yml").write_text("demo_port: 9999\n", encoding="utf-8")
-
-        with patch(f"{_LOADER}.SYSTEM_CONFIG_DIR", system_dir):
-            with patch.dict(os.environ, {}, clear=True):
-                with patch(f"{_LOADER}.Path.cwd", return_value=yaml_dir):
-                    result = read_service_file("demo")
-        assert result["demo_port"] == 9999  # CWD wins
-
-    def test_fallback_dirs_used_when_no_cu_config_dir(self, yaml_dir: Path) -> None:
-        """CLI passes custom fallback_dirs (e.g. CWD/.contextunity, ~/.contextunity)."""
-        cu_dir = yaml_dir / ".contextunity"
-        cu_dir.mkdir()
-        (cu_dir / "contextunity.yml").write_text("demo_port: 4444\n", encoding="utf-8")
-
-        with patch(f"{_LOADER}.SYSTEM_CONFIG_DIR", Path("/nonexistent")):
-            with patch.dict(os.environ, {}, clear=True):
-                result = read_service_file("contextunity", fallback_dirs=[cu_dir])
-        assert result["demo_port"] == 4444
-
-    def test_cu_config_dir_overrides_fallback_dirs(self, yaml_dir: Path, tmp_path: Path) -> None:
-        """CU_CONFIG_DIR takes priority over fallback_dirs."""
-        # fallback dir has config
+    @pytest.mark.parametrize(
+        "case",
+        [
+            "empty",
+            "system_yaml",
+            "system_toml",
+            "yaml_over_toml",
+            "env_file",
+            "cu_config_dir",
+            "cwd_default",
+            "cwd_over_system",
+            "fallback_dirs",
+            "cu_config_dir_over_fallback",
+        ],
+    )
+    def test_discovery_precedence(self, case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _clear_discovery_env(monkeypatch)
+        missing = tmp_path / "missing"
+        system = tmp_path / "system"
+        cwd = tmp_path / "cwd"
         fallback = tmp_path / "fallback"
-        fallback.mkdir()
-        (fallback / "demo.yml").write_text("demo_port: 1111\n", encoding="utf-8")
-
-        # CU_CONFIG_DIR has config with different value
         override = tmp_path / "override"
-        override.mkdir()
-        (override / "demo.yml").write_text("demo_port: 2222\n", encoding="utf-8")
+        for directory in (system, cwd, fallback, override):
+            directory.mkdir()
+        monkeypatch.setattr(f"{_LOADER}.SYSTEM_CONFIG_DIR", missing)
+        monkeypatch.chdir(cwd)
 
-        with patch(f"{_LOADER}.SYSTEM_CONFIG_DIR", Path("/nonexistent")):
-            env = {"CU_CONFIG_DIR": str(override)}
-            with patch.dict(os.environ, env, clear=True):
-                result = read_service_file("demo", fallback_dirs=[fallback])
-        assert result["demo_port"] == 2222  # CU_CONFIG_DIR wins
+        if case == "empty":
+            assert read_service_file("demo") == {}
+            return
 
+        if case == "system_yaml":
+            (system / "demo.yml").write_text("log_level: DEBUG\ndemo_port: 7070\n", encoding="utf-8")
+            monkeypatch.setattr(f"{_LOADER}.SYSTEM_CONFIG_DIR", system)
+            result = read_service_file("demo")
+            assert result["log_level"] == "DEBUG"
+            assert result["demo_port"] == 7070
+            return
 
-# ── load_config_file ────────────────────────────────────────────────
+        if case == "system_toml":
+            (system / "demo.toml").write_text(
+                'log_level = "DEBUG"\ndemo_port = 8080\ndemo_name = "from-toml"\n',
+                encoding="utf-8",
+            )
+            monkeypatch.setattr(f"{_LOADER}.SYSTEM_CONFIG_DIR", system)
+            result = read_service_file("demo")
+            assert result["demo_port"] == 8080
+            assert result["demo_name"] == "from-toml"
+            return
+
+        if case == "yaml_over_toml":
+            (system / "demo.yml").write_text("demo_port: 7070\n", encoding="utf-8")
+            (system / "demo.toml").write_text("demo_port = 8080\n", encoding="utf-8")
+            monkeypatch.setattr(f"{_LOADER}.SYSTEM_CONFIG_DIR", system)
+            assert read_service_file("demo")["demo_port"] == 7070
+            return
+
+        if case == "env_file":
+            env_yaml = tmp_path / "from-env.yml"
+            env_yaml.write_text("demo_name: from-env-file\n", encoding="utf-8")
+            (cwd / "demo.yml").write_text("demo_name: from-cwd\n", encoding="utf-8")
+            (system / "demo.yml").write_text("demo_name: from-system\n", encoding="utf-8")
+            monkeypatch.setattr(f"{_LOADER}.SYSTEM_CONFIG_DIR", system)
+            monkeypatch.setenv("CU_DEMO_CONFIG_FILE", str(env_yaml))
+            assert read_service_file("demo")["demo_name"] == "from-env-file"
+            return
+
+        if case == "cu_config_dir":
+            (override / "demo.yml").write_text("demo_port: 3333\n", encoding="utf-8")
+            monkeypatch.setenv("CU_CONFIG_DIR", str(override))
+            assert read_service_file("demo")["demo_port"] == 3333
+            return
+
+        if case == "cwd_default":
+            (cwd / "demo.yml").write_text("demo_debug: true\n", encoding="utf-8")
+            assert read_service_file("demo")["demo_debug"] is True
+            return
+
+        if case == "cwd_over_system":
+            (system / "demo.yml").write_text("demo_port: 7070\n", encoding="utf-8")
+            (cwd / "demo.yml").write_text("demo_port: 9999\n", encoding="utf-8")
+            monkeypatch.setattr(f"{_LOADER}.SYSTEM_CONFIG_DIR", system)
+            assert read_service_file("demo")["demo_port"] == 9999
+            return
+
+        if case == "fallback_dirs":
+            cu_dir = cwd / ".contextunity"
+            cu_dir.mkdir()
+            (cu_dir / "contextunity.yml").write_text("demo_port: 4444\n", encoding="utf-8")
+            assert read_service_file("contextunity", fallback_dirs=[cu_dir])["demo_port"] == 4444
+            return
+
+        if case == "cu_config_dir_over_fallback":
+            (fallback / "demo.yml").write_text("demo_port: 1111\n", encoding="utf-8")
+            (override / "demo.yml").write_text("demo_port: 2222\n", encoding="utf-8")
+            monkeypatch.setenv("CU_CONFIG_DIR", str(override))
+            assert read_service_file("demo", fallback_dirs=[fallback])["demo_port"] == 2222
+            return
+
+        raise AssertionError(f"unhandled discovery case: {case}")
 
 
 class TestLoadConfigFile:
-    """Test YAML/TOML parsing and security stripping."""
+    @pytest.mark.parametrize(
+        ("filename", "body", "expected"),
+        [
+            ("empty.yml", "", {}),
+            ("ok.yml", "key: value\nnum: 42\n", {"key": "value", "num": 42}),
+            ("ok.toml", 'key = "value"\nnum = 42\n', {"key": "value", "num": 42}),
+        ],
+    )
+    def test_load_config_file_parses_mapping(
+        self, tmp_path: Path, filename: str, body: str, expected: JsonDict
+    ) -> None:
+        path = tmp_path / filename
+        path.write_text(body, encoding="utf-8")
+        assert load_config_file(path) == expected
 
-    def test_empty_yaml_returns_empty_dict(self, tmp_path: Path) -> None:
-        p = tmp_path / "empty.yml"
-        p.write_text("", encoding="utf-8")
-        assert load_config_file(p) == {}
+    @pytest.mark.parametrize(
+        ("filename", "body", "kind"),
+        [
+            ("list.yml", "- a\n- b\n", "mapping"),
+            ("config.json", '{"key": "value"}', "unsupported"),
+            ("broken.yml", ":\n  - unterminated", "malformed"),
+        ],
+    )
+    def test_load_config_file_rejects_invalid(
+        self,
+        tmp_path: Path,
+        filename: str,
+        body: str,
+        kind: Literal["mapping", "unsupported", "malformed"],
+    ) -> None:
+        path = tmp_path / filename
+        path.write_text(body, encoding="utf-8")
+        if kind == "malformed":
+            with pytest.raises(yaml.YAMLError):
+                load_config_file(path)
+            return
+        match = "Config file must be a JSON mapping" if kind == "mapping" else "Unsupported config file format"
+        with pytest.raises(ConfigurationError, match=match):
+            load_config_file(path)
 
-    def test_non_dict_yaml_raises(self, tmp_path: Path) -> None:
-        p = tmp_path / "list.yml"
-        p.write_text("- a\n- b\n", encoding="utf-8")
-        with pytest.raises(Exception, match="Config file must be a JSON mapping"):
-            load_config_file(p)
+    @pytest.mark.parametrize(
+        ("filename", "body"),
+        [
+            (
+                "secrets.yml",
+                """profiles:
+  - - security: removed
+      shield_master_key: removed
+      shield_encryption_key: removed
+      project_secret: removed
+      platform_secret: removed
+      openai_api_key: removed
+      api_key: removed
+      secret_key: removed
+      private_key: removed
+      password: removed
+      dsn: removed
+      database_url: removed
+      shield_secret_dsn: removed
+      django_secret_key: removed
+      project_secrets: retained
+""",
+            ),
+            (
+                "secrets.toml",
+                'profiles = [[{ security = "removed", shield_master_key = "removed", '
+                'shield_encryption_key = "removed", project_secret = "removed", '
+                'platform_secret = "removed", openai_api_key = "removed", api_key = "removed", '
+                'secret_key = "removed", private_key = "removed", password = "removed", '
+                'dsn = "removed", database_url = "removed", shield_secret_dsn = "removed", '
+                'django_secret_key = "removed", project_secrets = "retained" }]]\n',
+            ),
+        ],
+    )
+    def test_secret_keys_stripped(self, tmp_path: Path, filename: str, body: str) -> None:
+        path = tmp_path / filename
+        path.write_text(body, encoding="utf-8")
+        result = load_config_file(path)
+        assert result == {"profiles": [[{"project_secrets": "retained"}]]}
 
-    def test_valid_yaml(self, tmp_path: Path) -> None:
-        p = tmp_path / "ok.yml"
-        p.write_text("key: value\nnum: 42\n", encoding="utf-8")
-        assert load_config_file(p) == {"key": "value", "num": 42}
+    @pytest.mark.parametrize(
+        ("filename", "body", "expected"),
+        [
+            (
+                "nested-secrets.yml",
+                "\n".join(
+                    [
+                        "services:",
+                        "  - name: retained-first",
+                        "    api_key: remove-me",
+                        "    settings:",
+                        "      password: remove-me-too",
+                        "      retries: 3",
+                        "  - name: retained-second",
+                        "    private_key: remove-me",
+                        "    enabled: true",
+                        "metadata:",
+                        "  environment: test",
+                        "",
+                    ]
+                ),
+                {
+                    "services": [
+                        {"name": "retained-first", "settings": {"retries": 3}},
+                        {"name": "retained-second", "enabled": True},
+                    ],
+                    "metadata": {"environment": "test"},
+                },
+            ),
+            (
+                "nested-secrets.toml",
+                "\n".join(
+                    [
+                        "services = [",
+                        '  { name = "retained-first", api_key = "remove-me", settings = { password = "remove-me-too", retries = 3 } },',
+                        '  { name = "retained-second", private_key = "remove-me", enabled = true },',
+                        "]",
+                        "[metadata]",
+                        'environment = "test"',
+                        "",
+                    ]
+                ),
+                {
+                    "services": [
+                        {"name": "retained-first", "settings": {"retries": 3}},
+                        {"name": "retained-second", "enabled": True},
+                    ],
+                    "metadata": {"environment": "test"},
+                },
+            ),
+        ],
+    )
+    def test_secret_keys_are_stripped_from_mappings_in_lists(
+        self, tmp_path: Path, filename: str, body: str, expected: JsonDict
+    ) -> None:
+        path = tmp_path / filename
+        path.write_text(body, encoding="utf-8")
 
-    def test_valid_toml(self, tmp_path: Path) -> None:
-        p = tmp_path / "ok.toml"
-        p.write_text('key = "value"\nnum = 42\n', encoding="utf-8")
-        assert load_config_file(p) == {"key": "value", "num": 42}
-
-    def test_unsupported_extension_raises(self, tmp_path: Path) -> None:
-        p = tmp_path / "config.json"
-        p.write_text('{"key": "value"}', encoding="utf-8")
-        with pytest.raises(Exception, match="Unsupported config file format"):
-            load_config_file(p)
-
-    def test_secret_keys_stripped(self, tmp_path: Path) -> None:
-        """Secret-like keys are silently removed from config files."""
-        p = tmp_path / "secrets.yml"
-        p.write_text(
-            textwrap.dedent("""\
-            log_level: DEBUG
-            password: should-be-stripped
-            api_key: should-be-stripped
-            openai:
-              api_key: nested-should-be-stripped
-              organization: safe-non-secret
-            security:
-              project_secret: nope
-            demo_port: 1234
-            """),
-            encoding="utf-8",
-        )
-        result = load_config_file(p)
-        assert result["log_level"] == "DEBUG"
-        assert result["demo_port"] == 1234
-        assert "password" not in result
-        assert "api_key" not in result
-        assert result["openai"] == {"organization": "safe-non-secret"}
-        assert "security" not in result
-
-    def test_secret_keys_stripped_toml(self, tmp_path: Path) -> None:
-        """Secret stripping works for TOML too."""
-        p = tmp_path / "secrets.toml"
-        p.write_text(
-            'log_level = "DEBUG"\npassword = "nope"\ndemo_port = 1234\n',
-            encoding="utf-8",
-        )
-        result = load_config_file(p)
-        assert "password" not in result
-        assert result["demo_port"] == 1234
-
-
-# ── load_service_config ──────────────────────────────────────────────
-
-_FACTORY = "contextunity.core.config.factory"
+        assert load_config_file(path) == expected
 
 
 class TestLoadServiceConfig:
-    """Test the unified factory function."""
-
-    @patch.dict(os.environ, {}, clear=True)
-    def test_defaults_no_file(self) -> None:
-        with (
-            patch(f"{_FACTORY}.read_service_file", return_value={}),
-            patch(f"{_FACTORY}.load_dotenv_chain"),
-        ):
-            cfg = load_service_config(DemoServiceConfig, "demo")
-        assert cfg.demo_port == 9090
-        assert cfg.demo_name == "demo"
-        assert cfg.log_level == "INFO"
-
-    @patch.dict(os.environ, {"LOG_LEVEL": "WARNING"}, clear=True)
-    def test_env_overrides_defaults(self) -> None:
-        with patch(f"{_FACTORY}.read_service_file", return_value={}):
-            cfg = load_service_config(DemoServiceConfig, "demo")
-        assert cfg.log_level == "WARNING"
-
-    @patch.dict(os.environ, {"LOG_LEVEL": "WARNING"}, clear=True)
-    def test_env_overrides_file(self) -> None:
-        file_data = {"log_level": "ERROR", "demo_port": 5555}
-        with patch(f"{_FACTORY}.read_service_file", return_value=file_data):
-            cfg = load_service_config(DemoServiceConfig, "demo")
+    def test_env_file_and_extra_override_order(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _compose_service_config(
+            monkeypatch,
+            tmp_path,
+            "log_level: ERROR\ndemo_port: 5555\ndemo_name: from-file\n",
+        )
+        monkeypatch.setenv("LOG_LEVEL", "WARNING")
+        cfg = load_service_config(
+            DemoServiceConfig,
+            "demo",
+            extra_env={"demo_name": "from-extra"},
+        )
         assert cfg.log_level == "WARNING"
         assert cfg.demo_port == 5555
-
-    @patch.dict(os.environ, {}, clear=True)
-    def test_extra_env_merged(self) -> None:
-        extra = {"demo_name": "from-extra"}
-        with patch(f"{_FACTORY}.read_service_file", return_value={}):
-            cfg = load_service_config(DemoServiceConfig, "demo", extra_env=extra)
         assert cfg.demo_name == "from-extra"
+        assert cfg.demo_debug is False
 
-    @patch.dict(os.environ, {}, clear=True)
-    def test_explicit_config_path(self, tmp_path: Path) -> None:
+    def test_explicit_config_path(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _compose_service_config(monkeypatch, tmp_path)
         config_path = tmp_path / "explicit.yml"
         config_path.write_text("demo_name: from-explicit\n", encoding="utf-8")
-
         cfg = load_service_config(DemoServiceConfig, "demo", config_path=config_path)
-
         assert cfg.demo_name == "from-explicit"
 
-    @patch.dict(os.environ, {}, clear=True)
-    def test_extra_env_wins_over_file(self) -> None:
-        extra = {"demo_name": "from-extra"}
-        file_data = {"demo_name": "from-file"}
-        with patch(f"{_FACTORY}.read_service_file", return_value=file_data):
-            cfg = load_service_config(DemoServiceConfig, "demo", extra_env=extra)
-        assert cfg.demo_name == "from-extra"
-
-    @patch.dict(os.environ, {"CU_DEMO_DEFAULT_LLM": "env-model"}, clear=True)
-    def test_nested_overrides_deep_merge_without_wiping_siblings(self) -> None:
-        """Nested env/extra overrides preserve sibling keys in the same section."""
-        extra = {"models": {"fallback_llms": ["a", "b"]}}
-        with patch(f"{_FACTORY}.read_service_file", return_value={}):
-            cfg = load_service_config(
-                DemoServiceConfig,
-                "demo",
-                env_mappings={"CU_DEMO_DEFAULT_LLM": "models.default_llm"},
-                extra_env=extra,
-            )
+    def test_nested_overrides_deep_merge_without_wiping_siblings(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _compose_service_config(monkeypatch, tmp_path)
+        monkeypatch.setenv("CU_DEMO_DEFAULT_LLM", "env-model")
+        cfg = load_service_config(
+            DemoServiceConfig,
+            "demo",
+            env_mappings={"CU_DEMO_DEFAULT_LLM": "models.default_llm"},
+            extra_env={"models": {"fallback_llms": ["a", "b"]}},
+        )
         assert cfg.models.default_llm == "env-model"
         assert cfg.models.fallback_llms == ["a", "b"]
 
-    @patch.dict(os.environ, {"CU_DEMO_ROUTER_PORT": "1234"}, clear=True)
-    def test_dotted_extra_env_deep_merge_without_wiping_siblings(self) -> None:
-        """Dotted computed overrides do not replace the whole parent section."""
-        extra = {"router.tenants": ["tenant-a", "tenant-b"]}
-        with patch(f"{_FACTORY}.read_service_file", return_value={}):
-            cfg = load_service_config(
-                DemoServiceConfig,
-                "demo",
-                env_mappings={"CU_DEMO_ROUTER_PORT": "router.port"},
-                extra_env=extra,
-            )
+    def test_dotted_extra_env_deep_merge_without_wiping_siblings(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _compose_service_config(monkeypatch, tmp_path)
+        monkeypatch.setenv("CU_DEMO_ROUTER_PORT", "1234")
+        cfg = load_service_config(
+            DemoServiceConfig,
+            "demo",
+            env_mappings={"CU_DEMO_ROUTER_PORT": "router.port"},
+            extra_env={"router.tenants": ["tenant-a", "tenant-b"]},
+        )
         assert cfg.router.port == 1234
         assert cfg.router.tenants == ["tenant-a", "tenant-b"]
 
-    @patch.dict(os.environ, {}, clear=True)
-    def test_extra_env_nested_dict_without_existing_parent(self) -> None:
-        """Nested extra_env must apply even when the parent section is absent."""
-        extra = {"models": {"fallback_llms": ["a", "b"]}}
-        with patch(f"{_FACTORY}.read_service_file", return_value={}):
-            cfg = load_service_config(DemoServiceConfig, "demo", extra_env=extra)
+    def test_extra_env_nested_dict_without_existing_parent(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _compose_service_config(monkeypatch, tmp_path)
+        cfg = load_service_config(
+            DemoServiceConfig,
+            "demo",
+            extra_env={"models": {"fallback_llms": ["a", "b"]}},
+        )
         assert cfg.models.fallback_llms == ["a", "b"]
+
+    def test_missing_required_field_fails_closed(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _compose_service_config(monkeypatch, tmp_path)
+        with pytest.raises(ValidationError):
+            load_service_config(_RequiredDemoConfig, "demo")
 
 
 pytestmark = pytest.mark.unit

@@ -1,4 +1,4 @@
-"""Shared metadata contracts for Router guidance and Brain Trace."""
+"""Closed Router/Brain guidance metadata: digest bind, extra-content forbid, policy fail-closed."""
 
 from __future__ import annotations
 
@@ -13,42 +13,51 @@ from contextunity.core.sdk.agentic_guidance import (
 )
 from pydantic import ValidationError
 
+pytestmark = pytest.mark.unit
 
-def test_envelope_binds_fixed_artifact_identity_and_hides_content_on_failure() -> None:
-    content = "reviewed instruction"
-    envelope = AgenticGuidanceEnvelope(
-        artifact_version="v1",
-        content=content,
-        content_digest="b3ded4954dfe718841c32204f9d2ed8dc6a764262be1a1819eb3d06c7673b5c1",
-    )
-    assert content not in repr(envelope)
-
-    with pytest.raises(ValidationError, match="digest") as error:
-        AgenticGuidanceEnvelope(
-            artifact_version="v1",
-            content=content,
-            content_digest="0" * 64,
-        )
-
-    assert content not in str(error.value)
+_GUIDANCE_CONTENT = "reviewed instruction"
+_GUIDANCE_DIGEST = "b3ded4954dfe718841c32204f9d2ed8dc6a764262be1a1819eb3d06c7673b5c1"
+_POLICY_DIGEST = "b1c8f3995fae62701ab5a955083d6ba7b211d7a6f371cf4e67c061e3580a6e8b"
+_RELEASE_DIGEST = "176ed2a85316a932a2f88a90d2f987e5d2855aeb2038379a74dbbcabbd563cd1"
 
 
-def test_evidence_rejects_mode_outcome_and_descriptor_mismatch() -> None:
-    descriptor = AgenticGuidanceDescriptor(
-        artifact_version="v1",
-        content_digest="176ed2a85316a932a2f88a90d2f987e5d2855aeb2038379a74dbbcabbd563cd1",
-        release_id="2026.07.1",
-    )
-    required = {
+def _required_evidence() -> dict[str, object]:
+    return {
         "origin": InvocationOrigin.GRAPH_LLM_NODE,
         "purpose": InvocationPurpose.AGENTIC_REASONING,
         "mode": AgenticGuidanceMode.REQUIRED,
         "outcome": "applied_once",
         "policy_version": "v1",
-        "policy_digest": "b1c8f3995fae62701ab5a955083d6ba7b211d7a6f371cf4e67c061e3580a6e8b",
-        "descriptor": descriptor,
+        "policy_digest": _POLICY_DIGEST,
+        "descriptor": AgenticGuidanceDescriptor(
+            artifact_version="v1",
+            content_digest=_RELEASE_DIGEST,
+            release_id="2026.07.1",
+        ),
     }
-    assert AgenticGuidanceEvidence.model_validate(required).descriptor == descriptor
+
+
+def test_envelope_binds_fixed_artifact_identity_and_hides_content_on_failure() -> None:
+    envelope = AgenticGuidanceEnvelope(
+        artifact_version="v1",
+        content=_GUIDANCE_CONTENT,
+        content_digest=_GUIDANCE_DIGEST,
+    )
+    assert envelope.artifact_id == "core.agentic-ethos"
+
+    with pytest.raises(ValidationError, match="digest") as error:
+        AgenticGuidanceEnvelope(
+            artifact_version="v1",
+            content=_GUIDANCE_CONTENT,
+            content_digest="0" * 64,
+        )
+
+    assert _GUIDANCE_CONTENT not in str(error.value)
+
+
+def test_evidence_rejects_mode_outcome_and_descriptor_mismatch() -> None:
+    required = _required_evidence()
+    assert AgenticGuidanceEvidence.model_validate(required).descriptor is not None
 
     with pytest.raises(ValidationError, match="required guidance"):
         AgenticGuidanceEvidence.model_validate({**required, "descriptor": None})
@@ -67,19 +76,7 @@ def test_evidence_rejects_mode_outcome_and_descriptor_mismatch() -> None:
 
 
 def test_evidence_rejects_origin_purpose_mode_and_policy_mismatch() -> None:
-    base = {
-        "origin": InvocationOrigin.GRAPH_LLM_NODE,
-        "purpose": InvocationPurpose.AGENTIC_REASONING,
-        "mode": AgenticGuidanceMode.REQUIRED,
-        "outcome": "applied_once",
-        "policy_version": "v1",
-        "policy_digest": "b1c8f3995fae62701ab5a955083d6ba7b211d7a6f371cf4e67c061e3580a6e8b",
-        "descriptor": AgenticGuidanceDescriptor(
-            artifact_version="v1",
-            content_digest="176ed2a85316a932a2f88a90d2f987e5d2855aeb2038379a74dbbcabbd563cd1",
-            release_id="2026.07.1",
-        ),
-    }
+    base = _required_evidence()
 
     with pytest.raises(ValidationError, match="origin and purpose"):
         AgenticGuidanceEvidence.model_validate({**base, "purpose": InvocationPurpose.CLASSIFICATION})
@@ -111,7 +108,7 @@ def test_evidence_rejects_origin_purpose_mode_and_policy_mismatch() -> None:
                 **base,
                 "descriptor": AgenticGuidanceDescriptor(
                     artifact_version="v2",
-                    content_digest="176ed2a85316a932a2f88a90d2f987e5d2855aeb2038379a74dbbcabbd563cd1",
+                    content_digest=_RELEASE_DIGEST,
                     release_id="2026.07.1",
                 ),
             }

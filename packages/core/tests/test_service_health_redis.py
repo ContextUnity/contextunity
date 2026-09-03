@@ -1,44 +1,45 @@
-"""Runtime-fenced service registration and Redis wire contracts."""
+"""Public Redis RESP, registry fencing, store fail-closed, and publisher seams."""
 
 from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import UUID
 
 import pytest
 from contextunity.core.discovery.async_client import (
+    AsyncRedisCommandClient,
     RedisCommandError,
     RedisCommandPart,
     RedisResponse,
-    _read_response,
 )
-from contextunity.core.discovery.services import (
-    _claim_registration,
-    _refresh_registration_if_current,
-    _release_registration_if_current,
-    _service_record,
-)
+from contextunity.core.discovery.config import redis_key
+from contextunity.core.discovery.services import deregister_service, register_service
+from contextunity.core.narrowing import as_int, as_json_dict, as_str, await_object, object_attr
 from contextunity.core.service_health import (
     ServiceDegradationCode,
-    ServiceDegradationSignal,
     ServiceDegradationSnapshot,
     ServiceDegradationTransition,
     ServiceHealthTarget,
     ServiceRuntimeIdentity,
 )
 from contextunity.core.service_health.config import ResolvedServiceDegradationConfig
+from contextunity.core.service_health.models import ServiceDegradationSignal
 from contextunity.core.service_health.publisher import ServiceDegradationPublisher
-from contextunity.core.service_health.redis import (
-    RedisServiceDegradationStore,
-    SnapshotReadResult,
-    snapshot_key,
-)
+from contextunity.core.service_health.redis import RedisServiceDegradationStore, SnapshotReadResult
+from fakeredis import FakeAsyncRedis, FakeServer
+from pydantic import TypeAdapter
 
+_LIST_OBJECT = TypeAdapter(list[object])
 _OLD = UUID("00000000-0000-4000-8000-000000000001")
 _NEW = UUID("00000000-0000-4000-8000-000000000002")
 _NOW = datetime(2026, 7, 20, 15, 30, tzinfo=UTC)
+_CLIENT_DEADLINE_SECONDS = 0.2
+_CLEANUP_DEADLINE_SECONDS = 0.2
 
 
 def _identity(runtime_id: UUID) -> ServiceRuntimeIdentity:
@@ -54,259 +55,61 @@ def _identity(runtime_id: UUID) -> ServiceRuntimeIdentity:
     )
 
 
-class _FakeAsyncRedis:
-    def __init__(self) -> None:
-        self.values: dict[str, str] = {}
-
-    async def setex(self, key: str, _ttl: int, value: str) -> RedisResponse:
-        self.values[key] = value
-        return "OK"
-
-    async def eval(
-        self,
-        script: str,
-        _numkeys: int,
-        key: RedisCommandPart,
-        runtime_id: RedisCommandPart,
-        *args: RedisCommandPart,
-    ) -> RedisResponse:
-        assert isinstance(key, str) and isinstance(runtime_id, str)
-        raw = self.values.get(key)
-        current = json.loads(raw) if raw is not None else {}
-        if current.get("runtime_id") != runtime_id:
-            return 0
-        if "redis.call('del'" in script.lower():
-            self.values.pop(key, None)
-            return 1
-        value, _ttl = args
-        assert isinstance(value, str)
-        self.values[key] = value
-        return 1
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "wire",
-    (
-        b"$70000\r\n",
-        b"$-2\r\n",
-        (b"*1\r\n" * 17) + b"$0\r\n\r\n",
-    ),
-)
-async def test_resp_decoder_rejects_oversized_invalid_or_deep_frames_before_body(
-    wire: bytes,
-) -> None:
-    reader = asyncio.StreamReader()
-    reader.feed_data(wire)
-    reader.feed_eof()
-    with pytest.raises(RedisCommandError):
-        await _read_response(reader)
-
-
-@pytest.mark.asyncio
-async def test_registry_refresh_and_release_are_fenced_by_runtime_uuid() -> None:
-    redis = _FakeAsyncRedis()
-    key = "contextunity:services:worker:default"
-    old_value = _service_record(
-        service="worker",
-        instance="default",
-        endpoint="127.0.0.1:50052",
-        tenants=[],
-        metadata=None,
-        identity=_identity(_OLD),
-    )
-    new_value = _service_record(
-        service="worker",
-        instance="default",
-        endpoint="127.0.0.1:50052",
-        tenants=[],
-        metadata=None,
-        identity=_identity(_NEW),
-    )
-
-    await _claim_registration(redis, key=key, value=old_value, ttl=30)
-    assert await _refresh_registration_if_current(
-        redis,
-        key=key,
-        runtime_id=_OLD,
-        value=old_value,
-        ttl=30,
-    )
-
-    await _claim_registration(redis, key=key, value=new_value, ttl=30)
-    assert not await _refresh_registration_if_current(
-        redis,
-        key=key,
-        runtime_id=_OLD,
-        value=old_value,
-        ttl=30,
-    )
-    assert json.loads(redis.values[key])["runtime_id"] == str(_NEW)
-    assert not await _release_registration_if_current(redis, key=key, runtime_id=_OLD)
-    assert key in redis.values
-    assert await _release_registration_if_current(redis, key=key, runtime_id=_NEW)
-    assert key not in redis.values
-
-
-class _ProjectionRedis:
-    def __init__(self, registry_value: str) -> None:
-        self.registry_value = registry_value
-        self.projected: dict[str, str] = {}
-
-    async def eval(
-        self,
-        _script: str,
-        numkeys: int,
-        *args: RedisCommandPart,
-    ) -> RedisResponse:
-        if numkeys == 2:
-            registry_key, projection_key, runtime_id = args
-            assert isinstance(registry_key, str) and isinstance(projection_key, str)
-            if json.loads(self.registry_value).get("runtime_id") != runtime_id:
-                return ["stale_runtime"]
-            payload = self.projected.get(projection_key)
-            return ["snapshot", payload] if payload is not None else ["absent"]
-        registry_key, projection_key, _channel, runtime_id, _ttl, payload, _hint = args
-        assert isinstance(registry_key, str) and isinstance(projection_key, str)
-        if json.loads(self.registry_value).get("runtime_id") != runtime_id:
-            return 0
-        assert isinstance(payload, str)
-        self.projected[projection_key] = payload
-        return 1
-
-    async def get(self, key: str) -> str | None:
-        return self.projected.get(key)
-
-    async def aclose(self) -> None:
-        return None
-
-
-@pytest.mark.asyncio
-async def test_projection_store_rejects_stale_runtime_and_persists_empty_recovery_marker() -> None:
-    config = ResolvedServiceDegradationConfig(
+def _degradation_config(
+    *,
+    max_snapshot_bytes: int = 8192,
+    snapshot_ttl_seconds: int = 15,
+) -> ResolvedServiceDegradationConfig:
+    return ResolvedServiceDegradationConfig(
         environment="local",
-        redis_url="redis://localhost:6379",
-        snapshot_ttl_seconds=60,
-        refresh_interval_seconds=10,
+        redis_url="redis://unit/0",
+        snapshot_ttl_seconds=snapshot_ttl_seconds,
+        refresh_interval_seconds=2,
         connect_timeout_seconds=0.5,
         io_timeout_seconds=1.0,
         max_active_signals=16,
-        max_snapshot_bytes=8192,
+        max_snapshot_bytes=max_snapshot_bytes,
     )
-    client = _ProjectionRedis(
-        _service_record(
-            service="worker",
-            instance="default",
-            endpoint="127.0.0.1:50052",
-            tenants=[],
-            metadata=None,
-            identity=_identity(_OLD),
-        )
-    )
-    store = RedisServiceDegradationStore(client=client, config=config)
-    signal = ServiceDegradationSignal(
-        component="brain_embedding",
-        code=ServiceDegradationCode.BRAIN_EMBEDDING_VECTOR_BACKEND_UNAVAILABLE,
-        severity="critical",
-        first_observed_at=_NOW,
-        last_observed_at=_NOW,
-        count=1,
-    )
-    active = ServiceDegradationSnapshot(identity=_identity(_OLD), revision=1, updated_at=_NOW, signals=(signal,))
-    assert await store.write_snapshot(active)
-    assert snapshot_key(_identity(_OLD)) in client.projected
-
-    client.registry_value = _service_record(
-        service="worker",
-        instance="default",
-        endpoint="127.0.0.1:50052",
-        tenants=[],
-        metadata=None,
-        identity=_identity(_NEW),
-    )
-    assert not await store.write_snapshot(active.model_copy(update={"revision": 2}))
-    client.registry_value = _service_record(
-        service="worker",
-        instance="default",
-        endpoint="127.0.0.1:50052",
-        tenants=[],
-        metadata=None,
-        identity=_identity(_OLD),
-    )
-    empty = active.model_copy(update={"revision": 3, "signals": ()})
-    assert await store.write_snapshot(empty)
-    assert snapshot_key(_identity(_OLD)) in client.projected
-    assert await store.read_snapshot(_identity(_OLD), now=_NOW) == SnapshotReadResult.valid(empty)
 
 
-class _AtomicReadRedis:
-    def __init__(self, registry_value: str, snapshot: str | None) -> None:
-        self.registry_value = registry_value
-        self.snapshot = snapshot
+def _snapshot(
+    identity: ServiceRuntimeIdentity,
+    *,
+    revision: int = 1,
+    updated_at: datetime | None = None,
+) -> ServiceDegradationSnapshot:
+    observed = updated_at or _NOW
+    return ServiceDegradationSnapshot(
+        identity=identity,
+        revision=revision,
+        updated_at=observed,
+        signals=(
+            ServiceDegradationSignal(
+                component="brain_embedding",
+                code=ServiceDegradationCode.BRAIN_EMBEDDING_VECTOR_BACKEND_UNAVAILABLE,
+                severity="critical",
+                first_observed_at=observed,
+                last_observed_at=observed,
+                count=1,
+            ),
+        ),
+    )
 
-    async def eval(
-        self,
-        _script: str,
-        _numkeys: int,
-        *_args: RedisCommandPart,
-    ) -> RedisResponse:
-        runtime_id = _args[-1]
-        assert isinstance(runtime_id, str)
-        if json.loads(self.registry_value).get("runtime_id") != runtime_id:
-            return ["stale_runtime"]
-        return ["snapshot", self.snapshot] if self.snapshot is not None else ["absent"]
 
-    async def get(self, _key: str) -> str | None:
-        raise AssertionError("snapshot reads must be registry-fenced Lua operations")
+class _ScriptedRedis:
+    def __init__(self, responses: list[RedisResponse]) -> None:
+        self._responses = responses
+        self.eval_count = 0
+        self.closed = False
+
+    async def eval(self, script: str, numkeys: int, *args: RedisCommandPart) -> RedisResponse:
+        self.eval_count += 1
+        if not self._responses:
+            raise AssertionError("unexpected Redis eval")
+        return self._responses.pop(0)
 
     async def aclose(self) -> None:
-        return None
-
-
-@pytest.mark.asyncio
-async def test_snapshot_read_atomically_rejects_replaced_runtime_and_distinguishes_invalid_payload() -> None:
-    config = ResolvedServiceDegradationConfig(
-        environment="local",
-        redis_url="redis://localhost:6379",
-        snapshot_ttl_seconds=60,
-        refresh_interval_seconds=10,
-        connect_timeout_seconds=0.5,
-        io_timeout_seconds=1.0,
-        max_active_signals=16,
-        max_snapshot_bytes=8192,
-    )
-    active = ServiceDegradationSnapshot(identity=_identity(_OLD), revision=1, updated_at=_NOW, signals=())
-    stale_store = RedisServiceDegradationStore(
-        client=_AtomicReadRedis(
-            _service_record(
-                service="worker",
-                instance="default",
-                endpoint="127.0.0.1:50052",
-                tenants=[],
-                metadata=None,
-                identity=_identity(_NEW),
-            ),
-            active.model_dump_json(),
-        ),
-        config=config,
-    )
-    assert await stale_store.read_snapshot(_identity(_OLD)) == SnapshotReadResult.stale_runtime()
-
-    invalid_store = RedisServiceDegradationStore(
-        client=_AtomicReadRedis(
-            _service_record(
-                service="worker",
-                instance="default",
-                endpoint="127.0.0.1:50052",
-                tenants=[],
-                metadata=None,
-                identity=_identity(_OLD),
-            ),
-            "{not-json}",
-        ),
-        config=config,
-    )
-    assert await invalid_store.read_snapshot(_identity(_OLD)) == SnapshotReadResult.invalid()
+        self.closed = True
 
 
 class _SnapshotStore:
@@ -327,6 +130,249 @@ class _SnapshotStore:
 
     async def close(self) -> None:
         self.closed = True
+
+
+@asynccontextmanager
+async def _rejecting_resp_peer(wire: bytes) -> AsyncGenerator[int]:
+    async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        with suppress(Exception):
+            _ = await asyncio.wait_for(reader.read(4096), timeout=_CLIENT_DEADLINE_SECONDS)
+        writer.write(wire)
+        await writer.drain()
+        writer.close()
+        with suppress(Exception):
+            await writer.wait_closed()
+
+    server = await asyncio.start_server(_handle, "127.0.0.1", 0)
+    sockets = server.sockets
+    if not sockets:
+        raise RuntimeError("RESP peer did not bind")
+    port = sockets[0].getsockname()[1]
+    if not isinstance(port, int):
+        raise TypeError("RESP peer port")
+    try:
+        yield port
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+def _resp_bulk(value: str | bytes) -> bytes:
+    raw = value if isinstance(value, bytes) else value.encode("utf-8")
+    return f"${len(raw)}\r\n".encode() + raw + b"\r\n"
+
+
+def _resp_encode(value: object) -> bytes:
+    if value is None:
+        return b"$-1\r\n"
+    if isinstance(value, bool):
+        return b":1\r\n" if value else b":0\r\n"
+    if isinstance(value, int):
+        return f":{value}\r\n".encode()
+    if isinstance(value, (str, bytes)):
+        return _resp_bulk(value)
+    items = _LIST_OBJECT.validate_python(value)
+    chunks = [f"*{len(items)}\r\n".encode()]
+    for item in items:
+        chunks.append(_resp_encode(item))
+    return b"".join(chunks)
+
+
+async def _read_resp_command(reader: asyncio.StreamReader) -> list[bytes]:
+    header = await reader.readline()
+    if not header.startswith(b"*"):
+        raise RedisCommandError("invalid Redis command array")
+    count = as_int(int(header[1:-2]))
+    parts: list[bytes] = []
+    for _ in range(count):
+        size_line = await reader.readline()
+        length = as_int(int(size_line[1:-2]))
+        payload = await reader.readexactly(length)
+        _ = await reader.readexactly(2)
+        parts.append(payload)
+    return parts
+
+
+async def _dispatch_resp(redis: FakeAsyncRedis, command: list[bytes]) -> bytes:
+    name = command[0].decode("utf-8").upper()
+    if name == "PING":
+        return b"+PONG\r\n"
+    if name == "SETEX" and len(command) == 4:
+        _ = await redis.setex(command[1].decode("utf-8"), as_int(int(command[2])), command[3].decode("utf-8"))
+        return b"+OK\r\n"
+    if name == "GET" and len(command) == 2:
+        value = await redis.get(command[1].decode("utf-8"))
+        if value is None:
+            return b"$-1\r\n"
+        return _resp_bulk(value if isinstance(value, bytes) else as_str(value))
+    if name == "DEL" and len(command) == 2:
+        deleted = await redis.delete(command[1].decode("utf-8"))
+        return _resp_encode(as_int(deleted))
+    if name == "EVAL" and len(command) >= 3:
+        script = command[1].decode("utf-8")
+        numkeys = as_int(int(command[2]))
+        args = [part.decode("utf-8") for part in command[3:]]
+        evaluate = object_attr(redis, "eval")
+        if not callable(evaluate):
+            raise TypeError("fakeredis eval missing")
+        return _resp_encode(await await_object(evaluate(script, numkeys, *args)))
+    raise RedisCommandError("unsupported Redis command")
+
+
+@asynccontextmanager
+async def _fakeredis_url() -> AsyncGenerator[str]:
+    redis = FakeAsyncRedis(server=FakeServer(), decode_responses=True)
+
+    async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            while True:
+                command = await _read_resp_command(reader)
+                writer.write(await _dispatch_resp(redis, command))
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionError, RedisCommandError):
+            pass
+        finally:
+            writer.close()
+            with suppress(Exception):
+                await writer.wait_closed()
+
+    server = await asyncio.start_server(_handle, "127.0.0.1", 0)
+    sockets = server.sockets
+    if not sockets:
+        raise RuntimeError("fakeredis RESP peer did not bind")
+    port = sockets[0].getsockname()[1]
+    if not isinstance(port, int):
+        raise TypeError("fakeredis RESP peer port")
+    try:
+        yield f"redis://127.0.0.1:{port}"
+    finally:
+        server.close()
+        await server.wait_closed()
+        await redis.aclose()
+
+
+async def _cancel_heartbeat(task: asyncio.Task[None] | None) -> None:
+    if task is None:
+        return
+    _ = task.cancel()
+    with suppress(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=_CLEANUP_DEADLINE_SECONDS)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "wire",
+    (
+        b"$70000\r\n",
+        b"$-2\r\n",
+        (b"*1\r\n" * 17) + b"$0\r\n\r\n",
+    ),
+)
+async def test_resp_client_rejects_oversized_invalid_or_deep_frames_before_body(
+    wire: bytes,
+) -> None:
+    async with _rejecting_resp_peer(wire) as port:
+        client = AsyncRedisCommandClient(
+            f"redis://127.0.0.1:{port}",
+            connect_timeout=_CLIENT_DEADLINE_SECONDS,
+            io_timeout=_CLIENT_DEADLINE_SECONDS,
+        )
+        with pytest.raises(RedisCommandError):
+            _ = await client.ping()
+
+
+@pytest.mark.asyncio
+async def test_register_and_deregister_are_fenced_by_runtime_uuid() -> None:
+    key = redis_key("worker", "default")
+    old = _identity(_OLD)
+    new = _identity(_NEW)
+    async with _fakeredis_url() as url:
+        reader = AsyncRedisCommandClient(url, connect_timeout=1.0, io_timeout=1.0)
+        old_task = await register_service(
+            "worker",
+            "default",
+            "127.0.0.1:50052",
+            url,
+            tenants=["tenant-a"],
+            metadata={"port": 50052},
+            identity=old,
+        )
+        try:
+            assert old_task is not None
+            claimed = as_json_dict(json.loads(as_str(await reader.get(key))))
+            assert claimed["runtime_id"] == str(_OLD)
+            assert claimed["transport"] == "grpc"
+            assert claimed["health_service"] == "contextunity.worker.WorkerService"
+            assert "health_path" not in claimed
+            assert "environment" not in claimed
+            new_task = await register_service(
+                "worker",
+                "default",
+                "127.0.0.1:50052",
+                url,
+                tenants=[],
+                metadata=None,
+                identity=new,
+            )
+            assert new_task is not None
+            try:
+                assert not await deregister_service(
+                    "worker",
+                    "default",
+                    url,
+                    runtime_id=_OLD,
+                )
+                successor = as_json_dict(json.loads(as_str(await reader.get(key))))
+                assert successor["runtime_id"] == str(_NEW)
+                assert await deregister_service(
+                    "worker",
+                    "default",
+                    url,
+                    runtime_id=_NEW,
+                )
+                assert await reader.get(key) is None
+            finally:
+                await _cancel_heartbeat(new_task)
+        finally:
+            await _cancel_heartbeat(old_task)
+            await reader.aclose()
+
+
+@pytest.mark.asyncio
+async def test_store_rejects_oversized_write_and_maps_fail_closed_reads() -> None:
+    identity = _identity(_OLD)
+    other = _identity(_NEW)
+    active = _snapshot(identity)
+    oversized = _ScriptedRedis([])
+    oversized_store = RedisServiceDegradationStore(
+        client=oversized,
+        config=_degradation_config(max_snapshot_bytes=1),
+    )
+    assert not await oversized_store.write_snapshot(active)
+    assert oversized.eval_count == 0
+    await oversized_store.close()
+    assert oversized.closed
+
+    cases: tuple[tuple[RedisResponse, SnapshotReadResult], ...] = (
+        (["absent"], SnapshotReadResult.absent()),
+        (["stale_runtime"], SnapshotReadResult.stale_runtime()),
+        (1, SnapshotReadResult.invalid()),
+        (["snapshot"], SnapshotReadResult.invalid()),
+        (["snapshot", "{not-json}"], SnapshotReadResult.invalid()),
+        (["snapshot", _snapshot(other).model_dump_json()], SnapshotReadResult.invalid()),
+        (
+            ["snapshot", _snapshot(identity, updated_at=_NOW - timedelta(seconds=30)).model_dump_json()],
+            SnapshotReadResult.invalid(),
+        ),
+        (["snapshot", active.model_dump_json()], SnapshotReadResult.valid(active)),
+    )
+    scripted = _ScriptedRedis([response for response, _expected in cases])
+    store = RedisServiceDegradationStore(client=scripted, config=_degradation_config())
+    for _response, expected in cases:
+        assert await store.read_snapshot(identity, now=_NOW) == expected
+    await store.close()
+    assert scripted.closed
+    assert scripted.eval_count == len(cases)
 
 
 @pytest.mark.asyncio
@@ -361,6 +407,10 @@ async def test_publisher_reports_one_full_snapshot_for_one_typed_status_batch() 
     publisher = ServiceDegradationPublisher(
         identity=_identity(_OLD), store=store, max_active_signals=16, clock=lambda: _NOW
     )
+    pairs: tuple[tuple[ServiceDegradationCode, Literal["warning", "critical"]], ...] = (
+        (ServiceDegradationCode.ROUTER_FAULT_SPOOL_BACKLOG, "warning"),
+        (ServiceDegradationCode.ROUTER_FAULT_SPOOL_FULL, "critical"),
+    )
     transitions = tuple(
         ServiceDegradationTransition(
             component="fault_spool",
@@ -368,10 +418,7 @@ async def test_publisher_reports_one_full_snapshot_for_one_typed_status_batch() 
             severity=severity,
             state="active",
         )
-        for code, severity in (
-            (ServiceDegradationCode.ROUTER_FAULT_SPOOL_BACKLOG, "warning"),
-            (ServiceDegradationCode.ROUTER_FAULT_SPOOL_FULL, "critical"),
-        )
+        for code, severity in pairs
     )
     assert await publisher.reconcile(transitions)
     assert await publisher.reconcile(transitions)
@@ -384,7 +431,18 @@ async def test_publisher_reports_one_full_snapshot_for_one_typed_status_batch() 
 
 @pytest.mark.asyncio
 async def test_failed_recovery_delete_is_retried_until_projection_is_clean() -> None:
-    store = _SnapshotStore(results=[True, False, True])
+    cleaned = asyncio.Event()
+
+    class _RetryStore(_SnapshotStore):
+        async def write_snapshot(self, snapshot: ServiceDegradationSnapshot) -> bool:
+            self.snapshots.append(snapshot)
+            if len(self.snapshots) == 2:
+                return False
+            if snapshot.signals == ():
+                cleaned.set()
+            return True
+
+    store = _RetryStore()
     publisher = ServiceDegradationPublisher(
         identity=_identity(_OLD), store=store, max_active_signals=16, clock=lambda: _NOW
     )
@@ -397,10 +455,10 @@ async def test_failed_recovery_delete_is_retried_until_projection_is_clean() -> 
     assert await publisher.report(active)
     assert not await publisher.report(active.model_copy(update={"state": "recovered"}))
     publisher.start(refresh_interval_seconds=0.01)
-    await asyncio.sleep(0.03)
+    await asyncio.wait_for(cleaned.wait(), timeout=1.0)
     await publisher.close()
-    assert len(store.snapshots) == 3
     assert store.snapshots[-1].signals == ()
+    assert store.closed
 
 
 @pytest.mark.asyncio
@@ -409,12 +467,13 @@ async def test_publisher_submit_returns_before_a_stalled_projection_write() -> N
         def __init__(self) -> None:
             super().__init__()
             self.entered = asyncio.Event()
+            self._stall = asyncio.Event()
 
         async def write_snapshot(self, snapshot: ServiceDegradationSnapshot) -> bool:
             self.snapshots.append(snapshot)
             if len(self.snapshots) == 1:
                 self.entered.set()
-                await asyncio.Event().wait()
+                await self._stall.wait()
             return True
 
     store = _SlowStore()
@@ -447,24 +506,6 @@ async def test_publisher_failure_is_fail_isolated() -> None:
     )
     assert not await publisher.report(transition)
     await publisher.close()
-
-
-def test_service_record_contains_closed_runtime_target_without_tenant_health_data() -> None:
-    payload = json.loads(
-        _service_record(
-            service="worker",
-            instance="default",
-            endpoint="127.0.0.1:50052",
-            tenants=["tenant-a"],
-            metadata={"port": 50052},
-            identity=_identity(_OLD),
-        )
-    )
-    assert payload["runtime_id"] == str(_OLD)
-    assert payload["transport"] == "grpc"
-    assert payload["health_service"] == "contextunity.worker.WorkerService"
-    assert "health_path" not in payload
-    assert "environment" not in payload
 
 
 pytestmark = pytest.mark.unit

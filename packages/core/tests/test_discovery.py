@@ -1,205 +1,204 @@
-"""Tests for contextunity.core.discovery module."""
+"""Public discover_services seam: tenant filter, malformed skip, isolated get failure."""
 
 from __future__ import annotations
 
+import fnmatch
 import json
-from unittest.mock import patch
 
 import pytest
-from contextunity.core.discovery import (
-    ServiceInfo,
-    _redis_key,
-)
+from contextunity.core.config import ServiceConfigRegistry, SharedConfig, reset_core_config
+from contextunity.core.config.models import RedisConfig
+from contextunity.core.discovery import discover_endpoints, discover_services
+from contextunity.core.types import JsonDict, JsonValue
+
+pytestmark = pytest.mark.unit
 
 
-class TestServiceInfo:
-    """Test ServiceInfo dataclass."""
+class FakeSyncRedis:
+    """In-memory Redis stand-in at the SyncRedisClient network boundary."""
 
-    def test_basic_creation(self):
-        info = ServiceInfo(
+    def __init__(self, data: dict[str, str]) -> None:
+        self._data = data
+        self.closed = False
+
+    def __call__(self, url: str) -> FakeSyncRedis:
+        _ = url
+        return self
+
+    def get(self, key: str) -> str | None:
+        return self._data.get(key)
+
+    def keys(self, pattern: str) -> list[str]:
+        return [key for key in self._data if fnmatch.fnmatch(key, pattern)]
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FailingGetRedis(FakeSyncRedis):
+    def get(self, key: str) -> str | None:
+        if key.endswith(":broken"):
+            raise ConnectionError("one key failed")
+        return super().get(key)
+
+
+class _FailingConnectRedis:
+    def __init__(self, url: str) -> None:
+        raise ConnectionError(f"redis unavailable: {url}")
+
+
+def _record(
+    *,
+    service: str,
+    instance: str,
+    endpoint: str,
+    tenants: list[str],
+    extra: JsonDict | None = None,
+) -> str:
+    tenant_values: list[JsonValue] = list(tenants)
+    payload: JsonDict = {
+        "endpoint": endpoint,
+        "service": service,
+        "instance": instance,
+        "tenants": tenant_values,
+    }
+    if extra:
+        payload.update(extra)
+    return json.dumps(payload)
+
+
+def _install_redis(monkeypatch: pytest.MonkeyPatch, client: object) -> None:
+    monkeypatch.setattr("contextunity.core.discovery.services.SyncRedisClient", client)
+
+
+@pytest.fixture
+def registry() -> dict[str, str]:
+    queues: list[JsonValue] = ["harvest", "gardener"]
+    extra: JsonDict = {"queues": queues}
+    return {
+        "contextunity:services:brain:shared": _record(
             service="brain",
             instance="shared",
             endpoint="localhost:50051",
-        )
-        assert info.service == "brain"
-        assert info.instance == "shared"
-        assert info.endpoint == "localhost:50051"
-        assert info.metadata == {}
-        assert info.tenants == []
-
-    def test_with_metadata(self):
-        info = ServiceInfo(
-            service="worker",
-            instance="default",
-            endpoint="localhost:7233",
-            metadata={"queues": ["harvest", "gardener"]},
-        )
-        assert info.metadata["queues"] == ["harvest", "gardener"]
-
-    def test_serves_tenant_shared(self):
-        """Shared service (empty tenants) serves all tenants."""
-        info = ServiceInfo(service="brain", instance="shared", endpoint="localhost:50051")
-        assert info.serves_tenant("tenant_b") is True
-        assert info.serves_tenant("tenant_a") is True
-        assert info.serves_tenant("any") is True
-
-    def test_serves_tenant_scoped(self):
-        """Scoped service only serves listed tenants."""
-        info = ServiceInfo(
+            tenants=[],
+        ),
+        "contextunity:services:brain:tenant_a": _record(
             service="brain",
             instance="tenant_a",
             endpoint="localhost:50053",
             tenants=["tenant_a"],
-        )
-        assert info.serves_tenant("tenant_a") is True
-        assert info.serves_tenant("tenant_b") is False
-
-    def test_serves_tenant_multi(self):
-        """Service serving multiple tenants."""
-        info = ServiceInfo(
+        ),
+        "contextunity:services:brain:multi": _record(
             service="brain",
-            instance="shared",
-            endpoint="localhost:50051",
+            instance="multi",
+            endpoint="localhost:50054",
             tenants=["tenant_b", "tenant_c"],
-        )
-        assert info.serves_tenant("tenant_b") is True
-        assert info.serves_tenant("tenant_c") is True
-        assert info.serves_tenant("tenant_a") is False
-
-
-class TestRedisKey:
-    """Test key formatting."""
-
-    def test_default_prefix(self):
-        key = _redis_key("brain", "shared")
-        assert key == "contextunity:services:brain:shared"
-
-
-class FakeRedisDict:
-    """In-memory Redis fake to kill mutants that bypass mock structural checks."""
-
-    def __init__(self, data=None):
-        self._data = data or {}
-
-    def get(self, key: str) -> str | bytes | None:
-        return self._data.get(key)
-
-    def set(self, key: str, value: str | bytes, **kwargs) -> bool:
-        self._data[key] = value
-        return True
-
-    def keys(self, pattern: str) -> list[str]:
-        import re
-
-        # Convert redis glob '*pattern*' to regex '.*pattern.*'
-        regex = pattern.replace("*", ".*")
-        return [k for k in self._data.keys() if re.match(regex, k)]
-
-    def close(self):
-        pass
+        ),
+        "contextunity:services:router:default": _record(
+            service="router",
+            instance="default",
+            endpoint="localhost:50050",
+            tenants=[],
+        ),
+        "contextunity:services:worker:default": _record(
+            service="worker",
+            instance="default",
+            endpoint="localhost:7233",
+            tenants=[],
+            extra=extra,
+        ),
+        "contextunity:services:brain:broken": "not-json",
+        "contextunity:services:brain:not-object": "[]",
+        "contextunity:services:brain:empty": "",
+        "contextunity:services:brain:bad-runtime": _record(
+            service="brain",
+            instance="bad-runtime",
+            endpoint="localhost:50999",
+            tenants=[],
+            extra={"runtime_id": "not-a-uuid"},
+        ),
+    }
 
 
 class TestDiscoverServices:
-    """Strong structural tests for discover_services using FakeRedisDict."""
+    @pytest.mark.parametrize(
+        ("tenant_id", "expected_instances"),
+        [
+            ("tenant_a", {"shared", "tenant_a"}),
+            ("tenant_b", {"shared", "multi"}),
+        ],
+    )
+    def test_discover_brain_for_tenant(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        registry: dict[str, str],
+        tenant_id: str,
+        expected_instances: set[str],
+    ) -> None:
+        _install_redis(monkeypatch, FakeSyncRedis(registry))
+        result = discover_services("brain", tenant_id=tenant_id, redis_url="redis://fake")
+        assert {service.instance for service in result} == expected_instances
+        assert all(item.service == "brain" for item in result)
 
-    @pytest.fixture
-    def fake_redis(self):
-        return FakeRedisDict(
+    def test_discover_all_service_types(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        registry: dict[str, str],
+    ) -> None:
+        _install_redis(monkeypatch, FakeSyncRedis(registry))
+        result = discover_services(redis_url="redis://fake")
+        by_service = {item.service: item for item in result}
+        assert set(by_service) == {"brain", "router", "worker"}
+        instances = {item.instance for item in result}
+        assert instances == {
+            "shared",
+            "tenant_a",
+            "multi",
+            "default",
+        }
+        assert "broken" not in instances
+        assert "not-object" not in instances
+        assert "empty" not in instances
+        assert "bad-runtime" not in instances
+        assert len(result) == 5
+        worker = by_service["worker"]
+        assert worker.endpoint == "localhost:7233"
+        assert worker.metadata["queues"] == ["harvest", "gardener"]
+        assert worker.tenants == []
+        assert discover_endpoints("worker", redis_url="redis://fake") == {"default": "localhost:7233"}
+
+    def test_discovery_isolates_one_get_failure_and_always_closes_client(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        fake = _FailingGetRedis(
             {
-                "contextunity:services:brain:shared": json.dumps(
-                    {
-                        "endpoint": "localhost:50051",
-                        "service": "brain",
-                        "instance": "shared",
-                        "tenants": [],
-                    }
+                "contextunity:services:brain:broken": "ignored",
+                "contextunity:services:brain:healthy": _record(
+                    service="brain",
+                    instance="healthy",
+                    endpoint="localhost:50051",
+                    tenants=[],
                 ),
-                "contextunity:services:brain:tenant_a": json.dumps(
-                    {
-                        "endpoint": "localhost:50053",
-                        "service": "brain",
-                        "instance": "tenant_a",
-                        "tenants": ["tenant_a"],
-                    }
-                ),
-                "contextunity:services:router:default": json.dumps(
-                    {
-                        "endpoint": "localhost:50050",
-                        "service": "router",
-                        "instance": "default",
-                        "tenants": [],
-                    }
-                ),
-                "contextunity:services:brain:broken": "not-json",
             }
         )
-
-    def test_discover_brain_for_tenant_a(self, fake_redis):
-        """tenant_a sees shared + its own scoped instances, but nothing else."""
-        from contextunity.core.discovery import discover_services
-
-        with patch("redis.from_url", return_value=fake_redis):
-            result = discover_services("brain", tenant_id="tenant_a", redis_url="redis://fake")
-
-        assert len(result) == 2
-        instances = {s.instance for s in result}
-        assert instances == {"shared", "tenant_a"}
-
-    def test_discover_brain_for_tenant_b(self, fake_redis):
-        """tenant_b only sees shared, since tenant_a's is scoped."""
-        from contextunity.core.discovery import discover_services
-
-        with patch("redis.from_url", return_value=fake_redis):
-            result = discover_services("brain", tenant_id="tenant_b", redis_url="redis://fake")
-
-        assert len(result) == 1
-        assert result[0].instance == "shared"
-
-    def test_discover_all_service_types(self, fake_redis):
-        """Without service_type, all types are discovered."""
-        from contextunity.core.discovery import discover_services
-
-        with patch("redis.from_url", return_value=fake_redis):
-            result = discover_services(redis_url="redis://fake")
-
-        services = {s.service for s in result}
-        assert services == {"brain", "router"}
-        # broken JSON instance is skipped silently
-        assert len(result) == 3
-
-    def test_discovery_isolates_one_get_failure_and_always_closes_client(self):
-        from contextunity.core.discovery import discover_services
-
-        class _FailingGetRedis(FakeRedisDict):
-            def __init__(self) -> None:
-                super().__init__(
-                    {
-                        "contextunity:services:brain:broken": "ignored",
-                        "contextunity:services:brain:healthy": json.dumps(
-                            {
-                                "endpoint": "localhost:50051",
-                                "service": "brain",
-                                "instance": "healthy",
-                                "tenants": [],
-                            }
-                        ),
-                    }
-                )
-                self.closed = False
-
-            def get(self, key: str) -> str | bytes | None:
-                if key.endswith(":broken"):
-                    raise ConnectionError("one key failed")
-                return super().get(key)
-
-            def close(self) -> None:
-                self.closed = True
-
-        fake = _FailingGetRedis()
-        with patch("redis.from_url", return_value=fake):
-            result = discover_services("brain", redis_url="redis://fake")
+        _install_redis(monkeypatch, fake)
+        result = discover_services("brain", redis_url="redis://fake")
         assert [service.instance for service in result] == ["healthy"]
-        assert fake.closed
+        assert fake.closed is True
 
+    def test_discover_services_returns_empty_when_redis_unconfigured(self) -> None:
+        reset_core_config()
+        config = SharedConfig(redis=RedisConfig(enabled=False))
+        try:
+            ServiceConfigRegistry[SharedConfig](lambda: config).set(config)
+            assert discover_services("brain") == []
+        finally:
+            reset_core_config()
 
-pytestmark = pytest.mark.unit
+    def test_discover_services_returns_empty_on_client_connect_failure(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _install_redis(monkeypatch, _FailingConnectRedis)
+        assert discover_services("brain", redis_url="redis://fake") == []
