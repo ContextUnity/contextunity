@@ -10,13 +10,17 @@ import subprocess
 import sys
 import time
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from contextunity.core.types import JsonDict, is_json_dict
-from support.worker_authority_brain_server import unavailable_embedding_capability_server
+
+from .worker_authority_brain_server import (
+    document_ingest_lifecycle_server,
+    unavailable_embedding_capability_server,
+)
 
 if TYPE_CHECKING:
     from contextunity.forge.workspace.identity import LocalWorkspace
@@ -37,6 +41,21 @@ class WorkerLockReleaseObservation:
     """Neutral snapshot of the canonical worker lock after termination."""
 
     state: Literal["present_released", "present_held", "missing"]
+
+
+class _WorkerPopenKwargs(TypedDict, total=False):
+    """Platform-dependent worker-launch options."""
+
+    pass_fds: tuple[int, ...]
+
+
+def worker_popen_kwargs(readiness_fd: int | None) -> _WorkerPopenKwargs:
+    """Return only Popen options supported by the requested readiness lane."""
+    if readiness_fd is None:
+        return {}
+    if os.name != "posix":
+        raise RuntimeError("worker readiness file descriptors require POSIX")
+    return {"pass_fds": (readiness_fd,)}
 
 
 def wait_for_live_worker_lock(
@@ -177,10 +196,13 @@ def mcp_owned_worker(
     runtime_dir: Path,
     *,
     ignore_term: bool = False,
+    block_embedding_capability: bool = False,
     readiness_fd: int | None = None,
-) -> Generator[
-    tuple[LocalWorkspace, subprocess.Popen[bytes], str, str, Path, Path], None, None
-]:
+    blocking_document_ingest: bool = False,
+    controlled_document_ingest: bool = False,
+    terminal_document_ingest_failure: bool = False,
+    defer_start: bool = False,
+) -> Generator[tuple[LocalWorkspace, subprocess.Popen[bytes], str, str, Path, Path], None, None]:
     """Start an MCP-owned worker with runtime state and a bearer token."""
     from contextunity.cli.local import mcp_brain_contract, mcp_brain_state
     from contextunity.cli.local.forge import mint_local_forge_docs_service_bearer
@@ -192,20 +214,27 @@ def mcp_owned_worker(
     workspace_root = Path.cwd()
     workspace = resolve_workspace_root(workspace_root, cache_root=cache_root)
     repository = ForgeJobRepository(workspace.cache_dir / "forge-jobs.sqlite3")
-    job = repository.enqueue(
-        workspace_id=workspace.workspace_id,
-        kind="workspace.code_map.refresh.v1",
-        resource_key=workspace.workspace_id,
-        revision="mcp-authority-regression",
-        payload={},
-        policy=EnqueuePolicy(quiet_delay_seconds=30, max_delay_seconds=30),
-    )
+    if blocking_document_ingest or controlled_document_ingest:
+        from contextunity.forge.documentation.jobs import enqueue_doc_refresh_job
+
+        job = enqueue_doc_refresh_job(
+            paths=["docs/testing/test-failure-recovery.md"],
+            workspace=workspace,
+        )
+    else:
+        job = repository.enqueue(
+            workspace_id=workspace.workspace_id,
+            kind="workspace.code_map.refresh.v1",
+            resource_key=workspace.workspace_id,
+            revision="mcp-authority-regression",
+            payload={},
+            policy=EnqueuePolicy(quiet_delay_seconds=30, max_delay_seconds=30),
+        )
     start = runtime_dir / "start"
     runtime_dir.mkdir(parents=True, exist_ok=True)
     runtime_dir.chmod(0o700)
-    state_path = mcp_brain_state.runtime_state_path(
-        "127.0.0.1:50151", runtime_dir=runtime_dir
-    )
+    endpoint = "127.0.0.1:50151"
+    state_path = mcp_brain_state.runtime_state_path(endpoint, runtime_dir=runtime_dir)
     worker_contract = local_mcp_forge_worker_fingerprint()
     write_contract = mcp_brain_contract.runtime_write_contract_fingerprint()
     env = {
@@ -218,6 +247,8 @@ def mcp_owned_worker(
             platform_secret="authority-test-secret"
         ),
         "CU_FORGE_LOCAL_MCP_RUNTIME_STATE": str(state_path),
+        "CU_FORGE_LOCAL_MCP_RUNTIME_DIR": str(runtime_dir),
+        "CU_FORGE_LOCAL_MCP_EXPECTED_ENDPOINT": endpoint,
         "CU_FORGE_LOCAL_MCP_LEASE_ID": "authority-lease",
         "CU_FORGE_LOCAL_MCP_WRITE_ENABLED": "1",
         "CU_FORGE_LOCAL_MCP_WORKER_CONTRACT": worker_contract,
@@ -235,12 +266,27 @@ def mcp_owned_worker(
         "os.execv(sys.executable, [sys.executable, '-m', "
         "'contextunity.cli.local.forge_jobs_worker'])\n"
     )
-    with unavailable_embedding_capability_server(runtime_dir) as (
-        brain_url,
-        embedding_started,
-        embedding_observation,
+    brain_server: AbstractContextManager[tuple[str, Path, Path]]
+    if controlled_document_ingest:
+        brain_server = document_ingest_lifecycle_server(
+            runtime_dir,
+            terminal_failure=terminal_document_ingest_failure,
+        )
+    else:
+        brain_server = unavailable_embedding_capability_server(
+            runtime_dir,
+            block_document_ingest=blocking_document_ingest,
+            block_embedding_capability=block_embedding_capability,
+        )
+    with (
+        brain_server as (
+            brain_url,
+            embedding_started,
+            embedding_observation,
+        )
     ):
         env["CU_BRAIN_GRPC_URL"] = brain_url
+        popen_kwargs = worker_popen_kwargs(readiness_fd)
         process = subprocess.Popen(
             [sys.executable, "-c", wrapper, str(start)],
             cwd=workspace_root,
@@ -248,46 +294,47 @@ def mcp_owned_worker(
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             start_new_session=True,
-            pass_fds=() if readiness_fd is None else (readiness_fd,),
+            **popen_kwargs,
         )
         try:
             profile: mcp_brain_contract.OperationalProfile = {
-            "global_limit": 12,
-            "heavy_limit": 2,
-            "long_poll_limit": 4,
-            "code_map_refresh_quiet_delay_ms": 300,
-            "code_map_refresh_max_delay_ms": 2000,
-            "jobs_idle_poll_ms": 100,
-            "code_map_cache_reuse_enabled": False,
-        }
-            identity = process_identity(process.pid)
-            state: mcp_brain_contract.RuntimeState = {
-            "schema": mcp_brain_contract.STATE_SCHEMA,
-            "endpoint": "127.0.0.1:50151",
-            "fingerprint": write_contract,
-            "capacity": {
                 "global_limit": 12,
                 "heavy_limit": 2,
                 "long_poll_limit": 4,
-            },
-            "operational_profile": profile,
-            "pid": process.pid,
-            "process_identity": identity,
-            "leases": {
-                "authority-lease": {
-                    "pid": process.pid,
-                    "process_identity": identity,
-                    "client_name": "authority-test",
-                    "write_contract": write_contract,
-                    "worker_contract": worker_contract,
-                    "acquired_order": 1,
-                }
-            },
-            "lease_sequence": 1,
-        }
+                "code_map_refresh_quiet_delay_ms": 300,
+                "code_map_refresh_max_delay_ms": 2000,
+                "jobs_idle_poll_ms": 100,
+                "code_map_cache_reuse_enabled": False,
+            }
+            identity = process_identity(process.pid)
+            state: mcp_brain_contract.RuntimeState = {
+                "schema": mcp_brain_contract.STATE_SCHEMA,
+                "endpoint": "127.0.0.1:50151",
+                "fingerprint": write_contract,
+                "capacity": {
+                    "global_limit": 12,
+                    "heavy_limit": 2,
+                    "long_poll_limit": 4,
+                },
+                "operational_profile": profile,
+                "pid": process.pid,
+                "process_identity": identity,
+                "leases": {
+                    "authority-lease": {
+                        "pid": process.pid,
+                        "process_identity": identity,
+                        "client_name": "authority-test",
+                        "write_contract": write_contract,
+                        "worker_contract": worker_contract,
+                        "acquired_order": 1,
+                    }
+                },
+                "lease_sequence": 1,
+            }
             mcp_brain_state.write_state(state_path, state)
             start.parent.mkdir(parents=True, exist_ok=True)
-            start.write_text("start", encoding="utf-8")
+            if not defer_start:
+                start.write_text("start", encoding="utf-8")
             yield (
                 workspace,
                 process,

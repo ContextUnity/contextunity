@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 import tarfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 
 import pytest
 
@@ -26,6 +27,26 @@ _PATCH_TARGETS: Final = (
     "contextunity.forge.workspace.removal_proof.run_git",
 )
 _REGISTRY: dict[str, CanonicalGit] = {}
+
+
+class RunGit(Protocol):
+    """Production Git callback shape patched by the isolated test seam."""
+
+    def __call__(
+        self,
+        root: Path,
+        *args: str,
+        max_output_bytes: int = 4 * 1024 * 1024,
+        timeout_seconds: float = 10,
+        check: Callable[[], None] | None = None,
+    ) -> bytes: ...
+
+
+class GitPatchModule(Protocol):
+    """Module surface whose Git callback is replaced for this test fixture."""
+
+    @property
+    def run_git(self) -> RunGit: ...
 
 
 def _posix(root: Path, path: Path) -> str:
@@ -48,6 +69,8 @@ class CanonicalGit:
     head_tree: dict[str, bytes] = field(default_factory=dict)
     index: dict[str, bytes] = field(default_factory=dict)
     commits: dict[str, dict[str, bytes]] = field(default_factory=dict)
+    _real_run_git: RunGit = field(init=False, repr=False)
+    _patch_modules: tuple[GitPatchModule, ...] = field(init=False, repr=False)
 
     @classmethod
     def bind(cls, root: Path, monkeypatch: pytest.MonkeyPatch) -> CanonicalGit:
@@ -55,8 +78,20 @@ class CanonicalGit:
         (git.root / ".git").mkdir(exist_ok=True)
         git.commits[git.head] = {}
 
-        def runner(path: Path, *args: str, **kwargs: object) -> bytes:
-            return git.run(Path(path), *args, **kwargs)
+        def runner(
+            root: Path,
+            *args: str,
+            max_output_bytes: int = 4 * 1024 * 1024,
+            timeout_seconds: float = 10,
+            check: Callable[[], None] | None = None,
+        ) -> bytes:
+            return git.run(
+                root,
+                *args,
+                max_output_bytes=max_output_bytes,
+                timeout_seconds=timeout_seconds,
+                check=check,
+            )
 
         from contextunity.forge.workspace import (
             checkpoint_admission,
@@ -118,9 +153,11 @@ class CanonicalGit:
         """Give a child process a real Git dir without inheriting GIT_DIR."""
         import subprocess
 
-        from contextunity.forge.workspace.workspace_git import _git_environment
-
-        env = _git_environment()
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in {"GIT_DIR", "GIT_WORK_TREE"}
+        }
         subprocess.run(
             ["git", "init", "-q"],
             cwd=self.root,

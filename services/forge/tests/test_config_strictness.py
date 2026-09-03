@@ -12,18 +12,18 @@ from pydantic import ValidationError
 from contextunity.forge.config import ForgeConfig, load_config
 
 _EXAMPLE_PATH = Path(__file__).parents[1]
-_NEW_FORGE_SETTINGS = {
+_NEW_FORGE_SETTINGS: dict[str, int | bool] = {
     "mcp_capacity_global": 12,
-    "mcp_capacity_heavy": 2,
+    "mcp_capacity_heavy": 5,
     "mcp_capacity_long_poll": 4,
     "code_map_refresh_quiet_delay_ms": 300,
     "code_map_refresh_max_delay_ms": 2000,
     "jobs_idle_poll_ms": 100,
     "code_map_cache_reuse_enabled": False,
 }
-_NEW_FORGE_ENV = {
+_NEW_FORGE_ENV: dict[str, str] = {
     "CU_FORGE_MCP_CAPACITY_GLOBAL": "12",
-    "CU_FORGE_MCP_CAPACITY_HEAVY": "2",
+    "CU_FORGE_MCP_CAPACITY_HEAVY": "5",
     "CU_FORGE_MCP_CAPACITY_LONG_POLL": "4",
     "CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS": "300",
     "CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS": "2000",
@@ -31,6 +31,29 @@ _NEW_FORGE_ENV = {
     "CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED": "false",
 }
 _ExampleMutation = Callable[[str], str]
+_ConfigField = Callable[[ForgeConfig], int | bool]
+_CodeMapEnvironmentCase = tuple[str, _ConfigField, str, int | bool]
+_CODE_MAP_ENVIRONMENT_CASES: tuple[_CodeMapEnvironmentCase, ...] = (
+    (
+        "CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS",
+        lambda config: config.code_map_refresh_quiet_delay_ms,
+        "701",
+        701,
+    ),
+    (
+        "CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS",
+        lambda config: config.code_map_refresh_max_delay_ms,
+        "2901",
+        2901,
+    ),
+    ("CU_FORGE_JOBS_IDLE_POLL_MS", lambda config: config.jobs_idle_poll_ms, "175", 175),
+    (
+        "CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED",
+        lambda config: config.code_map_cache_reuse_enabled,
+        "true",
+        True,
+    ),
+)
 
 
 def _omit_yaml_capacity(content: str) -> str:
@@ -60,8 +83,14 @@ def _example_env_values(content: str) -> dict[str, str]:
     )
 
 
+@pytest.fixture(autouse=True)
+def clear_test_mcp_runtime_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Examples must prove defaults rather than the suite's MCP test namespace."""
+    monkeypatch.delenv("CU_FORGE_MCP_RUNTIME_DIR", raising=False)
+
+
 def _assert_example_settings(config: ForgeConfig) -> None:
-    assert {name: getattr(config, name) for name in _NEW_FORGE_SETTINGS} == _NEW_FORGE_SETTINGS
+    assert config.model_dump(include=set(_NEW_FORGE_SETTINGS)) == _NEW_FORGE_SETTINGS
     assert config.mcp_runtime_dir == ForgeConfig().mcp_runtime_dir
 
 
@@ -165,11 +194,11 @@ def test_canonical_workspace_config_precedes_legacy_aliases(
     assert config.workspace_cache_root == "/tmp/contextunity-workspaces"
 
 
-def test_mcp_capacity_defaults_and_environment_resolution(
+def mcp_case_capacity_defaults_and_environment_resolution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     defaults = ForgeConfig()
-    assert (defaults.mcp_capacity_global, defaults.mcp_capacity_heavy) == (12, 2)
+    assert (defaults.mcp_capacity_global, defaults.mcp_capacity_heavy) == (12, 5)
     assert defaults.mcp_capacity_long_poll == 4
 
     monkeypatch.setenv("CU_FORGE_MCP_RUNTIME_DIR", "/tmp/forge-capacity")
@@ -183,17 +212,12 @@ def test_mcp_capacity_defaults_and_environment_resolution(
 
 
 @pytest.mark.parametrize(
-    ("environment", "field", "value", "expected"),
-    (
-        ("CU_FORGE_CODE_MAP_REFRESH_QUIET_DELAY_MS", "code_map_refresh_quiet_delay_ms", "701", 701),
-        ("CU_FORGE_CODE_MAP_REFRESH_MAX_DELAY_MS", "code_map_refresh_max_delay_ms", "2901", 2901),
-        ("CU_FORGE_JOBS_IDLE_POLL_MS", "jobs_idle_poll_ms", "175", 175),
-        ("CU_FORGE_CODE_MAP_CACHE_REUSE_ENABLED", "code_map_cache_reuse_enabled", "true", True),
-    ),
+    ("environment", "field_access", "value", "expected"),
+    _CODE_MAP_ENVIRONMENT_CASES,
 )
 def test_production_loader_maps_each_nondefault_code_map_environment_value(
     environment: str,
-    field: str,
+    field_access: _ConfigField,
     value: str,
     expected: int | bool,
     monkeypatch: pytest.MonkeyPatch,
@@ -202,7 +226,7 @@ def test_production_loader_maps_each_nondefault_code_map_environment_value(
 
     config = load_config()
 
-    assert getattr(config, field) == expected
+    assert field_access(config) == expected
 
 
 @pytest.mark.parametrize(
@@ -217,7 +241,7 @@ def test_production_loader_maps_each_nondefault_code_map_environment_value(
         {"mcp_runtime_dir": "~/runtime"},
     ],
 )
-def test_mcp_capacity_rejects_out_of_range_or_contradictory_values(
+def mcp_case_capacity_rejects_out_of_range_or_contradictory_values(
     values: dict[str, object],
 ) -> None:
     with pytest.raises(ValidationError):

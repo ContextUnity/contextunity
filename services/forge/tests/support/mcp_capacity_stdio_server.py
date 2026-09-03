@@ -44,7 +44,10 @@ async def _hold(call_id: str, ready_dir: str, release_path: str) -> dict[str, st
     ready.mkdir(mode=0o700, parents=True, exist_ok=True)
     (ready / call_id).write_text(call_id, encoding="utf-8")
     release = Path(release_path)
+    death_path = os.environ.get("CU_FORGE_MCP_CAPACITY_TEST_DEATH_PATH")
     while not release.exists():
+        if death_path is not None and Path(death_path).exists():
+            os._exit(23)
         await asyncio.sleep(0.01)
     return {"call_id": call_id}
 

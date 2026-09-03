@@ -1,0 +1,5 @@
+from test_forge_auth_login import (
+    mcp_case_bearer_never_authenticates_dashboard,
+)
+
+test_mcp_bearer_never_authenticates_dashboard = mcp_case_bearer_never_authenticates_dashboard

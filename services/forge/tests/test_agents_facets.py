@@ -5,6 +5,7 @@ from __future__ import annotations
 from grid_view_spec.types.filters_v2 import GridViewFilters
 from grid_view_spec.types.json import JsonObject
 
+from contextunity.forge.dashboard.context_types import AgentsListContext
 from contextunity.forge.dashboard.pages.specs import build_agents_spec, filter_agent_rows
 
 
@@ -32,14 +33,14 @@ def test_filter_agent_rows_exclude_own() -> None:
 
 
 def test_build_agents_spec_facet_counts() -> None:
-    ctx = {
-        "active_nav": "agents",
-        "agents": [],
-        "tenants": ["t1", "t2"],
-        "tenant_filter": "",
-        "status_filter": "active",
-    }
-    spec = build_agents_spec(ctx, rows=_rows())  # type: ignore[arg-type]
+    ctx = AgentsListContext(
+        active_nav="agents",
+        agents=[],
+        tenants=["t1", "t2"],
+        tenant_filter="",
+        status_filter="active",
+    )
+    spec = build_agents_spec(ctx, rows=_rows())
     filters = next(b for b in spec.blocks if isinstance(b, GridViewFilters))
     assert filters.facets is True
     tenant_f = next(f for f in filters.schema if f.param == "tenant")

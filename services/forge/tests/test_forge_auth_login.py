@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import Generator
 
 import pytest
-from contextunity.core.config import reset_core_config
+from contextunity.core.config import SharedSecurityConfig, reset_core_config
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.operator_auth import mint_local_operator_token
 from contextunity.core.signing import reset_signing_backend
@@ -30,7 +31,7 @@ def client() -> TestClient:
 
 
 @pytest.fixture(autouse=True)
-def _reset_forge_config(monkeypatch: pytest.MonkeyPatch) -> None:
+def reset_forge_config(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
     async def index_context(*, tenant_id: str) -> dict[str, object]:
         del tenant_id
         return {"total_agents": 0, "traces_per_hour_json": "[]"}
@@ -39,9 +40,13 @@ def _reset_forge_config(monkeypatch: pytest.MonkeyPatch) -> None:
         "contextunity.forge.dashboard.routes.index_context",
         index_context,
     )
+
+    def skip_load_dotenv_chain(*, max_parents: int = 8) -> None:
+        del max_parents
+
     monkeypatch.setattr(
         "contextunity.core.config.factory.load_dotenv_chain",
-        lambda **_kwargs: None,
+        skip_load_dotenv_chain,
     )
     monkeypatch.delenv("CU_FORGE_BOOTSTRAP_BEARER", raising=False)
     monkeypatch.setenv("CU_PLATFORM_SECRET", TEST_SECRET)
@@ -55,7 +60,7 @@ def _reset_forge_config(monkeypatch: pytest.MonkeyPatch) -> None:
     set_config(
         ForgeConfig(
             local_mode=True,
-            security={"platform_secret": TEST_SECRET},
+            security=SharedSecurityConfig(platform_secret=TEST_SECRET),
         )
     )
     reset_signing_backend()
@@ -105,7 +110,10 @@ def test_cli_activated_local_shield_accepts_platform_bearer_without_fallback(
         ForgeConfig(
             local_mode=True,
             shield_url="shield.local:50054",
-            security={"platform_secret": TEST_SECRET, "project_secret": "bootstrap-secret"},
+            security=SharedSecurityConfig(
+                platform_secret=TEST_SECRET,
+                project_secret="bootstrap-secret",
+            ),
         )
     )
 
@@ -150,7 +158,8 @@ def test_unauthenticated_api_returns_json_401(client: TestClient) -> None:
 def test_login_page_is_public(client: TestClient) -> None:
     resp = client.get("/login/", follow_redirects=False)
     assert resp.status_code == 200
-    assert "Sign in" in resp.text
+    assert '<form method="post" action="/login/"' in resp.text
+    assert '<textarea name="token"' in resp.text
 
 
 def test_paste_token_login(
@@ -161,14 +170,16 @@ def test_paste_token_login(
     login = client.post(
         "/login/",
         data={"token": bearer, "next": "/"},
-        follow_redirects=True,
+        follow_redirects=False,
     )
-    assert login.status_code != 401
+    assert login.status_code == 302
+    assert login.headers["location"] == "/"
+    assert client.cookies.get("session") is not None
     home = client.get("/", headers={"Accept": "text/html"})
-    assert home.status_code != 401
+    assert home.status_code == 200
 
 
-def test_mcp_bearer_never_authenticates_dashboard(
+def mcp_case_bearer_never_authenticates_dashboard(
     monkeypatch: pytest.MonkeyPatch,
     client: TestClient,
 ) -> None:

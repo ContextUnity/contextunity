@@ -61,6 +61,7 @@ def test_upsert_and_get_all_fields(tmp_path: Path) -> None:
     assert fetched.last_activity == activity_time
     assert fetched.error_count == 2
     assert fetched.request_count == 100
+    assert store.get("test-agent-1", tenant_id="other-tenant") is None
 
     store.close()
 
@@ -95,6 +96,7 @@ def test_upsert_preserves_created_at_but_updates_updated_at(
     # created_at should be unchanged
     assert created_at_2 == created_at_1
     # updated_at should be different (later)
+    assert updated_at_2 is not None
     assert updated_at_2 > updated_at_1
     assert stored2.agent_name == "Updated Name"
 
@@ -134,13 +136,16 @@ def test_list_filters_by_tenant_id(tmp_path: Path) -> None:
 
     # Filter by tenant-1
     results = store.list(tenant_id="tenant-1")
-    assert len(results) == 2
-    assert all(r.tenant_id == "tenant-1" for r in results)
+    assert [(record.agent_id, record.agent_name) for record in results] == [
+        ("agent-t1-1", "Agent T1-1"),
+        ("agent-t1-2", "Agent T1-2"),
+    ]
 
     # Filter by tenant-2
     results = store.list(tenant_id="tenant-2")
-    assert len(results) == 1
-    assert results[0].tenant_id == "tenant-2"
+    assert [(record.agent_id, record.agent_name) for record in results] == [
+        ("agent-t2-1", "Agent T2-1"),
+    ]
 
     store.close()
 
@@ -188,34 +193,6 @@ def test_list_filters_by_status(tmp_path: Path) -> None:
     store.close()
 
 
-def test_list_no_filters_returns_all(tmp_path: Path) -> None:
-    """Test list with no filters returns all agents."""
-    db_path = tmp_path / "test.db"
-    store = AgentStore(db_path)
-
-    store.upsert(
-        AgentRecord(
-            agent_id="a1",
-            agent_name="Agent 1",
-            agent_type="webhook",
-            tenant_id="t1",
-        )
-    )
-    store.upsert(
-        AgentRecord(
-            agent_id="a2",
-            agent_name="Agent 2",
-            agent_type="webhook",
-            tenant_id="t2",
-        )
-    )
-
-    results = store.list()
-    assert len(results) == 2
-
-    store.close()
-
-
 def test_list_limit_and_offset(tmp_path: Path) -> None:
     """Test list with limit and offset."""
     db_path = tmp_path / "test.db"
@@ -233,15 +210,51 @@ def test_list_limit_and_offset(tmp_path: Path) -> None:
 
     # Test limit
     results = store.list(limit=2)
-    assert len(results) == 2
+    assert [(record.agent_id, record.agent_name) for record in results] == [
+        ("agent-0", "Agent 0"),
+        ("agent-1", "Agent 1"),
+    ]
 
     # Test offset
     results = store.list(limit=2, offset=2)
-    assert len(results) == 2
+    assert [(record.agent_id, record.agent_name) for record in results] == [
+        ("agent-2", "Agent 2"),
+        ("agent-3", "Agent 3"),
+    ]
 
     # Test limit + offset
     all_results = store.list()
     assert len(all_results) == 5
+
+    store.close()
+
+
+def test_list_orders_duplicate_tenant_and_name_by_agent_id_across_pages(
+    tmp_path: Path,
+) -> None:
+    """List duplicate tenant/name records in stable agent-ID order across pages."""
+    store = AgentStore(tmp_path / "test.db")
+
+    for agent_id in ("agent-z", "agent-a", "agent-m"):
+        store.upsert(
+            AgentRecord(
+                agent_id=agent_id,
+                agent_name="Duplicate Agent",
+                agent_type="webhook",
+                tenant_id="tenant-duplicate",
+            )
+        )
+
+    first_page = store.list(tenant_id="tenant-duplicate", limit=2)
+    second_page = store.list(tenant_id="tenant-duplicate", limit=2, offset=2)
+
+    assert [(record.agent_id, record.agent_name) for record in first_page] == [
+        ("agent-a", "Duplicate Agent"),
+        ("agent-m", "Duplicate Agent"),
+    ]
+    assert [(record.agent_id, record.agent_name) for record in second_page] == [
+        ("agent-z", "Duplicate Agent"),
+    ]
 
     store.close()
 
@@ -388,6 +401,7 @@ def test_tenants_returns_sorted_distinct_non_null(tmp_path: Path) -> None:
 
     tenants = store.tenants()
     assert tenants == ["apple", "zebra"]
+    assert store.tenants(tenant_id="apple") == ["apple"]
 
     store.close()
 
