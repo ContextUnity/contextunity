@@ -72,6 +72,12 @@ staticfiles/
 # Agent tooling caches
 .lean-ctx/
 .pi-subagents/
+
+# RAG runtime SQLite databases
+/extensions/rag/data/sessions.db
+/extensions/rag/data/users.db
+/extensions/rag/data/bookmarks.db
+
 scratch.py
 # Mutation testing
 # Mutation testing
