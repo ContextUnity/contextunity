@@ -111,6 +111,11 @@ class SqlitePrefs:
             )
             self._conn.commit()
 
+    def close(self) -> None:
+        """Release the preference database connection at host shutdown."""
+        with self._lock:
+            self._conn.close()
+
 
 _default_prefs: SqlitePrefs | None = None
 _prefs_lock = threading.Lock()
@@ -126,6 +131,16 @@ def default_sqlite_prefs() -> SqlitePrefs:
             db_path = get_config().data_path / "grid_prefs.sqlite"
             _default_prefs = SqlitePrefs(db_path)
         return _default_prefs
+
+
+def close_default_sqlite_prefs() -> None:
+    """Close and clear the process-global preference store."""
+    global _default_prefs
+    with _prefs_lock:
+        prefs = _default_prefs
+        _default_prefs = None
+    if prefs is not None:
+        prefs.close()
 
 
 class ForgeGridViewHost(StarletteGridViewHost):
@@ -196,4 +211,8 @@ class ForgeGridViewHost(StarletteGridViewHost):
         return str(token.token_id)
 
 
-__all__ = ["ForgeGridViewHost", "SqlitePrefs", "default_sqlite_prefs"]
+__all__ = [
+    "ForgeGridViewHost",
+    "SqlitePrefs",
+    "default_sqlite_prefs",
+]

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-SCHEMA_VERSION = "8"
+SCHEMA_VERSION = "1"
 
 SCHEMA = """
 CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE files (
     path TEXT PRIMARY KEY, digest TEXT NOT NULL, language TEXT NOT NULL,
-    is_test INTEGER NOT NULL, generated INTEGER NOT NULL
+    is_test INTEGER NOT NULL, generated INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL DEFAULT 0, ctime_ns INTEGER NOT NULL DEFAULT 0,
+    size INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE file_extractions (
     path TEXT PRIMARY KEY,

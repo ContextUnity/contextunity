@@ -143,7 +143,7 @@
                     if (!Array.isArray(raw) || raw.length === 0) return;
 
                     // Provenance is always a flat list of strings now:
-                    // ["*user", ">agent:nszu", "node:planner", "federated_tool:medical_sql:execute", "node:verifier", ...]
+                    // ["*user", ">agent:acme", "node:planner", "federated_tool:medical_sql:execute", "node:verifier", ...]
                     const steps = raw.map(s => typeof s === 'string' ? s.replace(/^>/, '') : String(s));
 
                     function escapeHtml(s) {

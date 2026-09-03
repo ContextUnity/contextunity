@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import uuid
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Literal, Protocol, TypedDict
 
@@ -184,6 +185,7 @@ async def delete_source(
     *,
     claim: ClaimedJob,
     repository: ForgeJobRepository,
+    effect_authority: Callable[[], None] | None = None,
 ) -> None:
     """Delete one previously receipted source with the recorded Brain revision."""
     _require_deleted_source_absent(workspace, source_path)
@@ -215,6 +217,8 @@ async def delete_source(
     _require_deleted_source_absent(workspace, source_path)
     try:
         async with ingestion.open_brain_for_refresh() as brain:
+            if effect_authority is not None:
+                effect_authority()
             result = await brain.delete_document(
                 command=DeleteCellSourceCommand(
                     operation_id=operation_id,
@@ -235,6 +239,8 @@ async def delete_source(
         or result.previous_revision_id != uuid.UUID(active["revision_id"])
     ):
         raise ForgeJobHandlerError("invalid_document_lifecycle_delete_result", retryable=False)
+    if effect_authority is not None:
+        effect_authority()
     repository.record_document_lifecycle_receipt(
         claim,
         receipt={
@@ -261,6 +267,7 @@ async def upsert(
     claim: ClaimedJob,
     repository: ForgeJobRepository,
     ingest_document: DocumentIngestFunction,
+    effect_authority: Callable[[], None] | None = None,
 ) -> None:
     """Create, replace, or reactivate one source and persist only accepted results."""
     config = ingestion.get_config()
@@ -320,6 +327,8 @@ async def upsert(
     repository.assert_claim_active(claim)
     try:
         async with ingestion.open_brain_for_refresh() as brain:
+            if effect_authority is not None:
+                effect_authority()
             result = await ingest_document(
                 doc={
                     "rel_path": operation["source_path"],
@@ -356,6 +365,8 @@ async def upsert(
         or (previous is not None and str(result.source_id) != previous["source_id"])
     ):
         raise ForgeJobHandlerError("invalid_document_lifecycle_result", retryable=False)
+    if effect_authority is not None:
+        effect_authority()
     repository.record_document_lifecycle_receipt(
         claim,
         receipt={

@@ -117,7 +117,7 @@ class ForgeConfig(ServiceConfig):
         description="Maximum aggregate in-flight Forge MCP tool calls",
     )
     mcp_capacity_heavy: int = Field(
-        default=2,
+        default=5,
         ge=1,
         le=64,
         description="Maximum in-flight subprocess or static-proof MCP tool calls",

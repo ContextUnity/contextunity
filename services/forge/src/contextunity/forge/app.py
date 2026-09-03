@@ -33,6 +33,7 @@ from starlette.staticfiles import StaticFiles
 from contextunity.forge.auth.login import login_routes
 from contextunity.forge.auth.middleware import ForgeAuthMiddleware
 from contextunity.forge.config import get_config
+from contextunity.forge.dashboard.host import close_default_sqlite_prefs
 from contextunity.forge.dashboard.routes import routes as dashboard_routes
 
 logger = get_contextunit_logger(__name__)
@@ -103,6 +104,7 @@ async def lifespan(_app: Starlette) -> AsyncGenerator[None, None]:
         from contextunity.forge.auth.session_store import reset_forge_session_store
 
         reset_forge_session_store()
+        close_default_sqlite_prefs()
         try:
             if publisher is not None:
                 try:

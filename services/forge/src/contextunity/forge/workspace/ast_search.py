@@ -165,8 +165,9 @@ def _parse_ast_match(
         raise LocalEvidenceInvariantError("ast-grep returned a non-object match")
     raw_file = _json_text(raw.get("file"), field="file")
     resolved = Path(raw_file).resolve()
+    snapshot_root = snapshot.root.resolve()
     try:
-        relative = resolved.relative_to(snapshot.root).as_posix()
+        relative = resolved.relative_to(snapshot_root).as_posix()
     except ValueError as error:
         raise LocalEvidenceInvariantError(
             "ast-grep returned a match outside its bounded source snapshot"
@@ -250,7 +251,15 @@ def ast_grep_search(
 
     check = require_workspace_request_remaining
     check()
-    requested_paths = paths or ["packages", "services", "extensions"]
+    requested_paths = (
+        paths
+        if paths is not None
+        else [
+            root
+            for root in ("packages", "services", "extensions")
+            if (workspace.root / root).is_dir()
+        ]
+    )
     if len(requested_paths) > _MAX_AST_PATHS:
         raise LocalEvidenceInvalidArgumentError(f"ast-grep accepts at most {_MAX_AST_PATHS} paths")
     source_paths, normalized_requests = _ast_source_paths(
@@ -300,6 +309,8 @@ def ast_grep_search(
             cwd=snapshot.root,
             timeout_seconds=timeout_seconds,
             check=check,
+            stdout_line_limit=limit + 1,
+            pass_fds=snapshot.inherited_fds,
         )
         matches: list[AstGrepMatch] = []
         truncated = False

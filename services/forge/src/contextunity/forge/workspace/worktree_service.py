@@ -193,6 +193,7 @@ def _purge_workspace(workspace_id: str) -> WorktreePurgeResponse:
         target = _purge_target(record)
         target["fenced_cache_dir"] = str(worker_fence.directory_path)
         target["fenced_cache_fd"] = worker_fence.directory_fd
+
         def revalidate_target() -> None:
             try:
                 worker_fence.assert_directory(Path(target["cache_dir"]))

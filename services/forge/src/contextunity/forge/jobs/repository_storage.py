@@ -19,6 +19,12 @@ from .repository_contract import (
     MAX_EVENTS,
     MAX_TERMINAL_JOBS,
 )
+from .store_lock import (
+    SIDECAR_LOCK_NAME,
+    JobStoreLease,
+    job_store_lock,
+    validate_job_store_lease,
+)
 
 _FileIdentity = tuple[int, int]
 _SidecarIdentities = tuple[_FileIdentity | None, _FileIdentity | None]
@@ -27,7 +33,9 @@ _MANIFEST_NAME = "workspace-manifest.json"
 _JOBS_DATABASE_NAME = "forge-jobs.sqlite3"
 
 
-def _store_file_identity(path: Path, *, required: bool) -> _FileIdentity | None:
+def _store_file_identity(
+    path: Path, *, required: bool, allow_multiple_links: bool = False
+) -> _FileIdentity | None:
     """Inspect one store file through a no-follow descriptor before SQLite sees it."""
     flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW
     try:
@@ -44,7 +52,7 @@ def _store_file_identity(path: Path, *, required: bool) -> _FileIdentity | None:
         os.close(descriptor)
     if not stat.S_ISREG(details.st_mode):
         raise ForgeJobStorageError("Forge job storage file is not regular")
-    if details.st_nlink != 1:
+    if details.st_nlink != 1 and not allow_multiple_links:
         raise ForgeJobStorageError("Forge job storage file has multiple links")
     if details.st_uid != os.getuid():
         raise ForgeJobStorageError("Forge job storage has an unexpected owner")
@@ -160,6 +168,7 @@ class RepositoryStorageMixin:
         workspace_id: str | None = None,
         expected_directory_identity: _FileIdentity | None = None,
         bound_directory_fd: int | None = None,
+        store_lease: JobStoreLease | None = None,
     ) -> None:
         self.database = database
         self._database_directory = database.parent
@@ -167,6 +176,7 @@ class RepositoryStorageMixin:
         self._create = create
         self._workspace_id = workspace_id or self._database_directory.name
         self._bound_directory_fd = bound_directory_fd
+        self._store_lease = store_lease
         descriptor = self._open_store_directory()
         try:
             metadata = os.fstat(descriptor)
@@ -238,7 +248,7 @@ class RepositoryStorageMixin:
         wal, shm = self._store_sidecars(self._database_path(directory))
         return (
             self._store_file_identity(wal, required=False),
-            self._store_file_identity(shm, required=False),
+            self._store_file_identity(shm, required=False, allow_multiple_links=True),
         )
 
     def _validate_sidecars(self, directory: int, expected: _SidecarIdentities) -> None:
@@ -247,27 +257,64 @@ class RepositoryStorageMixin:
             raise ForgeJobStorageError("Forge job storage sidecar was replaced")
 
     @contextmanager
+    def _store_fence(self, directory: int, *, exclusive: bool) -> Generator[None]:
+        if self._store_lease is not None:
+            validate_job_store_lease(directory, self._store_lease, require_exclusive=exclusive)
+            yield
+            return
+        with job_store_lock(self._database_directory, exclusive=exclusive, directory_fd=directory):
+            yield
+
+    @contextmanager
+    def _sidecar_fence(self, directory: int) -> Generator[None]:
+        """Serialize only SQLite connection open/close sidecar lifecycle transitions."""
+        with job_store_lock(
+            self._database_directory,
+            exclusive=True,
+            directory_fd=directory,
+            lock_name=SIDECAR_LOCK_NAME,
+        ):
+            yield
+
+    @contextmanager
     def _connect(self) -> Generator[sqlite3.Connection]:
         with self._bound_store_directory() as lock_descriptor:
-            fcntl.flock(lock_descriptor, fcntl.LOCK_SH)
-            expected_database = self._validate_store_files(
-                lock_descriptor, expected_database=self._database_identity
-            )
-            expected_sidecars = self._sidecar_identities(lock_descriptor)
-            connection = sqlite3.connect(self._database_path(lock_descriptor), timeout=10.0)
+            if self._store_lease is None:
+                fcntl.flock(lock_descriptor, fcntl.LOCK_SH)
+            connection: sqlite3.Connection | None = None
+            expected_database: _FileIdentity | None = None
             try:
-                # Keep SQLite inside the descriptor-bound directory, then reject a
-                # visible cache replacement before exposing its connection.
-                self._validate_store_files(lock_descriptor, expected_database=expected_database)
-                self._validate_sidecars(lock_descriptor, expected_sidecars)
-                connection.row_factory = sqlite3.Row
-                connection.execute("PRAGMA foreign_keys=ON")
-                self._validate_store_files(lock_descriptor, expected_database=expected_database)
-                self._validate_sidecars(lock_descriptor, expected_sidecars)
-                with connection:
-                    yield connection
+                with self._sidecar_fence(lock_descriptor):
+                    expected_database = self._validate_store_files(
+                        lock_descriptor, expected_database=self._database_identity
+                    )
+                    expected_sidecars = self._sidecar_identities(lock_descriptor)
+                    connection = sqlite3.connect(self._database_path(lock_descriptor), timeout=10.0)
+                    opened_sidecars = self._sidecar_identities(lock_descriptor)
+                    self._validate_store_files(lock_descriptor, expected_database=expected_database)
+                    self._validate_sidecars(lock_descriptor, expected_sidecars)
+                    connection.row_factory = sqlite3.Row
+                    self._validate_store_files(lock_descriptor, expected_database=expected_database)
+                    self._validate_sidecars(lock_descriptor, opened_sidecars)
+                    connection.execute("PRAGMA foreign_keys=ON")
+                assert connection is not None
+                with self._store_fence(lock_descriptor, exclusive=False):
+                    # SQLite owns WAL/SHM identities after a fenced bootstrap. The
+                    # main database identity remains stable for the operation.
+                    self._validate_store_files(lock_descriptor, expected_database=expected_database)
+                    with connection:
+                        yield connection
+                    self._validate_store_files(lock_descriptor, expected_database=expected_database)
             finally:
-                connection.close()
+                if connection is not None:
+                    with self._sidecar_fence(lock_descriptor):
+                        try:
+                            self._validate_store_files(
+                                lock_descriptor, expected_database=expected_database
+                            )
+                            self._sidecar_identities(lock_descriptor)
+                        finally:
+                            connection.close()
 
     @staticmethod
     def _next_admission_seq(connection: sqlite3.Connection, workspace_id: str) -> int:

@@ -34,15 +34,20 @@ def _parse_prefs_payload(body: bytes) -> _GridSettingsPayload | None:
     grid_id = raw.get("grid_id")
     if isinstance(grid_id, str):
         payload["grid_id"] = grid_id
-    col_presets = raw.get("colPresets")
-    if is_wire_mapping(col_presets):
+    if "colPresets" in raw:
+        col_presets = raw["colPresets"]
+        if not is_wire_mapping(col_presets):
+            return None
         payload["colPresets"] = {str(k): to_json_value(v) for k, v in col_presets.items()}
-    searches = raw.get("searches")
-    if is_object_list(searches):
+    if "searches" in raw:
+        searches = raw["searches"]
+        if not is_object_list(searches):
+            return None
         typed_searches: list[str | int | float | bool | None] = []
         for entry in searches:
-            if isinstance(entry, (str, int, float, bool)) or entry is None:
-                typed_searches.append(entry)
+            if not isinstance(entry, (str, int, float, bool)) and entry is not None:
+                return None
+            typed_searches.append(entry)
         payload["searches"] = typed_searches
     return payload
 

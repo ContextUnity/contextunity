@@ -101,6 +101,10 @@ def enclosing_symbols(
             finally:
                 connection.set_progress_handler(None, 0)
                 request.unbind(connection)
+    except LocalEvidenceQueryTimeoutError:
+        raise
+    except LocalEvidenceUnavailableError:
+        return "stale", "", [None] * len(coordinates)
     except sqlite3.Error as error:
         if deadline.progress():
             raise LocalEvidenceQueryTimeoutError() from error

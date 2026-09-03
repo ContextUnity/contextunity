@@ -46,7 +46,7 @@ class BrainAdminClient:
 
         async with BrainAdminClient() as client:
             tenants = await client.list_tenants()
-            traces = await client.admin_search_traces(tenant_id="nszu", limit=50)
+            traces = await client.admin_search_traces(tenant_id="acme", limit=50)
 
     The client forwards the operator bearer on each call (from env bootstrap
     or the signed HTTP session cookie).
@@ -130,6 +130,9 @@ class BrainAdminClient:
         tenant_id: str | None = None,
         service: str | None = None,
         agent_id: str | None = None,
+        graph_name: str | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
         status: TraceTerminalStatus | str | None = None,
         hours: int | None = None,
         limit: int = 100,
@@ -141,6 +144,9 @@ class BrainAdminClient:
             tenant_id: Required unless session token has ``admin:all``.
             service: Rejected; canonical Trace storage has no service column.
             agent_id: Optional agent filter.
+            graph_name: Optional graph identity filter.
+            user_id: Optional trace-owner identity filter.
+            session_id: Optional session identity filter.
             status: Optional status filter.
             hours: Optional time window (hours back from now).
             limit: Max results (1–1000, default 100).
@@ -156,6 +162,12 @@ class BrainAdminClient:
             payload["tenant_id"] = tenant_id
         if agent_id is not None:
             payload["agent_id"] = agent_id
+        if graph_name is not None:
+            payload["graph_name"] = graph_name
+        if user_id is not None:
+            payload["user_id"] = user_id
+        if session_id is not None:
+            payload["session_id"] = session_id
         if status is not None:
             payload["status"] = validate_trace_terminal_status(status)
         if hours is not None:
@@ -176,24 +188,6 @@ class BrainAdminClient:
         result = await self._call("AdminGetTraceDetails", payload)
         trace = as_json_dict(result.get("trace"))
         return trace or None
-
-    async def get_execution_trace_artifact(
-        self,
-        *,
-        tenant_id: str,
-        project_id: str,
-        artifact_id: str,
-    ) -> JsonDict:
-        """Read one protected model-attempt detail through Brain authority."""
-        result = await self._call(
-            "GetExecutionTraceArtifact",
-            {
-                "tenant_id": tenant_id,
-                "project_id": project_id,
-                "artifact_id": artifact_id,
-            },
-        )
-        return as_json_dict(result)
 
     async def admin_get_system_analytics(
         self,
@@ -280,6 +274,26 @@ class BrainAdminClient:
             payload["tenant_id"] = tenant_id
         result = await self._call("AdminGetSessionTraces", payload)
         return as_json_dict_list(result.get("traces"))
+
+    async def get_execution_trace_artifact(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        user_id: str,
+        artifact_id: str,
+    ) -> JsonDict:
+        """Read one tenant/project/user-scoped protected artifact through Brain RPC."""
+        result = await self._call(
+            "GetExecutionTraceArtifact",
+            {
+                "tenant_id": tenant_id,
+                "project_id": project_id,
+                "user_id": user_id,
+                "artifact_id": artifact_id,
+            },
+        )
+        return as_json_dict(result)
 
     async def query_conversation_history(
         self,

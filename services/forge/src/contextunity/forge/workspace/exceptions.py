@@ -50,8 +50,11 @@ class LocalEvidenceQueryTimeoutError(LocalEvidenceUnavailableError):
     """One bounded local Code Map request exceeded its execution deadline."""
 
     code = "FORGE_LOCAL_EVIDENCE_QUERY_TIMEOUT"
-    message = "Local Code Map query exceeded its execution deadline"
-    remedy = "Retry with a narrower selector, depth, or limit."
+    message = "Forge could not complete this search within its execution budget"
+    remedy = (
+        "Repeat the search. Concurrent workspace searches are queued and the next attempt "
+        "receives a fresh execution budget."
+    )
 
 
 @register_error("FORGE_LOCAL_EVIDENCE_INVARIANT")

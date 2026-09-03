@@ -179,12 +179,18 @@ def code_map_query(
             description="Sandboxed SELECT/WITH query; valid only for analyze.",
         ),
     ] = None,
+    mode: Annotated[
+        Literal["summary", "candidates", "audit"] | None,
+        Field(description="Doctor diagnostic mode; valid only for doctor and defaults to summary."),
+    ] = None,
     refresh: Annotated[
         Literal["auto", "force", "never"],
         Field(
             description=(
                 "Reuse/rebuild policy. Stale auto/force returns status=pending with a durable "
-                "job receipt; doctor+never returns a stale diagnostic."
+                "job receipt; never reads the persisted snapshot without enqueueing and may "
+                "return stale evidence; doctor never checks source currentness and returns "
+                "ready/unchecked when the cache is valid."
             )
         ),
     ] = "auto",
@@ -208,6 +214,7 @@ def code_map_query(
         source_class=source_class,
         cursor=cursor,
         analysis_sql=analysis_sql,
+        mode=mode,
         refresh=refresh,
         enqueue_refresh=_enqueue_code_map_refresh,
     )

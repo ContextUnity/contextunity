@@ -15,6 +15,10 @@ from contextunity.forge.workspace.code_map_query import (
     run_workspace_request,
     run_workspace_request_with_preflight,
 )
+from contextunity.forge.workspace.code_map_request import (
+    TerminalStalePreflight,
+    VerifiedGenerationPreflight,
+)
 from contextunity.forge.workspace.contracts import WorktreeResponse
 
 
@@ -69,24 +73,52 @@ def _workspace_tool(operation: Callable[..., object]) -> Callable[..., object]:
             "code_map_overview",
             "code_map_analyze",
         }:
-            from contextunity.forge.workspace import code_map_verification, service
+            if kwargs.get("refresh") == "never" or kwargs.get("operation") == "doctor":
+                return await run_workspace_request(operation, *args, **kwargs)
+            from contextunity.forge.workspace import (
+                code_map_currentness,
+                code_map_verification,
+                service,
+            )
             from contextunity.forge.workspace.exceptions import (
                 LocalEvidenceQueryTimeoutError,
                 LocalEvidenceUnavailableError,
             )
 
-            async def verify_generation(request: QueryRequest) -> object:
+            async def verify_generation(
+                request: QueryRequest,
+            ) -> VerifiedGenerationPreflight | TerminalStalePreflight:
+                workspace = service.current_workspace()
                 try:
-                    return await code_map_verification.verify(
-                        service.current_workspace(),
+                    generation = await code_map_verification.verify(
+                        workspace,
                         check=request.deadline.require_remaining,
                         request=request,
                     )
                 except LocalEvidenceQueryTimeoutError:
                     raise
-                except (OSError, LocalEvidenceUnavailableError):
-                    # Missing/replaced maps retain the public typed stale/missing projection.
-                    return None
+                except (OSError, LocalEvidenceUnavailableError) as error:
+                    unavailable = (
+                        error
+                        if isinstance(error, LocalEvidenceUnavailableError)
+                        else LocalEvidenceUnavailableError("Unable to capture Code Map freshness")
+                    )
+                    requested_operation = kwargs.get("operation")
+                    result_operation = (
+                        requested_operation
+                        if isinstance(requested_operation, str)
+                        else operation.__name__.removeprefix("code_map_")
+                    )
+                    return TerminalStalePreflight(
+                        code_map_currentness.freshness_unavailable_result(
+                            workspace,
+                            operation=result_operation,
+                            database=code_map_currentness.index_database(workspace),
+                            error=unavailable,
+                            deadline=request.deadline,
+                        )
+                    )
+                return VerifiedGenerationPreflight(generation)
 
             return await run_workspace_request_with_preflight(
                 verify_generation,

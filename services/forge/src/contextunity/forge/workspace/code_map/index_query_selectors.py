@@ -16,9 +16,7 @@ def resolve_selector(
     selector: str,
 ) -> list[str]:
     """Return the bounded selector projection retained for compatibility callers."""
-    candidates, _ = _resolve_selector(
-        connection, selector, candidate_limit=MAX_SELECTOR_CANDIDATES
-    )
+    candidates, _ = _resolve_selector(connection, selector, candidate_limit=MAX_SELECTOR_CANDIDATES)
     return candidates[:MAX_SELECTOR_CANDIDATES]
 
 

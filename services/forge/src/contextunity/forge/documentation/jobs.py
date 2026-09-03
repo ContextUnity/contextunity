@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import uuid
+from collections.abc import Callable
 
 from contextunity.core.types import JsonDict
 
@@ -192,6 +193,7 @@ async def _upsert(
     *,
     claim: ClaimedJob,
     repository: ForgeJobRepository,
+    effect_authority: Callable[[], None] | None = None,
 ) -> None:
     """Compose the execution owner with the production ingest boundary."""
     await _execute_upsert(
@@ -200,6 +202,7 @@ async def _upsert(
         claim=claim,
         repository=repository,
         ingest_document=ingest_discovered_document,
+        effect_authority=effect_authority,
     )
 
 
@@ -207,6 +210,8 @@ def register_documentation_jobs(
     registry: ForgeJobRegistry,
     repository: ForgeJobRepository,
     workspace: LocalWorkspace,
+    *,
+    effect_authority: Callable[[], None] | None = None,
 ) -> None:
     async def handle(claim: ClaimedJob) -> None:
         require_local_mcp_write_contract()
@@ -215,6 +220,8 @@ def register_documentation_jobs(
             json.dumps(operations, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
         try:
+            if effect_authority is not None:
+                effect_authority()
             repository.bind_plan(claim, plan_digest=plan_digest, items_total=len(operations))
         except ForgeJobConflictError as error:
             raise ForgeJobHandlerError("operation_set_changed", retryable=False) from error
@@ -228,10 +235,20 @@ def register_documentation_jobs(
                 repository.assert_claim_active(claim)
                 if operation["operation"] == "delete":
                     await _delete_source(
-                        operation["source_path"], workspace, claim=claim, repository=repository
+                        operation["source_path"],
+                        workspace,
+                        claim=claim,
+                        repository=repository,
+                        effect_authority=effect_authority,
                     )
                 else:
-                    await _upsert(operation, workspace, claim=claim, repository=repository)
+                    await _upsert(
+                        operation,
+                        workspace,
+                        claim=claim,
+                        repository=repository,
+                        effect_authority=effect_authority,
+                    )
                 completed += 1
                 position += 1
             except ForgeJobHandlerError as error:
@@ -242,6 +259,8 @@ def register_documentation_jobs(
                             latest_operations, sort_keys=True, separators=(",", ":")
                         ).encode()
                     ).hexdigest()
+                    if effect_authority is not None:
+                        effect_authority()
                     replacement = repository.replace_with_successor(
                         claim,
                         revision=latest_plan_digest,
@@ -262,6 +281,8 @@ def register_documentation_jobs(
                     raise
                 failed += 1
                 position += 1
+                if effect_authority is not None:
+                    effect_authority()
                 repository.update_progress(
                     claim,
                     items_total=len(operations),
@@ -271,6 +292,8 @@ def register_documentation_jobs(
                 if operation["operation"] == "delete":
                     raise
                 continue
+            if effect_authority is not None:
+                effect_authority()
             repository.update_progress(
                 claim,
                 items_total=len(operations),
@@ -279,12 +302,16 @@ def register_documentation_jobs(
             )
         if failed:
             raise ForgeJobHandlerError("documentation_item_failed", retryable=False)
+        if effect_authority is not None:
+            effect_authority()
         repository.update_progress(
             claim,
             items_total=len(operations),
             items_completed=len(operations),
             items_failed=0,
         )
+        if effect_authority is not None:
+            effect_authority()
         repository.complete(claim, result_code="documentation_updated")
 
     registry.register(DOCS_REFRESH_KIND, handle)

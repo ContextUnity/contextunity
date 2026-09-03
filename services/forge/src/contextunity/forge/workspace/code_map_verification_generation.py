@@ -34,6 +34,14 @@ _Result = TypeVar("_Result")
 _INFLIGHT: dict[str, asyncio.Task[VerifiedGeneration]] = {}
 
 
+def _release_inflight(workspace_id: str, task: asyncio.Task[VerifiedGeneration]) -> None:
+    """Discard a completed shared task even after every caller has stopped waiting."""
+    if _INFLIGHT.get(workspace_id) is task:
+        _INFLIGHT.pop(workspace_id, None)
+    if not task.cancelled():
+        _ = task.exception()
+
+
 class GenerationCapture(Protocol):
     def __call__(
         self, workspace: LocalWorkspace, *, check: Callable[[], None] | None = None
@@ -94,7 +102,9 @@ async def _await_coalesced(
     deadline = request.deadline
     while not task.done():
         deadline.require_remaining()
-        await asyncio.wait({task}, timeout=_COALESCED_WAIT_POLL_SECONDS)
+        await asyncio.wait(
+            {task}, timeout=min(_COALESCED_WAIT_POLL_SECONDS, deadline.remaining_seconds())
+        )
     return await _await_owned(task)
 
 
@@ -113,9 +123,10 @@ async def _verify_shared(
     *,
     capture: GenerationCapture = captured_generation,
     verifier: GenerationVerifier = verify_database,
-    check: Callable[[], None] | None = None,
-    request: QueryRequest | None = None,
 ) -> VerifiedGeneration:
+    """Verify a generation under a task-owned deadline shared by all callers."""
+    request = QueryRequest()
+    check = request.deadline.require_remaining
     directory = open_cache_directory(workspace)
     try:
         reused = await asyncio.to_thread(
@@ -144,16 +155,11 @@ async def _verify_shared(
             )
             if reused is not None:
                 return reused
-            if check is None:
-                validation = asyncio.create_task(
-                    asyncio.to_thread(verifier, workspace, revision, generation)
+            validation = asyncio.create_task(
+                asyncio.to_thread(
+                    verifier, workspace, revision, generation, check=check, request=request
                 )
-            else:
-                validation = asyncio.create_task(
-                    asyncio.to_thread(
-                        verifier, workspace, revision, generation, check=check, request=request
-                    )
-                )
+            )
             verified = await _await_owned(validation)
             final_revision, final_generation = await _call_capture(capture, workspace, check)
             if final_revision != revision or final_generation != generation:
@@ -189,11 +195,12 @@ async def verify(
                 generation,
                 capture=capture,
                 verifier=verifier,
-                check=check,
-                request=request,
             )
         )
         _INFLIGHT[workspace.workspace_id] = task
+        task.add_done_callback(
+            lambda completed: _release_inflight(workspace.workspace_id, completed)
+        )
     try:
         certificate = await _await_coalesced(task, request)
     finally:

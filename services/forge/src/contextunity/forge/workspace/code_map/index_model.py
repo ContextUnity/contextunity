@@ -234,7 +234,7 @@ def corpus_hash(
     return digest.hexdigest()
 
 
-def _eligible_relative_source(relative: str) -> bool:
+def is_eligible_relative_source(relative: str) -> bool:
     path = PurePosixPath(relative)
     return (
         bool(path.parts)
@@ -348,7 +348,7 @@ def worktree_fingerprint(root: Path, *, check: Callable[[], None] | None = None)
             relative = raw_path.decode("utf-8")
         except UnicodeDecodeError as error:
             raise LocalEvidenceUnavailableError("Code Map Git path is not UTF-8") from error
-        if _eligible_relative_source(relative):
+        if is_eligible_relative_source(relative):
             relative_paths.add(relative)
     if len(relative_paths) > MAX_SOURCE_FILES:
         raise LocalEvidenceUnavailableError(

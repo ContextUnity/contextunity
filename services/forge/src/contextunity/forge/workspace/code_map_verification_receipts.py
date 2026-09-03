@@ -306,12 +306,23 @@ def cleanup_receipt_temps(directory: int, *, check: Callable[[], None] | None = 
             examined += 1
             if examined > MAX_TEMP_SCAN or removed >= MAX_TEMP_RECEIPTS:
                 break
-            if entry.name.startswith(TEMP_RECEIPT_PREFIX):
+            if entry.name.startswith(TEMP_RECEIPT_PREFIX) and entry.is_file(follow_symlinks=False):
                 try:
                     os.unlink(entry.name, dir_fd=directory)
                 except FileNotFoundError:
                     pass
-                removed += 1
+                else:
+                    removed += 1
+
+
+def _write_all(descriptor: int, content: bytes) -> None:
+    """Write the complete bounded receipt payload or fail without publication."""
+    offset = 0
+    while offset < len(content):
+        written = os.write(descriptor, content[offset:])
+        if written <= 0:
+            raise OSError("receipt write made no progress")
+        offset += written
 
 
 def publish_receipt(
@@ -341,7 +352,7 @@ def publish_receipt(
         descriptor = open_owned_file(directory, temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
         if check is not None:
             check()
-        os.write(descriptor, payload)
+        _write_all(descriptor, payload)
         os.fsync(descriptor)
         os.close(descriptor)
         descriptor = -1

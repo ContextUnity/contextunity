@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 from collections.abc import Callable, Mapping
+from contextlib import closing
 from pathlib import Path
 
 from contextunity.core.logging import get_contextunit_logger
@@ -40,7 +41,7 @@ def current_corpus_hash(root: Path) -> str:
 
 
 def database_metadata(path: Path, key: str) -> str | None:
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as connection:
+    with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as connection, connection:
         row = connection.execute("SELECT value FROM metadata WHERE key = ?", (key,)).fetchone()
     return str(row[0]) if row is not None else None
 
@@ -230,7 +231,10 @@ def build_validate_and_publish_code_map(
         if result_code not in {"rebuilt", "unchanged"}:
             raise ForgeJobHandlerError("invalid_build_result", retryable=False)
         try:
-            with sqlite3.connect(f"file:{temporary}?mode=rw", uri=True) as connection:
+            with (
+                closing(sqlite3.connect(f"file:{temporary}?mode=rw", uri=True)) as connection,
+                connection,
+            ):
                 validate_staged_code_map(connection, root=root, build_result=result)
         except sqlite3.DatabaseError as error:
             raise ForgeJobHandlerError("invalid_code_map", retryable=False) from error

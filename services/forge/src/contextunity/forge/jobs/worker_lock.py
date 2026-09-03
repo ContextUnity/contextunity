@@ -163,10 +163,14 @@ class ForgeWorkerLock:
     def assert_directory(self, directory: Path) -> None:
         """Reject a pathname that no longer names this fence's cache generation."""
         metadata = os.stat(directory, follow_symlinks=False)
-        if not stat.S_ISDIR(metadata.st_mode) or (
-            metadata.st_dev,
-            metadata.st_ino,
-        ) != self.directory_identity:
+        if (
+            not stat.S_ISDIR(metadata.st_mode)
+            or (
+                metadata.st_dev,
+                metadata.st_ino,
+            )
+            != self.directory_identity
+        ):
             raise OSError(f"Forge worker cache changed after lock admission: {directory}")
 
     def discard(self) -> None:

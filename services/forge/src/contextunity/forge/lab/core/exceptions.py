@@ -32,6 +32,16 @@ class ForgeLabConnectorError(ContextForgeLabError):
     remedy = "Retry after the configured Brain service is ready."
 
 
+@register_error("FORGE_BRAIN_DEPENDENCY_TIMEOUT")
+class ForgeBrainDependencyTimeoutError(ContextForgeLabError):
+    """One bounded Forge MCP Brain interaction exhausted its dependency budget."""
+
+    code = "FORGE_BRAIN_DEPENDENCY_TIMEOUT"
+    message = "Forge could not complete the Brain request within its dependency budget"
+    retryable = True
+    remedy = "Repeat the search."
+
+
 @register_error("FORGE_LAB_INVALID_ARGUMENT")
 class ForgeLabInvalidArgumentError(ContextForgeLabError):
     """A Forge Lab request violated its closed input contract."""

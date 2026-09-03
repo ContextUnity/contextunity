@@ -8,6 +8,7 @@ import os
 import sqlite3
 import threading
 import uuid
+from contextlib import closing
 from pathlib import Path
 
 from contextunity.core.types import JsonDict
@@ -160,14 +161,14 @@ def register_code_map_refresh_job(
                         if abandoned == backup:
                             continue
                         code_map_publication.durably_unlink(abandoned)
-                    if backup.exists():
-                        code_map_publication.restore_backup(backup, target)
                 current = desired_code_map_revision(workspace.root)
                 if current != requested_revision:
                     successor_revision, successor_payload = _successor_request(current, force=force)
                     with publication_lock:
                         if cancelled.is_set():
                             return None
+                        if backup.exists():
+                            code_map_publication.restore_backup(backup, target)
                         repository.replace_with_successor(
                             claim,
                             revision=successor_revision,
@@ -190,7 +191,12 @@ def register_code_map_refresh_job(
                         reference_result = code_map_publication.build_code_map(
                             workspace.root, reference
                         )
-                        with sqlite3.connect(f"file:{target}?mode=rw", uri=True) as connection:
+                        with (
+                            closing(
+                                sqlite3.connect(f"file:{target}?mode=rw", uri=True)
+                            ) as connection,
+                            connection,
+                        ):
                             code_map_publication.validate_staged_code_map(
                                 connection,
                                 root=workspace.root,
@@ -211,6 +217,13 @@ def register_code_map_refresh_job(
                         return None
                     finally:
                         code_map_publication.terminal_cleanup(reference)
+
+                if backup.exists():
+                    with publication_lock:
+                        if cancelled.is_set():
+                            return None
+                        if backup.exists():
+                            code_map_publication.restore_backup(backup, target)
 
                 def publish_guard() -> None:
                     require_local_mcp_write_contract()
@@ -235,7 +248,6 @@ def register_code_map_refresh_job(
                             # pre-publication check and immediately before replacement.
                             if cancelled.is_set():
                                 raise _PublicationCancelled()
-                            repository.assert_claim_active(claim)
                             current_revision = desired_code_map_revision(workspace.root)
                             if current_revision != requested_revision:
                                 raise _PublicationSuperseded(current_revision)
@@ -258,7 +270,6 @@ def register_code_map_refresh_job(
                                 prior_linked = True
                                 code_map_publication.fsync_directory(target.parent)
                             require_local_mcp_write_contract()
-                            repository.assert_claim_active(claim)
                             temporary.replace(target)
                             published = True
                             code_map_publication.fsync_directory(target.parent)

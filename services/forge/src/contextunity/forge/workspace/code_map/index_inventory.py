@@ -6,6 +6,7 @@ import hashlib
 import json
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from functools import cache
 
 from contextunity.core.types import is_json_dict
@@ -51,7 +52,7 @@ def _schema_inventory(
 
 @cache
 def _canonical_schema_inventory() -> tuple[tuple[str, str, str, str | None], ...]:
-    with sqlite3.connect(":memory:") as connection:
+    with closing(sqlite3.connect(":memory:")) as connection, connection:
         connection.executescript(SCHEMA)
         inventory = _schema_inventory(connection)
     if not any(name == "node_search_data" for _kind, name, _table, _sql in inventory):

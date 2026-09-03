@@ -1,0 +1,9 @@
+<nav class="cu-pagination" aria-label="Trace pagination">
+    {% if previous_page_url %}
+    <a class="cu-btn" href="{{ previous_page_url }}">Previous</a>
+    {% endif %}
+    <span class="cu-pagination-status">Page {{ page }} · {{ total_traces }} results</span>
+    {% if next_page_url %}
+    <a class="cu-btn" href="{{ next_page_url }}">Next</a>
+    {% endif %}
+</nav>

@@ -13,11 +13,14 @@ from contextunity.forge.jobs.contracts import EnqueueResult
 from . import code_map_currentness, code_map_verification
 from .code_map import index_inventory, index_queries
 from .code_map.index_model import metadata
+from .code_map.index_schema import SCHEMA_VERSION
 from .code_map_currentness import EnqueueCodeMapRefresh
+from .code_map_doctor import changed_source_path_diagnostic
 from .code_map_operations import execute_query
 from .code_map_request import QueryRequest
 from .code_map_response import as_json_dict, budget_code_map_result, validate_result_bounds
 from .contracts import (
+    CodeMapDoctorUncheckedResult,
     CodeMapIndexState,
     CodeMapQueryResponse,
     CodeMapQueryResult,
@@ -66,6 +69,7 @@ def execute_verified_query(
     source_class: Literal["any", "production", "test"] | None,
     cursor: str | None,
     analysis_sql: str | None,
+    mode: Literal["summary", "candidates", "audit"],
     index_current: bool,
     index_state: CodeMapIndexState,
     index_fingerprint: str,
@@ -112,10 +116,24 @@ def execute_verified_query(
                             refresh_warning_code=refresh_warning_code,
                         )
                     snapshot_state: CodeMapIndexState
-                    if certificate is not None:
+                    if not index_inventory.canonical_schema_valid(connection):
+                        verified, snapshot_state = None, "invalid"
+                    elif metadata(connection, "schema_version") != SCHEMA_VERSION:
+                        verified, snapshot_state = None, "invalid"
+                    elif (
+                        operation == "doctor"
+                        and metadata(connection, "index_version") != index_inventory.INDEX_VERSION
+                    ):
+                        verified, snapshot_state = None, "stale"
+                    elif certificate is not None:
                         verified, snapshot_state = (
                             {"corpus_hash": certificate.corpus_hash},
                             "current",
+                        )
+                    elif operation == "doctor":
+                        verified, snapshot_state = (
+                            {"corpus_hash": metadata(connection, "corpus_hash") or ""},
+                            "stale",
                         )
                     else:
                         verified, snapshot_state = code_map_currentness.current_in_snapshot(
@@ -187,10 +205,30 @@ def execute_verified_query(
                         source_class=source_class,
                         cursor=cursor,
                         analysis_sql=analysis_sql,
+                        mode=mode,
                         progress_handler=deadline.progress,
                         progress_opcodes=QUERY_PROGRESS_OPCODES,
                         deadline_exceeded=lambda: deadline.expired,
                     )
+                    if (
+                        operation == "inspect"
+                        and stale_diagnostic.get("database_state") == "unchecked_source"
+                    ):
+                        raw_result["symbol_status"] = "stale_candidate"
+                        raw_result["relationships_status"] = "stale"
+                        raw_result["refresh_required"] = True
+                    if operation == "doctor":
+                        path_diagnostic = as_json_dict(
+                            changed_source_path_diagnostic(
+                                connection,
+                                workspace,
+                                mode=mode,
+                                limit=limit,
+                                check=deadline.require_remaining,
+                            )
+                        )
+                        for key, value in path_diagnostic.items():
+                            raw_result[key] = value
                     deadline.require_remaining()
                     source_stale = (
                         operation == "inspect" and raw_result.get("refresh_required") is True
@@ -214,9 +252,9 @@ def execute_verified_query(
                             deadline.require_remaining()
                     status = as_json_dict(index_queries.status(connection))
                     deadline.require_remaining()
-                    source_changed = (
-                        source_changed
-                        or source_revision is not None
+                    source_changed = source_changed or (
+                        operation != "doctor"
+                        and source_revision is not None
                         and code_map_currentness.source_revision(
                             workspace.root, database, check=deadline.require_remaining
                         )
@@ -320,6 +358,12 @@ def execute_verified_query(
             result_available=True,
             result=result,
         )
+    if operation == "doctor":
+        return CodeMapDoctorUncheckedResult(
+            workspace_id=workspace.workspace_id,
+            index_fingerprint=index_fingerprint,
+            result=result,
+        )
     if not index_current:
         return CodeMapStaleResult(
             workspace_id=workspace.workspace_id,
@@ -328,6 +372,11 @@ def execute_verified_query(
             result_available=True,
             operation=operation,
             result=result,
+            evidence_currentness=(
+                "unchecked_source"
+                if stale_diagnostic.get("database_state") == "unchecked_source"
+                else None
+            ),
             refresh_warning_code=refresh_warning_code,
         )
     return CodeMapQueryResult(

@@ -266,6 +266,7 @@ def build_trace_detail_context(
             "contextunity.execution-trace/v3",
             "contextunity.execution-trace/v4",
             "contextunity.execution-trace/v5",
+            "contextunity.execution-trace/v6",
         }
         if is_execution_trace:
             cost_usd = as_int(tu.get("cost_micros")) / 1_000_000

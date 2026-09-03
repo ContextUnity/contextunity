@@ -21,6 +21,7 @@ from .exceptions import LocalEvidenceInvalidArgumentError
 from .identity import LocalWorkspace
 
 CodeMapProfile = Literal["runtime", "contract", "security", "config", "tests", "release"]
+DoctorMode = Literal["summary", "candidates", "audit"]
 
 
 def require_selector(operation: str, selector: str | None) -> str:
@@ -49,6 +50,7 @@ def validate_query_parameters(
     source_class: str | None = None,
     cursor: str | None = None,
     analysis_sql: str | None = None,
+    mode: DoctorMode | None = None,
 ) -> None:
     """Reject parameters that are not meaningful for the selected operation."""
     selector_operations = {"explain", "impact", "inspect", "neighbors", "path", "query", "slice"}
@@ -115,6 +117,8 @@ def validate_query_parameters(
             raise LocalEvidenceInvalidArgumentError("analyze requires analysis_sql")
     elif analysis_sql is not None:
         raise LocalEvidenceInvalidArgumentError("analysis_sql is only valid for analyze")
+    if mode is not None and operation != "doctor":
+        raise LocalEvidenceInvalidArgumentError("mode is only valid for doctor")
 
 
 def execute_query(
@@ -137,13 +141,14 @@ def execute_query(
     source_class: str | None = None,
     cursor: str | None = None,
     analysis_sql: str | None = None,
+    mode: DoctorMode = "summary",
     progress_handler: Callable[[], int] | None = None,
     progress_opcodes: int = 1_000,
     deadline_exceeded: Callable[[], bool] | None = None,
 ) -> JsonDict:
     """Dispatch one validated operation against an open read connection."""
     if operation == "doctor":
-        return as_json_dict(index_queries.doctor(connection, limit=limit))
+        return as_json_dict(index_queries.doctor(connection, limit=limit, detail=mode == "audit"))
     if operation == "unwired":
         return as_json_dict(index_queries.unwired(connection, limit=limit))
     if operation == "discover":
@@ -277,4 +282,10 @@ def execute_query(
     raise LocalEvidenceInvalidArgumentError(f"Unsupported Code Map operation: {operation}")
 
 
-__all__ = ["CodeMapProfile", "execute_query", "require_selector", "validate_query_parameters"]
+__all__ = [
+    "CodeMapProfile",
+    "DoctorMode",
+    "execute_query",
+    "require_selector",
+    "validate_query_parameters",
+]

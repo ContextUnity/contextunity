@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import re
 import unicodedata
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 FORGE_DOCUMENT_RECORD_SCHEMA = "forge-document-record/v1"
 DOCUMENTATION_NORMALIZATION_PROFILE_ID = "documentation-symbols"
@@ -172,30 +171,6 @@ type ForgeDocumentRecord = (
     | RunbookDocumentRecord
 )
 
-_FORGE_DOCUMENT_RECORD_ADAPTER = TypeAdapter[ForgeDocumentRecord](ForgeDocumentRecord)
-
-
-def encode_forge_document_record(record: ForgeDocumentRecord) -> bytes:
-    """Return the one accepted private detail encoding for a document record."""
-    return json.dumps(
-        record.model_dump(mode="json", by_alias=True),
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-
-
-def decode_forge_document_record(raw: bytes) -> ForgeDocumentRecord:
-    """Accept only canonical Forge-private document record bytes."""
-    try:
-        record = _FORGE_DOCUMENT_RECORD_ADAPTER.validate_json(raw)
-    except ValidationError as error:
-        raise ValueError("invalid Forge document record") from error
-    if encode_forge_document_record(record) != raw:
-        raise ValueError("Forge document record bytes are not canonical")
-    return record
-
-
 __all__ = [
     "ApiDocumentDetail",
     "ApiDocumentRecord",
@@ -211,6 +186,4 @@ __all__ = [
     "ProtoDocumentRecord",
     "RunbookDocumentDetail",
     "RunbookDocumentRecord",
-    "decode_forge_document_record",
-    "encode_forge_document_record",
 ]

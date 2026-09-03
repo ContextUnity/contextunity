@@ -9,7 +9,10 @@ from contextunity.core import BrainClient
 from contextunity.core.cell_edges import CellGraphTraversal, TraverseCellGraphInput
 from fastmcp import FastMCP
 
-from contextunity.forge.lab.brain_client import brain_client_from_operator_bearer
+from contextunity.forge.lab.brain_client import (
+    bounded_mcp_brain_interaction,
+    brain_client_from_operator_bearer,
+)
 
 
 @asynccontextmanager
@@ -23,7 +26,7 @@ async def _open_brain() -> AsyncGenerator[BrainClient]:
 
 async def traverse_cell_graph(request: TraverseCellGraphInput) -> CellGraphTraversal:
     """Traverse authorized CellEdge topology without Cell content."""
-    async with _open_brain() as brain:
+    async with _open_brain() as brain, bounded_mcp_brain_interaction(brain):
         return await brain.traverse_cell_graph(request)
 
 

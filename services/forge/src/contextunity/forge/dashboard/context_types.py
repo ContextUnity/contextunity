@@ -85,9 +85,9 @@ class AgentDetailContext(TypedDict):
 class AgentHierarchyContext(TypedDict):
     active_nav: str
     trace_id: str | None
+    tenant_id: str
     total_events: int
     hierarchy: JsonDict
-    hierarchy_json: str
 
 
 class TracesSearchContext(TypedDict):
@@ -105,6 +105,9 @@ class TracesSearchContext(TypedDict):
     session_id: str
     service: str
     time_range: str
+    page: int
+    previous_page_url: str
+    next_page_url: str
     error_message: NotRequired[str]
 
 

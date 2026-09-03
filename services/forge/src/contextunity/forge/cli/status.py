@@ -22,7 +22,11 @@ async def _status_impl(*, tenant: str | None, hours: int, as_json: bool) -> None
     async with BrainAdminClient() as client:
         tenants = await client.list_tenants()
         analytics = await client.get_analytics_summary(tenant_id=tenant, hours=hours)
-    service_health = await ServiceHealthReader(get_config()).read()
+    service_health_reader = ServiceHealthReader(get_config())
+    try:
+        service_health = await service_health_reader.read()
+    finally:
+        await service_health_reader.aclose()
 
     if as_json:
         console.print(

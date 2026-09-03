@@ -108,6 +108,9 @@ def _read_bounded_process(
         raise
     finally:
         selector.close()
+        for stream in streams:
+            with suppress(OSError):
+                stream.close()
     return_code = process.wait()
     if return_code != 0:
         raise subprocess.CalledProcessError(return_code, process.args)

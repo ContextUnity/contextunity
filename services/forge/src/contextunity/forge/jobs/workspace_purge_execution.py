@@ -44,6 +44,8 @@ from .repository_purge_inventory import (
 
 PURGE_TOTAL_DEADLINE_SECONDS = 60.0
 PURGE_RPC_DEADLINE_SECONDS = 15.0
+
+
 class AdmittedOrphanWorkspace(TypedDict):
     """The service-bound identity an execution may affect."""
 
@@ -58,14 +60,22 @@ class AdmittedOrphanWorkspace(TypedDict):
     instance_token: str
     fenced_cache_dir: NotRequired[str]
     fenced_cache_fd: NotRequired[int]
+
+
 type OrphanRevalidator = Callable[[AdmittedOrphanWorkspace], None]
 type WriteGuard = Callable[[], object]
+
+
 def _require_uninterrupted(*, deadline: float, cancelled: Callable[[], bool] | None) -> None:
     if time.monotonic() >= deadline or (cancelled is not None and cancelled()):
         raise ForgeJobHandlerError("workspace_purge_request_interrupted", retryable=True)
+
+
 def _guard(guard: WriteGuard | None) -> None:
     if guard is not None:
         guard()
+
+
 def validate_admitted_orphan(
     target: AdmittedOrphanWorkspace, *, require_cache: bool = True
 ) -> AdmittedOrphanWorkspace:
@@ -144,6 +154,8 @@ def validate_admitted_orphan(
             raise ForgeJobHandlerError("workspace_target_invalid", retryable=False)
         admitted["fenced_cache_fd"] = fenced_fd
     return admitted
+
+
 def _source_path(receipt: WorkspacePurgePlanItem, *, workspace_id: str) -> str:
     prefix = f"forge:{workspace_id}:"
     path = receipt["document_key"].removeprefix(prefix)
@@ -157,6 +169,8 @@ def _source_path(receipt: WorkspacePurgePlanItem, *, workspace_id: str) -> str:
     except ValueError as error:
         raise ForgeJobHandlerError("invalid_document_lifecycle_receipt", retryable=False) from error
     return path
+
+
 def _persisted_delete_matches_plan(
     item: WorkspacePurgePlanItem, *, claim: ClaimedJob, repository: ForgeJobRepository
 ) -> bool:
@@ -197,6 +211,8 @@ def _persisted_delete_matches_plan(
     if actual != expected or persisted["revision_id"] == item["revision_id"]:
         raise ForgeJobHandlerError("workspace_purge_plan_conflict", retryable=False)
     return True
+
+
 def _retryable_brain_error(error: Exception) -> bool:
     if not isinstance(error, PlatformServiceError):
         return False
@@ -276,6 +292,8 @@ async def _delete(
             "state": "deleted",
         },
     )
+
+
 async def execute_workspace_purge(
     claim: ClaimedJob,
     *,
@@ -372,6 +390,8 @@ async def execute_workspace_purge(
             repository.complete(claim, result_code="workspace_purged")
     except ForgeJobCapacityError as error:
         raise ForgeJobHandlerError("workspace_purge_inventory_exceeded", retryable=False) from error
+
+
 def register_workspace_purge_job(
     registry: ForgeJobRegistry,
     repository: ForgeJobRepository,
@@ -392,6 +412,7 @@ def register_workspace_purge_job(
         )
 
     registry.register(WORKSPACE_PURGE_KIND, handle)
+
 
 __all__ = (
     "AdmittedOrphanWorkspace",

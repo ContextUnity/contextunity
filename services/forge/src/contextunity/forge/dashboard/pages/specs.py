@@ -461,6 +461,7 @@ def build_traces_spec(ctx: TracesSearchContext) -> GridViewSpec:
     filters_id = "traces_filters"
     toolbar_id = "traces_toolbar"
     table_id = "traces_table"
+    pagination_id = "traces_pagination"
 
     agent_opts = [as_str(v) for v in ctx.get("agent_ids", []) if as_str(v)]
     tenant_opts = [as_str(v) for v in ctx.get("tenant_ids", []) if as_str(v)]
@@ -586,11 +587,25 @@ def build_traces_spec(ctx: TracesSearchContext) -> GridViewSpec:
             filters,
             toolbar,
             table,
+            GridViewTemplate(
+                id=pagination_id,
+                mode="file",
+                template="dashboard/grid_templates/traces_pagination.html",
+                context=to_json_object(
+                    {
+                        "page": ctx["page"],
+                        "previous_page_url": ctx["previous_page_url"],
+                        "next_page_url": ctx["next_page_url"],
+                        "total_traces": ctx["total_traces"],
+                    }
+                ),
+            ),
         ),
         layout=_table_card_layout(
             header_id=header_id,
             toolbar_id=toolbar_id,
             table_id=table_id,
+            extra_blocks=(pagination_id,),
         ),
     )
 
@@ -709,7 +724,11 @@ def build_agent_hierarchy_spec(ctx: AgentHierarchyContext) -> GridViewSpec:
     return GridViewSpec(
         id="forge_agent_hierarchy",
         blocks=(
-            _header(header_id, "Agent Hierarchy", subtitle="Provenance tree visualization"),
+            _header(
+                header_id,
+                "Agent Hierarchy",
+                subtitle="Directed provenance graph visualization",
+            ),
             GridViewTemplate(
                 id=body_id,
                 mode="file",

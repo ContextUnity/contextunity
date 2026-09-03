@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.forge.documentation.refresh import document_workspace_scope
 from contextunity.forge.documentation.service import open_brain_for_docs_read
+from contextunity.forge.lab.brain_client import bounded_mcp_brain_interaction
 from contextunity.forge.workspace.identity import LocalWorkspace
 
 _SOURCE_TYPE = "documentation"
@@ -175,7 +176,7 @@ async def search_docs(
     """Search current canonical documentation records in this exact workspace."""
     workspace = _workspace()
     source_truncated = False
-    async with _open_brain() as brain:
+    async with _open_brain() as brain, bounded_mcp_brain_interaction(brain):
         capability = await brain.get_embedding_capability(tenant_id=DOC_TENANT_ID)
         degraded_reason = (
             None
@@ -282,7 +283,7 @@ async def get_doc(
     """Read one exact current source revision through canonical QueryCells pagination."""
     workspace = _workspace()
     normalized_path = _workspace_path(source_path)
-    async with _open_brain() as brain:
+    async with _open_brain() as brain, bounded_mcp_brain_interaction(brain):
         rows = await brain.query_cells(
             tenant_id=DOC_TENANT_ID,
             cell_kind="documentation",

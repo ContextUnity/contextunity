@@ -8,6 +8,7 @@ import sqlite3
 import stat
 import sys
 from collections.abc import Mapping
+from contextlib import closing
 from pathlib import Path, PurePosixPath
 from typing import cast
 
@@ -467,7 +468,7 @@ def load(
         if not stat.S_ISREG(opened.st_mode) or opened.st_size > MAX_DATABASE_BYTES:
             return {}
         uri = f"file:/proc/self/fd/{descriptor}?mode=ro&immutable=1"
-        with sqlite3.connect(uri, uri=True) as connection:
+        with closing(sqlite3.connect(uri, uri=True)) as connection, connection:
             if connection.execute("PRAGMA quick_check").fetchone() != ("ok",):
                 return {}
             stored = dict(

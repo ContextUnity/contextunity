@@ -177,12 +177,19 @@ def _create_mcp(
 
 _capacity_admission = McpCapacityAdmission(CapacitySettings.from_config(_get_forge_config()))
 _capacity_admission.initialize()
-_capacity_middleware = ForgeMcpCapacityMiddleware(_capacity_admission)
+_remote_capacity_middleware = ForgeMcpCapacityMiddleware(_capacity_admission)
 mcp = _create_mcp(
     include_workspace_tools=False,
     require_http_auth=True,
-    capacity_middleware=_capacity_middleware,
+    capacity_middleware=_remote_capacity_middleware,
 )
+
+
+def _local_workspace_id() -> str:
+    """Resolve the launcher-owned local workspace only when its queue is needed."""
+    from contextunity.forge.workspace.service import current_workspace
+
+    return current_workspace().workspace_id
 
 
 def create_local_mcp() -> FastMCP:
@@ -190,7 +197,7 @@ def create_local_mcp() -> FastMCP:
     return _create_mcp(
         include_workspace_tools=_get_forge_config().workspace_tools_enabled,
         require_http_auth=False,
-        capacity_middleware=_capacity_middleware,
+        capacity_middleware=ForgeMcpCapacityMiddleware(_capacity_admission, _local_workspace_id),
     )
 
 

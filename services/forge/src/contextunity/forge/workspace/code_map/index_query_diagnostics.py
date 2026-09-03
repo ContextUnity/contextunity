@@ -169,7 +169,14 @@ def _diagnostic_counts(connection: sqlite3.Connection) -> dict[str, int]:
     return counts
 
 
-def doctor(connection: sqlite3.Connection, limit: int = 80) -> JsonObject:
+def doctor(connection: sqlite3.Connection, limit: int = 80, *, detail: bool = False) -> JsonObject:
+    """Return count-only index health unless Doctor explicitly requests audit detail."""
+    diagnostic_counts = _diagnostic_counts(connection)
+    if not detail:
+        return {
+            "diagnostic_counts": diagnostic_counts,
+            "index_counts": counts(connection),
+        }
     connection.row_factory = sqlite3.Row
     error_probe = connection.execute(
         "SELECT * FROM errors ORDER BY path, line LIMIT ?", (limit + 1,)
@@ -199,7 +206,6 @@ def doctor(connection: sqlite3.Connection, limit: int = 80) -> JsonObject:
     rpc_classifications, rpc_classifications_truncated = _rpc_classifications(
         connection, limit=limit
     )
-    diagnostic_counts = _diagnostic_counts(connection)
     shown_counts = {
         "parse_errors": len(errors),
         "ambiguous_rpcs": len(ambiguous),

@@ -163,4 +163,6 @@ def budget_code_map_result(value: JsonDict, *, item_limit: int) -> JsonDict:
         omitted[path] = (omitted_count if isinstance(omitted_count, int) else 0) + 1
         result["continuation_hint"] = "narrow the selector, depth, view, or limit"
     result["response_truncated"] = bool(omitted)
+    if omitted.get("result.changed_source_paths", 0):
+        result["changed_source_paths_truncated"] = True
     return result

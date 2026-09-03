@@ -7,6 +7,7 @@ import hashlib
 import math
 import sqlite3
 import uuid
+from contextlib import closing
 from dataclasses import dataclass
 
 from .contracts import JobState
@@ -303,7 +304,7 @@ def _validate_schema(connection: sqlite3.Connection) -> None:
     }
     if tables != _OWNED_TABLES:
         raise ForgeJobStorageError("Unexpected Forge job database schema")
-    with sqlite3.connect(":memory:") as expected_connection:
+    with closing(sqlite3.connect(":memory:")) as expected_connection, expected_connection:
         expected_connection.executescript(_SCHEMA)
         if _schema_objects(connection) != _schema_objects(expected_connection):
             raise ForgeJobStorageError("Unexpected Forge job database schema")

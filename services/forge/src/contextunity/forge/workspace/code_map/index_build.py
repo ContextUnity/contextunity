@@ -6,6 +6,7 @@ import hashlib
 import json
 import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from contextunity.forge.workspace.source_snapshot import source_snapshot
@@ -29,27 +30,13 @@ from .index_model import (
 from .index_quality import quality_snapshot
 from .index_schema import SCHEMA, SCHEMA_VERSION
 from .index_types import JsonObject
+from .snapshot_cache import private_snapshot_cache
 
 DEFAULT_DATABASE = Path("docs/generated/code-map.sqlite")
 
 
 class CodeMapSourceChangedError(RuntimeError):
     """The source inventory changed while a disposable generation was built."""
-
-
-def _file_digest(path: Path) -> tuple[str, int]:
-    digest = hashlib.sha256()
-    line_breaks = 0
-    consumed = 0
-    ended_with_newline = False
-    with path.open("rb") as handle:
-        while chunk := handle.read(64 * 1024):
-            digest.update(chunk)
-            consumed += len(chunk)
-            line_breaks += chunk.count(b"\n")
-            ended_with_newline = chunk.endswith(b"\n")
-    source_lines = line_breaks + int(consumed > 0 and not ended_with_newline)
-    return digest.hexdigest(), max(source_lines, 1)
 
 
 def database_path(root: Path) -> Path:
@@ -129,7 +116,7 @@ def insert_facts(connection: sqlite3.Connection, facts: Facts) -> None:
 
 
 def _expected_semantic_inventory(
-    file_rows: list[tuple[str, str, str, bool, bool]],
+    file_rows: list[tuple[str, str, str, bool, bool, int, int, int]],
     facts: Facts,
 ) -> JsonObject:
     """Derive the canonical projection inventory before persistence."""
@@ -163,8 +150,17 @@ def _expected_semantic_inventory(
         (
             "files",
             [
-                (path, digest, language, int(is_test), int(generated))
-                for path, digest, language, is_test, generated in sorted(file_rows)
+                (path, digest, language, int(is_test), int(generated), mtime_ns, ctime_ns, size)
+                for (
+                    path,
+                    digest,
+                    language,
+                    is_test,
+                    generated,
+                    mtime_ns,
+                    ctime_ns,
+                    size,
+                ) in sorted(file_rows)
             ],
         ),
         (
@@ -198,7 +194,7 @@ def _expected_semantic_inventory(
         for row in rows:
             digest.update(json.dumps(tuple(row), separators=(",", ":")).encode() + b"\0")
         inventory_counts[name] = len(rows)
-    with sqlite3.connect(":memory:") as expected_search:
+    with closing(sqlite3.connect(":memory:")) as expected_search, expected_search:
         expected_search.execute(
             "CREATE VIRTUAL TABLE node_search USING fts5("
             "search_text, content = '', detail = 'none', columnsize = 0, "
@@ -237,7 +233,8 @@ def build(
     root = root.resolve()
     database = (database or database_path(root)).resolve()
     reuse_database = (reuse_database or database).resolve()
-    database.parent.mkdir(parents=True, exist_ok=True)
+    database.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    snapshot_cache = private_snapshot_cache(database.parent)
     initial_git_fingerprint = worktree_fingerprint(root)
     inventory = discover_source_files(root)
     relative_paths = [path.relative_to(root).as_posix() for path in inventory.paths]
@@ -245,7 +242,7 @@ def build(
     with source_snapshot(
         root,
         relative_paths,
-        cache_dir=database.parent,
+        cache_dir=snapshot_cache,
         max_files=MAX_SOURCE_FILES,
         max_file_bytes=MAX_CODE_MAP_FILE_BYTES,
         max_total_bytes=MAX_SOURCE_BYTES,
@@ -261,12 +258,14 @@ def build(
             current_result := current(database, digest, version, root, initial_git_fingerprint)
         ):
             return current_result
-        rows: list[tuple[str, str, str, bool, bool]] = []
+        rows: list[tuple[str, str, str, bool, bool, int, int, int]] = []
         source_info: dict[str, tuple[str, int]] = {}
         for path in snapshot.paths:
             relative = path.relative_to(snapshot.root).as_posix()
             language = LANGUAGES[path.suffix.lower()]
-            source_digest, source_lines = _file_digest(path)
+            captured = snapshot.source_info[relative]
+            source_digest, source_lines = captured.digest, captured.lines
+            descriptor_metadata = snapshot.file_metadata[relative]
             source_info[relative] = (source_digest, source_lines)
             rows.append(
                 (
@@ -275,12 +274,24 @@ def build(
                     language,
                     is_test_path(relative),
                     is_generated_path(relative),
+                    descriptor_metadata.mtime_ns,
+                    descriptor_metadata.ctime_ns,
+                    descriptor_metadata.size,
                 )
             )
         local_version = extraction_version()
         candidates = {
             path: (source_digest, language, source_info[path][1], is_test, generated)
-            for path, source_digest, language, is_test, generated in rows
+            for (
+                path,
+                source_digest,
+                language,
+                is_test,
+                generated,
+                _mtime_ns,
+                _ctime_ns,
+                _size,
+            ) in rows
         }
         cached = load_cache(
             reuse_database,
@@ -302,7 +313,7 @@ def build(
             connection.execute("PRAGMA foreign_keys = ON")
             connection.executescript(SCHEMA)
             expected_semantic_inventory = _expected_semantic_inventory(rows, facts)
-            connection.executemany("INSERT INTO files VALUES (?, ?, ?, ?, ?)", rows)
+            connection.executemany("INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
             connection.executemany(
                 "INSERT INTO file_extractions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 cache_rows(extraction.files, local_version),
@@ -389,7 +400,7 @@ def build(
             raise
         connection.close()
         temporary.replace(database)
-    with sqlite3.connect(database) as complete:
+    with closing(sqlite3.connect(database)) as complete, complete:
         return {
             "status": "rebuilt",
             "corpus_hash": digest,

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import override
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from typing import Final, override
 
 from contextunity.core import BrainClient, ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
@@ -13,8 +16,10 @@ from contextunity.forge.auth.operator_bearer import (
     resolve_operator_bearer_string,
 )
 from contextunity.forge.config import get_config
+from contextunity.forge.lab.core.exceptions import ForgeBrainDependencyTimeoutError
 
 logger = get_contextunit_logger(__name__)
+_MCP_BRAIN_INTERACTION_TIMEOUT_SECONDS: Final = 25.0
 
 
 class OperatorBrainClient(BrainClient):
@@ -52,6 +57,20 @@ def brain_client_from_operator_bearer(*, label: str = "forge") -> BrainClient:
     )
 
 
+@asynccontextmanager
+async def bounded_mcp_brain_interaction(client: BrainClient) -> AsyncGenerator[None]:
+    """Bound a complete MCP Brain interaction and close its client on interruption."""
+    try:
+        async with asyncio.timeout(_MCP_BRAIN_INTERACTION_TIMEOUT_SECONDS):
+            yield
+    except TimeoutError as error:
+        await client.close()
+        raise ForgeBrainDependencyTimeoutError() from error
+    except asyncio.CancelledError:
+        await client.close()
+        raise
+
+
 def require_system_operator(brain: BrainClient) -> None:
     """Reject user-bound credentials for the shared documentation tenant."""
     token = getattr(brain, "token", None)
@@ -64,4 +83,9 @@ def require_system_operator(brain: BrainClient) -> None:
         )
 
 
-__all__ = ["OperatorBrainClient", "brain_client_from_operator_bearer", "require_system_operator"]
+__all__ = [
+    "OperatorBrainClient",
+    "bounded_mcp_brain_interaction",
+    "brain_client_from_operator_bearer",
+    "require_system_operator",
+]

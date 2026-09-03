@@ -22,6 +22,7 @@ from .code_map_aliases import (
 from .code_map_service import code_map_build, code_map_query
 from .contracts import (
     AstGrepResult,
+    CodeMapDoctorUncheckedResult,
     CodeMapIndexState,
     CodeMapPendingResult,
     CodeMapQueryResponse,
@@ -82,6 +83,7 @@ class RemovalModulePathInput(_RemovalForbiddenInput):
         str,
         Field(
             pattern=rf"^{_MODULE_PATH_PATTERN}$",
+            max_length=512,
             json_schema_extra={"not": {"pattern": r"\.py$"}},
             description=(
                 "Legacy suffix-free dotted module identity; use `pkg.module`, not "
@@ -94,6 +96,7 @@ class RemovalModulePathInput(_RemovalForbiddenInput):
         str,
         Field(
             pattern=rf"^{_DOTTED_IDENTIFIER_PATTERN}$",
+            max_length=512,
             json_schema_extra={"not": {"pattern": r"\.py$"}},
             description=(
                 "Replacement suffix-free dotted module identity; the server derives the "
@@ -125,6 +128,7 @@ class RemovalSymbolInput(_RemovalForbiddenInput):
         str,
         Field(
             pattern=rf"^{_DOTTED_IDENTIFIER_PATTERN}\.{_IDENTIFIER_PATTERN}$",
+            max_length=512,
             description="Legacy dotted symbol identity, including its module.",
             examples=["contextunity.forge.legacy.module.Owner"],
         ),
@@ -133,6 +137,7 @@ class RemovalSymbolInput(_RemovalForbiddenInput):
         str,
         Field(
             pattern=rf"^{_DOTTED_IDENTIFIER_PATTERN}\.{_IDENTIFIER_PATTERN}$",
+            max_length=512,
             description=(
                 "Replacement dotted symbol identity; the server derives the internal "
                 "`symbol:` selector."
@@ -153,6 +158,7 @@ class RemovalImportInput(_RemovalForbiddenInput):
         str,
         Field(
             pattern=rf"^{_DOTTED_IDENTIFIER_PATTERN}$",
+            max_length=512,
             description="Legacy dotted import identity.",
             examples=["contextunity.forge.legacy.module"],
         ),
@@ -161,6 +167,7 @@ class RemovalImportInput(_RemovalForbiddenInput):
         str,
         Field(
             pattern=rf"^{_DOTTED_IDENTIFIER_PATTERN}$",
+            max_length=512,
             description=(
                 "Replacement dotted import identity; the server derives the internal "
                 "`import:` selector."
@@ -181,6 +188,7 @@ class RemovalEntrypointInput(_RemovalForbiddenInput):
         str,
         Field(
             pattern=rf"^{_NAME_PATTERN}$",
+            max_length=512,
             description="Legacy entrypoint name.",
             examples=["forge-legacy"],
         ),
@@ -189,6 +197,7 @@ class RemovalEntrypointInput(_RemovalForbiddenInput):
         str,
         Field(
             pattern=rf"^{_NAME_PATTERN}$",
+            max_length=512,
             description=(
                 "Replacement entrypoint name; the server derives the internal "
                 "`entrypoint:` selector."
@@ -209,6 +218,7 @@ class RemovalConfigInput(_RemovalForbiddenInput):
         str,
         Field(
             pattern=rf"^{_NAME_PATTERN}$",
+            max_length=512,
             description="Legacy configuration key.",
             examples=["forge.legacy_enabled"],
         ),
@@ -217,6 +227,7 @@ class RemovalConfigInput(_RemovalForbiddenInput):
         str,
         Field(
             pattern=rf"^{_NAME_PATTERN}$",
+            max_length=512,
             description=(
                 "Replacement configuration key; the server derives the internal `config:` selector."
             ),
@@ -310,6 +321,7 @@ async def read_workspace_job_events(
 
 __all__ = [
     "AstGrepResult",
+    "CodeMapDoctorUncheckedResult",
     "CodeMapIndexState",
     "CodeMapPendingResult",
     "CodeMapQueryResponse",

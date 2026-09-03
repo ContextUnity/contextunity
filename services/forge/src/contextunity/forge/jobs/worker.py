@@ -14,6 +14,7 @@ from contextunity.core.logging import get_contextunit_logger
 
 from contextunity.forge.config import get_config
 from contextunity.forge.documentation.jobs import register_documentation_jobs
+from contextunity.forge.jobs.errors import ForgeJobHandlerError
 from contextunity.forge.jobs.registry import ForgeJobRegistry
 from contextunity.forge.jobs.repository import ForgeJobRepository
 from contextunity.forge.jobs.runner import run_forge_job_once
@@ -94,7 +95,22 @@ async def run_worker(
     job_repository = open_job_repository(job_workspace)
     job_registry = ForgeJobRegistry()
     register_code_map_refresh_job(job_registry, job_repository, job_workspace)
-    register_documentation_jobs(job_registry, job_repository, job_workspace)
+
+    def worker_is_current() -> bool:
+        return workspace_instance_is_current(job_workspace) and (
+            active_guard is None or active_guard()
+        )
+
+    def require_worker_contract() -> None:
+        if not worker_is_current():
+            raise ForgeJobHandlerError("worker_contract_changed", retryable=True)
+
+    register_documentation_jobs(
+        job_registry,
+        job_repository,
+        job_workspace,
+        effect_authority=require_worker_contract if active_guard is not None else None,
+    )
     job_owner = f"forge-worker:{os.getpid()}:{uuid.uuid4()}"
     lock_path = worker_lock_path(job_workspace.cache_dir)
     worker_lock = (

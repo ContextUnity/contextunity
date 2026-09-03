@@ -7,6 +7,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import BinaryIO
 
@@ -26,7 +27,15 @@ def _subprocess_environment() -> dict[str, str]:
     return {"LC_ALL": "C", "PATH": get_env("PATH") or ""}
 
 
-def _drain_stream(stream: BinaryIO, buffer: bytearray, overflow: list[bool]) -> None:
+def _drain_stream(
+    stream: BinaryIO,
+    buffer: bytearray,
+    overflow: list[bool],
+    *,
+    process: subprocess.Popen[bytes] | None = None,
+    line_limit: int | None = None,
+    stopped: list[bool] | None = None,
+) -> None:
     """Drain one subprocess pipe while retaining only its bounded prefix."""
     total = 0
     while True:
@@ -39,6 +48,16 @@ def _drain_stream(stream: BinaryIO, buffer: bytearray, overflow: list[bool]) -> 
             buffer.extend(chunk[:remaining])
         if total > _MAX_OUTPUT_BYTES:
             overflow[0] = True
+        if (
+            process is not None
+            and line_limit is not None
+            and stopped is not None
+            and buffer.count(b"\n") >= line_limit
+        ):
+            stopped[0] = True
+            with suppress(OSError):
+                process.terminate()
+            return
 
 
 def _run_ast_grep(
@@ -47,6 +66,8 @@ def _run_ast_grep(
     cwd: Path,
     timeout_seconds: int,
     check: Callable[[], None] | None = None,
+    stdout_line_limit: int | None = None,
+    pass_fds: tuple[int, ...] = (),
 ) -> tuple[bytes, bytes]:
     """Run fixed-argv ast-grep with timeout and bounded output retention."""
     try:
@@ -56,8 +77,9 @@ def _run_ast_grep(
             env=_subprocess_environment(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            pass_fds=pass_fds,
         )
-    except FileNotFoundError as error:
+    except OSError as error:
         raise LocalEvidenceUnavailableError(
             "ast-grep is unavailable for local evidence search"
         ) from error
@@ -70,8 +92,17 @@ def _run_ast_grep(
     stderr = bytearray()
     stdout_overflow = [False]
     stderr_overflow = [False]
+    stdout_stopped = [False]
     readers = [
-        threading.Thread(target=_drain_stream, args=(process.stdout, stdout, stdout_overflow)),
+        threading.Thread(
+            target=_drain_stream,
+            args=(process.stdout, stdout, stdout_overflow),
+            kwargs={
+                "process": process,
+                "line_limit": stdout_line_limit,
+                "stopped": stdout_stopped,
+            },
+        ),
         threading.Thread(target=_drain_stream, args=(process.stderr, stderr, stderr_overflow)),
     ]
     for reader in readers:
@@ -104,22 +135,21 @@ def _run_ast_grep(
     finally:
         for reader in readers:
             reader.join(timeout=5)
-        unregister_workspace_subprocess(process)
+        try:
+            for stream in (process.stdout, process.stderr):
+                stream.close()
+        finally:
+            unregister_workspace_subprocess(process)
     if any(reader.is_alive() for reader in readers):
         raise LocalEvidenceInvariantError("ast-grep output stream did not close")
     if stdout_overflow[0] or stderr_overflow[0]:
         raise LocalEvidenceInvariantError("ast-grep output exceeded the local evidence limit")
     if exit_code == 1 and not stdout:
         return b"", b""
-    if exit_code != 0:
-        diagnostic = bytes(stderr[:8_192]).decode("utf-8", errors="replace").lower()
-        syntax_markers = (
-            "invalid pattern",
-            "pattern parse error",
-            "failed to parse pattern",
-            "patternerror",
-        )
-        if exit_code == 2 and any(marker in diagnostic for marker in syntax_markers):
+    if exit_code != 0 and not stdout_stopped[0]:
+        # ast-grep reserves exit status 2 for invalid CLI or pattern input.
+        # Forge fixes every other argument before spawning, leaving the user pattern.
+        if exit_code == 2:
             raise LocalEvidenceInvalidArgumentError("ast-grep rejected the structural pattern")
         raise LocalEvidenceUnavailableError("ast-grep search failed")
     return bytes(stdout), bytes(stderr)

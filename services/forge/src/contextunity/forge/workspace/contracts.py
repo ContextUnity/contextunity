@@ -81,6 +81,20 @@ class CodeMapQueryResult(_StrictModel):
     refresh_warning_code: str | None = None
 
 
+class CodeMapDoctorUncheckedResult(_StrictModel):
+    """A readable Doctor result whose source currentness was not checked."""
+
+    status: Literal["ready"] = "ready"
+    index_state: Literal["unchecked"] = "unchecked"
+    result_available: Literal[True] = True
+    workspace_id: str
+    index_fingerprint: str
+    refreshed: Literal[False] = False
+    operation: Literal["doctor"] = "doctor"
+    result: JsonDict
+    evidence_currentness: Literal["unchecked_source"] = "unchecked_source"
+
+
 class CodeMapPendingResult(_StrictModel):
     """Durable Code Map refresh receipt returned without blocking the caller."""
 
@@ -109,10 +123,13 @@ class CodeMapStaleResult(_StrictModel):
     refreshed: Literal[False] = False
     operation: str
     result: JsonDict
+    evidence_currentness: Literal["unchecked_source"] | None = None
     refresh_warning_code: str | None = None
 
 
-CodeMapQueryResponse = CodeMapQueryResult | CodeMapPendingResult | CodeMapStaleResult
+CodeMapQueryResponse = (
+    CodeMapQueryResult | CodeMapDoctorUncheckedResult | CodeMapPendingResult | CodeMapStaleResult
+)
 
 
 DiscoveryReason = Literal[
@@ -195,7 +212,7 @@ class RemovalProofRequest(_StrictModel):
 
 
 class RemovalDimension(_StrictModel):
-    name: Literal["graph", "residual", "git", "replacement", "corpus"]
+    name: Literal["graph", "residual", "git", "replacement"]
     status: Literal[
         "passed",
         "failed",
@@ -209,7 +226,7 @@ class RemovalDimension(_StrictModel):
 
 
 class RemovalFinding(_StrictModel):
-    dimension: str | None = None
+    dimension: Literal["graph", "residual", "git", "replacement"]
     kind: str
     value: str
     path: str | None = None
@@ -234,7 +251,7 @@ class RemovalProofResponse(_StrictModel):
     baseline_revision: str = Field(pattern=r"^[0-9a-f]{40}$")
     worktree_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     corpus_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
-    dimensions: list[RemovalDimension]
+    dimensions: list[RemovalDimension] = Field(min_length=4, max_length=4)
     findings: list[RemovalFinding]
     replacements: list[RemovalReplacement]
     excluded_count: int = Field(ge=0)
@@ -244,6 +261,21 @@ class RemovalProofResponse(_StrictModel):
 
     @model_validator(mode="after")
     def validate_proven_state(self) -> "RemovalProofResponse":
+        expected_dimensions = {"graph", "residual", "git", "replacement"}
+        dimensions_by_name = {item.name: item for item in self.dimensions}
+        if (
+            len(dimensions_by_name) != len(self.dimensions)
+            or set(dimensions_by_name) != expected_dimensions
+        ):
+            raise ValueError("removal proof requires exactly one of each proof dimension")
+        finding_counts = {name: 0 for name in expected_dimensions}
+        for finding in self.findings:
+            finding_counts[finding.dimension] += 1
+        if any(
+            dimensions_by_name[name].finding_count != finding_counts[name]
+            for name in expected_dimensions
+        ):
+            raise ValueError("removal proof dimension finding counts must reconcile findings")
         if self.outcome == "static_absence_proven" and (
             self.truncated
             or self.excluded_count
@@ -251,6 +283,7 @@ class RemovalProofResponse(_StrictModel):
             or self.parse_failed_count
             or any(item.status != "passed" for item in self.dimensions)
             or self.findings
+            or not self.replacements
             or any(item.status != "resolved" for item in self.replacements)
         ):
             raise ValueError("static absence requires complete clean evidence")
@@ -358,7 +391,7 @@ class CheckpointJob(_StrictModel):
 
 
 class CheckpointDocumentation(_StrictModel):
-    """Documentation queue portion of a session checkpoint receipt."""
+    """Documentation queue portion of a checkpoint receipt."""
 
     status: Literal["queued", "skipped", "blocked"]
     paths: list[str] = Field(default_factory=list)

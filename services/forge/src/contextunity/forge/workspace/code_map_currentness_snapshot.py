@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 
 from contextunity.forge.workspace.source_snapshot import source_snapshot
@@ -45,7 +46,7 @@ def current(
     if not database.is_file():
         return None
     try:
-        with sqlite3.connect(database) as connection:
+        with closing(sqlite3.connect(database)) as connection, connection:
             if progress is not None:
                 connection.set_progress_handler(progress, _QUERY_PROGRESS_OPCODES)
             try:
@@ -96,10 +97,8 @@ def current_in_snapshot(
         stored_digest is not None
         and metadata(connection, "index_version") == version
         and metadata(connection, "root") == str(root)
-        and metadata(connection, index_inventory.SEMANTIC_INVENTORY_DIGEST_METADATA_KEY)
-        is not None
-        and metadata(connection, index_inventory.SEMANTIC_INVENTORY_COUNTS_METADATA_KEY)
-        is not None
+        and metadata(connection, index_inventory.SEMANTIC_INVENTORY_DIGEST_METADATA_KEY) is not None
+        and metadata(connection, index_inventory.SEMANTIC_INVENTORY_COUNTS_METADATA_KEY) is not None
         and metadata(connection, index_inventory.FILE_EXTRACTION_INVENTORY_DIGEST_METADATA_KEY)
         is not None
         and metadata(connection, index_inventory.FILE_EXTRACTION_INVENTORY_COUNTS_METADATA_KEY)

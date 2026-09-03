@@ -84,8 +84,7 @@ def overview_boundaries(
         source_class=source_class,
     )
     count_rows = connection.execute(
-        sql
-        + ", grouped AS ("
+        sql + ", grouped AS ("
         "SELECT source_component, target_component, count(*) AS edge_count "
         "FROM cross_component GROUP BY source_component, target_component"
         "), first_rows AS ("

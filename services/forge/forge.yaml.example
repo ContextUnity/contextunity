@@ -26,7 +26,7 @@ brain_tenant: "_doc"
 # Omit mcp_runtime_dir to use the canonical per-UID default under the system temp directory.
 # mcp_runtime_dir: "/absolute/path/for-this-user"
 mcp_capacity_global: 12
-mcp_capacity_heavy: 2
+mcp_capacity_heavy: 5
 mcp_capacity_long_poll: 4
 code_map_refresh_quiet_delay_ms: 300
 code_map_refresh_max_delay_ms: 2000

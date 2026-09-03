@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 
-import mcp.types as mt
+import mcp_types as mt
 from contextunity.core.exceptions import ContextUnityError
 from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import ToolResult
-from mcp import McpError
+from pydantic import ValidationError as PydanticValidationError
 
 from contextunity.forge.mcp.write_contract import McpWriteContractMismatchError
+from contextunity.forge.workspace.exceptions import LocalEvidenceInvalidArgumentError
 
 
 def _contextunity_error(error: BaseException) -> ContextUnityError | None:
@@ -60,6 +62,38 @@ def _error_payload(error: ContextUnityError) -> str:
     return json.dumps(data, sort_keys=True, separators=(",", ":"))
 
 
+def _validation_error(error: PydanticValidationError) -> LocalEvidenceInvalidArgumentError:
+    """Sanitize one schema failure without projecting rejected argument values."""
+    details = error.errors(include_url=False, include_input=False)
+    if not details:
+        return LocalEvidenceInvalidArgumentError("Invalid tool arguments")
+    detail = details[0]
+    location = detail.get("loc", ())
+    field = location[0] if location else None
+    if not isinstance(field, str) or not field.isidentifier() or len(field) > 64:
+        return LocalEvidenceInvalidArgumentError("Invalid tool arguments")
+    context = detail.get("ctx")
+    constraint = context if isinstance(context, dict) else {}
+    error_type = detail.get("type")
+    if error_type == "less_than_equal" and isinstance(constraint.get("le"), (int, float)):
+        return LocalEvidenceInvalidArgumentError(f"{field} must be at most {constraint['le']}")
+    if error_type == "greater_than_equal" and isinstance(constraint.get("ge"), (int, float)):
+        return LocalEvidenceInvalidArgumentError(f"{field} must be at least {constraint['ge']}")
+    if error_type == "missing":
+        return LocalEvidenceInvalidArgumentError(f"{field} is required")
+    return LocalEvidenceInvalidArgumentError(f"{field} is invalid")
+
+
+def _fastmcp_validation_error(
+    error: FastMCPValidationError,
+) -> LocalEvidenceInvalidArgumentError:
+    """Project FastMCP's pre-tool schema error without exposing its detail."""
+    cause = error.__cause__
+    if isinstance(cause, PydanticValidationError):
+        return _validation_error(cause)
+    return LocalEvidenceInvalidArgumentError("Invalid tool arguments")
+
+
 class ContextUnityMcpErrorMiddleware(Middleware):
     """Preserve MCP failure semantics while exposing stable ContextUnity codes."""
 
@@ -75,8 +109,10 @@ class ContextUnityMcpErrorMiddleware(Middleware):
             if typed is None:
                 raise
             raise ToolError(_error_payload(typed)) from None
-        except McpError:
-            raise
+        except FastMCPValidationError as error:
+            raise ToolError(_error_payload(_fastmcp_validation_error(error))) from None
+        except PydanticValidationError as error:
+            raise ToolError(_error_payload(_validation_error(error))) from None
         except Exception as error:
             typed = _contextunity_error(error)
             if typed is None:

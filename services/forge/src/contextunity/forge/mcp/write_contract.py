@@ -12,7 +12,7 @@ import hashlib
 import json
 import os
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, TypeGuard, cast
 
@@ -22,10 +22,13 @@ from contextunity.core.types import JsonDict, is_json_dict
 from contextunity.forge.lab.core.exceptions import ContextForgeLabError
 
 LOCAL_MCP_RUNTIME_STATE_ENV: Final = "CU_FORGE_LOCAL_MCP_RUNTIME_STATE"
+LOCAL_MCP_RUNTIME_DIR_ENV: Final = "CU_FORGE_LOCAL_MCP_RUNTIME_DIR"
 LOCAL_MCP_LEASE_ID_ENV: Final = "CU_FORGE_LOCAL_MCP_LEASE_ID"
 LOCAL_MCP_WRITE_ENABLED_ENV: Final = "CU_FORGE_LOCAL_MCP_WRITE_ENABLED"
 LOCAL_MCP_WORKER_CONTRACT_ENV: Final = "CU_FORGE_LOCAL_MCP_WORKER_CONTRACT"
+LOCAL_MCP_EXPECTED_ENDPOINT_ENV: Final = "CU_FORGE_LOCAL_MCP_EXPECTED_ENDPOINT"
 _MAX_PUBLIC_VALUE_LENGTH: Final = 80
+_RUNTIME_STATE_MAX_BYTES: Final = 64 * 1024
 _RUNTIME_STATE_SCHEMA: Final = 2
 _WORKER_CONTRACT_UNAVAILABLE: Final = "unavailable"
 
@@ -36,6 +39,8 @@ class LocalMcpWriteContractContext:
 
     runtime_state_path: Path
     lease_id: str
+    runtime_dir: Path | None = field(default=None, compare=False)
+    expected_endpoint: str = field(default="", compare=False)
 
 
 @register_error("MCP_WRITE_CONTRACT_MISMATCH")
@@ -49,22 +54,34 @@ class McpWriteContractMismatchError(ContextForgeLabError):
     def __init__(
         self,
         *,
-        active_pid: int,
-        active_name: str,
-        active_hash: str,
-        client_hash: str,
+        active_pid: int | None = None,
+        active_name: str | None = None,
+        active_hash: str | None = None,
+        client_hash: str | None = None,
+        message: str | None = None,
+        code: str | None = None,
+        **details: object,
     ) -> None:
-        self.active_pid = active_pid
-        self.active_name = active_name
-        self.active_hash = active_hash
-        self.client_hash = client_hash
-        super().__init__(
-            f"Write blocked: active lease is owned by pid {active_pid} ({active_name})",
+        if active_pid is None:
+            if active_name is not None or active_hash is not None or client_hash is not None:
+                raise TypeError("McpWriteContractMismatchError requires all active lease details")
+            self.active_pid, self.active_name, self.active_hash, self.client_hash = 0, "", "", ""
+            super().__init__(message=message, code=code, **details)
+            return
+        if active_name is None or active_hash is None or client_hash is None:
+            raise TypeError("McpWriteContractMismatchError requires all active lease details")
+        self.active_pid, self.active_name = active_pid, active_name
+        self.active_hash, self.client_hash = active_hash, client_hash
+        message = message or (
+            f"Write blocked: active lease is owned by pid {active_pid} ({active_name})"
+        )
+        details.update(
             active_pid=active_pid,
             active_name=active_name,
             active_hash=active_hash,
             client_hash=client_hash,
         )
+        super().__init__(message=message, code=code, **details)
 
 
 @register_error("MCP_WRITE_CONTRACT_UNAVAILABLE")
@@ -89,32 +106,91 @@ def _is_integer(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _private_state(path: Path) -> JsonDict:
-    """Read one launcher-owned private JSON manifest without following symlinks."""
-    if not path.is_absolute():
+def _canonical_state_filename(endpoint: str) -> str:
+    """Return the launcher-owned manifest filename for one exact endpoint."""
+    suffix = hashlib.sha256(endpoint.encode()).hexdigest()[:16]
+    return f"mcp-brain-{suffix}.json"
+
+
+def _open_private_runtime_dir(runtime_dir: Path) -> int:
+    """Open every canonical runtime-directory component without symlink traversal."""
+    if not runtime_dir.is_absolute():
         raise McpWriteContractUnavailableError()
+    components = runtime_dir.parts[1:]
+    if not components or any(component in {".", ".."} for component in components):
+        raise McpWriteContractUnavailableError()
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = -1
+    try:
+        descriptor = os.open("/", flags | getattr(os, "O_CLOEXEC", 0))
+        for component in components:
+            child = os.open(component, flags | getattr(os, "O_CLOEXEC", 0), dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        metadata = os.fstat(descriptor)
+        if (
+            not stat.S_ISDIR(metadata.st_mode)
+            or metadata.st_uid != os.getuid()
+            or stat.S_IMODE(metadata.st_mode) & 0o077
+        ):
+            raise McpWriteContractUnavailableError()
+    except OSError as error:
+        if descriptor >= 0:
+            os.close(descriptor)
+        raise McpWriteContractUnavailableError() from error
+    except McpWriteContractUnavailableError:
+        if descriptor >= 0:
+            os.close(descriptor)
+        raise
+    return descriptor
+
+
+def _private_state(context: LocalMcpWriteContractContext) -> JsonDict:
+    """Read one bounded, canonical launcher manifest without symlink traversal."""
+    path = context.runtime_state_path
+    if not context.expected_endpoint or path.name != _canonical_state_filename(
+        context.expected_endpoint
+    ):
+        raise McpWriteContractUnavailableError()
+    if context.runtime_dir is None or path.parent != context.runtime_dir:
+        raise McpWriteContractUnavailableError()
+    runtime_dir = _open_private_runtime_dir(context.runtime_dir)
+    descriptor = -1
     try:
         descriptor = os.open(
-            path,
+            path.name,
             os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=runtime_dir,
         )
     except OSError as error:
         raise McpWriteContractUnavailableError() from error
+    finally:
+        os.close(runtime_dir)
     try:
         metadata = os.fstat(descriptor)
         if (
             not stat.S_ISREG(metadata.st_mode)
             or metadata.st_uid != os.getuid()
             or stat.S_IMODE(metadata.st_mode) & 0o077
+            or metadata.st_size > _RUNTIME_STATE_MAX_BYTES
         ):
             raise McpWriteContractUnavailableError()
-        with os.fdopen(descriptor, encoding="utf-8") as state_file:
-            raw: object = json.load(state_file)
+        with os.fdopen(descriptor, "rb") as state_file:
+            descriptor = -1
+            encoded = state_file.read(_RUNTIME_STATE_MAX_BYTES + 1)
+        if len(encoded) > _RUNTIME_STATE_MAX_BYTES:
+            raise McpWriteContractUnavailableError()
+        raw: object = json.loads(encoded)
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
         raise McpWriteContractUnavailableError() from error
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
     if not is_json_dict(raw):
         raise McpWriteContractUnavailableError()
     if raw.get("schema") != _RUNTIME_STATE_SCHEMA:
+        raise McpWriteContractUnavailableError()
+    if raw.get("endpoint") != context.expected_endpoint:
         raise McpWriteContractUnavailableError()
     return raw
 
@@ -243,12 +319,19 @@ def _active_holder(leases: dict[str, JsonDict], active_hash: str) -> tuple[str, 
 def _context_from_environment() -> LocalMcpWriteContractContext | None:
     """Build the Forge-subprocess context; no variables means no local MCP guard."""
     state_path = os.environ.get(LOCAL_MCP_RUNTIME_STATE_ENV, "")
+    runtime_dir = os.environ.get(LOCAL_MCP_RUNTIME_DIR_ENV, "")
     lease_id = os.environ.get(LOCAL_MCP_LEASE_ID_ENV, "")
-    if not state_path and not lease_id:
+    expected_endpoint = os.environ.get(LOCAL_MCP_EXPECTED_ENDPOINT_ENV, "")
+    if not state_path and not runtime_dir and not lease_id and not expected_endpoint:
         return None
-    if not state_path or not lease_id:
+    if not state_path or not runtime_dir or not lease_id or not expected_endpoint:
         raise McpWriteContractUnavailableError()
-    return LocalMcpWriteContractContext(runtime_state_path=Path(state_path), lease_id=lease_id)
+    return LocalMcpWriteContractContext(
+        runtime_state_path=Path(state_path),
+        runtime_dir=Path(runtime_dir),
+        lease_id=lease_id,
+        expected_endpoint=expected_endpoint,
+    )
 
 
 def local_mcp_forge_worker_fingerprint() -> str:
@@ -297,7 +380,7 @@ def _authorized_contract_hash(context: LocalMcpWriteContractContext) -> str:
     if not context.lease_id:
         raise McpWriteContractUnavailableError()
 
-    state = _private_state(context.runtime_state_path)
+    state = _private_state(context)
     _validate_capacity(state)
     _validate_operational_profile(state)
     active_hash = _bounded_string(state.get("fingerprint"), fallback="")
@@ -329,7 +412,7 @@ def _authorized_contract_hash(context: LocalMcpWriteContractContext) -> str:
 def _authorized_worker_contract(context: LocalMcpWriteContractContext, inherited_token: str) -> str:
     """Authorize only the worker token bound to this live private lease."""
     _authorized_contract_hash(context)
-    state = _private_state(context.runtime_state_path)
+    state = _private_state(context)
     borrower = _live_lease_records(state).get(context.lease_id)
     if borrower is None:
         raise McpWriteContractUnavailableError()
@@ -379,7 +462,9 @@ def require_inherited_local_mcp_worker_contract() -> str:
 
 __all__ = [
     "LOCAL_MCP_LEASE_ID_ENV",
+    "LOCAL_MCP_EXPECTED_ENDPOINT_ENV",
     "LOCAL_MCP_RUNTIME_STATE_ENV",
+    "LOCAL_MCP_RUNTIME_DIR_ENV",
     "LOCAL_MCP_WORKER_CONTRACT_ENV",
     "LOCAL_MCP_WRITE_ENABLED_ENV",
     "LocalMcpWriteContractContext",

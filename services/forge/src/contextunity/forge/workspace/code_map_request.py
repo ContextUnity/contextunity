@@ -11,12 +11,16 @@ from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from . import checkpoint_support, constants, workspace_git
 from .contracts import _ChangedPath
 from .exceptions import LocalEvidenceQueryTimeoutError
 from .identity import LocalWorkspace, run_git
+
+if TYPE_CHECKING:
+    from .code_map_verification import VerifiedGeneration
+    from .contracts import CodeMapStaleResult
 
 _QUERY_DEADLINE_SECONDS = 30.0
 _QUERY_PROGRESS_OPCODES = 1_000
@@ -96,10 +100,16 @@ class QueryDeadline:
         self.cancelled = False
 
     def progress(self) -> int:
-        if self.cancelled or time.monotonic() >= self._deadline:
+        if self.remaining_seconds() == 0.0:
             self.expired = True
             return 1
         return 0
+
+    def remaining_seconds(self) -> float:
+        """Return the nonnegative duration left in this request's budget."""
+        if self.cancelled:
+            return 0.0
+        return max(0.0, self._deadline - time.monotonic())
 
     def require_remaining(self) -> None:
         """Fail before beginning another request stage after its shared budget elapsed."""
@@ -159,9 +169,32 @@ class QueryRequest:
             self._terminate(process)
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedGenerationPreflight:
+    """Carry one verified generation into the request worker activation boundary."""
+
+    generation: VerifiedGeneration
+    kind: Literal["verified_generation"] = "verified_generation"
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalStalePreflight:
+    """Stop a request with its existing typed stale projection before worker admission."""
+
+    result: CodeMapStaleResult
+    kind: Literal["terminal_stale"] = "terminal_stale"
+
+
+PreflightOutcome = VerifiedGenerationPreflight | TerminalStalePreflight
+
+
 _REQUEST_CONTROL: ContextVar[QueryRequest | None] = ContextVar(
     "code_map_query_request_control", default=None
 )
+_ACTIVE_REQUESTS: dict[tuple[type[int] | type[str], str], QueryRequest] = {}
+_ACTIVE_REQUESTS_LOCK = threading.Lock()
+
+
 CURRENT_DEADLINE: ContextVar[QueryDeadline | None] = ContextVar(
     "code_map_query_deadline", default=None
 )
@@ -180,13 +213,37 @@ workspace_git.configure_process_tracking(provider=_request_git_tracking)
 
 def _in_mcp_request() -> bool:
     """Preserve MCP's cancellation response ownership after local worker cleanup."""
-    from mcp.server.lowlevel.server import request_ctx
+    return _current_request_key() is not None
+
+
+def _request_key(request_id: object) -> tuple[type[int] | type[str], str] | None:
+    """Normalize only MCP's scalar request identifiers for the local registry."""
+    if isinstance(request_id, (int, str)) and not isinstance(request_id, bool):
+        return type(request_id), str(request_id)
+    return None
+
+
+def _current_request_key() -> tuple[type[int] | type[str], str] | None:
+    """Read FastMCP's public current request context without transport coupling."""
+    from fastmcp.server.dependencies import get_context
 
     try:
-        request_ctx.get()
-    except LookupError:
-        return False
-    return True
+        context = get_context()
+    except RuntimeError:
+        return None
+    request_context = context.request_context
+    return None if request_context is None else _request_key(request_context.request_id)
+
+
+def cancel_workspace_request(request_id: object) -> None:
+    """Synchronously cancel resources registered for one FastMCP request ID."""
+    key = _request_key(request_id)
+    if key is None:
+        return
+    with _ACTIVE_REQUESTS_LOCK:
+        request = _ACTIVE_REQUESTS.get(key)
+    if request is not None:
+        request.cancel()
 
 
 async def run_code_map_request(
@@ -206,6 +263,8 @@ def require_workspace_request_remaining() -> None:
     """Apply the current request's owned deadline when synchronous work has one."""
     request = _REQUEST_CONTROL.get()
     if request is not None:
+        if workspace_request_cancelled():
+            raise LocalEvidenceQueryTimeoutError()
         request.deadline.require_remaining()
 
 
@@ -237,7 +296,7 @@ async def run_workspace_request(
 
 
 async def run_workspace_request_with_preflight(
-    preflight: Callable[[QueryRequest], Coroutine[object, object, object]],
+    preflight: Callable[[QueryRequest], Coroutine[object, object, PreflightOutcome]],
     operation: Callable[..., object],
     /,
     *args: object,
@@ -248,7 +307,7 @@ async def run_workspace_request_with_preflight(
 
 
 async def _run_workspace_request(
-    preflight: Callable[[QueryRequest], Coroutine[object, object, object]] | None,
+    preflight: Callable[[QueryRequest], Coroutine[object, object, PreflightOutcome]] | None,
     operation: Callable[..., object],
     /,
     *args: object,
@@ -258,14 +317,17 @@ async def _run_workspace_request(
     """Finish cancelled sync workspace work before MCP admission can be released."""
     request = QueryRequest()
     token = _REQUEST_CONTROL.set(request)
+    request_key = _current_request_key()
+    if request_key is not None:
+        with _ACTIVE_REQUESTS_LOCK:
+            _ACTIVE_REQUESTS[request_key] = request
     try:
         from . import code_map_verification
 
-        generation = verified_generation
         if preflight is not None:
             verification = asyncio.create_task(preflight(request))
             try:
-                generation = await asyncio.shield(verification)
+                outcome = await asyncio.shield(verification)
             except asyncio.CancelledError as cancellation:
                 request.cancel()
                 while not verification.done():
@@ -284,14 +346,18 @@ async def _run_workspace_request(
                 if _in_mcp_request():
                     raise cancellation
                 raise LocalEvidenceQueryTimeoutError() from cancellation
-        request.deadline.require_remaining()
-        generation_token = (
-            code_map_verification.activate(
-                cast("code_map_verification.VerifiedGeneration", generation)
+            if isinstance(outcome, TerminalStalePreflight):
+                return outcome.result
+            request.deadline.require_remaining()
+            generation_token = code_map_verification.activate(outcome.generation)
+        elif verified_generation is not None:
+            request.deadline.require_remaining()
+            generation_token = code_map_verification.activate(
+                cast("code_map_verification.VerifiedGeneration", verified_generation)
             )
-            if generation is not None
-            else None
-        )
+        else:
+            request.deadline.require_remaining()
+            generation_token = None
         try:
             worker = asyncio.create_task(asyncio.to_thread(operation, *args, **kwargs))
         finally:
@@ -308,14 +374,11 @@ async def _run_workspace_request(
                     continue
                 except BaseException:
                     break
-            try:
-                worker.result()
-            except BaseException as error:
-                if _in_mcp_request():
-                    raise cancellation
-                raise LocalEvidenceQueryTimeoutError() from error
             if _in_mcp_request():
                 raise cancellation
             raise LocalEvidenceQueryTimeoutError() from cancellation
     finally:
+        if request_key is not None:
+            with _ACTIVE_REQUESTS_LOCK:
+                _ACTIVE_REQUESTS.pop(request_key, None)
         _REQUEST_CONTROL.reset(token)

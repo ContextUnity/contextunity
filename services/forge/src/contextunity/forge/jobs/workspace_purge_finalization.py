@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import fcntl
 import os
-import stat
 import time
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
+
+from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.forge.workspace.identity import (
     CommonDirectoryIdentity,
@@ -15,85 +17,37 @@ from contextunity.forge.workspace.identity import (
 )
 
 from .contracts import WorkspacePurgeFinalization
-from .errors import ForgeJobHandlerError
+from .errors import ForgeJobHandlerError, ForgeJobStorageError
 from .repository import ForgeJobRepository
 from .repository_purge_inventory import (
     workspace_purge_tombstone_name,
     workspace_purge_tombstone_name_matches_workspace,
 )
-from .workspace_purge_execution import AdmittedOrphanWorkspace, WriteGuard, validate_admitted_orphan
+from .store_lock import SIDECAR_LOCK_NAME, STORE_LOCK_NAME, JobStoreLease, job_store_lock
+from .workspace_purge_execution import (
+    AdmittedOrphanWorkspace,
+    WriteGuard,
+    validate_admitted_orphan,
+)
+from .workspace_purge_files import (
+    CACHE_LOCK_FILES,
+    CODE_MAP_FILES,
+    EMPTY_CACHE_DIRECTORIES,
+    JOB_FILES,
+    MANIFEST,
+    MARKER,
+    assert_expected_entries,
+    assert_terminal_authority,
+    check_effect,
+    entries,
+    exclusive_directory,
+    open_directory,
+    remove_empty_private_directory,
+    rename_cache_to_tombstone,
+    unlink_regular,
+)
 
-_CODE_MAP_FILES = (
-    "code-map.sqlite",
-    "code-map.sqlite-journal",
-    "code-map.sqlite-shm",
-    "code-map.sqlite-wal",
-)
-_JOB_FILES = (
-    "forge-jobs.sqlite3-wal",
-    "forge-jobs.sqlite3-shm",
-    "forge-jobs.sqlite3-journal",
-    "forge-jobs.sqlite3",
-)
-_CACHE_LOCK_FILES = ("forge-jobs-worker.lock", "workspace-cache.lock")
-_MANIFEST = "workspace-manifest.json"
-_MARKER = ".workspace-instance"
-_MAX_ENTRIES = 16
 _RECOVERY_CONFLICT = "workspace_purge_recovery_conflict"
-
-
-def _check(
-    *, deadline: float | None, cancelled: Callable[[], bool] | None, guard: WriteGuard | None
-) -> None:
-    if (deadline is not None and time.monotonic() >= deadline) or (
-        cancelled is not None and cancelled()
-    ):
-        raise ForgeJobHandlerError("workspace_purge_request_interrupted", retryable=True)
-    if guard is not None:
-        guard()
-
-
-def _open_directory(path: Path) -> int:
-    try:
-        descriptor = os.open(
-            path,
-            os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK,
-        )
-    except OSError as error:
-        raise ForgeJobHandlerError("workspace_store_cleanup_failed", retryable=True) from error
-    metadata = os.fstat(descriptor)
-    if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid():
-        os.close(descriptor)
-        raise ForgeJobHandlerError("workspace_target_invalid", retryable=False)
-    return descriptor
-
-
-def _entries(
-    directory: int, *, deadline: float | None, cancelled: Callable[[], bool] | None
-) -> set[str]:
-    values: set[str] = set()
-    with os.scandir(f"/proc/self/fd/{directory}") as iterator:
-        for entry in iterator:
-            _check(deadline=deadline, cancelled=cancelled, guard=None)
-            values.add(entry.name)
-            if len(values) > _MAX_ENTRIES:
-                raise ForgeJobHandlerError("workspace_store_cleanup_failed", retryable=True)
-    return values
-
-
-def _unlink_regular(directory: int, name: str) -> None:
-    try:
-        metadata = os.stat(name, dir_fd=directory, follow_symlinks=False)
-    except FileNotFoundError:
-        return
-    if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid():
-        raise ForgeJobHandlerError("workspace_target_invalid", retryable=False)
-    os.unlink(name, dir_fd=directory)
-
-
-def _assert_expected_entries(entries: set[str]) -> None:
-    if entries - {*_CODE_MAP_FILES, *_JOB_FILES, *_CACHE_LOCK_FILES, _MANIFEST, _MARKER}:
-        raise ForgeJobHandlerError("workspace_store_cleanup_failed", retryable=True)
 
 
 def _tombstone_candidates(cache_parent: Path, workspace_id: str) -> list[Path]:
@@ -124,25 +78,6 @@ def _workspace(target: AdmittedOrphanWorkspace) -> LocalWorkspace:
     )
 
 
-def _assert_terminal(
-    database_directory: Path,
-    *,
-    workspace_id: str,
-    job_id: str,
-    tombstone: str,
-    directory_fd: int | None = None,
-) -> None:
-    repository = ForgeJobRepository(
-        database_directory / "forge-jobs.sqlite3",
-        create=False,
-        workspace_id=workspace_id,
-        bound_directory_fd=directory_fd,
-    )
-    authority = repository.workspace_purge_authority(workspace_id=workspace_id, job_id=job_id)
-    if authority is None or authority["tombstone"] != tombstone:
-        raise ForgeJobHandlerError(_RECOVERY_CONFLICT, retryable=False)
-
-
 def _cleanup_tombstone(
     tombstone: Path,
     *,
@@ -153,66 +88,99 @@ def _cleanup_tombstone(
     deadline: float | None,
     cancelled: Callable[[], bool] | None,
     guard: WriteGuard | None,
+    store_lease: JobStoreLease | None = None,
+    directory_fd: int | None = None,
+    directory_fenced: bool = False,
 ) -> WorkspacePurgeFinalization:
-    parent, directory, locked = _open_directory(cache_parent), -1, False
+    parent, directory = open_directory(cache_parent), -1
+    locked = directory_fenced
+    acquired_directory_lock = False
     try:
-        directory = _open_directory(tombstone)
-        entries = _entries(directory, deadline=deadline, cancelled=cancelled)
-        _assert_expected_entries(entries)
-        if "forge-jobs.sqlite3" in entries:
-            resolved_job_id = job_id or ForgeJobRepository(
-                tombstone / "forge-jobs.sqlite3", create=False, workspace_id=workspace_id
-            ).latest_succeeded_workspace_purge_job(workspace_id=workspace_id)
-            if resolved_job_id is None:
-                raise ForgeJobHandlerError("workspace_purge_not_terminal", retryable=False)
-            _assert_terminal(
-                tombstone,
-                workspace_id=workspace_id,
-                job_id=resolved_job_id,
-                tombstone=tombstone.name,
-            )
-            job_id = resolved_job_id
-        elif _MANIFEST not in entries and not (
-            not entries
-            and workspace_purge_tombstone_name_matches_workspace(
-                tombstone=tombstone.name,
-                workspace_id=workspace_id,
-                instance_token=instance_token,
-            )
-        ):
-            raise ForgeJobHandlerError(_RECOVERY_CONFLICT, retryable=False)
+        directory = os.dup(directory_fd) if directory_fd is not None else open_directory(tombstone)
         while not locked:
-            _check(deadline=deadline, cancelled=cancelled, guard=guard)
+            check_effect(deadline=deadline, cancelled=cancelled, guard=guard)
             try:
                 fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 time.sleep(0.05)
             else:
                 locked = True
-        if entries:
-            for name in (*_CODE_MAP_FILES, *_CACHE_LOCK_FILES, _MARKER):
-                _check(deadline=deadline, cancelled=cancelled, guard=guard)
-                _unlink_regular(directory, name)
-                _check(deadline=deadline, cancelled=cancelled, guard=guard)
-            _check(deadline=deadline, cancelled=cancelled, guard=guard)
-            _unlink_regular(directory, _MANIFEST)
-            _check(deadline=deadline, cancelled=cancelled, guard=guard)
-            for name in _JOB_FILES[:-1]:
-                _check(deadline=deadline, cancelled=cancelled, guard=guard)
-                _unlink_regular(directory, name)
-                _check(deadline=deadline, cancelled=cancelled, guard=guard)
-            _check(deadline=deadline, cancelled=cancelled, guard=guard)
-            _unlink_regular(directory, _JOB_FILES[-1])
-        if _entries(directory, deadline=None, cancelled=None):
+                acquired_directory_lock = True
+
+        def check_store_wait() -> None:
+            check_effect(deadline=deadline, cancelled=cancelled, guard=guard)
+
+        store_fence = (
+            nullcontext(store_lease)
+            if store_lease is not None
+            else job_store_lock(
+                tombstone, exclusive=True, directory_fd=directory, check=check_store_wait
+            )
+        )
+        with store_fence as active_lease:
+            assert active_lease is not None
+            values = entries(directory, deadline=deadline, cancelled=cancelled)
+            assert_expected_entries(values)
+            payload_values = values - {STORE_LOCK_NAME, SIDECAR_LOCK_NAME}
+            if "forge-jobs.sqlite3" in payload_values:
+                repository = ForgeJobRepository(
+                    tombstone / "forge-jobs.sqlite3",
+                    create=False,
+                    workspace_id=workspace_id,
+                    bound_directory_fd=directory,
+                    store_lease=active_lease,
+                )
+                resolved_job_id = job_id or repository.latest_succeeded_workspace_purge_job(
+                    workspace_id=workspace_id
+                )
+                if resolved_job_id is None:
+                    raise ForgeJobHandlerError("workspace_purge_not_terminal", retryable=False)
+                assert_terminal_authority(
+                    tombstone,
+                    workspace_id=workspace_id,
+                    job_id=resolved_job_id,
+                    tombstone=tombstone.name,
+                    directory_fd=directory,
+                    store_lease=active_lease,
+                )
+                job_id = resolved_job_id
+            elif MANIFEST not in payload_values and not (
+                not payload_values
+                and workspace_purge_tombstone_name_matches_workspace(
+                    tombstone=tombstone.name,
+                    workspace_id=workspace_id,
+                    instance_token=instance_token,
+                )
+            ):
+                raise ForgeJobHandlerError(_RECOVERY_CONFLICT, retryable=False)
+            if payload_values:
+                for name in (*CODE_MAP_FILES, *CACHE_LOCK_FILES[:-2], MARKER):
+                    check_effect(deadline=deadline, cancelled=cancelled, guard=guard)
+                    unlink_regular(directory, name)
+                    check_effect(deadline=deadline, cancelled=cancelled, guard=guard)
+                check_effect(deadline=deadline, cancelled=cancelled, guard=guard)
+                unlink_regular(directory, MANIFEST)
+                check_effect(deadline=deadline, cancelled=cancelled, guard=guard)
+                for name in JOB_FILES[:-1]:
+                    check_effect(deadline=deadline, cancelled=cancelled, guard=guard)
+                    unlink_regular(directory, name)
+                    check_effect(deadline=deadline, cancelled=cancelled, guard=guard)
+                check_effect(deadline=deadline, cancelled=cancelled, guard=guard)
+                unlink_regular(directory, JOB_FILES[-1])
+            for name in EMPTY_CACHE_DIRECTORIES:
+                remove_empty_private_directory(directory, name)
+        unlink_regular(directory, STORE_LOCK_NAME)
+        unlink_regular(directory, SIDECAR_LOCK_NAME)
+        if entries(directory, deadline=None, cancelled=None):
             raise ForgeJobHandlerError("workspace_store_cleanup_failed", retryable=True)
         os.fsync(directory)
         os.rmdir(tombstone.name, dir_fd=parent)
         os.fsync(parent)
         return {"workspace_id": workspace_id, "tombstone": tombstone.name, "job_id": job_id}
-    except OSError as error:
+    except (OSError, ForgeJobStorageError, ConfigurationError) as error:
         raise ForgeJobHandlerError("workspace_store_cleanup_failed", retryable=True) from error
     finally:
-        if locked and directory >= 0:
+        if acquired_directory_lock and directory >= 0:
             fcntl.flock(directory, fcntl.LOCK_UN)
         if directory >= 0:
             os.close(directory)
@@ -223,20 +191,20 @@ def _validate_existing_tombstone(
     tombstone: Path, *, target: AdmittedOrphanWorkspace, job_id: str
 ) -> None:
     database_present = (tombstone / "forge-jobs.sqlite3").exists()
-    if database_present and not (tombstone / _MANIFEST).exists():
-        _assert_terminal(
+    if database_present and not (tombstone / MANIFEST).exists():
+        assert_terminal_authority(
             tombstone,
             workspace_id=target["workspace_id"],
             job_id=job_id,
             tombstone=tombstone.name,
         )
         return
-    directory = _open_directory(tombstone)
+    directory = open_directory(tombstone)
     try:
-        entries = _entries(directory, deadline=None, cancelled=None)
+        values = entries(directory, deadline=None, cancelled=None)
     finally:
         os.close(directory)
-    if not entries and workspace_purge_tombstone_name_matches_workspace(
+    if not values and workspace_purge_tombstone_name_matches_workspace(
         tombstone=tombstone.name,
         workspace_id=target["workspace_id"],
         instance_token=target["instance_token"],
@@ -255,7 +223,7 @@ def _validate_existing_tombstone(
     ):
         raise ForgeJobHandlerError(_RECOVERY_CONFLICT, retryable=False)
     if database_present:
-        _assert_terminal(
+        assert_terminal_authority(
             tombstone,
             workspace_id=target["workspace_id"],
             job_id=job_id,
@@ -298,68 +266,55 @@ def finalize_workspace_purge(
     target = validate_admitted_orphan(target)
     if revalidate is not None:
         revalidate()
-    _check(deadline=deadline, cancelled=cancelled, guard=cleanup_guard)
-    _assert_terminal(
-        Path(target.get("fenced_cache_dir", target["cache_dir"])),
-        workspace_id=target["workspace_id"],
-        job_id=job_id,
-        tombstone=tombstone.name,
-        directory_fd=target.get("fenced_cache_fd"),
-    )
+    check_effect(deadline=deadline, cancelled=cancelled, guard=cleanup_guard)
     try:
-        with workspace_lock(
-            _workspace(target), directory_fd=target.get("fenced_cache_fd")
-        ):
-            if revalidate is not None:
-                revalidate()
-            _check(deadline=deadline, cancelled=cancelled, guard=cleanup_guard)
-            parent_descriptor = _open_directory(parent)
-            try:
-                source = os.stat(
-                    target["workspace_id"], dir_fd=parent_descriptor, follow_symlinks=False
-                )
-                if (source.st_dev, source.st_ino) != (
-                    target.get("cache_dir_device"),
-                    target.get("cache_dir_inode"),
-                ):
-                    raise ForgeJobHandlerError("workspace_target_invalid", retryable=False)
-                os.rename(
-                    target["workspace_id"],
-                    tombstone.name,
-                    src_dir_fd=parent_descriptor,
-                    dst_dir_fd=parent_descriptor,
-                )
-                moved = os.stat(tombstone.name, dir_fd=parent_descriptor, follow_symlinks=False)
-                if (moved.st_dev, moved.st_ino) != (
-                    target.get("cache_dir_device"),
-                    target.get("cache_dir_inode"),
-                ):
-                    os.rename(
-                        tombstone.name,
-                        target["workspace_id"],
-                        src_dir_fd=parent_descriptor,
-                        dst_dir_fd=parent_descriptor,
+        fenced_cache = Path(target.get("fenced_cache_dir", target["cache_dir"]))
+        with workspace_lock(_workspace(target), directory_fd=target.get("fenced_cache_fd")):
+            with exclusive_directory(
+                fenced_cache,
+                directory_fd=target.get("fenced_cache_fd"),
+                deadline=deadline,
+                cancelled=cancelled,
+                guard=cleanup_guard,
+            ) as store_directory:
+
+                def check_store_wait() -> None:
+                    check_effect(deadline=deadline, cancelled=cancelled, guard=cleanup_guard)
+
+                with job_store_lock(
+                    fenced_cache,
+                    exclusive=True,
+                    directory_fd=store_directory,
+                    check=check_store_wait,
+                ) as store_lease:
+                    assert_terminal_authority(
+                        fenced_cache,
+                        workspace_id=target["workspace_id"],
+                        job_id=job_id,
+                        tombstone=tombstone.name,
+                        directory_fd=store_directory,
+                        store_lease=store_lease,
                     )
-                    raise ForgeJobHandlerError("workspace_target_invalid", retryable=False)
-            finally:
-                os.close(parent_descriptor)
-        parent_descriptor = _open_directory(parent)
-        try:
-            os.fsync(parent_descriptor)
-        finally:
-            os.close(parent_descriptor)
-    except OSError as error:
+                    if revalidate is not None:
+                        revalidate()
+                    check_effect(deadline=deadline, cancelled=cancelled, guard=cleanup_guard)
+                    rename_cache_to_tombstone(parent, target, tombstone)
+                    return _cleanup_tombstone(
+                        tombstone,
+                        workspace_id=target["workspace_id"],
+                        job_id=job_id,
+                        instance_token=target["instance_token"],
+                        cache_parent=parent,
+                        deadline=deadline,
+                        cancelled=cancelled,
+                        guard=cleanup_guard,
+                        store_lease=store_lease,
+                        directory_fd=store_directory,
+                        directory_fenced=True,
+                    )
+    except (OSError, ForgeJobStorageError, ConfigurationError) as error:
         raise ForgeJobHandlerError("workspace_store_cleanup_failed", retryable=True) from error
-    return _cleanup_tombstone(
-        tombstone,
-        workspace_id=target["workspace_id"],
-        job_id=job_id,
-        instance_token=target["instance_token"],
-        cache_parent=parent,
-        deadline=deadline,
-        cancelled=cancelled,
-        guard=cleanup_guard,
-    )
+    raise AssertionError("workspace purge finalization did not return")
 
 
 def discover_workspace_purge_finalization(
@@ -370,15 +325,15 @@ def discover_workspace_purge_finalization(
     if not candidates:
         return None
     tombstone = candidates[0]
-    directory = _open_directory(tombstone)
+    directory = open_directory(tombstone)
     try:
-        entries = _entries(directory, deadline=None, cancelled=None)
+        values = entries(directory, deadline=None, cancelled=None)
     finally:
         os.close(directory)
-    _assert_expected_entries(entries)
-    if not entries:
+    assert_expected_entries(values)
+    if not values:
         raise ForgeJobHandlerError(_RECOVERY_CONFLICT, retryable=False)
-    if _MANIFEST in entries:
+    if MANIFEST in values:
         try:
             manifest = read_workspace_manifest_path(tombstone, workspace_id)
         except Exception as error:
@@ -387,15 +342,15 @@ def discover_workspace_purge_finalization(
             workspace_id=workspace_id, instance_token=manifest.instance_token
         ):
             raise ForgeJobHandlerError(_RECOVERY_CONFLICT, retryable=False)
-    elif "forge-jobs.sqlite3" not in entries:
+    elif "forge-jobs.sqlite3" not in values:
         raise ForgeJobHandlerError(_RECOVERY_CONFLICT, retryable=False)
-    if "forge-jobs.sqlite3" in entries:
+    if "forge-jobs.sqlite3" in values:
         job_id = ForgeJobRepository(
             tombstone / "forge-jobs.sqlite3", create=False, workspace_id=workspace_id
         ).latest_succeeded_workspace_purge_job(workspace_id=workspace_id)
         if job_id is None:
             raise ForgeJobHandlerError("workspace_purge_not_terminal", retryable=False)
-        _assert_terminal(
+        assert_terminal_authority(
             tombstone,
             workspace_id=workspace_id,
             job_id=job_id,

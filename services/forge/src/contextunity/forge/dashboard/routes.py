@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlencode
 from uuid import UUID
 
 from contextunity.core.permissions import Permissions
@@ -12,6 +13,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from contextunity.forge.auth.middleware import get_token_from_request
+from contextunity.forge.dashboard.context_types import TracesSearchContext
 from contextunity.forge.dashboard.pages.builders import (
     agent_detail_context,
     agent_hierarchy_context,
@@ -110,8 +112,11 @@ async def agent_detail(request: Request) -> JSONResponse | object:
 
 async def agent_hierarchy(request: Request) -> JSONResponse | object:
     """Agent hierarchy visualization — GET /agents/hierarchy/[{trace_id}/]"""
-    trace_id = request.path_params.get("trace_id")
-    ctx = await agent_hierarchy_context(trace_id, tenant_id=_dashboard_tenant_id(request))
+    trace_id = (
+        request.path_params.get("trace_id") or request.query_params.get("trace_id") or ""
+    ).strip()
+    tenant_id = _dashboard_tenant_id(request)
+    ctx = await agent_hierarchy_context(trace_id, tenant_id=tenant_id)
     spec = build_agent_hierarchy_spec(ctx)
     return await render_dashboard_page(
         request,
@@ -138,12 +143,20 @@ async def memory_stats(request: Request) -> JSONResponse | object:
 
 async def traces_search(request: Request) -> JSONResponse | object:
     """Traces search page — GET /traces/"""
-    from contextunity.forge.dashboard.pages.builders import DEFAULT_TRACE_TIME_RANGE
+    from contextunity.forge.dashboard.pages.builders import (
+        DEFAULT_TRACE_TIME_RANGE,
+        TRACE_PAGE_SIZE,
+    )
 
     qp = request.query_params
     service = qp.get("service", "").strip()
     if service:
         raise HTTPException(400, detail="service filter is unsupported by canonical Trace storage")
+    for field_name in ("graph_name", "user_id", "session_id"):
+        value = qp.get(field_name)
+        if value is not None and value.isspace():
+            raise HTTPException(400, detail=f"{field_name} must not be whitespace-only")
+    page = _bounded_query_int(request, "page", default=1, minimum=1, maximum=None)
     ctx = await traces_search_context(
         time_range=qp.get("range") or DEFAULT_TRACE_TIME_RANGE,
         tenant_id=_dashboard_tenant_id(request),
@@ -152,7 +165,12 @@ async def traces_search(request: Request) -> JSONResponse | object:
         user_id=qp.get("user_id", ""),
         session_id=qp.get("session_id", ""),
         service="",
+        page=page,
     )
+    if page > 1:
+        ctx["previous_page_url"] = _traces_page_url(request, ctx, page=page - 1)
+    if page * TRACE_PAGE_SIZE < ctx["total_traces"]:
+        ctx["next_page_url"] = _traces_page_url(request, ctx, page=page + 1)
     spec = build_traces_spec(ctx)
     return await render_dashboard_page(
         request,
@@ -162,6 +180,23 @@ async def traces_search(request: Request) -> JSONResponse | object:
         active_nav="traces",
         page_layout="table",
     )
+
+
+def _traces_page_url(request: Request, ctx: TracesSearchContext, *, page: int) -> str:
+    """Build one canonical trace page URL from resolved, tenant-safe filters."""
+    query: list[tuple[str, str]] = []
+    for name, value in (
+        ("tenant_id", ctx["tenant_id"]),
+        ("agent_id", ctx["agent_id"]),
+        ("graph_name", ctx["graph_name"]),
+        ("user_id", ctx["user_id"]),
+        ("session_id", ctx["session_id"]),
+        ("range", ctx["time_range"]),
+    ):
+        if value:
+            query.append((name, value))
+    query.append(("page", str(page)))
+    return f"{request.url_for('traces_search')}?{urlencode(query)}"
 
 
 async def trace_detail(request: Request) -> JSONResponse | object:
@@ -184,7 +219,7 @@ def _bounded_query_int(
     *,
     default: int,
     minimum: int,
-    maximum: int,
+    maximum: int | None,
 ) -> int:
     raw = request.query_params.get(name)
     if raw is None:
@@ -193,8 +228,10 @@ def _bounded_query_int(
         value = int(raw)
     except ValueError as exc:
         raise HTTPException(400, detail=f"{name} must be an integer") from exc
-    if value < minimum or value > maximum:
+    if maximum is not None and (value < minimum or value > maximum):
         raise HTTPException(400, detail=f"{name} must be between {minimum} and {maximum}")
+    if value < minimum:
+        raise HTTPException(400, detail=f"{name} must be at least {minimum}")
     return value
 
 

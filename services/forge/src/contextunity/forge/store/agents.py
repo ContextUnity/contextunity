@@ -238,7 +238,7 @@ class AgentStore:
             offset: Number of records to skip.
 
         Returns:
-            List of agent records ordered by tenant_id, agent_name.
+            List of agent records ordered by tenant_id, agent_name, agent_id.
         """
         with self._lock:
             cursor = self._conn.cursor()
@@ -253,7 +253,7 @@ class AgentStore:
                 query += " AND status = ?"
                 params.append(status)
 
-            query += " ORDER BY tenant_id, agent_name LIMIT ? OFFSET ?"
+            query += " ORDER BY tenant_id, agent_name, agent_id LIMIT ? OFFSET ?"
             params.extend([limit, offset])
 
             cursor.execute(query, params)
