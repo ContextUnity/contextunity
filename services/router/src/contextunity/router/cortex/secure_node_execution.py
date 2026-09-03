@@ -6,15 +6,12 @@ import asyncio
 import functools
 import inspect
 from contextvars import Token
-from typing import Protocol
 from uuid import UUID, uuid4
 
 from contextunity.core import ContextToken
 from langchain_core.runnables import RunnableConfig
 
 from contextunity.router.cortex.compiler.types import CompilerNodeSpec
-from contextunity.router.cortex.events import BrainEvent as BrainEventType
-from contextunity.router.cortex.node_observation import NodeExecutionObservation
 from contextunity.router.cortex.secure_node_facade_dependencies import (
     STATE_TOP_LEVEL_KEYS,
     BrainEvent,
@@ -22,14 +19,25 @@ from contextunity.router.cortex.secure_node_facade_dependencies import (
     is_json_dict,
     logger,
     perf_counter,
-    reset_current_access_token,
+)
+from contextunity.router.cortex.secure_node_observation_finalization import (
+    BuildNodeExecutionObservation,
+    DispatchCustomEvent,
+    RecordNodeExecutionObservation,
+    finalize_node_execution,
 )
 from contextunity.router.cortex.secure_node_prompt import PromptIntegrityChecker
 from contextunity.router.cortex.secure_node_security import (
     ExecuteWithToken,
     ResolveScopesAndPii,
 )
-from contextunity.router.cortex.types import GraphState, NodeFunc, StateUpdate
+from contextunity.router.cortex.types import (
+    GraphState,
+    NodeAction,
+    NodeFunc,
+    StateUpdate,
+    require_graph_state,
+)
 
 
 def _router_chronos_superstep(config: RunnableConfig) -> int:
@@ -43,37 +51,10 @@ def _router_chronos_superstep(config: RunnableConfig) -> int:
     return raw_step
 
 
-class DispatchCustomEvent(Protocol):
-    def __call__(self, event_name: str, event: dict[str, BrainEventType]) -> None: ...
-
-
-class BuildNodeExecutionObservation(Protocol):
-    def __call__(
-        self,
-        *,
-        node_name: str,
-        node_spec: CompilerNodeSpec,
-        state: GraphState,
-        token: ContextToken,
-        started_at: float,
-        result: StateUpdate | None,
-        error: BaseException | None,
-    ) -> NodeExecutionObservation: ...
-
-
-class RecordNodeExecutionObservation(Protocol):
-    async def __call__(
-        self,
-        observation: NodeExecutionObservation,
-        *,
-        access_token: ContextToken,
-    ) -> None: ...
-
-
 def build_secure_wrapper(
     *,
     node_name: str,
-    node_func: NodeFunc,
+    node_func: NodeAction,
     spec: CompilerNodeSpec,
     execute_with_token: ExecuteWithToken,
     resolve_scopes_and_pii: ResolveScopesAndPii,
@@ -140,88 +121,9 @@ def build_secure_wrapper(
 
         return token_ref, effective_state, actual_pii_masking
 
-    async def _finalize_execution(
-        token_ref: Token[ContextToken | None],
-        *,
-        effective_state: GraphState,
-        recording_token: ContextToken | None,
-        started_at: float,
-        result: StateUpdate | None,
-        error: BaseException | None,
-    ) -> None:
-        """Perform post-execution cleanup, telemetry dispatch, and context restoration.
-
-        Dispatches a telemetry completion event for the node and restores the previous
-        unattenuated security context token in the contextvar.
-
-        Args:
-            token_ref: The contextvar token reference returned during context setup.
-        """
-        try:
-            dispatch_custom_event(
-                "brain_event", {"event": BrainEvent(type="node_end", node=node_name)}
-            )
-        except RuntimeError:
-            pass
-        reset_current_access_token(token_ref)
-        if recording_token is None:
-            return
-        from contextunity.router.core.config.main import get_core_config
-
-        if not get_core_config().memory.synapse_post_node_recording_enabled:
-            return
-        try:
-            observation = build_node_execution_observation(
-                node_name=node_name,
-                node_spec=spec,
-                state=effective_state,
-                token=recording_token,
-                started_at=started_at,
-                result=result,
-                error=error,
-            )
-        except Exception as exc:
-            # A failed record already writes DLQ-0 inside the recorder; a
-            # failed *build* must leave the same replayable trace, with
-            # whatever attribution is known at this point.
-            from contextunity.core.faults import fault_event
-
-            from contextunity.router.cortex.compiler.dlq0 import write_router_dlq_event
-
-            event = fault_event(
-                exc,
-                event_type="router.node.observation_build_failed",
-                error_code="synapse.observation_build_failed",
-                node_id=node_name,
-                retryable=False,
-                provenance=["router.secure_node"],
-                service="ContextRouter",
-                component="secure_node",
-                phase=2,
-                metadata={"source": "router.secure_node", "node_name": node_name},
-            )
-            await write_router_dlq_event(event)
-            logger.warning(
-                "Post-node observation build failed without masking node result: node=%s error=%s",
-                node_name,
-                exc.__class__.__name__,
-            )
-            return
-        try:
-            await record_node_execution_observation(observation, access_token=recording_token)
-        except Exception as exc:
-            # The recorder handles its own failures (including DLQ-0 fallback);
-            # reaching here means the DLQ path itself broke — log and move on,
-            # the node result must never be masked by observation plumbing.
-            logger.warning(
-                "Post-node observation failed without masking node result: node=%s error=%s",
-                node_name,
-                exc.__class__.__name__,
-            )
-
     @functools.wraps(node_func)
     async def secure_wrapper(
-        state: GraphState,
+        state: object,
         config: RunnableConfig,
     ) -> StateUpdate:
         """Execute the wrapped node within an isolated, capability-stripped context.
@@ -233,9 +135,11 @@ def build_secure_wrapper(
         Returns:
             The update dictionary or object returned by the wrapped node function.
         """
+        graph_state = require_graph_state(state)
+        execution_state = graph_state.copy()
         recording_token = get_current_access_token()
         started_at = perf_counter()
-        token_ref, effective_state, actual_pii = _prepare_execution(state)
+        token_ref, effective_state, actual_pii = _prepare_execution(execution_state)
         result: StateUpdate | None = None
         error: BaseException | None = None
         dag_attempt_id: UUID | None = None
@@ -405,13 +309,18 @@ def build_secure_wrapper(
                 )
 
                 reset_active_secured_node_attempt(dag_attempt_context_token)
-            await _finalize_execution(
+            await finalize_node_execution(
                 token_ref,
+                node_name=node_name,
+                node_spec=spec,
                 effective_state=effective_state,
                 recording_token=recording_token,
                 started_at=started_at,
                 result=result,
                 error=error,
+                dispatch_custom_event=dispatch_custom_event,
+                build_node_execution_observation=build_node_execution_observation,
+                record_node_execution_observation=record_node_execution_observation,
             )
 
     return secure_wrapper

@@ -102,7 +102,7 @@ def resolve_model(
 
     Priority:
         1. ``node_spec["model"]``
-        2. ``graph_config["default_model"]`` (top-level manifest field)
+        2. ``graph_config["model"]`` (top-level graph manifest field)
         3. ``router_defaults.default_model``
         4. ``""`` when nothing is configured
     """
@@ -111,7 +111,7 @@ def resolve_model(
         return model
 
     graph_level = graph_config or {}
-    model = graph_level.get("default_model")
+    model = graph_level.get("model")
     if isinstance(model, str) and model.strip():
         return model
 
@@ -131,7 +131,7 @@ def resolve_model_secret_ref(
 
     Priority:
         1. ``node_spec["model_secret_ref"]``
-        2. ``graph_config["default_model_secret_ref"]``
+        2. ``graph_config["model_secret_ref"]``
         3. ``router_defaults.default_model_secret_ref``
         4. ``None``
     """
@@ -140,7 +140,7 @@ def resolve_model_secret_ref(
         return ref
 
     graph_level = graph_config or {}
-    ref = graph_level.get("default_model_secret_ref")
+    ref = graph_level.get("model_secret_ref")
     if isinstance(ref, str) and ref.strip():
         return ref
 

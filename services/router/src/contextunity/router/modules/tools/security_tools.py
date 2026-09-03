@@ -8,10 +8,12 @@ must not invent RPC names for those capabilities.
 from __future__ import annotations
 
 from collections.abc import Callable
+from math import isfinite
 from typing import Literal
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.types import ContextUnitPayload, is_object_dict, is_object_list
+from typing_extensions import TypedDict
 
 from contextunity.router.langchain_boundaries import tool
 from contextunity.router.modules.tools import register_tool
@@ -20,6 +22,22 @@ from contextunity.router.modules.tools.schemas import SecurityResult
 logger = get_contextunit_logger(__name__)
 
 _grpc_stub: object | None = None
+_SHIELD_SEVERITIES = frozenset({"LOW", "MEDIUM", "HIGH", "CRITICAL"})
+_THREAT_FIELDS = frozenset({"validator", "reason", "severity"})
+_SCAN_RESPONSE_FIELDS = frozenset(
+    {"allowed", "blocked", "threats", "risk_score", "severity", "latency_ms"}
+)
+
+
+class _ShieldScanWire(TypedDict):
+    """Fully validated Shield Scan wire response used by the public tool."""
+
+    allowed: bool
+    blocked: bool
+    threats: list[dict[str, str]]
+    risk_score: float
+    severity: str
+    latency_ms: float
 
 
 def _get_grpc_stub() -> object | None:
@@ -78,33 +96,86 @@ def _use_rpc() -> bool:
     return _get_grpc_stub() is not None
 
 
-def _get_bool(payload: ContextUnitPayload, key: str, default: bool = False) -> bool:
+def _get_bool(payload: ContextUnitPayload, key: str) -> bool | None:
     value = payload.get(key)
-    return value if isinstance(value, bool) else default
+    return value if isinstance(value, bool) else None
 
 
-def _get_float(payload: ContextUnitPayload, key: str, default: float = 0.0) -> float:
+def _get_float(payload: ContextUnitPayload, key: str) -> float | None:
     value = payload.get(key)
-    return (
-        float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else default
-    )
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    return float(value)
 
 
-def _get_str(payload: ContextUnitPayload, key: str, default: str = "") -> str:
+def _get_str(payload: ContextUnitPayload, key: str) -> str | None:
     value = payload.get(key)
-    return str(value) if value is not None else default
+    return value if isinstance(value, str) else None
 
 
-def _get_list_of_dicts(payload: ContextUnitPayload, key: str) -> list[dict[str, str]]:
+def _get_list_of_dicts(payload: ContextUnitPayload, key: str) -> list[dict[str, str]] | None:
     raw = payload.get(key)
     if not is_object_list(raw):
-        return []
+        return None
     result: list[dict[str, str]] = []
     for item in raw:
-        if not is_object_dict(item):
-            continue
-        result.append({field: str(value) for field, value in item.items()})
+        if not is_object_dict(item) or frozenset(item) != _THREAT_FIELDS:
+            return None
+        validator = item.get("validator")
+        reason = item.get("reason")
+        severity = item.get("severity")
+        if (
+            not isinstance(validator, str)
+            or not isinstance(reason, str)
+            or not isinstance(severity, str)
+            or severity not in _SHIELD_SEVERITIES
+        ):
+            return None
+        result.append({"validator": validator, "reason": reason, "severity": severity})
     return result
+
+
+def _validated_shield_scan_response(payload: ContextUnitPayload) -> _ShieldScanWire | None:
+    """Validate the complete Shield Scan wire shape and decision invariant."""
+    if frozenset(payload) != _SCAN_RESPONSE_FIELDS:
+        return None
+    allowed = _get_bool(payload, "allowed")
+    blocked = _get_bool(payload, "blocked")
+    threats = _get_list_of_dicts(payload, "threats")
+    risk_score = _get_float(payload, "risk_score")
+    severity = _get_str(payload, "severity")
+    latency_ms = _get_float(payload, "latency_ms")
+    if (
+        allowed is None
+        or blocked is None
+        or threats is None
+        or risk_score is None
+        or severity is None
+        or latency_ms is None
+        or allowed == blocked
+    ):
+        return None
+    if (
+        not isfinite(risk_score)
+        or not 0.0 <= risk_score <= 1.0
+        or not isfinite(latency_ms)
+        or latency_ms < 0.0
+        or severity not in _SHIELD_SEVERITIES
+    ):
+        return None
+    return {
+        "allowed": allowed,
+        "blocked": blocked,
+        "threats": threats,
+        "risk_score": risk_score,
+        "severity": severity,
+        "latency_ms": latency_ms,
+    }
+
+
+def _fail_closed_security_result() -> SecurityResult:
+    """Return the sanitized result for an invalid or failed remote Shield scan."""
+    return {"success": False, "allowed": False, "blocked": True}
 
 
 @tool
@@ -114,23 +185,34 @@ async def shield_scan(
     validators: list[str] | None = None,
 ) -> SecurityResult:
     """Scan text for prompt injection, jailbreak attempts, and PII leaks."""
-    if _use_rpc():
-        response = _grpc_call(
-            "Scan",
-            {
-                "text": text,
-                "context": context,
-                "validators": validators or [],
-            },
-        )
+    try:
+        use_rpc = _use_rpc()
+    except Exception:
+        return _fail_closed_security_result()
+
+    if use_rpc:
+        try:
+            response = _grpc_call(
+                "Scan",
+                {
+                    "text": text,
+                    "context": context,
+                    "validators": validators or [],
+                },
+            )
+        except Exception:
+            return _fail_closed_security_result()
+        wire_response = _validated_shield_scan_response(response)
+        if wire_response is None:
+            return _fail_closed_security_result()
         return {
             "success": True,
-            "allowed": _get_bool(response, "allowed"),
-            "blocked": _get_bool(response, "blocked"),
-            "threats": _get_list_of_dicts(response, "threats"),
-            "risk_score": _get_float(response, "risk_score"),
-            "severity": _get_str(response, "severity"),
-            "latency_ms": _get_float(response, "latency_ms"),
+            "allowed": wire_response["allowed"],
+            "blocked": wire_response["blocked"],
+            "threats": wire_response["threats"],
+            "risk_score": wire_response["risk_score"],
+            "severity": wire_response["severity"],
+            "latency_ms": wire_response["latency_ms"],
         }
 
     from contextunity.shield import PIIValidator, RAGContextValidator, Shield

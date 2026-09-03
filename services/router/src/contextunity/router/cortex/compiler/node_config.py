@@ -48,6 +48,11 @@ class NodeConfig(BaseModel):
     synapse_lookup: bool | None = None
     synapse_min_q: float | None = None
     synapse_limit: int | None = None
+    synapse_action_type: str | None = None
+    synapse_agent_id: str | None = None
+    synapse_node_role: str | None = None
+    synapse_status: str | None = None
+    synapse_scope_path: str | None = None
 
     # ── Federated ──
     timeout: int | None = None

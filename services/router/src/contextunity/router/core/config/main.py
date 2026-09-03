@@ -2,7 +2,6 @@
 
 from typing import ClassVar
 
-from contextunity.core import get_contextunit_logger
 from contextunity.core.config import (
     ServiceConfig,
     ServiceConfigRegistry,
@@ -12,6 +11,7 @@ from contextunity.core.config import (
 from contextunity.core.manifest.models import RouterControlAction
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .derived_runtime import publish_config_and_reset_runtime
 from .models import (
     ConductorSettings,
     LLMConfig,
@@ -179,48 +179,6 @@ class RouterConfig(ServiceConfig):
         ):
             raise ValueError("memory.auto_extract requires Redis outside explicit local_mode")
         return self
-
-
-# ---- Runtime endpoint resolution ----
-
-
-def resolve_runtime_endpoints(config: RouterConfig) -> RouterConfig:
-    """Resolve mesh endpoints via Redis discovery (service process only).
-
-    Config load/parse must stay pure (no Redis I/O) so unit tests and
-    ``get_core_config()`` never pay discovery latency or pick up Compose
-    bridge endpoints registered by a live stack.
-
-    Call this once at process start (``serve()``), then install the result
-    with ``set_core_config``.
-    """
-    from contextunity.core.discovery import resolve_service_endpoint
-
-    logger = get_contextunit_logger(__name__)
-
-    brain_endpoint = resolve_service_endpoint(
-        "brain", configured_host=config.brain_url, default_host="localhost:50051"
-    )
-    worker_endpoint = resolve_service_endpoint(
-        "worker", configured_host=config.worker_url, default_host="localhost:50052"
-    )
-    shield_endpoint = resolve_service_endpoint(
-        "shield", configured_host=config.shield_url, default_host="localhost:50054"
-    )
-
-    data = config.model_dump()
-
-    data["brain_url"] = brain_endpoint
-    data["worker_url"] = worker_endpoint
-    data["shield_url"] = shield_endpoint
-
-    logger.info(
-        "Service endpoints resolved: brain=%s, worker=%s, shield=%s",
-        brain_endpoint or "(none)",
-        worker_endpoint or "(none)",
-        shield_endpoint or "(disabled)",
-    )
-    return RouterConfig.model_validate(data)
 
 
 # ---- Global config management ----
@@ -400,25 +358,11 @@ _registry = ServiceConfigRegistry(load_config)
 get_core_config = _registry.get
 
 
-def _reset_config_derived_runtime() -> None:
-    from contextunity.router.cortex.brain_reads import reset_brain_read_control_plane
-    from contextunity.router.cortex.fault_spool import reset_router_fault_spool
-    from contextunity.router.cortex.memory.auto_extract_coordination import (
-        reset_auto_extract_coordinator,
-    )
-
-    reset_auto_extract_coordinator()
-    reset_brain_read_control_plane()
-    reset_router_fault_spool()
-
-
 def set_core_config(config: RouterConfig) -> None:
     """Install a config and invalidate config-derived runtime resources."""
-    _registry.set(config)
-    _reset_config_derived_runtime()
+    publish_config_and_reset_runtime(lambda: _registry.set(config))
 
 
 def reset_core_config() -> None:
     """Clear cached config and config-derived runtime resources."""
-    _registry.reset()
-    _reset_config_derived_runtime()
+    publish_config_and_reset_runtime(_registry.reset)

@@ -5,10 +5,10 @@ directly.  Even if Router's process memory is dumped, no secrets are
 exposed.
 
 Usage:
-    from contextunity.router.service.shield_client import shield_put_secret, shield_verify_secret
+    from contextunity.router.service.shield_client import shield_get_secret, shield_verify_secret
 
-    # Store a secret:
-    shield_put_secret("acme/stream/auth_token", token_value, tenant_id="acme")
+    # Fetch:
+    token_value = shield_get_secret("acme/stream/auth_token", tenant_id="acme")
 
     # Verify (fetch + compare + discard):
     ok = shield_verify_secret("acme/stream/auth_token", candidate, tenant_id="acme")
@@ -62,8 +62,9 @@ def _shield_stub(shield_url: str | None = None):
 def shield_metadata(*, tenant_id: str | None = None) -> GrpcMetadata:
     """Create gRPC metadata for Router → Shield calls (SPOT, fail-closed).
 
-    Propagates the verified caller token from gRPC auth context, or the
-    attenuated graph token from ``secure_node``. Never mints a local service token.
+    Prefers the attenuated graph token from ``secure_node`` over the verified
+    gRPC ingress token, then falls back to the ingress token. Never mints a
+    local service token.
 
     Args:
         tenant_id: Reserved for future tenant-scoped metadata hints (unused).
@@ -79,10 +80,6 @@ def shield_metadata(*, tenant_id: str | None = None) -> GrpcMetadata:
 
     from contextunity.router.core.context import get_current_access_token
 
-    auth_ctx = get_auth_context()
-    if auth_ctx and auth_ctx.token_string:
-        return (("authorization", f"Bearer {auth_ctx.token_string}"),)
-
     graph_token = get_current_access_token()
     if graph_token is not None:
         from contextunity.core.token_utils.serialization import LocalSigningBackend
@@ -96,6 +93,10 @@ def shield_metadata(*, tenant_id: str | None = None) -> GrpcMetadata:
         token_str = serialize_token(graph_token, backend=backend)
         return (("authorization", f"Bearer {token_str}"),)
 
+    auth_ctx = get_auth_context()
+    if auth_ctx and auth_ctx.token_string:
+        return (("authorization", f"Bearer {auth_ctx.token_string}"),)
+
     raise SecurityError(
         "Router→Shield requires an active ContextToken; "
         "background service-token minting is forbidden."
@@ -103,56 +104,6 @@ def shield_metadata(*, tenant_id: str | None = None) -> GrpcMetadata:
 
 
 _shield_metadata = shield_metadata
-
-
-def shield_put_secret(
-    path: str,
-    value: str,
-    *,
-    shield_url: str | None = None,
-    tenant_id: str,
-    tags: dict[str, str] | None = None,
-) -> ContextUnitPayload:
-    """Store a secret in Shield via gRPC ``PutSecret``. Raises ``PlatformServiceError`` on remote failure."""
-    from contextunity.core import ContextUnit, contextunit_pb2
-    from contextunity.core.sdk.models import SecurityScopes
-
-    stub, channel = _shield_stub(shield_url)
-
-    unit = ContextUnit(
-        payload={
-            "path": path,
-            "value": value,
-            "created_by": "contextunity.router:shield_client",
-            "tags": tags or {"type": "stream_auth_token"},
-            "tenant_id": tenant_id,
-        },
-        provenance=["contextunity.router:shield_client:put_secret"],
-        security=SecurityScopes(write=["secrets:write"]),
-    )
-    pb = unit.to_protobuf(contextunit_pb2)
-
-    metadata = _shield_metadata(tenant_id=tenant_id)
-
-    try:
-        response = stub.PutSecret(pb, metadata=tuple(metadata))
-        from contextunity.core.sdk.payload import wire_payload_from_field
-
-        result: ContextUnitPayload = wire_payload_from_field(response.payload)
-        if not result:
-            from contextunity.core.exceptions import PlatformServiceError
-
-            raise PlatformServiceError("Shield PutSecret returned invalid payload")
-        if result.get("error"):
-            from contextunity.core.exceptions import PlatformServiceError
-
-            raise PlatformServiceError(
-                f"Shield PutSecret failed: path={path}, error={result.get('message', result['error'])}"
-            )
-        logger.info("Shield: stored secret at path=%s", path)
-        return result
-    finally:
-        channel.close()
 
 
 def shield_get_secret(
@@ -248,7 +199,6 @@ def shield_verify_secret(
 
 __all__ = [
     "shield_metadata",
-    "shield_put_secret",
     "shield_get_secret",
     "shield_verify_secret",
 ]

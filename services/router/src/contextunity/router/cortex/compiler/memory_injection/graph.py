@@ -132,13 +132,9 @@ def _make_memory_synapse_query_node(graph_config: ProjectManifest) -> CompilerNo
 def _make_memory_save_node() -> CompilerNodeSpec:
     """Create the _memory_save platform node spec.
 
-    PII scanning is handled internally by the brain_memory_write
-    executor via Zero — not exposed as a separate graph node.
+    The compiler emits no PII-specific configuration and imposes no PII policy.
     """
-    save_cfg = NodeConfig(
-        state_input_key="messages",
-        tool_config={"pii_scan": True},
-    )
+    save_cfg = NodeConfig(state_input_key="messages")
     return {
         "name": "_memory_save",
         "type": "tool",
@@ -240,13 +236,15 @@ def _make_synapse_query_node(node_name: str, node_config: dict[str, object]) -> 
     being overwritten by whichever node executes next.
     """
     lookup = build_synapse_lookup_config(node_config)
-    query_cfg = NodeConfig(
-        state_output_key="dynamic",
-        tool_config={
-            "min_q": lookup.get("min_q", 0.7),
-            "limit": lookup.get("limit", 3),
-        },
-    )
+    tool_config: dict[str, object] = {
+        "min_q": lookup.get("min_q", 0.7),
+        "limit": lookup.get("limit", 3),
+    }
+    for filter_name in ("action_type", "agent_id", "node_role", "status", "scope_path"):
+        filter_value = lookup.get(filter_name)
+        if filter_value is not None:
+            tool_config[filter_name] = filter_value
+    query_cfg = NodeConfig(state_output_key="dynamic", tool_config=tool_config)
     return {
         "name": _synapse_query_node_name(node_name),
         "type": "tool",

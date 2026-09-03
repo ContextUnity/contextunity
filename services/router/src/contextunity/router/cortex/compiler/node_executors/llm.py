@@ -1,5 +1,5 @@
 """LLM Node Executor for the Graph Compiler.
-Creates a LangGraph node function that invokes model_registry.create_llm()
+Creates a LangGraph node function that invokes a typed model-registry port
 for real LLM calls. Reads/writes from state keys specified in manifest config.
 Persona resolution (node > global > default):
     1. node_spec["persona"] — explicit per-node persona template name
@@ -8,6 +8,10 @@ Persona resolution (node > global > default):
 """
 
 from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.types import is_object_dict
@@ -18,7 +22,84 @@ from ...events import BrainEvent, BrainEventPayload, BrainEventType
 from ...types import StateUpdate
 from .llm_factory import make_llm_node
 
+if TYPE_CHECKING:
+    from contextunity.router.core import RouterConfig
+    from contextunity.router.modules.models.base import BaseLLM
+
 logger = get_contextunit_logger(__name__)
+
+
+class LLMNodeRegistryPort(Protocol):
+    """Public provider-creation boundary for one compiled LLM node."""
+
+    def create_llm(
+        self,
+        key: str,
+        *,
+        config: RouterConfig | None = None,
+        **kwargs: object,
+    ) -> BaseLLM:
+        """Return the configured provider for an explicit model key."""
+        ...
+
+
+class LLMNodeEventPort(Protocol):
+    """Public observability boundary for compiled LLM node outcomes."""
+
+    def emit_brain_event(
+        self,
+        event_type: BrainEventType,
+        node_name: str,
+        data: BrainEventPayload,
+    ) -> None:
+        """Emit a typed Brain event without exposing callback internals."""
+
+    def emit_model_selection_event(self, event_name: str, data: Mapping[str, object]) -> None:
+        """Emit a conductor selection event; may raise ``RuntimeError``."""
+
+    def record_model_selection_dispatch_failure(self) -> None:
+        """Record the documented conductor-event delivery alarm."""
+
+
+@dataclass(frozen=True)
+class LLMNodeRuntimePorts:
+    """Typed external collaborators captured by a compiled LLM node."""
+
+    registry: LLMNodeRegistryPort
+    events: LLMNodeEventPort
+
+
+class _DefaultLLMNodeEventPort:
+    """Production callback and alarm adapter for compiled LLM nodes."""
+
+    def emit_brain_event(
+        self,
+        event_type: BrainEventType,
+        node_name: str,
+        data: BrainEventPayload,
+    ) -> None:
+        try:
+            dispatch_custom_event(
+                "brain_event",
+                {"event": BrainEvent(type=event_type, node=node_name, data=data)},
+            )
+        except RuntimeError:
+            pass
+
+    def emit_model_selection_event(self, event_name: str, data: Mapping[str, object]) -> None:
+        dispatch_custom_event(event_name, data)
+
+    def record_model_selection_dispatch_failure(self) -> None:
+        from contextunity.router.conductor import record_conductor_runtime_alarm
+
+        record_conductor_runtime_alarm("model_selection_event_dispatch_failed")
+
+
+def default_llm_node_runtime_ports() -> LLMNodeRuntimePorts:
+    """Build the production ports at the graph-compilation injection boundary."""
+    from contextunity.router.modules.models.registry.main import model_registry
+
+    return LLMNodeRuntimePorts(registry=model_registry, events=_DefaultLLMNodeEventPort())
 
 
 def _with_conductor_dynamic(
@@ -95,38 +176,6 @@ def _system_for_model_request(system_prompt: str | None) -> str | None:
     return stripped or None
 
 
-def _emit_brain_event(event_type: BrainEventType, node_name: str, data: BrainEventPayload) -> None:
-    """Dispatch a ``BrainEvent`` via LangChain custom event callback.
-
-    Silently swallows ``RuntimeError`` when no callback manager is
-    active (e.g., during unit tests or standalone execution).
-
-    Args:
-        event_type: Semantic event tag (``llm_error``, ``llm_start``, etc.).
-        node_name: Logical node identifier for trace grouping.
-        data: Event payload dict matching ``BrainEventPayload``.
-    """
-    try:
-        dispatch_custom_event(
-            "brain_event",
-            {"event": BrainEvent(type=event_type, node=node_name, data=data)},
-        )
-    except RuntimeError:
-        pass
-
-
-def _get_model_registry():
-    """Lazy import to avoid circular dependencies at module level."""
-    from contextunity.router.modules.models.registry.main import model_registry
-
-    return model_registry
-
-
-def get_model_registry():
-    """Return the registry through the legacy monkeypatch seam."""
-    return _get_model_registry()
-
-
 def with_conductor_dynamic(update: StateUpdate, conductor: dict[str, object] | None) -> StateUpdate:
     """Expose the preserved helper across the split module boundary."""
     return _with_conductor_dynamic(update, conductor)
@@ -160,9 +209,10 @@ def system_for_model_request(system_prompt: str | None) -> str | None:
     return _system_for_model_request(system_prompt)
 
 
-def emit_brain_event(event_type: BrainEventType, node_name: str, data: BrainEventPayload) -> None:
-    """Expose the preserved helper across the split module boundary."""
-    _emit_brain_event(event_type, node_name, data)
-
-
-__all__ = ["make_llm_node"]
+__all__ = [
+    "LLMNodeEventPort",
+    "LLMNodeRegistryPort",
+    "LLMNodeRuntimePorts",
+    "default_llm_node_runtime_ports",
+    "make_llm_node",
+]

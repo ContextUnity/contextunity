@@ -8,6 +8,7 @@ from typing import Protocol, runtime_checkable
 
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.types import JsonDict, is_json_dict, is_object_list, is_object_tuple
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage
 
 _CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
@@ -70,14 +71,19 @@ def refresh_credentials(creds: GoogleCredentialsProtocol) -> None:
     creds.refresh(request_obj)
 
 
-def load_chat_vertex_ai(**kwargs: object) -> VertexRawModel:
+def load_chat_vertex_ai(**kwargs: object) -> BaseChatModel:
     """Construct ``ChatVertexAI`` when the optional dependency is installed."""
-    vertex_mod = importlib.import_module("langchain_google_vertexai")
+    try:
+        vertex_mod = importlib.import_module("langchain_google_vertexai")
+    except ModuleNotFoundError as exc:
+        raise ModuleNotFoundError(
+            "Vertex chat execution requires `contextunity.router[vertex]`."
+        ) from exc
     chat_cls: object = getattr(vertex_mod, "ChatVertexAI", None)
     if not callable(chat_cls):
         raise ConfigurationError("langchain_google_vertexai.ChatVertexAI is unavailable")
     model: object = chat_cls(**kwargs)
-    if not isinstance(model, VertexRawModel):
+    if not isinstance(model, BaseChatModel):
         raise ConfigurationError("ChatVertexAI returned an incompatible model instance")
     return model
 

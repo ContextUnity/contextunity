@@ -9,6 +9,7 @@ from contextunity.core.types import is_object_dict
 
 from contextunity.router.cortex.types import NodeFunc
 
+from .metadata import CompiledNodeMetadataCollector
 from .node_config import NodeConfig
 from .node_executors.agent import make_agent_node
 from .node_executors.llm import make_llm_node
@@ -80,6 +81,15 @@ def _agent_execute_tools(node_spec: CompilerNodeSpec, manifest: ProjectManifest)
     return execute_tools
 
 
+def _record_compiled_node(
+    metadata_collector: CompiledNodeMetadataCollector | None,
+    node_spec: CompilerNodeSpec,
+) -> None:
+    """Record only nodes whose secure executor was successfully attached."""
+    if metadata_collector is not None:
+        metadata_collector.record(node_spec)
+
+
 def add_compiled_node(
     graph: _NodeAddingGraph,
     node_spec: CompilerNodeSpec,
@@ -88,6 +98,7 @@ def add_compiled_node(
     router_defaults: NodeConfig,
     entry_nodes: set[str],
     json_required_nodes: set[str],
+    metadata_collector: CompiledNodeMetadataCollector | None = None,
 ) -> None:
     """Resolve config/model/binding, build the correct executor, secure-wrap it, and add to the *graph*."""
     from contextunity.router.core.exceptions import RouterGraphBuilderError
@@ -161,6 +172,7 @@ def add_compiled_node(
                 execute_tools=execute_tools or None,
             ),
         )
+        _record_compiled_node(metadata_collector, resolved_node_spec)
         return
 
     if node_type == "llm":
@@ -173,6 +185,7 @@ def add_compiled_node(
                 execute_tools=execute_tools or None,
             ),
         )
+        _record_compiled_node(metadata_collector, resolved_node_spec)
         return
 
     if node_type == "tool":
@@ -189,6 +202,7 @@ def add_compiled_node(
                         pass_through_token=True,
                     ),
                 )
+                _record_compiled_node(metadata_collector, resolved_node_spec)
                 return
             _ = graph.add_node(
                 name,
@@ -202,6 +216,7 @@ def add_compiled_node(
                     ),
                 ),
             )
+            _record_compiled_node(metadata_collector, resolved_node_spec)
             return
 
         from contextunity.router.cortex.compiler.node_executors.federated import make_federated_node
@@ -216,6 +231,7 @@ def add_compiled_node(
                 execute_tools=execute_tools or None,
             ),
         )
+        _record_compiled_node(metadata_collector, resolved_node_spec)
         return
 
     raise RouterGraphBuilderError(

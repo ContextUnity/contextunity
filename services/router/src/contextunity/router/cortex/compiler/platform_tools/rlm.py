@@ -29,7 +29,7 @@ from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.types import is_json_dict
 from pydantic import BaseModel, ConfigDict, Field
 
-from contextunity.router.modules.models import model_registry
+from contextunity.router.modules.models import ModelRegistry, model_registry
 from contextunity.router.modules.models.types import ModelRequest, TextPart
 
 from .helpers.contracts import PlatformResult, PlatformState
@@ -119,8 +119,11 @@ class RLMProcessConfig(BaseModel, frozen=True):
 # ── Executor Adapter ────────────────────────────────────────────────
 
 
-async def _router_rlm_process_executor(
-    state: PlatformState, config: RLMProcessConfig
+async def router_rlm_process_executor(
+    state: PlatformState,
+    config: RLMProcessConfig,
+    *,
+    registry: ModelRegistry = model_registry,
 ) -> PlatformResult:
     """Execute RLM deep-context processing.
 
@@ -156,7 +159,7 @@ async def _router_rlm_process_executor(
             model_kwargs["reasoning_effort"] = reasoning
         if custom_tools is not None:
             model_kwargs["custom_tools"] = custom_tools
-        llm = model_registry.create_llm(model_key, **model_kwargs)
+        llm = registry.create_llm(model_key, **model_kwargs)
 
         request = ModelRequest(
             system=system or None,
@@ -211,7 +214,7 @@ def register_router_rlm_tools(registry: PlatformToolRegistry) -> None:
         [
             ToolRegistrationSpec(
                 binding="router_rlm_process",
-                executor=_router_rlm_process_executor,
+                executor=router_rlm_process_executor,
                 config_schema=RLMProcessConfig,
                 required_scopes=["router:execute"],
             )
@@ -222,5 +225,5 @@ def register_router_rlm_tools(registry: PlatformToolRegistry) -> None:
 __all__ = [
     "register_router_rlm_tools",
     "RLMProcessConfig",
-    "_router_rlm_process_executor",
+    "router_rlm_process_executor",
 ]

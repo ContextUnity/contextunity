@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from contextlib import nullcontext
+from typing import TYPE_CHECKING
 
 from contextunity.core import contextunit_pb2, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, SecurityError
@@ -29,17 +30,18 @@ from .agent_facade_dependencies import (
     prepare_execution,
     reset_current_access_token,
     reset_provenance_accumulator,
-    resolve_graph,
     resolve_recursion_limit,
     sanitize_for_struct,
     serialize_messages,
     set_current_access_token,
-    validate_dispatcher_access,
 )
 from .runtime_evidence_finalizer import finalize_runtime_evidence
 from .runtime_evidence_setup import setup_runtime_evidence
 from .runtime_scope import reset_execution_scope, setup_execution_scope
 from .types import ExecutionMetadata, GraphResult, ProjectConfigMap, ProjectGraphMap
+
+if TYPE_CHECKING:
+    from contextunity.router.service.execution_ports import DispatcherExecutionPorts
 
 logger = get_contextunit_logger("contextunity.router.service.mixins.execution.agent")
 
@@ -51,6 +53,7 @@ class UnaryAgentExecutionMixin:
 
     _project_graphs: ProjectGraphMap
     _project_configs: ProjectConfigMap
+    _execution_ports: DispatcherExecutionPorts
 
     @grpc_error_handler
     async def ExecuteAgent(
@@ -72,10 +75,12 @@ class UnaryAgentExecutionMixin:
         except Exception as e:  # graceful-degrade: execution cleanup must not mask primary error
             raise ConfigurationError(f"Invalid agent payload: {e}") from e
 
-        token = validate_dispatcher_access(unit, context)
+        token = self._execution_ports.access(unit, context)
         tenant_id = _resolve_tenant_id(token)
 
-        resolved = resolve_graph(params.agent_id, tenant_id, self._project_graphs)
+        resolved = self._execution_ports.resolve_graph(
+            params.agent_id, tenant_id, self._project_graphs
+        )
         graph_name, graph = resolved.name, resolved.graph
 
         # Extract user input for Shield
@@ -214,6 +219,7 @@ class UnaryAgentExecutionMixin:
                     last_user_msg=last_user_msg,
                     guard_result=guard_result,
                     execution_input=execution_input,
+                    terminal_writer=self._execution_ports.terminal_writer,
                 )
             finally:
                 reset_execution_scope(execution_scope)

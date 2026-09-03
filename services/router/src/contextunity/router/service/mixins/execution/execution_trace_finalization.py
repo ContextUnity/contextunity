@@ -152,9 +152,13 @@ def terminal_trace_wire(
             step_wire["guidance_evidence"] = guidance_wire
         artifact = step.artifact_ref
         if artifact is not None:
+            artifact_user_id = artifact.identity.user_id
+            if not artifact_user_id:
+                raise ValueError("protected artifact identity requires a user_id")
             artifact_identity: ExecutionTraceArtifactIdentityWire = {
                 "tenant_id": artifact.identity.tenant_id,
                 "project_id": artifact.identity.project_id,
+                "user_id": artifact_user_id,
                 "trace_id": str(artifact.identity.trace_id),
                 "graph_run_id": str(artifact.identity.graph_run_id),
                 "invocation_id": str(artifact.identity.invocation_id),

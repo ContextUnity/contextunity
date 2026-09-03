@@ -9,8 +9,12 @@ is not configured, the check is skipped (open-source mode).
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from threading import Lock
 
+import grpc.aio
+from contextunity.core import contextunit_pb2
 from contextunity.core.logging import get_contextunit_logger
 
 logger = get_contextunit_logger(__name__)
@@ -18,34 +22,62 @@ logger = get_contextunit_logger(__name__)
 _shield_url: str | None = None
 _shield_url_resolved = False
 _DEFAULT_LOCAL_SHIELD_URL = "localhost:50054"
+_shield_channel: grpc.aio.Channel | None = None
+_shield_channel_url: str | None = None
+_shield_generation = 0
+_shield_cache_lock = Lock()
 
 
-def _get_shield_url() -> str:
-    """Lazily resolve Shield gRPC URL from Router config (cached).
+@dataclass(frozen=True)
+class ShieldCheckTarget:
+    """One Shield endpoint snapshot captured at a config generation."""
 
-    Uses the resolved Router config, where ``shield_url`` is empty when
-    Shield is disabled. The core config default (localhost:50054) must not
-    be substituted here.
-    """
+    url: str
+    generation: int
+
+
+def _invalidate_shield_check_cache() -> None:
+    """Clear cache state while the shared config/cache lock is held."""
+    global \
+        _shield_channel, \
+        _shield_channel_url, \
+        _shield_generation, \
+        _shield_url, \
+        _shield_url_resolved
+    _shield_generation += 1
+    _shield_url = None
+    _shield_url_resolved = False
+    _shield_channel = None
+    _shield_channel_url = None
+
+
+def publish_shield_config_change(publish: Callable[[], None]) -> None:
+    """Publish Router config and invalidate Shield state at one linearization point."""
+    with _shield_cache_lock:
+        publish()
+        _invalidate_shield_check_cache()
+
+
+def resolve_shield_check_target() -> ShieldCheckTarget:
+    """Capture the configured Shield endpoint and its cache generation."""
     global _shield_url, _shield_url_resolved
-    if _shield_url_resolved:
-        return _shield_url or ""
-    _shield_url_resolved = True
+    with _shield_cache_lock:
+        if not _shield_url_resolved:
+            from contextunity.router.core import get_core_config as get_router_config
 
-    try:
-        from contextunity.router.core import get_core_config as get_router_config
+            # A configuration-read failure must reach check_user_input's
+            # fail-closed error mapping. Only a successfully read blank value
+            # enables the legitimate local passthrough mode.
+            url = (get_router_config().shield_url or "").strip()
 
-        url = (get_router_config().shield_url or "").strip()
-    except Exception:  # graceful-degrade: Shield check failure is non-blocking
-        url = ""
-
-    if url:
-        _shield_url = url
-        logger.info("Shield firewall enabled for inline checks: %s", url)
-    else:
-        _shield_url = None
-        logger.debug("Shield not configured — inline content checks disabled")
-    return _shield_url or ""
+            _shield_url_resolved = True
+            if url:
+                _shield_url = url
+                logger.info("Shield firewall enabled for inline checks: %s", url)
+            else:
+                _shield_url = None
+                logger.debug("Shield not configured — inline content checks disabled")
+        return ShieldCheckTarget(url=_shield_url or "", generation=_shield_generation)
 
 
 @dataclass
@@ -65,19 +97,31 @@ class ShieldCheckResult:
     mode: str = "passthrough"
 
 
-_shield_channel = None
+def get_shield_check_channel(target: ShieldCheckTarget) -> grpc.aio.Channel | None:
+    """Get a channel only when the resolved target is still current."""
+    global _shield_channel, _shield_channel_url
+    with _shield_cache_lock:
+        if target.generation != _shield_generation:
+            return None
+        if _shield_channel is None or _shield_channel_url != target.url:
+            from contextunity.core.grpc_utils import create_channel
+
+            from contextunity.router.core import get_core_config as get_router_config
+
+            _shield_channel = create_channel(target.url, config=get_router_config())
+            _shield_channel_url = target.url
+        return _shield_channel
 
 
-def _get_shield_channel(url: str):
-    """Get or create the global async gRPC channel for Shield."""
-    global _shield_channel
-    if _shield_channel is None:
-        from contextunity.core.grpc_utils import create_channel
-
-        from contextunity.router.core import get_core_config as get_router_config
-
-        _shield_channel = create_channel(url, config=get_router_config())
-    return _shield_channel
+def start_shield_check_scan(
+    target: ShieldCheckTarget,
+    scan: Callable[[], Awaitable[contextunit_pb2.ContextUnit]],
+) -> Awaitable[contextunit_pb2.ContextUnit] | None:
+    """Start Scan only while the target generation owns the shared lock."""
+    with _shield_cache_lock:
+        if target.generation != _shield_generation:
+            return None
+        return scan()
 
 
 async def check_user_input(
@@ -100,12 +144,8 @@ async def check_user_input(
     Returns:
         ShieldCheckResult with blocked/reason.
     """
-    shield_url = _get_shield_url()
-    if not shield_url:
-        return ShieldCheckResult()
-
     try:
-        from contextunity.core import contextunit_pb2, shield_pb2_grpc
+        from contextunity.core import shield_pb2_grpc
         from contextunity.core.sdk import ContextUnit
 
         from contextunity.router.service.shield_client import shield_metadata
@@ -116,11 +156,28 @@ async def check_user_input(
         )
         req = unit.to_protobuf(contextunit_pb2)
 
-        channel = _get_shield_channel(shield_url)
-        stub = shield_pb2_grpc.ShieldServiceStub(channel)
+        resp: contextunit_pb2.ContextUnit | None = None
+        for _ in range(2):
+            target = resolve_shield_check_target()
+            if not target.url:
+                return ShieldCheckResult()
+            channel = get_shield_check_channel(target)
+            if channel is not None:
+                stub = shield_pb2_grpc.ShieldServiceStub(channel)
+                metadata = shield_metadata()
 
-        # Shield firewall scan relies on SPOT caller token metadata
-        resp = await stub.Scan(req, timeout=5.0, metadata=shield_metadata())
+                def scan() -> Awaitable[contextunit_pb2.ContextUnit]:
+                    return stub.Scan(req, timeout=5.0, metadata=metadata)
+
+                scan_call = start_shield_check_scan(target, scan)
+                if scan_call is None:
+                    continue
+                # start_shield_check_scan revalidates and creates the RPC under the
+                # shared lock, but the lock is released before awaiting network I/O.
+                resp = await scan_call
+                break
+        if resp is None:
+            raise RuntimeError("Shield configuration changed while resolving its channel")
 
         resp_unit = ContextUnit.from_protobuf(resp)
         payload = resp_unit.payload or {}

@@ -34,6 +34,15 @@ BUILTIN_LLMS: dict[str, str] = {
     "rlm/*": "contextunity.router.modules.models.llm.rlm.RLMLLM",
 }
 
+# Built-in LangChain chat factories stay lazy so ordinary BaseLLM callers do
+# not import optional provider integrations. Agent nodes resolve these through
+# ModelRegistry.create_chat_model().
+BUILTIN_CHAT_MODELS: dict[str, str] = {
+    "anthropic/*": "contextunity.router.modules.models.registry.chat_factories:create_anthropic_chat_model",
+    "openai/*": "contextunity.router.modules.models.registry.chat_factories:create_openai_chat_model",
+    "vertex/*": "contextunity.router.modules.models.registry.chat_factories:create_vertex_chat_model",
+}
+
 BUILTIN_EMBEDDINGS: dict[str, str] = {
     "vertex/text-embedding": (
         "contextunity.router.modules.models.embeddings.vertex.VertexEmbeddings"

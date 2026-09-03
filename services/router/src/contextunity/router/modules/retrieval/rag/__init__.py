@@ -13,7 +13,11 @@ if TYPE_CHECKING:
     from contextunity.router.modules.retrieval.rag.formatting.citations import (
         format_citations_to_ui,
     )
-    from contextunity.router.modules.retrieval.rag.models import Citation, RetrievedDoc
+    from contextunity.router.modules.retrieval.rag.models import (
+        Citation,
+        RetrievedDoc,
+        document_key,
+    )
     from contextunity.router.modules.retrieval.rag.pipeline import RetrievalPipeline as RagPipeline
     from contextunity.router.modules.retrieval.rag.pipeline import RetrievalResult as RagResult
     from contextunity.router.modules.retrieval.rag.ranking import rerank_documents
@@ -53,6 +57,7 @@ __all__ = [
     "RawCitation",
     "RuntimeRagSettings",
     "Citation",
+    "document_key",
 ]
 
 _EXPORTS: dict[str, str] = {
@@ -74,6 +79,7 @@ _EXPORTS: dict[str, str] = {
     "RawCitation": "contextunity.router.modules.retrieval.rag.types.RawCitation",
     "RuntimeRagSettings": "contextunity.router.modules.retrieval.rag.types.RuntimeRagSettings",
     "Citation": "contextunity.router.modules.retrieval.rag.models.Citation",
+    "document_key": "contextunity.router.modules.retrieval.rag.models.document_key",
 }
 
 
@@ -152,4 +158,8 @@ def __getattr__(name: str) -> object:
         from contextunity.router.modules.retrieval.rag.models import Citation
 
         return Citation
+    if name == "document_key":
+        from contextunity.router.modules.retrieval.rag.models import document_key
+
+        return document_key
     raise AttributeError(name)

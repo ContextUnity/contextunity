@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from contextunity.core.types import is_object_dict
 from pydantic import ValidationError
 
@@ -10,8 +12,16 @@ from ...compiler.types import CompilerNodeSpec, ProjectManifest
 from ...types import GraphState, NodeFunc, StateUpdate
 from .llm_support import LLMNodeRuntime
 
+if TYPE_CHECKING:
+    from .llm import LLMNodeRuntimePorts
 
-def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest) -> NodeFunc:
+
+def make_llm_node(
+    node_spec: CompilerNodeSpec,
+    manifest_config: ProjectManifest,
+    *,
+    ports: LLMNodeRuntimePorts | None = None,
+) -> NodeFunc:
     """Create a LangGraph node for LLM invocation with persona and privacy.
 
     Mode dispatch:
@@ -42,6 +52,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
 
     _string_object_dict = llm_facade.string_object_dict
     logger = llm_facade.logger
+    runtime_ports = ports or llm_facade.default_llm_node_runtime_ports()
 
     node_name = node_spec.get("name", "unnamed_llm")
     model_name = node_spec.get("model", "")
@@ -126,6 +137,7 @@ def make_llm_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest)
         state_output_key=state_output_key,
         retry_policy=node_retry_policy,
         prompt_version=_node_prompt_version,
+        ports=runtime_ports,
     )
 
     from langchain_core.runnables.config import RunnableConfig

@@ -8,6 +8,7 @@ from contextunity.core.parsing import json_dumps
 from contextunity.core.types import is_object_dict, is_object_list
 
 from contextunity.router.core.exceptions import RouterLLMError
+from contextunity.router.modules.models.base import BaseLLM
 
 from ...compiler.state_routing import read_state_input
 from ...types import GraphState
@@ -29,11 +30,9 @@ def prepare_model_request(
     state_input_key = runtime.state_input_key
     _system_for_model_request = system_for_model_request
 
+    llm: BaseLLM | None = None
+    registry_creation_failed = False
     try:
-        from . import llm as llm_facade
-
-        _get_model_registry = llm_facade.get_model_registry
-        registry = _get_model_registry()
         create_kwargs: dict[str, object] = {}
         if tenant_id:
             create_kwargs["tenant_id"] = tenant_id
@@ -45,15 +44,31 @@ def prepare_model_request(
 
         # shield_key_name is auto-inferred from attenuated token permissions
         # in create_llm (lines 80-98 of registry/main.py)
-        llm = registry.create_llm(selected_model, config=None, **create_kwargs)
+        llm = runtime.ports.registry.create_llm(selected_model, config=None, **create_kwargs)
     except Exception as exc:
         # Boundary conversion: registry/provider errors → RouterLLMError (never swallow).
-        logger.error_exc("Node '%s' failed to create LLM '%s'", node_name, selected_model)
+        runtime.ports.events.emit_brain_event(
+            "llm_error",
+            node_name,
+            {
+                "model": selected_model,
+                "error": "registry_error",
+            },
+        )
+        logger.error(
+            "Node '%s' failed to create LLM '%s' (exception_type=%s)",
+            node_name,
+            selected_model,
+            type(exc).__name__,
+        )
+        registry_creation_failed = True
+
+    if registry_creation_failed or llm is None:
         raise RouterLLMError(
-            message=f"Node '{node_name}' failed to create LLM '{selected_model}': {exc}",
+            message=f"Node '{node_name}' failed to create LLM '{selected_model}'",
             node_name=node_name,
             model=selected_model,
-        ) from exc
+        )
 
     # ── Persona resolution: node > global > default ─────────────
 

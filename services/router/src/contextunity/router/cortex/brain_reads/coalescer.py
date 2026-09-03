@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Protocol
 
 from contextunity.core.exceptions import SecurityError
 
@@ -24,6 +25,42 @@ class _Inflight:
     tenant_id: str
     identity: str
     waiters: int
+
+
+class _FinalWaiterCleanupBarrier(Protocol):
+    """Test-only lifecycle synchronization before final waiter cleanup."""
+
+    async def pause(self) -> None:
+        """Wait until the test releases final waiter cleanup."""
+
+
+@dataclass(frozen=True, slots=True)
+class WaiterCleanupState:
+    """State observed while releasing one exact-read waiter."""
+
+    waiters: int
+    owner_completed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WaiterCleanupTransition:
+    """Side effects required after releasing one exact-read waiter."""
+
+    remaining_waiters: int
+    cancel_owner: bool
+    remove_entry: bool
+
+
+def waiter_cleanup_transition(state: WaiterCleanupState) -> WaiterCleanupTransition:
+    """Release one waiter without retaining a completed owner for a later read."""
+    if state.waiters < 1:
+        raise ValueError("Brain-read coalescer waiter count must be positive")
+    remaining_waiters = state.waiters - 1
+    return WaiterCleanupTransition(
+        remaining_waiters=remaining_waiters,
+        cancel_owner=remaining_waiters == 0 and not state.owner_completed,
+        remove_entry=state.owner_completed or remaining_waiters == 0,
+    )
 
 
 class ExactBrainReadCoalescer:
@@ -46,6 +83,25 @@ class ExactBrainReadCoalescer:
         self._inflight: dict[str, _Inflight] = {}
         self._tenant_inflight: dict[str, int] = {}
         self._lock = asyncio.Lock()
+        self._final_waiter_cleanup_barrier: _FinalWaiterCleanupBarrier | None = None
+
+    @classmethod
+    def from_test_factory(
+        cls,
+        *,
+        enabled: bool,
+        max_inflight: int,
+        per_tenant_max_inflight: int,
+        final_waiter_cleanup_barrier: _FinalWaiterCleanupBarrier,
+    ) -> ExactBrainReadCoalescer:
+        """Create a coalescer with an internal test-only lifecycle barrier."""
+        coalescer = cls(
+            enabled=enabled,
+            max_inflight=max_inflight,
+            per_tenant_max_inflight=per_tenant_max_inflight,
+        )
+        coalescer._final_waiter_cleanup_barrier = final_waiter_cleanup_barrier
+        return coalescer
 
     def _remove_entry_locked(self, key: str, entry: _Inflight) -> None:
         current = self._inflight.get(key)
@@ -58,17 +114,34 @@ class ExactBrainReadCoalescer:
         else:
             self._tenant_inflight.pop(entry.tenant_id, None)
 
+    async def _pause_final_waiter_cleanup(self, key: str, entry: _Inflight) -> None:
+        barrier = self._final_waiter_cleanup_barrier
+        if barrier is None:
+            return
+        async with self._lock:
+            is_current_entry = self._inflight.get(key) is entry
+            is_final_cleanup = is_current_entry and entry.waiters == 1 and entry.task.done()
+        if is_final_cleanup:
+            await barrier.pause()
+
     async def _release_waiter(self, key: str, entry: _Inflight) -> None:
         cancelled_owner: asyncio.Task[BrainReadResult] | None = None
+        await self._pause_final_waiter_cleanup(key, entry)
         async with self._lock:
             current = self._inflight.get(key)
             if current is not entry:
                 return
-            entry.waiters -= 1
-            if entry.waiters == 0 and not entry.task.done():
+            transition = waiter_cleanup_transition(
+                WaiterCleanupState(
+                    waiters=entry.waiters,
+                    owner_completed=entry.task.done(),
+                )
+            )
+            entry.waiters = transition.remaining_waiters
+            if transition.cancel_owner:
                 entry.task.cancel()
                 cancelled_owner = entry.task
-            if entry.task.done() or entry.waiters == 0:
+            if transition.remove_entry:
                 self._remove_entry_locked(key, entry)
         if cancelled_owner is not None:
             await asyncio.gather(cancelled_owner, return_exceptions=True)
@@ -131,4 +204,9 @@ class ExactBrainReadCoalescer:
             await asyncio.shield(self._release_waiter(key, entry))
 
 
-__all__ = ["ExactBrainReadCoalescer"]
+__all__ = [
+    "ExactBrainReadCoalescer",
+    "WaiterCleanupState",
+    "WaiterCleanupTransition",
+    "waiter_cleanup_transition",
+]

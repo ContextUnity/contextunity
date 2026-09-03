@@ -5,6 +5,8 @@ from contextunity.core.config import (
     get_env,
 )
 
+from .derived_runtime import resolve_runtime_endpoints
+
 # RAGConfig moved - check if still needed for retrieval
 # from .ingestion import RAGConfig
 from .main import (
@@ -14,7 +16,6 @@ from .main import (
     get_core_config,
     load_config,
     reset_core_config,
-    resolve_runtime_endpoints,
     set_core_config,
 )
 from .models import (

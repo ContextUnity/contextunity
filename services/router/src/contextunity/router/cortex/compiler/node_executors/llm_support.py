@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
     from ...compiler.node_config import NodeConfig
     from ...compiler.types import CompilerNodeSpec, ProjectManifest
+    from .llm import LLMNodeRuntimePorts
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ class LLMNodeRuntime:
     state_output_key: str
     retry_policy: RetryPolicy | None
     prompt_version: str | None
+    ports: LLMNodeRuntimePorts
 
 
 @dataclass(frozen=True)

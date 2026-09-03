@@ -2,27 +2,25 @@
 
 from __future__ import annotations
 
-from typing import Protocol
-
 from contextunity.core import get_contextunit_logger
-from contextunity.core.exceptions import ConfigurationError, SecurityError
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_binding
 from contextunity.core.manifest.router import RouterEdge, RouterNode
 from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
 
-from contextunity.router.core.exceptions import RouterGraphBuilderError
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
     ProjectManifest,
-    ServiceDependencyConfig,
     TemplateBuildOverrides,
-    TemplateNodeOverride,
     coerce_compiler_node_spec,
-    coerce_manifest_int,
-    is_template_node_override,
 )
 from contextunity.router.cortex.types import GraphFactoryProduct
+from contextunity.router.service.manifest_template_registration import (
+    build_manifest_template_request,
+    federated_tool_map,
+    project_manifest_config,
+)
 from contextunity.router.service.mixins.execution.types import (
     ProjectConfigMap,
     ProjectGraphMap,
@@ -33,18 +31,8 @@ from contextunity.router.service.payloads import GraphEntry
 
 logger = get_contextunit_logger(__name__)
 
-
-class _CompilableWorkflow(Protocol):
-    """Structural type for LangGraph ``StateGraph.compile`` without vendor stubs."""
-
-    def compile(self) -> GraphFactoryProduct:
-        """Compile workflow into a registry-ready graph product."""
-        ...
-
-
-def _compile_workflow(workflow: _CompilableWorkflow) -> GraphFactoryProduct:
-    """Compile a workflow through a typed structural boundary."""
-    return workflow.compile()
+# Retain the historical test and consumer import while the adapter owns projection.
+_project_manifest_config = project_manifest_config
 
 
 def _router_node_to_compiler_spec(node: RouterNode) -> CompilerNodeSpec:
@@ -130,126 +118,6 @@ def _retrieval_augmented_uses_sql(config: ProjectManifest | None) -> bool:
     return False
 
 
-def _federated_tool_map(
-    config: dict[str, object] | ProjectManifest | None,
-) -> dict[str, str] | None:
-    """Extract the ``federated_tool_map`` from graph config, if present.
-
-    Args:
-        config: Graph configuration dict (may be ``None``).
-
-    Returns:
-        Logical-to-actual tool name mapping, or ``None``.
-    """
-    if config is None:
-        return None
-    resolved_raw = config.get("federated_tool_map")
-    if not is_object_dict(resolved_raw):
-        return None
-    tool_map: dict[str, str] = {}
-    for raw_key, raw_value in resolved_raw.items():
-        if not isinstance(raw_value, str):
-            return None
-        tool_map[raw_key] = raw_value
-    return tool_map
-
-
-def _service_dependency_map(
-    services_raw: object,
-) -> dict[str, ServiceDependencyConfig] | None:
-    """Coerce manifest ``services`` into typed service dependency entries."""
-    if not is_object_dict(services_raw):
-        return None
-
-    services: dict[str, ServiceDependencyConfig] = {}
-    for raw_key, raw_value in services_raw.items():
-        if not is_object_dict(raw_value):
-            raise ConfigurationError(message=f"Service dependency '{raw_key}' must be an object")
-        svc_config = raw_value
-        entry: ServiceDependencyConfig = {}
-        enabled = svc_config.get("enabled")
-        if isinstance(enabled, bool):
-            entry["enabled"] = enabled
-        url = svc_config.get("url")
-        if isinstance(url, str):
-            entry["url"] = url
-        timeout = svc_config.get("timeout")
-        if isinstance(timeout, int):
-            entry["timeout"] = timeout
-        if not entry:
-            raise ConfigurationError(
-                message=f"Service dependency '{raw_key}' must declare at least one valid field"
-            )
-        services[raw_key] = entry
-    return services or None
-
-
-def _project_manifest_config(config: dict[str, object] | None) -> ProjectManifest | None:
-    """Coerce a free-form graph config map into the compiler manifest subset."""
-    if not config:
-        return None
-
-    graph_config = {
-        str(key): value for key, value in config.items() if key not in {"config", "runtime"}
-    }
-    nested_config = config.get("config")
-    if is_json_dict(nested_config):
-        graph_config.update(dict(nested_config))
-    manifest: ProjectManifest = {"config": graph_config}
-
-    for key in ("model", "model_secret_ref", "goal", "persona"):
-        value = config.get(key)
-        if isinstance(value, str):
-            manifest[key] = value
-
-    for key in ("max_retries", "timeout"):
-        value = config.get(key)
-        coerced = coerce_manifest_int(value)
-        if coerced is not None:
-            manifest[key] = coerced
-
-    if is_json_dict(nested_config):
-        if "max_retries" not in manifest:
-            nested_retries = coerce_manifest_int(nested_config.get("max_retries"))
-            if nested_retries is not None:
-                manifest["max_retries"] = nested_retries
-        if "timeout" not in manifest:
-            nested_timeout = coerce_manifest_int(nested_config.get("timeout"))
-            if nested_timeout is not None:
-                manifest["timeout"] = nested_timeout
-
-    # alpha8: opaque keys live under graph.runtime (not folded into config).
-    runtime = config.get("runtime")
-    if is_json_dict(runtime):
-        if "max_retries" not in manifest:
-            runtime_retries = coerce_manifest_int(runtime.get("max_retries"))
-            if runtime_retries is not None:
-                manifest["max_retries"] = runtime_retries
-        if "timeout" not in manifest:
-            runtime_timeout = coerce_manifest_int(runtime.get("timeout"))
-            if runtime_timeout is not None:
-                manifest["timeout"] = runtime_timeout
-
-    services = _service_dependency_map(config.get("services"))
-    if services is not None:
-        manifest["services"] = services
-
-    tool_map = _federated_tool_map(config)
-    if tool_map is not None:
-        manifest["federated_tool_map"] = tool_map
-
-    return manifest or None
-
-
-def _template_build_overrides(graph_config: GraphEntry) -> dict[str, TemplateNodeOverride]:
-    """Coerce graph entry overrides to compiler template override contracts."""
-    overrides: dict[str, TemplateNodeOverride] = {}
-    for node_name, node_overrides in (graph_config.overrides or {}).items():
-        if is_template_node_override(node_overrides):
-            overrides[node_name] = node_overrides
-    return overrides
-
-
 def _compile_yaml_graph(
     *,
     project_id: str,
@@ -260,38 +128,23 @@ def _compile_yaml_graph(
     overrides: TemplateBuildOverrides,
 ) -> str:
     """Build and register a graph from a YAML template definition."""
-    try:
-        from contextunity.router.cortex.compiler.builder import build_from_template
+    from contextunity.router.service.graph_registration_runtime import compile_template_graph
 
-        workflow = build_from_template(
-            template_name=template_name,
-            overrides=overrides,
-            config=config,
-        )
-        compiled_graph = _compile_workflow(workflow)
-    except (ConfigurationError, RouterGraphBuilderError, SecurityError):
-        logger.exception(
-            "Failed to compile yaml template '%s' (%s) for project '%s'. Registry left unchanged.",
-            template_name,
-            template_label,
-            project_id,
-        )
-        raise
-
-    def builder() -> GraphFactoryProduct:
-        """Return the pre-compiled graph (closure captures the instance)."""
-        return compiled_graph
-
-    from contextunity.router.core.registry import as_runnable_graph_factory, graph_registry
-
-    graph_registry.register(registry_name, as_runnable_graph_factory(builder), overwrite=True)
+    registered_name = compile_template_graph(
+        project_id=project_id,
+        registry_name=registry_name,
+        template_name=template_name,
+        template_label=template_label,
+        config=config,
+        overrides=overrides,
+    )
     logger.info(
         "Registered yaml graph '%s' (template=%s) for project '%s' (atomic)",
         registry_name,
         template_label,
         project_id,
     )
-    return registry_name
+    return registered_name
 
 
 def _register_yaml_graph(
@@ -316,24 +169,20 @@ def _register_yaml_graph(
     Returns:
         The registered graph's registry name.
     """
-    overrides = _template_build_overrides(graph_config)
-    runtime = getattr(graph_config, "runtime", None)
-    config = _project_manifest_config(
-        {**dict(graph_config.config), "runtime": runtime} if runtime else dict(graph_config.config)
-    )
+    request = build_manifest_template_request(graph_config)
     _validate_template_federated_tools(
         template_name,
         available_tools,
-        _federated_tool_map(config),
-        config,
+        federated_tool_map(request.config),
+        request.config,
     )
     return _compile_yaml_graph(
         project_id=project_id,
         registry_name=registry_name,
         template_name=template_name,
         template_label=template_label,
-        config=config,
-        overrides=overrides,
+        config=request.config,
+        overrides=request.overrides,
     )
 
 
@@ -348,36 +197,24 @@ def _register_local_graph(project_id: str, registry_name: str, graph_config: Gra
     Returns:
         The registered graph's registry name.
     """
-    try:
-        from contextunity.router.cortex.compiler.builder import build_local_graph
+    from contextunity.router.service.graph_registration_runtime import compile_local_graph
 
-        raw_cfg = dict(graph_config.config)
-        runtime = getattr(graph_config, "runtime", None)
-        if runtime:
-            raw_cfg["runtime"] = runtime
-        compiler_config = _project_manifest_config(raw_cfg) or {}
-        nodes = [_router_node_to_compiler_spec(node) for node in (graph_config.nodes or [])]
-        edges = [_router_edge_to_compiler_spec(edge) for edge in (graph_config.edges or [])]
-
-        workflow = build_local_graph(nodes, edges, compiler_config)
-        compiled_graph = _compile_workflow(workflow)
-    except (RouterGraphBuilderError, SecurityError):
-        logger.exception(
-            "Failed to compile local graph '%s' for project '%s'. Registry left unchanged.",
-            registry_name,
-            project_id,
-        )
-        raise
-
-    def builder() -> GraphFactoryProduct:
-        """Return the pre-compiled graph (closure captures the instance)."""
-        return compiled_graph
-
-    from contextunity.router.core.registry import as_runnable_graph_factory, graph_registry
-
-    graph_registry.register(registry_name, as_runnable_graph_factory(builder), overwrite=True)
+    raw_cfg = dict(graph_config.config)
+    runtime = getattr(graph_config, "runtime", None)
+    if runtime:
+        raw_cfg["runtime"] = runtime
+    compiler_config = _project_manifest_config(raw_cfg) or {}
+    nodes = [_router_node_to_compiler_spec(node) for node in (graph_config.nodes or [])]
+    edges = [_router_edge_to_compiler_spec(edge) for edge in (graph_config.edges or [])]
+    registered_name = compile_local_graph(
+        project_id=project_id,
+        registry_name=registry_name,
+        nodes=nodes,
+        edges=edges,
+        config=compiler_config,
+    )
     logger.info("Registered local graph '%s' for project '%s' (atomic)", registry_name, project_id)
-    return registry_name
+    return registered_name
 
 
 def register_graph_for_project(

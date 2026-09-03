@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Hashable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Hashable, Mapping, Sequence
 from typing import Protocol, TypeAlias, TypeGuard, TypeVar, runtime_checkable
 
 from langchain_core.runnables import Runnable, RunnableConfig
@@ -137,15 +137,31 @@ def is_runnable_graph(value: object) -> TypeGuard[RunnableGraph]:
     )
 
 
+NodeActionResult: TypeAlias = StateUpdate | Awaitable[StateUpdate]
+"""Normalized result accepted from a graph node action before secure wrapping."""
+
+
+class NodeAction(Protocol):
+    """Input action accepted by secure graph-node composition.
+
+    A node may return a ``StateUpdate`` immediately or an awaitable resolving
+    to one. The secure wrapper normalizes both forms to ``NodeFunc``.
+    """
+
+    def __call__(self, state: GraphState, config: RunnableConfig) -> NodeActionResult:
+        """Return an immediate or awaitable graph-state update."""
+        ...
+
+
 class NodeFunc(Protocol):
-    """Protocol for graph node executor functions.
+    """Async graph node executor emitted by secure graph-node composition.
 
     Using a Protocol instead of ``Callable`` avoids positional-only argument
     resolution in Pyright, which perfectly satisfies LangGraph's node bounds.
     """
 
     async def __call__(self, state: GraphState, config: RunnableConfig) -> StateUpdate:
-        """Execute the node logic within the LangGraph pipeline.
+        """Execute normalized node logic within the LangGraph pipeline.
 
         Args:
             state: The current full state of the graph.

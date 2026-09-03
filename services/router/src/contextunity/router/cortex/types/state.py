@@ -77,9 +77,34 @@ def _coerce_messages(raw: object) -> list[BaseMessage]:
     return [item for item in raw if isinstance(item, BaseMessage)]
 
 
+def _is_string_key(key: object) -> bool:
+    """Check a graph-state mapping key without constraining its value type."""
+    return isinstance(key, str)
+
+
 def is_graph_state(value: object) -> TypeGuard[GraphState]:
-    """Narrow injected/merged runtime dicts to ``GraphState`` at platform boundaries."""
-    return is_object_dict(value)
+    """Return whether a value is a shallow mutable string-keyed graph-state dictionary.
+
+    This representation guard does not validate required ``GraphState`` fields,
+    nested values, or reducer-specific values. Graph state remains open and may
+    be partial while LangGraph is assembling a run.
+    """
+    return is_object_dict(value) and all(_is_string_key(key) for key in value)
+
+
+def require_graph_state(value: object) -> GraphState:
+    """Return a mutable graph-state dictionary or fail closed at a runtime boundary.
+
+    The accepted dictionary is returned unchanged. This checks only the shallow
+    mutable string-keyed representation, not complete ``GraphState`` fields or
+    nested values.
+
+    Raises:
+        TypeError: If ``value`` is not a mutable string-keyed object dictionary.
+    """
+    if not is_graph_state(value):
+        raise TypeError("LangGraph node state must be a mutable string-keyed object dictionary")
+    return value
 
 
 def _is_langgraph_messages(messages: list[BaseMessage]) -> TypeGuard[Messages]:
@@ -166,6 +191,11 @@ class BaseGraphStateUpdate(TypedDict, total=False):
     dynamic: Annotated[dict[str, object], _merge_dicts]
     _token_usage: Annotated[dict[str, object], _merge_token_usage]
     coordination_frame: Annotated[CoordinationFrame, _merge_coordination_frame]
+    model_key: str
+    rlm_prompt: str
+    rlm_data: dict[str, object]
+    rlm_result: str
+    rlm_usage: dict[str, int]
 
 
 class GraphState(TypedDict):
@@ -198,6 +228,11 @@ class GraphState(TypedDict):
     _last_node: str
     _raw_output: str
     dynamic: Annotated[dict[str, object], _merge_dicts]
+    model_key: NotRequired[str]
+    rlm_prompt: NotRequired[str]
+    rlm_data: NotRequired[dict[str, object]]
+    rlm_result: NotRequired[str]
+    rlm_usage: NotRequired[dict[str, int]]
 
     # Accumulated LLM token totals (merged by acc_tokens in node executors).
     _token_usage: NotRequired[Annotated[dict[str, object], _merge_token_usage]]
@@ -244,4 +279,5 @@ __all__ = [
     "_merge_token_usage",
     "is_graph_state",
     "merge_graph_state_update",
+    "require_graph_state",
 ]

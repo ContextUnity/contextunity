@@ -5,6 +5,8 @@ They MUST NOT leak into `contextunity.router.core` (knowledge-agnostic kernel).
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import ClassVar
 
 from contextunity.core.types import JsonDict
@@ -55,6 +57,28 @@ class RetrievedDoc(BaseEntity):
     answer: str | None = None
 
 
+def document_key(doc: RetrievedDoc) -> str:
+    """Return the canonical stable identity key for a retrieved document.
+
+    A non-empty URL is normalized and used directly. Otherwise, the hash
+    includes exactly the canonical source type, title, and content fields.
+    """
+    raw_url = (doc.url or "").strip()
+    if raw_url:
+        return raw_url
+    identity = json.dumps(
+        {
+            "content": doc.content,
+            "source_type": doc.source_type,
+            "title": doc.title or "",
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+
 class Citation(BaseEntity):
     """UI-facing citation emitted by the RAG capability."""
 
@@ -86,4 +110,4 @@ class Citation(BaseEntity):
     answer: str | None = None
 
 
-__all__ = ["RetrievedDoc", "Citation"]
+__all__ = ["Citation", "RetrievedDoc", "document_key"]

@@ -6,8 +6,6 @@ from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, ContextUnityError
-from contextunity.core.manifest.tenants import resolve_bundle_allowed_tenants
-from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.router.core import get_core_config
 from contextunity.router.modules.observability.external_telemetry import (
@@ -19,7 +17,6 @@ from contextunity.router.service.mixins.execution.types import (
     ProjectToolMap,
     RouterCallbackMap,
 )
-from contextunity.router.service.payloads import GraphEntry
 from contextunity.router.service.registration_projection import (
     registered_project_config_from_persisted,
 )
@@ -27,7 +24,10 @@ from contextunity.router.service.registration_redis import (
     RegistrationRedisStore,
     open_registration_redis_store,
 )
-from contextunity.router.service.registration_tools import registered_federated_tool_names
+from contextunity.router.service.registration_replay_validation import (
+    replay_persisted_project,
+    validate_persisted_project_identity,
+)
 
 logger = get_contextunit_logger(__name__)
 _REGISTRATION_HASH_FIELD = "__registration_hash"
@@ -43,20 +43,6 @@ def _validate_restored_project_set(project_ids: set[str]) -> None:
         raise ConfigurationError("restored projects violate OSS-direct posture") from exc
 
 
-def _validate_graph_key_field_consistency(
-    graph_key: str,
-    field_name: str,
-    field_value: str | None,
-) -> None:
-    if field_value is not None and field_value != graph_key:
-        raise ConfigurationError(
-            message=(
-                f"Graph entry {field_name} '{field_value}' does not match its map key "
-                f"'{graph_key}'. The map key is the canonical graph id."
-            )
-        )
-
-
 class PersistenceMixin:
     """Mixin providing Redis-backed registration persistence and recovery."""
 
@@ -66,6 +52,7 @@ class PersistenceMixin:
     _project_router_callbacks: RouterCallbackMap = {}
 
     if TYPE_CHECKING:
+        from contextunity.router.service.payloads import GraphEntry
 
         def _deregister_project(self, _project_id: str) -> list[str]: ...
         def _register_graph(
@@ -149,18 +136,8 @@ class PersistenceMixin:
             cause=str(exc),
         )
 
-    @staticmethod
-    def _rollback_registered_tools(project_id: str, tool_names: set[str]) -> None:
-        """Remove project tools registered before a restore failure."""
-        if not tool_names:
-            return
-        from contextunity.router.modules.tools import deregister_tool
-
-        for tool_name in tool_names:
-            _ = deregister_tool(tool_name, project_id=project_id)
-
     async def _check_manifest_hash(self, project_id: str, current_hash: str) -> bool:
-        """Check the hash embedded atomically in an existing persisted payload."""
+        """Check the atomic hash sidecar before attempting payload replay."""
         if not current_hash:
             return False
 
@@ -168,14 +145,14 @@ class PersistenceMixin:
         if not store:
             return False
         try:
+            stored_hash = await store.read_hash(project_id)
+            if stored_hash == current_hash:
+                return True
             payload = await store.load_payload(store.project_key(project_id))
             if payload is None:
                 return False
             embedded_hash = payload.get(_REGISTRATION_HASH_FIELD)
-            stored_hash = embedded_hash if isinstance(embedded_hash, str) else None
-            if stored_hash is None:
-                stored_hash = await store.read_hash(project_id)
-            return stored_hash == current_hash
+            return isinstance(embedded_hash, str) and embedded_hash == current_hash
         except Exception as e:  # graceful-degrade: Redis optional, continue without
             logger.warning("Failed to check manifest hash in Redis: %s", e)
             return False
@@ -218,93 +195,42 @@ class PersistenceMixin:
             for key in keys:
                 if key.endswith(":hash"):
                     continue
-                project_id = key.split(":", 2)[-1]
-                registered_tools: set[str] = set()
+                key_project_id = key.split(":", 2)[-1]
                 try:
                     payload = await store.load_payload(key)
                     if payload is None:
                         logger.warning("Persisted payload is not a JSON object, skipping.")
+                        await store.remove(key_project_id)
                         continue
-                    project_id_raw = payload.get("project_id")
-                    if not isinstance(project_id_raw, str) or not project_id_raw:
-                        logger.warning("Persisted payload missing 'project_id', skipping.")
-                        continue
-                    project_id = project_id_raw
-                    resolve_bundle_allowed_tenants(dict(payload))
-                    registered_tools = set(
-                        registered_federated_tool_names(dict(payload), project_id=project_id)
+                    validate_persisted_project_identity(key_project_id, payload)
+                    graph_name = replay_persisted_project(
+                        key_project_id,
+                        payload,
+                        project_tools=self._project_tools,
+                        project_graphs=self._project_graphs,
+                        project_router_callbacks=self._project_router_callbacks,
+                        project_configs=self._project_configs,
+                        register_graph=self._register_graph,
+                        deregister_project=self._deregister_project,
+                        validate_project_set=_validate_restored_project_set,
+                        build_project_config=registered_project_config_from_persisted,
                     )
-
-                    if project_id in self._project_tools:
-                        _ = self._deregister_project(project_id)
-
-                    graph_name: str | None = None
-                    graph_map_raw = payload.get("graph")
-                    graph_map: JsonDict = graph_map_raw if is_json_dict(graph_map_raw) else {}
-                    if graph_map:
-                        registered_graph_map: dict[str, str] = {}
-                        callbacks_map: dict[str, list[str]] = {}
-
-                        for graph_key, raw_entry in graph_map.items():
-                            entry = GraphEntry.model_validate(raw_entry)
-                            _validate_graph_key_field_consistency(graph_key, "id", entry.id)
-                            _validate_graph_key_field_consistency(graph_key, "name", entry.name)
-                            if entry.id is None:
-                                entry = entry.model_copy(update={"id": graph_key})
-                            entry = entry.model_copy(update={"name": graph_key})
-                            g_name = self._register_graph(
-                                project_id,
-                                entry,
-                                available_tools=set(registered_tools),
-                            )
-                            registered_graph_map[graph_key] = g_name
-                            if entry.router_callbacks:
-                                callbacks_map[graph_key] = list(entry.router_callbacks)
-
-                        default_graph_id_raw = payload.get("default_graph")
-                        default_graph_id = (
-                            default_graph_id_raw if isinstance(default_graph_id_raw, str) else None
-                        )
-                        if default_graph_id and default_graph_id in registered_graph_map:
-                            registered_graph_map["default"] = registered_graph_map[default_graph_id]
-                        elif len(registered_graph_map) == 1:
-                            registered_graph_map["default"] = next(
-                                iter(registered_graph_map.values())
-                            )
-                        elif len(registered_graph_map) > 1:
-                            raise ConfigurationError(
-                                message=(
-                                    "Persisted multi-graph registration missing valid default_graph"
-                                )
-                            )
-
-                        self._project_graphs[project_id] = registered_graph_map
-                        self._project_router_callbacks[project_id] = callbacks_map
-                        graph_name = registered_graph_map.get("default")
-
-                        _validate_restored_project_set(set(self._project_configs) | {project_id})
-                        self._project_configs[project_id] = (
-                            registered_project_config_from_persisted(dict(payload), graph_map)
-                        )
-
-                    self._project_tools[project_id] = sorted(registered_tools)
 
                     logger.debug(
                         "Restored project '%s': %d tools, graph=%s",
-                        project_id,
-                        len(self._project_tools[project_id]),
-                        graph_name or "none",
+                        key_project_id,
+                        len(self._project_tools[key_project_id]),
+                        graph_name,
                     )
                 except Exception as e:  # graceful-degrade: Redis optional, continue without
-                    self._rollback_registered_tools(project_id, registered_tools)
-                    restore_error = self._to_restore_error(project_id, e)
+                    restore_error = self._to_restore_error(key_project_id, e)
                     logger.warning(
                         "Skipped restoring project '%s' and deleted stale Redis record (%s): %s",
-                        project_id,
+                        key_project_id,
                         restore_error.code,
                         restore_error.message,
                     )
-                    await self._remove_persisted_registration(project_id)
+                    await self._remove_persisted_registration(key_project_id)
         except Exception as e:  # graceful-degrade: Redis optional, continue without
             logger.error("Failed to scan Redis for registrations: %s", e)
         finally:
@@ -315,62 +241,27 @@ class PersistenceMixin:
         store = await self._open_registration_store()
         if not store:
             return False
-        registered_tools: set[str] = set()
+        remove_stale_registration = False
         try:
             payload = await store.load_payload(store.project_key(project_id))
             if payload is None:
+                remove_stale_registration = True
                 return False
-            if project_id in self._project_tools:
-                _ = self._deregister_project(project_id)
-
-            resolve_bundle_allowed_tenants(dict(payload))
-            registered_tools = set(
-                registered_federated_tool_names(dict(payload), project_id=project_id)
+            _ = replay_persisted_project(
+                project_id,
+                payload,
+                project_tools=self._project_tools,
+                project_graphs=self._project_graphs,
+                project_router_callbacks=self._project_router_callbacks,
+                project_configs=self._project_configs,
+                register_graph=self._register_graph,
+                deregister_project=self._deregister_project,
+                validate_project_set=_validate_restored_project_set,
+                build_project_config=registered_project_config_from_persisted,
             )
-
-            graph_map_raw = payload.get("graph")
-            graph_map: JsonDict = graph_map_raw if is_json_dict(graph_map_raw) else {}
-            if not graph_map:
-                self._rollback_registered_tools(project_id, registered_tools)
-                return False
-
-            registered_graph_map: dict[str, str] = {}
-            callbacks_map: dict[str, list[str]] = {}
-            for graph_key, raw_entry in graph_map.items():
-                entry = GraphEntry.model_validate(raw_entry)
-                _validate_graph_key_field_consistency(graph_key, "id", entry.id)
-                _validate_graph_key_field_consistency(graph_key, "name", entry.name)
-                if entry.id is None:
-                    entry = entry.model_copy(update={"id": graph_key})
-                entry = entry.model_copy(update={"name": graph_key})
-                g_name = self._register_graph(
-                    project_id,
-                    entry,
-                    available_tools=registered_tools,
-                )
-                registered_graph_map[graph_key] = g_name
-                if entry.router_callbacks:
-                    callbacks_map[graph_key] = list(entry.router_callbacks)
-
-            default_graph_id_raw = payload.get("default_graph")
-            default_graph_id = (
-                default_graph_id_raw if isinstance(default_graph_id_raw, str) else None
-            )
-            if default_graph_id and default_graph_id in registered_graph_map:
-                registered_graph_map["default"] = registered_graph_map[default_graph_id]
-            elif len(registered_graph_map) == 1:
-                registered_graph_map["default"] = next(iter(registered_graph_map.values()))
-
-            self._project_graphs[project_id] = registered_graph_map
-            self._project_router_callbacks[project_id] = callbacks_map
-            _validate_restored_project_set(set(self._project_configs) | {project_id})
-            self._project_configs[project_id] = registered_project_config_from_persisted(
-                dict(payload), graph_map
-            )
-            self._project_tools[project_id] = sorted(registered_tools)
             return True
         except Exception as exc:
-            self._rollback_registered_tools(project_id, registered_tools)
+            remove_stale_registration = True
             logger.warning(
                 "Failed to restore project '%s' from persistence during hash match: %s",
                 project_id,
@@ -378,6 +269,15 @@ class PersistenceMixin:
             )
             return False
         finally:
+            if remove_stale_registration:
+                try:
+                    await store.remove(project_id)
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to remove stale registration for '%s': %s",
+                        project_id,
+                        exc,
+                    )
             await store.close()
 
 

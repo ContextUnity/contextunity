@@ -34,7 +34,7 @@ async def main():
         "project_id",
         nargs="?",
         default="all",
-        help="The project ID to delete (e.g. 'nszu'). Defaults to 'all', which will clear all registrations.",
+        help="The project ID to delete (e.g. 'acme'). Defaults to 'all', which will clear all registrations.",
     )
 
     args = parser.parse_args()

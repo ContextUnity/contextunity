@@ -36,6 +36,8 @@ nodes:
     tool_binding: federated:export_matcher_brands
     config:
       output_mode: direct
+      state_input_fields:
+      - dealer_code
 
   - name: iterate_brands
     type: tool
@@ -43,6 +45,7 @@ nodes:
     config:
       output_mode: direct
       tool_config:
+        model: rlm/gpt-5-mini
         max_output_tokens: 50000
         temperature: 0.3
         confidence_threshold: 0.7
@@ -50,9 +53,11 @@ nodes:
 
   - name: aggregate_results
     type: tool
-    tool_binding: federated:report_final_stats
+    tool_binding: federated:report_matcher_progress
     config:
       output_mode: direct
+      state_input_fields:
+      - run_id
 
 edges:
   - from_node: __start__

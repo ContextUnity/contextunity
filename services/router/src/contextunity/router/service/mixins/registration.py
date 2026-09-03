@@ -11,7 +11,7 @@ from contextunity.core.exceptions import (
     SecurityError,
 )
 from contextunity.core.sdk.payload import get_str
-from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
+from contextunity.core.types import ContextUnitPayload, JsonDict
 from grpc.aio import ServicerContext
 
 from contextunity.router.core import get_core_config
@@ -32,6 +32,15 @@ from contextunity.router.service.mixins.execution.types import (
 )
 from contextunity.router.service.payloads import GraphEntry, RegisterManifestPayload
 from contextunity.router.service.registration_auth import get_verified_registration_auth_context
+from contextunity.router.service.registration_bundle_validation import (
+    _registration_shield_enabled,
+    _strict_graph_map,
+    _validate_default_graph,
+)
+from contextunity.router.service.registration_hash_replay import (
+    hash_matched_registration_response_payload,
+    require_hash_matched_default_graph,
+)
 from contextunity.router.service.registration_projection import (
     registered_project_config_from_bundle,
 )
@@ -76,24 +85,6 @@ def _validate_graph_id_consistency(graph_key: str, entry_id: str | None) -> None
     _validate_graph_key_field_consistency(graph_key, "id", entry_id)
 
 
-def _strict_graph_map(bundle: ContextUnitPayload) -> JsonDict:
-    """Return the registration graph map, failing closed on malformed bundles."""
-    graph_map = bundle.get("graph")
-    if not is_json_dict(graph_map) or not graph_map:
-        raise ConfigurationError(
-            message="RegisterManifest bundle missing non-empty 'graph' dictionary"
-        )
-    return graph_map
-
-
-def _registration_shield_enabled(bundle: ContextUnitPayload) -> bool:
-    services = bundle.get("services")
-    if not is_json_dict(services):
-        return False
-    shield = services.get("shield")
-    return is_json_dict(shield) and shield.get("enabled") is True
-
-
 def _validated_graph_entries(graph_map: JsonDict) -> dict[str, GraphEntry]:
     """Validate all graph entries before mutating registries."""
     entries: dict[str, GraphEntry] = {}
@@ -109,20 +100,6 @@ def _validated_graph_entries(graph_map: JsonDict) -> dict[str, GraphEntry]:
             validated = validated.model_copy(update={"id": graph_key})
         entries[graph_key] = validated.model_copy(update={"name": graph_key})
     return entries
-
-
-def _validate_default_graph(default_graph_id: str, graph_entries: dict[str, GraphEntry]) -> None:
-    """Ensure multi-graph bundles declare an unambiguous default graph."""
-    if default_graph_id:
-        if default_graph_id not in graph_entries:
-            raise ConfigurationError(
-                message=f"default_graph '{default_graph_id}' is not present in graph map"
-            )
-        return
-    if len(graph_entries) > 1:
-        raise ConfigurationError(
-            message="RegisterManifest multi-graph bundles must declare a valid default_graph"
-        )
 
 
 class RegistrationMixin:
@@ -249,26 +226,18 @@ class RegistrationMixin:
             logger.debug(
                 "Project '%s' manifest hash matched. Skipping re-registration.", project_id
             )
-            from contextunity.router.service.shield_client import get_shield_url
-
-            graph_map = self._project_graphs.get(project_id)
-            if not isinstance(graph_map, dict):
-                _ = await self._restore_project_from_persistence(project_id)
-                graph_map = self._project_graphs.get(project_id)
-            if not isinstance(graph_map, dict):
-                raise ConfigurationError(
-                    message=f"Project '{project_id}' has no registered graph map"
-                )
-            graph_entry = graph_map.get("default", "")
+            graph_entry = await require_hash_matched_default_graph(
+                project_id=project_id,
+                project_graphs=self._project_graphs,
+                restore_project=lambda pid: self._restore_project_from_persistence(pid),
+            )
 
             return make_response(
-                payload={
-                    "registered_tools": self._project_tools.get(project_id, []),
-                    "graph": graph_entry.replace(f"project:{project_id}:", ""),
-                    "status": "ok",
-                    "hash_matched": True,
-                    "shield_url": get_shield_url(),
-                },
+                payload=hash_matched_registration_response_payload(
+                    project_id=project_id,
+                    default_graph=graph_entry,
+                    project_tools=self._project_tools,
+                ),
                 trace_id=str(unit.trace_id),
                 security=unit.security,
             )

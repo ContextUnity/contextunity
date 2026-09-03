@@ -14,9 +14,15 @@ Usage:
 """
 
 from contextunity.router.cortex.dispatcher_agent.builder import (
+    DispatcherRuntimePorts,
     build_dispatcher_graph,
     compile_dispatcher_graph,
 )
 from contextunity.router.cortex.dispatcher_agent.types import DispatcherState
 
-__all__ = ["DispatcherState", "build_dispatcher_graph", "compile_dispatcher_graph"]
+__all__ = [
+    "DispatcherRuntimePorts",
+    "DispatcherState",
+    "build_dispatcher_graph",
+    "compile_dispatcher_graph",
+]

@@ -9,6 +9,8 @@ from .graph import (
     CortexGraph,
     GraphFactoryProduct,
     GraphNodeExecutor,
+    NodeAction,
+    NodeActionResult,
     NodeFunc,
     RunnableGraph,
     RunnableGraphFactory,
@@ -51,6 +53,7 @@ from .state import _merge_langgraph_messages as _merge_langgraph_messages
 from .state import _merge_token_usage as _merge_token_usage
 from .state import is_graph_state as is_graph_state
 from .state import merge_graph_state_update as merge_graph_state_update
+from .state import require_graph_state as require_graph_state
 from .telemetry import LLMStartEventData as LLMStartEventData
 from .telemetry import LLMUsageData as LLMUsageData
 from .telemetry import NodeEventData as NodeEventData
@@ -72,6 +75,8 @@ __all__ = [
     "MessageDict",
     "MessageDumpable",
     "MessageRoleContent",
+    "NodeAction",
+    "NodeActionResult",
     "extract_message_content",
     "extract_message_role",
     "serialize_message_object",
@@ -90,4 +95,5 @@ __all__ = [
     "RegisteredProjectConfig",
     "RegisteredToolEntry",
     "TenantProjectConfig",
+    "require_graph_state",
 ]

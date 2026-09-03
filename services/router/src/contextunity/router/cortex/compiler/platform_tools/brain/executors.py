@@ -14,6 +14,7 @@ from contextunity.core.types import (
 
 from contextunity.router.core.conversation_history import append_router_conversation_record
 from contextunity.router.cortex.compiler.state_routing import read_state_input
+from contextunity.router.cortex.memory.auto_extract_runtime import AutoExtractRuntimePorts
 from contextunity.router.cortex.types import GraphState
 
 from ..helpers.base import resolve_tenant_and_token
@@ -45,7 +46,10 @@ def _synapse_q_update_requested(config: BrainSynapseUpdateQConfig) -> bool:
 
 
 async def brain_memory_write_executor(
-    state: GraphState, config: BrainMemoryWriteConfig
+    state: GraphState,
+    config: BrainMemoryWriteConfig,
+    *,
+    auto_extract_ports: AutoExtractRuntimePorts | None = None,
 ) -> PlatformResult:
     """Write conversation history memory."""
     tenant_id, access_token = resolve_tenant_and_token(state, binding="brain_memory_write")
@@ -72,7 +76,11 @@ async def brain_memory_write_executor(
 
     from contextunity.router.cortex.memory.auto_extract import maybe_schedule_auto_extract
 
-    maybe_schedule_auto_extract(state=state, conversation_record_ref=conversation_record_ref)
+    maybe_schedule_auto_extract(
+        state=state,
+        conversation_record_ref=conversation_record_ref,
+        ports=auto_extract_ports,
+    )
 
     return {
         "success": True,

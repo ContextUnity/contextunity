@@ -20,6 +20,7 @@ from contextunity.core.types import is_object_dict
 from langgraph.graph import END, START, StateGraph
 
 from contextunity.router.core.exceptions import RouterGraphBuilderError
+from contextunity.router.cortex.compiler.metadata import CompiledNodeMetadataCollector
 from contextunity.router.cortex.compiler.node_config import NodeConfig
 from contextunity.router.cortex.compiler.node_factory import add_compiled_node
 from contextunity.router.cortex.compiler.state import (
@@ -34,7 +35,7 @@ from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
     ProjectManifest,
-    TemplateBuildOverrides,
+    TemplateBuildOverrideInputs,
 )
 from contextunity.router.cortex.compiler.validation import (
     MAX_NODES_DEFAULT,
@@ -56,6 +57,7 @@ def build_local_graph(
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
     router_defaults: NodeConfig | None = None,
+    metadata_collector: CompiledNodeMetadataCollector | None = None,
 ) -> CompilerGraph:
     """Build an uncompiled LangGraph StateGraph from manifest node and edge specifications.
 
@@ -69,6 +71,7 @@ def build_local_graph(
         config: Combined project configuration manifest containing model, service, and security settings.
         max_nodes: Hard limit on the maximum number of nodes permitted in the graph.
         router_defaults: Default configurations for models, fallback providers, and time-to-live settings.
+        metadata_collector: Optional internal collector recording only secure nodes attached to this graph.
 
     Returns:
         StateGraph: The uncompiled LangGraph topology ready for compilation.
@@ -143,6 +146,7 @@ def build_local_graph(
             router_defaults=router_defaults,
             entry_nodes=entry_nodes,
             json_required_nodes=json_required_nodes,
+            metadata_collector=metadata_collector,
         )
 
     # 2. Add Edges
@@ -202,11 +206,12 @@ def build_local_graph(
 
 def build_from_template(
     template_name: str,
-    overrides: TemplateBuildOverrides | None = None,
+    overrides: TemplateBuildOverrideInputs | None = None,
     config: ProjectManifest | None = None,
     *,
     max_nodes: int = MAX_NODES_DEFAULT,
     router_defaults: NodeConfig | None = None,
+    metadata_collector: CompiledNodeMetadataCollector | None = None,
 ) -> CompilerGraph:
     """Build an uncompiled StateGraph from a named declarative template with overrides.
 
@@ -229,6 +234,7 @@ def build_from_template(
         config: Optional project/tenant configuration manifest to merge with the template defaults.
         max_nodes: Hard ceiling limit for total node count in the final compiled graph.
         router_defaults: Default configurations for models and parameters.
+        metadata_collector: Optional internal collector forwarded to the secure node compiler.
 
     Returns:
         StateGraph: The uncompiled LangGraph topology representing the template config.
@@ -323,4 +329,5 @@ def build_from_template(
         merged_config,
         max_nodes=max_nodes,
         router_defaults=router_defaults,
+        metadata_collector=metadata_collector,
     )

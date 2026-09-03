@@ -148,6 +148,7 @@ class BrainProtectedModelIOObserver(
         return ExecutionTraceArtifactIdentity(
             tenant_id=self._identity.tenant_id,
             project_id=self._identity.project_id,
+            user_id=self._identity.principal_id,
             trace_id=self._identity.trace_id,
             graph_run_id=self._identity.run_id,
             invocation_id=attempt.invocation_id,
@@ -163,6 +164,7 @@ class BrainProtectedModelIOObserver(
                 (
                     identity.tenant_id,
                     identity.project_id,
+                    identity.user_id,
                     str(identity.graph_run_id),
                     str(identity.provider_attempt_id),
                     identity.artifact_kind,

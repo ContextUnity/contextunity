@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import SecurityError, StorageError
@@ -45,6 +46,9 @@ from contextunity.router.service.mixins.execution.types import (
     GraphResult,
 )
 from contextunity.router.service.payloads import ExecuteAgentPayload
+
+if TYPE_CHECKING:
+    from contextunity.router.service.execution_ports import TerminalTraceWriter
 from contextunity.router.service.shield_check import ShieldCheckResult
 
 logger = get_contextunit_logger(__name__)
@@ -198,6 +202,7 @@ async def finalize_runtime_evidence(
     guard_result: ShieldCheckResult | None,
     execution_input: GraphInput,
     stream: bool = False,
+    terminal_writer: TerminalTraceWriter | None = None,
 ) -> TerminalTraceSnapshot | None:
     """Close one recorder and submit its immutable terminal snapshot to Brain.
 
@@ -240,14 +245,24 @@ async def finalize_runtime_evidence(
             snapshot = replace(snapshot, final_verdict=_build_final_verdict(snapshot, setup))
         for attempt in range(1, TERMINAL_PERSISTENCE_ATTEMPTS + 1):
             try:
-                receipt = await finalize_terminal_trace(
-                    tenant_id=tenant_id,
-                    params=params,
-                    metadata=metadata,
-                    effective_user_id=effective_user_id,
-                    graph_name=graph_name,
-                    terminal_snapshot=snapshot,
-                )
+                if terminal_writer is None:
+                    receipt = await finalize_terminal_trace(
+                        tenant_id=tenant_id,
+                        params=params,
+                        metadata=metadata,
+                        effective_user_id=effective_user_id,
+                        graph_name=graph_name,
+                        terminal_snapshot=snapshot,
+                    )
+                else:
+                    receipt = await terminal_writer(
+                        tenant_id=tenant_id,
+                        params=params,
+                        metadata=metadata,
+                        effective_user_id=effective_user_id,
+                        graph_name=graph_name,
+                        terminal_snapshot=snapshot,
+                    )
                 if _receipt_matches_snapshot(receipt, snapshot):
                     try:
                         export_terminal_trace_optional(

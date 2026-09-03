@@ -6,173 +6,34 @@ binding remain enforced by the existing tool security layer.
 
 from __future__ import annotations
 
-from typing import Protocol, TypeGuard
-
 from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, SecurityError
-from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_ref
-from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from contextunity.core.types import is_json_dict
+from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
 from langchain_core.runnables.config import RunnableConfig
 
 from contextunity.router.core.exceptions import RouterLLMError
+from contextunity.router.modules.models.registry import ModelRegistry, model_registry
 
 from ...compiler.node_config import NodeConfig
 from ...compiler.types import CompilerNodeSpec, ProjectManifest
 from ...types import GraphState, NodeFunc, StateUpdate
+from .agent_support import (
+    messages_from_state,
+    resolve_allowed_tool_names,
+    resolve_goal_prompt,
+    tool_calls_from_message,
+)
 
 logger = get_contextunit_logger(__name__)
 
-DEFAULT_AGENT_GOAL = (
-    "Help the user accomplish their task using the approved tools available to this agent. "
-    "Prefer concrete, verifiable progress and clearly report blockers."
-)
 
-
-class _ToolBoundChatModel(Protocol):
-    """Bound chat model surface used by the agent executor."""
-
-    async def ainvoke(self, input: list[BaseMessage]) -> BaseMessage: ...
-
-
-class _ToolBindingChatModel(Protocol):
-    """Chat model surface that can bind tools."""
-
-    def bind_tools(self, tools: list[object], **kwargs: object) -> _ToolBoundChatModel: ...
-
-
-def _is_tool_binding_chat_model(value: object) -> TypeGuard[_ToolBindingChatModel]:
-    """Runtime guard for chat models that expose bind_tools()."""
-    return callable(getattr(value, "bind_tools", None))
-
-
-def _tool_calls_from_message(message: object) -> list[object]:
-    """Return tool call payloads from a LangChain-style assistant message."""
-    raw = getattr(message, "tool_calls", None)
-    return list(raw) if is_object_list(raw) else []
-
-
-def _message_from_item(item: object) -> BaseMessage:
-    """Coerce an arbitrary item into a LangChain BaseMessage.
-
-    Handles three input shapes:
-    - Already a ``BaseMessage`` → returned as-is.
-    - A ``dict`` with ``role`` / ``content`` keys → ``SystemMessage`` or ``HumanMessage``.
-    - Anything else → stringified into a ``HumanMessage``.
-
-    Args:
-        item: Raw message object from graph state.
-
-    Returns:
-        A LangChain BaseMessage suitable for LLM invocation.
-    """
-    if isinstance(item, BaseMessage):
-        return item
-    if is_object_dict(item):
-        role = str(item.get("role", "user"))
-        content = str(item.get("content", ""))
-        if role == "system":
-            return SystemMessage(content=content)
-        return HumanMessage(content=content)
-    return HumanMessage(content=str(item))
-
-
-def _messages_from_state(state: GraphState, input_key: str) -> list[BaseMessage]:
-    """Extract and coerce messages from a state field into BaseMessage list.
-
-    Reads ``state[input_key]`` and normalizes it:
-    - ``list`` → each item coerced via ``_message_from_item``.
-    - Non-empty scalar → wrapped in a single-element list.
-    - Missing / empty → a single empty ``HumanMessage`` (keeps LLM happy).
-
-    Args:
-        state: Current graph execution state.
-        input_key: State field name containing raw messages.
-
-    Returns:
-        Ordered list of LangChain messages ready for LLM invocation.
-    """
-    raw_messages = state.get(input_key, [])
-    if is_object_list(raw_messages):
-        return [_message_from_item(item) for item in raw_messages]
-    if raw_messages:
-        return [_message_from_item(raw_messages)]
-    return [HumanMessage(content="")]
-
-
-def _resolve_allowed_tool_names(
-    node_spec: CompilerNodeSpec, graph_config: ProjectManifest
-) -> list[str]:
-    """Build the deduplicated allowlist of tool names for an agent node.
-
-    Each ``tools`` ref is parsed via ``parse_tool_ref``; federated refs are
-    resolved through the manifest ``federated_tool_map``.
-
-    Args:
-        node_spec: Compiled node specification containing explicit ``tools``.
-        graph_config: Project manifest with ``federated_tool_map``.
-
-    Returns:
-        Ordered list of unique tool names the agent is permitted to call.
-    """
-    resolved_raw = graph_config.get("federated_tool_map", {})
-    resolved_federated: dict[str, str] = {}
-    if is_object_dict(resolved_raw):
-        for key, value in resolved_raw.items():
-            if isinstance(value, str):
-                resolved_federated[str(key)] = value
-
-    names: list[str] = []
-    for ref in node_spec.get("tools") or []:
-        kind, name = _parse_tool_ref(ref)
-        if kind == "federated":
-            name = resolved_federated.get(name, name)
-        if name and name not in names:
-            names.append(name)
-
-    if node_spec.get("toolkits"):
-        raise ConfigurationError(
-            "Agent node toolkits must be expanded to explicit tools by the SDK bundle generator"
-        )
-
-    return names
-
-
-def _resolve_goal_prompt(
+def make_agent_node(
     node_spec: CompilerNodeSpec,
-    node_config: dict[str, object],
     manifest_config: ProjectManifest,
-) -> str:
-    """Resolve goal instructions for agent mode using a cascade.
-
-    Priority (first non-empty wins):
-    ``node_spec["goal"]`` → ``node_config["goal"]`` →
-    ``manifest_config["goal"]`` → ``manifest_config["config"]["goal"]`` →
-    ``DEFAULT_AGENT_GOAL``.
-
-    Args:
-        node_spec: Compiled node specification.
-        node_config: Validated per-node configuration dict.
-        manifest_config: Full project manifest.
-
-    Returns:
-        Non-empty goal prompt string.
-    """
-    inner_config = manifest_config.get("config", manifest_config)
-
-    candidates = (
-        node_spec.get("goal"),
-        node_config.get("goal"),
-        manifest_config.get("goal"),
-        inner_config.get("goal"),
-    )
-    for candidate in candidates:
-        if isinstance(candidate, str) and candidate.strip():
-            return candidate.strip()
-    return DEFAULT_AGENT_GOAL
-
-
-def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifest) -> NodeFunc:
+    *,
+    registry: ModelRegistry | None = None,
+) -> NodeFunc:
     """Create a LangGraph node that runs an LLM with explicit tool-calling.
 
     The returned closure executes a multi-turn tool-calling loop:
@@ -206,7 +67,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
     max_tool_calls = int(nc.max_tool_calls if nc.max_tool_calls is not None else 5)
     max_tool_calls = min(max(max_tool_calls, 0), 20)
 
-    allowed_tool_names = _resolve_allowed_tool_names(node_spec, manifest_config)
+    allowed_tool_names = resolve_allowed_tool_names(node_spec, manifest_config)
     if not allowed_tool_names:
         raise ConfigurationError(
             message=f"Agent node '{node_name}' requires non-empty tools or toolkits.",
@@ -232,7 +93,6 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
         """
         from contextunity.router.cortex.config_resolution import metadata_project_id
         from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
-        from contextunity.router.modules.models import model_registry
         from contextunity.router.modules.tools import discover_tools_for_project
 
         ctx_token = state.get("__token__")
@@ -272,7 +132,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
                 )
 
         try:
-            llm = model_registry.create_llm(
+            llm = (registry or model_registry).create_chat_model(
                 model_name,
                 project_id=metadata_project_id(state),
                 tenant_id=tenant_id,
@@ -284,7 +144,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
                 model=model_name,
             ) from exc
 
-        messages = _messages_from_state(state, input_key)
+        messages = messages_from_state(state, input_key)
 
         # Track delta messages to return (for add_messages reducer compatibility).
         # LangGraph's add_messages reducer appends returned messages to existing state.
@@ -292,7 +152,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
         new_messages: list[BaseMessage] = []
 
         # ── Goal injection: agent mode uses task goal, not persona identity ──
-        goal_prompt = _resolve_goal_prompt(node_spec, node_cfg_map, manifest_config)
+        goal_prompt = resolve_goal_prompt(node_spec, node_cfg_map, manifest_config)
         system_sections = [f"Goal:\n{goal_prompt}"]
 
         explicit_system_prompt = nc.system_prompt
@@ -318,15 +178,14 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
             messages = [system_msg, *messages]
             new_messages.append(system_msg)
 
-        from langchain_core.language_models.chat_models import BaseChatModel
+        from contextunity.router.modules.models.langchain_boundary import langchain_tool_binder
+        from contextunity.router.modules.models.langchain_gateway import (
+            LangchainToolBoundRunnable,
+            invoke_langchain_tool_bound_model,
+        )
 
-        if not isinstance(llm, BaseChatModel):
-            raise RouterLLMError(
-                message=f"Agent node '{node_name}' requires a LangChain BaseChatModel, got {type(llm).__name__}",
-                node_name=node_name,
-                model=model_name,
-            )
-        if not _is_tool_binding_chat_model(llm):
+        tool_binder = langchain_tool_binder(llm)
+        if tool_binder is None:
             raise RouterLLMError(
                 message=f"Agent node '{node_name}' requires a chat model with bind_tools().",
                 node_name=node_name,
@@ -336,16 +195,18 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
         bind_kwargs: dict[str, str] = {}
         if isinstance(tool_choice, str) and tool_choice:
             bind_kwargs["tool_choice"] = tool_choice
-        tools_for_bind: list[object] = list(selected_tools)
-        llm_with_tools = llm.bind_tools(tools_for_bind, **bind_kwargs)
+        bound_model = tool_binder.bind_tools(selected_tools, **bind_kwargs)
+        if not isinstance(bound_model, LangchainToolBoundRunnable):
+            raise RouterLLMError(
+                message=f"Agent node '{node_name}' received an invalid tool-bound chat model.",
+                node_name=node_name,
+                model=model_name,
+            )
         tool_map = {tool.name: tool for tool in selected_tools}
         from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
-        from contextunity.router.modules.models.langchain_gateway import (
-            invoke_langchain_tool_bound_model,
-        )
 
         response = await invoke_langchain_tool_bound_model(
-            llm_with_tools,
+            bound_model,
             messages,
             config=config,
             model_key=model_name,
@@ -357,7 +218,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
         new_messages.append(response)
 
         tool_call_count = 0
-        tool_calls = _tool_calls_from_message(response)
+        tool_calls = tool_calls_from_message(response)
         while tool_calls and tool_call_count < max_tool_calls:
             executed_this_pass = 0
             for tool_call_obj in tool_calls:
@@ -458,7 +319,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
             if tool_call_count >= max_tool_calls:
                 break
             response = await invoke_langchain_tool_bound_model(
-                llm_with_tools,
+                bound_model,
                 messages,
                 config=config,
                 model_key=model_name,
@@ -468,7 +329,7 @@ def make_agent_node(node_spec: CompilerNodeSpec, manifest_config: ProjectManifes
             )
             messages.append(response)
             new_messages.append(response)
-            tool_calls = _tool_calls_from_message(response)
+            tool_calls = tool_calls_from_message(response)
 
         return {
             str(output_key): getattr(response, "content", response),

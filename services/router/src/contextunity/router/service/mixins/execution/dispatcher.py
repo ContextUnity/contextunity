@@ -68,6 +68,11 @@ def _authorized_dispatcher_project_config(
     return project_config, tenant_id
 
 
+def _canonical_message_role(role: str) -> str:
+    """Normalize the LangChain human role at the response boundary."""
+    return "user" if role == "human" else role
+
+
 def _response_messages_from_result(
     result: DispatcherState,
     request_messages: list[MessageDict],
@@ -91,15 +96,16 @@ def _response_messages_from_result(
             {"role": role, "content": extract_message_content(msg)},
         )
     if not request_messages:
-        return response_messages
+        return []
     last_request = request_messages[-1]
-    request_role = last_request.get("role", "")
+    request_role = _canonical_message_role(last_request.get("role", ""))
     request_content = last_request.get("content", "")
     for index in range(len(response_messages) - 1, -1, -1):
         response = response_messages[index]
-        if response.get("role") == request_role and response.get("content") == request_content:
+        response_role = _canonical_message_role(str(response.get("role", "")))
+        if response_role == request_role and response.get("content") == request_content:
             return response_messages[index + 1 :]
-    return response_messages
+    return []
 
 
 class DispatcherExecutionMixin:
@@ -132,24 +138,9 @@ class DispatcherExecutionMixin:
         token = validate_dispatcher_access(unit, context)
         tenant_id = _resolve_tenant_id(token)
 
-        messages: list[MessageDict] = [
-            MessageDict(role=msg.role, content=msg.content) for msg in params.messages
-        ]
-
-        # Shield firewall check
-        last_user_msg = next(
-            (m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), ""
-        )
-        if last_user_msg:
-            guard_result = await check_user_input(
-                last_user_msg,
-                request_id=str(unit.trace_id),
-                tenant=tenant_id,
-            )
-            if guard_result.blocked:
-                raise SecurityError(f"Shield blocked input: {guard_result.reason}")
-
-        # Inject model_key, project prompt and project_config
+        # Resolve and authorize the requested project before any Shield or
+        # dispatcher side effect. Tenant scope is only an intersecting scope;
+        # it must not authorize a foreign project with a shared tenant.
         project_id_raw = (
             params.metadata.get("project_id") if is_json_dict(params.metadata) else None
         )
@@ -169,6 +160,25 @@ class DispatcherExecutionMixin:
                 if isinstance(candidate, str) and candidate:
                     planner_prompt = candidate
                     break
+
+        messages: list[MessageDict] = [
+            MessageDict(role=msg.role, content=msg.content) for msg in params.messages
+        ]
+
+        # Shield firewall check
+        last_user_msg = next(
+            (m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), ""
+        )
+        if last_user_msg:
+            guard_result = await check_user_input(
+                last_user_msg,
+                request_id=str(unit.trace_id),
+                tenant=tenant_id,
+            )
+            if guard_result.blocked:
+                raise SecurityError(f"Shield blocked input: {guard_result.reason}")
+
+        # Inject model_key, project prompt and project_config.
         dispatch_metadata = execution_metadata_from_payload(
             params.metadata,
             model_key=params.model_key or None,

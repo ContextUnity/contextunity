@@ -23,6 +23,7 @@ from contextunity.router.cortex.utils.taxonomy_loader import (
     get_taxonomy_canonical_map,
     get_taxonomy_top_level_categories,
 )
+from contextunity.router.modules.models import ModelRegistry
 from contextunity.router.modules.observability.scoped_observation import observation_scope
 
 
@@ -118,7 +119,7 @@ def _extract_taxonomy_concepts(
     return [], list(concepts)[:10]
 
 
-async def detect_intent(state: GraphState) -> StateUpdate:
+async def detect_intent(state: GraphState, *, registry: ModelRegistry | None = None) -> StateUpdate:
     """Detect intent and derive retrieval queries for the current user message."""
     user_query = (
         get_last_user_query(state.get("messages") or [])
@@ -142,12 +143,16 @@ async def detect_intent(state: GraphState) -> StateUpdate:
     ignore_history_hint = user_query.lower().startswith("new topic")
 
     from contextunity.router.cortex.config_resolution import get_node_manifest_config
-    from contextunity.router.modules.models import model_registry
     from contextunity.router.modules.models.types import ModelRequest, TextPart
+
+    if registry is None:
+        from contextunity.router.modules.models import model_registry
+
+        registry = model_registry
 
     node_config = get_node_manifest_config(state, "detect_intent")
     intent_model_key = node_config.get("model") or "vertex/gemini-2.5-flash-lite"
-    model = model_registry.create_llm(intent_model_key)
+    model = registry.create_llm(intent_model_key)
 
     # Direct model usage with new multimodal interface
     llm = model

@@ -17,7 +17,6 @@ if TYPE_CHECKING:
         stream_agent,
         stream_dispatcher,
     )
-    from contextunity.router.cortex.services.dispatcher import get_dispatcher_service
 
 __all__ = [
     "__version__",
@@ -27,7 +26,6 @@ __all__ = [
     # Dispatcher agent
     "invoke_dispatcher",
     "stream_dispatcher",
-    "get_dispatcher_service",
 ]
 
 try:
@@ -59,8 +57,4 @@ def __getattr__(name: str) -> object:
         from contextunity.router.cortex import stream_dispatcher
 
         return stream_dispatcher
-    if name == "get_dispatcher_service":
-        from contextunity.router.cortex.services.dispatcher import get_dispatcher_service
-
-        return get_dispatcher_service
     raise AttributeError(name)

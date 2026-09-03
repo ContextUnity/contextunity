@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import ClassVar
 
 from contextunity.core.exceptions import ConfigurationError
@@ -34,6 +35,11 @@ class SynapseLookupNodeConfig(BaseModel, frozen=True):
     enabled: bool = False
     min_q: float = Field(default=0.7, ge=0.0, le=1.0)
     limit: int = Field(default=3, ge=1, le=100)
+    action_type: str | None = None
+    agent_id: str | None = None
+    node_role: str | None = None
+    status: str | None = None
+    scope_path: str | None = None
 
 
 class GraphMemoryConfig(BaseModel):
@@ -125,13 +131,15 @@ def get_retrieval_params(depth: str | None) -> RetrievalParams:
 # ── Synapse Lookup Config (node-level) ─────────────────────────────
 
 
-def build_synapse_lookup_config(config: dict[str, object]) -> dict[str, object]:
+def build_synapse_lookup_config(config: Mapping[str, object]) -> dict[str, object]:
     """Build Synapse lookup parameters from node config.
 
     Canonical keys:
         synapse_lookup: bool (default: False)
         synapse_min_q: float (default: 0.7, range: [0.0, 1.0])
         synapse_limit: int (default: 3, range: [1, 100])
+        action_type, agent_id, node_role, status, scope_path: optional
+            BrainSynapse filters.
 
 
     Returns:
@@ -145,12 +153,19 @@ def build_synapse_lookup_config(config: dict[str, object]) -> dict[str, object]:
     min_q_raw = config.get("synapse_min_q", 0.7)
     limit_raw = config.get("synapse_limit", 3)
 
-    validated = SynapseLookupNodeConfig(
-        enabled=True,
-        min_q=min_q_raw if isinstance(min_q_raw, (int, float)) else 0.7,
-        limit=limit_raw if isinstance(limit_raw, int) else 3,
+    validated = SynapseLookupNodeConfig.model_validate(
+        {
+            "enabled": True,
+            "min_q": min_q_raw if isinstance(min_q_raw, (int, float)) else 0.7,
+            "limit": limit_raw if isinstance(limit_raw, int) else 3,
+            "action_type": config.get("synapse_action_type"),
+            "agent_id": config.get("synapse_agent_id"),
+            "node_role": config.get("synapse_node_role"),
+            "status": config.get("synapse_status"),
+            "scope_path": config.get("synapse_scope_path"),
+        }
     )
-    return validated.model_dump()
+    return validated.model_dump(exclude_none=True)
 
 
 # ── Memory Node Injection ────────────────────────────────────────

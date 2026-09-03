@@ -107,7 +107,7 @@ class ExecuteAgentPayload(StrictPayloadModel):
 
     Request payload structure:
     {
-        "agent_id": "nszu_analyst",  # Graph name
+        "agent_id": "acme_analyst",  # Graph name
         "input": {"messages": [...]},
         "config": {"configurable": {...}}
     }

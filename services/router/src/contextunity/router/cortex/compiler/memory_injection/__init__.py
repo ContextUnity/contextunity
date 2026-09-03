@@ -17,7 +17,8 @@ Injection rewires edges::
     __start__ → first_node  →  __start__ → _memory_load → first_node
     last_node → __end__     →  last_node → _memory_save → __end__
 
-PII scanning is internal to ``brain_memory_write`` (via Zero).
+Compiler memory injection emits no PII-specific configuration and imposes no
+PII policy.
 Depth tiers: shallow / standard / deep / research.
 """
 

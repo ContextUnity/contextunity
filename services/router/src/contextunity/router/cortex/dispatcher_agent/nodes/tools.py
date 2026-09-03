@@ -2,45 +2,51 @@
 
 from __future__ import annotations
 
-from contextunity.core import get_contextunit_logger
+from contextunity.core import ContextToken, get_contextunit_logger
 from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import BaseTool
 
-from contextunity.router.cortex.tool_gateway import ToolEffectPolicy, ToolInvocationGateway
-from contextunity.router.cortex.types import GraphState, StateUpdate
-from contextunity.router.langchain_boundaries import invoke_tool_arun
-from contextunity.router.modules.tools.secure import SecureTool
+from contextunity.router.cortex.dispatcher_agent.runtime_ports import (
+    DispatcherToolCall,
+    DispatcherToolPort,
+    default_dispatcher_runtime_ports,
+)
+from contextunity.router.cortex.dispatcher_agent.tool_selection import (
+    make_dispatcher_tool_request,
+)
+from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
+from contextunity.router.cortex.types import GraphState, NodeFunc, StateUpdate
 
 logger = get_contextunit_logger(__name__)
 
 
-def _effect_policy(tool: BaseTool) -> ToolEffectPolicy:
-    """Resolve the explicit effect policy; authorization scope is not evidence."""
-    capability_id = (
-        tool.required_permission or f"tool:{tool.name}"
-        if isinstance(tool, SecureTool)
-        else f"tool:{tool.name}"
-    )
-    if isinstance(tool, SecureTool) and tool.effect_policy == "read_only":
-        return ToolEffectPolicy.read_only(
-            adapter_id=f"secure-tool:{tool.name}",
-            capability_id=capability_id,
-        )
-    return ToolEffectPolicy.unknown(
-        adapter_id=f"secure-tool:{tool.name}",
-        capability_id=capability_id,
-    )
+def make_tools_executor_node(tool_port: DispatcherToolPort) -> NodeFunc:
+    """Bind trusted tool selection and execution into a node closure."""
+
+    async def tools_executor_node_with_ports(
+        state: GraphState, config: RunnableConfig
+    ) -> StateUpdate:
+        return await _run_tools_executor_node(state, config, tool_port)
+
+    return tools_executor_node_with_ports
 
 
 async def tools_executor_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
-    """Execute validated assistant tool calls through ``ToolInvocationGateway``."""
-    from contextunity.router.cortex.dispatcher_agent.tool_resolution import (
-        dispatcher_tools_for_state,
-    )
+    """Run the production dispatcher tool node with default runtime dependencies."""
+    return await _run_tools_executor_node(state, config, default_dispatcher_runtime_ports().tools)
 
-    tools = dispatcher_tools_for_state(state)
+
+async def _run_tools_executor_node(
+    state: GraphState, config: RunnableConfig, tool_port: DispatcherToolPort
+) -> StateUpdate:
+    """Execute validated assistant tool calls through the bound tool runtime."""
+    ctx_token = state.get("__token__")
+    tenant_id = resolve_token_tenant(
+        ctx_token if isinstance(ctx_token, ContextToken) else None,
+        boundary="Dispatcher tool execution",
+    )
+    tools = tool_port.executable_tools(make_dispatcher_tool_request(state, tenant_id=tenant_id))
     if not tools:
         logger.warning("Dispatcher tools node invoked with no executable tools")
         return {}
@@ -63,14 +69,14 @@ async def tools_executor_node(state: GraphState, config: RunnableConfig) -> Stat
         tool = by_name.get(tool_name)
         if tool is None:
             raise ValueError("Dispatcher tool call is not allowlisted")
-        selected_tool = tool
-        outcome = await ToolInvocationGateway().invoke(
-            tool_name=tool_name,
-            policy=_effect_policy(selected_tool),
-            operation=lambda: invoke_tool_arun(selected_tool, args, config=config),
+        result = await tool_port.invoke(
+            tool=tool,
+            call=DispatcherToolCall(name=tool_name, call_id=call_id, args=args),
+            tenant_id=tenant_id,
+            config=config,
         )
-        results.append(ToolMessage(tool_call_id=call_id, content=str(outcome.result)))
+        results.append(ToolMessage(tool_call_id=call_id, content=result))
     return {"messages": results}
 
 
-__all__ = ["tools_executor_node"]
+__all__ = ["make_tools_executor_node", "tools_executor_node"]

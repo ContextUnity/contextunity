@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import uuid
+from typing import Protocol
 
 from contextunity.core import ContextToken, WorkerClient, get_contextunit_logger
+from contextunity.core.types import ContextUnitPayload
 
 from contextunity.router.modules.grpc import get_worker_client
 
@@ -14,6 +16,52 @@ from .types import IsolationContext, SpawnTask, SubAgentConfig
 logger = get_contextunit_logger(__name__)
 
 
+class SubAgentManifestGenerator(Protocol):
+    """Generate a resolved-tenant system prompt for a sub-agent task."""
+
+    async def generate_manifest(
+        self,
+        *,
+        task: SpawnTask,
+        agent_type: str,
+        tenant_id: str,
+    ) -> str:
+        """Return the generated system prompt."""
+        ...
+
+
+class WorkerWorkflowClient(Protocol):
+    """Worker RPC surface required by sub-agent spawning."""
+
+    async def start_workflow(
+        self,
+        *,
+        workflow_type: str,
+        wire: ContextUnitPayload,
+        provenance: list[str],
+        trace_id: uuid.UUID,
+    ) -> ContextUnitPayload:
+        """Start the sub-agent workflow through Worker."""
+        ...
+
+
+class WorkerClientFactory(Protocol):
+    """Create a Worker workflow client for a caller token."""
+
+    async def create(self, *, token: ContextToken | None) -> WorkerWorkflowClient:
+        """Create a token-scoped Worker workflow client."""
+        ...
+
+
+class DefaultWorkerClientFactory:
+    """Use Router's process-global Worker client resolution by default."""
+
+    async def create(self, *, token: ContextToken | None) -> WorkerClient:
+        """Resolve the default Worker client without changing its cache behavior."""
+
+        return await get_worker_client(token=token)
+
+
 class SubAgentSpawner:
     """Instantiates child agent graphs with scoped tokens and tool subsets.
 
@@ -21,17 +69,39 @@ class SubAgentSpawner:
     delegates execution to the Worker service via gRPC ``StartWorkflow``.
     """
 
-    _worker_client: WorkerClient | None
+    _worker_client: WorkerWorkflowClient | None
     _worker_token: ContextToken | None
-    prompt_generator: SubAgentPromptGenerator
+    prompt_generator: SubAgentManifestGenerator
+    worker_client_factory: WorkerClientFactory
 
-    def __init__(self, brain_endpoint: str | None = None):
-        """Initialize spawner using the configured Brain service endpoint."""
+    def __init__(
+        self,
+        brain_endpoint: str | None = None,
+        *,
+        manifest_generator: SubAgentManifestGenerator | None = None,
+        worker_client_factory: WorkerClientFactory | None = None,
+    ):
+        """Initialize default or injected dependencies for sub-agent spawning.
+
+        Args:
+            brain_endpoint: Optional endpoint used by the default manifest generator.
+            manifest_generator: Tenant-resolved prompt generator for the spawn path.
+            worker_client_factory: Token-scoped Worker client factory for the spawn path.
+        """
         self._worker_client = None
         self._worker_token = None
-        self.prompt_generator = SubAgentPromptGenerator(brain_endpoint=brain_endpoint)
+        self.prompt_generator = (
+            manifest_generator
+            if manifest_generator is not None
+            else SubAgentPromptGenerator(brain_endpoint=brain_endpoint)
+        )
+        self.worker_client_factory = (
+            worker_client_factory
+            if worker_client_factory is not None
+            else DefaultWorkerClientFactory()
+        )
 
-    async def _get_worker_client(self, token: ContextToken | None = None) -> WorkerClient:
+    async def _get_worker_client(self, token: ContextToken | None = None) -> WorkerWorkflowClient:
         """Get Worker gRPC client.
 
         Args:
@@ -39,12 +109,12 @@ class SubAgentSpawner:
         """
         if token is not None:
             if self._worker_client is None or self._worker_token != token:
-                self._worker_client = await get_worker_client(token=token)
+                self._worker_client = await self.worker_client_factory.create(token=token)
                 self._worker_token = token
             return self._worker_client
 
         if self._worker_client is None or self._worker_token is not None:
-            self._worker_client = await get_worker_client()
+            self._worker_client = await self.worker_client_factory.create(token=None)
             self._worker_token = None
         return self._worker_client
 

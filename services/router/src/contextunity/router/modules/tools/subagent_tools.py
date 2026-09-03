@@ -5,7 +5,11 @@ from __future__ import annotations
 from contextunity.core import get_contextunit_logger
 from contextunity.core.types import JsonDict
 
-from contextunity.router.cortex.subagents.spawner import SubAgentSpawner
+from contextunity.router.cortex.subagents.spawner import (
+    SubAgentManifestGenerator,
+    SubAgentSpawner,
+    WorkerClientFactory,
+)
 from contextunity.router.langchain_boundaries import tool
 from contextunity.router.modules.tools import register_tool
 from contextunity.router.modules.tools.schemas import SubAgentResult
@@ -38,6 +42,23 @@ def _get_spawner() -> SubAgentSpawner:
     if _spawner is None:
         _spawner = SubAgentSpawner()
     return _spawner
+
+
+def configure_subagent_spawner(
+    *,
+    manifest_generator: SubAgentManifestGenerator | None = None,
+    worker_client_factory: WorkerClientFactory | None = None,
+) -> None:
+    """Configure dependencies for the process-global registered sub-agent tool.
+
+    Passing neither dependency restores the production defaults while retaining
+    the registered tool's public input and result API.
+    """
+    global _spawner
+    _spawner = SubAgentSpawner(
+        manifest_generator=manifest_generator,
+        worker_client_factory=worker_client_factory,
+    )
 
 
 def _tenant_denied(message: str) -> SubAgentResult:

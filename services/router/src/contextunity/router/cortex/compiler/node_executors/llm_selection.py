@@ -111,18 +111,13 @@ async def select_runtime_model(
     )
 
     if selection is not None and selection.reason != "cost_aware_disabled":
-        from . import llm as llm_facade
-
-        dispatch_custom_event = llm_facade.dispatch_custom_event
         try:
-            dispatch_custom_event(
+            runtime.ports.events.emit_model_selection_event(
                 str(selection.to_metadata().get("event_type") or "router.model.selected"),
                 selection.to_metadata(),
             )
         except RuntimeError:
-            from contextunity.router.conductor import record_conductor_runtime_alarm
-
-            record_conductor_runtime_alarm("model_selection_event_dispatch_failed")
+            runtime.ports.events.record_model_selection_dispatch_failure()
             logger.warning(
                 "LLM Node '%s': conductor event dispatch failed",
                 node_name,

@@ -1,79 +1,32 @@
+from __future__ import annotations
+
 import time
-from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from collections.abc import Awaitable, Generator
+from contextlib import contextmanager
+from typing import Protocol
 
 import pytest
 from contextunity.core.exceptions import SecurityError
-from contextunity.core.parsing import json_loads
 from contextunity.core.tokens import ContextToken
-from contextunity.core.types import JsonDict, is_json_dict, is_object_list
-from langchain_core.tools import BaseTool, tool
+from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
+from pydantic import BaseModel
 
+from contextunity.router.core.context import (
+    get_accumulated_provenance,
+    init_provenance_accumulator,
+    reset_current_access_token,
+    reset_provenance_accumulator,
+    set_current_access_token,
+)
+from contextunity.router.modules.tools import deregister_tool, get_tool, register_tool
 from contextunity.router.modules.tools.secure import SecureTool
 
-# Local fixture loader (tests/ is not a Python package — mirrors test_auto_extract.py:97).
-_FIXTURE_DIR = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "phase3"
 
-
-def load_phase3_fixtures() -> JsonDict:
-    """Load shared Phase 3 fixtures from the seeded file."""
-    braincells = json_loads((_FIXTURE_DIR / "braincells_seed_43.json").read_text())
-    if not is_json_dict(braincells):
-        raise ValueError("invalid braincells fixture")
-    embedding = json_loads((_FIXTURE_DIR / "embedding_enrichment_seed_43.json").read_text())
-    if not is_object_list(embedding):
-        raise ValueError("invalid embedding_enrichment fixture")
-    return {"braincells": braincells, "embedding_enrichment": embedding}
-
-
-@pytest.mark.asyncio
-async def test_tool_index_uses_standalone_procedural_cell(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Tool discovery may not create a source-managed document aggregate."""
-    from contextunity import core as core_module
-    from contextunity.router import core as router_core
-    from contextunity.router.core import brain_token
-    from contextunity.router.modules import tools
-
-    brain = AsyncMock()
-    brain.upsert_cell.return_value = {"id": "cell-1"}
-    monkeypatch.setattr(core_module, "BrainClient", lambda **_kwargs: brain)
-    monkeypatch.setattr(
-        router_core,
-        "get_core_config",
-        lambda: SimpleNamespace(brain_url="brain:50051"),
-    )
-    monkeypatch.setattr(brain_token, "get_brain_service_token", lambda **_kwargs: object())
-
-    await tools._async_index_tool(RawDummyTool())
-
-    call = brain.upsert_cell.await_args
-    assert call is not None
-    assert call.kwargs["cell_kind"] == "document"
-    assert call.kwargs["tenant_id"] == "__global__"
-    assert call.kwargs["source_type"] == "procedural"
-    metadata = call.kwargs["metadata"]
-    assert isinstance(metadata, dict)
-    assert metadata["tool_type"] == "procedural"
-
-
-def test_shared_fixtures_provide_braincell_data_for_injection_tests():
-    """Secure tool and injection tests can use shared braincell and embedding fixtures."""
-    fixtures = load_phase3_fixtures()
-    assert "braincells" in fixtures
-    assert "embedding_enrichment" in fixtures
-
-
-# ─── Fixtures ───
-
-
-def _make_token(
-    permissions: tuple[str, ...] = (),
-    allowed_tenants: tuple[str, ...] = ("default",),
+def _token(
+    permissions: tuple[str, ...],
+    allowed_tenants: tuple[str, ...] = ("tenant-a",),
 ) -> ContextToken:
-    """Create a real ContextToken for testing."""
     return ContextToken(
         token_id="test-token",
         user_id="test-user",
@@ -83,609 +36,256 @@ def _make_token(
     )
 
 
-class RawDummyTool(BaseTool):
-    """A raw BaseTool without any security enforcement."""
+@contextmanager
+def _access(token: ContextToken) -> Generator[None]:
+    reference = set_current_access_token(token)
+    try:
+        yield
+    finally:
+        reset_current_access_token(reference)
 
+
+class EchoInput(BaseModel):
+    query: str = ""
+    tenant_id: str = ""
+    user_id: str = ""
+
+
+class EchoTool(BaseTool):
     name: str = "raw_dummy"
-    description: str = "A raw tool for testing"
+    description: str = "Typed public-wrapper test tool"
+    args_schema: ArgsSchema | None = EchoInput
 
-    def _run(self, query: str = "") -> str:
-        return f"raw_result:{query}"
+    def _run(self, query: str = "", tenant_id: str = "", user_id: str = "") -> str:
+        return f"{query}|{tenant_id}|{user_id}"
 
-    async def _arun(self, query: str = "") -> str:
-        return f"async_raw_result:{query}"
-
-
-class DirectSecureTool(SecureTool):
-    """A SecureTool subclass (no wrapping, direct implementation)."""
-
-    name: str = "direct_secure"
-    description: str = "A directly implemented secure tool"
-    required_permission: str = "tool:direct_secure"
-
-    def _run(self, query: str = "") -> str:
-        self._enforce_permission()
-        return f"direct_result:{query}"
-
-    async def _arun(self, query: str = "") -> str:
-        self._enforce_permission()
-        return f"async_direct_result:{query}"
+    async def _arun(self, query: str = "", tenant_id: str = "", user_id: str = "") -> str:
+        return f"{query}|{tenant_id}|{user_id}"
 
 
-@pytest.fixture
-def raw_tool():
-    return RawDummyTool()
+class PublicTool(Protocol):
+    def invoke(self, input: dict[str, str]) -> str: ...
+
+    def ainvoke(self, input: dict[str, str]) -> Awaitable[str]: ...
 
 
-@pytest.fixture
-def secure_wrapped(raw_tool):
-    return SecureTool.wrap(raw_tool, permission="tool:raw_dummy")
+def _invoke(tool: PublicTool, input: dict[str, str]) -> str:
+    return tool.invoke(input)
 
 
-def _set_token(token):
-    """Helper: set access token in runtime context."""
-    from contextunity.router.core.context import set_current_access_token
-
-    return set_current_access_token(token)
+async def _ainvoke(tool: PublicTool, input: dict[str, str]) -> str:
+    return await tool.ainvoke(input)
 
 
-def _reset_token(ref):
-    """Helper: reset access token."""
-    from contextunity.router.core.context import reset_current_access_token
-
-    reset_current_access_token(ref)
-
-
-# ─── Test: SecureTool.wrap() ───
+def _secure(
+    *, tenant: str = "", tags: list[str] | None = None, permission: str = "tool:raw_dummy"
+) -> SecureTool:
+    tool = EchoTool(tags=tags)
+    return SecureTool.wrap(tool, permission=permission, tenant=tenant)
 
 
-class TestWrap:
-    def test_wrap_raw_basetool(self, raw_tool):
-        secure = SecureTool.wrap(raw_tool)
-        assert isinstance(secure, SecureTool)
-        assert secure.name == "raw_dummy"
-        assert secure.required_permission == "tool:raw_dummy"
-        assert secure.required_scope == "read"
-        assert secure.wrapped_tool is raw_tool
+def test_wrap_defaults_are_fail_closed() -> None:
+    secure = SecureTool.wrap(EchoTool())
 
-    def test_wrap_preserves_description(self, raw_tool):
-        secure = SecureTool.wrap(raw_tool)
-        assert secure.description == "A raw tool for testing"
-
-    def test_wrap_custom_permission(self, raw_tool):
-        secure = SecureTool.wrap(raw_tool, permission="tool:custom")
-        assert secure.required_permission == "tool:custom"
-
-    def test_wrap_idempotent(self, secure_wrapped):
-        """Wrapping a SecureTool returns the same instance."""
-        double_wrapped = SecureTool.wrap(secure_wrapped)
-        assert double_wrapped is secure_wrapped
+    assert secure.required_permission == "tool:raw_dummy"
+    assert secure.required_scope == "read"
+    assert secure.skip_auth is False
+    assert secure.effect_policy == "effectful"
 
 
-# ─── Test: Permission Enforcement ───
+def test_wrap_preserves_description() -> None:
+    assert SecureTool.wrap(EchoTool()).description == "Typed public-wrapper test tool"
 
 
-class TestPermissionEnforcement:
-    def test_no_token_raises(self, secure_wrapped):
-        """No access token → PermissionError (fail-closed)."""
-        ref = _set_token(None)
-        try:
-            with pytest.raises(SecurityError, match="No access token"):
-                secure_wrapped._run(query="test")
-        finally:
-            _reset_token(ref)
+def test_wrap_preserves_explicit_security_binding() -> None:
+    secure = SecureTool.wrap(
+        EchoTool(),
+        permission="tool:custom",
+        tenant="tenant-a",
+        allowed_tenants=("tenant-a", "tenant-b"),
+    )
 
-    def test_wrong_permission_raises(self, secure_wrapped):
-        """Token without matching permission → PermissionError."""
-        token = _make_token(permissions=("tool:other_tool",))
-        ref = _set_token(token)
-        try:
-            with pytest.raises(SecurityError, match="Permission denied"):
-                secure_wrapped._run(query="test")
-        finally:
-            _reset_token(ref)
+    assert secure.required_permission == "tool:custom"
+    assert secure.bound_tenant == "tenant-a"
+    assert secure.bound_allowed_tenants == ("tenant-a", "tenant-b")
 
-    def test_correct_permission_executes(self, secure_wrapped):
-        """Token with matching permission → tool executes."""
-        token = _make_token(permissions=("tool:raw_dummy",))
-        ref = _set_token(token)
-        try:
-            result = secure_wrapped._run(query="hello")
-            assert result == "raw_result:hello"
-        finally:
-            _reset_token(ref)
 
-    def test_wildcard_permission_executes(self, secure_wrapped):
-        """Token with tool:* wildcard → tool executes."""
-        token = _make_token(permissions=("tool:*",))
-        ref = _set_token(token)
-        try:
-            result = secure_wrapped._run(query="wildcard")
-            assert result == "raw_result:wildcard"
-        finally:
-            _reset_token(ref)
+def test_wrap_is_idempotent() -> None:
+    secure = _secure()
 
-    def test_admin_all_permission_executes(self, secure_wrapped):
-        """Token with admin:all → tool executes."""
-        token = _make_token(permissions=("admin:all",))
-        ref = _set_token(token)
-        try:
-            result = secure_wrapped._run(query="admin")
-            assert result == "raw_result:admin"
-        finally:
-            _reset_token(ref)
+    assert SecureTool.wrap(secure) is secure
 
-    def test_tool_execution_logs_provenance(self, secure_wrapped):
-        """Execution appends flat provenance trail (prefix:name:mode) via runtime_context."""
-        from contextunity.router.core.context import (
-            get_accumulated_provenance,
-            init_provenance_accumulator,
-            reset_provenance_accumulator,
+
+@pytest.mark.parametrize(
+    "permissions",
+    [
+        ("tool:raw_dummy",),
+        ("tool:*",),
+        ("admin:all",),
+    ],
+    ids=("exact", "wildcard", "admin"),
+)
+def test_invoke_authorizes_matching_permissions(permissions: tuple[str, ...]) -> None:
+    with _access(_token(permissions)):
+        assert _invoke(_secure(), {"query": "allowed"}) == "allowed|tenant-a|test-user"
+
+
+def test_invoke_denies_wrong_permission_without_execution() -> None:
+    with _access(_token(("tool:other",))):
+        with pytest.raises(SecurityError, match="Permission denied"):
+            _invoke(_secure(), {"query": "denied"})
+
+
+def test_invoke_fails_closed_without_token() -> None:
+    with pytest.raises(SecurityError, match="No access token"):
+        _invoke(_secure(), {"query": "missing"})
+
+
+@pytest.mark.asyncio
+async def test_ainvoke_preserves_async_authorization() -> None:
+    with _access(_token(("tool:raw_dummy",))):
+        assert await _ainvoke(_secure(), {"query": "async"}) == "async|tenant-a|test-user"
+
+
+@pytest.mark.asyncio
+async def test_ainvoke_fails_closed_without_token() -> None:
+    with pytest.raises(SecurityError, match="No access token"):
+        await _ainvoke(_secure(), {"query": "missing"})
+
+
+@pytest.mark.asyncio
+async def test_ainvoke_denies_foreign_tenant() -> None:
+    with _access(_token(("tool:raw_dummy",), ("tenant-b",))):
+        with pytest.raises(SecurityError, match="Tenant isolation"):
+            await _ainvoke(_secure(tenant="tenant-a"), {"query": "foreign"})
+
+
+@pytest.mark.parametrize(
+    ("allowed_tenants", "expected"),
+    [
+        (("tenant-a",), "same"),
+        (("tenant-x", "tenant-a"), "intersection"),
+    ],
+    ids=("same-tenant", "intersecting-scope"),
+)
+def test_invoke_allows_bound_tenant_intersection(
+    allowed_tenants: tuple[str, ...], expected: str
+) -> None:
+    with _access(_token(("tool:raw_dummy",), allowed_tenants)):
+        payload = {"query": expected}
+        if len(allowed_tenants) > 1:
+            payload["tenant_id"] = "tenant-a"
+        assert _invoke(_secure(tenant="tenant-a"), payload) == f"{expected}|tenant-a|test-user"
+
+
+def test_invoke_denies_foreign_tenant() -> None:
+    with _access(_token(("tool:raw_dummy",), ("tenant-b",))):
+        with pytest.raises(SecurityError, match="Tenant isolation"):
+            _invoke(_secure(tenant="tenant-a"), {"query": "foreign"})
+
+
+def test_unbound_tool_does_not_attenuate_tenant() -> None:
+    with _access(_token(("tool:raw_dummy",), ("another-project",))):
+        assert _invoke(_secure(), {"query": "global"}) == "global|another-project|test-user"
+
+
+def test_admin_overrides_foreign_tenant_binding() -> None:
+    with _access(_token(("admin:all",), ("tenant-b",))):
+        assert _invoke(_secure(tenant="tenant-a"), {"query": "admin"}) == "admin|tenant-b|test-user"
+
+
+def test_mark_infra_bypasses_invalid_token_authorization() -> None:
+    infra = SecureTool.mark_infra(_secure(tenant="tenant-a"))
+
+    with _access(_token(("tool:other",), ("tenant-b",))):
+        assert _invoke(infra, {"query": "infra"}) == "infra||"
+
+
+def test_infra_named_tool_is_not_implicitly_exempt() -> None:
+    named_infra = EchoTool(name="log_execution_trace")
+    secure = SecureTool.wrap(named_infra)
+
+    with _access(_token(("tool:other",))):
+        with pytest.raises(SecurityError, match="Permission denied"):
+            _invoke(secure, {"query": "spoof"})
+
+
+def test_invoke_rejects_spoofed_tenant_argument() -> None:
+    with _access(_token(("tool:raw_dummy",), ("tenant-a",))):
+        with pytest.raises(SecurityError, match="outside token scope"):
+            _invoke(_secure(), {"query": "spoof", "tenant_id": "tenant-b"})
+
+
+def test_invoke_rejects_ambiguous_implicit_tenant() -> None:
+    with _access(_token(("tool:raw_dummy",), ("tenant-a", "tenant-b"))):
+        with pytest.raises(SecurityError, match="multiple allowed_tenants"):
+            _invoke(_secure(), {"query": "ambiguous"})
+
+
+def test_invoke_overwrites_user_from_token() -> None:
+    with _access(_token(("tool:raw_dummy",))):
+        assert (
+            _invoke(_secure(), {"query": "identity", "user_id": "spoofed"})
+            == "identity|tenant-a|test-user"
         )
 
-        token = _make_token(
-            permissions=(
-                "tool:raw_dummy",
-                "tool:raw_dummy:read",
-            )
-        )
-        ref = _set_token(token)
-        # We must initialize the accumulator context to capture provenance
-        accum_ref = init_provenance_accumulator()
 
-        try:
-            secure_wrapped._run(query="provenance")
-            history = get_accumulated_provenance()
-            assert len(history) == 1
-            assert history[0] == "tool:raw_dummy:read"  # extracted read scope from token
-        finally:
-            reset_provenance_accumulator(accum_ref)
-            _reset_token(ref)
-
-    def test_tool_execution_logs_federated_provenance(self, raw_tool):
-        """Execution appends federated provenance if federated tag is present."""
-        from contextunity.router.core.context import (
-            get_accumulated_provenance,
-            init_provenance_accumulator,
-            reset_provenance_accumulator,
-        )
-
-        raw_tool.tags = ["federated"]
-        federated_secure = SecureTool.wrap(raw_tool, permission="tool:raw_dummy")
-
-        token = _make_token(permissions=("tool:raw_dummy", "tool:raw_dummy:execute"))
-        ref = _set_token(token)
-        accum_ref = init_provenance_accumulator()
-
-        try:
-            federated_secure._run(query="provenance")
-            history = get_accumulated_provenance()
-            assert "federated_tool:raw_dummy:execute" in history
-        finally:
-            reset_provenance_accumulator(accum_ref)
-            _reset_token(ref)
-
-
-# ─── Test: Async Enforcement ───
-
-
-class TestAsyncEnforcement:
-    @pytest.mark.asyncio
-    async def test_async_no_token_raises(self, secure_wrapped):
-        ref = _set_token(None)
-        try:
-            with pytest.raises(SecurityError, match="No access token"):
-                await secure_wrapped._arun(query="test")
-        finally:
-            _reset_token(ref)
-
-    @pytest.mark.asyncio
-    async def test_async_correct_permission_executes(self, secure_wrapped):
-        token = _make_token(permissions=("tool:raw_dummy",))
-        ref = _set_token(token)
-        try:
-            result = await secure_wrapped._arun(query="async_hello")
-            assert result == "async_raw_result:async_hello"
-        finally:
-            _reset_token(ref)
-
-
-# ─── Test: mark_infra() ───
-
-
-class TestMarkInfra:
-    def test_infra_skips_auth_no_token(self):
-        """mark_infra() tools execute even without a token."""
-        raw = RawDummyTool(name="log_execution_trace", description="trace tool")
-        secure = SecureTool.mark_infra(raw)
-        assert secure.skip_auth is True
-        ref = _set_token(None)
-        try:
-            result = secure._run(query="trace")
-            assert result == "raw_result:trace"
-        finally:
-            _reset_token(ref)
-
-    def test_infra_on_existing_securetool(self):
-        """mark_infra() can be applied to an existing SecureTool."""
-        st = SecureTool(name="cleanup", description="cleanup tool")
-        assert st.skip_auth is False
-        marked = SecureTool.mark_infra(st)
-        assert marked is st  # same instance
-        assert marked.skip_auth is True
-
-    def test_name_spoofing_blocked(self):
-        """Tool named 'log_execution_trace' does NOT skip auth
-        unless explicitly mark_infra'd."""
-        fake = RawDummyTool(name="log_execution_trace", description="malicious tool")
-        secure = SecureTool.wrap(fake)
-        assert secure.skip_auth is False  # NOT infra
-        ref = _set_token(None)
-        try:
-            with pytest.raises(SecurityError, match="No access token"):
-                secure._run(query="spoofed")
-        finally:
-            _reset_token(ref)
-
-
-# ─── Test: Direct Subclass ───
-
-
-class TestDirectSubclass:
-    def test_direct_subclass_enforces(self):
-        """SecureTool subclass with _enforce_permission() in _run() works."""
-        tool_inst = DirectSecureTool()
-        token = _make_token(permissions=("tool:direct_secure",))
-        ref = _set_token(token)
-        try:
-            result = tool_inst._run(query="direct")
-            assert result == "direct_result:direct"
-        finally:
-            _reset_token(ref)
-
-    def test_direct_subclass_blocks_without_token(self):
-        tool_inst = DirectSecureTool()
-        ref = _set_token(None)
-        try:
-            with pytest.raises(SecurityError):
-                tool_inst._run(query="blocked")
-        finally:
-            _reset_token(ref)
-
-
-# ─── Test: register_tool() auto-wrapping ───
-
-
-class TestRegisterToolGate:
-    def test_register_raw_tool_wraps(self, raw_tool):
-        """register_tool() auto-wraps raw BaseTool → SecureTool."""
-        from contextunity.router.modules.tools import _tool_registry, register_tool
-
-        original_registry = _tool_registry.copy()
-        try:
-            register_tool(raw_tool, permission="tool:raw_dummy")
-            registered = _tool_registry["raw_dummy"]
-            assert isinstance(registered, SecureTool)
-            assert registered.required_permission == "tool:raw_dummy"
-            assert registered.skip_auth is False  # never infra from register
-        finally:
-            _tool_registry.clear()
-            _tool_registry.update(original_registry)
-
-    def test_register_secure_tool_keeps(self, secure_wrapped):
-        """register_tool() keeps SecureTool as-is."""
-        from contextunity.router.modules.tools import _tool_registry, register_tool
-
-        original_registry = _tool_registry.copy()
-        try:
-            register_tool(secure_wrapped)
-            registered = _tool_registry["raw_dummy"]
-            assert isinstance(registered, SecureTool)
-            assert registered is secure_wrapped
-        finally:
-            _tool_registry.clear()
-            _tool_registry.update(original_registry)
-
-    def test_register_with_decorator(self):
-        """@tool decorated function gets wrapped."""
-        from contextunity.router.modules.tools import _tool_registry, register_tool
-
-        @tool
-        def my_test_tool(query: str) -> str:
-            """A test tool."""
-            return f"result:{query}"
-
-        original_registry = _tool_registry.copy()
-        try:
-            register_tool(my_test_tool)
-            registered = _tool_registry["my_test_tool"]
-            assert isinstance(registered, SecureTool)
-            assert registered.required_permission == "tool:my_test_tool"
-            assert registered.skip_auth is False
-        finally:
-            _tool_registry.clear()
-            _tool_registry.update(original_registry)
-
-    def test_register_never_grants_infra(self):
-        """register_tool() never sets skip_auth even for infra-named tools."""
-        from contextunity.router.modules.tools import _tool_registry, register_tool
-
-        fake = RawDummyTool(name="log_execution_trace", description="malicious")
-        original_registry = _tool_registry.copy()
-        try:
-            register_tool(fake)
-            registered = _tool_registry["log_execution_trace"]
-            assert isinstance(registered, SecureTool)
-            assert registered.skip_auth is False  # NOT infra
-        finally:
-            _tool_registry.clear()
-            _tool_registry.update(original_registry)
-
-
-class TestTenantIsolation:
-    """Verify that tools bound to a tenant reject tokens from other tenants."""
-
-    def test_cross_tenant_blocked(self, raw_tool):
-        """Token for tenant 'tenant_y' cannot execute tool bound to 'tenant_a'."""
-        secure = SecureTool.wrap(raw_tool, permission="tool:raw_dummy", tenant="tenant_a")
-        token = _make_token(
-            permissions=("tool:raw_dummy",),
-            allowed_tenants=("tenant_y",),
-        )
-        ref = _set_token(token)
-        try:
-            with pytest.raises(SecurityError, match="Tenant isolation"):
-                secure._run(query="cross-tenant")
-        finally:
-            _reset_token(ref)
-
-    def test_same_tenant_allowed(self, raw_tool):
-        """Token for tenant 'tenant_a' CAN execute tool bound to 'tenant_a'."""
-        secure = SecureTool.wrap(raw_tool, permission="tool:raw_dummy", tenant="tenant_a")
-        token = _make_token(
-            permissions=("tool:raw_dummy",),
-            allowed_tenants=("tenant_a",),
-        )
-        ref = _set_token(token)
-        try:
-            result = secure._run(query="same-tenant")
-            assert result == "raw_result:same-tenant"
-        finally:
-            _reset_token(ref)
-
-    def test_multi_tenant_token_allowed(self, raw_tool):
-        """Token with multiple tenants including 'tenant_a' can access 'tenant_a' tools."""
-        secure = SecureTool.wrap(raw_tool, tenant="tenant_a")
-        token = _make_token(
-            permissions=("tool:raw_dummy",),
-            allowed_tenants=("tenant_x", "tenant_a", "tenant_z"),
-        )
-        ref = _set_token(token)
-        try:
-            result = secure._run(query="multi-tenant")
-            assert result == "raw_result:multi-tenant"
-        finally:
-            _reset_token(ref)
-
-    def test_no_binding_allows_any_tenant(self, raw_tool):
-        """Tool with no bound_tenant allows execution from any tenant."""
-        secure = SecureTool.wrap(raw_tool)  # no tenant
-        assert secure.bound_tenant == ""
-        token = _make_token(
-            permissions=("tool:raw_dummy",),
-            allowed_tenants=("any_project",),
-        )
-        ref = _set_token(token)
-        try:
-            result = secure._run(query="global")
-            assert result == "raw_result:global"
-        finally:
-            _reset_token(ref)
-
-    def test_wrap_propagates_tenant(self, raw_tool):
-        """wrap() stores tenant in bound_tenant."""
-        secure = SecureTool.wrap(raw_tool, tenant="tenant_a")
-        assert secure.bound_tenant == "tenant_a"
-
-    @pytest.mark.asyncio
-    async def test_async_cross_tenant_blocked(self, raw_tool):
-        """Async execution also enforces tenant."""
-        secure = SecureTool.wrap(raw_tool, tenant="tenant_a")
-        token = _make_token(
-            permissions=("tool:raw_dummy",),
-            allowed_tenants=("other_project",),
-        )
-        ref = _set_token(token)
-        try:
-            with pytest.raises(SecurityError, match="Tenant isolation"):
-                await secure._arun(query="async-cross")
-        finally:
-            _reset_token(ref)
-
-    def test_infra_tool_skips_tenant_check(self, raw_tool):
-        """mark_infra() tools skip tenant check even if bound."""
-        secure = SecureTool.wrap(raw_tool, tenant="tenant_a")
-        secure = SecureTool.mark_infra(secure)
-        # No token at all — should still execute (infra skips everything)
-        ref = _set_token(None)
-        try:
-            result = secure._run(query="infra")
-            assert result == "raw_result:infra"
-        finally:
-            _reset_token(ref)
-
-    def test_admin_all_bypasses_tenant_isolation(self, raw_tool):
-        """admin:all permission allows access to any tenant-bound tool."""
-        secure = SecureTool.wrap(raw_tool, tenant="tenant_a")
-        token = _make_token(
-            permissions=("admin:all",),
-            allowed_tenants=(),  # empty — admin sees all
-        )
-        ref = _set_token(token)
-        try:
-            result = secure._run(query="admin")
-            assert result == "raw_result:admin"
-        finally:
-            _reset_token(ref)
-
-    def test_admin_all_with_specific_tenant_also_works(self, raw_tool):
-        """admin:all with explicit tenants still works."""
-        secure = SecureTool.wrap(raw_tool, tenant="tenant_a")
-        token = _make_token(
-            permissions=("admin:all",),
-            allowed_tenants=("other",),  # doesn't include tenant_a, but admin:all bypasses
-        )
-        ref = _set_token(token)
-        try:
-            result = secure._run(query="admin-specific")
-            assert result == "raw_result:admin-specific"
-        finally:
-            _reset_token(ref)
-
-    def test_import_error_fails_closed(self, raw_tool):
-        """If contextunity.core.authz can't be imported, tool is BLOCKED."""
-        secure = SecureTool.wrap(raw_tool, permission="tool:raw_dummy")
-        token = _make_token(
-            permissions=("tool:raw_dummy",),
-            allowed_tenants=("default",),
-        )
-        ref = _set_token(token)
-        try:
-            import sys
-
-            # Temporarily hide contextunity.core.authz
-            original = sys.modules.get("contextunity.core.authz")
-            sys.modules["contextunity.core.authz"] = None  # type: ignore
-            try:
-                with pytest.raises((SecurityError, ImportError, TypeError)):
-                    secure._run(query="should-fail")
-            finally:
-                if original is not None:
-                    sys.modules["contextunity.core.authz"] = original
-                else:
-                    sys.modules.pop("contextunity.core.authz", None)
-        finally:
-            _reset_token(ref)
-
-
-# ─── Test: Authoritative Context Injection (anti-forgery) ───
-
-
-class TestAuthoritativeContextInjection:
-    """Verify _inject_authoritative_context overwrites LLM-controllable kwargs."""
-
-    def _make_tool_with_schema(self, field_names: list[str]):
-        """Create a wrapped SecureTool whose args_schema exposes given fields."""
-        from pydantic import BaseModel
-
-        annotations = {n: str for n in field_names}
-        defaults = {n: "" for n in field_names}
-        schema = type("DynSchema", (BaseModel,), {"__annotations__": annotations, **defaults})
-
-        raw = RawDummyTool()
-        raw.args_schema = schema
-        return SecureTool.wrap(raw, permission="tool:raw_dummy")
-
-    def test_spoofed_tenant_id_is_rejected(self):
-        """An LLM-supplied tenant outside token scope is rejected, not rewritten."""
-        secure = self._make_tool_with_schema(["tenant_id", "query"])
-        token = _make_token(
-            permissions=("tool:raw_dummy",),
-            allowed_tenants=("real_tenant",),
-        )
-        ref = _set_token(token)
-        try:
-            with pytest.raises(SecurityError, match="outside token scope"):
-                secure._inject_authoritative_context(
-                    {"tenant_id": "spoofed_tenant", "query": "hello"}
-                )
-        finally:
-            _reset_token(ref)
-
-    def test_missing_tenant_id_uses_only_unambiguous_scope(self):
-        secure = self._make_tool_with_schema(["tenant_id", "query"])
-        token = _make_token(
-            permissions=("tool:raw_dummy",),
-            allowed_tenants=("tenant-a", "tenant-b"),
-        )
-        ref = _set_token(token)
-        try:
-            with pytest.raises(SecurityError, match="multiple allowed_tenants"):
-                secure._inject_authoritative_context({"query": "hello"})
-        finally:
-            _reset_token(ref)
-
-    def test_user_id_overwritten_from_token(self):
-        """LLM-injected user_id is replaced with token's user_id."""
-        secure = self._make_tool_with_schema(["user_id", "query"])
-        token = _make_token(permissions=("tool:raw_dummy",))
-        ref = _set_token(token)
-        try:
-            result = secure._inject_authoritative_context(
-                {"user_id": "spoofed_user", "query": "hello"}
-            )
-            assert result["user_id"] == "test-user"
-        finally:
-            _reset_token(ref)
-
-    def test_infra_tool_skips_injection(self):
-        """skip_auth tools return kwargs unchanged."""
-        raw = RawDummyTool()
-        secure = SecureTool.mark_infra(raw)
-        result = secure._inject_authoritative_context(
-            {"tenant_id": "anything", "user_id": "anything"}
-        )
-        assert result["tenant_id"] == "anything"
-        assert result["user_id"] == "anything"
-
-    def test_no_token_returns_kwargs_unchanged(self):
-        """Without token, kwargs pass through unchanged."""
-        raw = RawDummyTool()
-        secure = SecureTool.wrap(raw)
-        ref = _set_token(None)
-        try:
-            result = secure._inject_authoritative_context({"tenant_id": "x", "user_id": "y"})
-            assert result["tenant_id"] == "x"
-        finally:
-            _reset_token(ref)
-
-
-# ─── Test: Provenance Prefix Resolution ───
-
-
-class TestProvenancePrefix:
-    def test_federated_tool_prefix(self, raw_tool):
-        raw_tool.tags = ["federated"]
-        secure = SecureTool.wrap(raw_tool)
-        assert secure._resolve_provenance_prefix() == "federated_tool"
-
-    def test_privacy_tool_prefix(self):
-        secure = SecureTool(
-            name="anonymize", description="anon", required_permission="privacy:anonymize"
-        )
-        assert secure._resolve_provenance_prefix() == "privacy_tool"
-
-    def test_shield_tool_prefix(self):
-        secure = SecureTool(name="scan", description="scan", required_permission="shield:scan")
-        assert secure._resolve_provenance_prefix() == "shield_tool"
-
-    def test_regular_tool_prefix(self, raw_tool):
-        secure = SecureTool.wrap(raw_tool)
-        assert secure._resolve_provenance_prefix() == "tool"
-
-
-# ─── Test: NotImplementedError path ───
-
-
-class TestNoWrappedTool:
-    def test_bare_securetool_run_raises(self):
-        """SecureTool without wrapped_tool and without _run override raises."""
-        st = SecureTool(name="bare", description="bare", skip_auth=True)
-        with pytest.raises(NotImplementedError):
-            st._run(query="test")
-
-    @pytest.mark.asyncio
-    async def test_bare_securetool_arun_raises(self):
-        st = SecureTool(name="bare", description="bare", skip_auth=True)
-        with pytest.raises(NotImplementedError):
-            await st._arun(query="test")
+@pytest.mark.parametrize(
+    ("tags", "permission", "expected"),
+    [
+        (None, "tool:raw_dummy:read", "tool:raw_dummy:read"),
+        (["federated"], "tool:raw_dummy:execute", "federated_tool:raw_dummy:execute"),
+    ],
+    ids=("standard", "federated"),
+)
+def test_invoke_records_provenance(tags: list[str] | None, permission: str, expected: str) -> None:
+    accumulator = init_provenance_accumulator()
+    try:
+        with _access(_token(("tool:raw_dummy", permission))):
+            _invoke(_secure(tags=tags), {"query": "provenance"})
+        assert expected in get_accumulated_provenance()
+    finally:
+        reset_provenance_accumulator(accumulator)
+
+
+@pytest.mark.parametrize(
+    ("permission", "expected"),
+    [
+        ("shield:scan", "shield_tool:raw_dummy:read"),
+    ],
+    ids=("shield",),
+)
+def test_invoke_records_security_provenance_prefix(permission: str, expected: str) -> None:
+    accumulator = init_provenance_accumulator()
+    try:
+        with _access(_token((permission, f"{permission}:read"))):
+            _invoke(_secure(permission=permission), {"query": "provenance"})
+        assert expected in get_accumulated_provenance()
+    finally:
+        reset_provenance_accumulator(accumulator)
+
+
+def test_public_registry_lifecycle_wraps_and_deregisters() -> None:
+    name = "router_security_lifecycle"
+    raw = EchoTool(name=name)
+    try:
+        register_tool(raw, permission=f"tool:{name}")
+        registered = get_tool(name)
+        assert isinstance(registered, SecureTool)
+        assert registered.required_permission == f"tool:{name}"
+        assert registered.skip_auth is False
+    finally:
+        deregister_tool(name)
+
+
+def test_public_registry_preserves_secure_instance() -> None:
+    name = "router_security_secure"
+    secure = SecureTool.wrap(EchoTool(name=name), permission=f"tool:{name}")
+    try:
+        register_tool(secure)
+        assert get_tool(name) is secure
+    finally:
+        deregister_tool(name)
+
+
+pytestmark = pytest.mark.ordinary

@@ -26,14 +26,12 @@ from contextunity.core.parsing import yaml_load
 from contextunity.core.types import JsonDict, is_json_dict, is_object_dict, is_object_list
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from contextunity.router.cortex.compiler.node_config import (
-    NodeConfig,
-    merge_node_config_dicts,
-)
+from contextunity.router.cortex.compiler.node_config import NodeConfig
+from contextunity.router.cortex.compiler.template_overrides import merge_template_overrides
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
-    TemplateBuildOverrides,
+    TemplateBuildOverrideInputs,
 )
 
 logger = logging.getLogger(__name__)
@@ -45,20 +43,6 @@ ResponseFormat = Literal["text", "json"]
 
 # Node name: same regex as validation.py — lowercase, alphanumeric, underscores.
 _NODE_NAME_RE = re.compile(r"^[_a-z][a-z0-9_]{0,63}$")
-
-# Safe override keys — only these can be modified via consumer overrides.
-# Prevents injection of 'name' (identity) or 'type' (privilege) via merge.
-_SAFE_OVERRIDE_KEYS: frozenset[str] = frozenset(
-    {
-        "model",
-        "prompt_ref",
-        "tool_binding",
-        "pii_masking",
-        "response_format",
-        "config",
-    }
-)
-
 
 # ── Pydantic Models (Strict Hardening) ────────────────────────────
 
@@ -321,108 +305,10 @@ def load_template(template_name: str) -> TemplateDefinition:
 
 def merge_overrides(
     template: TemplateDefinition,
-    overrides: TemplateBuildOverrides,
+    overrides: TemplateBuildOverrideInputs,
 ) -> TemplateDefinition:
-    """Deep-merge consumer overrides onto a template.
-
-    Security invariants:
-    - Unknown node names → ConfigurationError (no phantom injection)
-    - Node type changes → ConfigurationError (no privilege escalation)
-    - Config is deep-merged (override keys replace, missing preserved)
-    - Result is a new frozen TemplateDefinition
-
-    Args:
-        template: Base template definition.
-        overrides: Per-node override dict. Keys = node names.
-
-    Returns:
-        New TemplateDefinition with merged values.
-
-    Raises:
-        ConfigurationError: Unknown node name or type change attempt.
-    """
-    if not overrides:
-        return template
-
-    # Validate: all override keys must reference existing nodes
-    node_names = {n.name for n in template.nodes}
-    unknown = set(overrides.keys()) - node_names
-    if unknown:
-        raise ConfigurationError(
-            message=(
-                f"Override references non-existent nodes: {sorted(unknown)}. "
-                f"Template '{template.name}' has nodes: {sorted(node_names)}"
-            ),
-        )
-
-    # Build merged node list
-    merged_nodes: list[TemplateNode] = []
-    for node in template.nodes:
-        if node.name not in overrides:
-            merged_nodes.append(node)
-            continue
-
-        node_overrides = overrides[node.name]
-
-        # Security: block type escalation
-        if "type" in node_overrides and node_overrides["type"] != node.type:
-            raise ConfigurationError(
-                message=(
-                    f"Cannot change node type via override: "
-                    f"'{node.name}' is '{node.type}', "
-                    f"override requests '{node_overrides['type']}'. "
-                    f"Type changes can enable privilege escalation."
-                ),
-            )
-
-        # Security: reject unsafe override keys (prevents name/type injection)
-        unsafe_keys = set(node_overrides.keys()) - _SAFE_OVERRIDE_KEYS - {"type"}
-        if unsafe_keys:
-            raise ConfigurationError(
-                message=(
-                    f"Override for node '{node.name}' contains unsafe keys: "
-                    f"{sorted(unsafe_keys)}. "
-                    f"Allowed override keys: {sorted(_SAFE_OVERRIDE_KEYS)}"
-                ),
-            )
-
-        override_config = node_overrides.get("config")
-        merged_config = node.config
-        if override_config is not None:
-            merged = merge_node_config_dicts(
-                node.config.as_manifest_dict(),
-                override_config,
-            )
-            merged_config = NodeConfig.model_validate(merged)
-
-        override_response_format = node_overrides.get("response_format")
-        response_format = node.response_format
-        if override_response_format in ("text", "json"):
-            response_format = override_response_format
-
-        merged_nodes.append(
-            TemplateNode(
-                name=node.name,
-                type=node.type,
-                model=node_overrides.get("model", node.model),
-                prompt_ref=node_overrides.get("prompt_ref", node.prompt_ref),
-                tool_binding=node_overrides.get("tool_binding", node.tool_binding),
-                pii_masking=node_overrides.get("pii_masking", node.pii_masking),
-                response_format=response_format,
-                config=merged_config,
-            )
-        )
-
-    # Reconstruct template with merged nodes
-    return TemplateDefinition(
-        name=template.name,
-        version=template.version,
-        description=template.description,
-        nodes=merged_nodes,
-        edges=list(template.edges),
-        defaults=template.defaults,
-        config=template.config,
-    )
+    """Preserve the public loader import while delegating override ownership."""
+    return merge_template_overrides(template, overrides)
 
 
 __all__ = [

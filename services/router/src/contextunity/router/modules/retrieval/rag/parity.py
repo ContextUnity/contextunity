@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import random
 import time
 from dataclasses import dataclass
@@ -12,7 +11,7 @@ from contextunity.core import get_contextunit_logger
 
 from contextunity.router.modules.retrieval import BaseRetrievalPipeline
 
-from .models import RetrievedDoc
+from .models import RetrievedDoc, document_key
 from .pipeline_helpers import coerce_doc_from_envelope
 
 logger = get_contextunit_logger(__name__)
@@ -40,21 +39,12 @@ class ParityMetrics:
     shadow_ms: float
 
 
-def _doc_key(doc: RetrievedDoc) -> str:
-    """Return a stable identity key for a doc — URL if available, else content hash."""
-    raw = (doc.url or "").strip()
-    if raw:
-        return raw
-    fallback = f"{doc.title or ''}::{doc.content or ''}"
-    return hashlib.sha256(fallback.encode("utf-8")).hexdigest()
-
-
 def _overlap(primary: list[RetrievedDoc], shadow: list[RetrievedDoc], k: int) -> float:
     """Compute Jaccard-like set overlap at top-k between two result lists."""
     if k <= 0:
         return 0.0
-    p = {_doc_key(d) for d in primary[:k]}
-    s = {_doc_key(d) for d in shadow[:k]}
+    p = {document_key(d) for d in primary[:k]}
+    s = {document_key(d) for d in shadow[:k]}
     if not p:
         return 0.0
     return len(p & s) / max(1, min(len(p), len(s)))
@@ -140,8 +130,8 @@ class DualReadHarness:
             if self._cfg.log_payloads:
                 logger.debug(
                     "RAG dual-read payloads: primary_keys=%s shadow_keys=%s",
-                    [_doc_key(d) for d in primary_docs[:limit]],
-                    [_doc_key(d) for d in shadow_docs[:limit]],
+                    [document_key(d) for d in primary_docs[:limit]],
+                    [document_key(d) for d in shadow_docs[:limit]],
                 )
         except asyncio.TimeoutError:
             logger.warning(

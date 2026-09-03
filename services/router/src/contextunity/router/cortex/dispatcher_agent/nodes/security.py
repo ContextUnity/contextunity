@@ -8,10 +8,18 @@ from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
 
+from contextunity.router.cortex.dispatcher_agent.runtime_ports import (
+    DispatcherToolPort,
+    default_dispatcher_runtime_ports,
+)
+from contextunity.router.cortex.dispatcher_agent.tool_selection import (
+    make_dispatcher_tool_request,
+)
 from contextunity.router.cortex.types import (
     BlockedToolCall,
     ConfirmToolCall,
     GraphState,
+    NodeFunc,
     SecurityFlag,
     StateUpdate,
 )
@@ -104,7 +112,35 @@ def _resolve_token_permissions(state: GraphState) -> tuple[str, ...] | None:
     return token_obj.permissions
 
 
+def _resolve_tool_tenant(state: GraphState) -> str | None:
+    """Resolve the verified tenant without exposing the state token to tool ports."""
+    token_obj = state.get("__token__")
+    if token_obj is None:
+        token_obj = state["access_token"]
+    from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
+
+    return resolve_token_tenant(token_obj, boundary="Dispatcher security tool selection")
+
+
+def make_security_guard_node(tool_port: DispatcherToolPort) -> NodeFunc:
+    """Bind trusted tool discovery into the dispatcher security node."""
+
+    async def security_guard_node_with_ports(
+        state: GraphState, config: RunnableConfig
+    ) -> StateUpdate:
+        return await _run_security_guard_node(state, config, tool_port)
+
+    return security_guard_node_with_ports
+
+
 async def security_guard_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
+    """Run dispatcher security checks with production tool discovery."""
+    return await _run_security_guard_node(state, config, default_dispatcher_runtime_ports().tools)
+
+
+async def _run_security_guard_node(
+    state: GraphState, config: RunnableConfig, tool_port: DispatcherToolPort
+) -> StateUpdate:
     """Check requested tool calls against discovery, permissions, and risk policy."""
     _ = config
     last_message = state["messages"][-1]
@@ -112,13 +148,13 @@ async def security_guard_node(state: GraphState, config: RunnableConfig) -> Stat
     if not tool_calls:
         return {}
 
-    # Discover and filter tools
-    from contextunity.router.cortex.dispatcher_agent.tool_resolution import (
-        dispatcher_available_tools_for_state,
-    )
-
-    available_tool_names = {tool.name for tool in dispatcher_available_tools_for_state(state)}
     token_permissions = _resolve_token_permissions(state)
+    available_tool_names = {
+        tool.name
+        for tool in tool_port.available_tools(
+            make_dispatcher_tool_request(state, tenant_id=_resolve_tool_tenant(state))
+        )
+    }
     allowed_tools = state.get("allowed_tools", ["*"])
     denied_tools = state.get("denied_tools", [])
 

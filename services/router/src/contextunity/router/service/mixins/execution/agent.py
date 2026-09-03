@@ -7,6 +7,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import nullcontext
 from dataclasses import asdict, is_dataclass
+from typing import TYPE_CHECKING
 
 from contextunity.core import contextunit_pb2, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, SecurityError
@@ -27,7 +28,7 @@ from contextunity.router.modules.observability.astream_tracer_replay import (
 from contextunity.router.service.decorators import grpc_stream_error_handler
 from contextunity.router.service.helpers import make_response, parse_unit
 from contextunity.router.service.payloads import ExecuteAgentPayload
-from contextunity.router.service.security import sanitize_for_struct, validate_dispatcher_access
+from contextunity.router.service.security import sanitize_for_struct
 from contextunity.router.service.shield_check import check_user_input
 
 from .agent_support import _destroy_pii_session, _payload_dict
@@ -41,7 +42,6 @@ from .helpers import (
     merge_graph_state_update,
     merge_token_usage,
     prepare_execution,
-    resolve_graph,
     resolve_recursion_limit,
     serialize_messages,
 )
@@ -49,6 +49,9 @@ from .runtime_evidence_finalizer import finalize_runtime_evidence
 from .runtime_evidence_setup import setup_runtime_evidence
 from .runtime_scope import reset_execution_scope, setup_execution_scope
 from .types import ExecutionMetadata, GraphResult, ProjectConfigMap, ProjectGraphMap
+
+if TYPE_CHECKING:
+    from contextunity.router.service.execution_ports import DispatcherExecutionPorts
 
 logger = get_contextunit_logger(__name__)
 
@@ -60,6 +63,7 @@ class AgentExecutionMixin(UnaryAgentExecutionMixin):
 
     _project_graphs: ProjectGraphMap = {}
     _project_configs: ProjectConfigMap = {}
+    _execution_ports: DispatcherExecutionPorts
     ExecuteAgent = UnaryAgentExecutionMixin.ExecuteAgent
 
     @grpc_stream_error_handler
@@ -82,10 +86,12 @@ class AgentExecutionMixin(UnaryAgentExecutionMixin):
         except Exception as e:  # graceful-degrade: execution cleanup must not mask primary error
             raise ConfigurationError(f"Invalid agent payload: {e}") from e
 
-        token = validate_dispatcher_access(unit, context)
+        token = self._execution_ports.access(unit, context)
         tenant_id = _resolve_tenant_id(token)
 
-        resolved = resolve_graph(params.agent_id, tenant_id, self._project_graphs)
+        resolved = self._execution_ports.resolve_graph(
+            params.agent_id, tenant_id, self._project_graphs
+        )
         graph_name, graph = resolved.name, resolved.graph
 
         # Extract user input for Shield
@@ -314,6 +320,7 @@ class AgentExecutionMixin(UnaryAgentExecutionMixin):
                     guard_result=guard_result,
                     execution_input=execution_input,
                     stream=True,
+                    terminal_writer=self._execution_ports.terminal_writer,
                 )
             finally:
                 reset_execution_scope(execution_scope)

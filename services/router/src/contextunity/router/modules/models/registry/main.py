@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from threading import RLock
 from typing import Callable, Protocol, TypeGuard
 
 from contextunity.core import get_contextunit_logger
+from langchain_core.language_models.chat_models import BaseChatModel
 
 from contextunity.router.core import RouterConfig, get_core_config
 from contextunity.router.core.exceptions import RouterRegistryError
@@ -12,7 +14,12 @@ from contextunity.router.core.exceptions import RouterRegistryError
 from ..base import BaseEmbeddings, BaseLLM
 from .core import ModelKey, Registry
 from .fallback import FallbackModel
-from .types import BUILTIN_EMBEDDINGS, BUILTIN_LLMS, ModelSelectionStrategy
+from .types import (
+    BUILTIN_CHAT_MODELS,
+    BUILTIN_EMBEDDINGS,
+    BUILTIN_LLMS,
+    ModelSelectionStrategy,
+)
 
 logger = get_contextunit_logger(__name__)
 
@@ -25,6 +32,16 @@ class _EmbeddingsProviderCtor(Protocol):
     def __call__(self, config: RouterConfig, /, **kwargs: object) -> BaseEmbeddings: ...
 
 
+class ChatModelProviderCtor(Protocol):
+    """Construct a LangChain chat model from Router model configuration."""
+
+    def __call__(self, config: RouterConfig, /, **kwargs: object) -> BaseChatModel: ...
+
+
+def _is_chat_model_factory(value: object) -> TypeGuard[ChatModelProviderCtor]:
+    return callable(value)
+
+
 def _is_llm_provider_ctor(cls: type[BaseLLM]) -> TypeGuard[_LLMProviderCtor]:
     return callable(cls)
 
@@ -33,29 +50,40 @@ def _is_embeddings_provider_ctor(cls: type[BaseEmbeddings]) -> TypeGuard[_Embedd
     return callable(cls)
 
 
+def _require_chat_model(value: object, key: str) -> BaseChatModel:
+    """Validate the runtime result of a public chat-model provider factory."""
+    if not isinstance(value, BaseChatModel):
+        raise RouterRegistryError(
+            f"Chat model registry entry '{key}' did not return a BaseChatModel"
+        )
+    return value
+
+
 class ModelRegistry:
     """Registry for AI models."""
 
     def __init__(self) -> None:
         """Create empty LLM and embeddings registries with lazy builtin import maps."""
-        # Lazy builtin import maps: keep startup fast and avoid importing optional deps.
         self._llms: Registry[BaseLLM] = Registry(
             name="llms", builtin_map=BUILTIN_LLMS, item_base=BaseLLM
         )
         self._embeddings: Registry[BaseEmbeddings] = Registry(
-            name="embeddings",
-            builtin_map=BUILTIN_EMBEDDINGS,
-            item_base=BaseEmbeddings,
+            name="embeddings", builtin_map=BUILTIN_EMBEDDINGS, item_base=BaseEmbeddings
         )
+        self._chat_models: dict[str, ChatModelProviderCtor] = {}
+        self._registry_lock = RLock()
+
+    @staticmethod
+    def _key(provider: str, name: str) -> str:
+        return ModelKey(provider=provider, name=name).as_str()
 
     def register_llm(self, provider: str, name: str) -> Callable[[type[BaseLLM]], type[BaseLLM]]:
         """Decorator: register an LLM class under ``provider/name`` in the LLM registry."""
-        key = ModelKey(provider=provider, name=name).as_str()
+        key = self._key(provider, name)
 
-        def decorator(cls: type[BaseLLM]) -> type[BaseLLM]:
-            """Register *cls* under the composed key and return it unchanged."""
-            self._llms.register(key, cls)
-            return cls
+        def decorator(entry: type[BaseLLM]) -> type[BaseLLM]:
+            self._llms.register(key, entry)
+            return entry
 
         return decorator
 
@@ -63,14 +91,63 @@ class ModelRegistry:
         self, provider: str, name: str
     ) -> Callable[[type[BaseEmbeddings]], type[BaseEmbeddings]]:
         """Decorator: register an embeddings class under ``provider/name`` in the embeddings registry."""
-        key = ModelKey(provider=provider, name=name).as_str()
+        key = self._key(provider, name)
 
-        def decorator(cls: type[BaseEmbeddings]) -> type[BaseEmbeddings]:
-            """Register *cls* under the composed key and return it unchanged."""
-            self._embeddings.register(key, cls)
-            return cls
+        def decorator(entry: type[BaseEmbeddings]) -> type[BaseEmbeddings]:
+            self._embeddings.register(key, entry)
+            return entry
 
         return decorator
+
+    def register_chat_model(
+        self, provider: str, name: str
+    ) -> Callable[[ChatModelProviderCtor], ChatModelProviderCtor]:
+        """Register a typed LangChain chat-model factory for agent execution."""
+        key = self._key(provider, name)
+
+        def decorator(entry: ChatModelProviderCtor) -> ChatModelProviderCtor:
+            with self._registry_lock:
+                if key in self._chat_models:
+                    raise RouterRegistryError(f"chat models: '{key}' already registered")
+                self._chat_models[key] = entry
+            return entry
+
+        return decorator
+
+    def _chat_model_factory(self, key: str) -> ChatModelProviderCtor:
+        """Resolve an exact, wildcard, or lazily imported chat-model factory."""
+        with self._registry_lock:
+            factory = self._chat_models.get(key)
+            if factory is not None:
+                return factory
+            provider, separator, _name = key.partition("/")
+            if separator:
+                wildcard = self._chat_models.get(f"{provider}/*")
+                if wildcard is not None:
+                    return wildcard
+            builtin = self._builtin_chat_factory(key)
+            if builtin is not None:
+                return builtin
+        raise RouterRegistryError(f"chat models: unknown key '{key}'")
+
+    def _builtin_chat_factory(self, key: str) -> ChatModelProviderCtor | None:
+        raw = BUILTIN_CHAT_MODELS.get(key)
+        if raw is None and "/" in key:
+            provider, _name = key.split("/", 1)
+            raw = BUILTIN_CHAT_MODELS.get(f"{provider}/*")
+        if raw is None:
+            return None
+        module_name, separator, attribute_name = raw.partition(":")
+        if not separator or not module_name or not attribute_name:
+            raise RouterRegistryError(f"chat models: invalid builtin factory '{raw}'")
+        import importlib
+
+        namespace: dict[str, object] = dict(vars(importlib.import_module(module_name)))
+        factory = namespace.get(attribute_name)
+        if not _is_chat_model_factory(factory):
+            raise RouterRegistryError(f"chat models: builtin '{raw}' is not callable")
+        self._chat_models[key] = factory
+        return factory
 
     def get_llm(self, key: str | None = None, *, config: RouterConfig | None = None) -> BaseLLM:
         """Resolve and instantiate an LLM by ``provider/model`` key.
@@ -104,23 +181,49 @@ class ModelRegistry:
         Raises:
             ValueError: If the key is not in ``provider/name`` format.
         """
+        cfg, provider_kwargs = self._provider_constructor_args(key, config=config, kwargs=kwargs)
+        cls = self._llms.get(key)
+        if not _is_llm_provider_ctor(cls):
+            raise RouterRegistryError(f"LLM registry entry '{key}' is not callable")
+        return cls(cfg, **provider_kwargs)
+
+    def create_chat_model(
+        self, key: str, *, config: RouterConfig | None = None, **kwargs: object
+    ) -> BaseChatModel:
+        """Instantiate a registered LangChain chat model for tool-calling execution.
+
+        This dedicated path preserves the ``BaseLLM`` registry contract for
+        regular Router inference while giving graph agents a statically typed
+        ``BaseChatModel`` that can bind LangChain tools.
+        """
+        cfg, provider_kwargs = self._provider_constructor_args(key, config=config, kwargs=kwargs)
+        factory = self._chat_model_factory(key)
+        return _require_chat_model(factory(cfg, **provider_kwargs), key)
+
+    def _provider_constructor_args(
+        self,
+        key: str,
+        *,
+        config: RouterConfig | None,
+        kwargs: dict[str, object],
+    ) -> tuple[RouterConfig, dict[str, object]]:
+        """Resolve shared model credentials and provider constructor arguments."""
         cfg = config or get_core_config()
-        k = key
-        if "/" not in k:
+        if "/" not in key:
             raise RouterRegistryError(
                 "LLM key must be 'provider/name' (e.g. 'vertex/gemini-2.5-flash-lite')"
             )
-        cls = self._llms.get(k)
+        provider_kwargs = dict(kwargs)
 
         # Resolve credentials in an explicit order: caller API key, attenuated
         # Shield path capability, then provider C0 config/env.
-        _tid = kwargs.pop("tenant_id", None)
+        _tid = provider_kwargs.pop("tenant_id", None)
         tenant_id: str | None = str(_tid) if _tid else None
-        _ = kwargs.pop("project_id", None)
-        _skn = kwargs.pop("shield_key_name", None)
+        _ = provider_kwargs.pop("project_id", None)
+        _skn = provider_kwargs.pop("shield_key_name", None)
         shield_key_name: str | None = str(_skn) if _skn else None
 
-        if tenant_id and "api_key" not in kwargs:
+        if tenant_id and "api_key" not in provider_kwargs:
             # Auto-infer shield_key_name from ContextToken capabilities
             # SecureNode capability stripping leaves exactly one allowed path if a node has a model_secret_ref.
             if not shield_key_name:
@@ -138,8 +241,8 @@ class ModelRegistry:
                             logger.debug(
                                 "Inferred single shield_key_name from token: %s", shield_key_name
                             )
-                        elif k in allowed_paths:
-                            shield_key_name = k
+                        elif key in allowed_paths:
+                            shield_key_name = key
                 except Exception as e:
                     logger.debug("Token inference failed for shield_key_name: %s", e)
 
@@ -150,7 +253,7 @@ class ModelRegistry:
                     from contextunity.core.exceptions import SecurityError
 
                     raise SecurityError(
-                        f"Model {k!r} requires Shield secret {shield_path!r}, "
+                        f"Model {key!r} requires Shield secret {shield_path!r}, "
                         "but Router has no Shield endpoint"
                     )
                 from contextunity.router.service.shield_client import shield_get_secret
@@ -160,21 +263,18 @@ class ModelRegistry:
                     from contextunity.core.exceptions import SecurityError
 
                     raise SecurityError(f"Shield secret is missing: {shield_path}")
-                kwargs["api_key"] = secret_val
+                provider_kwargs["api_key"] = secret_val
             else:
-                provider_name = k.split("/", 1)[0]
+                provider_name = key.split("/", 1)[0]
                 provider_config = getattr(cfg, provider_name, None)
                 configured_api_key = getattr(provider_config, "api_key", "")
                 if isinstance(configured_api_key, str) and configured_api_key:
-                    kwargs["api_key"] = configured_api_key
+                    provider_kwargs["api_key"] = configured_api_key
 
-        if "model_name" not in kwargs and "/" in k:
-            _provider, name = k.split("/", 1)
-            kwargs = dict(kwargs)
-            kwargs["model_name"] = name
-        if not _is_llm_provider_ctor(cls):
-            raise RouterRegistryError(f"LLM registry entry '{k}' is not callable")
-        return cls(cfg, **kwargs)
+        if "model_name" not in provider_kwargs:
+            _provider, name = key.split("/", 1)
+            provider_kwargs["model_name"] = name
+        return cfg, provider_kwargs
 
     def get_embeddings(
         self, key: str | None = None, *, config: RouterConfig | None = None

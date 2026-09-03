@@ -226,7 +226,7 @@ class RedisProvider:
     async def close(self):
         """Close the Redis client connection pool."""
         if self._client:
-            await self._client.close()
+            await self._client.aclose()
             self._client = None
 
 

@@ -60,7 +60,7 @@ from contextunity.router.cortex.node_observation import (
 )
 from contextunity.router.cortex.synapse_recorder import record_node_execution_observation
 from contextunity.router.cortex.tenant_scope import resolve_node_effective_tenants
-from contextunity.router.cortex.types import GraphState, NodeFunc, StateUpdate
+from contextunity.router.cortex.types import GraphState, NodeAction, NodeFunc, StateUpdate
 
 logger = get_contextunit_logger(__name__)
 
@@ -155,7 +155,7 @@ async def _record_node_execution_observation_proxy(
 
 def make_secure_node(
     node_name: str,
-    node_func: NodeFunc,
+    node_func: NodeAction,
     node_spec: CompilerNodeSpec | None = None,
     *,
     requires_llm: bool = True,

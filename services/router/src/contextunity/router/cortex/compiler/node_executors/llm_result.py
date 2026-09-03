@@ -11,7 +11,6 @@ from contextunity.router.modules.models.types import ModelError
 
 from ...types import GraphState, StateUpdate
 from .llm import (
-    emit_brain_event,
     logger,
     with_conductor_dynamic,
 )
@@ -35,7 +34,7 @@ async def invoke_model_and_build_result(
     model_request = prepared.model_request
     _node_prompt_version = runtime.prompt_version
     node_retry_policy = runtime.retry_policy
-    _emit_brain_event = emit_brain_event
+    event_port = runtime.ports.events
     _with_conductor_dynamic = with_conductor_dynamic
 
     # ── Traced LLM call ──────────────────────────────────────────
@@ -65,7 +64,7 @@ async def invoke_model_and_build_result(
         # Boundary conversion: ModelError and provider SDK errors → RouterLLMError.
         # Never swallow — always re-raise typed RouterLLMError.
         error_kind = "model_error" if isinstance(e, ModelError) else "unexpected_error"
-        _emit_brain_event(
+        event_port.emit_brain_event(
             "llm_error",
             node_name,
             {

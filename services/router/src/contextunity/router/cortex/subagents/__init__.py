@@ -2,6 +2,20 @@
 
 from .orchestrator import SubAgentOrchestrator
 from .prompt_generator import SubAgentPromptGenerator
-from .spawner import SubAgentSpawner
+from .spawner import (
+    DefaultWorkerClientFactory,
+    SubAgentManifestGenerator,
+    SubAgentSpawner,
+    WorkerClientFactory,
+    WorkerWorkflowClient,
+)
 
-__all__ = ["SubAgentSpawner", "SubAgentOrchestrator", "SubAgentPromptGenerator"]
+__all__ = [
+    "DefaultWorkerClientFactory",
+    "SubAgentManifestGenerator",
+    "SubAgentOrchestrator",
+    "SubAgentPromptGenerator",
+    "SubAgentSpawner",
+    "WorkerClientFactory",
+    "WorkerWorkflowClient",
+]

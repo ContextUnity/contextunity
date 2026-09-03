@@ -6,7 +6,7 @@ import asyncio
 import inspect
 import time
 from contextlib import nullcontext
-from typing import TypeGuard
+from typing import TYPE_CHECKING, TypeGuard
 
 from contextunity.core import contextunit_pb2, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError, SecurityError
@@ -25,12 +25,13 @@ from contextunity.router.cortex.types import GraphNodeExecutor
 from contextunity.router.service.decorators import grpc_error_handler
 from contextunity.router.service.helpers import make_response, parse_unit
 from contextunity.router.service.payloads import ExecuteAgentPayload, ExecuteNodePayload
-from contextunity.router.service.security import sanitize_for_struct, validate_dispatcher_access
+from contextunity.router.service.security import sanitize_for_struct
 
 from .helpers import (
     _resolve_tenant_id,
     build_execution_token,
     build_run_config,
+    extract_last_user_msg,
     get_registered_project_config,
     prepare_execution,
     project_id_from_agent_id,
@@ -47,8 +48,12 @@ from .types import (
     GraphResult,
     ProjectConfigMap,
     ProjectGraphMap,
+    ResolvedGraph,
     RouterCallbackMap,
 )
+
+if TYPE_CHECKING:
+    from contextunity.router.service.execution_ports import DispatcherExecutionPorts
 
 logger = get_contextunit_logger(__name__)
 
@@ -117,12 +122,22 @@ def _coerce_graph_result(value: object) -> GraphResult:
     return {}
 
 
+def resolve_graph_for_dispatcher(
+    graph_name: str,
+    tenant_id: str,
+    project_graphs: ProjectGraphMap,
+) -> ResolvedGraph:
+    """Resolve the default service graph through the historical Router seam."""
+    return resolve_graph(graph_name, tenant_id, project_graphs)
+
+
 class NodeExecutionMixin:
     """Mixin providing the ``ExecuteNode`` gRPC handler for single-node execution."""
 
     _project_graphs: ProjectGraphMap = {}
     _project_configs: ProjectConfigMap = {}
     _project_router_callbacks: RouterCallbackMap = {}
+    _execution_ports: DispatcherExecutionPorts
 
     @grpc_error_handler
     async def ExecuteNode(
@@ -148,7 +163,7 @@ class NodeExecutionMixin:
                 message=f"Invalid ExecuteNode payload: {e}",
             ) from e
 
-        token = validate_dispatcher_access(
+        token = self._execution_ports.access(
             unit,
             context,
             permission=Permissions.ROUTER_EXECUTE_NODE,
@@ -156,38 +171,21 @@ class NodeExecutionMixin:
         )
         tenant_id = _resolve_tenant_id(token)
 
-        resolved = resolve_graph(params.graph_name, tenant_id, self._project_graphs)
-        graph_name, graph = resolved.name, resolved.graph
-
-        graph_key = _extract_graph_key(graph_name)
-        project_id = resolve_execution_project_id(
-            graph_selector=params.graph_name,
-            resolved_graph_name=graph_name,
-        )
-        callbacks_map = self._project_router_callbacks.get(project_id, {})
-        allowed_callbacks = callbacks_map.get(graph_key, [])
-
-        if params.node_name not in allowed_callbacks:
-            raise SecurityError(
-                message=(
-                    f"Node '{params.node_name}' is not exposed for direct execution "
-                    f"via router_callbacks in graph '{graph_key}'."
-                ),
-                node_name=params.node_name,
-            )
-
-        node_executor = _graph_node_executor(
-            graph.nodes,
-            params.node_name,
-            graph_name=graph_name,
-        )
+        selector_project_id = project_id_from_agent_id(params.graph_name)
+        selector_graph_key = _extract_graph_key(params.graph_name)
+        if (
+            not selector_project_id
+            or not selector_graph_key
+            or params.graph_name != f"project:{selector_project_id}:{selector_graph_key}"
+        ):
+            raise SecurityError("ExecuteNode graph selector must be project-qualified")
 
         dummy_params = ExecuteAgentPayload(
             agent_id=params.graph_name,
             input=params.state,
             config=params.config_overrides,
         )
-
+        last_user_msg = extract_last_user_msg(params.state)
         execution_input, metadata, effective_user_id, callbacks, auto_tracer = prepare_execution(
             dummy_params,
             tenant_id,
@@ -197,6 +195,40 @@ class NodeExecutionMixin:
         project_config = metadata.get("project_config")
         if project_config is None:
             raise SecurityError("Execution requires a trusted registered project config")
+
+        callbacks_map = self._project_router_callbacks.get(selector_project_id, {})
+        allowed_callbacks = callbacks_map.get(selector_graph_key, [])
+        if params.node_name not in allowed_callbacks:
+            raise SecurityError(
+                message=(
+                    f"Node '{params.node_name}' is not exposed for direct execution "
+                    f"via router_callbacks in graph '{selector_graph_key}'."
+                ),
+                node_name=params.node_name,
+            )
+
+        resolved = self._execution_ports.resolve_graph(
+            params.graph_name, tenant_id, self._project_graphs
+        )
+        graph_name, graph = resolved.name, resolved.graph
+
+        resolved_project_id = resolve_execution_project_id(
+            graph_selector=params.graph_name,
+            resolved_graph_name=graph_name,
+        )
+        if (
+            resolved_project_id != selector_project_id
+            or _extract_graph_key(graph_name) != selector_graph_key
+        ):
+            raise SecurityError(
+                "Resolved graph does not match authorized selector",
+            )
+
+        node_executor = _graph_node_executor(
+            graph.nodes,
+            params.node_name,
+            graph_name=graph_name,
+        )
 
         t0 = time.monotonic()
         result: GraphResult = {}
@@ -234,7 +266,7 @@ class NodeExecutionMixin:
                 project_config = get_registered_project_config(
                     self._project_configs,
                     tenant_id,
-                    project_id=project_id_from_agent_id(params.graph_name),
+                    project_id=selector_project_id,
                 )
                 default_recursion_limit = resolve_recursion_limit(
                     project_config,
@@ -309,9 +341,10 @@ class NodeExecutionMixin:
                     effective_user_id=effective_user_id,
                     graph_name=graph_name,
                     wall_ms=wall_ms,
-                    last_user_msg="",
+                    last_user_msg=last_user_msg,
                     guard_result=None,
                     execution_input=execution_input,
+                    terminal_writer=self._execution_ports.terminal_writer,
                 )
             finally:
                 reset_execution_scope(execution_scope)

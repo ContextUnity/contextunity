@@ -8,21 +8,19 @@ from uuid import UUID
 from langchain_core.messages import BaseMessage
 
 from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
-from contextunity.router.modules.observability.contracts import copy_object_dict
 from contextunity.router.modules.observability.run_evidence import (
     CorrelationContext,
     ExecutionIdentity,
-    PromptEvidence,
-    TerminalReason,
-    TerminalTraceSnapshot,
 )
 from contextunity.router.modules.observability.run_recorder import InMemoryRunRecorder
 from contextunity.router.modules.observability.run_recorder_port import (
     AttemptStatus,
-    TerminalStatus,
 )
 from contextunity.router.modules.observability.runtime_recorder_port import (
     RuntimeRecorderPortMixin,
+)
+from contextunity.router.modules.observability.runtime_run_recorder_evidence import (
+    RuntimeRunEvidenceMixin,
 )
 
 
@@ -71,23 +69,7 @@ def _bounded_duration_ms(spans: dict[str, dict[str, object]], run_id: UUID) -> i
     return max(0, int(raw)) if isinstance(raw, (int, float)) else 0
 
 
-def _prompt_identity(callback_kwargs: dict[str, object]) -> tuple[str, str] | None:
-    """Read one exact prompt identity pair from callback metadata."""
-    for key in ("metadata", "invocation_params"):
-        values = copy_object_dict(callback_kwargs.get(key))
-        prompt_ref = values.get("prompt_ref")
-        prompt_version = values.get("prompt_version")
-        if (
-            isinstance(prompt_ref, str)
-            and prompt_ref
-            and isinstance(prompt_version, str)
-            and prompt_version
-        ):
-            return prompt_ref, prompt_version
-    return None
-
-
-class RuntimeRunRecorder(RuntimeRecorderPortMixin, BrainAutoTracer):
+class RuntimeRunRecorder(RuntimeRunEvidenceMixin, RuntimeRecorderPortMixin, BrainAutoTracer):
     """Sole callback owning bounded evidence and the Brain trace projection."""
 
     def __init__(self, identity: ExecutionIdentity, correlation: CorrelationContext) -> None:
@@ -95,7 +77,7 @@ class RuntimeRunRecorder(RuntimeRecorderPortMixin, BrainAutoTracer):
         self._run_recorder = InMemoryRunRecorder(identity, correlation)
         self._recorded_attempts: set[UUID] = set()
         self._recorded_cycles: set[UUID] = set()
-        self._system_prompt_evidence: dict[tuple[str, str], PromptEvidence] = {}
+        self._initialize_runtime_evidence()
 
     def _parent_attempt_id(self, parent_run_id: UUID | None) -> UUID | None:
         """Resolve callback parents to the active secured Task-DAG node attempt."""
@@ -107,41 +89,6 @@ class RuntimeRunRecorder(RuntimeRecorderPortMixin, BrainAutoTracer):
         if task_dag_lifecycle_enabled():
             return get_active_secured_node_attempt()
         return parent_run_id if parent_run_id in self._recorded_attempts else None
-
-    def close(
-        self,
-        *,
-        terminal_status: TerminalStatus,
-        terminal_reason: TerminalReason,
-        duration_ms: int = 0,
-        prompt_evidence: tuple[PromptEvidence, ...] = (),
-        provenance: tuple[str, ...] = (),
-        security_flags: tuple[str, ...] = (),
-    ) -> TerminalTraceSnapshot:
-        """Finalize the sole backing recorder from the shared finalizer."""
-        all_prompt_evidence = tuple(
-            dict.fromkeys((*prompt_evidence, *self._system_prompt_evidence.values()))
-        )
-        return self._run_recorder.close(
-            terminal_status=terminal_status,
-            terminal_reason=terminal_reason,
-            duration_ms=duration_ms,
-            prompt_evidence=all_prompt_evidence,
-            provenance=provenance,
-            security_flags=security_flags,
-        )
-
-    def _record_system_prompt_identity(self, callback_kwargs: dict[str, object]) -> None:
-        identity = _prompt_identity(callback_kwargs)
-        if identity is None:
-            return
-        prompt_ref, prompt_version = identity
-        self._system_prompt_evidence[identity] = PromptEvidence(
-            role="system",
-            prompt_ref=prompt_ref,
-            prompt_version=prompt_version,
-            redacted_preview="",
-        )
 
     @override
     async def on_chain_start(
@@ -326,6 +273,7 @@ class RuntimeRunRecorder(RuntimeRecorderPortMixin, BrainAutoTracer):
             run_id,
             operation_name=_span_name(self.spans, run_id, field="tool", fallback="model"),
             parent_attempt_id=self._parent_attempt_id(parent_run_id),
+            guidance_evidence=self._callback_guidance_evidence(kwargs),
         )
         self._recorded_attempts.add(run_id)
 
@@ -348,6 +296,7 @@ class RuntimeRunRecorder(RuntimeRecorderPortMixin, BrainAutoTracer):
             run_id,
             operation_name=operation_name,
             parent_attempt_id=self._parent_attempt_id(parent_run_id),
+            guidance_evidence=self._callback_guidance_evidence(kwargs),
         )
         self._recorded_attempts.add(run_id)
 

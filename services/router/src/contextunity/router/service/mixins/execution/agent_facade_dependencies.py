@@ -131,15 +131,6 @@ def _resolve_sanitize_for_struct():
 sanitize_for_struct = FacadeCallable(_resolve_sanitize_for_struct)
 
 
-def _resolve_validate_dispatcher_access():
-    from . import agent
-
-    return agent.validate_dispatcher_access
-
-
-validate_dispatcher_access = FacadeCallable(_resolve_validate_dispatcher_access)
-
-
 def _resolve_check_user_input():
     from . import agent
 
@@ -185,15 +176,6 @@ def _resolve_prepare_execution():
 prepare_execution = FacadeCallable(_resolve_prepare_execution)
 
 
-def _resolve_resolve_graph():
-    from . import agent
-
-    return agent.resolve_graph
-
-
-resolve_graph = FacadeCallable(_resolve_resolve_graph)
-
-
 def _resolve_resolve_recursion_limit():
     from . import agent
 
@@ -233,13 +215,11 @@ __all__ = [
     "make_response",
     "parse_unit",
     "sanitize_for_struct",
-    "validate_dispatcher_access",
     "check_user_input",
     "build_execution_token",
     "build_run_config",
     "extract_last_user_msg",
     "prepare_execution",
-    "resolve_graph",
     "resolve_recursion_limit",
     "serialize_messages",
     "is_json_dict",

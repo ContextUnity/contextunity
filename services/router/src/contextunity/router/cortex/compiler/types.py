@@ -9,124 +9,30 @@ Defines the structural contracts for the graph compilation pipeline:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Literal, NamedTuple, TypeAlias, TypedDict, TypeGuard
+from typing import Literal, NamedTuple, TypedDict
 
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.types import JsonDict, is_json_dict, is_object_dict, is_object_list
 
-# ── Tool Binding Configuration Registry ──────────────────────────
-#
-# All valid configuration keys for tool bindings (platform + federated),
-# grouped by service domain. Each tool executor validates its own subset
-# via Pydantic at bind time. Types are widened (Literal → str) since
-# runtime validation happens in the executor, not at the TypedDict level.
+from contextunity.router.cortex.compiler.template_overrides import (
+    TemplateBuildOverrideInputs,
+    TemplateBuildOverrides,
+    TemplateNodeOverride,
+    TemplateNodeOverrideInput,
+    is_template_node_override,
+    normalize_template_node_override,
+)
+from contextunity.router.cortex.compiler.tool_binding_types import ToolBindingConfig
 
-
-class ToolBindingConfig(TypedDict, total=False):
-    """Registry of all tool binding configuration keys (platform + federated).
-
-    Grouped by service domain. Every key is optional (``total=False``)
-    because each tool uses only its own subset.
-    """
-
-    # ── Brain ──
-    collection: str
-    top_k: int
-    rerank: bool
-    rerank_model: str | None
-    similarity_threshold: float
-    filter_metadata: dict[str, str]
-    memory_scope: str
-    last_n: int
-    user_id: str | None
-    scope_path: str
-    created_by: str | None
-    ids: list[str]
-    entity: str | None
-    direction: str
-    depth: int
-    search_depth: str
-    metadata_schema: dict[str, str]
-    include_facts: bool
-    include_conversation_history: bool
-    include_synapses: bool
-    facts_limit: int
-    conversation_records_limit: int
-    synapses_limit: int
-    multi_query_expansion: bool
-    pii_scan: bool
-
-    # ── Content Processing ──
-    input_key: str
-    output_key: str
-    taxonomy_key: str
-    criteria_key: str
-    response_format: Literal["text", "json"]
-    confidence_threshold: float
-    pass_threshold: float
-    threshold: float
-    max_candidates: int
-    max_items: int
-    strict_mode: bool
-    language: str
-
-    # ── Search & Retrieval ──
-    provider: str
-    max_results: int
-    search_kwargs: dict[str, str]
-
-    # ── Generation ──
-    max_tokens: int
-    max_output_tokens: int
-    reasoning_effort: str
-    system_prompt: str
-    custom_tools_key: str
-
-    # ── Formatter ──
-    default_format: str
-    max_table_rows: int
-    include_citations: bool
-    include_metadata: bool
-
-    # ── File Download / Ingest ──
-    url_key: str
-    auth_mode: str
-    username_key: str
-    password_key: str
-    api_key_key: str
-    api_key_param: str
-    max_size_mb: int
-    retries: int
-
-    # ── Language Tool ──
-    categories: list[str]
-    max_suggestions: int
-
-    # ── Shield ──
-    # (uses `categories` from Language Tool — shared key)
-
-    # ── SQL Visualizer ──
-    max_chart_points: int
-
-    # ── Worker ──
-    workflow_type: str
-    workflow_id: str
-    task_queue: str
-    timeout_seconds: int
-    schedule_name: str
-    cron_expression: str
-    sandbox: bool
-    args: dict[str, str]
-
-    # ── Zero (PII) ──
-    entity_types: list[str]
-    strategy: str
-    session_id: str
-    mode: str
-    preserve_format: bool
-    sensitivity_threshold: float
-
+_OVERRIDE_IMPORTS = (
+    TemplateBuildOverrideInputs,
+    TemplateBuildOverrides,
+    TemplateNodeOverride,
+    TemplateNodeOverrideInput,
+    is_template_node_override,
+    normalize_template_node_override,
+    ToolBindingConfig,
+)
 
 # ── Node Configuration ───────────────────────────────────────────
 
@@ -137,58 +43,6 @@ class NodeMeta(TypedDict, total=False):
     tool_kind: str
     source: str
     toolkit: str
-
-
-class TemplateNodeOverride(TypedDict, total=False):
-    """Per-node keys allowed in ``build_from_template(..., overrides=...)``.
-
-    Mirrors the merge allowlist in ``template_loader`` (``name`` / other unsafe
-    keys are rejected at runtime). ``config`` is a partial mapping merged into
-    the node's :class:`~contextunity.router.cortex.compiler.node_config.NodeConfig`.
-    """
-
-    model: str
-    prompt_ref: str
-    tool_binding: str
-    pii_masking: bool
-    response_format: str
-    type: Literal["llm", "embeddings", "agent", "tool"]
-    config: dict[str, object]
-
-
-TemplateBuildOverrides: TypeAlias = Mapping[str, TemplateNodeOverride]
-
-
-_TEMPLATE_OVERRIDE_KEYS = frozenset(
-    {
-        "model",
-        "prompt_ref",
-        "tool_binding",
-        "pii_masking",
-        "response_format",
-        "type",
-        "config",
-    }
-)
-
-
-def is_template_node_override(value: object) -> TypeGuard[TemplateNodeOverride]:
-    """Narrow template override blobs to ``TemplateNodeOverride``."""
-    if not is_json_dict(value):
-        return False
-    if not value:
-        return False
-    for key, item in value.items():
-        if key not in _TEMPLATE_OVERRIDE_KEYS:
-            return False
-        if key == "pii_masking" and not isinstance(item, bool):
-            return False
-        if key in {"model", "prompt_ref", "tool_binding", "response_format", "type"}:
-            if not isinstance(item, str):
-                return False
-        if key == "config" and not is_json_dict(item):
-            return False
-    return True
 
 
 def coerce_manifest_int(value: object) -> int | None:

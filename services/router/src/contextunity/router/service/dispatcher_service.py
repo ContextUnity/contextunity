@@ -13,6 +13,10 @@ from __future__ import annotations
 
 from contextunity.core import get_contextunit_logger, router_pb2_grpc
 
+from contextunity.router.service.execution_ports import (
+    DispatcherExecutionPorts,
+    default_dispatcher_execution_ports,
+)
 from contextunity.router.service.mixins import (
     ExecutionMixin,
     FaultSpoolMixin,
@@ -46,8 +50,9 @@ class DispatcherService(
     via mixin classes while inheriting from the gRPC servicer.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, execution_ports: DispatcherExecutionPorts | None = None) -> None:
         """Initialize per-project state maps for tools, graphs, and streams."""
+        self._execution_ports = execution_ports or default_dispatcher_execution_ports()
         # Track registered tools per project for cleanup
         self._project_tools: ProjectToolMap = {}
         self._project_graphs: ProjectGraphMap = {}
