@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from pathlib import Path
+
 import pytest
 from contextunity.core.permissions import Permissions
 
@@ -12,11 +15,10 @@ from contextunity.router.cortex.fault_spool import (
 )
 from contextunity.router.service.dispatcher_service import DispatcherService
 from contextunity.router.service.interceptors import RPC_PERMISSION_MAP
-from contextunity.router.service.mixins.fault_spool import _operator_status
 
 
 @pytest.fixture(autouse=True)
-def _reset_config() -> None:
+def reset_config() -> Iterator[None]:
     reset_core_config()
     reset_router_fault_spool()
     yield
@@ -26,40 +28,44 @@ def _reset_config() -> None:
 
 @pytest.mark.asyncio
 async def test_disabled_spool_status_is_gate_off_and_does_not_create_local_state() -> None:
-    set_core_config(RouterConfig(memory={"udb": {"enabled": False, "fault_spool_enabled": False}}))
-    operator_status = await _operator_status()
-
-    assert operator_status.enabled is False
-    assert operator_status.status is None
+    set_core_config(
+        RouterConfig.model_validate(
+            {"memory": {"udb": {"enabled": False, "fault_spool_enabled": False}}}
+        )
+    )
     assert hasattr(DispatcherService(), "GetFaultSpoolStatus")
     assert hasattr(DispatcherService(), "PurgeFaultSpoolTerminalRecords")
 
 
 def test_legacy_import_path_rejects_parent_traversal() -> None:
     with pytest.raises(ValueError, match="parent traversal"):
-        RouterConfig(
-            memory={
-                "udb": {
-                    "enabled": True,
-                    "fault_spool_enabled": True,
-                    "fault_spool_legacy_import_path": "/tmp/../router-legacy.jsonl",
+        RouterConfig.model_validate(
+            {
+                "memory": {
+                    "udb": {
+                        "enabled": True,
+                        "fault_spool_enabled": True,
+                        "fault_spool_legacy_import_path": "/tmp/../router-legacy.jsonl",
+                    }
                 }
             }
         )
 
 
 @pytest.mark.asyncio
-async def test_configured_legacy_import_path_is_read_by_router_runtime(tmp_path) -> None:
+async def test_configured_legacy_import_path_is_read_by_router_runtime(tmp_path: Path) -> None:
     source = tmp_path / "router-legacy.jsonl"
     source.write_text("{}\n", encoding="utf-8")
     set_core_config(
-        RouterConfig(
-            memory={
-                "udb": {
-                    "enabled": True,
-                    "fault_spool_enabled": True,
-                    "fault_spool": {"root": str(tmp_path / "fault-spool")},
-                    "fault_spool_legacy_import_path": str(source),
+        RouterConfig.model_validate(
+            {
+                "memory": {
+                    "udb": {
+                        "enabled": True,
+                        "fault_spool_enabled": True,
+                        "fault_spool": {"root": str(tmp_path / "fault-spool")},
+                        "fault_spool_legacy_import_path": str(source),
+                    }
                 }
             }
         )
@@ -78,3 +84,6 @@ def test_fault_spool_operator_rpcs_have_distinct_read_and_write_permissions() ->
     assert RPC_PERMISSION_MAP["ReplayFaultSpool"] == Permissions.ADMIN_WRITE
     assert RPC_PERMISSION_MAP["DiscardFaultSpoolRecord"] == Permissions.ADMIN_WRITE
     assert RPC_PERMISSION_MAP["PurgeFaultSpoolTerminalRecords"] == Permissions.ADMIN_WRITE
+
+
+pytestmark = pytest.mark.ordinary

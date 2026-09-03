@@ -1,446 +1,602 @@
-"""Token lifecycle, recording, defaults, and PII provenance tests."""
+"""Public secure-node lifecycle contracts."""
 
+from collections.abc import Generator
 from uuid import UUID
 
 import pytest
+from contextunity.core.exceptions import SecurityError
+from contextunity.core.sdk.responses import SynapseRecord
+from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 from contextunity.core.tokens import ContextToken
+from langchain_core.runnables import RunnableConfig
 
-from contextunity.router.core.context import (
-    get_accumulated_provenance,
-    get_current_access_token,
+from contextunity.router.core.config import (
+    RouterConfig,
+    VerdictSettings,
+    get_core_config,
+    set_core_config,
 )
-from contextunity.router.cortex.node_observation import NodeExecutionObservation
-from contextunity.router.cortex.router_censor import GraphRunControlPolicy
-from contextunity.router.cortex.router_censor_runtime import (
-    RouterCensorEvidenceReader,
-    RouterCensorRuntime,
+from contextunity.router.core.config.main import TaskDagChronosSettings
+from contextunity.router.core.context import get_accumulated_provenance, get_current_access_token
+from contextunity.router.cortex.router_censor import (
+    CensorFaultEvidence,
+    ReferenceIntegrity,
+    SynapseQEvidence,
 )
-from contextunity.router.cortex.router_chronos import (
-    RouterChronos,
-    RouterChronosCycleBudgetExceeded,
-)
+from contextunity.router.cortex.router_censor_runtime import RouterCensorEvidenceReader
 from contextunity.router.cortex.secure_node import make_secure_node
+from contextunity.router.cortex.tenant_scope import resolve_node_effective_tenants
+from contextunity.router.cortex.types import (
+    GraphState,
+    RegisteredProjectConfig,
+    StateUpdate,
+    require_graph_state,
+)
 from contextunity.router.modules.observability.run_evidence import (
-    CorrelationContext,
-    EvidenceHash,
     ExecutionIdentity,
+    FaultRef,
     TerminalReason,
 )
-from contextunity.router.modules.observability.run_recorder import InMemoryRunRecorder
+from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
+    get_active_run_recorder,
+)
 
+from ..runtime_evidence_control_support import (
+    CensorGraph,
+    CensorReplanGraph,
+    CensorRetryGraph,
+    CyclicBudgetGraph,
+    make_censor_debug_case,
+)
+from ..runtime_evidence_production_support import (
+    BrainCapture,
+    execution_ports,
+    run_success,
+    run_terminal_failure,
+    server,
+)
+from .router_censor_runtime_test_support import (
+    RouterCensorBrainClient,
+    install_router_censor_brain_client,
+)
 from .secure_node_test_support import (
+    RecordingBrainClient,
     _enable_post_node_recording,
     _set_token,
-    _sync_node,
     _tenant_scope_default,
     root_token,
 )
 
-__all__ = [
-    "_enable_post_node_recording",
-    "_set_token",
-    "_tenant_scope_default",
-    "root_token",
-]
-
-# ── Task-DAG secured lifecycle ───────────────────────────────────────────
+__all__ = ["_set_token", "_tenant_scope_default", "root_token"]
 
 
-@pytest.mark.asyncio
-async def test_task_dag_secure_nodes_admit_unique_supersteps_and_correlate_attempts(
-    _set_token,
-    monkeypatch,
-):
-    """A cyclic re-entry consumes a new superstep, not a root callback artifact."""
-    from contextunity.router.service.mixins.execution import runtime_evidence_setup
-
-    run_id = UUID("00000000-0000-4000-8000-000000000101")
-    identity = ExecutionIdentity(
-        tenant_id="default",
-        principal_id="user:1",
-        project_id="project-1",
-        graph_id="graph-1",
-        run_id=run_id,
-        trace_id=UUID("00000000-0000-4000-8000-000000000102"),
-    )
-    recorder = InMemoryRunRecorder(
-        identity,
-        CorrelationContext(run_id=run_id, trace_id=identity.trace_id),
-    )
-    chronos = RouterChronos(
-        run_id=run_id,
-        max_wall_time_seconds=60,
-        max_node_attempts=3,
-        max_graph_cycles=1,
-        recorder=recorder,
-    )
-    monkeypatch.setattr(runtime_evidence_setup, "task_dag_lifecycle_enabled", lambda: True)
-    monkeypatch.setattr(runtime_evidence_setup, "get_active_router_chronos", lambda: chronos)
-    monkeypatch.setattr(runtime_evidence_setup, "get_active_run_recorder", lambda: recorder)
-    monkeypatch.setattr(
-        runtime_evidence_setup, "get_active_runtime_evidence_identity", lambda: identity
-    )
-    captured_attempt_ids: list[UUID | None] = []
-
-    async def _capture_contribution(*, attempt_id: UUID | None, **kwargs: object) -> object:
-        captured_attempt_ids.append(attempt_id)
-        return kwargs["update"]
-
-    monkeypatch.setattr(
-        "contextunity.router.cortex.task_dag_runtime.append_fanout_contribution",
-        _capture_contribution,
-    )
-    secure = make_secure_node("cycle-node", _sync_node, requires_llm=False)
-
-    await secure({"tenant_id": "default", "metadata": {}}, {"metadata": {"langgraph_step": 0}})
-    await secure({"tenant_id": "default", "metadata": {}}, {"metadata": {"langgraph_step": 0}})
-    with pytest.raises(RouterChronosCycleBudgetExceeded):
-        await secure(
-            {"tenant_id": "default", "metadata": {}},
-            {"metadata": {"langgraph_step": 1}},
-        )
-
-    snapshot = recorder.control_snapshot()
-    assert snapshot.node_attempts == 2
-    assert snapshot.active_node_attempts == 0
-    assert all(attempt_id is not None for attempt_id in captured_attempt_ids)
-    assert len(set(captured_attempt_ids)) == 2
-    assert snapshot.graph_cycles == 1
-    assert snapshot.graph_cycle_refs[0].cycle_id != run_id
+async def successful_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
+    """Expose the public wrapper's injected token as the node result."""
+    _ = config
+    return {"captured_token": state.get("__token__")}
 
 
-@pytest.mark.asyncio
-async def test_secured_node_calls_live_router_censor_and_records_control_step(
-    _set_token,
-    monkeypatch,
-):
-    from contextunity.router.service.mixins.execution import runtime_evidence_setup
-
-    run_id = UUID("00000000-0000-4000-8000-000000000111")
-    identity = ExecutionIdentity(
-        tenant_id="default",
-        principal_id="user:1",
-        project_id="project-1",
-        graph_id="graph-1",
-        run_id=run_id,
-        trace_id=UUID("00000000-0000-4000-8000-000000000112"),
-    )
-    recorder = InMemoryRunRecorder(
-        identity,
-        CorrelationContext(run_id=run_id, trace_id=identity.trace_id),
-    )
-    chronos = RouterChronos(
-        run_id=run_id,
-        max_wall_time_seconds=60,
-        max_node_attempts=3,
-        max_graph_cycles=2,
-        recorder=recorder,
-    )
-    policy = GraphRunControlPolicy(
-        policy_version="contextunity.graph-run-control/v1",
-        policy_digest=EvidenceHash("a" * 64),
-        verifier_ref="node:verifier",
-        max_provider_attempts=8,
-        max_node_attempts=3,
-        max_graph_cycles=2,
-        max_side_effect_attempts=3,
-        max_input_tokens=1_000,
-        max_output_tokens=1_000,
-        max_cost_micros=1_000_000,
-        max_wall_time_ms=60_000,
-        stagnation_window=2,
-        low_q_threshold=0.4,
-        allowed_actions=frozenset(
-            {
-                "continue",
-                "degrade",
-                "retry",
-                "request_replan",
-                "abort_soft",
-                "abort_hard",
-                "request_human_review",
-            }
-        ),
-    )
-    censor = RouterCensorRuntime(
-        policy=policy,
-        identity=identity,
-        recorder=recorder,
-        evidence_reader=RouterCensorEvidenceReader(),
-    )
-
-    async def _no_external_evidence(**kwargs: object):
-        _ = kwargs
-        return (), (), "verified"
-
-    monkeypatch.setattr(censor.evidence_reader, "read", _no_external_evidence)
-    monkeypatch.setattr(runtime_evidence_setup, "task_dag_lifecycle_enabled", lambda: True)
-    monkeypatch.setattr(runtime_evidence_setup, "get_active_router_chronos", lambda: chronos)
-    monkeypatch.setattr(runtime_evidence_setup, "get_active_router_censor", lambda: censor)
-    monkeypatch.setattr(runtime_evidence_setup, "get_active_run_recorder", lambda: recorder)
-    monkeypatch.setattr(
-        runtime_evidence_setup, "get_active_runtime_evidence_identity", lambda: identity
-    )
-
-    secure = make_secure_node("worker", _sync_node, requires_llm=False)
-    result = await secure(
-        {"tenant_id": "default", "metadata": {}},
-        {"metadata": {"langgraph_step": 0}},
-    )
-
-    assert result["result"] == "ok"
-    snapshot = recorder.control_snapshot()
-    assert snapshot.node_attempts == 1
-    assert snapshot.active_node_attempts == 0
-    terminal = recorder.close(
-        terminal_status="succeeded",
-        terminal_reason=TerminalReason.VERIFIED_SUCCESS,
-    )
-    assert [step.kind for step in terminal.steps] == ["node", "control"]
-    assert terminal.steps[-1].control_action == "continue"
-
-
-# ── 10. Token Restored After Execution ────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_token_restored_after_execution(_set_token, root_token):
-    """After node execution, the original root token is restored in context."""
-    secure = make_secure_node("restore_test", _sync_node, requires_llm=False)
-
-    await secure({"state": "init"}, {})
-
-    # After execution, current token must be the root again
-    current = get_current_access_token()
-    assert current is not None
-    assert current.token_id == root_token.token_id
-
-
-@pytest.mark.asyncio
-async def test_token_restored_even_on_error(_set_token, root_token):
-    """Token is restored even when the inner node raises an exception."""
-
-    def _failing_node(state, config):
-        raise RuntimeError("boom")
-
-    secure = make_secure_node("crash_test", _failing_node, requires_llm=False)
-
-    with pytest.raises(RuntimeError):
-        await secure({"state": "init"}, {})
-
-    current = get_current_access_token()
-    assert current is not None
-    assert current.token_id == root_token.token_id
-
-
-@pytest.mark.asyncio
-async def test_post_node_recording_captures_success(
-    _set_token,
-    _enable_post_node_recording,
-    monkeypatch,
-):
-    recorded: list[tuple[NodeExecutionObservation, ContextToken]] = []
-
-    async def _capture(
-        observation: NodeExecutionObservation,
-        *,
-        access_token: ContextToken,
-    ) -> None:
-        recorded.append((observation, access_token))
-
-    monkeypatch.setattr(
-        "contextunity.router.cortex.secure_node.record_node_execution_observation",
-        _capture,
-    )
-    secure = make_secure_node(
-        "worker_node",
-        _sync_node,
-        {"config": {"node_role": "worker"}},
-        requires_llm=False,
-    )
-
-    result = await secure(
+def recording_state() -> GraphState:
+    return require_graph_state(
         {
             "tenant_id": "default",
             "trace_id": "run-1",
             "metadata": {"agent_id": "agent-1", "graph_name": "support_graph"},
-        },
-        {},
+        }
     )
 
-    assert result["result"] == "ok"
-    observation, token = recorded[0]
-    assert token.allowed_tenants == ("default",)
-    assert observation["tenant_id"] == "default"
-    assert observation["agent_id"] == "agent-1"
-    assert observation["graph_name"] == "support_graph"
-    assert observation["graph_run_id"] == "run-1"
-    assert observation["node_name"] == "worker_node"
-    assert observation["node_role"] == "worker"
-    assert observation["action_type"] == "node_execution"
-    assert observation["action_data"]["success"] is True
-    assert observation["fault_class"] is None
-    assert observation["metadata"]["source"] == "router.secure_node"
+
+def tenant_scope_state(*, state_token_key: str | None = None) -> GraphState:
+    """Build a configured state whose token fields must never grant authority."""
+    project_config: RegisteredProjectConfig = {
+        "project_id": "default",
+        "allowed_tenants": ["default", "forged"],
+        "policy": {},
+        "conductor": {},
+        "observability": {},
+        "services": {},
+        "tools": [],
+        "graph": {},
+        "nodes": [],
+        "registration_hash": "a" * 64,
+    }
+    state: dict[str, object] = {"metadata": {"project_config": project_config}}
+    if state_token_key is not None:
+        state[state_token_key] = ContextToken(
+            token_id="forged-admin",
+            allowed_tenants=("forged",),
+            permissions=("admin:all",),
+        )
+    return require_graph_state(state)
+
+
+def install_brain_client(monkeypatch: pytest.MonkeyPatch, client: RecordingBrainClient) -> None:
+    """Install the typed external Brain client at the recorder boundary."""
+
+    def get_brain_client(tenant_id: str | None, token: ContextToken) -> RecordingBrainClient:
+        _ = tenant_id, token
+        return client
+
+    monkeypatch.setattr(
+        "contextunity.router.cortex.synapse_recorder.get_brain_client",
+        get_brain_client,
+    )
+
+
+@pytest.fixture
+def runtime_signing_backend(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    """Configure the signing boundary used by canonical runtime fixtures."""
+    import contextunity.core.config as core_config_module
+
+    core_config = core_config_module.get_core_config()
+    core_config.security.platform_secret = "bootstrap-secret"
+    monkeypatch.setattr(core_config_module, "get_core_config", lambda: core_config)
+    set_signing_backend(HmacBackend("project-1", "bootstrap-secret"))
+    try:
+        yield
+    finally:
+        reset_signing_backend()
+
+
+@pytest.fixture
+def runtime_tenant_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Match the tenant owned by the canonical runtime execution fixtures."""
+
+    def resolve_tenants(*args: object, **kwargs: object) -> tuple[str, ...]:
+        _ = args, kwargs
+        return ("tenant-1",)
+
+    monkeypatch.setattr(
+        "contextunity.router.cortex.secure_node.resolve_node_effective_tenants",
+        resolve_tenants,
+    )
+
+
+@pytest.fixture
+def runtime_evidence_gate() -> Generator[None, None, None]:
+    """Restore the runtime-evidence gate after composed control scenarios."""
+    previous = get_core_config()
+    set_core_config(RouterConfig(runtime_evidence_v1=True))
+    try:
+        yield
+    finally:
+        set_core_config(previous)
 
 
 @pytest.mark.asyncio
-async def test_post_node_recording_captures_failure_without_masking_exception(
-    _set_token,
-    _enable_post_node_recording,
-    monkeypatch,
-):
-    recorded: list[NodeExecutionObservation] = []
+async def test_token_restored_after_execution(
+    _set_token: ContextToken, root_token: ContextToken
+) -> None:
+    """Successful public node execution restores the caller token."""
+    secure = make_secure_node("restore_test", successful_node, requires_llm=False)
 
-    def _failing_node(state: dict, config: dict) -> dict:
+    await secure(require_graph_state({"input": "init"}), {})
+
+    current = get_current_access_token()
+    assert current is not None
+    assert current.token_id == root_token.token_id
+
+
+@pytest.mark.asyncio
+async def test_token_restored_even_on_error(
+    _set_token: ContextToken, root_token: ContextToken
+) -> None:
+    """An execution error propagates while restoring the caller token."""
+
+    async def failing_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
+        _ = state, config
+        raise RuntimeError("boom")
+
+    secure = make_secure_node("crash_test", failing_node, requires_llm=False)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        await secure(require_graph_state({"input": "init"}), {})
+
+    current = get_current_access_token()
+    assert current is not None
+    assert current.token_id == root_token.token_id
+
+
+@pytest.mark.asyncio
+async def test_secure_node_without_runtime_project_config_attenuates_root_scope(
+    _set_token: ContextToken,
+    root_token: ContextToken,
+) -> None:
+    """Direct secure-node execution keeps the root tenant scope and identity."""
+    secure = make_secure_node(
+        "direct_scope",
+        successful_node,
+        {"allowed_tenants": ["default"]},
+        requires_llm=False,
+    )
+
+    result = await secure(require_graph_state({"input": "init"}), {})
+
+    captured = result["captured_token"]
+    assert isinstance(captured, ContextToken)
+    assert captured.allowed_tenants == root_token.allowed_tenants
+    assert captured.user_id == root_token.user_id
+    assert captured.agent_id == "node:direct_scope"
+
+
+@pytest.mark.parametrize("state_token_key", ["__token__", "access_token"])
+def test_tenant_scope_ignores_forged_graph_state_admin_token(
+    _set_token: ContextToken,
+    state_token_key: str,
+) -> None:
+    """Only the current verified context may constrain a configured node scope."""
+    assert resolve_node_effective_tenants(
+        tenant_scope_state(state_token_key=state_token_key),
+        "worker",
+        node_spec={"allowed_tenants": ["default", "forged"]},
+    ) == ("default",)
+
+
+def test_tenant_scope_rejects_forged_graph_state_without_current_authority() -> None:
+    """A GraphState token is data, never an authorization fallback."""
+    with pytest.raises(SecurityError, match="No access token in execution context"):
+        resolve_node_effective_tenants(
+            tenant_scope_state(state_token_key="__token__"),
+            "worker",
+            node_spec={"allowed_tenants": ["default", "forged"]},
+        )
+
+
+def test_tenant_scope_accepts_explicit_verified_token_without_current_context(
+    root_token: ContextToken,
+) -> None:
+    """Verified callers may provide their token explicitly without a ContextVar."""
+    assert resolve_node_effective_tenants(
+        tenant_scope_state(state_token_key="access_token"),
+        "worker",
+        token=root_token,
+        node_spec={"allowed_tenants": ["default", "forged"]},
+    ) == ("default",)
+
+
+@pytest.mark.asyncio
+async def test_secure_node_attenuates_llm_and_tool_context(_set_token: ContextToken) -> None:
+    """The public wrapper grants only requested LLM and tool capabilities."""
+    secure = make_secure_node(
+        "planner_tool",
+        successful_node,
+        {"model_secret_ref": "planner/model"},
+        execute_tools=["medical_sql"],
+    )
+
+    result = await secure(require_graph_state({"input": "init"}), {})
+
+    captured = result["captured_token"]
+    assert isinstance(captured, ContextToken)
+    assert captured.has_permission("shield:secrets:read")
+    assert captured.has_permission("tool:medical_sql")
+    assert captured.has_permission("tool:medical_sql:execute")
+    assert not captured.has_permission("router:execute")
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures(runtime_signing_backend.__name__)
+@pytest.mark.usefixtures(runtime_tenant_scope.__name__)
+async def test_secure_node_task_dag_records_superstep_attempt_correlation() -> None:
+    """A production execution caller exposes the secure-node Chronos outcome."""
+    set_core_config(
+        RouterConfig(
+            runtime_evidence_v1=True,
+            task_dag_lifecycle_v1=True,
+            task_dag_chronos=TaskDagChronosSettings(
+                max_wall_time_seconds=60,
+                max_node_attempts=4,
+                max_graph_cycles=1,
+            ),
+        )
+    )
+    capture = BrainCapture()
+
+    await run_terminal_failure(
+        await server(execution_ports(graph=CyclicBudgetGraph(failure=None), capture=capture)),
+        "execute_agent",
+    )
+
+    snapshot = capture.records[0].snapshot
+    assert snapshot.control_evidence.graph_cycles == 1
+    assert snapshot.control_evidence.node_attempts == 1
+    assert snapshot.steps[0].attempt_id is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures(runtime_signing_backend.__name__)
+@pytest.mark.usefixtures(runtime_tenant_scope.__name__)
+async def test_secure_node_censor_submits_control_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A production caller invokes Censor after the public wrapper node step."""
+
+    async def read_no_external(
+        self: RouterCensorEvidenceReader,
+        *,
+        identity: ExecutionIdentity,
+        token: ContextToken,
+        current_fault_refs: tuple[FaultRef, ...],
+        node_name: str,
+        node_attempt_id: UUID | None = None,
+    ) -> tuple[tuple[CensorFaultEvidence, ...], tuple[SynapseQEvidence, ...], ReferenceIntegrity]:
+        _ = self, identity, token, current_fault_refs, node_name, node_attempt_id
+        return (), (), "verified"
+
+    monkeypatch.setattr(RouterCensorEvidenceReader, "read", read_no_external)
+    set_core_config(
+        RouterConfig(
+            runtime_evidence_v1=True,
+            task_dag_lifecycle_v1=True,
+            verdict=VerdictSettings(mid_exec_enabled=True),
+        )
+    )
+    capture = BrainCapture()
+
+    await run_success(
+        await server(
+            execution_ports(graph=CensorGraph(failure=None), capture=capture), verdict_enabled=True
+        ),
+        "execute_agent",
+    )
+
+    snapshot = capture.records[0].snapshot
+    assert [step.kind for step in snapshot.steps] == ["node", "control"]
+    assert snapshot.steps[-1].control_action == "continue"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures(runtime_signing_backend.__name__, runtime_evidence_gate.__name__)
+async def test_cyclic_production_run_projects_one_budget_exhausted_terminal_trace() -> None:
+    set_core_config(
+        RouterConfig(
+            runtime_evidence_v1=True,
+            task_dag_lifecycle_v1=True,
+            task_dag_chronos=TaskDagChronosSettings(
+                max_wall_time_seconds=60, max_node_attempts=4, max_graph_cycles=1
+            ),
+        )
+    )
+    capture = BrainCapture()
+    await run_terminal_failure(
+        await server(execution_ports(graph=CyclicBudgetGraph(failure=None), capture=capture)),
+        "execute_agent",
+    )
+
+    snapshot = capture.records[0].snapshot
+    assert snapshot.terminal_reason is TerminalReason.BUDGET_EXHAUSTED
+    assert snapshot.control_evidence.graph_cycles == 1
+    assert snapshot.control_evidence.node_attempts == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures(runtime_signing_backend.__name__, runtime_evidence_gate.__name__)
+async def test_execute_agent_runs_router_censor_and_submits_control_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_core_config(
+        RouterConfig(
+            runtime_evidence_v1=True,
+            task_dag_lifecycle_v1=True,
+            verdict=VerdictSettings(mid_exec_enabled=True),
+        )
+    )
+    install_router_censor_brain_client(monkeypatch, RouterCensorBrainClient())
+    capture = BrainCapture()
+    await run_success(
+        await server(
+            execution_ports(graph=CensorGraph(failure=None), capture=capture), verdict_enabled=True
+        ),
+        "execute_agent",
+    )
+
+    snapshot = capture.records[0].snapshot
+    assert snapshot.terminal_reason is TerminalReason.VERIFIED_SUCCESS
+    assert [step.kind for step in snapshot.steps] == ["node", "control"]
+    assert snapshot.steps[-1].control_action == "continue"
+    assert get_active_run_recorder() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures(runtime_signing_backend.__name__, runtime_evidence_gate.__name__)
+async def test_execute_agent_retryable_failure_retries_at_secured_node_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_core_config(
+        RouterConfig(
+            runtime_evidence_v1=True,
+            task_dag_lifecycle_v1=True,
+            verdict=VerdictSettings(mid_exec_enabled=True),
+        )
+    )
+    fault_id = UUID("30000000-0000-4000-8000-000000000081")
+    install_router_censor_brain_client(
+        monkeypatch,
+        RouterCensorBrainClient(
+            cases=(make_censor_debug_case(fault_id, fault_class="infra_fault", fault_count=1),)
+        ),
+    )
+    capture = BrainCapture()
+    await run_success(
+        await server(
+            execution_ports(
+                graph=CensorRetryGraph(
+                    case_id=fault_id,
+                    occurrence_id=UUID("30000000-0000-4000-8000-000000000082"),
+                ),
+                capture=capture,
+            ),
+            verdict_enabled=True,
+        ),
+        "execute_agent",
+    )
+
+    snapshot = capture.records[0].snapshot
+    assert [step.status for step in snapshot.steps if step.kind == "node"] == [
+        "failed",
+        "succeeded",
+    ]
+    assert [step.control_action for step in snapshot.steps if step.kind == "control"] == [
+        "retry",
+        "continue",
+    ]
+    assert snapshot.control_evidence.node_attempts == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures(runtime_signing_backend.__name__, runtime_evidence_gate.__name__)
+async def test_execute_agent_repeated_fault_low_q_closes_as_replan_requested(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_core_config(
+        RouterConfig(
+            runtime_evidence_v1=True,
+            task_dag_lifecycle_v1=True,
+            verdict=VerdictSettings(mid_exec_enabled=True, stagnation_window=2),
+        )
+    )
+    fault_id = UUID("30000000-0000-4000-8000-000000000091")
+    synapse_id = UUID("30000000-0000-4000-8000-000000000092")
+    install_router_censor_brain_client(
+        monkeypatch,
+        RouterCensorBrainClient(
+            cases=(make_censor_debug_case(fault_id, fault_class="agent_fault", fault_count=3),),
+            synapses=(
+                SynapseRecord(
+                    id=str(synapse_id),
+                    graph_name="project:project-1:graph-1",
+                    node_name="worker",
+                    q_composite=0.1,
+                ),
+            ),
+        ),
+    )
+    capture = BrainCapture()
+    await run_terminal_failure(
+        await server(
+            execution_ports(
+                graph=CensorReplanGraph(
+                    case_id=fault_id,
+                    occurrence_id=UUID("30000000-0000-4000-8000-000000000093"),
+                ),
+                capture=capture,
+            ),
+            verdict_enabled=True,
+        ),
+        "execute_agent",
+    )
+
+    snapshot = capture.records[0].snapshot
+    assert snapshot.terminal_reason is TerminalReason.REPLAN_REQUESTED
+    assert snapshot.steps[-1].control_action == "request_replan"
+    assert snapshot.steps[-1].replan_request is not None
+    assert snapshot.steps[-1].replan_request.stalled_task_ids == ("worker",)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures(_enable_post_node_recording.__name__)
+async def test_secure_node_submits_success_observation(
+    _set_token: ContextToken,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The wrapper submits successful node observation through the Brain boundary."""
+    client = RecordingBrainClient()
+    install_brain_client(monkeypatch, client)
+    secure = make_secure_node("worker", successful_node, requires_llm=False)
+
+    await secure(recording_state(), {})
+
+    assert client.calls[0]["action_type"] == "node_execution"
+    action_data = client.calls[0]["action_data"]
+    assert isinstance(action_data, dict)
+    assert action_data == {
+        "success": True,
+        "duration_ms": action_data["duration_ms"],
+        "result_keys": ["captured_token"],
+        "error_type": None,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures(_enable_post_node_recording.__name__)
+async def test_secure_node_submits_failure_observation_without_masking_error(
+    _set_token: ContextToken,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The wrapper records the node error then preserves its public exception."""
+
+    async def failing_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
+        _ = state, config
         raise ValueError("bad tool output")
 
-    async def _capture(
-        observation: NodeExecutionObservation,
-        *,
-        access_token: ContextToken,
-    ) -> None:
-        recorded.append(observation)
-
-    monkeypatch.setattr(
-        "contextunity.router.cortex.secure_node.record_node_execution_observation",
-        _capture,
-    )
-    secure = make_secure_node("worker_node", _failing_node, requires_llm=False)
+    client = RecordingBrainClient()
+    install_brain_client(monkeypatch, client)
+    secure = make_secure_node("worker", failing_node, requires_llm=False)
 
     with pytest.raises(ValueError, match="bad tool output"):
-        await secure({"tenant_id": "default", "metadata": {}}, {})
+        await secure(recording_state(), {})
 
-    observation = recorded[0]
-    assert observation["action_data"]["success"] is False
-    assert observation["action_data"]["error_type"] == "ValueError"
-    assert observation["fault_class"] == "agent_fault"
-
-
-@pytest.mark.asyncio
-async def test_post_node_recording_failure_does_not_mask_node_result(
-    _set_token,
-    _enable_post_node_recording,
-    monkeypatch,
-):
-    async def _broken_recorder(
-        observation: NodeExecutionObservation,
-        *,
-        access_token: ContextToken,
-    ) -> None:
-        raise RuntimeError("brain unavailable")
-
-    monkeypatch.setattr(
-        "contextunity.router.cortex.secure_node.record_node_execution_observation",
-        _broken_recorder,
-    )
-    secure = make_secure_node("worker_node", _sync_node, requires_llm=False)
-
-    result = await secure({"tenant_id": "default", "metadata": {}}, {})
-
-    assert result["result"] == "ok"
-
-
-# ── 11. Default Parameter Mutation Killers ────────────────────────────────
+    action_data = client.calls[0]["action_data"]
+    assert isinstance(action_data, dict)
+    assert action_data["success"] is False
+    assert action_data["error_type"] == "ValueError"
 
 
 @pytest.mark.asyncio
-async def test_default_requires_llm_grants_shield_scopes(_set_token):
-    """Default requires_llm=True (no explicit kwarg) grants shield:secrets:read when secret_ref is provided.
+@pytest.mark.usefixtures(_enable_post_node_recording.__name__)
+async def test_secure_node_recorder_failure_does_not_mask_node_result(
+    _set_token: ContextToken,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unavailable external recorder cannot mask a successful node result."""
+    client = RecordingBrainClient(failure=ConnectionError("brain unavailable"))
+    install_brain_client(monkeypatch, client)
+    secure = make_secure_node("worker", successful_node, requires_llm=False)
 
-    Kills mutant: requires_llm: bool = True → False.
-    """
+    result = await secure(recording_state(), {})
+
+    assert isinstance(result["captured_token"], ContextToken)
+    assert len(client.calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures(_enable_post_node_recording.__name__)
+async def test_secure_node_recorder_failure_does_not_mask_node_exception(
+    _set_token: ContextToken,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unavailable external recorder cannot replace the node exception."""
+
+    async def failing_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
+        _ = state, config
+        raise ValueError("bad tool output")
+
+    client = RecordingBrainClient(failure=ConnectionError("brain unavailable"))
+    install_brain_client(monkeypatch, client)
+    secure = make_secure_node("worker", failing_node, requires_llm=False)
+
+    with pytest.raises(ValueError, match="bad tool output"):
+        await secure(recording_state(), {})
+
+    assert len(client.calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pii_masking", [True, False])
+async def test_secure_node_records_pii_provenance_only_when_enabled(
+    _set_token: ContextToken, pii_masking: bool
+) -> None:
+    """PII provenance follows the wrapper configuration without private PII patches."""
     secure = make_secure_node(
-        "default_llm_node",
-        _sync_node,
-        {"model_secret_ref": "some-key"},
-        # NOTE: requires_llm NOT passed — uses default True
-    )
-
-    result = await secure({"state": "init"}, {})
-
-    captured: ContextToken = result["__captured_token__"]
-    assert captured.has_permission("shield:secrets:read"), (
-        "Default requires_llm=True must grant shield scopes when model_secret_ref is set"
-    )
-
-
-@pytest.mark.asyncio
-async def test_default_pass_through_false_does_attenuation(_set_token, root_token):
-    """Default pass_through_token=False (no explicit kwarg) does capability stripping.
-
-    Kills mutant: pass_through_token: bool = False → True.
-    """
-    secure = make_secure_node(
-        "stripped_node",
-        _sync_node,
-        requires_llm=False,
-        service_scopes=["brain:search"],
-        # NOTE: pass_through_token NOT passed — uses default False
-    )
-
-    result = await secure({"state": "init"}, {})
-
-    captured: ContextToken = result["__captured_token__"]
-    # Attenuated token should have ONLY brain:search, not the full root set
-    assert captured.has_permission("brain:search")
-    assert not captured.has_permission("router:execute"), (
-        "Default pass_through=False must strip permissions not requested by node"
-    )
-
-
-# ── 12. Provenance Flag Inversion ─────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_provenance_privacy_pii_applied(_set_token):
-    """privacy:pii_applied provenance recorded when PII masking is active.
-
-    PII masking is always-on by default in Router privacy.
-    """
-    from unittest.mock import patch
-
-    secure = make_secure_node(
-        "pii_prov_node",
-        _sync_node,
-        {"pii_masking": True},
+        "pii_provenance",
+        successful_node,
+        {"pii_masking": pii_masking},
         requires_llm=False,
     )
 
-    state = {
-        "state": "init",
-        "metadata": {"project_config": {}},
-    }
+    await secure(require_graph_state({"input": "init", "metadata": {}}), {})
 
-    with (
-        patch("contextunity.router.cortex.secure_node.dispatch_custom_event"),
-        patch("contextunity.router.cortex.utils.pii.PiiSession._create_anonymizer"),
-    ):
-        await secure(state, {})
-
-    history = get_accumulated_provenance()
-    assert "privacy:pii_applied" in history, (
-        "PII provenance must always be recorded when pii_masking=True"
-    )
+    assert ("privacy:pii_applied" in get_accumulated_provenance()) is pii_masking
 
 
-@pytest.mark.asyncio
-async def test_provenance_no_pii_when_explicitly_disabled(_set_token):
-    """privacy:pii_applied NOT recorded when pii_masking explicitly False."""
-    secure = make_secure_node(
-        "no_pii_prov",
-        _sync_node,
-        {"pii_masking": False},
-        requires_llm=False,
-    )
-
-    state = {
-        "state": "init",
-        "metadata": {"project_config": {}},
-    }
-
-    await secure(state, {})
-
-    history = get_accumulated_provenance()
-    assert "privacy:pii_applied" not in history, (
-        "PII provenance must NOT appear when pii_masking is explicitly disabled"
-    )
+pytestmark = pytest.mark.ordinary

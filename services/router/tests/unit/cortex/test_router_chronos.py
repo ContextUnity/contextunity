@@ -56,6 +56,16 @@ def test_chronos_records_resolved_start_and_schedule_eligibility() -> None:
     cycle_id = chronos.begin_graph_cycle(superstep=0)
     assert cycle_id is not None
     assert chronos.begin_graph_cycle(superstep=0) is None
+    same_run_chronos = RouterChronos(
+        run_id=RUN_ID,
+        max_wall_time_seconds=10,
+        max_node_attempts=2,
+        max_graph_cycles=2,
+        recorder=_recorder(),
+        clock=_Clock(),
+    )
+    assert same_run_chronos.begin_graph_cycle(superstep=0) == cycle_id
+    assert chronos.begin_graph_cycle(superstep=1) != cycle_id
     chronos.begin_node_attempt()
 
     snapshot = recorder.control_snapshot()
@@ -66,6 +76,41 @@ def test_chronos_records_resolved_start_and_schedule_eligibility() -> None:
     assert tuple(decision.sequence for decision in snapshot.chronos_decisions) == (0, 1)
     assert snapshot.chronos_decisions[0].run_id == RUN_ID
     assert snapshot.chronos_decisions[0].deadline_ms == 10_000
+
+
+@pytest.mark.parametrize(
+    ("max_wall_time_seconds", "max_node_attempts", "max_graph_cycles"),
+    ((0.0, 1, 1), (1.0, 0, 1), (1.0, 1, 0)),
+)
+def test_chronos_rejects_non_positive_constructor_ceilings(
+    max_wall_time_seconds: float,
+    max_node_attempts: int,
+    max_graph_cycles: int,
+) -> None:
+    with pytest.raises(ValueError):
+        RouterChronos(
+            run_id=RUN_ID,
+            max_wall_time_seconds=max_wall_time_seconds,
+            max_node_attempts=max_node_attempts,
+            max_graph_cycles=max_graph_cycles,
+            recorder=_recorder(),
+            clock=_Clock(),
+        )
+
+
+@pytest.mark.parametrize("superstep", (-1, True))
+def test_chronos_rejects_negative_and_boolean_supersteps(superstep: int | bool) -> None:
+    chronos = RouterChronos(
+        run_id=RUN_ID,
+        max_wall_time_seconds=10,
+        max_node_attempts=2,
+        max_graph_cycles=2,
+        recorder=_recorder(),
+        clock=_Clock(),
+    )
+
+    with pytest.raises(ValueError):
+        chronos.begin_graph_cycle(superstep=superstep)
 
 
 def test_chronos_blocks_new_work_after_deadline_with_closed_evidence() -> None:
@@ -130,3 +175,6 @@ def test_chronos_keeps_attempt_and_graph_cycle_budgets_distinct() -> None:
     assert cycle_recorder.control_snapshot().chronos_decisions[-1].kind == (
         "graph_cycle_budget_exhausted"
     )
+
+
+pytestmark = pytest.mark.ordinary

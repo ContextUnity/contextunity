@@ -11,7 +11,7 @@ from contextunity.router.service.stream_result import validate_stream_result
 
 def test_validate_stream_result_accepts_json_object() -> None:
     wire = validate_stream_result({"rows": [{"id": 1, "ok": True}]})
-    assert wire["rows"][0]["id"] == 1
+    assert wire == {"rows": [{"id": 1, "ok": True}]}
 
 
 def test_validate_stream_result_rejects_non_json_values() -> None:
@@ -33,3 +33,6 @@ def test_validate_stream_result_rejects_deep_nesting() -> None:
         current = inner
     with pytest.raises(ValueError, match="maximum nesting depth"):
         validate_stream_result({"tree": current})
+
+
+pytestmark = pytest.mark.ordinary

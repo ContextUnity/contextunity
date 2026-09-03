@@ -11,11 +11,28 @@ Config priority: per-node → graph-wide → Router defaults.
   dict itself is treated as the graph-wide blob.
 """
 
+import pytest
+
 from contextunity.router.cortex.compiler.node_config import NodeConfig
+from contextunity.router.cortex.compiler.types import CompilerNodeSpec, ProjectManifest
 
 
 def _nc(**kwargs: object) -> NodeConfig:
     return NodeConfig.model_validate(dict(kwargs))
+
+
+def _node(name: str, config: dict[str, object] | None = None) -> CompilerNodeSpec:
+    spec: CompilerNodeSpec = {"name": name, "type": "llm"}
+    if config is not None:
+        spec["config"] = config
+    return spec
+
+
+def _manifest(config: dict[str, object] | None = None) -> ProjectManifest:
+    manifest: ProjectManifest = {}
+    if config is not None:
+        manifest["config"] = config
+    return manifest
 
 
 # ── resolve_node_config ───────────────────────────────────────────
@@ -30,12 +47,8 @@ class TestResolveNodeConfig:
             resolve_node_config,
         )
 
-        node_spec = {
-            "name": "generator",
-            "type": "llm",
-            "config": {"temperature": 0.9, "max_tokens": 4000},
-        }
-        graph_config = {"temperature": 0.3, "max_tokens": 2000, "timeout": 120}
+        node_spec = _node("generator", {"temperature": 0.9, "max_tokens": 4000})
+        graph_config = _manifest({"temperature": 0.3, "max_tokens": 2000, "timeout": 120})
         router_defaults = _nc(temperature=0.7, max_tokens=1000, timeout=300)
 
         result = resolve_node_config(node_spec, graph_config, router_defaults)
@@ -50,8 +63,8 @@ class TestResolveNodeConfig:
             resolve_node_config,
         )
 
-        node_spec = {"name": "classifier", "type": "llm", "config": {}}
-        graph_config = {"temperature": 0.1, "timeout": 60}
+        node_spec = _node("classifier", {})
+        graph_config = _manifest({"temperature": 0.1, "timeout": 60})
         router_defaults = _nc(temperature=0.7, timeout=300, max_tokens=2000)
 
         result = resolve_node_config(node_spec, graph_config, router_defaults)
@@ -66,8 +79,8 @@ class TestResolveNodeConfig:
             resolve_node_config,
         )
 
-        node_spec = {"name": "simple", "type": "llm", "config": {}}
-        graph_config = {}
+        node_spec = _node("simple", {})
+        graph_config = _manifest()
         router_defaults = _nc(temperature=0.7, max_tokens=2000)
 
         result = resolve_node_config(node_spec, graph_config, router_defaults)
@@ -82,8 +95,8 @@ class TestResolveNodeConfig:
         )
 
         result = resolve_node_config(
-            {"name": "bare", "type": "llm", "config": {}},
-            {},
+            _node("bare", {}),
+            _manifest(),
             NodeConfig(),
         )
         assert result == {}
@@ -94,8 +107,8 @@ class TestResolveNodeConfig:
             resolve_node_config,
         )
 
-        node_spec = {"name": "no_config", "type": "llm"}
-        graph_config = {"temperature": 0.5}
+        node_spec = _node("no_config")
+        graph_config = _manifest({"temperature": 0.5})
         router_defaults = NodeConfig()
 
         result = resolve_node_config(node_spec, graph_config, router_defaults)
@@ -107,15 +120,11 @@ class TestResolveNodeConfig:
             resolve_node_config,
         )
 
-        node_spec = {
-            "name": "routed",
-            "type": "llm",
-            "config": {
-                "state_input_key": "user_query",
-                "state_output_key": "analysis",
-            },
-        }
-        result = resolve_node_config(node_spec, {}, NodeConfig())
+        node_spec = _node(
+            "routed",
+            {"state_input_key": "user_query", "state_output_key": "analysis"},
+        )
+        result = resolve_node_config(node_spec, _manifest(), NodeConfig())
 
         assert result["state_input_key"] == "user_query"
         assert result["state_output_key"] == "analysis"
@@ -126,7 +135,7 @@ class TestResolveNodeConfig:
             resolve_node_config,
         )
 
-        graph_config = {
+        graph_config: ProjectManifest = {
             "nodes": [],
             "edges": [],
             "max_retries": 99,
@@ -135,7 +144,7 @@ class TestResolveNodeConfig:
         router_defaults = _nc(temperature=0.5, max_tokens=1000)
 
         result = resolve_node_config(
-            {"name": "gen", "type": "llm", "config": {}},
+            _node("gen", {}),
             graph_config,
             router_defaults,
         )
@@ -151,7 +160,7 @@ class TestResolveNodeConfig:
             resolve_node_config,
         )
 
-        graph_config = {
+        graph_config: ProjectManifest = {
             "nodes": [],
             "edges": [],
             "config": {
@@ -165,7 +174,7 @@ class TestResolveNodeConfig:
         router_defaults = _nc(temperature=0.5, max_tokens=1000)
 
         result = resolve_node_config(
-            {"name": "gen", "type": "llm", "config": {}},
+            _node("gen", {}),
             graph_config,
             router_defaults,
         )
@@ -182,18 +191,17 @@ class TestResolveNodeConfig:
             resolve_node_config,
         )
 
-        graph_config = {
-            "max_retries": 2,
-            "config": {
+        graph_config = _manifest(
+            {
                 "temperature": 0.15,
                 "max_tokens": 4096,
                 "planner_prompt": "graph-only blob",
-            },
-        }
+            }
+        )
         router_defaults = _nc(temperature=0.5, max_tokens=1000)
 
         result = resolve_node_config(
-            {"name": "gen", "type": "llm", "config": {}},
+            _node("gen", {}),
             graph_config,
             router_defaults,
         )
@@ -218,20 +226,20 @@ class TestResolveModel:
 
         result = resolve_model(
             node_spec={"model": "anthropic/claude-sonnet-4-20250514"},
-            graph_config={"default_model": "openai/gpt-5-mini"},
+            graph_config={"model": "openai/gpt-5-mini"},
             router_defaults=_nc(default_model="openai/gpt-4o"),
         )
         assert result == "anthropic/claude-sonnet-4-20250514"
 
-    def test_graph_default_model_fallback(self):
-        """Falls back to graph-wide default_model when node omits model."""
+    def test_graph_model_fallback(self):
+        """Falls back to graph manifest model when node omits model."""
         from contextunity.router.cortex.compiler.config_resolver import (
             resolve_model,
         )
 
         result = resolve_model(
             node_spec={"name": "no_model"},
-            graph_config={"default_model": "openai/gpt-5-mini"},
+            graph_config={"model": "openai/gpt-5-mini"},
             router_defaults=NodeConfig(),
         )
         assert result == "openai/gpt-5-mini"
@@ -272,19 +280,19 @@ class TestResolveModelSecretRef:
 
         result = resolve_model_secret_ref(
             node_spec={"model_secret_ref": "NODE_KEY"},
-            graph_config={"default_model_secret_ref": "GRAPH_KEY"},
+            graph_config={"model_secret_ref": "GRAPH_KEY"},
             router_defaults=_nc(default_model_secret_ref="ROUTER_KEY"),
         )
         assert result == "NODE_KEY"
 
-    def test_graph_default_secret_ref_fallback(self):
+    def test_graph_secret_ref_fallback(self):
         from contextunity.router.cortex.compiler.config_resolver import (
             resolve_model_secret_ref,
         )
 
         result = resolve_model_secret_ref(
             node_spec={},
-            graph_config={"default_model_secret_ref": "GRAPH_KEY"},
+            graph_config={"model_secret_ref": "GRAPH_KEY"},
             router_defaults=NodeConfig(),
         )
         assert result == "GRAPH_KEY"
@@ -326,3 +334,6 @@ class TestGetRouterDefaults:
 
         defaults = get_router_defaults()
         assert isinstance(defaults, NodeConfig)
+
+
+pytestmark = pytest.mark.ordinary

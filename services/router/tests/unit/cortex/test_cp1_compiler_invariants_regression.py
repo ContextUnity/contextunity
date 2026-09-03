@@ -1,351 +1,287 @@
-"""Regression: memory-system work (Blackboard, PassByRef, etc.) must never
-weaken the graph compiler's core security/telemetry contract.
-
-Covers the following invariants in one place so a Blackboard-focused change
-trips a single, obviously-named test file:
-
-1. Every compiled node — including the Blackboard platform tool nodes — is
-   wrapped by `make_secure_node()`.
-2. Registration still rejects root-level `tools` (superseded by graph-scoped
-   `federated_tools`) — full end-to-end coverage already lives in
-   `services/router/tests/manifest/test_registration_push.py::test_register_manifest_rejects_root_tools`;
-   this file adds a direct, lightweight assertion of the same invariant.
-3. `tool_result` telemetry carries `status`, `duration_ms`, `tool_kind`,
-   `tool_binding`, and a stable `{code, message, retryable}` error envelope.
-4. `apiVersion: contextunity/v1alpha8` is accepted; unknown versions fail closed.
-"""
+"""Compiler security, telemetry, and manifest compatibility regressions."""
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from operator import methodcaller
+from typing import Protocol, TypeGuard, runtime_checkable
 
+import grpc
 import pytest
+from contextunity.core import ContextUnit, contextunit_pb2, router_pb2_grpc
+from contextunity.core.exceptions import PlatformServiceError, SecurityError
+from contextunity.core.manifest.models import ContextUnityProject
 from contextunity.core.tokens import ContextToken
+from contextunity.core.types import ContextUnitPayload, is_object_dict
+from langchain_core.runnables import RunnableLambda
+from pydantic import ValidationError
 
-from contextunity.router.cortex.compiler.node_executors.platform import make_platform_node
-
-
-def _blackboard_nodes_and_edges() -> tuple[list[dict], list[dict]]:
-    """Two `type: tool` nodes bound to the Blackboard platform tools."""
-    return (
-        [
-            {
-                "name": "write_intermediate",
-                "type": "tool",
-                "tool_binding": "platform:brain_blackboard_write",
-                "config": {
-                    "tool_config": {"scope_path": "contextmed.phase1.run", "ttl_seconds": 900}
-                },
-            },
-            {
-                "name": "read_intermediate",
-                "type": "tool",
-                "tool_binding": "platform:brain_blackboard_read",
-                "config": {"tool_config": {"ids": []}},
-            },
-        ],
-        [
-            {"from_node": "__start__", "to_node": "write_intermediate"},
-            {"from_node": "write_intermediate", "to_node": "read_intermediate"},
-            {"from_node": "read_intermediate", "to_node": "__end__"},
-        ],
-    )
+from contextunity.router.core.exceptions import RouterGraphBuilderError
+from contextunity.router.cortex.compiler.node_executors.telemetry import tool_telemetry
+from contextunity.router.cortex.compiler.types import (
+    CompilerEdgeSpec,
+    CompilerNodeSpec,
+    NodeMeta,
+    ProjectManifest,
+)
+from contextunity.router.cortex.events import BrainEvent
+from contextunity.router.cortex.types import GraphState
 
 
-class TestBlackboardNodesAreSecureWrapped:
-    """1.1 — every compiled node is wrapped by make_secure_node(), no exceptions."""
+@runtime_checkable
+class _CompiledGraph(Protocol):
+    async def ainvoke(self, state: GraphState) -> object: ...
 
-    @patch("contextunity.router.cortex.secure_node.make_secure_node")
-    def test_both_blackboard_nodes_wrapped(self, mock_secure):
-        from contextunity.router.cortex.compiler.builder import build_local_graph
 
-        mock_secure.side_effect = lambda name, fn, spec=None, **kwargs: fn
-        nodes, edges = _blackboard_nodes_and_edges()
+def _is_compiled_graph(value: object) -> TypeGuard[_CompiledGraph]:
+    return isinstance(value, _CompiledGraph)
 
-        build_local_graph(nodes, edges, {"services": {"brain": {"enabled": True}}})
 
-        wrapped_names = {call.args[0] for call in mock_secure.call_args_list}
-        assert {"write_intermediate", "read_intermediate"} <= wrapped_names
+def _blackboard_nodes_and_edges() -> tuple[list[CompilerNodeSpec], list[CompilerEdgeSpec]]:
+    """Return a typed Blackboard write/read topology."""
+    nodes: list[CompilerNodeSpec] = [
+        {
+            "name": "write_intermediate",
+            "type": "tool",
+            "tool_binding": "platform:brain_blackboard_write",
+            "config": {"tool_config": {"scope_path": "contextmed.phase1.run", "ttl_seconds": 900}},
+        },
+        {
+            "name": "read_intermediate",
+            "type": "tool",
+            "tool_binding": "platform:brain_blackboard_read",
+            "config": {"tool_config": {"ids": []}},
+        },
+    ]
+    edges: list[CompilerEdgeSpec] = [
+        {"from_node": "__start__", "to_node": "write_intermediate"},
+        {"from_node": "write_intermediate", "to_node": "read_intermediate"},
+        {"from_node": "read_intermediate", "to_node": "__end__"},
+    ]
+    return nodes, edges
 
-    @patch("contextunity.router.cortex.secure_node.make_secure_node")
-    def test_wrapped_nodes_carry_resolved_platform_binding(self, mock_secure):
-        """The resolved node spec passed to make_secure_node must resolve the
-        `platform:` prefix into tool_kind='platform' and the bare tool name."""
-        from contextunity.router.cortex.compiler.builder import build_local_graph
 
-        mock_secure.side_effect = lambda name, fn, spec=None, **kwargs: fn
-        nodes, edges = _blackboard_nodes_and_edges()
+def _brain_manifest() -> ProjectManifest:
+    return {"services": {"brain": {"enabled": True}}}
 
-        build_local_graph(nodes, edges, {"services": {"brain": {"enabled": True}}})
 
-        write_call = next(
-            call for call in mock_secure.call_args_list if call.args[0] == "write_intermediate"
-        )
-        resolved_spec = write_call.args[2]
-        assert resolved_spec["tool_kind"] == "platform"
-        assert resolved_spec["tool_name"] == "brain_blackboard_write"
-        assert resolved_spec["tool_binding"] == "platform:brain_blackboard_write"
-        # requires_llm=False is required for platform tool nodes (compiler_builder.py)
-        assert write_call.kwargs.get("requires_llm") is False
+@asynccontextmanager
+async def _public_router_address() -> AsyncGenerator[str]:
+    """Run the production router service behind its public grpc method."""
+    from contextunity.router.service.dispatcher_service import DispatcherService
 
-    @patch("contextunity.router.cortex.secure_node.make_secure_node")
-    def test_unknown_platform_tool_prefix_rejected(self, mock_secure):
-        """Regression guard: an unregistered tool_binding must still fail closed."""
-        from contextunity.router.core.exceptions import RouterGraphBuilderError
-        from contextunity.router.cortex.compiler.builder import build_local_graph
+    server = grpc.aio.server()
+    router_pb2_grpc.add_RouterServiceServicer_to_server(DispatcherService(), server)
+    port = server.add_insecure_port("127.0.0.1:0")
+    await server.start()
+    try:
+        yield f"127.0.0.1:{port}"
+    finally:
+        await server.stop(0)
 
-        mock_secure.side_effect = lambda name, fn, spec=None, **kwargs: fn
-        nodes = [
-            {
-                "name": "bogus",
-                "type": "tool",
-                "tool_binding": "platform:does_not_exist",
+
+def _root_tools_bundle() -> ContextUnitPayload:
+    return {
+        "project_id": "tenant_a",
+        "allowed_tenants": ["tenant_a"],
+        "tools": [],
+        "default_graph": "main",
+        "graph": {
+            "main": {
+                "nodes": [{"name": "process", "type": "llm", "model": "openai/gpt-5-mini"}],
+                "edges": [
+                    {"from_node": "__start__", "to_node": "process"},
+                    {"from_node": "process", "to_node": "__end__"},
+                ],
             }
+        },
+    }
+
+
+def _graph_state() -> GraphState:
+    token = ContextToken(
+        token_id="cp1-regression",
+        user_id="test-user",
+        allowed_tenants=("test_tenant",),
+        permissions=("memory:read", "memory:write"),
+    )
+    return {
+        "messages": [],
+        "metadata": {},
+        "tenant_id": "test_tenant",
+        "session_id": "test-session",
+        "platform": "test",
+        "access_token": token,
+        "iteration": 0,
+        "max_iterations": 1,
+        "allowed_tools": [],
+        "denied_tools": [],
+        "trace_id": None,
+        "_start_ts": 0.0,
+        "final_output": {},
+        "structured_output": "",
+        "intermediate_results": {},
+        "_last_node": "",
+        "_raw_output": "",
+        "dynamic": {},
+        "__token__": token,
+    }
+
+
+async def _stream_tool_result_payloads(
+    operation: Callable[[], Awaitable[object]],
+    observed: list[dict[str, object]],
+) -> object:
+    """Observe tool telemetry through LangChain's public custom-event stream."""
+    node_meta: NodeMeta = {"source": "platform_registry"}
+
+    async def invoke(_: object) -> object:
+        return await tool_telemetry(
+            node_name="write_intermediate",
+            tool_binding="platform:brain_blackboard_write",
+            tool_kind="platform",
+            node_meta=node_meta,
+            state=_graph_state(),
+            execute_fn=operation,
+        )
+
+    async for event in RunnableLambda(invoke).astream_events({}, version="v2"):
+        if event["event"] != "on_custom_event" or event["name"] != "brain_event":
+            continue
+        data = event["data"]
+        if not is_object_dict(data):
+            continue
+        brain_event = data.get("event")
+        if isinstance(brain_event, BrainEvent) and is_object_dict(brain_event.data):
+            observed.append(brain_event.data)
+    return None
+
+
+class TestBlackboardCompilerSecurity:
+    """Compiled Blackboard graphs retain secure execution at their public seam."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.ordinary
+    async def test_compiled_blackboard_graph_rejects_execution_without_active_token(self) -> None:
+        from contextunity.router.cortex.compiler.builder import build_local_graph
+
+        nodes, edges = _blackboard_nodes_and_edges()
+        compile_graph = methodcaller("compile")
+        compiled_graph: object = compile_graph(build_local_graph(nodes, edges, _brain_manifest()))
+        assert _is_compiled_graph(compiled_graph)
+
+        with pytest.raises(SecurityError):
+            await compiled_graph.ainvoke(_graph_state())
+
+    @pytest.mark.ordinary
+    def test_unknown_platform_binding_fails_closed(self) -> None:
+        from contextunity.router.cortex.compiler.builder import build_local_graph
+
+        nodes: list[CompilerNodeSpec] = [
+            {"name": "bogus", "type": "tool", "tool_binding": "platform:does_not_exist"}
         ]
-        edges = [
+        edges: list[CompilerEdgeSpec] = [
             {"from_node": "__start__", "to_node": "bogus"},
             {"from_node": "bogus", "to_node": "__end__"},
         ]
+
         with pytest.raises(RouterGraphBuilderError):
-            build_local_graph(nodes, edges, {"services": {"brain": {"enabled": True}}})
-
-
-class TestRootLevelToolsStillRejected:
-    """Graph-scoped `federated_tools` replaced root-level `tools`; the old shape
-    must keep failing closed. Full integration coverage:
-    `services/router/tests/manifest/test_registration_push.py::test_register_manifest_rejects_root_tools`.
-    """
+            build_local_graph(nodes, edges, _brain_manifest())
 
     @pytest.mark.asyncio
-    async def test_root_tools_key_rejected(self):
-        import grpc
+    @pytest.mark.inproc
+    async def test_public_register_manifest_rejects_root_tools_before_graph_compilation(
+        self,
+    ) -> None:
+        async with _public_router_address() as address:
+            async with grpc.aio.insecure_channel(address) as channel:
+                register = channel.unary_unary(
+                    "/contextunity.router.RouterService/RegisterManifest",
+                    request_serializer=contextunit_pb2.ContextUnit.SerializeToString,
+                    response_deserializer=contextunit_pb2.ContextUnit.FromString,
+                )
+                request = ContextUnit(payload={"bundle": _root_tools_bundle()}).to_protobuf(
+                    contextunit_pb2
+                )
+                with pytest.raises(grpc.aio.AioRpcError) as error:
+                    await register(request)
 
-        from contextunity.router.service.mixins.registration import RegistrationMixin
-
-        class _StubGrpcContext:
-            def invocation_metadata(self):
-                return ()
-
-            def set_trailing_metadata(self, metadata):
-                _ = metadata
-
-            async def abort(self, code, details):
-                _ = code, details
-
-            def set_code(self, code):
-                self._code = code
-
-            def set_details(self, details):
-                self._details = details
-
-        class _DummyService(RegistrationMixin):
-            def __init__(self):
-                self._project_tools = {}
-                self._project_graphs = {}
-                self._project_configs = {}
-                self._project_router_callbacks = {}
-
-            async def _persist_registration(self, pid, bundle):
-                pass
-
-            async def _persist_registration_atomic(self, pid, bundle, *, manifest_hash):
-                _ = pid, bundle, manifest_hash
-
-            async def _check_manifest_hash(self, pid, h):
-                return False
-
-            async def _save_manifest_hash(self, pid, h):
-                pass
-
-            def _register_graph(self, pid, config, **kwargs):
-                self._project_graphs[pid] = config.name
-                return config.name
-
-        bad_bundle = {
-            "project_id": "tenant_a",
-            "allowed_tenants": ["tenant_a"],
-            "tools": [],
-            "default_graph": "my_graph",
-            "graph": {
-                "my_graph": {
-                    "nodes": [{"name": "process", "type": "llm", "model": "openai/gpt-5-mini"}],
-                    "edges": [
-                        {"from_node": "__start__", "to_node": "process"},
-                        {"from_node": "process", "to_node": "__end__"},
-                    ],
-                }
-            },
-        }
-        mock_unit = MagicMock()
-        mock_unit.payload = {"bundle": bad_bundle}
-        mock_unit.trace_id = __import__("uuid").uuid4()
-        from contextunity.core import SecurityScopes
-
-        mock_unit.security = SecurityScopes(write=["tools:register:tenant_a"])
-
-        service = _DummyService()
-        mock_context = _StubGrpcContext()
-
-        with (
-            patch(
-                "contextunity.router.service.mixins.registration.parse_unit",
-                return_value=mock_unit,
-            ),
-            patch(
-                "contextunity.core.token_utils.verify_token_string",
-                return_value=ContextToken(
-                    token_id="t",
-                    permissions=("tools:register:tenant_a",),
-                    allowed_tenants=("tenant_a",),
-                ),
-            ),
-        ):
-            await service.RegisterManifest(MagicMock(), mock_context)
-
-        assert mock_context._code == grpc.StatusCode.PERMISSION_DENIED
+        assert error.value.code() is grpc.StatusCode.PERMISSION_DENIED
 
 
 class TestToolResultTelemetryShape:
-    """1.1 — tool_result telemetry has a stable shape for Blackboard tool nodes."""
-
-    def _node_spec(self, *, tool_binding: str = "brain_blackboard_write") -> dict:
-        return {
-            "name": "write_intermediate",
-            "type": "tool",
-            "tool_binding": tool_binding,
-            "tool_name": tool_binding,
-            "tool_kind": "platform",
-            "meta": {"handler": tool_binding, "source": "platform_registry"},
-            "config": {},
-        }
-
-    def _state(self) -> dict:
-        return {
-            "tenant_id": "test_tenant",
-            "messages": [],
-            "__token__": ContextToken(
-                token_id="cp1-regression",
-                user_id="test-user",
-                allowed_tenants=("test_tenant",),
-                permissions=("memory:read", "memory:write"),
-            ),
-            "metadata": {"project_id": "test_project"},
-        }
+    """LangChain's public event stream exposes stable tool telemetry envelopes."""
 
     @pytest.mark.asyncio
-    async def test_success_payload_has_required_fields(self):
-        mock_registry = MagicMock()
-        mock_registration = MagicMock()
-        mock_registration.executor = AsyncMock(return_value={"id": "bb-1"})
-        mock_registry.get.return_value = mock_registration
-        mock_registry.validate_config.return_value = {}
+    @pytest.mark.ordinary
+    async def test_success_payload_has_required_fields(self) -> None:
+        observed: list[dict[str, object]] = []
 
-        dispatched: list[tuple[str, dict]] = []
+        async def execute() -> dict[str, str]:
+            return {"id": "bb-1"}
 
-        with (
-            patch(
-                "contextunity.router.cortex.compiler.node_executors.platform._get_platform_registry",
-                return_value=mock_registry,
-            ),
-            patch(
-                "contextunity.router.cortex.compiler.node_executors.telemetry.dispatch_custom_event",
-                side_effect=lambda name, data: dispatched.append((name, data)),
-            ),
-        ):
-            executor = make_platform_node(self._node_spec(), {})
-            await executor(self._state(), {})
+        result = await _stream_tool_result_payloads(execute, observed)
 
-        events = [d for _, d in dispatched if d.get("event", {}).type == "tool_result"]
-        assert len(events) == 1
-        payload = events[0]["event"].data
-        for key in ("status", "duration_ms", "tool_kind", "tool_binding"):
-            assert key in payload, f"tool_result payload missing '{key}'"
+        assert result is None
+        assert len(observed) == 1
+        payload = observed[0]
         assert payload["status"] == "ok"
-        assert payload["tool_kind"] == "platform"
-        assert payload["tool_binding"] == "brain_blackboard_write"
         assert isinstance(payload["duration_ms"], int)
+        assert payload["tool_kind"] == "platform"
+        assert payload["tool_binding"] == "platform:brain_blackboard_write"
         assert payload["error"] is None
 
     @pytest.mark.asyncio
-    async def test_error_payload_has_stable_envelope(self):
-        from contextunity.core.exceptions import PlatformServiceError
+    @pytest.mark.ordinary
+    async def test_error_payload_has_stable_envelope(self) -> None:
+        observed: list[dict[str, object]] = []
 
-        mock_registry = MagicMock()
-        mock_registration = MagicMock()
-        mock_registration.executor = AsyncMock(
-            side_effect=PlatformServiceError(message="Blackboard write failed")
-        )
-        mock_registry.get.return_value = mock_registration
-        mock_registry.validate_config.return_value = {}
+        async def execute() -> None:
+            raise PlatformServiceError(message="Blackboard write failed")
 
-        dispatched: list[tuple[str, dict]] = []
+        with pytest.raises(PlatformServiceError):
+            await _stream_tool_result_payloads(execute, observed)
 
-        with (
-            patch(
-                "contextunity.router.cortex.compiler.node_executors.platform._get_platform_registry",
-                return_value=mock_registry,
-            ),
-            patch(
-                "contextunity.router.cortex.compiler.node_executors.telemetry.dispatch_custom_event",
-                side_effect=lambda name, data: dispatched.append((name, data)),
-            ),
-            pytest.raises(PlatformServiceError),
-        ):
-            executor = make_platform_node(self._node_spec(), {})
-            await executor(self._state(), {})
-
-        events = [d for _, d in dispatched if d.get("event", {}).type == "tool_result"]
-        assert len(events) == 1
-        payload = events[0]["event"].data
-        assert payload["status"] == "error"
+        assert len(observed) == 1
+        payload = observed[0]
         error = payload["error"]
-        assert error is not None
-        for key in ("code", "message", "retryable"):
-            assert key in error, f"error envelope missing '{key}'"
-        assert error["code"] == "platform_service_error"
-        assert error["retryable"] is False
+        assert is_object_dict(error)
+        assert payload["status"] == "error"
+        assert error == {
+            "code": "platform_service_error",
+            "message": "A platform service error occurred.",
+            "retryable": False,
+        }
 
 
 class TestManifestApiVersionFailClosed:
-    """apiVersion: contextunity/v1alpha8 is accepted; unknown versions fail closed."""
+    """The public manifest model accepts only the supported API version."""
 
-    def test_v1alpha8_accepted(self):
-        from contextunity.core.manifest.models import ContextUnityProject
+    @pytest.mark.ordinary
+    def test_v1alpha8_accepted(self) -> None:
+        project = ContextUnityProject.model_validate(_manifest_data("contextunity/v1alpha8"))
 
-        manifest_data = {
-            "apiVersion": "contextunity/v1alpha8",
-            "kind": "ContextUnityProject",
-            "project": {"id": "test", "name": "Test"},
-            "services": {"router": {"enabled": True}},
-            "router": {
-                "graph": {"main": {"template": "yaml:retrieval_augmented"}},
-                "config": {
-                    "policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
-                },
-            },
-        }
-        project = ContextUnityProject.model_validate(manifest_data)
         assert project.apiVersion == "contextunity/v1alpha8"
 
     @pytest.mark.parametrize(
         "bad_version",
         ["contextunity/v1alpha7", "contextunity/v1alpha6", "contextunity/v2", "bogus"],
     )
-    def test_unknown_apiversion_fails_closed(self, bad_version):
-        import pydantic
-        from contextunity.core.manifest.models import ContextUnityProject
+    @pytest.mark.ordinary
+    def test_unknown_apiversion_fails_closed(self, bad_version: str) -> None:
+        with pytest.raises(ValidationError):
+            ContextUnityProject.model_validate(_manifest_data(bad_version))
 
-        manifest_data = {
-            "apiVersion": bad_version,
-            "kind": "ContextUnityProject",
-            "project": {"id": "test", "name": "Test"},
-            "services": {"router": {"enabled": True}},
-            "router": {
-                "graph": {"main": {"template": "yaml:retrieval_augmented"}},
-                "config": {
-                    "policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
-                },
-            },
-        }
-        with pytest.raises(pydantic.ValidationError):
-            ContextUnityProject.model_validate(manifest_data)
+
+def _manifest_data(api_version: str) -> dict[str, object]:
+    return {
+        "apiVersion": api_version,
+        "kind": "ContextUnityProject",
+        "project": {"id": "test", "name": "Test"},
+        "services": {"router": {"enabled": True}},
+        "router": {
+            "graph": {"main": {"template": "yaml:retrieval_augmented"}},
+            "config": {"policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}}},
+        },
+    }

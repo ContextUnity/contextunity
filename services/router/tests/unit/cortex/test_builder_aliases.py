@@ -1,5 +1,7 @@
 """Tests for Phase 6.8 template aliasing."""
 
+import pytest
+
 from contextunity.router.cortex.compiler.builder import build_from_template
 
 
@@ -17,3 +19,6 @@ def test_alias_sql_analytics():
     graph = build_from_template("sql_analytics")
     assert graph is not None
     assert "plan" in graph.nodes
+
+
+pytestmark = pytest.mark.ordinary

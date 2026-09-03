@@ -133,3 +133,6 @@ def test_task_dag_chronos_limits_are_bounded_c0_values(
     assert resolved.max_wall_time_seconds == 2.5
     assert resolved.max_node_attempts == 3
     assert resolved.max_graph_cycles == 4
+
+
+pytestmark = pytest.mark.ordinary

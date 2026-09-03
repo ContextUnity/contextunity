@@ -1,139 +1,93 @@
-"""Spawn-limit tests for subagent tools.
-
-Pins two contracts:
-1. A caller already nested MAX_SUBAGENT_DEPTH deep cannot spawn further.
-2. A (tenant, session) pair cannot exceed MAX_SPAWNS_PER_SESSION spawns.
-"""
+"""Public seam tests for sub-agent depth, tenant, and session limits."""
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from collections.abc import Generator
 
 import pytest
-from contextunity.core.tokens import ContextToken
 
-from contextunity.router.core.context import reset_current_access_token, set_current_access_token
-from contextunity.router.cortex.subagents.spawner import SubAgentSpawner
 from contextunity.router.modules.tools import subagent_tools
 
-
-@pytest.fixture(autouse=True)
-def _reset_spawn_counts():
-    subagent_tools._spawn_counts.clear()
-    yield
-    subagent_tools._spawn_counts.clear()
+from .subagent_spawn_limits_support import (
+    RecordingWorkerClient,
+    RecordingWorkerClientFactory,
+    StaticManifestGenerator,
+    access_token,
+    invoke_spawn_tool,
+    nested_token,
+    spawn_input,
+)
 
 
 @pytest.fixture
-def _mock_spawner():
-    spawner = AsyncMock()
-    spawner.spawn_subagent.return_value = "subagent-1"
-    with patch.object(subagent_tools, "_spawner", spawner):
-        yield spawner
-
-
-def _nested_token(depth: int) -> ContextToken:
-    provenance = tuple(f">subagent:worker{i}" for i in range(depth))
-    return ContextToken(
-        token_id="t",
-        permissions=("brain:read",),
-        allowed_tenants=("tenant_a",),
-        provenance=provenance,
+def worker_boundary() -> Generator[RecordingWorkerClient, None, None]:
+    worker = RecordingWorkerClient()
+    subagent_tools.configure_subagent_spawner(
+        manifest_generator=StaticManifestGenerator(),
+        worker_client_factory=RecordingWorkerClientFactory(worker),
     )
-
-
-@pytest.mark.asyncio
-async def test_spawner_uses_ambient_token_before_tenant_resolution() -> None:
-    spawner = object.__new__(SubAgentSpawner)
-    spawner.prompt_generator = AsyncMock()
-    spawner.prompt_generator.generate_manifest.return_value = "manifest"
-    send = AsyncMock()
-    token = _nested_token(0)
-    token_ref = set_current_access_token(token)
     try:
-        with patch.object(spawner, "_send_to_worker", send):
-            await spawner.spawn_subagent(
-                "parent",
-                {"description": "x"},
-                tenant_id="tenant_a",
-            )
+        yield worker
     finally:
-        reset_current_access_token(token_ref)
-
-    assert send.await_args.kwargs["token"] is token
-    assert send.await_args.kwargs["isolation_context"].tenant_id == "tenant_a"
+        subagent_tools.configure_subagent_spawner()
 
 
 @pytest.mark.asyncio
-async def test_depth_limit_refuses_deeply_nested_caller(_mock_spawner):
-    token_ref = set_current_access_token(_nested_token(subagent_tools.MAX_SUBAGENT_DEPTH))
-    try:
-        result = await subagent_tools.spawn_subagent.ainvoke(
-            {"task": {"description": "x"}, "tenant_id": "tenant_a", "session_id": "s1"}
+async def test_spawn_tool_reads_ambient_token_before_conflicting_tenant_resolution(
+    worker_boundary: RecordingWorkerClient,
+) -> None:
+    with access_token(nested_token(0, tenant_id="tenant_a")):
+        result = await invoke_spawn_tool(
+            subagent_tools.spawn_subagent,
+            spawn_input("conflicting-tenant", tenant_id="tenant_b"),
         )
-    finally:
-        reset_current_access_token(token_ref)
-    assert result["success"] is False
-    assert result["error"] == "max_depth_exceeded"
-    _mock_spawner.spawn_subagent.assert_not_called()
 
-
-@pytest.mark.asyncio
-async def test_depth_below_limit_allows_spawn(_mock_spawner):
-    token_ref = set_current_access_token(_nested_token(subagent_tools.MAX_SUBAGENT_DEPTH - 1))
-    try:
-        result = await subagent_tools.spawn_subagent.ainvoke(
-            {"task": {"description": "x"}, "tenant_id": "tenant_a", "session_id": "s1"}
-        )
-    finally:
-        reset_current_access_token(token_ref)
-    assert result["success"] is True
-
-
-@pytest.mark.asyncio
-async def test_session_spawn_budget_exhausts(_mock_spawner, monkeypatch):
-    monkeypatch.setattr(subagent_tools, "MAX_SPAWNS_PER_SESSION", 2)
-    args = {"task": {"description": "x"}, "tenant_id": "tenant_a", "session_id": "s-budget"}
-
-    token_ref = set_current_access_token(_nested_token(0))
-    try:
-        first = await subagent_tools.spawn_subagent.ainvoke(args)
-        second = await subagent_tools.spawn_subagent.ainvoke(args)
-        third = await subagent_tools.spawn_subagent.ainvoke(args)
-    finally:
-        reset_current_access_token(token_ref)
-
-    assert first["success"] is True
-    assert second["success"] is True
-    assert third["success"] is False
-    assert third["error"] == "spawn_budget_exhausted"
-
-
-@pytest.mark.asyncio
-async def test_budget_is_per_session(_mock_spawner, monkeypatch):
-    monkeypatch.setattr(subagent_tools, "MAX_SPAWNS_PER_SESSION", 1)
-    base = {"task": {"description": "x"}, "tenant_id": "tenant_a"}
-
-    token_ref = set_current_access_token(_nested_token(0))
-    try:
-        first = await subagent_tools.spawn_subagent.ainvoke({**base, "session_id": "s1"})
-        other_session = await subagent_tools.spawn_subagent.ainvoke({**base, "session_id": "s2"})
-    finally:
-        reset_current_access_token(token_ref)
-
-    assert first["success"] is True
-    assert other_session["success"] is True
-
-
-@pytest.mark.asyncio
-async def test_spawn_refuses_cross_tenant_request(_mock_spawner):
-    token_ref = set_current_access_token(_nested_token(0))
-    try:
-        result = await subagent_tools.spawn_subagent.ainvoke(
-            {"task": {"description": "x"}, "tenant_id": "tenant_b", "session_id": "s1"}
-        )
-    finally:
-        reset_current_access_token(token_ref)
     assert result["success"] is False
     assert result["error"] == "tenant_access_denied"
-    _mock_spawner.spawn_subagent.assert_not_called()
+    assert worker_boundary.workflows == []
+    assert worker_boundary.access_tokens == []
+
+
+@pytest.mark.asyncio
+async def test_spawn_tool_enforces_depth_and_session_limits_at_public_spawner_boundary(
+    worker_boundary: RecordingWorkerClient,
+) -> None:
+    with access_token(nested_token(subagent_tools.MAX_SUBAGENT_DEPTH)):
+        depth_denied = await invoke_spawn_tool(
+            subagent_tools.spawn_subagent,
+            spawn_input("depth-denied"),
+        )
+
+    with access_token(nested_token(subagent_tools.MAX_SUBAGENT_DEPTH - 1)):
+        depth_allowed = await invoke_spawn_tool(
+            subagent_tools.spawn_subagent,
+            spawn_input("depth-allowed"),
+        )
+
+    with access_token(nested_token(0)):
+        budget_results = [
+            await invoke_spawn_tool(
+                subagent_tools.spawn_subagent,
+                spawn_input("budget-exhaustion"),
+            )
+            for _ in range(subagent_tools.MAX_SPAWNS_PER_SESSION + 1)
+        ]
+        reset_session = await invoke_spawn_tool(
+            subagent_tools.spawn_subagent,
+            spawn_input("budget-reset"),
+        )
+    assert depth_denied["success"] is False
+    assert depth_denied["error"] == "max_depth_exceeded"
+    assert depth_allowed["success"] is True
+    assert all(result["success"] for result in budget_results[:-1])
+    assert budget_results[-1]["success"] is False
+    assert budget_results[-1]["error"] == "spawn_budget_exhausted"
+    assert reset_session["success"] is True
+    assert [workflow.session_id for workflow in worker_boundary.workflows] == [
+        "depth-allowed",
+        *("budget-exhaustion",) * subagent_tools.MAX_SPAWNS_PER_SESSION,
+        "budget-reset",
+    ]
+
+
+pytestmark = pytest.mark.ordinary

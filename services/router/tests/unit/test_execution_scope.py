@@ -67,3 +67,6 @@ async def test_execution_scope_cleans_success_failure_and_cancellation() -> None
     with pytest.raises(asyncio.CancelledError):
         await task
     assert get_active_brain_read_run_cache() is None
+
+
+pytestmark = pytest.mark.ordinary

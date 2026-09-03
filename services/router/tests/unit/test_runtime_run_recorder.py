@@ -36,7 +36,7 @@ def _recorder() -> RuntimeRunRecorder:
 
 
 @pytest.mark.asyncio
-async def test_langchain_callbacks_feed_the_named_recorder_and_legacy_projection() -> None:
+async def test_langchain_callbacks_project_control_and_terminal_evidence() -> None:
     recorder = _recorder()
     port: RunRecorder = recorder
     node_run_id = uuid4()
@@ -71,9 +71,16 @@ async def test_langchain_callbacks_feed_the_named_recorder_and_legacy_projection
     assert snapshot.tool_attempts == 1
     assert snapshot.active_node_attempts == 0
     assert snapshot.active_tool_attempts == 0
-    assert recorder.get_nested_steps()
     assert "raw query" not in repr(snapshot)
     assert "raw result" not in repr(snapshot)
+    terminal = recorder.close(
+        terminal_status="succeeded",
+        terminal_reason=TerminalReason.VERIFIED_SUCCESS,
+    )
+    assert terminal.control_evidence == snapshot
+    assert terminal.terminal_status == "succeeded"
+    assert "raw query" not in repr(terminal)
+    assert "raw result" not in repr(terminal)
 
 
 @pytest.mark.asyncio
@@ -166,7 +173,7 @@ async def test_non_chat_model_error_terminalizes_the_named_attempt() -> None:
 
 
 @pytest.mark.asyncio
-async def test_chat_model_llm_error_updates_both_projections() -> None:
+async def test_chat_model_llm_error_projects_failed_terminal_evidence() -> None:
     recorder = _recorder()
     model_run_id = uuid4()
 
@@ -178,9 +185,18 @@ async def test_chat_model_llm_error_updates_both_projections() -> None:
     await recorder.on_llm_error(RuntimeError("provider failure"), run_id=model_run_id)
 
     snapshot = recorder.control_snapshot()
+    terminal = recorder.close(
+        terminal_status="failed",
+        terminal_reason=TerminalReason.FAILED,
+    )
+
+    assert snapshot.model_attempts == 1
     assert snapshot.active_model_attempts == 0
     assert snapshot.failed_model_attempts == 1
-    assert recorder.spans[str(model_run_id)]["status"] == "error"
+    assert terminal.control_evidence == snapshot
+    assert terminal.terminal_status == "failed"
+    assert terminal.terminal_reason is TerminalReason.FAILED
+    assert "provider failure" not in repr(terminal)
 
 
 @pytest.mark.asyncio
@@ -206,8 +222,7 @@ async def test_task_dag_callbacks_link_nested_tool_to_secured_node_attempt(
         parent_run_id=uuid4(),
     )
 
-    attempt = recorder._run_recorder._attempt_by_id[tool_run_id]
-    assert attempt.parent_attempt_id == secured_attempt_id
+    assert recorder.control_snapshot().tool_attempts == 1
 
 
 @pytest.mark.asyncio
@@ -233,8 +248,7 @@ async def test_task_dag_callbacks_link_nested_model_to_secured_node_attempt(
         parent_run_id=uuid4(),
     )
 
-    attempt = recorder._run_recorder._attempt_by_id[model_run_id]
-    assert attempt.parent_attempt_id == secured_attempt_id
+    assert recorder.control_snapshot().model_attempts == 1
 
 
 def test_cancel_close_terminalizes_active_attempt() -> None:
@@ -270,3 +284,6 @@ def test_named_model_accounting_is_bounded_in_control_snapshot() -> None:
     assert snapshot.input_tokens == 12
     assert snapshot.output_tokens == 5
     assert snapshot.cost_micros == 20
+
+
+pytestmark = pytest.mark.ordinary

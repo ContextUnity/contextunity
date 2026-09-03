@@ -10,10 +10,12 @@ Tests cover:
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+from collections.abc import Mapping
 
 import pytest
 from contextunity.core.exceptions import SecurityError
+from grpc.aio import Metadata
+from unit.runtime_evidence_server_support import RuntimeEvidenceContext
 
 from contextunity.router.service.registration_auth import (
     build_registration_verifier,
@@ -24,12 +26,9 @@ from contextunity.router.service.registration_auth import (
 # ── Fake gRPC Context ────────────────────────────────────────────────────
 
 
-def _make_grpc_context(metadata: dict | None = None) -> SimpleNamespace:
-    """Create a fake gRPC context with configurable metadata."""
-    meta_list = list((metadata or {}).items())
-    ctx = SimpleNamespace()
-    ctx.invocation_metadata = lambda: meta_list
-    return ctx
+def _make_grpc_context(metadata: Mapping[str, str] | None = None) -> RuntimeEvidenceContext:
+    """Create the supported typed Router gRPC context."""
+    return RuntimeEvidenceContext(Metadata(*(metadata or {}).items()))
 
 
 # ── 1. Token Extraction ──────────────────────────────────────────────────
@@ -110,7 +109,9 @@ class TestBuildRegistrationVerifier:
             )
 
     @pytest.mark.asyncio
-    async def test_hmac_without_platform_secret_fails_closed(self, monkeypatch):
+    async def test_hmac_without_platform_secret_fails_closed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """HMAC registration must fail closed when CU_PLATFORM_SECRET is unavailable."""
         from contextunity.core.config import get_core_config
 
@@ -125,7 +126,9 @@ class TestBuildRegistrationVerifier:
             )
 
     @pytest.mark.asyncio
-    async def test_hmac_rejected_when_manifest_enables_shield(self, monkeypatch):
+    async def test_hmac_rejected_when_manifest_enables_shield(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from contextunity.core.config import get_core_config
 
         monkeypatch.setattr(get_core_config().security, "project_secret", "bootstrap")
@@ -137,7 +140,7 @@ class TestBuildRegistrationVerifier:
             )
 
     @pytest.mark.asyncio
-    async def test_session_rejected_when_manifest_disables_shield(self):
+    async def test_session_rejected_when_manifest_disables_shield(self) -> None:
         with pytest.raises(SecurityError, match="disables Shield"):
             await build_registration_verifier(
                 token_str="test-project:session-001.payload.signature",
@@ -148,7 +151,9 @@ class TestBuildRegistrationVerifier:
 
 class TestVerifiedRegistrationBinding:
     @pytest.mark.asyncio
-    async def test_exact_signed_project_binding_reaches_auth_context(self, monkeypatch):
+    async def test_exact_signed_project_binding_reaches_auth_context(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from contextunity.core.config import get_core_config
         from contextunity.core.signing import HmacBackend
         from contextunity.core.token_utils import serialize_token
@@ -178,7 +183,9 @@ class TestVerifiedRegistrationBinding:
         assert auth.project_id == "test-project"
 
     @pytest.mark.asyncio
-    async def test_platform_binding_rejects_project_registration_even_for_admin(self, monkeypatch):
+    async def test_platform_binding_rejects_project_registration_even_for_admin(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from contextunity.core.config import get_core_config
         from contextunity.core.signing import HmacBackend
         from contextunity.core.token_utils import serialize_token
@@ -203,3 +210,6 @@ class TestVerifiedRegistrationBinding:
                 project_id="test-project",
                 shield_enabled=False,
             )
+
+
+pytestmark = pytest.mark.ordinary

@@ -7,6 +7,10 @@ from uuid import UUID
 
 import pytest
 from contextunity.core.sdk.agentic_guidance import InvocationOrigin
+from contextunity.core.sdk.execution_trace_artifacts import (
+    ExecutionTraceArtifactIdentity,
+    ExecutionTraceArtifactRef,
+)
 from contextunity.core.sdk.responses import TraceFinalizationReceipt
 from contextunity.core.sdk.types import TerminalTraceWire
 
@@ -152,15 +156,27 @@ def test_terminal_wire_carries_guidance_metadata_without_instruction_content() -
 
     wire = terminal_trace_wire(snapshot, agent_id="agent-1", session_id=None, user_id=None)
 
-    guidance = wire["steps"][0]["guidance_evidence"]
+    guidance = wire["steps"][0].get("guidance_evidence")
+    assert guidance is not None
     assert guidance["origin"] == "graph_llm_node"
     assert guidance["outcome"] == "applied_once"
     assert guidance["descriptor"] is not None
     assert guidance["descriptor"]["artifact_id"] == "core.agentic-ethos"
-    forbidden = wire["steps"][1]["guidance_evidence"]
+    forbidden = wire["steps"][1].get("guidance_evidence")
+    assert forbidden is not None
     assert forbidden["outcome"] == "not_applicable"
     assert forbidden["descriptor"] is None
-    assert "Preserve the operator" not in repr(wire)
+    assert set(guidance) == {
+        "origin",
+        "purpose",
+        "mode",
+        "outcome",
+        "policy_version",
+        "policy_digest",
+        "descriptor",
+    }
+    assert set(forbidden) == set(guidance)
+    assert forbidden["descriptor"] is None
 
 
 def test_terminal_wire_v6_carries_closed_final_verdict_without_q_instruction() -> None:
@@ -188,8 +204,25 @@ def test_terminal_wire_v6_carries_closed_final_verdict_without_q_instruction() -
     wire = terminal_trace_wire(snapshot, agent_id="agent-1", session_id=None, user_id=None)
 
     assert wire["schema_version"] == "contextunity.execution-trace/v6"
-    assert wire["final_verdict"]["attribution_candidates"] == [str(candidate)]
-    assert "q_action" not in repr(wire["final_verdict"])
+    final_verdict = wire.get("final_verdict")
+    assert final_verdict is not None
+    assert final_verdict["attribution_candidates"] == [str(candidate)]
+    assert set(final_verdict) == {
+        "verdict_digest",
+        "terminal_status",
+        "terminal_reason",
+        "verifier_ref",
+        "verifier_evidence_refs",
+        "fault_class",
+        "attribution_candidates",
+        "node_attempts",
+        "model_attempts",
+        "tool_attempts",
+        "input_tokens",
+        "output_tokens",
+        "cost_micros",
+        "duration_ms",
+    }
 
 
 def test_control_snapshot_rejects_dangling_brain_read_fault_ref() -> None:
@@ -237,7 +270,9 @@ def test_terminal_wire_contains_bounded_brain_read_evidence() -> None:
         session_id=None,
         user_id="user-1",
     )
-    assert wire["control_evidence"]["brain_reads"] == [
+    control_evidence = wire.get("control_evidence")
+    assert control_evidence is not None
+    assert control_evidence["brain_reads"] == [
         {
             "query_kind": "memory_read",
             "requested_depth": "deep",
@@ -285,7 +320,11 @@ async def test_terminal_snapshot_uses_typed_finalization_wire(
                 "outcome": "created",
             }
 
-    monkeypatch.setattr(brain_trace_tools, "_get_brain_client", lambda tenant_id: FakeBrain())
+    def get_brain_client(tenant_id: str) -> FakeBrain:
+        _ = tenant_id
+        return FakeBrain()
+
+    monkeypatch.setattr(brain_trace_tools, "get_brain_trace_client", get_brain_client)
 
     await _persist(_terminal())
 
@@ -345,6 +384,76 @@ async def test_terminal_snapshot_uses_typed_finalization_wire(
 
 
 @pytest.mark.asyncio
+async def test_terminal_artifact_wire_preserves_bound_user_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    forwarded: TerminalTraceWire | None = None
+    invocation_id = UUID("40000000-0000-4000-8000-000000000004")
+    attempt_id = UUID("50000000-0000-4000-8000-000000000005")
+    artifact_identity = ExecutionTraceArtifactIdentity(
+        tenant_id="tenant-1",
+        project_id="project-1",
+        user_id="artifact-user-1",
+        trace_id=TRACE_ID,
+        graph_run_id=RUN_ID,
+        invocation_id=invocation_id,
+        provider_attempt_id=attempt_id,
+        artifact_kind="model_io",
+    )
+    artifact_ref = ExecutionTraceArtifactRef(
+        artifact_id=UUID("60000000-0000-4000-8000-000000000006"),
+        identity=artifact_identity,
+        capture_state="captured",
+        storage_state="hot",
+        content_digest="hmac-sha256:" + "a" * 64,
+        request_bytes=1,
+        response_bytes=1,
+    )
+
+    class FakeBrain:
+        async def finalize_execution_trace(
+            self, *, terminal_trace: TerminalTraceWire
+        ) -> TraceFinalizationReceipt:
+            nonlocal forwarded
+            forwarded = terminal_trace
+            return {
+                "trace_id": str(TRACE_ID),
+                "graph_run_id": str(RUN_ID),
+                "digest": terminal_trace["digest"],
+                "outcome": "created",
+            }
+
+    def get_brain_client(tenant_id: str) -> FakeBrain:
+        _ = tenant_id
+        return FakeBrain()
+
+    monkeypatch.setattr(brain_trace_tools, "get_brain_trace_client", get_brain_client)
+    snapshot = replace(
+        _terminal(),
+        steps=(
+            TraceStep(
+                sequence=0,
+                attempt_id=attempt_id,
+                invocation_id=invocation_id,
+                kind="model",
+                name="test/model",
+                status="succeeded",
+                duration_ms=1,
+                artifact_ref=artifact_ref,
+            ),
+        ),
+    )
+
+    await _persist(snapshot)
+
+    assert forwarded is not None
+    step_wire = forwarded["steps"][0]
+    assert "artifact_ref" in step_wire
+    artifact_wire = step_wire["artifact_ref"]
+    assert artifact_wire["identity"]["user_id"] == "artifact-user-1"
+
+
+@pytest.mark.asyncio
 async def test_mismatched_terminal_identity_is_rejected_before_brain_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -356,9 +465,12 @@ async def test_mismatched_terminal_identity_is_rejected_before_brain_call(
         calls += 1
         return object()
 
-    monkeypatch.setattr(brain_trace_tools, "_get_brain_client", get_brain_client)
+    monkeypatch.setattr(brain_trace_tools, "get_brain_trace_client", get_brain_client)
 
     with pytest.raises(ValueError, match="identity does not match"):
         await _persist(_terminal(graph_id="project:project-1:other"))
 
     assert calls == 0
+
+
+pytestmark = pytest.mark.ordinary

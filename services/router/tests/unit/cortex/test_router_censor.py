@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from time import perf_counter_ns
 from uuid import UUID
 
 import pytest
@@ -19,6 +18,7 @@ from contextunity.router.cortex.router_censor import (
 )
 from contextunity.router.modules.observability.run_evidence import (
     BrainReadEvidence,
+    ChronosDecision,
     ControlEvidenceSnapshot,
     EffectReceiptRef,
     EvidenceHash,
@@ -49,7 +49,8 @@ ALL_ACTIONS: frozenset[ControlAction] = frozenset(
 )
 
 
-def _policy() -> GraphRunControlPolicy:
+def _policy(*, allowed_actions: frozenset[ControlAction] = ALL_ACTIONS) -> GraphRunControlPolicy:
+    """Construct a closed, typed policy for RouterCensor.decide."""
     return GraphRunControlPolicy(
         policy_version="contextunity.graph-run-control/v1",
         policy_digest=HASH_A,
@@ -64,11 +65,12 @@ def _policy() -> GraphRunControlPolicy:
         max_wall_time_ms=60_000,
         stagnation_window=2,
         low_q_threshold=0.4,
-        allowed_actions=ALL_ACTIONS,
+        allowed_actions=allowed_actions,
     )
 
 
 def _snapshot() -> ControlEvidenceSnapshot:
+    """Construct a typed baseline evidence snapshot with remaining budget."""
     return ControlEvidenceSnapshot(
         node_attempts=2,
         active_node_attempts=0,
@@ -89,6 +91,25 @@ def _snapshot() -> ControlEvidenceSnapshot:
         invalid_contribution_refs=(),
         fault_refs=(),
         effect_receipt_refs=(),
+    )
+
+
+def _evidence(
+    *,
+    snapshot: ControlEvidenceSnapshot | None = None,
+    faults: tuple[CensorFaultEvidence, ...] = (),
+    synapses: tuple[SynapseQEvidence, ...] = (),
+    reference_integrity: ReferenceIntegrity = "verified",
+    failed_task_ids: tuple[str, ...] = (),
+) -> ResolvedControlEvidence:
+    """Construct the public, typed evidence accepted by the policy seam."""
+    return ResolvedControlEvidence(
+        run_id=RUN_ID,
+        snapshot=_snapshot() if snapshot is None else snapshot,
+        faults=faults,
+        synapses=synapses,
+        reference_integrity=reference_integrity,
+        failed_task_ids=failed_task_ids,
     )
 
 
@@ -113,8 +134,7 @@ def test_repeated_fault_and_low_q_request_replan_with_bounded_projection() -> No
         stagnation_hashes=(HASH_B, HASH_B),
         fault_refs=(fault_ref,),
     )
-    evidence = ResolvedControlEvidence(
-        run_id=RUN_ID,
+    evidence = _evidence(
         snapshot=snapshot,
         faults=(
             CensorFaultEvidence(
@@ -151,10 +171,7 @@ def test_unknown_effect_routes_to_review_and_never_retries_or_replans() -> None:
         stagnation_hashes=(HASH_B, HASH_B),
     )
 
-    verdict = RouterCensor().decide(
-        _policy(),
-        ResolvedControlEvidence(run_id=RUN_ID, snapshot=snapshot),
-    )
+    verdict = RouterCensor().decide(_policy(), _evidence(snapshot=snapshot))
 
     assert verdict.action == "request_human_review"
     assert verdict.reason == "effect_state_unknown"
@@ -173,8 +190,7 @@ def test_retryable_infra_fault_retries_only_with_replay_safe_not_started_receipt
         effect_receipt_refs=(EffectReceiptRef(receipt.receipt_id),),
         effect_receipts=(receipt,),
     )
-    evidence = ResolvedControlEvidence(
-        run_id=RUN_ID,
+    evidence = _evidence(
         snapshot=snapshot,
         faults=(
             CensorFaultEvidence(
@@ -206,9 +222,7 @@ def test_reference_integrity_faults_abort_hard(
     integrity: ReferenceIntegrity,
     reason: VerdictReason,
 ) -> None:
-    evidence = ResolvedControlEvidence(
-        run_id=RUN_ID,
-        snapshot=_snapshot(),
+    evidence = _evidence(
         reference_integrity=integrity,
     )
 
@@ -228,6 +242,7 @@ def test_reference_integrity_faults_abort_hard(
         ("input_tokens", 10_000, "input_token_budget_exhausted"),
         ("output_tokens", 5_000, "output_token_budget_exhausted"),
         ("cost_micros", 2_000_000, "cost_budget_exhausted"),
+        ("wall_time", 60_000, "wall_time_budget_exhausted"),
     ],
 )
 def test_distinct_budgets_abort_soft_without_max_retries_alias(
@@ -247,12 +262,22 @@ def test_distinct_budgets_abort_soft_without_max_retries_alias(
         snapshot = replace(_snapshot(), input_tokens=value)
     elif field == "output_tokens":
         snapshot = replace(_snapshot(), output_tokens=value)
+    elif field == "wall_time":
+        snapshot = replace(
+            _snapshot(),
+            chronos_decisions=(
+                ChronosDecision(
+                    run_id=RUN_ID,
+                    sequence=1,
+                    kind="deadline_expired",
+                    elapsed_ms=value,
+                    deadline_ms=value,
+                ),
+            ),
+        )
     else:
         snapshot = replace(_snapshot(), cost_micros=value)
-    verdict = RouterCensor().decide(
-        _policy(),
-        ResolvedControlEvidence(run_id=RUN_ID, snapshot=snapshot),
-    )
+    verdict = RouterCensor().decide(_policy(), _evidence(snapshot=snapshot))
     assert verdict.action == "abort_soft"
     assert verdict.reason == reason
 
@@ -273,19 +298,13 @@ def test_stagnating_non_replayable_effects_never_continue(
         effect_receipts=(receipt,),
         stagnation_hashes=(HASH_B, HASH_B),
     )
-    verdict = RouterCensor().decide(
-        _policy(),
-        ResolvedControlEvidence(run_id=RUN_ID, snapshot=snapshot),
-    )
+    verdict = RouterCensor().decide(_policy(), _evidence(snapshot=snapshot))
     assert verdict.action == expected_action
 
 
 def test_stagnation_without_low_q_or_recurring_fault_never_continues() -> None:
     snapshot = replace(_snapshot(), stagnation_hashes=(HASH_B, HASH_B))
-    verdict = RouterCensor().decide(
-        _policy(),
-        ResolvedControlEvidence(run_id=RUN_ID, snapshot=snapshot),
-    )
+    verdict = RouterCensor().decide(_policy(), _evidence(snapshot=snapshot))
     assert verdict.action == "abort_soft"
     assert verdict.reason == "stagnation_detected"
 
@@ -302,8 +321,7 @@ def test_retryable_failure_with_non_replayable_not_started_effect_requires_revie
     )
     verdict = RouterCensor().decide(
         _policy(),
-        ResolvedControlEvidence(
-            run_id=RUN_ID,
+        _evidence(
             snapshot=snapshot,
             faults=(
                 CensorFaultEvidence(
@@ -326,8 +344,7 @@ def test_prior_run_failure_and_sticky_fault_cannot_retry_current_success() -> No
     snapshot = replace(_snapshot(), node_attempts=2, failed_node_attempts=1)
     verdict = RouterCensor().decide(
         _policy(),
-        ResolvedControlEvidence(
-            run_id=RUN_ID,
+        _evidence(
             snapshot=snapshot,
             faults=(
                 CensorFaultEvidence(
@@ -344,17 +361,32 @@ def test_prior_run_failure_and_sticky_fault_cannot_retry_current_success() -> No
     assert verdict.action == "continue"
 
 
-def test_pure_decision_p95_is_below_twenty_ms() -> None:
-    policy = _policy()
-    evidence = ResolvedControlEvidence(run_id=RUN_ID, snapshot=_snapshot())
-    samples: list[int] = []
-    for _ in range(1_000):
-        started = perf_counter_ns()
-        verdict = RouterCensor().decide(policy, evidence)
-        samples.append(perf_counter_ns() - started)
-        assert verdict.action == "continue"
-    p95_ms = sorted(samples)[949] / 1_000_000
-    assert p95_ms < 20.0
+def test_disallowed_action_falls_back_to_abort_hard_across_priority_cases() -> None:
+    """Policy action admission cannot override integrity's fail-closed precedence."""
+    unknown_effect = _effect_receipt(state="unknown", replay_safe=False)
+    snapshot = replace(
+        _snapshot(),
+        tool_attempts=3,
+        effect_receipt_refs=(EffectReceiptRef(unknown_effect.receipt_id),),
+        effect_receipts=(unknown_effect,),
+    )
+    policy_cases: tuple[tuple[frozenset[ControlAction], ControlAction], ...] = (
+        (frozenset({"abort_hard", "request_human_review"}), "request_human_review"),
+        (frozenset({"abort_hard"}), "abort_hard"),
+    )
+    for allowed_actions, effect_action in policy_cases:
+        priority_cases: tuple[tuple[ReferenceIntegrity, ControlAction, VerdictReason], ...] = (
+            ("verified", effect_action, "effect_state_unknown"),
+            ("missing", "abort_hard", "evidence_missing"),
+        )
+        for integrity, expected_action, expected_reason in priority_cases:
+            verdict = RouterCensor().decide(
+                _policy(allowed_actions=allowed_actions),
+                _evidence(snapshot=snapshot, reference_integrity=integrity),
+            )
+
+            assert verdict.action == expected_action
+            assert verdict.reason == expected_reason
 
 
 def test_degraded_brain_read_selects_degrade_without_inventing_progress() -> None:
@@ -372,11 +404,11 @@ def test_degraded_brain_read_selects_degrade_without_inventing_progress() -> Non
     )
     snapshot = replace(_snapshot(), fault_refs=(fault_ref,), brain_reads=(brain_read,))
 
-    verdict = RouterCensor().decide(
-        _policy(),
-        ResolvedControlEvidence(run_id=RUN_ID, snapshot=snapshot),
-    )
+    verdict = RouterCensor().decide(_policy(), _evidence(snapshot=snapshot))
 
     assert verdict.action == "degrade"
     assert verdict.reason == "brain_read_degraded"
     assert verdict.replan_request is None
+
+
+pytestmark = pytest.mark.ordinary

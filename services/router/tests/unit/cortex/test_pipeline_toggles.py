@@ -1,5 +1,7 @@
 """Template memory + stage defaults (v1alpha8)."""
 
+import pytest
+
 from contextunity.router.cortex.compiler.template_loader import (
     TemplateConfig,
     TemplateMemorySettings,
@@ -30,3 +32,6 @@ def test_retrieval_augmented_template_memory_shape() -> None:
     assert tpl.config.memory.depth == "standard"
     assert tpl.config.stages.reflection is True
     assert tpl.config.stages.suggestions is True
+
+
+pytestmark = pytest.mark.ordinary

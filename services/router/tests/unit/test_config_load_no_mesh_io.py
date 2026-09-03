@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from unittest.mock import patch
 
 import pytest
@@ -15,7 +16,7 @@ from contextunity.router.core.config import (
 
 
 @pytest.fixture(autouse=True)
-def _reset_router_config() -> None:
+def reset_router_config() -> Iterator[None]:
     reset_core_config()
     reset_shared_config()
     yield
@@ -71,3 +72,6 @@ def test_resolve_runtime_endpoints_uses_discovery_when_enabled(
 
 
 pytestmark = pytest.mark.unit
+
+
+pytestmark = pytest.mark.ordinary

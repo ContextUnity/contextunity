@@ -66,3 +66,6 @@ async def test_replay_on_tool_error_marks_span_error() -> None:
     )
     span = tracer.spans[str(run_id)]
     assert span["status"] == "error"
+
+
+pytestmark = pytest.mark.ordinary

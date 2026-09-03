@@ -1,405 +1,326 @@
-"""Tests for manifest security validation.
-
-Zero-mock tests for the compile-time graph security gate:
-- Reserved node names rejected
-- Node count limits
-- Node name format validation
-- Edge integrity — dangling references
-- Cycle detection with max_retries guard
-- Service dependency validation
-- Tool binding format validation
-"""
+"""Public manifest-parser and security-validator contracts."""
 
 from __future__ import annotations
 
 import pytest
-from contextunity.core.exceptions import SecurityError
+from contextunity.core.exceptions import ConfigurationError, SecurityError
+from contextunity.core.types import JsonDict, JsonValue
+from pydantic import TypeAdapter, ValidationError
 
 from contextunity.router.core.exceptions import RouterGraphBuilderError
+from contextunity.router.cortex.compiler.types import (
+    CompilerEdgeSpec,
+    CompilerNodeSpec,
+    ProjectManifest,
+    ServiceDependencyConfig,
+    coerce_compiler_node_spec,
+)
 from contextunity.router.cortex.compiler.validation import (
     MAX_NODES_DEFAULT,
     RESERVED_NODE_NAMES,
     validate_manifest_security,
 )
 
-# ── Helpers ──────────────────────────────────────────────────────────
+
+def _node(
+    name: str,
+    *,
+    prompt_ref: str | None = None,
+    prompt_version: str | None = None,
+    model_secret_ref: str | None = None,
+) -> CompilerNodeSpec:
+    node: CompilerNodeSpec = {"name": name, "type": "llm"}
+    if prompt_ref is not None:
+        node["prompt_ref"] = prompt_ref
+    if prompt_version is not None:
+        node["prompt_version"] = prompt_version
+    if model_secret_ref is not None:
+        node["model_secret_ref"] = model_secret_ref
+    return node
 
 
-def _node(name: str, **kwargs) -> dict:
-    return {"name": name, "type": "llm", **kwargs}
+def _tool_node(name: str, binding: str) -> CompilerNodeSpec:
+    return {"name": name, "type": "tool", "tool_binding": binding}
 
 
-def _tool_node(name: str, tool_binding: str, **kwargs) -> dict:
-    return {"name": name, "type": "tool", "tool_binding": tool_binding, **kwargs}
+def _agent_node(name: str, tools: list[str] | None = None) -> CompilerNodeSpec:
+    return {"name": name, "type": "agent", "tools": tools or []}
 
 
-def _agent_node(name: str, tools: list[str] | None = None, **kwargs) -> dict:
-    return {"name": name, "type": "agent", "tools": tools or [], **kwargs}
-
-
-def _edge(from_node: str, to_node: str) -> dict:
+def _edge(from_node: str, to_node: str) -> CompilerEdgeSpec:
     return {"from_node": from_node, "to_node": to_node}
 
 
-def _cond_edge(from_node: str, condition_map: dict[str, str]) -> dict:
+def _conditional_edge(from_node: str, condition_map: dict[str, str]) -> CompilerEdgeSpec:
     return {"from_node": from_node, "condition_map": condition_map}
 
 
-def _manifest(**kwargs) -> dict:
-    return kwargs
+def _manifest(
+    *,
+    services: dict[str, ServiceDependencyConfig] | None = None,
+    config: dict[str, object] | None = None,
+    max_retries: int | None = None,
+) -> ProjectManifest:
+    manifest: ProjectManifest = {}
+    if services is not None:
+        manifest["services"] = services
+    if config is not None:
+        manifest["config"] = config
+    if max_retries is not None:
+        manifest["max_retries"] = max_retries
+    return manifest
 
 
-# ═══════════════════════════════════════════════════════════════════
-# Node count limits
-# ═══════════════════════════════════════════════════════════════════
+def _validate(
+    nodes: list[CompilerNodeSpec],
+    edges: list[CompilerEdgeSpec] | None = None,
+    manifest: ProjectManifest | None = None,
+    *,
+    max_nodes: int = MAX_NODES_DEFAULT,
+    allow_generated_nodes: bool = False,
+) -> None:
+    validate_manifest_security(
+        nodes,
+        edges or [],
+        manifest or _manifest(),
+        max_nodes=max_nodes,
+        allow_generated_nodes=allow_generated_nodes,
+    )
 
 
-class TestNodeCountLimit:
-    """Graph bomb prevention via max_nodes."""
-
-    def test_within_limit_passes(self):
-        nodes = [_node(f"node_{i}") for i in range(5)]
-        validate_manifest_security(nodes, [], _manifest())
-
-    def test_exactly_at_limit_passes(self):
-        nodes = [_node(f"node_{i}") for i in range(MAX_NODES_DEFAULT)]
-        validate_manifest_security(nodes, [], _manifest())
-
-    def test_exceeds_limit_raises(self):
-        nodes = [_node(f"node_{i}") for i in range(MAX_NODES_DEFAULT + 1)]
+@pytest.mark.parametrize(
+    ("count", "limit", "raises"),
+    [
+        (5, MAX_NODES_DEFAULT, False),
+        (MAX_NODES_DEFAULT, MAX_NODES_DEFAULT, False),
+        (MAX_NODES_DEFAULT + 1, MAX_NODES_DEFAULT, True),
+        (3, 2, True),
+    ],
+)
+def test_node_count_boundary(count: int, limit: int, raises: bool) -> None:
+    nodes = [_node(f"node_{index}") for index in range(count)]
+    if raises:
         with pytest.raises(RouterGraphBuilderError, match="exceeds max_nodes"):
-            validate_manifest_security(nodes, [], _manifest())
-
-    def test_custom_limit(self):
-        nodes = [_node(f"node_{i}") for i in range(3)]
-        with pytest.raises(RouterGraphBuilderError, match="exceeds max_nodes"):
-            validate_manifest_security(nodes, [], _manifest(), max_nodes=2)
+            _validate(nodes, max_nodes=limit)
+    else:
+        _validate(nodes, max_nodes=limit)
 
 
-# ═══════════════════════════════════════════════════════════════════
-# Reserved node names
-# ═══════════════════════════════════════════════════════════════════
+@pytest.mark.parametrize(
+    "name", [*sorted(RESERVED_NODE_NAMES)[:6], "System", "_planner_synapse_query"]
+)
+def test_manifest_rejects_reserved_or_generated_node_names(name: str) -> None:
+    with pytest.raises(SecurityError, match="reserved"):
+        _validate([_node(name)])
 
 
-class TestReservedNames:
-    """Reserved names prevent provenance forgery."""
-
-    @pytest.mark.parametrize("name", sorted(RESERVED_NODE_NAMES)[:6])
-    def test_reserved_name_rejected(self, name):
-        with pytest.raises(SecurityError, match="reserved"):
-            validate_manifest_security([_node(name)], [], _manifest())
-
-    def test_reserved_name_case_insensitive(self):
-        with pytest.raises(SecurityError, match="reserved"):
-            validate_manifest_security([_node("System")], [], _manifest())
-
-    def test_memory_synapse_generated_name_rejected_in_manifest(self):
-        with pytest.raises(SecurityError, match="reserved"):
-            validate_manifest_security([_node("_memory_synapse_query")], [], _manifest())
-
-    def test_per_node_synapse_generated_name_rejected_in_manifest(self):
-        with pytest.raises(SecurityError, match="reserved"):
-            validate_manifest_security([_node("_planner_synapse_query")], [], _manifest())
-
-    def test_generated_synapse_name_allowed_only_in_post_injection_pass(self):
-        node = _tool_node("_planner_synapse_query", "brain_synapse_query")
-        manifest = _manifest(services={"brain": {"enabled": True}})
-
-        validate_manifest_security([node], [], manifest, allow_generated_nodes=True)
-
-    def test_non_reserved_passes(self):
-        validate_manifest_security([_node("my_agent")], [], _manifest())
+def test_generated_node_is_admitted_only_by_post_injection_pass() -> None:
+    _validate(
+        [_tool_node("_planner_synapse_query", "brain_synapse_query")],
+        manifest=_manifest(services={"brain": {"enabled": True}}),
+        allow_generated_nodes=True,
+    )
 
 
-# ═══════════════════════════════════════════════════════════════════
-# Node name format
-# ═══════════════════════════════════════════════════════════════════
+@pytest.mark.parametrize("name", ["my_agent", "_private", "a" * 64])
+def test_node_name_boundaries_are_accepted(name: str) -> None:
+    _validate([_node(name)])
 
 
-class TestNodeNameFormat:
-    """Node names must be lowercase alphanumeric + underscores."""
-
-    def test_valid_name(self):
-        validate_manifest_security([_node("my_agent_v2")], [], _manifest())
-
-    def test_leading_underscore_valid(self):
-        validate_manifest_security([_node("_private")], [], _manifest())
-
-    def test_uppercase_rejected(self):
-        with pytest.raises(RouterGraphBuilderError, match="Invalid node name"):
-            validate_manifest_security([_node("MyAgent")], [], _manifest())
-
-    def test_special_chars_rejected(self):
-        with pytest.raises(RouterGraphBuilderError, match="Invalid node name"):
-            validate_manifest_security([_node("my-agent")], [], _manifest())
-
-    def test_empty_name_rejected(self):
-        with pytest.raises(RouterGraphBuilderError, match="missing required 'name'"):
-            validate_manifest_security([{"type": "llm"}], [], _manifest())
-
-    def test_too_long_name_rejected(self):
-        with pytest.raises(RouterGraphBuilderError, match="Invalid node name"):
-            validate_manifest_security([_node("a" * 65)], [], _manifest())
-
-    def test_max_length_accepted(self):
-        validate_manifest_security([_node("a" * 64)], [], _manifest())
-
-    def test_duplicate_name_rejected(self):
-        with pytest.raises(RouterGraphBuilderError, match="Duplicate node name"):
-            validate_manifest_security([_node("dup"), _node("dup")], [], _manifest())
+@pytest.mark.parametrize("name", ["MyAgent", "my-agent", "a" * 65])
+def test_node_name_malformed_values_are_rejected(name: str) -> None:
+    with pytest.raises(RouterGraphBuilderError, match="Invalid node name"):
+        _validate([_node(name)])
 
 
-# ═══════════════════════════════════════════════════════════════════
-# Node type validation
-# ═══════════════════════════════════════════════════════════════════
+def test_public_parser_rejects_missing_name_and_unsupported_type() -> None:
+    raw_nodes: list[JsonDict] = [{"type": "llm"}, {"name": "bad", "type": "workflow"}]
+    for raw in raw_nodes:
+        with pytest.raises(ConfigurationError):
+            coerce_compiler_node_spec(raw)
 
 
-class TestNodeType:
-    """Node types limited to llm, agent, tool."""
-
-    def test_valid_types(self):
-        nodes = [
-            _node("a", type="llm"),
-            _agent_node("b"),
-            _tool_node("c", "platform:brain_search"),
-        ]
-        manifest = _manifest(services={"brain": {"enabled": True}})
-        validate_manifest_security(nodes, [], manifest)
-
-    def test_invalid_type_rejected(self):
-        with pytest.raises(RouterGraphBuilderError, match="Unsupported node type"):
-            validate_manifest_security([{"name": "bad", "type": "workflow"}], [], _manifest())
+def test_duplicate_node_name_is_rejected() -> None:
+    with pytest.raises(RouterGraphBuilderError, match="Duplicate node name"):
+        _validate([_node("dup"), _node("dup")])
 
 
-# ═══════════════════════════════════════════════════════════════════
-class TestPromptRefResolution:
-    """LLM/agent prompt_ref declarations must be resolved before graph compilation."""
+def test_public_parser_normalizes_all_admitted_node_types() -> None:
+    raw_nodes: list[JsonDict] = [
+        {"name": "llm", "type": "llm"},
+        {"name": "agent", "type": "agent", "tools": []},
+        {"name": "tool", "type": "tool", "tool_binding": "platform:brain_search"},
+    ]
+    nodes = [coerce_compiler_node_spec(raw) for raw in raw_nodes]
+    _validate(nodes, manifest=_manifest(services={"brain": {"enabled": True}}))
 
-    def test_llm_prompt_ref_without_resolved_prompt_rejected(self):
-        nodes = [_node("planner", prompt_ref="src/chat/prompts.py::PLANNER_PROMPT")]
-        with pytest.raises(RouterGraphBuilderError, match="no resolved 'planner_prompt'"):
-            validate_manifest_security(nodes, [], _manifest(config={}))
 
-    def test_agent_prompt_ref_without_resolved_prompt_rejected(self):
-        nodes = [_agent_node("agent_node", prompt_ref="src/chat/prompts.py::AGENT_PROMPT")]
-        with pytest.raises(RouterGraphBuilderError, match="no resolved 'agent_node_prompt'"):
-            validate_manifest_security(nodes, [], _manifest(config={}))
+@pytest.mark.parametrize("secret_ref", ["my-key_v2"])
+def test_model_secret_ref_accepts_safe_reference(secret_ref: str) -> None:
+    _validate([_node("node", model_secret_ref=secret_ref)])
 
-    def test_prompt_ref_with_resolved_prompt_passes(self):
-        nodes = [_node("planner", prompt_ref="src/chat/prompts.py::PLANNER_PROMPT")]
-        validate_manifest_security(
-            nodes,
-            [],
+
+@pytest.mark.parametrize("secret_ref", ["../../etc/passwd", "keys/openai"])
+def test_model_secret_ref_rejects_path_traversal(secret_ref: str) -> None:
+    with pytest.raises(SecurityError, match="Invalid model_secret_ref|Path separators"):
+        _validate([_node("node", model_secret_ref=secret_ref)])
+
+
+@pytest.mark.parametrize(
+    ("node", "manifest", "error"),
+    [
+        (
+            _node("planner", prompt_ref="src/chat/prompts.py::PLANNER_PROMPT"),
+            _manifest(config={}),
+            "no resolved 'planner_prompt'",
+        ),
+        (_agent_node("agent_node"), _manifest(config={}), ""),
+        (
+            _node("planner", prompt_ref="src/chat/prompts.py::PLANNER_PROMPT"),
+            _manifest(config={}, services={"shield": {"enabled": True}}),
+            "no prompt_version",
+        ),
+    ],
+)
+def test_prompt_resolution_rejects_unresolved_or_unversioned_declarations(
+    node: CompilerNodeSpec, manifest: ProjectManifest, error: str
+) -> None:
+    if not error:
+        node["prompt_ref"] = "src/chat/prompts.py::AGENT_PROMPT"
+    with pytest.raises(RouterGraphBuilderError, match=error or "no resolved 'agent_node_prompt'"):
+        _validate([node], manifest=manifest)
+
+
+@pytest.mark.parametrize(
+    ("node", "manifest"),
+    [
+        (
+            _node("planner", prompt_ref="src/chat/prompts.py::PLANNER_PROMPT"),
             _manifest(config={"planner_prompt": "Respond with JSON."}),
-        )
-
-    def test_shield_prompt_ref_without_resolved_prompt_passes_with_version(self):
-        nodes = [
+        ),
+        (
             _node(
                 "planner",
                 prompt_ref="src/chat/prompts.py::PLANNER_PROMPT",
                 prompt_version="1234abcd",
-            )
-        ]
-        validate_manifest_security(
-            nodes,
-            [],
+            ),
             _manifest(config={}, services={"shield": {"enabled": True}}),
-        )
-
-    def test_shield_prompt_ref_without_version_rejected(self):
-        nodes = [_node("planner", prompt_ref="src/chat/prompts.py::PLANNER_PROMPT")]
-        with pytest.raises(RouterGraphBuilderError, match="no prompt_version"):
-            validate_manifest_security(
-                nodes,
-                [],
-                _manifest(config={}, services={"shield": {"enabled": True}}),
-            )
+        ),
+    ],
+)
+def test_prompt_resolution_accepts_resolved_or_shield_versioned_prompt(
+    node: CompilerNodeSpec, manifest: ProjectManifest
+) -> None:
+    _validate([node], manifest=manifest)
 
 
-# model_secret_ref — no path traversal
-# ═══════════════════════════════════════════════════════════════════
+@pytest.mark.parametrize(
+    ("edges", "error"),
+    [
+        ([_edge("nonexistent", "a")], "non-existent source"),
+        ([_edge("a", "nonexistent")], "non-existent target"),
+        ([_conditional_edge("a", {"yes": "nonexistent", "no": "__end__"})], "non-existent node"),
+    ],
+)
+def test_edges_reject_dangling_references(edges: list[CompilerEdgeSpec], error: str) -> None:
+    with pytest.raises(RouterGraphBuilderError, match=error):
+        _validate([_node("a")], edges)
 
 
-class TestSecretRefValidation:
-    """model_secret_ref must be alphanumeric with underscores/hyphens."""
-
-    def test_valid_ref(self):
-        validate_manifest_security([_node("a", model_secret_ref="my-key_v2")], [], _manifest())
-
-    def test_path_traversal_rejected(self):
-        with pytest.raises(SecurityError, match="Invalid model_secret_ref"):
-            validate_manifest_security(
-                [_node("a", model_secret_ref="../../etc/passwd")], [], _manifest()
-            )
-
-    def test_slash_rejected(self):
-        with pytest.raises(SecurityError, match="Path separators"):
-            validate_manifest_security(
-                [_node("a", model_secret_ref="keys/openai")], [], _manifest()
-            )
+def test_edges_accept_terminal_and_conditional_targets() -> None:
+    _validate(
+        [_node("a"), _node("b")],
+        [_edge("__start__", "a"), _edge("a", "b"), _conditional_edge("b", {"done": "__end__"})],
+    )
 
 
-# ═══════════════════════════════════════════════════════════════════
-# Edge integrity — dangling references
-# ═══════════════════════════════════════════════════════════════════
+@pytest.mark.parametrize(
+    "edges",
+    [
+        [_edge("a", "b"), _edge("b", "a")],
+        [_edge("a", "a")],
+        [_edge("a", "b"), _conditional_edge("b", {"retry": "a", "done": "__end__"})],
+    ],
+)
+def test_cycles_require_max_retries(edges: list[CompilerEdgeSpec]) -> None:
+    with pytest.raises(RouterGraphBuilderError, match="cycle"):
+        _validate([_node("a"), _node("b")], edges)
 
 
-class TestEdgeIntegrity:
-    """Every edge from/to must reference existing node or __start__/__end__."""
-
-    def test_valid_edges(self):
-        nodes = [_node("a"), _node("b")]
-        edges = [_edge("__start__", "a"), _edge("a", "b"), _edge("b", "__end__")]
-        validate_manifest_security(nodes, edges, _manifest())
-
-    def test_dangling_from_rejected(self):
-        nodes = [_node("a")]
-        edges = [_edge("nonexistent", "a")]
-        with pytest.raises(RouterGraphBuilderError, match="non-existent source"):
-            validate_manifest_security(nodes, edges, _manifest())
-
-    def test_dangling_to_rejected(self):
-        nodes = [_node("a")]
-        edges = [_edge("a", "nonexistent")]
-        with pytest.raises(RouterGraphBuilderError, match="non-existent target"):
-            validate_manifest_security(nodes, edges, _manifest())
-
-    def test_conditional_edge_dangling_target(self):
-        nodes = [_node("a")]
-        edges = [_cond_edge("a", {"yes": "nonexistent", "no": "__end__"})]
-        with pytest.raises(RouterGraphBuilderError, match="non-existent node"):
-            validate_manifest_security(nodes, edges, _manifest())
-
-    def test_conditional_edge_valid(self):
-        nodes = [_node("a"), _node("b")]
-        edges = [_cond_edge("a", {"yes": "b", "no": "__end__"})]
-        validate_manifest_security(nodes, edges, _manifest())
+def test_cycle_with_max_retries_and_acyclic_graph_are_accepted() -> None:
+    _validate(
+        [_node("a"), _node("b")], [_edge("a", "b"), _edge("b", "a")], _manifest(max_retries=3)
+    )
+    _validate([_node("a"), _node("b"), _node("c")], [_edge("a", "b"), _edge("b", "c")])
 
 
-# ═══════════════════════════════════════════════════════════════════
-# Cycle detection
-# ═══════════════════════════════════════════════════════════════════
+@pytest.mark.parametrize(
+    ("binding", "services", "error"),
+    [
+        ("platform:brain_search", None, "service 'brain'"),
+        ("platform:shield_check", None, "service 'shield'"),
+        ("platform:unknown_tool", None, "Unknown platform tool prefix"),
+    ],
+)
+def test_platform_tools_fail_closed_without_enabled_dependency(
+    binding: str, services: dict[str, ServiceDependencyConfig] | None, error: str
+) -> None:
+    with pytest.raises(RouterGraphBuilderError, match=error):
+        _validate([_tool_node("tool", binding)], manifest=_manifest(services=services))
 
 
-class TestCycleDetection:
-    """Back-edges require config.max_retries."""
+def test_service_config_parser_rejects_truthy_enabled_value() -> None:
+    raw_enabled: JsonValue = "true"
+    raw_services: JsonDict = {"brain": {"enabled": raw_enabled}}
 
-    def test_acyclic_graph_passes(self):
-        nodes = [_node("a"), _node("b"), _node("c")]
-        edges = [_edge("a", "b"), _edge("b", "c")]
-        validate_manifest_security(nodes, edges, _manifest())
-
-    def test_cycle_without_max_retries_rejected(self):
-        nodes = [_node("a"), _node("b")]
-        edges = [_edge("a", "b"), _edge("b", "a")]
-        with pytest.raises(RouterGraphBuilderError, match="cycle"):
-            validate_manifest_security(nodes, edges, _manifest())
-
-    def test_cycle_with_max_retries_passes(self):
-        nodes = [_node("a"), _node("b")]
-        edges = [_edge("a", "b"), _edge("b", "a")]
-        validate_manifest_security(nodes, edges, _manifest(max_retries=3))
-
-    def test_self_loop_detected(self):
-        nodes = [_node("a")]
-        edges = [_edge("a", "a")]
-        with pytest.raises(RouterGraphBuilderError, match="cycle"):
-            validate_manifest_security(nodes, edges, _manifest())
-
-    def test_conditional_cycle_detected(self):
-        nodes = [_node("a"), _node("b")]
-        edges = [_edge("a", "b"), _cond_edge("b", {"retry": "a", "done": "__end__"})]
-        with pytest.raises(RouterGraphBuilderError, match="cycle"):
-            validate_manifest_security(nodes, edges, _manifest())
+    with pytest.raises(ValidationError):
+        TypeAdapter(dict[str, ServiceDependencyConfig]).validate_python(raw_services, strict=True)
 
 
-# ═══════════════════════════════════════════════════════════════════
-# Service dependency validation
-# ═══════════════════════════════════════════════════════════════════
+def test_platform_tools_accept_enabled_and_self_hosted_bindings() -> None:
+    _validate(
+        [_tool_node("brain_tool", "platform:brain_search")],
+        manifest=_manifest(services={"brain": {"enabled": True}}),
+    )
+    _validate(
+        [_tool_node("router_tool", "router_sql"), _tool_node("language_tool", "language_detect")]
+    )
 
 
-class TestServiceDependency:
-    """Platform tools require their service enabled in manifest."""
-
-    def test_brain_tool_requires_brain_service(self):
-        nodes = [_tool_node("a", "platform:brain_search")]
-        with pytest.raises(RouterGraphBuilderError, match="service 'brain'"):
-            validate_manifest_security(nodes, [], _manifest())
-
-    def test_brain_tool_with_service_enabled(self):
-        nodes = [_tool_node("a", "platform:brain_search")]
-        manifest = _manifest(services={"brain": {"enabled": True}})
-        validate_manifest_security(nodes, [], manifest)
-
-    def test_truthy_non_bool_enabled_rejected(self):
-        nodes = [_tool_node("a", "platform:brain_search")]
-        manifest = _manifest(services={"brain": {"enabled": "true"}})
-        with pytest.raises(RouterGraphBuilderError, match="service 'brain'"):
-            validate_manifest_security(nodes, [], manifest)
-
-    def test_shield_tool_requires_shield_service(self):
-        nodes = [_tool_node("a", "platform:shield_check")]
-        with pytest.raises(RouterGraphBuilderError, match="service 'shield'"):
-            validate_manifest_security(nodes, [], _manifest())
-
-    def test_self_hosted_tools_skip_service_check(self):
-        """router_* and language_* tools run inside Router — no service needed."""
-        nodes = [
-            _tool_node("a", "router_sql"),
-            _tool_node("b", "language_detect"),
-        ]
-        validate_manifest_security(nodes, [], _manifest())
-
-    def test_unknown_platform_prefix_rejected(self):
-        nodes = [_tool_node("a", "platform:unknown_tool")]
-        with pytest.raises(RouterGraphBuilderError, match="Unknown platform tool prefix"):
-            validate_manifest_security(nodes, [], _manifest())
+@pytest.mark.parametrize("binding", ["", "not a valid ref!!!"])
+def test_tool_binding_rejects_empty_or_malformed_value(binding: str) -> None:
+    with pytest.raises(RouterGraphBuilderError, match="invalid tool_binding|is invalid"):
+        _validate([_tool_node("tool", binding)])
 
 
-# ═══════════════════════════════════════════════════════════════════
-# Tool binding format
-# ═══════════════════════════════════════════════════════════════════
+def test_public_parser_and_validator_reject_missing_tool_binding() -> None:
+    raw_node: JsonDict = {"name": "tool", "type": "tool"}
+    node = coerce_compiler_node_spec(raw_node)
+
+    with pytest.raises(RouterGraphBuilderError, match="invalid tool_binding"):
+        _validate([node])
 
 
-class TestToolBinding:
-    """Tool nodes must declare valid tool_binding."""
-
-    def test_empty_binding_rejected(self):
-        nodes = [{"name": "a", "type": "tool", "tool_binding": ""}]
-        with pytest.raises(RouterGraphBuilderError, match="invalid tool_binding"):
-            validate_manifest_security(nodes, [], _manifest())
-
-    def test_missing_binding_rejected(self):
-        nodes = [{"name": "a", "type": "tool"}]
-        with pytest.raises(RouterGraphBuilderError, match="invalid tool_binding"):
-            validate_manifest_security(nodes, [], _manifest())
+def test_public_parser_rejects_malformed_agent_tools() -> None:
+    malformed_nodes: list[JsonDict] = [
+        {"name": "agent", "type": "agent", "tools": [123]},
+        {"name": "agent", "type": "agent", "tools": {"platform:brain_search": True}},
+    ]
+    for raw in malformed_nodes:
+        with pytest.raises(ConfigurationError):
+            coerce_compiler_node_spec(raw)
 
 
-# ═══════════════════════════════════════════════════════════════════
-# Agent tool references
-# ═══════════════════════════════════════════════════════════════════
+def test_agent_tool_reference_accepts_valid_platform_reference() -> None:
+    _validate(
+        [_agent_node("agent", ["platform:brain_search"])],
+        manifest=_manifest(services={"brain": {"enabled": True}}),
+    )
 
 
-class TestAgentToolRefs:
-    """Agent nodes validate tool reference format."""
+def test_agent_tool_reference_rejects_invalid_format() -> None:
+    with pytest.raises(RouterGraphBuilderError, match="invalid"):
+        _validate([_agent_node("agent", ["not a valid ref!!!"])])
 
-    def test_valid_tool_ref(self):
-        nodes = [_agent_node("a", tools=["platform:brain_search"])]
-        manifest = _manifest(services={"brain": {"enabled": True}})
-        validate_manifest_security(nodes, [], manifest)
 
-    def test_non_string_tool_ref_rejected(self):
-        nodes = [{"name": "a", "type": "agent", "tools": [123]}]
-        with pytest.raises(RouterGraphBuilderError, match="non-string tool reference"):
-            validate_manifest_security(nodes, [], _manifest())
-
-    def test_non_list_tools_rejected(self):
-        nodes = [{"name": "a", "type": "agent", "tools": {"platform:brain_search": True}}]
-        with pytest.raises(RouterGraphBuilderError, match="invalid tools list"):
-            validate_manifest_security(nodes, [], _manifest())
-
-    def test_invalid_tool_ref_format_rejected(self):
-        nodes = [_agent_node("a", tools=["not a valid ref!!!"])]
-        with pytest.raises(RouterGraphBuilderError, match="invalid"):
-            validate_manifest_security(nodes, [], _manifest())
+pytestmark = pytest.mark.contract

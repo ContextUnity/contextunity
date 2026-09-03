@@ -10,6 +10,8 @@ the default model.
 
 from __future__ import annotations
 
+import pytest
+
 from contextunity.router.service.mixins.execution.metadata_helpers import (
     execution_metadata_from_payload,
 )
@@ -38,3 +40,6 @@ def test_execution_metadata_keeps_caller_model_key_when_present() -> None:
         model_key="from-kwarg",
     )
     assert meta.get("model_key") == "from-kwarg"
+
+
+pytestmark = pytest.mark.ordinary

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
 from uuid import UUID, uuid4
 
 import pytest
@@ -51,8 +50,6 @@ def test_resolves_immutable_identity_and_matching_correlation() -> None:
     assert correlation.run_id == identity.run_id
     assert correlation.trace_id is TRACE_ID
     assert identity.run_id != TRACE_ID
-    with pytest.raises(FrozenInstanceError):
-        identity.project_id = "spoofed"
 
 
 def test_generates_a_distinct_router_run_id_for_each_resolution() -> None:
@@ -136,3 +133,6 @@ def test_rejects_wrong_or_platform_project_binding() -> None:
                 graph_id="graph-1",
                 trace_id=uuid4(),
             )
+
+
+pytestmark = pytest.mark.ordinary

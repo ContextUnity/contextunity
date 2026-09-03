@@ -1,76 +1,69 @@
-"""Router-local FaultSpool runtime tests: no Worker or cross-service ownership."""
+"""Router-local FaultSpool replay contracts with typed public fakes."""
 
 from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from typing import Literal
+from uuid import UUID, uuid4
 
 import pytest
-from contextunity.core.exceptions import SecurityError
-from contextunity.core.udb import DebugCase, FaultOccurrence, RecoveryEvidence, UdbComparisonKey
+from contextunity.core import exceptions as core_exceptions
+from contextunity.core import udb
 
 from contextunity.router.core.config.fault_spool import FaultSpoolConfig
-from contextunity.router.cortex.fault_spool import replay_router_fault_spool
-from contextunity.router.cortex.fault_spool_store import (
-    FaultSpool,
-    FaultSpoolOccurrenceDelivery,
-    FaultSpoolRecoveryDelivery,
-)
+from contextunity.router.core.config.main import RouterConfig, reset_core_config, set_core_config
+from contextunity.router.core.config.models import MemoryConfig, UdbProducerSettings
+from contextunity.router.cortex import fault_spool as fault_spool_module
+from contextunity.router.cortex import fault_spool_store as fault_spool_store_module
+
+Failure = Literal["backend", "rejected", "security", "timeout"]
 
 
-class _Client:
-    def __init__(self, *, fail: bool = False) -> None:
-        self.fail = fail
-        self.occurrences: list[FaultOccurrence] = []
-        self.recoveries: list[RecoveryEvidence] = []
+class ReplayClient:
+    def __init__(self, *, failure: Failure | None = None) -> None:
+        self.failure = failure
+        self.occurrences: list[udb.FaultOccurrence] = []
+        self.recoveries: list[udb.RecoveryEvidence] = []
 
-    async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
-        if self.fail:
-            raise ConnectionError("brain unavailable")
+    async def report_fault_occurrence(self, occurrence: udb.FaultOccurrence) -> udb.DebugCase:
+        await self._raise_selected_failure()
         self.occurrences.append(occurrence)
-        return _case(occurrence, revision=1)
+        return debug_case(occurrence, revision=1)
 
-    async def report_recovery_evidence(self, evidence: RecoveryEvidence) -> DebugCase:
-        if self.fail:
-            raise ConnectionError("brain unavailable")
+    async def report_recovery_evidence(self, evidence: udb.RecoveryEvidence) -> udb.DebugCase:
+        await self._raise_selected_failure()
         self.recoveries.append(evidence)
-        occurrence = _occurrence()
-        return _case(
-            occurrence, revision=evidence.expected_case_revision + 1, case_id=evidence.case_id
+        return debug_case(
+            occurrence(), revision=evidence.expected_case_revision + 1, case_id=evidence.case_id
         )
 
-
-class _HangingClient:
-    """A UDB SDK client that never produces the acknowledgement required by replay."""
-
-    async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
-        await asyncio.Event().wait()
-        raise AssertionError("unreachable")
-
-    async def report_recovery_evidence(self, evidence: RecoveryEvidence) -> DebugCase:
-        await asyncio.Event().wait()
-        raise AssertionError("unreachable")
-
-
-class _SecurityDeniedClient:
-    async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
-        raise SecurityError("tenant capability denied")
-
-    async def report_recovery_evidence(self, evidence: RecoveryEvidence) -> DebugCase:
-        raise SecurityError("tenant capability denied")
+    async def _raise_selected_failure(self) -> None:
+        match self.failure:
+            case "backend":
+                raise ConnectionError("backend unavailable")
+            case "rejected":
+                raise ValueError("payload rejected")
+            case "security":
+                raise core_exceptions.SecurityError("tenant capability denied")
+            case "timeout":
+                await asyncio.Event().wait()
+            case None:
+                return
+            case _:
+                raise AssertionError("unsupported replay failure")
 
 
-def _occurrence() -> FaultOccurrence:
-    key = UdbComparisonKey(
+def occurrence() -> udb.FaultOccurrence:
+    key = udb.UdbComparisonKey(
         tenant_id="acme",
         operation_kind="brain_search",
         subject_ref="brain:search",
         capability_class="brain:search",
     )
     occurrence_id = uuid4()
-    return FaultOccurrence(
+    return udb.FaultOccurrence(
         occurrence_id=occurrence_id,
         tenant_id="acme",
         producer_id="router:brain-search",
@@ -84,165 +77,178 @@ def _occurrence() -> FaultOccurrence:
     )
 
 
-def _case(occurrence: FaultOccurrence, *, revision: int, case_id=None) -> DebugCase:
-    return DebugCase(
-        case_id=case_id or occurrence.occurrence_id,
-        tenant_id=occurrence.tenant_id,
-        fingerprint_version=occurrence.fingerprint_version,
-        fingerprint=occurrence.fingerprint,
-        fault_class=occurrence.fault_class,
-        operation_kind=occurrence.operation_kind,
-        policy_version=occurrence.policy_version,
-        comparison_key=occurrence.comparison_key,
+def debug_case(
+    item: udb.FaultOccurrence, *, revision: int, case_id: UUID | None = None
+) -> udb.DebugCase:
+    return udb.DebugCase(
+        case_id=case_id or item.occurrence_id,
+        tenant_id=item.tenant_id,
+        fingerprint_version=item.fingerprint_version,
+        fingerprint=item.fingerprint,
+        fault_class=item.fault_class,
+        operation_kind=item.operation_kind,
+        policy_version=item.policy_version,
+        comparison_key=item.comparison_key,
         state="open",
         fault_count=1,
         success_count=0,
         q_error=2 / 3,
         case_revision=revision,
-        first_occurred_at=occurrence.occurred_at,
-        last_occurred_at=occurrence.occurred_at,
+        first_occurred_at=item.occurred_at,
+        last_occurred_at=item.occurred_at,
     )
 
 
-@pytest.mark.asyncio
-async def test_router_owner_replays_closed_occurrence_and_recovery_without_worker(
-    tmp_path: Path,
-) -> None:
-    spool = FaultSpool(FaultSpoolConfig(root=tmp_path / "fault-spool", retry_backoff_seconds=0))
-    occurrence = _occurrence()
-    spool.append(FaultSpoolOccurrenceDelivery(occurrence=occurrence))
-    recovery = RecoveryEvidence(
-        recovery_id=uuid4(),
-        case_id=occurrence.occurrence_id,
-        policy_version="contextunity.error-evidence/v1",
-        comparison_key=occurrence.comparison_key,
-        expected_case_revision=1,
-        exposure_id="recovery:1",
-        kind="comparable_success",
-        verified_at=datetime.now(UTC),
-    )
-    spool.append(
-        FaultSpoolRecoveryDelivery(
-            tenant_id="acme", producer_id="router:brain-search", evidence=recovery
+def spool_at(root: Path) -> fault_spool_store_module.FaultSpool:
+    return fault_spool_store_module.FaultSpool(
+        FaultSpoolConfig(
+            root=root / "fault-spool",
+            retry_backoff_seconds=0,
+            writer_lease_seconds=2,
         )
     )
-    client = _Client()
 
-    result = await replay_router_fault_spool(
-        spool=spool,
-        holder_id="router-a",
-        client_for_tenant=lambda tenant_id: client if tenant_id == "acme" else None,
-    )
 
-    assert result.lease_acquired is True
-    assert result.claimed_count == 2
-    assert [outcome.state for outcome in result.outcomes] == ["replayed", "replayed"]
-    assert client.occurrences == [occurrence]
-    assert client.recoveries == [recovery]
+def client_factory(failure: Failure | None):
+    def create(tenant_id: str) -> ReplayClient | None:
+        del tenant_id
+        return None if failure is None else ReplayClient(failure=failure)
+
+    return create
 
 
 @pytest.mark.asyncio
-async def test_router_owner_renews_the_root_lease_before_each_single_record_claim(
+async def test_replay_uses_resolved_config_and_default_factory_for_one_delivery(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    spool = FaultSpool(FaultSpoolConfig(root=tmp_path / "fault-spool", retry_backoff_seconds=0))
-    spool.append(FaultSpoolOccurrenceDelivery(occurrence=_occurrence()))
-    spool.append(FaultSpoolOccurrenceDelivery(occurrence=_occurrence()))
-    claim_limits: list[int] = []
-    lease_calls = 0
-    original_claim_batch = spool.claim_batch
-    original_acquire_replay_lease = spool.acquire_replay_lease
-
-    def claim_batch(
-        holder_id: str,
-        *,
-        limit: int,
-        exclude_record_ids: set[object],
-    ) -> list:
-        claim_limits.append(limit)
-        return original_claim_batch(holder_id, limit=limit, exclude_record_ids=exclude_record_ids)
-
-    def acquire_replay_lease(holder_id: str) -> bool:
-        nonlocal lease_calls
-        lease_calls += 1
-        return original_acquire_replay_lease(holder_id)
-
-    monkeypatch.setattr(spool, "claim_batch", claim_batch)
-    monkeypatch.setattr(spool, "acquire_replay_lease", acquire_replay_lease)
-
-    result = await replay_router_fault_spool(
-        spool=spool,
-        holder_id="router-a",
-        client_for_tenant=lambda tenant_id: _Client() if tenant_id == "acme" else None,
+    config = RouterConfig(
+        memory=MemoryConfig(
+            udb=UdbProducerSettings(
+                fault_spool=FaultSpoolConfig(
+                    root=tmp_path / "configured-spool",
+                    replay_batch_size=2,
+                    retry_backoff_seconds=0,
+                    writer_lease_seconds=2,
+                )
+            )
+        )
     )
+    client = ReplayClient()
+    resolved_tenants: list[str] = []
 
-    assert result.claimed_count == 2
-    assert claim_limits == [1, 1, 1]
-    assert lease_calls == len(claim_limits)
+    def client_for_tenant(tenant_id: str) -> ReplayClient:
+        resolved_tenants.append(tenant_id)
+        return client
+
+    set_core_config(config)
+    monkeypatch.setattr(fault_spool_module, "get_router_udb_client_for_tenant", client_for_tenant)
+    try:
+        spool = fault_spool_module.get_router_fault_spool()
+        item = occurrence()
+        occurrence_record = spool.append(
+            fault_spool_store_module.FaultSpoolOccurrenceDelivery(occurrence=item)
+        )
+        recovery = udb.RecoveryEvidence(
+            recovery_id=uuid4(),
+            case_id=item.occurrence_id,
+            policy_version="contextunity.error-evidence/v1",
+            comparison_key=item.comparison_key,
+            expected_case_revision=1,
+            exposure_id="recovery:1",
+            kind="comparable_success",
+            verified_at=datetime.now(UTC),
+        )
+        recovery_record = spool.append(
+            fault_spool_store_module.FaultSpoolRecoveryDelivery(
+                tenant_id="acme", producer_id="router:brain-search", evidence=recovery
+            )
+        )
+        lease_calls = 0
+        acquire_replay_lease = spool.acquire_replay_lease
+
+        def renew_lease(holder_id: str) -> bool:
+            nonlocal lease_calls
+            lease_calls += 1
+            return acquire_replay_lease(holder_id)
+
+        monkeypatch.setattr(spool, "acquire_replay_lease", renew_lease)
+
+        result = await fault_spool_module.replay_router_fault_spool()
+
+        assert config.memory.udb.fault_spool.delivery_timeout_seconds == 1
+        assert result.lease_acquired is True
+        assert result.claimed_count == 2
+        assert lease_calls == result.claimed_count
+        assert [outcome.record_id for outcome in result.outcomes] == [
+            occurrence_record.record_id,
+            recovery_record.record_id,
+        ]
+        assert [outcome.state for outcome in result.outcomes] == ["replayed", "replayed"]
+        assert result.status.replayed_count == 2
+        assert result.status.pending_count == 0
+        assert resolved_tenants == ["acme", "acme"]
+        assert client.occurrences == [item]
+        assert client.recoveries == [recovery]
+    finally:
+        reset_core_config()
 
 
 @pytest.mark.asyncio
-async def test_router_owner_does_not_send_unconfigured_tenant_to_brain(tmp_path: Path) -> None:
-    spool = FaultSpool(FaultSpoolConfig(root=tmp_path / "fault-spool", retry_backoff_seconds=0))
-    spool.append(FaultSpoolOccurrenceDelivery(occurrence=_occurrence()))
-    client = _Client()
+@pytest.mark.parametrize(
+    ("client_for_tenant", "expected_error"),
+    [
+        (client_factory(None), "udb.authorization_denied"),
+        (client_factory("security"), "udb.authorization_denied"),
+    ],
+    ids=["unconfigured-tenant", "sdk-security-denial"],
+)
+async def test_replay_poison_denials(
+    tmp_path: Path,
+    client_for_tenant: fault_spool_module.RouterUdbReplayClientFactory,
+    expected_error: str,
+) -> None:
+    spool = spool_at(tmp_path)
+    spool.append(fault_spool_store_module.FaultSpoolOccurrenceDelivery(occurrence=occurrence()))
 
-    result = await replay_router_fault_spool(
+    result = await fault_spool_module.replay_router_fault_spool(
         spool=spool,
         holder_id="router-a",
-        client_for_tenant=lambda _tenant_id: None,
+        client_for_tenant=client_for_tenant,
     )
 
     assert result.claimed_count == 1
     assert result.outcomes[0].state == "poison"
-    assert result.outcomes[0].last_error_code == "udb.authorization_denied"
-    assert client.occurrences == []
+    assert result.outcomes[0].last_error_code == expected_error
+    assert result.status.poison_count == 1
 
 
 @pytest.mark.asyncio
-async def test_router_owner_keeps_backend_outage_pending(tmp_path: Path) -> None:
-    spool = FaultSpool(FaultSpoolConfig(root=tmp_path / "fault-spool", retry_backoff_seconds=0))
-    spool.append(FaultSpoolOccurrenceDelivery(occurrence=_occurrence()))
+async def test_replay_leaves_transient_backend_failure_pending(tmp_path: Path) -> None:
+    spool = spool_at(tmp_path)
+    spool.append(fault_spool_store_module.FaultSpoolOccurrenceDelivery(occurrence=occurrence()))
 
-    result = await replay_router_fault_spool(
+    result = await fault_spool_module.replay_router_fault_spool(
         spool=spool,
         holder_id="router-a",
-        client_for_tenant=lambda _tenant_id: _Client(fail=True),
+        client_for_tenant=client_factory("backend"),
     )
 
     assert result.outcomes[0].state == "pending"
     assert result.outcomes[0].last_error_code == "udb.delivery_failed"
-    assert result.claimed_count == 1
+    assert result.status.pending_count == 1
 
 
 @pytest.mark.asyncio
-async def test_router_owner_poison_records_on_sdk_security_denial(tmp_path: Path) -> None:
-    spool = FaultSpool(FaultSpoolConfig(root=tmp_path / "fault-spool", retry_backoff_seconds=0))
-    spool.append(FaultSpoolOccurrenceDelivery(occurrence=_occurrence()))
-
-    result = await replay_router_fault_spool(
-        spool=spool,
-        holder_id="router-a",
-        client_for_tenant=lambda _tenant_id: _SecurityDeniedClient(),
-    )
-
-    assert result.claimed_count == 1
-    assert result.outcomes[0].state == "poison"
-    assert result.outcomes[0].last_error_code == "udb.authorization_denied"
-
-
-@pytest.mark.asyncio
-async def test_router_owner_bounds_each_udb_delivery_by_resolved_c0_timeout(tmp_path: Path) -> None:
-    """An unavailable SDK call returns the claimed row to pending within its C0 bound."""
-    spool = FaultSpool(FaultSpoolConfig(root=tmp_path / "fault-spool", retry_backoff_seconds=0))
-    spool.append(FaultSpoolOccurrenceDelivery(occurrence=_occurrence()))
+async def test_replay_marks_timed_out_delivery_pending(tmp_path: Path) -> None:
+    spool = spool_at(tmp_path)
+    spool.append(fault_spool_store_module.FaultSpoolOccurrenceDelivery(occurrence=occurrence()))
 
     result = await asyncio.wait_for(
-        replay_router_fault_spool(
+        fault_spool_module.replay_router_fault_spool(
             spool=spool,
             holder_id="router-a",
-            client_for_tenant=lambda tenant_id: _HangingClient() if tenant_id == "acme" else None,
+            client_for_tenant=client_factory("timeout"),
             delivery_timeout_seconds=1,
         ),
         timeout=2,
@@ -250,3 +256,54 @@ async def test_router_owner_bounds_each_udb_delivery_by_resolved_c0_timeout(tmp_
 
     assert result.outcomes[0].state == "pending"
     assert result.outcomes[0].last_error_code == "udb.delivery_timeout"
+
+
+@pytest.mark.asyncio
+async def test_replay_marks_rejected_delivery_poison(tmp_path: Path) -> None:
+    spool = spool_at(tmp_path)
+    spool.append(fault_spool_store_module.FaultSpoolOccurrenceDelivery(occurrence=occurrence()))
+
+    result = await fault_spool_module.replay_router_fault_spool(
+        spool=spool,
+        holder_id="router-a",
+        client_for_tenant=client_factory("rejected"),
+    )
+
+    assert result.outcomes[0].state == "poison"
+    assert result.outcomes[0].last_error_code == "udb.rejected"
+
+
+@pytest.mark.asyncio
+async def test_replay_returns_contention_and_empty_statuses(tmp_path: Path) -> None:
+    contested = spool_at(tmp_path / "contested")
+    contested.append(fault_spool_store_module.FaultSpoolOccurrenceDelivery(occurrence=occurrence()))
+    assert contested.acquire_replay_lease("router-holder") is True
+
+    denied = await fault_spool_module.replay_router_fault_spool(
+        spool=contested,
+        holder_id="other-holder",
+        client_for_tenant=client_factory("backend"),
+    )
+    empty = await fault_spool_module.replay_router_fault_spool(
+        spool=spool_at(tmp_path / "empty"),
+        holder_id="router-a",
+        client_for_tenant=client_factory("backend"),
+    )
+
+    assert denied.lease_acquired is False
+    assert denied.claimed_count == 0
+    assert denied.outcomes == ()
+    assert denied.status.pending_count == 1
+    assert empty.lease_acquired is True
+    assert empty.claimed_count == 0
+    assert empty.outcomes == ()
+    assert empty.status.pending_count == 0
+    assert empty.status.replayed_count == 0
+    assert empty.status.poison_count == 0
+    assert empty.status.discarded_by_policy_count == 0
+    assert empty.status.oldest_pending_age_seconds is None
+    assert empty.status.capacity_state == "drained"
+    assert empty.status.last_error_code is None
+
+
+pytestmark = pytest.mark.ordinary

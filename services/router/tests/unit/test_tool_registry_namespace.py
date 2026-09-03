@@ -8,9 +8,24 @@ into ``_tool_registry_by_project`` keyed by ``(project_id, name)``.
 
 from __future__ import annotations
 
+from collections.abc import Generator
+
 import pytest
+from contextunity.core import ContextToken
+from langchain_core.messages import HumanMessage
 from langchain_core.tools import BaseTool
 
+from contextunity.router.cortex.dispatcher_agent.tool_resolution import (
+    dispatcher_available_tools_for_state,
+)
+from contextunity.router.cortex.dispatcher_agent.types import (
+    DispatcherState,
+    make_dispatcher_state,
+)
+from contextunity.router.cortex.types.project import (
+    ExecutionMetadata,
+    RegisteredProjectConfig,
+)
 from contextunity.router.modules.tools import (
     deregister_tool,
     discover_tools_for_project,
@@ -38,7 +53,7 @@ class _EchoAlt(BaseTool):
 
 
 @pytest.fixture(autouse=True)
-def _cleanup_registry() -> None:
+def cleanup_registry() -> Generator[None, None, None]:
     """Ensure each test starts and ends with a clean registry state for our tool name."""
     deregister_tool("echo_h7")
     deregister_tool("echo_h7", project_id="proj_a")
@@ -47,6 +62,28 @@ def _cleanup_registry() -> None:
     deregister_tool("echo_h7")
     deregister_tool("echo_h7", project_id="proj_a")
     deregister_tool("echo_h7", project_id="proj_b")
+
+
+def _dispatcher_state(project_id: str) -> DispatcherState:
+    project_config: RegisteredProjectConfig = {"graph": {}, "project_id": project_id}
+    metadata: ExecutionMetadata = {"project_config": project_config}
+    return make_dispatcher_state(
+        messages=[HumanMessage(content="tool namespace test")],
+        access_token=ContextToken(
+            token_id="tool-registry-test",
+            user_id="test-user",
+            allowed_tenants=("test-tenant",),
+            permissions=("tool:*",),
+        ),
+        tenant_id="test-tenant",
+        session_id="tool-registry-session",
+        platform="test",
+        trace_id="tool-registry-trace",
+        max_iterations=1,
+        allowed_tools=["*"],
+        denied_tools=[],
+        metadata=metadata,
+    )
 
 
 def test_register_tool_with_project_id_indexes_per_project() -> None:
@@ -93,6 +130,39 @@ def test_project_discovery_exposes_only_requested_project_tool() -> None:
     assert discovered_a["echo_h7"] is not discovered_b["echo_h7"]
 
 
+def test_dispatcher_available_tools_scopes_same_name_collision() -> None:
+    register_tool(_Echo())
+    register_tool(_EchoAlt(), project_id="proj_a")
+
+    global_tool = get_tool("echo_h7")
+    scoped_tool = get_tool_for_project("proj_a", "echo_h7")
+    assert global_tool is not None and scoped_tool is not None
+
+    dispatched_a = {
+        tool.name: tool
+        for tool in dispatcher_available_tools_for_state(_dispatcher_state("proj_a"))
+    }
+    dispatched_b = {
+        tool.name: tool
+        for tool in dispatcher_available_tools_for_state(_dispatcher_state("proj_b"))
+    }
+    dispatched_missing = {
+        tool.name: tool
+        for tool in dispatcher_available_tools_for_state(_dispatcher_state("missing"))
+    }
+    dispatched_empty = {
+        tool.name: tool for tool in dispatcher_available_tools_for_state(_dispatcher_state(""))
+    }
+
+    assert dispatched_a["echo_h7"] is scoped_tool
+    assert {tool.name: tool for tool in discover_tools_for_project("proj_a")}[
+        "echo_h7"
+    ] is scoped_tool
+    assert dispatched_b["echo_h7"] is global_tool
+    assert dispatched_missing["echo_h7"] is global_tool
+    assert dispatched_empty["echo_h7"] is global_tool
+
+
 def test_list_project_tools_returns_only_project_scoped() -> None:
     register_tool(_Echo(), project_id="proj_a")
     register_tool(_EchoAlt(), project_id="proj_a")
@@ -117,3 +187,6 @@ def test_deregister_tool_with_project_id_only_removes_project_slot() -> None:
 
 def test_deregister_project_tool_returns_false_when_missing() -> None:
     assert deregister_tool("echo_h7", project_id="proj_a") is False
+
+
+pytestmark = pytest.mark.ordinary

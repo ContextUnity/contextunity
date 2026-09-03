@@ -1,51 +1,94 @@
-"""Tenant-attenuation audit-trail tests for secure nodes."""
+"""Public tenant-attenuation audit-trail tests for secure nodes."""
 
 import pytest
+from contextunity.core.tokens import ContextToken
+from langchain_core.runnables import RunnableConfig
 
-from contextunity.router.core.context import get_accumulated_provenance
+from contextunity.router.core.context import get_accumulated_provenance, get_current_access_token
+from contextunity.router.cortex.compiler.types import CompilerNodeSpec
 from contextunity.router.cortex.secure_node import make_secure_node
+from contextunity.router.cortex.types import (
+    GraphState,
+    NodeAction,
+    NodeFunc,
+    RegisteredProjectConfig,
+    require_graph_state,
+)
 
 from .secure_node_test_support import (
     _attenuation_entries,
     _set_multi_tenant_token,
     _set_token,
     _sync_node,
-    _tenant_scope_default,
     multi_tenant_root_token,
     root_token,
 )
 
-__all__ = [
-    "_set_multi_tenant_token",
-    "_set_token",
-    "_tenant_scope_default",
-    "multi_tenant_root_token",
-    "root_token",
-]
+__all__ = ["_set_multi_tenant_token", "_set_token", "multi_tenant_root_token", "root_token"]
 
-# ── 14. Tenant Attenuation Audit Trail (v1alpha7 Phase E3) ────────────────
+
+def _state(*, allowed_tenants: list[str]) -> GraphState:
+    project_config: RegisteredProjectConfig = {
+        "project_id": "tenant-a",
+        "allowed_tenants": ["default", "tenant-a", "tenant-b", "tenant-c"],
+        "policy": {},
+        "conductor": {},
+        "observability": {},
+        "services": {},
+        "tools": [],
+        "graph": {},
+        "nodes": [],
+        "registration_hash": "a" * 64,
+    }
+    return require_graph_state(
+        {
+            "tenant_id": "tenant-a",
+            "metadata": {"project_config": project_config},
+            "access_token": ContextToken(
+                token_id="state-token",
+                user_id="test-user",
+                allowed_tenants=tuple(allowed_tenants),
+                permissions=(),
+            ),
+        }
+    )
+
+
+def _secure(
+    node_name: str,
+    allowed_tenants: list[str],
+    *,
+    node_action: NodeAction = _sync_node,
+    pass_through: bool = False,
+) -> NodeFunc:
+    node_spec: CompilerNodeSpec = {"pii_masking": False, "allowed_tenants": allowed_tenants}
+    return make_secure_node(
+        node_name,
+        node_action,
+        node_spec,
+        requires_llm=False,
+        pass_through_token=pass_through,
+    )
 
 
 @pytest.mark.asyncio
-async def test_no_narrowing_records_no_attenuation_event(_set_token):
-    """When effective tenants equal the token's own scope, no audit event is emitted."""
-    secure = make_secure_node("same_scope_node", _sync_node, requires_llm=False)
-    await secure({"state": "init"}, {})
+async def test_no_narrowing_records_no_attenuation_event(_set_token: ContextToken) -> None:
+    """Real project, node, and token scopes emit no event when they match."""
+    secure = _secure("same_scope_node", ["default"])
+
+    await secure(_state(allowed_tenants=["default"]), {})
 
     assert _attenuation_entries(get_accumulated_provenance()) == []
 
 
 @pytest.mark.asyncio
 async def test_graph_level_narrowing_records_attenuation_event(
-    _set_multi_tenant_token, monkeypatch
-):
-    """A graph-level tenant override narrower than the token's scope is recorded."""
-    monkeypatch.setattr(
-        "contextunity.router.cortex.secure_node.resolve_node_effective_tenants",
-        lambda *a, **k: ("tenant-a", "tenant-b"),
-    )
-    secure = make_secure_node("graph_node", _sync_node, requires_llm=False)
-    await secure({"state": "init"}, {})
+    _set_multi_tenant_token: ContextToken,
+) -> None:
+    """The public wrapper records a real node-level tenant intersection."""
+    secure = _secure("graph_node", ["tenant-a", "tenant-b"])
+
+    await secure(_state(allowed_tenants=["tenant-a", "tenant-b", "tenant-c"]), {})
 
     entries = _attenuation_entries(get_accumulated_provenance())
     assert len(entries) == 1
@@ -55,51 +98,50 @@ async def test_graph_level_narrowing_records_attenuation_event(
 
 
 @pytest.mark.asyncio
-async def test_sequential_graph_and_node_narrowing_is_monotonic(
-    _set_multi_tenant_token, monkeypatch
-):
-    """Two nodes in the same execution, narrowing further at each step, must
-    produce a monotonically narrowing (non-increasing, subset-ordered) chain
-    of child scopes in provenance order — the audit trail conformance case
-    for v1alpha7 Phase E3."""
-    tenants_by_node = {
-        "graph_node": ("tenant-a", "tenant-b"),
-        "leaf_node": ("tenant-a",),
-    }
-    monkeypatch.setattr(
-        "contextunity.router.cortex.secure_node.resolve_node_effective_tenants",
-        lambda state, node_name, **k: tenants_by_node[node_name],
+async def test_sequential_graph_and_node_narrowing_is_monotonic_exact_child_scopes(
+    _set_multi_tenant_token: ContextToken,
+) -> None:
+    """Each public call executes with exactly its own narrowed tenant scope."""
+    observed_scopes: list[tuple[str, ...]] = []
+
+    def observe_scope(state: GraphState, config: RunnableConfig) -> dict[str, object]:
+        _ = state, config
+        token = get_current_access_token()
+        assert token is not None
+        observed_scopes.append(token.allowed_tenants)
+        return {"result": "scope-observed"}
+
+    observed_action: NodeAction = observe_scope
+    graph_secure = _secure(
+        "graph_node",
+        ["tenant-a", "tenant-b"],
+        node_action=observed_action,
     )
+    leaf_secure = _secure("leaf_node", ["tenant-a"], node_action=observed_action)
+    state = _state(allowed_tenants=["tenant-a", "tenant-b", "tenant-c"])
 
-    graph_secure = make_secure_node("graph_node", _sync_node, requires_llm=False)
-    leaf_secure = make_secure_node("leaf_node", _sync_node, requires_llm=False)
+    await graph_secure(state, {})
+    await leaf_secure(state, {})
 
-    await graph_secure({"state": "init"}, {})
-    await leaf_secure({"state": "init"}, {})
-
+    assert observed_scopes == [("tenant-a", "tenant-b"), ("tenant-a",)]
+    assert [frozenset(scope) for scope in observed_scopes] == [
+        frozenset({"tenant-a", "tenant-b"}),
+        frozenset({"tenant-a"}),
+    ]
     entries = _attenuation_entries(get_accumulated_provenance())
     assert len(entries) == 2
 
-    def _child_scope(entry: str) -> set[str]:
-        child_part = entry.split(":child=")[1].split(":token=")[0]
-        return set(child_part.split(","))
-
-    child_scopes = [_child_scope(e) for e in entries]
-    # Monotonically narrowing: each subsequent child scope is a subset of the previous.
-    for earlier, later in zip(child_scopes, child_scopes[1:]):
-        assert later <= earlier, f"Scope chain must narrow, got {earlier} -> {later}"
-    assert child_scopes[0] == {"tenant-a", "tenant-b"}
-    assert child_scopes[1] == {"tenant-a"}
-
 
 @pytest.mark.asyncio
-async def test_pass_through_records_no_attenuation_event(_set_multi_tenant_token, monkeypatch):
-    """pass_through_token=True bypasses attenuation entirely — no audit event."""
-    monkeypatch.setattr(
-        "contextunity.router.cortex.secure_node.resolve_node_effective_tenants",
-        lambda *a, **k: ("tenant-a",),
-    )
-    secure = make_secure_node("infra_node", _sync_node, requires_llm=False, pass_through_token=True)
-    await secure({"state": "init"}, {})
+async def test_pass_through_records_no_attenuation_event(
+    _set_multi_tenant_token: ContextToken,
+) -> None:
+    """Pass-through bypasses real tenant attenuation and its audit event."""
+    secure = _secure("infra_node", ["tenant-a"], pass_through=True)
+
+    await secure(_state(allowed_tenants=["tenant-a", "tenant-b", "tenant-c"]), {})
 
     assert _attenuation_entries(get_accumulated_provenance()) == []
+
+
+pytestmark = pytest.mark.ordinary

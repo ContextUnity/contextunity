@@ -19,6 +19,7 @@ from contextunity.router.modules.observability.tool_effects import (
     ToolAdapterOutcome,
     ToolAdapterTerminalError,
     ToolAdapterTerminalEvidence,
+    ToolEffectReceipt,
 )
 
 
@@ -26,8 +27,8 @@ class _Recorder:
     def __init__(self) -> None:
         self.started: list[tuple[UUID, str]] = []
         self.ended: list[tuple[UUID, str]] = []
-        self.receipts: list[object] = []
-        self.faults: list[object] = []
+        self.receipts: list[ToolEffectReceipt] = []
+        self.faults: list[FaultRef] = []
 
     def record_tool_start(
         self,
@@ -55,10 +56,10 @@ class _Recorder:
     def release_tool_receipt_reservation(self, *, operation_id: UUID) -> None:
         _ = operation_id
 
-    def record_tool_receipt(self, receipt: object) -> None:
+    def record_tool_receipt(self, receipt: ToolEffectReceipt) -> None:
         self.receipts.append(receipt)
 
-    def record_fault(self, *, fault_ref: object) -> None:
+    def record_fault(self, *, fault_ref: FaultRef) -> None:
         self.faults.append(fault_ref)
 
 
@@ -120,8 +121,8 @@ async def test_gateway_marks_failed_effect_unknown_and_rethrows(
         )
 
     receipt = recorder.receipts[0]
-    assert getattr(receipt, "effect_state") == "unknown"
-    assert getattr(receipt, "replay_safe") is False
+    assert receipt.effect_state == "unknown"
+    assert receipt.replay_safe is False
     assert recorder.ended[0][1] == "failed"
 
 
@@ -159,7 +160,7 @@ async def test_gateway_links_a_failed_attempt_to_one_udb_occurrence(
         )
 
     assert len(recorder.faults) == 1
-    assert getattr(recorder.faults[0], "ref_id") == occurrence_id
+    assert recorder.faults[0].ref_id == occurrence_id
 
 
 @pytest.mark.asyncio
@@ -320,3 +321,6 @@ async def _success() -> dict[str, str]:
 
 async def _failure() -> None:
     raise ConnectionError("network unavailable")
+
+
+pytestmark = pytest.mark.ordinary

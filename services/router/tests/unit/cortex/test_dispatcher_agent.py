@@ -1,254 +1,322 @@
-"""Unit tests for dispatcher_agent graph modules.
-
-Tests routing decisions, state shape, and builder construction
-after the monolith→modular refactoring.
-"""
+"""Compiled dispatcher-agent runtime and routing regressions."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
-
 import pytest
-from contextunity.core.tokens import ContextToken
-from langchain_core.messages import AIMessage, HumanMessage
+from contextunity.core.types import is_object_dict, is_object_list
+from langchain_core.messages import AIMessage, ToolMessage
 
-# ---------------------------------------------------------------------------
-# DispatcherState — shape & defaults
-# ---------------------------------------------------------------------------
+from contextunity.router.core.context import reset_current_access_token, set_current_access_token
+from contextunity.router.cortex.dispatcher_agent.runtime_ports import DispatcherRuntimePorts
 
-
-# ---------------------------------------------------------------------------
-# Routing functions
-# ---------------------------------------------------------------------------
+from .dispatcher_agent_test_support import (
+    DeterministicModelPort,
+    DeterministicToolPort,
+    DispatcherTestModelFailure,
+    dispatcher_state,
+    lookup_tool,
+)
 
 
 class TestShouldExecuteTools:
-    """Tests for should_execute_tools routing function."""
+    """Tests routing outcomes independently from graph composition."""
 
-    def _make_state(self, last_message) -> dict:
-        return {"messages": [last_message], "iteration": 1}
+    def _make_state(self, last_message: AIMessage):
+        return dispatcher_state(messages=[last_message])
 
     def test_returns_execute_when_tool_calls_present(self):
         from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
 
-        msg = SimpleNamespace(
-            tool_calls=[{"name": "search", "id": "1"}], content="Using search tool"
+        message = AIMessage(
+            content="Using search tool", tool_calls=[{"name": "search", "args": {}, "id": "1"}]
         )
-        state = self._make_state(msg)
-
-        assert should_execute_tools(state) == "execute"
+        assert should_execute_tools(self._make_state(message)) == "execute"
 
     def test_returns_blocked_on_security_violation(self):
         from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
 
-        msg = SimpleNamespace(
-            tool_calls=[], content="Security Violation: Access to tool 'dangerous' is denied."
+        assert (
+            should_execute_tools(
+                self._make_state(
+                    AIMessage(content="Security Violation: Access to tool 'dangerous' is denied.")
+                )
+            )
+            == "blocked"
         )
-        state = self._make_state(msg)
-
-        assert should_execute_tools(state) == "blocked"
 
     def test_returns_blocked_on_tool_error(self):
         from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
 
-        msg = SimpleNamespace(
-            tool_calls=[], content="Error: Tool 'missing_tool' is not available in the system."
+        assert (
+            should_execute_tools(
+                self._make_state(AIMessage(content="Error: Tool 'missing_tool' is not available."))
+            )
+            == "blocked"
         )
-        state = self._make_state(msg)
-
-        assert should_execute_tools(state) == "blocked"
 
     def test_returns_end_when_no_tool_calls(self):
         from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
 
-        msg = SimpleNamespace(tool_calls=[], content="Here is your answer.")
-        state = self._make_state(msg)
-
-        assert should_execute_tools(state) == "end"
-
-
-class TestShouldContinue:
-    """Tests for should_continue routing function."""
-
-    def _make_state(self, last_message, iteration=1, max_iterations=10) -> dict:
-        return {
-            "messages": [last_message],
-            "iteration": iteration,
-            "max_iterations": max_iterations,
-        }
-
-
-# ---------------------------------------------------------------------------
-# Prompts
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Builder — structure tests (no LLM/tool calls)
-# ---------------------------------------------------------------------------
-
-
-class TestBuilderStructure:
-    """Test that build_dispatcher_graph returns a valid StateGraph."""
-
-    @patch("contextunity.router.modules.tools.discover_all_tools")
-    @patch("contextunity.router.cortex.secure_node.make_secure_node")
-    def test_agent_node_does_not_grant_all_tool_scopes(self, mock_secure, mock_tools):
-        """Built-in dispatcher agent must not attenuate to every discovered tool."""
-        from langchain_core.tools import StructuredTool
-
-        from contextunity.router.cortex.dispatcher_agent.builder import build_dispatcher_graph
-
-        tool = StructuredTool.from_function(
-            func=lambda x: x,
-            name="secret_tool",
-            description="A test tool",
+        assert (
+            should_execute_tools(self._make_state(AIMessage(content="Here is your answer.")))
+            == "end"
         )
-        mock_tools.return_value = [tool]
-        mock_secure.side_effect = lambda name, fn, spec=None, **kwargs: fn
-
-        build_dispatcher_graph()
-
-        agent_call = next(call for call in mock_secure.call_args_list if call.args[0] == "agent")
-        assert agent_call.kwargs.get("execute_tools") in (None, [])
-
-    @patch("contextunity.router.modules.tools.discover_all_tools")
-    def test_build_returns_state_graph(self, mock_tools):
-        from langgraph.graph import StateGraph
-
-        from contextunity.router.cortex.dispatcher_agent.builder import (
-            build_dispatcher_graph,
-        )
-
-        mock_tools.return_value = []
-        graph = build_dispatcher_graph()
-        assert isinstance(graph, StateGraph)
-
-    @patch("contextunity.router.modules.tools.discover_all_tools")
-    def test_build_graph_has_required_nodes(self, mock_tools):
-        from contextunity.router.cortex.dispatcher_agent.builder import (
-            build_dispatcher_graph,
-        )
-
-        mock_tools.return_value = []
-        graph = build_dispatcher_graph()
-        node_names = set(graph.nodes.keys())
-        assert "agent" in node_names
-        assert "security" in node_names
-        assert "reflect" in node_names
-
-    @patch("contextunity.router.modules.tools.discover_all_tools")
-    def test_build_graph_with_tools_has_tools_node(self, mock_tools):
-        from langchain_core.tools import StructuredTool
-
-        from contextunity.router.cortex.dispatcher_agent.builder import (
-            build_dispatcher_graph,
-        )
-
-        tool = StructuredTool.from_function(
-            func=lambda x: x,
-            name="test_tool",
-            description="A test tool",
-        )
-        mock_tools.return_value = [tool]
-
-        graph = build_dispatcher_graph()
-        assert "tools" in graph.nodes
-
-    @patch("contextunity.router.modules.tools.discover_all_tools")
-    def test_compile_returns_runnable(self, mock_tools):
-        from contextunity.router.cortex.dispatcher_agent.builder import (
-            compile_dispatcher_graph,
-        )
-
-        mock_tools.return_value = []
-        compiled = compile_dispatcher_graph()
-        assert hasattr(compiled, "ainvoke") or hasattr(compiled, "invoke")
 
 
 @pytest.mark.asyncio
-async def test_dispatcher_tools_execute_through_the_effect_gateway(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from langchain_core.tools import StructuredTool
+async def test_compiled_dispatcher_graph_uses_sanitized_model_selection_and_default_iteration() -> (
+    None
+):
+    from contextunity.router.cortex.dispatcher_agent.builder import compile_dispatcher_graph
 
-    from contextunity.router.cortex.dispatcher_agent.nodes import tools as tools_module
+    model = DeterministicModelPort(responses=[AIMessage(content="done")])
+    tools = DeterministicToolPort(tools=[lookup_tool()])
+    state = dispatcher_state(allowed_tools=["lookup"], system_prompt="tenant-safe prompt")
+    token_ref = set_current_access_token(state["access_token"])
+    try:
+        result = await compile_dispatcher_graph(
+            runtime_ports=DispatcherRuntimePorts(model=model, tools=tools)
+        ).ainvoke(state)
+    finally:
+        reset_current_access_token(token_ref)
 
-    observed: list[tuple[str, object]] = []
-
-    class _Gateway:
-        async def invoke(self, **kwargs: object) -> SimpleNamespace:
-            observed.append((str(kwargs["tool_name"]), kwargs["policy"]))
-            operation = kwargs["operation"]
-            assert callable(operation)
-            result = await operation()
-            return SimpleNamespace(result=result)
-
-    tool = StructuredTool.from_function(
-        func=lambda query: {"result": query},
-        name="lookup",
-        description="Lookup a record.",
-    )
-    monkeypatch.setattr(
-        "contextunity.router.cortex.dispatcher_agent.tool_resolution.dispatcher_tools_for_state",
-        lambda _state: [tool],
-    )
-    monkeypatch.setattr(tools_module, "ToolInvocationGateway", _Gateway)
-
-    result = await tools_module.tools_executor_node(
-        {
-            "messages": [
-                AIMessage(
-                    content="",
-                    tool_calls=[{"name": "lookup", "args": {"query": "x"}, "id": "call-1"}],
-                )
-            ]
-        },
-        {},
-    )
-
-    assert observed and observed[0][0] == "lookup"
-    assert observed[0][1].success_effect_state == "committed"
-    assert result["messages"][0].tool_call_id == "call-1"
+    assert is_object_dict(result)
+    assert result["iteration"] == 1
+    assert is_object_list(result["messages"])
+    last_message = result["messages"][-1]
+    assert isinstance(last_message, AIMessage)
+    assert last_message.content == "done"
+    selection = model.selections[0]
+    assert selection.tenant_id == "token-tenant"
+    assert selection.session_id == "session-1"
+    assert selection.trace_id == "trace-1"
+    assert selection.iteration == 0
 
 
 @pytest.mark.asyncio
-async def test_dispatcher_agent_uses_token_tenant_for_model_registry():
-    from contextunity.router.cortex.dispatcher_agent.nodes.agent import agent_node
+async def test_compiled_dispatcher_graph_routes_tool_result_with_sanitized_tool_selection() -> None:
+    from contextunity.router.cortex.dispatcher_agent.builder import compile_dispatcher_graph
 
-    bound = SimpleNamespace(ainvoke=AsyncMock(return_value=AIMessage(content="done")))
-    llm = SimpleNamespace(bind_tools=MagicMock(return_value=bound))
-    state = {
-        "tenant_id": "spoofed_tenant",
-        "__token__": ContextToken(
-            token_id="dispatcher-test",
-            user_id="test-user",
-            allowed_tenants=("token_tenant",),
-            permissions=("tool:*",),
-        ),
-        "messages": [HumanMessage(content="hi")],
-        "iteration": 0,
-        "metadata": {"project_id": "test_project"},
-    }
+    state = dispatcher_state(allowed_tools=["lookup"])
+    token_ref = set_current_access_token(state["access_token"])
+    model = DeterministicModelPort(
+        responses=[
+            AIMessage(
+                content="using lookup",
+                tool_calls=[{"name": "lookup", "args": {"query": "record"}, "id": "call-1"}],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    tools = DeterministicToolPort(tools=[lookup_tool()])
+    try:
+        result = await compile_dispatcher_graph(
+            runtime_ports=DispatcherRuntimePorts(model=model, tools=tools)
+        ).ainvoke(state)
+    finally:
+        reset_current_access_token(token_ref)
 
-    with (
-        patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.agent.get_core_config",
-            return_value=SimpleNamespace(models=SimpleNamespace(default_llm="openai/gpt-5-mini")),
-        ),
-        patch(
-            "contextunity.router.cortex.dispatcher_agent.nodes.agent.model_registry.create_llm",
-            return_value=llm,
-        ) as create_llm,
-        patch(
-            "contextunity.router.cortex.dispatcher_agent.tool_resolution.dispatcher_tools_for_state",
-            return_value=[SimpleNamespace(name="test_tool")],
-        ),
-    ):
-        await agent_node(state, {})
+    assert is_object_dict(result)
+    assert result["iteration"] == 2
+    assert tools.executable_requests[0].tenant_id == "token-tenant"
+    assert tools.executable_requests[0].allowed_tools == ("lookup",)
+    assert tools.executable_requests[0].denied_tools == ()
+    assert tools.executable_requests[0].hitl_approved is False
+    assert tools.executable_requests[0].iteration == 0
+    assert tools.available_requests[0].tenant_id == "token-tenant"
+    assert tools.invocations[0].tenant_id == "token-tenant"
+    assert tools.invocations[0].tool_name == "lookup"
+    assert tools.invocations[0].args == {"query": "record"}
+    assert is_object_list(result["messages"])
+    assert any(
+        isinstance(message, ToolMessage) and message.content == "lookup:record"
+        for message in result["messages"]
+    )
 
-    assert create_llm.call_args.kwargs["tenant_id"] == "token_tenant"
+
+@pytest.mark.asyncio
+async def test_compiled_dispatcher_graph_propagates_typed_model_failure() -> None:
+    from contextunity.router.cortex.dispatcher_agent.builder import compile_dispatcher_graph
+
+    state = dispatcher_state(allowed_tools=["lookup"])
+    token_ref = set_current_access_token(state["access_token"])
+    model = DeterministicModelPort(
+        responses=[], failure=DispatcherTestModelFailure("provider unavailable")
+    )
+    tools = DeterministicToolPort(tools=[lookup_tool()])
+    try:
+        with pytest.raises(DispatcherTestModelFailure, match="provider unavailable"):
+            await compile_dispatcher_graph(
+                runtime_ports=DispatcherRuntimePorts(model=model, tools=tools)
+            ).ainvoke(state)
+    finally:
+        reset_current_access_token(token_ref)
+
+
+@pytest.mark.asyncio
+async def test_production_dispatcher_defaults_compile_and_route_local_tool() -> None:
+    """Exercise the default dispatcher composition through a local tool run."""
+    from ast import literal_eval
+    from hashlib import sha256
+    from uuid import uuid4
+
+    from contextunity.core import ContextToken, ProjectBound
+    from contextunity.core.parsing import json_dumps
+    from langchain_core.messages import ToolMessage
+    from langchain_core.runnables import RunnableConfig
+
+    from contextunity.router.core import RouterConfig
+    from contextunity.router.core.config.providers import OpenAIConfig
+    from contextunity.router.cortex.dispatcher_agent.builder import compile_dispatcher_graph
+    from contextunity.router.cortex.dispatcher_agent.nodes.tools import tools_executor_node
+    from contextunity.router.cortex.dispatcher_agent.runtime_ports import (
+        DispatcherModelRequest,
+        DispatcherProviderModel,
+        default_dispatcher_runtime_ports,
+    )
+    from contextunity.router.modules.models import model_registry
+    from contextunity.router.modules.models.llm.openai import OpenAILLM
+    from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
+    from contextunity.router.modules.observability.run_evidence import TerminalReason
+    from contextunity.router.modules.tools import (
+        deregister_tool,
+        get_tool,
+        list_tools,
+        register_tool,
+    )
+    from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
+        get_active_run_recorder,
+        get_active_runtime_evidence_identity,
+        reset_runtime_evidence,
+        setup_runtime_evidence,
+    )
+
+    registered_before = {name: get_tool(name) for name in list_tools()}
+    registered_names = set(registered_before)
+    local_tool_name = "dispatcher_contract_lookup"
+    setup = None
+    token_ref = None
+    try:
+        _ = compile_dispatcher_graph()
+
+        config = RouterConfig(openai=OpenAIConfig(api_key="dispatcher-contract-test"))
+        model_key = config.models.default_llm
+        model = model_registry.create_llm(model_key, config=config)
+        assert isinstance(model, OpenAILLM)
+        assert model.model_key == model_key
+
+        ports = default_dispatcher_runtime_ports()
+        selection = ports.model.select(
+            DispatcherModelRequest(
+                model_name=model_key,
+                tenant_id="token-tenant",
+                session_id="session-1",
+                trace_id="trace-1",
+                iteration=0,
+            )
+        )
+        assert isinstance(selection, DispatcherProviderModel)
+        assert any(tool.name == "shield_scan" for tool in ports.tools.all_tools())
+
+        register_tool(lookup_tool(name=local_tool_name))
+        state = dispatcher_state(allowed_tools=[local_tool_name])
+        token = ContextToken(
+            token_id="dispatcher-contract-test",
+            user_id="dispatcher-contract-user",
+            project_binding=ProjectBound("test-project"),
+            allowed_tenants=("token-tenant",),
+            permissions=(f"tool:{local_tool_name}",),
+        )
+        state["access_token"] = token
+        state["__token__"] = token
+        state["messages"] = [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": local_tool_name,
+                        "args": {"query": "safe local contract input"},
+                        "id": "call-1",
+                    }
+                ],
+            )
+        ]
+        graph_id = "project:test-project:dispatcher"
+        trace_id = uuid4()
+        tracer = BrainAutoTracer()
+        setup = setup_runtime_evidence(
+            token=token,
+            tenant_id="token-tenant",
+            graph_id=graph_id,
+            trace_id=trace_id,
+            project_config={
+                "project_id": "test-project",
+                "registration_hash": "a" * 64,
+            },
+            metadata={
+                "project_id": "test-project",
+                "graph_name": graph_id,
+                "trace_id": str(trace_id),
+            },
+            callbacks=[tracer],
+            baseline_tracer=tracer,
+        )
+        assert setup.run_recorder is not None
+        assert get_active_run_recorder() is setup.run_recorder
+        assert get_active_runtime_evidence_identity() is not None
+
+        token_ref = set_current_access_token(token)
+        update = await tools_executor_node(state, RunnableConfig())
+        messages = update.get("messages")
+        assert is_object_list(messages)
+        assert len(messages) == 1
+        message = messages[0]
+        assert isinstance(message, ToolMessage)
+        assert isinstance(message.content, str)
+        payload = literal_eval(message.content)
+        assert is_object_dict(payload)
+        assert payload == {"result": "safe local contract input"}
+
+        recorder = setup.run_recorder
+        assert recorder is not None
+        snapshot = recorder.control_snapshot()
+        assert snapshot.tool_attempts == 1
+        assert snapshot.active_tool_attempts == 0
+        assert snapshot.failed_tool_attempts == 0
+        assert len(snapshot.effect_receipts) == 1
+        receipt = snapshot.effect_receipts[0]
+        assert receipt.adapter_id == f"secure-tool:{local_tool_name}"
+        assert receipt.capability_id == f"tool:{local_tool_name}"
+        assert receipt.effect_state == "committed"
+        assert receipt.replay_safe is False
+        assert receipt.operation_id == receipt.idempotency_key
+        assert (
+            receipt.effect_or_result_hash
+            == sha256(
+                json_dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
+        )
+
+        recorder.close(
+            terminal_status="succeeded",
+            terminal_reason=TerminalReason.VERIFIED_SUCCESS,
+        )
+    finally:
+        try:
+            if token_ref is not None:
+                reset_current_access_token(token_ref)
+            if setup is not None:
+                reset_runtime_evidence(setup)
+        finally:
+            for name in set(list_tools()) - registered_names:
+                deregister_tool(name)
+            for name, tool in registered_before.items():
+                if tool is not None and get_tool(name) is not tool:
+                    register_tool(tool)
+            assert set(list_tools()) == registered_names
+            for name, tool in registered_before.items():
+                if tool is not None:
+                    assert get_tool(name) is tool
 
 
 class TestValidatedDispatcherStreamEvent:
@@ -264,8 +332,7 @@ class TestValidatedDispatcherStreamEvent:
                 "security_flags": [{"event": "permission_denied", "tool": "search"}],
             }
         }
-        result = validated_dispatcher_stream_event(event)
-        assert result == event
+        assert validated_dispatcher_stream_event(event) == event
 
     def test_rejects_wrong_hitl_approved_type(self):
         from contextunity.core.exceptions import ConfigurationError
@@ -280,6 +347,4 @@ class TestValidatedDispatcherStreamEvent:
             )
 
 
-# ---------------------------------------------------------------------------
-# Module exports
-# ---------------------------------------------------------------------------
+pytestmark = pytest.mark.ordinary

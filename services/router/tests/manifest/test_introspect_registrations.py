@@ -1,529 +1,447 @@
-"""Tests for IntrospectRegistrations RPC handler.
+"""Public RegisterManifest → IntrospectRegistrations composition contracts."""
 
-RED → GREEN → REFACTOR cycle.
-Tests the IntrospectionMixin using the same DummyService pattern
-established in test_registration_push.py.
-"""
+from __future__ import annotations
 
-from contextlib import contextmanager
-from unittest.mock import MagicMock, patch
+import json
+from collections.abc import AsyncGenerator, Iterator
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 
+import grpc
 import pytest
-from contextunity.core import compute_prompt_version
-from contextunity.core.exceptions import ConfigurationError, SecurityError, TamperDetectedError
 
-from contextunity.router.service.mixins.introspection import IntrospectionMixin
+if TYPE_CHECKING:
+    from contextunity.core import ContextToken
+    from contextunity.core.sdk.types import GrpcMetadata
+    from contextunity.core.signing import VerifierBackend
+    from contextunity.core.types import ContextUnitPayload
+
+_PROJECT_ID = "test-project"
+_SECOND_PROJECT_ID = "hidden-project"
+_TENANT_ID = "clinical-tenant-a"
+_GRAPH_KEY = "analytics"
+_PROMPT_CONTENT = "Registered system prompt"
+_FORBIDDEN_DISCOVERY_FIELDS = frozenset(
+    {"allowed_tenants", "owner_tenant", "tenant_id", "project_secret", "api_keys", "secrets"}
+)
 
 
-class DummyIntrospectionService(IntrospectionMixin):
-    """Minimal service stub with in-memory state for testing."""
-
-    def __init__(self):
-        self._project_tools: dict[str, list[str]] = {}
-        self._project_graphs: dict[str, dict[str, str]] = {}
-        self._project_configs: dict[str, dict] = {}
+def _registered_shield_prompt(path: str, *, tenant_id: str) -> str:
+    _ = path, tenant_id
+    return _PROMPT_CONTENT
 
 
-@pytest.fixture
-def populated_service() -> DummyIntrospectionService:
-    """Service with one project registered (mirrors test_registration_push fixture)."""
-    svc = DummyIntrospectionService()
-    svc._project_tools["test_project"] = ["execute_test_sql"]
-    svc._project_graphs["test_project"] = {
-        "analytics": "project:test_project:analytics",
-        "default": "project:test_project:analytics",
+def _changed_shield_prompt(path: str, *, tenant_id: str) -> str:
+    _ = path, tenant_id
+    return "changed"
+
+
+def _unavailable_shield_prompt(path: str, *, tenant_id: str) -> None:
+    _ = path, tenant_id
+
+
+async def _shield_registration_verifier(
+    *, token_str: str, project_id: str, shield_enabled: bool
+) -> VerifierBackend:
+    """Represent Shield's unavailable verifier port with the local test signer."""
+    _ = token_str, shield_enabled
+    from contextunity.core.signing import HmacBackend
+
+    return HmacBackend(project_id, "test-secret-1234")
+
+
+def _registration_bundle(
+    project_id: str = _PROJECT_ID, *, prompt_version: str | None = None
+) -> ContextUnitPayload:
+    planner: dict[str, object] = {
+        "name": "planner",
+        "type": "llm",
+        "model": "openai/gpt-5-mini",
+        "pii_masking": True,
     }
-    svc._project_configs["test_project"] = {
-        "policy": {
-            "models": {
-                "llm": {
-                    "default": "openai/gpt-5-mini",
-                    "fallback": ["inception/mercury-2"],
-                },
-            },
-        },
-        "observability": {"tracing": {"transport": "disabled"}},
-        "tools": [
-            {"name": "execute_test_sql", "type": "sql", "description": "Execute SQL", "config": {}},
-        ],
-        "services": {
-            "router": {"enabled": True},
-            "brain": {"enabled": True},
-        },
+    services: dict[str, object] = {"router": {"enabled": True}, "brain": {"enabled": True}}
+    if prompt_version is not None:
+        planner["prompt_ref"] = "src/prompts.py::SYSTEM"
+        planner["prompt_version"] = prompt_version
+        services["shield"] = {"enabled": True}
+    return {
+        "project_id": project_id,
+        "allowed_tenants": [_TENANT_ID],
+        "default_graph": _GRAPH_KEY,
         "graph": {
-            "analytics": {
+            _GRAPH_KEY: {
                 "nodes": [
-                    {
-                        "name": "planner",
-                        "type": "llm",
-                        "model": "openai/gpt-5-mini",
-                        "pii_masking": True,
-                    },
+                    planner,
                     {
                         "name": "executor",
                         "type": "tool",
                         "tool_binding": "federated:execute_test_sql",
                     },
-                    {"name": "verifier", "type": "llm", "model": "inception/mercury-2"},
                 ],
                 "edges": [
                     {"from_node": "__start__", "to_node": "planner"},
                     {"from_node": "planner", "to_node": "executor"},
-                    {"from_node": "executor", "to_node": "verifier"},
-                    {
-                        "from_node": "verifier",
-                        "condition_key": "valid",
-                        "condition_map": {"true": "__end__", "false": "planner"},
-                    },
                 ],
+                "config": {
+                    "planner_prompt": _PROMPT_CONTENT if prompt_version is not None else "",
+                    "federated_tools": [
+                        {
+                            "name": "execute_test_sql",
+                            "type": "bidi",
+                            "description": "Execute SQL",
+                            "config": {"graph_key": _GRAPH_KEY},
+                        }
+                    ],
+                },
             }
         },
+        "policy": {
+            "models": {"llm": {"default": "openai/gpt-5-mini", "fallback": ["inception/mercury-2"]}}
+        },
+        "services": services,
     }
-    return svc
+
+
+def _token(*, project_id: str, permissions: tuple[str, ...]) -> ContextToken:
+    from contextunity.core import TokenBuilder
+    from contextunity.core.tokens import ProjectBound
+
+    return TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=permissions,
+        project_binding=ProjectBound(project_id),
+        allowed_tenants=(_TENANT_ID,),
+        ttl_s=3600.0,
+    )
 
 
 @pytest.fixture
-def introspect_token():
-    """Token scoped to introspect ``test_project`` via project permission."""
-    from contextunity.core.permissions import Permissions
-    from contextunity.core.tokens import ContextToken
+def router_auth_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Configure production HMAC authentication for the in-process interceptor."""
+    from contextunity.core.authz.context import reset_auth_context
+    from contextunity.core.config import get_core_config, reset_core_config
+    from contextunity.core.config.models import SharedSecurityConfig
+    from contextunity.core.sdk.identity import reset_project_identity, set_project_identity
+    from contextunity.core.signing import reset_signing_backend, set_signing_backend
 
-    return ContextToken(
-        token_id="introspect-test",
-        permissions=(
-            Permissions.ROUTER_INTROSPECT,
-            Permissions.introspect("test_project"),
-        ),
-        allowed_tenants=("clinical-tenant-a",),
+    from contextunity.router.core.config import get_core_config as get_router_config
+    from contextunity.router.core.config import reset_core_config as reset_router_config
+
+    reset_auth_context()
+    reset_core_config()
+    reset_router_config()
+    monkeypatch.setenv("CU_PLATFORM_SECRET", "test-secret-1234")
+    core_config = get_core_config()
+    monkeypatch.setattr(core_config, "local_mode", True)
+    monkeypatch.setattr(
+        core_config, "security", SharedSecurityConfig(platform_secret="test-secret-1234")
+    )
+    router_config = get_router_config()
+    monkeypatch.setattr(router_config, "local_mode", True)
+    monkeypatch.setattr(
+        router_config, "security", SharedSecurityConfig(platform_secret="test-secret-1234")
+    )
+    set_project_identity(project_id=_PROJECT_ID, allowed_tenants=(_TENANT_ID,))
+    from contextunity.core.signing import HmacBackend
+
+    set_signing_backend(HmacBackend(_PROJECT_ID, "test-secret-1234"))
+    try:
+        yield
+    finally:
+        reset_auth_context()
+        reset_signing_backend()
+        reset_project_identity()
+        reset_core_config()
+        reset_router_config()
+
+
+@asynccontextmanager
+async def _router_addr() -> AsyncGenerator[str]:
+    from contextunity.core import router_pb2_grpc
+
+    from contextunity.router.core.config import get_core_config
+    from contextunity.router.service.dispatcher_service import DispatcherService
+    from contextunity.router.service.interceptors import RouterPermissionInterceptor
+
+    config = get_core_config()
+    server = grpc.aio.server(
+        interceptors=[RouterPermissionInterceptor(shield_url="", config=config)]
+    )
+    router_pb2_grpc.add_RouterServiceServicer_to_server(DispatcherService(), server)
+    port = server.add_insecure_port("127.0.0.1:0")
+    await server.start()
+    try:
+        yield f"127.0.0.1:{port}"
+    finally:
+        await server.stop(5.0)
+
+
+def _metadata(token: ContextToken, *, project_id: str) -> GrpcMetadata:
+    from contextunity.core import create_grpc_metadata_with_token
+    from contextunity.core.signing import HmacBackend
+
+    return create_grpc_metadata_with_token(
+        token, backend=HmacBackend(project_id, "test-secret-1234")
     )
 
 
-def _mock_unit(payload: dict | None = None):
-    """Create a mock ContextUnit."""
-    from contextunity.core import SecurityScopes
+async def _register(
+    channel: grpc.aio.Channel, bundle: ContextUnitPayload, token: ContextToken, *, project_id: str
+) -> ContextUnitPayload:
+    from contextunity.core import ContextUnit, contextunit_pb2
 
-    unit = MagicMock()
-    unit.payload = payload or {}
-    unit.trace_id = __import__("uuid").uuid4()
-    unit.security = SecurityScopes(read=["router:introspect"])
-    return unit
-
-
-def _validate_introspection_side_effect(token):
-    """Apply project-scoped introspection checks without full gRPC auth stack."""
-
-    def _validate(_unit, _context, *, project_id: str | None = None):
-        from contextunity.core.permissions.access import has_introspection_access
-
-        if project_id is not None and not has_introspection_access(token.permissions, project_id):
-            raise SecurityError(f"Introspection denied for project '{project_id}'")
-        return token
-
-    return _validate
-
-
-@contextmanager
-def _introspect_auth(token, payload: dict | None = None):
-    """Patch auth + parse_unit for IntrospectRegistrations tests."""
-    unit = _mock_unit(payload)
-    with (
-        patch(
-            "contextunity.router.service.mixins.introspection.parse_unit",
-            return_value=unit,
-        ),
-        patch(
-            "contextunity.router.service.mixins.introspection.validate_introspection_access",
-            side_effect=_validate_introspection_side_effect(token),
-        ),
-    ):
-        yield unit
-
-
-@pytest.mark.asyncio
-async def test_introspect_returns_all_projects(populated_service, introspect_token):
-    """IntrospectRegistrations with no project_id returns visible registered projects."""
-    with _introspect_auth(introspect_token):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    from google.protobuf.json_format import MessageToDict
-
-    payload = MessageToDict(response.payload)
-    assert "projects" in payload
-    assert len(payload["projects"]) == 1
-    assert payload["projects"][0]["project_id"] == "test_project"
-
-
-@pytest.mark.asyncio
-async def test_introspect_returns_specific_project(populated_service, introspect_token):
-    """IntrospectRegistrations with project_id filter returns only that project."""
-    with _introspect_auth(introspect_token, {"project_id": "test_project"}):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    from google.protobuf.json_format import MessageToDict
-
-    payload = MessageToDict(response.payload)
-    assert len(payload["projects"]) == 1
-    assert payload["projects"][0]["project_id"] == "test_project"
-
-
-@pytest.mark.asyncio
-async def test_introspect_nonexistent_project_returns_empty(populated_service, introspect_token):
-    """Authorized project_id with no registration returns empty list."""
-    from contextunity.core.permissions import Permissions
-    from contextunity.core.tokens import ContextToken
-
-    admin_token = ContextToken(
-        token_id="admin-introspect",
-        permissions=(Permissions.ADMIN_ALL, Permissions.ROUTER_INTROSPECT),
-        allowed_tenants=("test_project",),
+    register = channel.unary_unary(
+        "/contextunity.router.RouterService/RegisterManifest",
+        request_serializer=contextunit_pb2.ContextUnit.SerializeToString,
+        response_deserializer=contextunit_pb2.ContextUnit.FromString,
     )
-
-    with _introspect_auth(admin_token, {"project_id": "nonexistent"}):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    from google.protobuf.json_format import MessageToDict
-
-    payload = MessageToDict(response.payload)
-    assert payload["projects"] == []
-
-
-@pytest.mark.asyncio
-async def test_introspect_denied_for_unauthorized_project(populated_service, introspect_token):
-    """Caller without project introspection permission cannot read a foreign project."""
-    populated_service._project_tools["other_project"] = ["other_tool"]
-    populated_service._project_configs["other_project"] = {"graph": {}}
-
-    with _introspect_auth(introspect_token, {"project_id": "other_project"}):
-        with pytest.raises(SecurityError, match="Introspection denied"):
-            await populated_service.IntrospectRegistrations(
-                request=MagicMock(), context=MagicMock()
-            )
-
-
-@pytest.mark.asyncio
-async def test_introspect_scoped_to_visible_projects_only(populated_service, introspect_token):
-    """List-all returns only projects the token may introspect."""
-    populated_service._project_tools["secret_project"] = ["secret_tool"]
-    populated_service._project_configs["secret_project"] = {"graph": {}}
-
-    with _introspect_auth(introspect_token):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    from google.protobuf.json_format import MessageToDict
-
-    project_ids = {p["project_id"] for p in MessageToDict(response.payload)["projects"]}
-    assert project_ids == {"test_project"}
-
-
-@pytest.mark.asyncio
-async def test_introspect_contains_tools(populated_service, introspect_token):
-    """Response contains tool names and types."""
-    with _introspect_auth(introspect_token):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    from google.protobuf.json_format import MessageToDict
-
-    project = MessageToDict(response.payload)["projects"][0]
-    assert len(project["tools"]) == 1
-    assert project["tools"][0]["name"] == "execute_test_sql"
-    assert project["tools"][0]["type"] == "sql"
-
-
-@pytest.mark.asyncio
-async def test_introspect_contains_graph_structure(populated_service, introspect_token):
-    """Response contains graph with sanitized nodes and edges."""
-    with _introspect_auth(introspect_token):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    from google.protobuf.json_format import MessageToDict
-
-    project = MessageToDict(response.payload)["projects"][0]
-    assert "analytics" in project["graphs"]
-    graph = project["graphs"]["analytics"]
-
-    node_names = [n["name"] for n in graph["nodes"]]
-    assert "planner" in node_names
-    assert "executor" in node_names
-    assert "verifier" in node_names
-
-    planner = next(n for n in graph["nodes"] if n["name"] == "planner")
-    assert planner["model"] == "openai/gpt-5-mini"
-    assert planner["pii_masking"] is True
-
-    executor = next(n for n in graph["nodes"] if n["name"] == "executor")
-    assert executor["tool_binding"] == "federated:execute_test_sql"
-
-    assert len(graph["edges"]) == 4
-    conditional = next(e for e in graph["edges"] if e.get("condition_key"))
-    assert conditional["condition_key"] == "valid"
-    assert conditional["condition_map"]["true"] == "__end__"
-
-
-@pytest.mark.asyncio
-async def test_introspect_contains_policy(populated_service, introspect_token):
-    """Response contains sanitized policy with model names."""
-    with _introspect_auth(introspect_token):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    from google.protobuf.json_format import MessageToDict
-
-    project = MessageToDict(response.payload)["projects"][0]
-    policy = project["policy"]
-    assert policy["default_llm"] == "openai/gpt-5-mini"
-    assert "inception/mercury-2" in policy["fallback_llms"]
-    assert set(policy) == {"default_llm", "fallback_llms"}
-
-
-@pytest.mark.asyncio
-async def test_introspect_marks_default_graph(populated_service, introspect_token):
-    """Default graph is marked with default=True."""
-    with _introspect_auth(introspect_token):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    from google.protobuf.json_format import MessageToDict
-
-    project = MessageToDict(response.payload)["projects"][0]
-    analytics = project["graphs"]["analytics"]
-    assert analytics.get("default") is True
-
-
-@pytest.mark.asyncio
-async def test_introspect_strips_secrets(populated_service, introspect_token):
-    """Response must NOT contain secret-bearing registration fields."""
-    populated_service._project_configs["test_project"]["graph"]["analytics"]["nodes"].append(
-        {
-            "name": "secret_node",
-            "type": "llm",
-            "model": "secret/model",
-            "model_secret_ref": "env:MY_SECRET",
-        }
+    response = await register(
+        ContextUnit(payload={"bundle": bundle}).to_protobuf(contextunit_pb2),
+        metadata=_metadata(token, project_id=project_id),
     )
-
-    with _introspect_auth(introspect_token):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    import json
-
-    from google.protobuf.json_format import MessageToDict
-
-    payload = MessageToDict(response.payload)
-    payload_str = json.dumps(payload)
-
-    assert "model_secret_ref" not in payload_str
-    assert "project_secret" not in payload_str
-    assert "api_keys" not in payload_str
+    return ContextUnit.from_protobuf(response).payload
 
 
-@pytest.mark.asyncio
-async def test_introspect_empty_service(introspect_token):
-    """IntrospectRegistrations on empty service returns empty list."""
-    svc = DummyIntrospectionService()
+async def _introspect(
+    channel: grpc.aio.Channel, payload: ContextUnitPayload, token: ContextToken
+) -> ContextUnitPayload:
+    from contextunity.core import ContextUnit, contextunit_pb2
 
-    with _introspect_auth(introspect_token):
-        response = await svc.IntrospectRegistrations(request=MagicMock(), context=MagicMock())
-
-    from google.protobuf.json_format import MessageToDict
-
-    payload = MessageToDict(response.payload)
-    assert payload["projects"] == []
+    introspect = channel.unary_unary(
+        "/contextunity.router.RouterService/IntrospectRegistrations",
+        request_serializer=contextunit_pb2.ContextUnit.SerializeToString,
+        response_deserializer=contextunit_pb2.ContextUnit.FromString,
+    )
+    response = await introspect(
+        ContextUnit(payload=payload).to_protobuf(contextunit_pb2),
+        metadata=_metadata(token, project_id=_PROJECT_ID),
+    )
+    return ContextUnit.from_protobuf(response).payload
 
 
 @pytest.mark.asyncio
-async def test_introspect_contains_services(populated_service, introspect_token):
-    """Response contains enabled services."""
-    with _introspect_auth(introspect_token):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    from google.protobuf.json_format import MessageToDict
-
-    project = MessageToDict(response.payload)["projects"][0]
-    services = project["services"]
-    assert services["router"]["enabled"] is True
-    assert services["brain"]["enabled"] is True
-    assert "zero" not in services
-
-
-def _register_shield_prompt(
-    service: DummyIntrospectionService,
-    *,
-    prompt_ref: str,
-    prompt_version: str,
+async def test_introspection_projects_preserve_registered_projections(
+    router_auth_env: None,
 ) -> None:
-    service._project_configs["test_project"]["services"]["shield"] = {"enabled": True}
-    service._project_configs["test_project"]["graph"]["analytics"]["nodes"][0].update(
-        {"prompt_ref": prompt_ref, "prompt_version": prompt_version}
+    from contextunity.core.permissions import Permissions
+    from contextunity.core.sdk.payload import get_json_dict, get_json_dict_list, get_str
+
+    registration_token = _token(
+        project_id=_PROJECT_ID,
+        permissions=(Permissions.register(_PROJECT_ID),),
     )
+    introspection_token = _token(
+        project_id=_PROJECT_ID,
+        permissions=(Permissions.ROUTER_INTROSPECT, Permissions.introspect(_PROJECT_ID)),
+    )
+    async with _router_addr() as address:
+        async with grpc.aio.insecure_channel(address) as channel:
+            assert (
+                get_str(
+                    await _register(
+                        channel, _registration_bundle(), registration_token, project_id=_PROJECT_ID
+                    ),
+                    "status",
+                )
+                == "ok"
+            )
+            projects = get_json_dict_list(
+                await _introspect(channel, {}, introspection_token), "projects"
+            )
 
-
-def _prompt_lookup_payload(*, prompt_ref: str, prompt_version: str) -> dict[str, str]:
-    return {
-        "tenant_id": "clinical-tenant-a",
-        "project_id": "test_project",
-        "prompt_ref": prompt_ref,
-        "prompt_version": prompt_version,
-    }
-
-
-@pytest.mark.asyncio
-async def test_prompt_lookup_resolves_exact_registered_shield_prompt(
-    populated_service, introspect_token
-):
-    """Exact authorized owner lookup returns only canonical Shield content."""
-    content = "Registered system prompt"
-    prompt_ref = "src/prompts.py::SYSTEM"
-    version = compute_prompt_version(content)
-    _register_shield_prompt(populated_service, prompt_ref=prompt_ref, prompt_version=version)
-
-    with (
-        _introspect_auth(
-            introspect_token,
-            _prompt_lookup_payload(prompt_ref=prompt_ref, prompt_version=version),
-        ),
-        patch(
-            "contextunity.router.service.shield_client.shield_get_secret",
-            return_value=content,
-        ) as get_secret,
-    ):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    from google.protobuf.json_format import MessageToDict
-
-    assert MessageToDict(response.payload) == {
-        "prompt_lookup": {
-            "status": "resolved",
-            "prompt_ref": prompt_ref,
-            "prompt_version": version,
-            "content": content,
+    assert len(projects) == 1
+    project = projects[0]
+    assert get_str(project, "project_id") == _PROJECT_ID
+    assert get_json_dict_list(project, "tools") == [
+        {
+            "name": "execute_test_sql",
+            "type": "bidi",
         }
+    ]
+    graph = get_json_dict(get_json_dict(project, "graphs"), _GRAPH_KEY)
+    assert graph["default"] is True
+    assert get_json_dict_list(graph, "nodes")[0] == {
+        "name": "planner",
+        "type": "llm",
+        "model": "openai/gpt-5-mini",
+        "pii_masking": True,
     }
-    get_secret.assert_called_once_with(
-        "test_project/prompts/analytics/planner",
-        tenant_id="clinical-tenant-a",
-    )
+    policy = get_json_dict(project, "policy")
+    assert policy == {"default_llm": "openai/gpt-5-mini", "fallback_llms": ["inception/mercury-2"]}
+    assert get_json_dict(project, "services") == {
+        "router": {"enabled": True},
+        "brain": {"enabled": True},
+    }
+    serialized_project = json.dumps(project, sort_keys=True)
+    assert all(f'"{field}"' not in serialized_project for field in _FORBIDDEN_DISCOVERY_FIELDS)
 
 
 @pytest.mark.asyncio
-async def test_prompt_lookup_rejects_tenant_outside_token_scope(
-    populated_service, introspect_token
-):
-    payload = _prompt_lookup_payload(prompt_ref="src/prompts.py::SYSTEM", prompt_version="deadbeef")
-    payload["tenant_id"] = "other-tenant"
-    with _introspect_auth(introspect_token, payload):
-        with pytest.raises(SecurityError, match="denied for tenant"):
-            await populated_service.IntrospectRegistrations(
-                request=MagicMock(), context=MagicMock()
+async def test_introspection_filters_to_requested_visible_project(
+    router_auth_env: None,
+) -> None:
+    from contextunity.core.permissions import Permissions
+    from contextunity.core.sdk.payload import get_json_dict_list, get_str
+
+    visible_registration_token = _token(
+        project_id=_PROJECT_ID,
+        permissions=(Permissions.register(_PROJECT_ID),),
+    )
+    invisible_registration_token = _token(
+        project_id=_SECOND_PROJECT_ID,
+        permissions=(Permissions.register(_SECOND_PROJECT_ID),),
+    )
+    introspection_token = _token(
+        project_id=_PROJECT_ID,
+        permissions=(Permissions.ROUTER_INTROSPECT, Permissions.introspect(_PROJECT_ID)),
+    )
+    async with _router_addr() as address:
+        async with grpc.aio.insecure_channel(address) as channel:
+            await _register(
+                channel,
+                _registration_bundle(),
+                visible_registration_token,
+                project_id=_PROJECT_ID,
+            )
+            await _register(
+                channel,
+                _registration_bundle(_SECOND_PROJECT_ID),
+                invisible_registration_token,
+                project_id=_SECOND_PROJECT_ID,
+            )
+            projects = get_json_dict_list(
+                await _introspect(channel, {}, introspection_token), "projects"
             )
 
+    assert [get_str(project, "project_id") for project in projects] == [_PROJECT_ID]
+
 
 @pytest.mark.asyncio
-async def test_prompt_lookup_rejects_registered_version_mismatch(
-    populated_service, introspect_token
-):
-    prompt_ref = "src/prompts.py::SYSTEM"
-    _register_shield_prompt(
-        populated_service,
-        prompt_ref=prompt_ref,
-        prompt_version="deadbeef",
+async def test_introspection_empty_and_foreign_project_denial(
+    router_auth_env: None,
+) -> None:
+    from contextunity.core.permissions import Permissions
+    from contextunity.core.sdk.payload import get_json_dict_list
+
+    introspection_token = _token(
+        project_id=_PROJECT_ID,
+        permissions=(Permissions.ROUTER_INTROSPECT, Permissions.introspect(_PROJECT_ID)),
     )
-    with _introspect_auth(
-        introspect_token,
-        _prompt_lookup_payload(prompt_ref=prompt_ref, prompt_version="cafebabe"),
-    ):
-        with pytest.raises(TamperDetectedError, match="does not match"):
-            await populated_service.IntrospectRegistrations(
-                request=MagicMock(), context=MagicMock()
+    async with _router_addr() as address:
+        async with grpc.aio.insecure_channel(address) as channel:
+            assert (
+                get_json_dict_list(await _introspect(channel, {}, introspection_token), "projects")
+                == []
+            )
+            with pytest.raises(grpc.aio.AioRpcError) as denied:
+                await _introspect(channel, {"project_id": _SECOND_PROJECT_ID}, introspection_token)
+
+    assert denied.value.code() is grpc.StatusCode.UNKNOWN
+
+
+@pytest.mark.asyncio
+async def test_prompt_lookup_fails_closed_for_tenant_and_identity(
+    monkeypatch: pytest.MonkeyPatch, router_auth_env: None
+) -> None:
+    from contextunity.core import compute_prompt_version
+    from contextunity.core.permissions import Permissions
+    from contextunity.core.sdk.payload import get_json_dict
+
+    from contextunity.router.service import registration_auth, shield_client
+
+    version = compute_prompt_version(_PROMPT_CONTENT)
+    registration_token = _token(
+        project_id=_PROJECT_ID,
+        permissions=(Permissions.register(_PROJECT_ID),),
+    )
+    introspection_token = _token(
+        project_id=_PROJECT_ID,
+        permissions=(Permissions.ROUTER_INTROSPECT, Permissions.introspect(_PROJECT_ID)),
+    )
+    monkeypatch.setattr(shield_client, "shield_get_secret", _registered_shield_prompt)
+    monkeypatch.setattr(
+        registration_auth, "build_registration_verifier", _shield_registration_verifier
+    )
+    async with _router_addr() as address:
+        async with grpc.aio.insecure_channel(address) as channel:
+            await _register(
+                channel,
+                _registration_bundle(prompt_version=version),
+                registration_token,
+                project_id=_PROJECT_ID,
+            )
+            resolved = await _introspect(
+                channel,
+                {
+                    "tenant_id": _TENANT_ID,
+                    "project_id": _PROJECT_ID,
+                    "prompt_ref": "src/prompts.py::SYSTEM",
+                    "prompt_version": version,
+                },
+                introspection_token,
+            )
+            assert get_json_dict(resolved, "prompt_lookup")["content"] == _PROMPT_CONTENT
+            with pytest.raises(grpc.aio.AioRpcError) as missing:
+                await _introspect(
+                    channel,
+                    {"project_id": _PROJECT_ID, "prompt_ref": "src/prompts.py::SYSTEM"},
+                    introspection_token,
+                )
+            with pytest.raises(grpc.aio.AioRpcError) as tenant:
+                await _introspect(
+                    channel,
+                    {
+                        "tenant_id": "outside-scope",
+                        "project_id": _PROJECT_ID,
+                        "prompt_ref": "src/prompts.py::SYSTEM",
+                        "prompt_version": "deadbeef",
+                    },
+                    introspection_token,
+                )
+            with pytest.raises(grpc.aio.AioRpcError) as registered_mismatch:
+                await _introspect(
+                    channel,
+                    {
+                        "tenant_id": _TENANT_ID,
+                        "project_id": _PROJECT_ID,
+                        "prompt_ref": "src/prompts.py::SYSTEM",
+                        "prompt_version": "deadbeef",
+                    },
+                    introspection_token,
+                )
+            monkeypatch.setattr(shield_client, "shield_get_secret", _changed_shield_prompt)
+            with pytest.raises(grpc.aio.AioRpcError) as canonical_mismatch:
+                await _introspect(
+                    channel,
+                    {
+                        "tenant_id": _TENANT_ID,
+                        "project_id": _PROJECT_ID,
+                        "prompt_ref": "src/prompts.py::SYSTEM",
+                        "prompt_version": version,
+                    },
+                    introspection_token,
+                )
+            monkeypatch.setattr(shield_client, "shield_get_secret", _unavailable_shield_prompt)
+            unavailable = await _introspect(
+                channel,
+                {
+                    "tenant_id": _TENANT_ID,
+                    "project_id": _PROJECT_ID,
+                    "prompt_ref": "src/prompts.py::SYSTEM",
+                    "prompt_version": version,
+                },
+                introspection_token,
             )
 
-
-@pytest.mark.asyncio
-async def test_prompt_lookup_rejects_canonical_shield_version_mismatch(
-    populated_service, introspect_token
-):
-    prompt_ref = "src/prompts.py::SYSTEM"
-    _register_shield_prompt(
-        populated_service,
-        prompt_ref=prompt_ref,
-        prompt_version="deadbeef",
-    )
-    with (
-        _introspect_auth(
-            introspect_token,
-            _prompt_lookup_payload(prompt_ref=prompt_ref, prompt_version="deadbeef"),
-        ),
-        patch(
-            "contextunity.router.service.shield_client.shield_get_secret",
-            return_value="changed content",
-        ),
-    ):
-        with pytest.raises(TamperDetectedError, match="version mismatch"):
-            await populated_service.IntrospectRegistrations(
-                request=MagicMock(), context=MagicMock()
-            )
-
-
-@pytest.mark.asyncio
-async def test_prompt_lookup_unavailable_has_no_fallback_content(
-    populated_service, introspect_token
-):
-    prompt_ref = "src/prompts.py::SYSTEM"
-    _register_shield_prompt(
-        populated_service,
-        prompt_ref=prompt_ref,
-        prompt_version="deadbeef",
-    )
-    with (
-        _introspect_auth(
-            introspect_token,
-            _prompt_lookup_payload(prompt_ref=prompt_ref, prompt_version="deadbeef"),
-        ),
-        patch(
-            "contextunity.router.service.shield_client.shield_get_secret",
-            return_value=None,
-        ),
-    ):
-        response = await populated_service.IntrospectRegistrations(
-            request=MagicMock(), context=MagicMock()
-        )
-
-    from google.protobuf.json_format import MessageToDict
-
-    lookup = MessageToDict(response.payload)["prompt_lookup"]
-    assert lookup == {
+    assert missing.value.code() is grpc.StatusCode.UNKNOWN
+    assert tenant.value.code() is grpc.StatusCode.UNKNOWN
+    assert registered_mismatch.value.code() is grpc.StatusCode.UNKNOWN
+    assert canonical_mismatch.value.code() is grpc.StatusCode.UNKNOWN
+    assert get_json_dict(unavailable, "prompt_lookup") == {
         "status": "unavailable",
-        "prompt_ref": prompt_ref,
-        "prompt_version": "deadbeef",
+        "prompt_ref": "src/prompts.py::SYSTEM",
+        "prompt_version": version,
     }
-    assert "content" not in lookup
 
 
-@pytest.mark.asyncio
-async def test_prompt_lookup_requires_all_exact_identity_fields(
-    populated_service, introspect_token
-):
-    with _introspect_auth(introspect_token, {"project_id": "test_project", "prompt_ref": "x"}):
-        with pytest.raises(ConfigurationError, match="tenant_id"):
-            await populated_service.IntrospectRegistrations(
-                request=MagicMock(), context=MagicMock()
-            )
+pytestmark = pytest.mark.inproc

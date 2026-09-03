@@ -4,10 +4,12 @@ from collections.abc import AsyncIterator
 from unittest.mock import patch
 
 import pytest
+from contextunity.core.types import is_object_dict
 
 from contextunity.router.cortex.compiler.platform_tools.synthesizer import (
     synthesize_results,
 )
+from contextunity.router.cortex.types import require_graph_state
 from contextunity.router.modules.models.base import BaseLLM
 from contextunity.router.modules.models.types import (
     FinalTextEvent,
@@ -36,19 +38,22 @@ class _StubLLM(BaseLLM):
 @pytest.mark.asyncio
 async def test_synthesizer_passes_through_if_no_results():
     """If there are no results to synthesize, it returns a placeholder."""
-    state = {"intermediate_results": {}}
+    state = require_graph_state({"intermediate_results": {}})
     result = await synthesize_results(state)
-    assert "synthesizer" in result["intermediate_results"]
-    assert result["intermediate_results"]["synthesizer"] == "No results to synthesize."
+    intermediate_results = result["intermediate_results"]
+    assert is_object_dict(intermediate_results)
+    assert intermediate_results["synthesizer"] == "No results to synthesize."
 
 
 @pytest.mark.asyncio
 async def test_synthesizer_merges_multiple_results():
     """Given results from multiple sources, it merges them using an LLM."""
-    state = {
-        "intermediate_results": {"fanout_outputs": ["result A", "result B"]},
-        "__manifest_node_config__": {"model": "my_model"},
-    }
+    state = require_graph_state(
+        {
+            "intermediate_results": {"fanout_outputs": ["result A", "result B"]},
+            "__manifest_node_config__": {"model": "my_model"},
+        }
+    )
 
     mock_llm = _StubLLM(
         ModelResponse(
@@ -67,5 +72,9 @@ async def test_synthesizer_merges_multiple_results():
         result = await synthesize_results(state)
 
     assert len(mock_llm.requests) == 1
-    assert "synthesized_output" in result["intermediate_results"]
-    assert result["intermediate_results"]["synthesized_output"] == "Merged AB!"
+    intermediate_results = result["intermediate_results"]
+    assert is_object_dict(intermediate_results)
+    assert intermediate_results["synthesized_output"] == "Merged AB!"
+
+
+pytestmark = pytest.mark.ordinary

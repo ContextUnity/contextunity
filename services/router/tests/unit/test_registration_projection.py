@@ -24,7 +24,7 @@ def test_fresh_projection_preserves_trusted_registration_hash() -> None:
         registration_hash=REGISTRATION_HASH,
     )
 
-    assert config["registration_hash"] == REGISTRATION_HASH
+    assert config.get("registration_hash") == REGISTRATION_HASH
 
 
 def test_persisted_projection_restores_embedded_registration_hash() -> None:
@@ -36,7 +36,7 @@ def test_persisted_projection_restores_embedded_registration_hash() -> None:
 
     config = registered_project_config_from_persisted(payload, graph_map)
 
-    assert config["registration_hash"] == REGISTRATION_HASH
+    assert config.get("registration_hash") == REGISTRATION_HASH
 
 
 def test_persisted_projection_allows_absent_optional_registration_hash() -> None:
@@ -59,3 +59,6 @@ def test_persisted_projection_rejects_malformed_present_registration_hash(
 
     with pytest.raises(ConfigurationError, match="[Rr]egistration hash"):
         registered_project_config_from_persisted(payload, {})
+
+
+pytestmark = pytest.mark.ordinary

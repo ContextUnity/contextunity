@@ -1,265 +1,281 @@
-"""Capability, scope, provenance, and sync/async secure-node behavior."""
+"""Public execution contracts for secure-node capability composition."""
 
 import pytest
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.tokens import ContextToken
+from langchain_core.runnables import RunnableConfig
 
-from contextunity.router.core.context import get_accumulated_provenance
+from contextunity.router.core.context import get_accumulated_provenance, get_current_access_token
+from contextunity.router.cortex.compiler.types import CompilerNodeSpec
 from contextunity.router.cortex.secure_node import make_secure_node
+from contextunity.router.cortex.types import (
+    ExecutionMetadata,
+    GraphState,
+    NodeAction,
+    NodeFunc,
+    RegisteredProjectConfig,
+    StateUpdate,
+)
 
 from .secure_node_test_support import (
     _async_node,
-    _set_token,
     _sync_node,
-    _tenant_scope_default,
-    root_token,
+)
+from .secure_node_test_support import (
+    _set_token as set_token_fixture,
+)
+from .secure_node_test_support import (
+    root_token as root_token_fixture,
 )
 
-__all__ = ["_set_token", "_tenant_scope_default", "root_token"]
+_REGISTERED_FIXTURES = (root_token_fixture, set_token_fixture)
 
-# ── 1. Fail-Closed: SecurityError Without Token ──────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_no_token_raises_security_error():
-    """Node execution without an active ContextToken raises SecurityError."""
-    secure = make_secure_node("blocked_node", _sync_node, requires_llm=False)
-    # No token set — fail-closed
-    with pytest.raises(SecurityError):
-        await secure({"state": "init"}, {})
-
-
-# ── 2. Token Injection Into State ─────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_token_injected_into_state(_set_token):
-    """Wrapped node receives an attenuated __token__ in its state dict."""
-    secure = make_secure_node("injector", _sync_node, requires_llm=False)
-
-    result = await secure({"state": "init"}, {})
-
-    captured = result.get("__captured_token__")
-    assert captured is not None, "Node must receive __token__ in state"
-    assert isinstance(captured, ContextToken)
-
-
-# ── 3. Capability Stripping ───────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_capability_stripping_narrows_permissions(_set_token):
-    """Attenuated token has ONLY the scopes the node needs, not the full root set."""
-    secure = make_secure_node(
-        "narrow_node",
-        _sync_node,
-        requires_llm=False,
-        service_scopes=["brain:search"],
-    )
-
-    result = await secure({"state": "init"}, {})
-
-    captured: ContextToken = result["__captured_token__"]
-    assert captured.has_permission("brain:search"), "Granted scope must be present"
-    # Root had router:execute but the node didn't request it — must be stripped
-    assert not captured.has_permission("router:execute"), (
-        "Permissions not requested by node must be stripped"
-    )
-
-
-@pytest.mark.asyncio
-async def test_llm_node_gets_shield_scopes(_set_token):
-    """Node with requires_llm=True and model_secret_ref gets shield:secrets:read scopes."""
-    secure = make_secure_node(
-        "planner",
-        _sync_node,
-        {"model_secret_ref": "openai-key"},
-        requires_llm=True,
-    )
-
-    result = await secure({"state": "init"}, {})
-
-    captured: ContextToken = result["__captured_token__"]
-    assert captured.has_permission("shield:secrets:read")
-
-
-# ── 4. Pass-Through Mode ─────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_pass_through_preserves_full_token(_set_token, root_token):
-    """pass_through_token=True skips attenuation — full root token passes through."""
-    secure = make_secure_node(
-        "infra_node",
-        _sync_node,
-        {"pii_masking": False},
-        requires_llm=False,
-        pass_through_token=True,
-    )
-
-    result = await secure({"state": "init"}, {})
-
-    captured: ContextToken = result["__captured_token__"]
-    # Must be the original root token, not attenuated
-    assert captured.token_id == root_token.token_id
-    assert captured.has_permission("router:execute"), "Pass-through must preserve all permissions"
-    assert captured.has_permission("brain:search"), "Pass-through must preserve all permissions"
-
-
-# ── 5. PII Masking Scope Resolution ──────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_pii_masking_adds_zero_scopes(_set_token):
-    """Node with pii_masking=True gets privacy:anonymize, privacy:deanonymize, privacy:check_pii."""
-    from unittest.mock import patch
-
-    secure = make_secure_node(
-        "pii_node",
-        _sync_node,
-        {"pii_masking": True},
-        requires_llm=False,
-    )
-
-    # Mock PII session — we only need to verify token scopes, not run real pipeline
-    with (
-        patch("contextunity.router.cortex.secure_node.dispatch_custom_event"),
-        patch("contextunity.router.cortex.utils.pii.PiiSession._create_anonymizer"),
-    ):
-        result = await secure({"state": "init"}, {})
-
-    captured: ContextToken = result["__captured_token__"]
-    assert captured.has_permission("privacy:anonymize")
-    assert captured.has_permission("privacy:deanonymize")
-    assert captured.has_permission("privacy:check_pii")
-
-
-@pytest.mark.asyncio
-async def test_no_pii_no_privacy_scopes(_set_token):
-    """Node with explicit pii_masking=False does NOT get privacy:* scopes."""
-    secure = make_secure_node(
-        "clean_node",
-        _sync_node,
-        {"pii_masking": False},
-        requires_llm=False,
-    )
-
-    result = await secure({"state": "init"}, {})
-
-    captured: ContextToken = result["__captured_token__"]
-    assert not captured.has_permission("privacy:anonymize")
-
-
-# ── 6. Provenance Recording ──────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_provenance_records_node_name(_set_token):
-    """Provenance accumulator records 'node:{name}' for every execution."""
-    secure = make_secure_node("prov_node", _sync_node, requires_llm=False)
-
-    await secure({"state": "init"}, {})
-
-    history = get_accumulated_provenance()
-    assert "node:prov_node" in history
-
-
-@pytest.mark.asyncio
-async def test_provenance_records_shield_when_enabled(_set_token):
-    """Shield secrets paths are recorded when shield is enabled in project config."""
-    secure = make_secure_node(
-        "planner",
-        _sync_node,
-        {"model_secret_ref": "openai-key"},
-        requires_llm=True,
-    )
-
-    state = {
-        "state": "init",
-        "metadata": {"project_config": {"services": {"shield": {"enabled": True}}}},
+_FULL_ROOT_PERMISSIONS = frozenset(
+    {
+        "router:execute",
+        "shield:secrets:read",
+        "shield:secrets:read:default/api_keys/planner/model_secret_ref",
+        "brain:search",
+        "tool:medical_sql",
+        "tool:medical_sql:execute",
+        "privacy:anonymize",
+        "privacy:deanonymize",
+        "privacy:check_pii",
     }
-    await secure(state, {})
+)
+_SERVICE_SCOPE_PERMISSIONS = frozenset({"brain:search"})
+_LLM_SCOPE_PERMISSIONS = frozenset(
+    {
+        "shield:secrets:read",
+        "shield:secrets:read:default/api_keys/planner/model_secret_ref",
+    }
+)
+_PII_SCOPE_PERMISSIONS = frozenset(
+    {"privacy:anonymize", "privacy:deanonymize", "privacy:check_pii"}
+)
+_TOOL_SCOPE_PERMISSIONS = frozenset({"tool:medical_sql", "tool:medical_sql:execute"})
+_NO_PERMISSIONS: frozenset[str] = frozenset()
+
+
+def _capability_observer() -> NodeAction:
+    """Build a node that reports its public active capability set."""
+
+    async def observe(state: GraphState, config: RunnableConfig) -> StateUpdate:
+        _ = state, config
+        token = get_current_access_token()
+        if token is None:
+            raise SecurityError("secure-node execution lost its active token")
+        return {
+            "result": "capabilities-observed",
+            "effective_tenants": list(token.allowed_tenants),
+            "effective_permissions": sorted(token.permissions),
+        }
+
+    return observe
+
+
+def _state(*, shield_enabled: bool | None = None) -> GraphState:
+    project_config: RegisteredProjectConfig = {
+        "project_id": "default",
+        "allowed_tenants": ["default"],
+        "policy": {},
+        "conductor": {},
+        "observability": {},
+        "services": {},
+        "tools": [],
+        "graph": {},
+        "nodes": [],
+        "registration_hash": "a" * 64,
+    }
+    if shield_enabled is not None:
+        project_config["services"] = {"shield": {"enabled": shield_enabled}}
+    metadata: ExecutionMetadata = {"project_config": project_config}
+    return {
+        "messages": [],
+        "metadata": metadata,
+        "tenant_id": "default",
+        "session_id": "session",
+        "platform": "test",
+        "access_token": ContextToken(
+            token_id="state-token",
+            user_id="test-user",
+            allowed_tenants=("default",),
+            permissions=(),
+        ),
+        "iteration": 0,
+        "max_iterations": 1,
+        "allowed_tools": [],
+        "denied_tools": [],
+        "trace_id": None,
+        "_start_ts": 0.0,
+        "final_output": {},
+        "structured_output": {},
+        "intermediate_results": {},
+        "_last_node": "",
+        "_raw_output": "",
+        "dynamic": {},
+    }
+
+
+@pytest.mark.asyncio
+async def test_secure_execution_rejects_missing_token() -> None:
+    executions: list[str] = []
+
+    def blocked_node(state: GraphState, config: RunnableConfig) -> StateUpdate:
+        _ = state, config
+        executions.append("executed")
+        return {"result": "unexpected"}
+
+    blocked_action: NodeAction = blocked_node
+    secure: NodeFunc = make_secure_node("blocked_node", blocked_action, requires_llm=False)
+
+    with pytest.raises(SecurityError):
+        await secure(_state(), {})
+
+    assert executions == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    (
+        "node_name, spec, requires_llm, execute_tools, service_scopes, "
+        "pass_through_token, expected_permissions"
+    ),
+    [
+        (
+            "narrow_node",
+            {"pii_masking": False},
+            False,
+            None,
+            ["brain:search"],
+            False,
+            _SERVICE_SCOPE_PERMISSIONS,
+        ),
+        (
+            "infra_node",
+            {"pii_masking": False},
+            False,
+            None,
+            None,
+            True,
+            _FULL_ROOT_PERMISSIONS,
+        ),
+        (
+            "planner",
+            {"pii_masking": False, "model_secret_ref": "openai-key"},
+            True,
+            None,
+            None,
+            False,
+            _LLM_SCOPE_PERMISSIONS,
+        ),
+        (
+            "pii_node",
+            {"pii_masking": True},
+            False,
+            None,
+            None,
+            False,
+            _PII_SCOPE_PERMISSIONS,
+        ),
+        (
+            "clean_node",
+            {"pii_masking": False},
+            False,
+            None,
+            None,
+            False,
+            _NO_PERMISSIONS,
+        ),
+        (
+            "tool_node",
+            {"pii_masking": False},
+            False,
+            ["medical_sql"],
+            None,
+            False,
+            _TOOL_SCOPE_PERMISSIONS,
+        ),
+    ],
+    ids=["service-scope", "pass-through", "llm-shield", "pii-on", "pii-off", "tool-scopes"],
+)
+@pytest.mark.usefixtures(set_token_fixture.__name__)
+async def test_secure_execution_exposes_exact_capabilities(
+    node_name: str,
+    spec: CompilerNodeSpec,
+    requires_llm: bool,
+    execute_tools: list[str] | None,
+    service_scopes: list[str] | None,
+    pass_through_token: bool,
+    expected_permissions: frozenset[str],
+    root_token: ContextToken,
+) -> None:
+    node_action: NodeAction = _capability_observer()
+    secure: NodeFunc = make_secure_node(
+        node_name,
+        node_action,
+        spec,
+        requires_llm=requires_llm,
+        execute_tools=execute_tools,
+        service_scopes=service_scopes,
+        pass_through_token=pass_through_token,
+    )
+
+    result = await secure(_state(), {})
+
+    assert result["result"] == "capabilities-observed"
+    assert result["effective_tenants"] == ["default"]
+    assert result["effective_permissions"] == sorted(expected_permissions)
+    if pass_through_token:
+        assert frozenset(root_token.permissions) == _FULL_ROOT_PERMISSIONS
+        assert result["effective_permissions"] == sorted(_FULL_ROOT_PERMISSIONS)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shield_enabled", [True, False], ids=["shield-on", "shield-off"])
+@pytest.mark.usefixtures(set_token_fixture.__name__)
+async def test_secure_execution_emits_public_provenance(shield_enabled: bool) -> None:
+    node_action: NodeAction = _sync_node
+    secure: NodeFunc = make_secure_node(
+        "planner",
+        node_action,
+        {"pii_masking": False, "model_secret_ref": "openai-key"},
+        requires_llm=True,
+    )
+
+    await secure(_state(shield_enabled=shield_enabled), {})
 
     history = get_accumulated_provenance()
     assert "node:planner" in history
-    shield_entries = [h for h in history if h.startswith("shield:secrets:read:")]
-    assert len(shield_entries) >= 1, "Shield secret fetch must be in provenance"
+    shield_entries = [
+        entry
+        for entry in history
+        if isinstance(entry, str) and entry.startswith("shield:secrets:read:")
+    ]
+    assert bool(shield_entries) is shield_enabled
 
 
 @pytest.mark.asyncio
-async def test_provenance_no_shield_when_disabled(_set_token):
-    """Shield secrets paths are NOT recorded when shield is disabled."""
-    secure = make_secure_node(
-        "planner",
-        _sync_node,
-        {"model_secret_ref": "openai-key"},
-        requires_llm=True,
-    )
-
-    state = {
-        "state": "init",
-        "metadata": {"project_config": {"services": {"shield": {"enabled": False}}}},
-    }
-    await secure(state, {})
-
-    history = get_accumulated_provenance()
-    shield_entries = [h for h in history if h.startswith("shield:secrets:read:")]
-    assert len(shield_entries) == 0, "Shield provenance must not appear when disabled"
-
-
-# ── 7. Sync/Async Parity ─────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_sync_node_returns_result(_set_token):
-    """Synchronous node function wrapped in secure_node returns correct result."""
-    secure = make_secure_node("sync_test", _sync_node, requires_llm=False)
-    result = await secure({"state": "init"}, {})
-    assert result["result"] == "ok"
-
-
-@pytest.mark.asyncio
-async def test_async_node_returns_result(_set_token):
-    """Async node function wrapped in secure_node returns correct result."""
-    secure = make_secure_node("async_test", _async_node, requires_llm=False)
-    result = await secure({"state": "init"}, {})
-    assert result["result"] == "async_ok"
-
-
-# ── 8. Execute Tools Scope Injection ──────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_execute_tools_grants_tool_scopes(_set_token):
-    """execute_tools=['medical_sql'] adds tool:medical_sql:execute + bare tool:medical_sql."""
-    secure = make_secure_node(
-        "tool_node",
-        _sync_node,
+@pytest.mark.parametrize(
+    ("node_func", "expected"),
+    [(_sync_node, "ok"), (_async_node, "async_ok")],
+    ids=["sync", "async"],
+)
+@pytest.mark.usefixtures(set_token_fixture.__name__)
+async def test_secure_execution_preserves_sync_async_wiring(
+    node_func: NodeAction,
+    expected: str,
+) -> None:
+    secure: NodeFunc = make_secure_node(
+        "execution_node",
+        node_func,
+        {"pii_masking": False},
         requires_llm=False,
-        execute_tools=["medical_sql"],
     )
 
-    result = await secure({"state": "init"}, {})
+    result = await secure(_state(), {})
 
-    captured: ContextToken = result["__captured_token__"]
-    assert captured.has_permission("tool:medical_sql:execute")
-    assert captured.has_permission("tool:medical_sql")
+    assert result["result"] == expected
 
 
-# ── 9. Service Scopes Injection ───────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_service_scopes_added_to_token(_set_token):
-    """service_scopes are added to the attenuated token."""
-    secure = make_secure_node(
-        "svc_node",
-        _sync_node,
-        requires_llm=False,
-        service_scopes=["brain:search"],
-    )
-
-    result = await secure({"state": "init"}, {})
-
-    captured: ContextToken = result["__captured_token__"]
-    assert captured.has_permission("brain:search")
+pytestmark = pytest.mark.ordinary

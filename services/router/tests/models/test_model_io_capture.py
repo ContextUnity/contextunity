@@ -1,13 +1,16 @@
 from __future__ import annotations
 
-from uuid import uuid4
+from typing import Literal
+from uuid import UUID, uuid4
 
 import pytest
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.sdk.execution_trace_artifacts import (
     ExecutionTraceArtifactFinalizationReceipt,
+    ExecutionTraceArtifactIdentity,
     ExecutionTraceArtifactRef,
     ExecutionTraceArtifactReservationReceipt,
+    ModelIOContentPart,
 )
 
 from contextunity.router.modules.models.invocation_gateway import (
@@ -35,23 +38,37 @@ from contextunity.router.modules.observability.run_recorder import InMemoryRunRe
 
 class FakeArtifactClient:
     def __init__(self) -> None:
-        self.reserved: list[dict[str, object]] = []
-        self.finalized: list[dict[str, object]] = []
+        self.reserved: list[list[ModelIOContentPart]] = []
+        self.finalized: list[list[ModelIOContentPart]] = []
 
-    async def reserve_execution_trace_artifact(self, **kwargs):
-        self.reserved.append(dict(kwargs))
+    async def reserve_execution_trace_artifact(
+        self,
+        *,
+        identity: ExecutionTraceArtifactIdentity,
+        artifact_id: UUID,
+        lifecycle_profile_id: str,
+        request_parts: list[ModelIOContentPart],
+    ) -> ExecutionTraceArtifactReservationReceipt:
+        _ = identity, lifecycle_profile_id
+        self.reserved.append(request_parts)
         return ExecutionTraceArtifactReservationReceipt(
-            artifact_id=kwargs["artifact_id"],
+            artifact_id=artifact_id,
             content_digest="hmac-sha256:" + "a" * 64,
             revision=1,
             outcome="created",
         )
 
-    async def finalize_execution_trace_artifact(self, **kwargs):
-        self.finalized.append(dict(kwargs))
-        identity = kwargs["identity"]
-        artifact_id = kwargs["artifact_id"]
-        response_parts = kwargs["response_parts"]
+    async def finalize_execution_trace_artifact(
+        self,
+        *,
+        identity: ExecutionTraceArtifactIdentity,
+        artifact_id: UUID,
+        expected_revision: int,
+        provider_status: Literal["succeeded", "failed", "cancelled"],
+        response_parts: list[ModelIOContentPart],
+    ) -> ExecutionTraceArtifactFinalizationReceipt:
+        _ = expected_revision, provider_status
+        self.finalized.append(response_parts)
         return ExecutionTraceArtifactFinalizationReceipt(
             artifact_id=artifact_id,
             content_digest="hmac-sha256:" + "b" * 64,
@@ -147,7 +164,7 @@ async def test_capture_reserves_before_response_and_attaches_terminal_ref() -> N
     )
     assert snapshot.steps[0].artifact_ref is not None
     assert snapshot.steps[0].artifact_ref.capture_state == "captured"
-    assert client.finalized[0]["response_parts"][0].content == "world"
+    assert client.finalized[0][0].content == "world"
 
 
 @pytest.mark.asyncio
@@ -185,9 +202,24 @@ async def test_redacted_external_projection_removes_pii_after_brain_finalize() -
     )
 
     projection = buffer.snapshot()[str(attempt.attempt_id)]
-    assert projection.request[0].content == "email me at [redacted]"
-    assert projection.response[0].content == ("call [redacted] from [redacted] or card [redacted]")
-    assert "person@example.com" not in repr(projection)
+    assert projection.model_dump(mode="json") == {
+        "attempt_id": str(attempt.attempt_id),
+        "redaction_policy_version": "contextunity.model-io-external-redaction/v1",
+        "request": [
+            {
+                "role": "user",
+                "content_kind": "text",
+                "content": "email me at [redacted]",
+            }
+        ],
+        "response": [
+            {
+                "role": "assistant",
+                "content_kind": "text",
+                "content": "call [redacted] from [redacted] or card [redacted]",
+            }
+        ],
+    }
 
 
 @pytest.mark.asyncio
@@ -267,3 +299,6 @@ async def test_required_secret_rejection_fails_before_client_and_closes_attempt(
     assert snapshot.steps[0].status == "failed"
     assert snapshot.steps[0].artifact_ref is not None
     assert snapshot.steps[0].artifact_ref.capture_state == "unavailable"
+
+
+pytestmark = pytest.mark.ordinary

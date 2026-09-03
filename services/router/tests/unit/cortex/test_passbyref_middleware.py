@@ -16,7 +16,7 @@ used throughout ``tests/integration_inproc/``.
 from __future__ import annotations
 
 import pytest
-from contextunity.core import TokenBuilder
+from contextunity.core import ContextToken, TokenBuilder
 from contextunity.core.config import get_core_config
 
 from contextunity.router.cortex.compiler.node_executors.passbyref_middleware import (
@@ -99,7 +99,7 @@ async def test_noop_when_token_tenant_is_ambiguous(monkeypatch: pytest.MonkeyPat
     )
     result = {"data": "x" * 5000}
 
-    def _fail_get_brain_client(tenant_id: object, token: object) -> object:
+    def _fail_get_brain_client(tenant_id: str, token: ContextToken) -> object:
         raise AssertionError("ambiguous tenant must not write a PassByRef record")
 
     monkeypatch.setattr(
@@ -148,9 +148,13 @@ async def test_conversion_uses_configured_passbyref_ttl(monkeypatch: pytest.Monk
                 "created_at": "2026-07-04T00:00:00+00:00",
             }
 
+    def _brain_client(tenant_id: str, token: ContextToken) -> FakeBrainClient:
+        _ = tenant_id, token
+        return FakeBrainClient()
+
     monkeypatch.setattr(
         "contextunity.router.cortex.compiler.node_executors.passbyref_middleware.get_brain_client",
-        lambda tenant_id, token: FakeBrainClient(),
+        _brain_client,
     )
     result = {"data": "x" * 5000}
 
@@ -182,7 +186,7 @@ async def test_conversion_threshold_is_configurable(monkeypatch: pytest.MonkeyPa
         user_ctx={}, permissions=("memory:write",), allowed_tenants=("contextmed",), ttl_s=3600.0
     )
 
-    def _fail_get_brain_client(tenant_id: object, token: object) -> object:
+    def _fail_get_brain_client(tenant_id: str, token: ContextToken) -> object:
         raise AssertionError("below-threshold result must not touch Brain at all")
 
     monkeypatch.setattr(
@@ -198,3 +202,6 @@ async def test_conversion_threshold_is_configurable(monkeypatch: pytest.MonkeyPa
     )
 
     assert output is result
+
+
+pytestmark = pytest.mark.ordinary

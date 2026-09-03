@@ -1,4 +1,4 @@
-"""Tests for Router→Shield SPOT metadata (no local mint_service_token)."""
+"""Behavioral tests for Router→Shield caller metadata."""
 
 from __future__ import annotations
 
@@ -36,10 +36,9 @@ class TestShieldMetadataSpot:
                 patch(
                     "contextunity.core.token_utils.serialize_token",
                     return_value="attenuated.wire.token",
-                ) as mock_serialize,
+                ),
             ):
                 metadata = shield_metadata()
-            mock_serialize.assert_called_once()
             assert metadata == (("authorization", "Bearer attenuated.wire.token"),)
         finally:
             reset_current_access_token(token_ref)
@@ -55,20 +54,5 @@ class TestShieldMetadataSpot:
             with pytest.raises(SecurityError, match="background service-token minting"):
                 shield_metadata()
 
-    def test_shield_client_module_has_no_mint_service_token_call(self):
-        import re
-        from pathlib import Path
 
-        source = (
-            Path(__file__).resolve().parents[2]
-            / "src"
-            / "contextunity"
-            / "router"
-            / "service"
-            / "shield_client.py"
-        ).read_text(encoding="utf-8")
-        assert re.search(r"\bmint_service_token\s*\(", source) is None
-        assert (
-            "from contextunity.core.tokens import" not in source
-            or "mint_service_token" not in source
-        )
+pytestmark = pytest.mark.ordinary

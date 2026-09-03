@@ -1,269 +1,226 @@
-"""Memory retrieval depth, experience lookup, and prompt formatting tests."""
+"""Public memory-retrieval configuration and prompt-formatting contracts."""
 
 import pytest
+from contextunity.core import ContextToken
 from contextunity.core.exceptions import ConfigurationError
+from pydantic import ValidationError
+
+from contextunity.router.cortex.compiler.memory_injection import (
+    build_synapse_lookup_config,
+    format_memory_context_for_prompt,
+    get_retrieval_params,
+)
+from contextunity.router.cortex.types import GraphState
 
 
-class TestRetrievalDepthTiers:
-    """Retrieval depth tier configuration for brain_memory_read."""
+def _state(
+    *,
+    memory: dict[str, object] | None = None,
+    memory_synapses: dict[str, object] | None = None,
+    dynamic: dict[str, object] | None = None,
+) -> GraphState:
+    state: GraphState = {
+        "messages": [],
+        "metadata": {},
+        "tenant_id": "tenant",
+        "session_id": "session",
+        "platform": "test",
+        "access_token": ContextToken(token_id="test-token"),
+        "iteration": 0,
+        "max_iterations": 1,
+        "allowed_tools": [],
+        "denied_tools": [],
+        "trace_id": None,
+        "_start_ts": 0.0,
+        "final_output": {},
+        "structured_output": "",
+        "intermediate_results": {},
+        "_last_node": "",
+        "_raw_output": "",
+        "dynamic": dynamic or {},
+    }
+    if memory is not None:
+        state["memory"] = memory
+    if memory_synapses is not None:
+        state["memory_synapses"] = memory_synapses
+    return state
 
-    def test_shallow_config(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            get_retrieval_params,
-        )
 
-        params = get_retrieval_params("shallow")
-        assert params["include_facts"] is True
-        assert params["include_conversation_history"] is False
-        assert params["facts_limit"] == 10
+class TestRetrievalConfiguration:
+    @pytest.mark.parametrize(
+        ("depth", "expected"),
+        [
+            (
+                "shallow",
+                {"include_facts": True, "include_conversation_history": False, "facts_limit": 10},
+            ),
+            (
+                "standard",
+                {
+                    "include_facts": True,
+                    "include_conversation_history": True,
+                    "conversation_records_limit": 5,
+                },
+            ),
+            ("deep", {"include_synapses": True, "synapses_limit": 10}),
+            (
+                "research",
+                {"include_synapses": True, "synapses_limit": 25, "multi_query_expansion": True},
+            ),
+            (
+                None,
+                {
+                    "include_conversation_history": True,
+                    "include_synapses": False,
+                    "facts_limit": 20,
+                },
+            ),
+        ],
+        ids=["shallow", "standard", "deep", "research", "default-standard"],
+    )
+    def test_depth_profiles_have_bounded_public_parameters(
+        self, depth: str | None, expected: dict[str, bool | int]
+    ) -> None:
+        params = get_retrieval_params(depth)
+        for key, value in expected.items():
+            assert params[key] == value
+        assert "full_history_scan" not in params
 
-    def test_standard_config(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            get_retrieval_params,
-        )
-
-        params = get_retrieval_params("standard")
-        assert params["include_facts"] is True
-        assert params["include_conversation_history"] is True
-        assert params["conversation_records_limit"] == 5
-
-    def test_deep_config(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            get_retrieval_params,
-        )
-
-        params = get_retrieval_params("deep")
-        assert params["include_synapses"] is True
-
-    def test_research_config_is_bounded_without_full_scan_flag(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            get_retrieval_params,
-        )
-
-        params = get_retrieval_params("research")
-        assert params["include_synapses"] is True
-        assert params["synapses_limit"] == 25
-        unsupported_key = "full_history" + "_scan"
-        assert unsupported_key not in params
-
-    def test_default_is_standard(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            get_retrieval_params,
-        )
-
-        params = get_retrieval_params(None)
-        assert params["include_conversation_history"] is True
-        assert params["include_synapses"] is False
-
-    def test_invalid_depth_raises_configuration_error(self):
-        """Invalid depth tier → ConfigurationError, not silent fallback."""
-        from contextunity.router.cortex.compiler.memory_injection import (
-            get_retrieval_params,
-        )
-
+    @pytest.mark.parametrize("depth", ["../../malicious", "ultra_deep"], ids=["invalid", "unknown"])
+    def test_invalid_depths_fail_closed(self, depth: str) -> None:
         with pytest.raises(ConfigurationError, match="Invalid memory depth"):
-            get_retrieval_params("../../malicious")
+            get_retrieval_params(depth)
 
-    def test_unknown_depth_raises_configuration_error(self):
-        """Unknown depth tier name → ConfigurationError."""
-        from contextunity.router.cortex.compiler.memory_injection import (
-            get_retrieval_params,
-        )
+    @pytest.mark.parametrize(
+        ("config", "expected"),
+        [
+            ({"synapse_lookup": True}, {"enabled": True, "min_q": 0.7, "limit": 3}),
+            (
+                {"synapse_lookup": True, "synapse_min_q": 0.8, "synapse_limit": 5},
+                {"enabled": True, "min_q": 0.8, "limit": 5},
+            ),
+            ({"synapse_lookup": False}, {"enabled": False}),
+        ],
+        ids=["defaults", "explicit-bounds", "disabled"],
+    )
+    def test_synapse_lookup_defaults_bounds_and_disablement(
+        self, config: dict[str, bool | float | int], expected: dict[str, bool | float | int]
+    ) -> None:
+        assert build_synapse_lookup_config(config) == expected
 
-        with pytest.raises(ConfigurationError, match="Invalid memory depth"):
-            get_retrieval_params("ultra_deep")
-
-
-class TestExperienceLookupConfig:
-    """synapse_lookup: true on LLM node config."""
-
-    def test_build_synapse_lookup_config(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            build_synapse_lookup_config,
-        )
-
-        config = {
-            "synapse_lookup": True,
-            "synapse_min_q": 0.8,
-            "synapse_limit": 5,
-        }
-        result = build_synapse_lookup_config(config)
-        assert result["enabled"] is True
-        assert result["min_q"] == 0.8
-        assert result["limit"] == 5
-
-    def test_synapse_lookup_defaults(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            build_synapse_lookup_config,
-        )
-
-        config = {"synapse_lookup": True}
-        result = build_synapse_lookup_config(config)
-        assert result["min_q"] == 0.7
-        assert result["limit"] == 3
-
-    def test_synapse_lookup_false(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            build_synapse_lookup_config,
-        )
-
-        result = build_synapse_lookup_config({"synapse_lookup": False})
-        assert result["enabled"] is False
-
-    def test_synapse_min_q_out_of_bounds_raises(self):
-        """min_q > 1.0 → Pydantic validation error."""
-        from pydantic import ValidationError
-
-        from contextunity.router.cortex.compiler.memory_injection import (
-            build_synapse_lookup_config,
-        )
-
+    @pytest.mark.parametrize(
+        "config",
+        [
+            {"synapse_lookup": True, "synapse_min_q": 1.5},
+            {"synapse_lookup": True, "synapse_limit": 999999},
+            {"synapse_lookup": True, "synapse_limit": 0},
+        ],
+        ids=["min-q-above-one", "limit-above-max", "limit-zero"],
+    )
+    def test_synapse_lookup_rejects_out_of_bounds_values(
+        self, config: dict[str, bool | float | int]
+    ) -> None:
         with pytest.raises(ValidationError):
-            build_synapse_lookup_config({"synapse_lookup": True, "synapse_min_q": 1.5})
+            build_synapse_lookup_config(config)
 
-    def test_synapse_limit_out_of_bounds_raises(self):
-        """limit > 100 → Pydantic validation error."""
-        from pydantic import ValidationError
 
-        from contextunity.router.cortex.compiler.memory_injection import (
-            build_synapse_lookup_config,
+class TestMemoryPromptFormatting:
+    @pytest.mark.parametrize(
+        ("memory", "memory_synapses", "dynamic", "section", "line"),
+        [
+            (
+                {"facts": {"favorite_color": "blue"}, "conversation_records": []},
+                None,
+                None,
+                "Known facts about the user",
+                "favorite_color: blue",
+            ),
+            (
+                {"facts": {}, "conversation_records": [{"content": "asked about billing"}]},
+                None,
+                None,
+                "Recent conversation conversation_records",
+                "asked about billing",
+            ),
+            (
+                None,
+                {"synapses": [{"context_summary": "resolved a refund case", "q_composite": 0.82}]},
+                None,
+                "Relevant past experience (BrainSynapse)",
+                "resolved a refund case (quality 0.82)",
+            ),
+            (
+                None,
+                None,
+                {"synapses": [{"action_type": "tool_call", "q_composite": 0.7}]},
+                "Relevant past experience (BrainSynapse)",
+                "tool_call (quality 0.70)",
+            ),
+        ],
+        ids=["facts", "conversations", "memory-synapses", "dynamic-synapses"],
+    )
+    def test_formats_each_supported_prompt_source(
+        self,
+        memory: dict[str, object] | None,
+        memory_synapses: dict[str, object] | None,
+        dynamic: dict[str, object] | None,
+        section: str,
+        line: str,
+    ) -> None:
+        result = format_memory_context_for_prompt(
+            _state(memory=memory, memory_synapses=memory_synapses, dynamic=dynamic)
         )
-
-        with pytest.raises(ValidationError):
-            build_synapse_lookup_config({"synapse_lookup": True, "synapse_limit": 999999})
-
-    def test_synapse_limit_zero_raises(self):
-        """limit = 0 → Pydantic validation error (must be >= 1)."""
-        from pydantic import ValidationError
-
-        from contextunity.router.cortex.compiler.memory_injection import (
-            build_synapse_lookup_config,
-        )
-
-        with pytest.raises(ValidationError):
-            build_synapse_lookup_config({"synapse_lookup": True, "synapse_limit": 0})
-
-
-class TestFormatMemoryContextForPrompt:
-    """format_memory_context_for_prompt() builds the bounded, labeled
-    summary consumed by the LLM node — separate sections per source,
-    capped item counts, None when nothing was injected."""
-
-    def _state(self, **kwargs):
-        state = {"messages": []}
-        state.update(kwargs)
-        return state
-
-    def test_no_sources_returns_none(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            format_memory_context_for_prompt,
-        )
-
-        assert format_memory_context_for_prompt(self._state()) is None
-
-    def test_facts_are_formatted(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            format_memory_context_for_prompt,
-        )
-
-        state = self._state(
-            memory={"facts": {"favorite_color": "blue"}, "conversation_records": []}
-        )
-        result = format_memory_context_for_prompt(state)
         assert result is not None
-        assert "Known facts" in result
-        assert "favorite_color: blue" in result
+        assert section in result
+        assert line in result
 
-    def test_conversation_records_are_formatted(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            format_memory_context_for_prompt,
+    @pytest.mark.parametrize(
+        ("memory", "memory_synapses", "dynamic"),
+        [
+            (None, None, None),
+            ({"facts": {}, "conversation_records": []}, None, None),
+        ],
+        ids=["missing", "empty"],
+    )
+    def test_missing_or_empty_memory_has_no_prompt_section(
+        self,
+        memory: dict[str, object] | None,
+        memory_synapses: dict[str, object] | None,
+        dynamic: dict[str, object] | None,
+    ) -> None:
+        assert (
+            format_memory_context_for_prompt(
+                _state(memory=memory, memory_synapses=memory_synapses, dynamic=dynamic)
+            )
+            is None
         )
 
-        state = self._state(
-            memory={"facts": {}, "conversation_records": [{"content": "asked about billing"}]}
-        )
-        result = format_memory_context_for_prompt(state)
-        assert result is not None
-        assert "Recent conversation conversation_records" in result
-        assert "asked about billing" in result
-
-    def test_facts_capped_at_ten(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            format_memory_context_for_prompt,
-        )
-
-        facts = {f"key{i}": f"value{i}" for i in range(20)}
-        state = self._state(memory={"facts": facts, "conversation_records": []})
-        result = format_memory_context_for_prompt(state)
-        assert result is not None
-        assert result.count("- key") == 10
-
-    def test_memory_synapses_are_formatted(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            format_memory_context_for_prompt,
-        )
-
-        state = self._state(
-            memory_synapses={
-                "synapses": [{"context_summary": "resolved a refund case", "q_composite": 0.82}]
-            }
-        )
-        result = format_memory_context_for_prompt(state)
-        assert result is not None
-        assert "BrainSynapse" in result
-        assert "resolved a refund case" in result
-        assert "0.82" in result
-
-    def test_per_node_synapse_lookup_synapses_are_formatted(self):
-        """The M08 per-node synapse_lookup path (state["dynamic"]["synapses"])
-        is also read when state["memory_synapses"] isn't present."""
-        from contextunity.router.cortex.compiler.memory_injection import (
-            format_memory_context_for_prompt,
-        )
-
-        state = self._state(
-            dynamic={"synapses": [{"action_type": "tool_call", "q_composite": 0.7}]}
-        )
-        result = format_memory_context_for_prompt(state)
-        assert result is not None
-        assert "tool_call" in result
-
-    def test_memory_synapses_takes_precedence_over_dynamic_synapses(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            format_memory_context_for_prompt,
-        )
-
-        state = self._state(
-            memory_synapses={"synapses": [{"context_summary": "from memory_synapses"}]},
-            dynamic={"synapses": [{"context_summary": "from dynamic"}]},
-        )
-        result = format_memory_context_for_prompt(state)
-        assert result is not None
-        assert "from memory_synapses" in result
-        assert "from dynamic" not in result
-
-    def test_all_three_sections_combine(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            format_memory_context_for_prompt,
-        )
-
-        state = self._state(
+    def test_prompt_sections_are_ordered_bounded_and_prefer_memory_synapses(self) -> None:
+        state = _state(
             memory={
-                "facts": {"favorite_color": "blue"},
-                "conversation_records": [{"content": "asked about billing"}],
+                "facts": {f"fact{index}": f"value{index}" for index in range(11)},
+                "conversation_records": [{"content": f"conversation{index}"} for index in range(6)],
             },
-            memory_synapses={"synapses": [{"context_summary": "resolved a refund case"}]},
+            memory_synapses={
+                "synapses": [{"context_summary": f"memory{index}"} for index in range(11)]
+            },
+            dynamic={"synapses": [{"context_summary": "dynamic-must-not-win"}]},
         )
+
         result = format_memory_context_for_prompt(state)
+
         assert result is not None
-        assert "Known facts" in result
-        assert "Recent conversation conversation_records" in result
-        assert "BrainSynapse" in result
+        facts, conversations, synapses = result.split("\n\n")
+        assert facts.startswith("Known facts about the user:")
+        assert conversations.startswith("Recent conversation conversation_records:")
+        assert synapses.startswith("Relevant past experience (BrainSynapse):")
+        assert facts.count("\n") == 10
+        assert conversations.count("\n") == 5
+        assert synapses.count("\n") == 10
+        assert "fact10" not in facts
+        assert "conversation5" not in conversations
+        assert "memory10" not in synapses
+        assert "dynamic-must-not-win" not in result
 
-    def test_empty_facts_dict_produces_no_facts_section(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            format_memory_context_for_prompt,
-        )
 
-        state = self._state(memory={"facts": {}, "conversation_records": []})
-        assert format_memory_context_for_prompt(state) is None
+pytestmark = pytest.mark.ordinary

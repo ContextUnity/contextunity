@@ -1,170 +1,184 @@
-"""Tests for BaseModel interface and core model functionality."""
+"""Public contracts for the Router's typed base LLM model."""
 
-import asyncio
-from pathlib import Path
+from __future__ import annotations
 
-from contextunity.core.parsing import json_loads
-from contextunity.core.types import JsonDict, is_json_dict
+from collections.abc import AsyncIterator
+from inspect import isabstract
 
-from contextunity.router.modules.models.base import BaseLLM
+import pytest
+from contextunity.core.manifest.router import RetryPolicy
+
+from contextunity.router.modules.models.base import AsyncClosableModelStream, BaseLLM
 from contextunity.router.modules.models.types import (
-    FinalTextEvent,
+    AudioPart,
     ImagePart,
     ModelCapabilities,
+    ModelRateLimitError,
     ModelRequest,
     ModelResponse,
+    ModelResponseFormatError,
     ModelStreamEvent,
-    ProviderInfo,
     TextDeltaEvent,
     TextPart,
+    UsageEvent,
+    UsageStats,
+    VideoPart,
 )
 
 
-class MockModel(BaseLLM):
-    """Mock model implementation for testing."""
+class ControlledModel(BaseLLM):
+    """Provider-shaped model whose public behavior is selected at construction."""
 
     def __init__(
-        self, supports_text: bool = True, supports_image: bool = False, supports_audio: bool = False
-    ):
-        super().__init__(provider="mock", model_name="mock-model")
-        self._capabilities = ModelCapabilities(
-            supports_text=supports_text,
-            supports_image=supports_image,
-            supports_audio=supports_audio,
-        )
-        self.generate_call_count = 0
-        self.stream_call_count = 0
+        self,
+        *,
+        capabilities: ModelCapabilities | None = None,
+        failures: tuple[Exception, ...] = (),
+        response_text: str | None = None,
+        usage: UsageStats | None = None,
+        stream_events: tuple[ModelStreamEvent, ...] = (),
+    ) -> None:
+        super().__init__(provider="controlled", model_name="gpt-5-mini")
+        self.capability_map = capabilities or ModelCapabilities(supports_text=True)
+        self.failures = failures
+        self.response_text = response_text
+        self.usage = usage
+        self.stream_events = stream_events
+        self.requests: list[ModelRequest] = []
+        self.attempts = 0
+        self.stream_closed = False
+
+    @property
+    def capabilities(self) -> ModelCapabilities:
+        return self.capability_map
 
     async def _generate(self, request: ModelRequest) -> ModelResponse:
-        self.generate_call_count += 1
+        self.requests.append(request)
+        attempt = self.attempts
+        self.attempts += 1
+        if attempt < len(self.failures):
+            raise self.failures[attempt]
         return ModelResponse(
-            text="mock response",
-            raw_provider=ProviderInfo(
-                provider="mock", model_name="mock-model", model_key="mock/mock-model"
-            ),
+            text=self.response_text or request.to_text_prompt(include_system=True),
+            usage=self.usage,
+            raw_provider=self.provider_info,
         )
 
-    async def _stream(self, request: ModelRequest):
-        self.stream_call_count += 1
-        yield TextDeltaEvent(delta="mock")
-        yield FinalTextEvent(text="mock")
-
-    def get_token_count(self, text: str) -> int:
-        return len(text.split())
-
-
-class TestBaseModel:
-    """Test the BaseModel abstract interface."""
-
-    def test_abstract_methods(self):
-        """Test that BaseModel defines the required abstract methods."""
-        model = MockModel()
-
-        # Test capabilities property
-        caps = model.capabilities
-        assert isinstance(caps, ModelCapabilities)
-        assert caps.supports_text is True
-        assert caps.supports_image is False
-        assert caps.supports_audio is False
-
-        # Test generate method
-        request = ModelRequest(parts=[TextPart(text="test")])
-        response = asyncio.run(model.generate(request))
-        assert isinstance(response, ModelResponse)
-        assert response.text == "mock response"
-        assert model.generate_call_count == 1
-        assert response.raw_provider.provider == "mock"
-
-        # Test stream method
-        events: list[ModelStreamEvent] = []
-
-        async def collect_events():
-            async for event in model.stream(request):
-                events.append(event)
-
-        asyncio.run(collect_events())
-        assert len(events) == 2
-        assert isinstance(events[0], TextDeltaEvent)
-        assert events[0].delta == "mock"
-        assert isinstance(events[1], FinalTextEvent)
-        assert events[1].text == "mock"
-        assert model.stream_call_count == 1
-
-        # Test get_token_count
-        count = model.get_token_count("hello world test")
-        assert count == 3
+    async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+        self.requests.append(request)
+        try:
+            for event in self.stream_events:
+                yield event
+        finally:
+            self.stream_closed = True
 
 
-class TestModelCapabilities:
-    """Test ModelCapabilities functionality."""
+def request() -> ModelRequest:
+    return ModelRequest(parts=[TextPart(text="bounded input")])
 
-    def test_supports_method(self):
-        """Test the supports method for modality checking."""
-        # Text-only model
-        text_caps = ModelCapabilities(
-            supports_text=True, supports_image=False, supports_audio=False
+
+@pytest.mark.asyncio
+async def test_abstract_llm_identity_and_generation_contract_are_separate() -> None:
+    assert isabstract(BaseLLM)
+    model = ControlledModel()
+    response = await model.generate(request())
+
+    assert model.model_key == "controlled/gpt-5-mini"
+    assert model.provider_info.provider == "controlled"
+    assert response.text == "bounded input"
+    assert model.get_token_count("one two") == 2
+
+
+def test_capability_map_filters_modalities_and_text_projection() -> None:
+    model = ControlledModel(
+        capabilities=ModelCapabilities(
+            supports_image=True,
+            supports_audio=True,
+            supports_video=True,
         )
-        assert text_caps.supports({"text"}) is True
-        assert text_caps.supports({"image"}) is False
-        assert text_caps.supports({"text", "image"}) is False
+    )
+    text_only = ControlledModel()
+    multimodal_request = ModelRequest(
+        system="system guidance",
+        parts=[
+            TextPart(text="user text"),
+            ImagePart(mime="image/png", data_b64="AA=="),
+            AudioPart(mime="audio/wav", data_b64="AA=="),
+            VideoPart(mime="video/mp4", data_b64="AA=="),
+        ],
+    )
+    assert model.capabilities.supports(multimodal_request.required_modalities())
+    assert text_only.capabilities.supports({"text"})
+    assert not text_only.capabilities.supports({"image"})
+    assert not text_only.capabilities.supports({"audio"})
+    assert not text_only.capabilities.supports({"video"})
+    assert multimodal_request.to_text_prompt(include_system=True) == "system guidance\n\nuser text"
 
-        # Multimodal model
-        multi_caps = ModelCapabilities(supports_text=True, supports_image=True, supports_audio=True)
-        assert multi_caps.supports({"text"}) is True
-        assert multi_caps.supports({"image"}) is True
-        assert multi_caps.supports({"audio"}) is True
-        assert multi_caps.supports({"text", "image"}) is True
-        assert multi_caps.supports({"text", "image", "audio"}) is True
-        assert multi_caps.supports({"video"}) is False  # Unsupported modality
 
-    def test_supports_video(self):
-        """Test video capability."""
-        caps = ModelCapabilities(supports_text=True, supports_video=True)
-        assert caps.supports({"video"}) is True
-        assert caps.supports({"text", "video"}) is True
-
-
-class TestModelRequest:
-    """Test ModelRequest creation and validation."""
-
-    def test_shared_fixtures_provide_model_catalog_for_selection_logic(self):
-        """Model selection logic can load the minimal test models.yml from fixtures."""
-        fixtures = _load_phase3_fixtures()
-        assert "models_yml" in fixtures
-        assert "mock/cheap-fast" in fixtures["models_yml"]
-        request = ModelRequest(parts=[TextPart(text="Hello")], system="You are a helpful assistant")
-        assert request.system == "You are a helpful assistant"
-
-    def test_required_modalities(self):
-        """Test extracting required modalities from request."""
-        request = ModelRequest(
-            parts=[
-                TextPart(text="test"),
-                ImagePart(mime="image/png", data_b64="data"),
-            ]
+@pytest.mark.asyncio
+async def test_public_generation_forwards_request_and_honors_retry_attempt_budget() -> None:
+    retryable = ModelRateLimitError("limited", provider_info=None)
+    successful = ControlledModel(failures=(retryable,))
+    response = await successful.generate(
+        request(),
+        retry_policy=RetryPolicy(max_attempts=2, backoff="none", retry_on=["rate_limit"]),
+    )
+    exhausted = ControlledModel(failures=(retryable, retryable))
+    with pytest.raises(ModelRateLimitError):
+        await exhausted.generate(
+            request(),
+            retry_policy=RetryPolicy(max_attempts=2, backoff="none", retry_on=["rate_limit"]),
         )
-        modalities = request.required_modalities()
-        assert modalities == {"text", "image"}
+    assert response.text == "bounded input"
+    assert successful.requests == [request(), request()]
+    assert successful.attempts == 2
+    assert exhausted.attempts == 2
 
-    def test_to_text_prompt(self):
-        """Test converting request to text prompt."""
-        request = ModelRequest(
-            parts=[TextPart(text="Hello"), TextPart(text="World")],
-            system="Be helpful",
+
+@pytest.mark.asyncio
+async def test_public_generation_rejects_malformed_json_response() -> None:
+    model = ControlledModel(response_text="not json")
+    with pytest.raises(ModelResponseFormatError):
+        await model.generate(
+            ModelRequest(parts=[TextPart(text="return JSON")], response_format="json_object")
         )
-        prompt = request.to_text_prompt(include_system=True)
-        assert "Be helpful" in prompt
-        assert "Hello" in prompt
-        assert "World" in prompt
+    assert model.attempts == 1
 
 
-# Local fixture loader (tests/ is not a Python package — mirrors test_auto_extract.py:97).
-_FIXTURE_DIR = Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "phase3"
+@pytest.mark.asyncio
+async def test_public_generation_enriches_usage_cost() -> None:
+    usage = UsageStats(input_tokens=1_000_000, output_tokens=2_000_000)
+    response = await ControlledModel(usage=usage).generate(request())
+    assert response.usage is usage
+    assert response.usage is not None
+    assert response.usage.total_cost == 4.25
 
 
-def _load_phase3_fixtures() -> JsonDict:
-    convs = json_loads((_FIXTURE_DIR / "conversations_seed_43.json").read_text())
-    if not is_json_dict(convs):
-        raise ValueError("invalid conversations fixture")
-    models_yml = (_FIXTURE_DIR / "models.yml").read_text()
-    return {"conversations": convs, "models_yml": models_yml}
+@pytest.mark.asyncio
+async def test_stream_closes_delegate_and_enriches_usage_cost() -> None:
+    early_usage = UsageStats(input_tokens=1_000_000, output_tokens=1_000_000)
+    early_model = ControlledModel(
+        stream_events=(TextDeltaEvent(delta="first"), UsageEvent(usage=early_usage)),
+    )
+    consumer = early_model.stream(request())
+    first_event = await anext(consumer)
+    assert isinstance(consumer, AsyncClosableModelStream)
+    await consumer.aclose()
+    assert isinstance(first_event, TextDeltaEvent)
+    assert early_model.stream_closed
+    assert early_model.requests == [request()]
+    assert early_usage.total_cost is None
+    usage = UsageStats(input_tokens=1_000_000, output_tokens=1_000_000)
+    model = ControlledModel(
+        stream_events=(TextDeltaEvent(delta="first"), UsageEvent(usage=usage)),
+    )
+    events = [event async for event in model.stream(request())]
+
+    assert isinstance(events[0], TextDeltaEvent)
+    assert isinstance(events[1], UsageEvent)
+    assert model.stream_closed
+    assert model.requests == [request()]
+    assert usage.total_cost == 2.25
+
+
+pytestmark = pytest.mark.ordinary

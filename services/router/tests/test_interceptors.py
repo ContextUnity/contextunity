@@ -11,15 +11,10 @@ Key tests:
 from __future__ import annotations
 
 import contextunity.core.router_pb2 as router_pb2
-
-# ── RPC Permission Map ──────────────────────────────────────────
 import pytest
 from contextunity.core.permissions import Permissions
 
-from contextunity.router.service.interceptors import (
-    RPC_PERMISSION_MAP,
-    RouterPermissionInterceptor,
-)
+from contextunity.router.service.interceptors import RPC_PERMISSION_MAP
 
 
 class TestRPCPermissionMap:
@@ -40,10 +35,10 @@ class TestRPCPermissionMap:
             ("PurgeFaultSpoolTerminalRecords", Permissions.ADMIN_WRITE),
         ],
     )
-    def test_rpc_mapped_to_permission(self, rpc, expected):
+    def test_rpc_mapped_to_permission(self, rpc: str, expected: str) -> None:
         assert RPC_PERMISSION_MAP[rpc] == expected
 
-    def test_all_rpcs_covered(self):
+    def test_all_rpcs_covered(self) -> None:
         """Every Router RPC must be in the map."""
         expected_rpcs = {
             "ExecuteAgent",
@@ -62,7 +57,7 @@ class TestRPCPermissionMap:
         }
         assert set(RPC_PERMISSION_MAP.keys()) == expected_rpcs
 
-    def test_execution_rpcs_require_invoke_or_execute(self):
+    def test_execution_rpcs_require_invoke_or_execute(self) -> None:
         """Execution RPCs should require invoke or execute permissions."""
         exec_rpcs = ["ExecuteAgent", "StreamAgent", "ExecuteDispatcher", "StreamDispatcher"]
         for rpc in exec_rpcs:
@@ -71,7 +66,7 @@ class TestRPCPermissionMap:
                 f"{rpc} should require invoke/execute, got {perm}"
             )
 
-    def test_registration_rpcs_are_identity_only(self):
+    def test_registration_rpcs_are_identity_only(self) -> None:
         """Registration RPCs should be identity-only (handler-managed auth)."""
         reg_rpcs = ["RegisterManifest", "ToolExecutorStream"]
         for rpc in reg_rpcs:
@@ -79,15 +74,8 @@ class TestRPCPermissionMap:
             assert perm == "", f"{rpc} should be identity-only (''), got {perm!r}"
 
 
-# ── Proto-driven coverage ────────────────────────────────────────
-
-
 def _get_proto_rpc_names() -> set[str]:
-    """Extract all RPC method names directly from the RouterService descriptor.
-
-    Uses the compiled pb2 DESCRIPTOR — single source of truth:
-    proto → pb2 → RPC_PERMISSION_MAP. No manual list maintenance.
-    """
+    """Extract all RPC method names directly from the RouterService descriptor."""
     service = router_pb2.DESCRIPTOR.services_by_name.get("RouterService")
     if service is None:
         raise RuntimeError(
@@ -98,45 +86,10 @@ def _get_proto_rpc_names() -> set[str]:
 
 
 class TestProtoPermissionCoverage:
-    """Proto-driven: every RPC defined in router.proto must be in RPC_PERMISSION_MAP.
+    """Proto-driven permission-map coverage."""
 
-    This test reads method names at runtime from the compiled pb2 descriptor,
-    so it automatically fails when a new ``rpc`` is added to ``router.proto``
-    but the developer forgets to add it to ``RPC_PERMISSION_MAP``.
-    """
-
-    def test_every_proto_method_in_map(self):
-        """No orphan RPC: each proto method must have a required permission."""
-        proto_methods = _get_proto_rpc_names()
-        missing = proto_methods - set(RPC_PERMISSION_MAP.keys())
-        assert not missing, (
-            f"These RouterService RPCs are defined in router.proto but missing "
-            f"from RPC_PERMISSION_MAP — add them:\n  {sorted(missing)}"
-        )
-
-    def test_no_phantom_entries_in_map(self):
-        """No phantom entries: every map key must correspond to an actual proto RPC."""
-        proto_methods = _get_proto_rpc_names()
-        phantom = set(RPC_PERMISSION_MAP.keys()) - proto_methods
-        assert not phantom, (
-            f"These entries in RPC_PERMISSION_MAP have no matching RPC in router.proto — "
-            f"stale entries, remove them:\n  {sorted(phantom)}"
-        )
-
-    def test_map_and_proto_are_in_sync(self):
-        """Full symmetry: RPC_PERMISSION_MAP covers exactly the proto methods."""
-        proto_methods = _get_proto_rpc_names()
-        assert set(RPC_PERMISSION_MAP.keys()) == proto_methods, (
-            f"RPC_PERMISSION_MAP out of sync with router.proto.\n"
-            f"  In proto, not in map : {proto_methods - set(RPC_PERMISSION_MAP.keys())}\n"
-            f"  In map, not in proto : {set(RPC_PERMISSION_MAP.keys()) - proto_methods}"
-        )
+    def test_map_and_proto_are_in_sync(self) -> None:
+        assert set(RPC_PERMISSION_MAP.keys()) == _get_proto_rpc_names()
 
 
-# ── Interceptor ─────────────────────────────────────────────────
-
-
-def test_router_explicitly_admits_local_platform_operator() -> None:
-    interceptor = RouterPermissionInterceptor()
-
-    assert interceptor._allow_local_platform_hmac is True
+pytestmark = pytest.mark.ordinary

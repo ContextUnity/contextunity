@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from .cost_aware_selection_support import (
-    CATALOG_PATH,
-    _q,
-)
-from .cost_aware_selection_support import (
-    _clear_catalog_and_config as _clear_catalog_and_config,
-)
+from contextunity.router.conductor import ModelCatalogEntry
+
+from .cost_aware_selection_support import CATALOG_PATH, q_evidence
 from .cost_aware_selection_support import (
     catalog as catalog,
+)
+from .cost_aware_selection_support import (
+    reset_catalog_and_config as reset_catalog_and_config,
 )
 
 
@@ -55,7 +54,9 @@ class TestConductorConfigManifest:
 
 
 @pytest.mark.asyncio
-async def test_select_extraction_model_cost_aware_queries_synapses(catalog) -> None:
+async def test_select_extraction_model_cost_aware_queries_synapses(
+    catalog: list[ModelCatalogEntry],
+) -> None:
     """When conductor is on, extract selection uses catalog + query_synapses Q."""
     from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
     from contextunity.router.cortex.memory.auto_extract import (
@@ -73,9 +74,9 @@ async def test_select_extraction_model_cost_aware_queries_synapses(catalog) -> N
             assert kwargs.get("scope_path") == "acme_backend.auto_extract"
             assert kwargs.get("min_q") == 0.0
             return [
-                _q("mock/cheap-fast", 0.4),
-                _q("mock/balanced", 0.9),
-                _q("mock/premium", 0.95),
+                q_evidence("mock/cheap-fast", 0.4),
+                q_evidence("mock/balanced", 0.9),
+                q_evidence("mock/premium", 0.95),
             ]
 
     cfg = RouterConfig()
@@ -188,11 +189,12 @@ def test_resolve_warns_and_ignores_invalid_c1_types(monkeypatch: pytest.MonkeyPa
     from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
 
     warnings: list[tuple[object, ...]] = []
-    monkeypatch.setattr(
-        resolve_module.logger,
-        "warning",
-        lambda *args, **kwargs: warnings.append(args),
-    )
+
+    def record_warning(*args: object, **kwargs: object) -> None:
+        _ = kwargs
+        warnings.append(args)
+
+    monkeypatch.setattr(resolve_module.logger, "warning", record_warning)
     cfg = RouterConfig()
     cfg.conductor.cost_aware_enabled = False
     cfg.conductor.quality_threshold = 0.5
@@ -306,3 +308,6 @@ async def test_select_model_runtime_query_synapses_failure_records_alarm() -> No
     finally:
         clear_conductor_runtime_metrics()
         reset_core_config()
+
+
+pytestmark = pytest.mark.ordinary

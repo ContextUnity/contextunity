@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.types import JsonValue
 
 from contextunity.router.core.config import VerdictSettings
 from contextunity.router.cortex.router_censor_config import resolve_graph_run_control_policy
@@ -26,8 +27,8 @@ def _c0() -> VerdictSettings:
     )
 
 
-def _project(verdict: dict[str, object] | None = None) -> RegisteredProjectConfig:
-    config: dict[str, object] = {}
+def _project(verdict: dict[str, JsonValue] | None = None) -> RegisteredProjectConfig:
+    config: dict[str, JsonValue] = {}
     if verdict is not None:
         config["verdict"] = verdict
     return {
@@ -117,7 +118,7 @@ def test_enabled_policy_intersects_c1_with_c0_ceilings() -> None:
     ],
 )
 def test_c1_cannot_widen_c0(field: str, value: int | float) -> None:
-    verdict: dict[str, object] = {
+    verdict: dict[str, JsonValue] = {
         "verifier_ref": "node:deterministic_verifier",
         field: value,
     }
@@ -172,3 +173,6 @@ def test_c1_cannot_add_an_action_outside_c0() -> None:
             ),
             graph_id="project:project-1:graph-1",
         )
+
+
+pytestmark = pytest.mark.ordinary

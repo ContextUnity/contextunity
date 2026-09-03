@@ -5,6 +5,7 @@ Selection, resolve, runtime, catalog, and LLM dispatch error paths.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -12,38 +13,50 @@ import pytest
 from contextunity.router.conductor import (
     ModelCatalogEntry,
     ModelCatalogError,
+    clear_conductor_runtime_metrics,
+    clear_model_catalog_cache,
     conductor_runtime_metrics,
     load_model_catalog,
     select_cheapest_viable,
     select_model_runtime,
 )
 from contextunity.router.conductor.catalog import estimate_cost_usd
-from contextunity.router.core.config import RouterConfig, set_core_config
+from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
 
 from .conductor_fail_closed_support import (
     CATALOG_PATH,
-    _entry,
-    _q,
-    _req,
+    make_catalog_entry,
+    make_q_evidence,
+    make_selection_request,
 )
-from .conductor_fail_closed_support import (
-    _clear as _clear,
-)
-from .conductor_fail_closed_support import (
-    catalog as catalog,
-)
+
+
+@pytest.fixture(autouse=True)
+def reset_conductor_state() -> Iterator[None]:
+    clear_model_catalog_cache()
+    clear_conductor_runtime_metrics()
+    reset_core_config()
+    yield
+    clear_model_catalog_cache()
+    clear_conductor_runtime_metrics()
+    reset_core_config()
+
+
+@pytest.fixture
+def catalog() -> list[ModelCatalogEntry]:
+    return load_model_catalog(CATALOG_PATH)
 
 
 def test_pinned_model_context_exceeded_rejects(catalog: list[ModelCatalogEntry]) -> None:
     result = select_cheapest_viable(
-        _req(
+        make_selection_request(
             pinned_model="mock/premium",
             input_tokens_estimate=200_000,
             output_tokens_estimate=1,
             max_cost_usd=10.0,
         ),
         catalog=catalog,
-        synapses=[_q("mock/premium", 0.99)],
+        synapses=[make_q_evidence("mock/premium", 0.99)],
     )
     assert result.status == "rejected"
     assert result.reason == "pinned_model_context_exceeded"
@@ -116,7 +129,12 @@ def test_c1_string_bool_ignored_with_warning(monkeypatch: pytest.MonkeyPatch) ->
     import contextunity.router.conductor.resolve as resolve_mod
 
     warnings: list[object] = []
-    monkeypatch.setattr(resolve_mod.logger, "warning", lambda *a, **k: warnings.append(a))
+
+    def warning(*args: object, **kwargs: object) -> None:
+        _ = kwargs
+        warnings.append(args)
+
+    monkeypatch.setattr(resolve_mod.logger, "warning", warning)
     cfg = RouterConfig()
     cfg.conductor.cost_aware_enabled = False
     set_core_config(cfg)
@@ -131,7 +149,12 @@ def test_c1_string_numeric_ignored_with_warning(monkeypatch: pytest.MonkeyPatch)
     import contextunity.router.conductor.resolve as resolve_mod
 
     warnings: list[object] = []
-    monkeypatch.setattr(resolve_mod.logger, "warning", lambda *a, **k: warnings.append(a))
+
+    def warning(*args: object, **kwargs: object) -> None:
+        _ = kwargs
+        warnings.append(args)
+
+    monkeypatch.setattr(resolve_mod.logger, "warning", warning)
     cfg = RouterConfig()
     cfg.conductor.quality_threshold = 0.55
     cfg.conductor.max_cost_usd = 0.9
@@ -194,9 +217,9 @@ async def test_query_synapses_failure_falls_back_without_q() -> None:
 
 def test_empty_tenant_id_rejects_no_candidates(catalog: list[ModelCatalogEntry]) -> None:
     result = select_cheapest_viable(
-        _req(tenant_id=""),
+        make_selection_request(tenant_id=""),
         catalog=catalog,
-        synapses=[_q("mock/cheap-fast", 0.99)],
+        synapses=[make_q_evidence("mock/cheap-fast", 0.99)],
     )
     assert result.status == "rejected"
     assert result.reason == "no_candidates"
@@ -206,10 +229,12 @@ def test_none_tenant_id_fail_closed_no_typeerror(
     catalog: list[ModelCatalogEntry],
 ) -> None:
     # Bypass dataclass construction with object.__setattr__ via replace on a valid req
-    req = _req(tenant_id="acme_backend")
+    req = make_selection_request(tenant_id="acme_backend")
     # Simulate bad caller with None (e.g. untyped state)
     object.__setattr__(req, "tenant_id", None)
-    result = select_cheapest_viable(req, catalog=catalog, synapses=[_q("mock/cheap-fast", 0.99)])
+    result = select_cheapest_viable(
+        req, catalog=catalog, synapses=[make_q_evidence("mock/cheap-fast", 0.99)]
+    )
     assert result.status == "rejected"
     assert result.reason == "no_candidates"
     assert result.tenant_id == ""  # normalized in reject path
@@ -229,16 +254,16 @@ def test_insufficient_evidence_or_budget_reason(
     """Some Q evidence exists but no candidate clears both quality and budget."""
     # Q for cheap is high quality but we force tiny budget; mock/premium Q high but expensive
     result = select_cheapest_viable(
-        _req(
+        make_selection_request(
             quality_threshold=0.95,
             max_cost_usd=0.00001,
             default_safe_model="mock/balanced",
         ),
         catalog=catalog,
         synapses=[
-            _q("mock/cheap-fast", 0.99),
-            _q("mock/balanced", 0.99),
-            _q("mock/premium", 0.99),
+            make_q_evidence("mock/cheap-fast", 0.99),
+            make_q_evidence("mock/balanced", 0.99),
+            make_q_evidence("mock/premium", 0.99),
         ],
     )
     # When Q exists but nothing viable, safe fallback with budget/evidence reason
@@ -286,15 +311,18 @@ def test_catalog_duplicate_id_raises(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_zero_cost_model_selected_as_cheapest() -> None:
-    free = _entry("free-tier", input_cost=0.0, output_cost=0.0, quality_floor=0.8)
-    paid = _entry("paid", input_cost=1.0, output_cost=1.0, quality_floor=0.8)
+    free = make_catalog_entry("free-tier", input_cost=0.0, output_cost=0.0, quality_floor=0.8)
+    paid = make_catalog_entry("paid", input_cost=1.0, output_cost=1.0, quality_floor=0.8)
     result = select_cheapest_viable(
-        _req(quality_threshold=0.7, max_cost_usd=None),
+        make_selection_request(quality_threshold=0.7, max_cost_usd=None),
         catalog=[paid, free],
-        synapses=[_q("free-tier", 0.9), _q("paid", 0.95)],
+        synapses=[make_q_evidence("free-tier", 0.9), make_q_evidence("paid", 0.95)],
     )
     assert result.status == "selected"
     assert result.selected_model == "free-tier"
     assert result.estimated_cost_usd == 0.0
     assert result.reason == "cheapest_viable"
     assert estimate_cost_usd(free, input_tokens=500, output_tokens=200) == 0.0
+
+
+pytestmark = pytest.mark.ordinary

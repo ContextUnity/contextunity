@@ -3,6 +3,11 @@
 TDD: RED phase — tests written before implementation.
 """
 
+import pytest
+from contextunity.core.types import is_object_dict
+
+from contextunity.router.cortex.types import require_graph_state
+
 
 class TestReadStateInput:
     """Test reading from state via configurable input keys."""
@@ -13,7 +18,7 @@ class TestReadStateInput:
             read_state_input,
         )
 
-        state = {"dynamic": {"user_query": "What is RAG?"}}
+        state = require_graph_state({"dynamic": {"user_query": "What is RAG?"}})
         result = read_state_input(state, "user_query")
         assert result == "What is RAG?"
 
@@ -23,7 +28,7 @@ class TestReadStateInput:
             read_state_input,
         )
 
-        state = {"messages": [{"role": "user", "content": "hello"}]}
+        state = require_graph_state({"messages": [{"role": "user", "content": "hello"}]})
         result = read_state_input(state, "messages")
         assert result == [{"role": "user", "content": "hello"}]
 
@@ -33,10 +38,12 @@ class TestReadStateInput:
             read_state_input,
         )
 
-        state = {
-            "dynamic": {"data": "from_dynamic"},
-            "data": "from_top_level",
-        }
+        state = require_graph_state(
+            {
+                "dynamic": {"data": "from_dynamic"},
+                "data": "from_top_level",
+            }
+        )
         result = read_state_input(state, "data")
         assert result == "from_dynamic"
 
@@ -46,7 +53,7 @@ class TestReadStateInput:
             read_state_input,
         )
 
-        state = {"dynamic": {}}
+        state = require_graph_state({"dynamic": {}})
         result = read_state_input(state, "nonexistent")
         assert result is None
 
@@ -56,7 +63,7 @@ class TestReadStateInput:
             read_state_input,
         )
 
-        state = {"dynamic": {}}
+        state = require_graph_state({"dynamic": {}})
         result = read_state_input(state, "missing", default=[])
         assert result == []
 
@@ -70,12 +77,14 @@ class TestReadStateInputMapping:
             read_state_input_mapping,
         )
 
-        state = {
-            "dynamic": {
-                "user_query": "What is RAG?",
-                "retrieved_docs": ["doc1", "doc2"],
-            },
-        }
+        state = require_graph_state(
+            {
+                "dynamic": {
+                    "user_query": "What is RAG?",
+                    "retrieved_docs": ["doc1", "doc2"],
+                },
+            }
+        )
         mapping = {"query": "user_query", "context": "retrieved_docs"}
 
         result = read_state_input_mapping(state, mapping)
@@ -91,7 +100,7 @@ class TestReadStateInputMapping:
             read_state_input_mapping,
         )
 
-        state = {"dynamic": {"query": "hello"}}
+        state = require_graph_state({"dynamic": {"query": "hello"}})
         mapping = {"q": "query", "ctx": "missing_key"}
 
         result = read_state_input_mapping(state, mapping)
@@ -120,8 +129,10 @@ class TestWriteStateOutput:
         result = write_state_output("results", {"item": 1}, append=True)
         # For append mode, we wrap in a format that works with state update
         assert "dynamic" in result
-        assert isinstance(result["dynamic"]["results"], list)
-        assert result["dynamic"]["results"] == [{"item": 1}]
+        dynamic = result["dynamic"]
+        assert is_object_dict(dynamic)
+        assert isinstance(dynamic["results"], list)
+        assert dynamic["results"] == [{"item": 1}]
 
     def test_write_to_legacy_key(self):
         """Writing to a known legacy key (e.g. 'final_output') goes top-level."""
@@ -130,6 +141,9 @@ class TestWriteStateOutput:
         )
 
         result = write_state_output(
-            "final_output", {"data": "done"}, legacy_keys={"final_output", "messages"}
+            "final_output", {"data": "done"}, legacy_keys=frozenset({"final_output", "messages"})
         )
         assert result == {"final_output": {"data": "done"}}
+
+
+pytestmark = pytest.mark.ordinary

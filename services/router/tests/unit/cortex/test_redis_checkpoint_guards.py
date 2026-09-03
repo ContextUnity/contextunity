@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from contextunity.router.cortex.checkpoint_guards import (
     _is_checkpoint,
     _is_checkpoint_metadata,
@@ -89,3 +91,6 @@ class TestSpanDictGuard:
 
     def test_rejects_unrecognized_empty_dict(self) -> None:
         assert not is_span_dict({})
+
+
+pytestmark = pytest.mark.ordinary

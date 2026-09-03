@@ -1,308 +1,210 @@
+from __future__ import annotations
+
 import json
 
 import pytest
+from unit.cortex.persistence_mixin_test_support import (
+    FakeRedisBackend,
+    PersistenceHarness,
+    harness_state,
+)
 
-from contextunity.router.service.mixins.persistence import PersistenceMixin
+from contextunity.router.core.registry import graph_registry
+from contextunity.router.service.graph_registration import register_graph_for_project
+from contextunity.router.service.payloads import GraphEntry
 from contextunity.router.service.registration_redis import RegistrationRedisStore
 
 
-class _FakeRedisBackend:
-    def __init__(self, data: dict[str, str]) -> None:
-        self.data = data
-        self.deleted_calls: list[tuple[str, ...]] = []
-
-    async def set(self, key: str, value: str) -> None:
-        self.data[key] = value
-
-    async def set_many(self, mapping: dict[str, str]) -> None:
-        self.data.update(mapping)
-
-    async def get(self, key: str) -> str | None:
-        return self.data.get(key)
-
-    async def delete(self, *keys: str) -> int:
-        self.deleted_calls.append(keys)
-        deleted = 0
-        for key in keys:
-            if key in self.data:
-                deleted += 1
-                del self.data[key]
-        return deleted
-
-    async def scan_iter(self, match: str):
-        for key in list(self.data.keys()):
-            if key.startswith("router:registrations:"):
-                yield key
-
-    async def aclose(self) -> None:
-        return None
+def registration_payload(
+    project_id: str,
+    graph: object = None,
+    default_graph: str | None = "main",
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "project_id": project_id,
+        "allowed_tenants": [project_id],
+        "graph": graph if graph is not None else {"main": {"builtin": "dispatcher"}},
+        "policy": {},
+    }
+    if default_graph is not None:
+        payload["default_graph"] = default_graph
+    return payload
 
 
-class _PersistenceHarness(PersistenceMixin):
-    def __init__(self, backend: _FakeRedisBackend) -> None:
-        self._backend = backend
-        self._project_tools = {}
-        self._project_graphs = {}
-        self._project_router_callbacks = {}
-        self._project_configs = {}
-        self.register_calls: list[tuple[str, str]] = []
-
-    async def _open_registration_store(self):
-        return RegistrationRedisStore(self._backend)
-
-    def _deregister_project(self, project_id: str):
-        return []
-
-    def _register_graph(self, project_id: str, graph_config, **kwargs):
-        self.register_calls.append((project_id, graph_config.name))
-        return f"project:{project_id}:{graph_config.name}"
+def persisted_backend(*payloads: dict[str, object]) -> FakeRedisBackend:
+    return FakeRedisBackend(
+        {
+            f"router:registrations:{payload['project_id']}": json.dumps(payload)
+            for payload in payloads
+        }
+    )
 
 
 @pytest.mark.asyncio
-async def test_restore_skips_hash_keys():
-    payload = {
-        "project_id": "sample_project",
-        "allowed_tenants": ["sample_project"],
-        "default_graph": "main",
-        "graph": {"main": {"template": "yaml:retrieval_augmented"}},
-        "policy": {},
-    }
-    backend = _FakeRedisBackend(
-        {
-            "router:registrations:sample_project": json.dumps(payload),
-            "router:registrations:sample_project:hash": "abc123",
-        }
-    )
-    mixin = _PersistenceHarness(backend)
+async def test_startup_restore_ignores_hash_sidecar_and_restores_bundle() -> None:
+    project_id = "startup-hash"
+    backend = persisted_backend(registration_payload(project_id))
+    backend.data[f"router:registrations:{project_id}:hash"] = "sha256:current"
+    harness = PersistenceHarness(backend)
 
-    await mixin.restore_registrations()
+    await harness.restore_registrations()
 
-    assert mixin.register_calls == [("sample_project", "main")]
+    state = harness_state(harness)
+    assert state.register_calls == [(project_id, "main")]
+    assert state.project_graphs[project_id]["default"] == f"project:{project_id}:main"
     assert backend.deleted_calls == []
 
 
 @pytest.mark.asyncio
-async def test_restore_deletes_stale_record_with_hash_and_logs_code(caplog):
-    payload = {
-        "project_id": "sample_project",
-        "allowed_tenants": ["sample_project"],
-        "default_graph": "main",
-        # Old/invalid shape: GraphEntry expects dict, not raw string.
-        "graph": {"main": ""},
-        "policy": {},
-    }
-    backend = _FakeRedisBackend(
-        {
-            "router:registrations:sample_project": json.dumps(payload),
-            "router:registrations:sample_project:hash": "stalehash",
-        }
+async def test_manifest_hash_sidecar_identity_is_preserved_by_registration_store() -> None:
+    project_id = "hash-identity"
+    backend = FakeRedisBackend({f"router:registrations:{project_id}:hash": "sidecar"})
+
+    assert await RegistrationRedisStore(backend).read_hash(project_id) == "sidecar"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("graph", "default_graph"),
+    [
+        ("invalid-graph", "main"),
+        ({"first": {"builtin": "dispatcher"}, "second": {"builtin": "dispatcher"}}, None),
+        ({"first": {"builtin": "dispatcher"}, "second": "invalid-entry"}, "first"),
+    ],
+    ids=["malformed", "defaultless", "invalid-second"],
+)
+async def test_restore_prevalidates_payload_before_replacing_existing_project(
+    graph: object,
+    default_graph: str | None,
+) -> None:
+    project_id = "prevalidation"
+    backend = persisted_backend(registration_payload(project_id))
+    harness = PersistenceHarness(backend)
+    state = harness_state(harness)
+    await harness.restore_registrations()
+    existing_graphs = dict(state.project_graphs[project_id])
+    existing_config = state.project_configs[project_id]
+    backend.data[f"router:registrations:{project_id}"] = json.dumps(
+        registration_payload(project_id, graph, default_graph)
     )
-    mixin = _PersistenceHarness(backend)
 
-    with caplog.at_level("WARNING"):
-        await mixin.restore_registrations()
+    await harness.restore_registrations()
 
+    assert state.project_graphs[project_id] == existing_graphs
+    assert state.project_configs[project_id] == existing_config
     assert backend.deleted_calls == [
-        (
-            "router:registrations:sample_project",
-            "router:registrations:sample_project:hash",
-        )
+        (f"router:registrations:{project_id}", f"router:registrations:{project_id}:hash")
     ]
-    assert "CONFIGURATION_ERROR" in caplog.text
-    assert "Invalid persisted registration payload for project 'sample_project'" in caplog.text
 
 
 @pytest.mark.asyncio
-async def test_restore_registers_tools_from_persisted_bundle():
-    # Federated stream tools are restored from graph-scoped registration config.
-    payload = {
-        "project_id": "sample_project",
-        "allowed_tenants": ["sample_project"],
-        "default_graph": "main",
-        "graph": {
-            "main": {
-                "template": "yaml:retrieval_augmented",
-                "config": {
-                    "federated_tools": [
-                        {
-                            "name": "execute_sample_project_sql",
-                            "type": "sql",
-                            "description": "Execute SQL",
-                            "config": {"read_only": True},
-                        }
-                    ]
-                },
-            }
-        },
-        "policy": {},
-    }
-    backend = _FakeRedisBackend({"router:registrations:sample_project": json.dumps(payload)})
-    mixin = _PersistenceHarness(backend)
+async def test_restore_invalid_bundle_cleans_live_store_and_continues_to_next_project() -> None:
+    invalid_id = "invalid-before-valid"
+    valid_id = "valid-after-invalid"
+    backend = persisted_backend(
+        registration_payload(invalid_id, {"main": "invalid-entry"}),
+        registration_payload(valid_id),
+    )
+    harness = PersistenceHarness(backend)
 
-    await mixin.restore_registrations()
+    await harness.restore_registrations()
 
-    assert mixin._project_tools["sample_project"] == ["execute_sample_project_sql"]
-    assert backend.deleted_calls == []
+    state = harness_state(harness)
+    assert invalid_id not in state.project_configs
+    assert valid_id in state.project_configs
+    assert (
+        await RegistrationRedisStore(backend).load_payload(f"router:registrations:{invalid_id}")
+        is None
+    )
+    assert state.project_graphs[valid_id]["default"] == f"project:{valid_id}:main"
 
 
 @pytest.mark.asyncio
-async def test_restore_project_returns_false_when_store_unavailable():
-    mixin = _PersistenceHarness(_FakeRedisBackend({}))
+async def test_restore_rejects_key_payload_project_mismatch_without_mutating_either_project() -> (
+    None
+):
+    key_project = "key-project"
+    payload_project = "payload-project"
+    backend = FakeRedisBackend(
+        {
+            f"router:registrations:{key_project}": json.dumps(
+                registration_payload(payload_project)
+            ),
+            f"router:registrations:{key_project}:hash": "mismatch",
+        }
+    )
+    harness = PersistenceHarness(backend)
+    state = harness_state(harness)
+    state.project_graphs[key_project] = {"default": "key-existing"}
+    state.project_graphs[payload_project] = {"default": "payload-existing"}
 
-    async def _no_store():
-        return None
+    await harness.restore_registrations()
 
-    mixin._open_registration_store = _no_store  # type: ignore[method-assign]
-    result = await mixin._restore_project_from_persistence("sample_project")
-    assert result is False
-
-
-@pytest.mark.asyncio
-async def test_manifest_hash_requires_existing_payload():
-    backend = _FakeRedisBackend({"router:registrations:sample_project:hash": "orphan"})
-    mixin = _PersistenceHarness(backend)
-
-    assert await mixin._check_manifest_hash("sample_project", "orphan") is False
-
-
-@pytest.mark.asyncio
-async def test_manifest_hash_reads_atomic_embedded_hash():
-    payload = {"project_id": "sample_project", "__registration_hash": "current"}
-    backend = _FakeRedisBackend({"router:registrations:sample_project": json.dumps(payload)})
-    mixin = _PersistenceHarness(backend)
-
-    assert await mixin._check_manifest_hash("sample_project", "current") is True
-
-
-@pytest.mark.asyncio
-async def test_restore_project_returns_false_when_no_payload():
-    backend = _FakeRedisBackend({})
-    mixin = _PersistenceHarness(backend)
-    result = await mixin._restore_project_from_persistence("sample_project")
-    assert result is False
+    assert state.project_graphs[key_project] == {"default": "key-existing"}
+    assert state.project_graphs[payload_project] == {"default": "payload-existing"}
+    assert (
+        await RegistrationRedisStore(backend).load_payload(f"router:registrations:{key_project}")
+        is None
+    )
+    assert await RegistrationRedisStore(backend).read_hash(key_project) is None
 
 
 @pytest.mark.asyncio
-async def test_restore_project_deregisters_existing_before_restore():
-    payload = {
-        "project_id": "sample_project",
-        "allowed_tenants": ["sample_project"],
-        "default_graph": "main",
-        "graph": {"main": {"template": "yaml:retrieval_augmented"}},
-        "policy": {},
-    }
-    backend = _FakeRedisBackend({"router:registrations:sample_project": json.dumps(payload)})
-    mixin = _PersistenceHarness(backend)
-    mixin._project_tools["sample_project"] = ["old_tool"]
-
-    deregister_calls: list[str] = []
-    original = mixin._deregister_project
-
-    def _track(project_id: str):
-        deregister_calls.append(project_id)
-        return original(project_id)
-
-    mixin._deregister_project = _track  # type: ignore[method-assign]
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("contextunity.router.modules.tools.register_tool", lambda *a, **kw: None)
-        result = await mixin._restore_project_from_persistence("sample_project")
-
-    assert result is True
-    assert "sample_project" in deregister_calls
-
-
-@pytest.mark.asyncio
-async def test_restore_project_returns_false_when_graph_map_empty():
-    from contextunity.router.modules.tools import deregister_tool, list_project_tools
-
-    payload = {
-        "project_id": "sample_project",
-        "allowed_tenants": ["sample_project"],
-        "default_graph": "main",
-        "graph": {},
-        "policy": {},
-        "tools": [
-            {
-                "name": "restore_probe_tool",
-                "type": "sql",
-                "description": "Probe",
-                "config": {"read_only": True, "execution": "federated"},
-            }
-        ],
-    }
-    backend = _FakeRedisBackend({"router:registrations:sample_project": json.dumps(payload)})
-    mixin = _PersistenceHarness(backend)
+async def test_restore_rolls_back_global_registration_after_partial_compiler_failure() -> None:
+    project_id = "partial-rollback"
+    backend = persisted_backend(
+        registration_payload(
+            project_id,
+            {"first": {"builtin": "dispatcher"}, "second": {"builtin": "dispatcher"}},
+            "first",
+        )
+    )
+    harness = PersistenceHarness(backend)
+    state = harness_state(harness)
+    state.use_global_registration = True
+    state.fail_on_registration = (project_id, "second")
+    old_graph = register_graph_for_project(
+        project_id,
+        GraphEntry.model_validate({"id": "old", "name": "old", "builtin": "dispatcher"}),
+    )
+    state.project_graphs[project_id] = {"default": old_graph}
+    registry_before = graph_registry.list_keys()
     try:
-        result = await mixin._restore_project_from_persistence("sample_project")
-        assert result is False
-        assert "restore_probe_tool" not in list_project_tools("sample_project")
+        await harness.restore_registrations()
+        assert graph_registry.list_keys() == [name for name in registry_before if name != old_graph]
+        assert project_id not in state.project_graphs
+        assert project_id not in state.project_configs
+        assert backend.deleted_calls == [
+            (f"router:registrations:{project_id}", f"router:registrations:{project_id}:hash")
+        ]
     finally:
-        _ = deregister_tool("restore_probe_tool", project_id="sample_project")
+        for graph_name in graph_registry.list_keys():
+            if graph_name.startswith(f"project:{project_id}:"):
+                graph_registry.unregister(graph_name)
 
 
 @pytest.mark.asyncio
-async def test_restore_project_returns_true_and_populates_state():
-    payload = {
-        "project_id": "sample_project",
-        "allowed_tenants": ["sample_project"],
-        "default_graph": "main",
-        "graph": {"main": {"template": "yaml:retrieval_augmented"}},
-        "policy": {},
+async def test_valid_restore_replaces_prior_project_registration() -> None:
+    project_id = "replacement"
+    backend = persisted_backend(
+        registration_payload(project_id, {"old": {"builtin": "dispatcher"}}, "old")
+    )
+    harness = PersistenceHarness(backend)
+    state = harness_state(harness)
+    await harness.restore_registrations()
+    previous_config = state.project_configs[project_id]
+    backend.data[f"router:registrations:{project_id}"] = json.dumps(
+        registration_payload(project_id)
+    )
+
+    await harness.restore_registrations()
+
+    assert state.project_graphs[project_id] == {
+        "main": f"project:{project_id}:main",
+        "default": f"project:{project_id}:main",
     }
-    backend = _FakeRedisBackend({"router:registrations:sample_project": json.dumps(payload)})
-    mixin = _PersistenceHarness(backend)
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("contextunity.router.modules.tools.register_tool", lambda *a, **kw: None)
-        result = await mixin._restore_project_from_persistence("sample_project")
-
-    assert result is True
-    assert "sample_project" in mixin._project_graphs
-    assert "default" in mixin._project_graphs["sample_project"]
-    assert "sample_project" in mixin._project_configs
+    assert state.project_configs[project_id] != previous_config
+    assert state.project_tools[project_id] == []
 
 
-@pytest.mark.asyncio
-async def test_restore_project_returns_false_on_invalid_graph_entry(caplog):
-    payload = {
-        "project_id": "sample_project",
-        "allowed_tenants": ["sample_project"],
-        "default_graph": "main",
-        "graph": {"main": "invalid-not-a-dict"},
-        "policy": {},
-    }
-    backend = _FakeRedisBackend({"router:registrations:sample_project": json.dumps(payload)})
-    mixin = _PersistenceHarness(backend)
-
-    with caplog.at_level("WARNING"):
-        result = await mixin._restore_project_from_persistence("sample_project")
-
-    assert result is False
-    assert "Failed to restore project" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_restore_rejects_multi_graph_without_default_graph(caplog):
-    payload = {
-        "project_id": "sample_project",
-        "allowed_tenants": ["sample_project"],
-        "graph": {
-            "main": {"template": "yaml:retrieval_augmented"},
-            "secondary": {"template": "yaml:retrieval_augmented"},
-        },
-        "policy": {},
-    }
-    backend = _FakeRedisBackend({"router:registrations:sample_project": json.dumps(payload)})
-    mixin = _PersistenceHarness(backend)
-
-    with caplog.at_level("WARNING"):
-        await mixin.restore_registrations()
-
-    assert backend.deleted_calls == [
-        (
-            "router:registrations:sample_project",
-            "router:registrations:sample_project:hash",
-        )
-    ]
-    assert "Persisted multi-graph registration missing valid default_graph" in caplog.text
+pytestmark = pytest.mark.ordinary

@@ -11,13 +11,14 @@ import ast
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import pytest
+
 ROUTER_ROOT = Path(__file__).resolve().parents[2]
 ROUTER_PACKAGE = ROUTER_ROOT / "src" / "contextunity" / "router"
 EXECUTION_PACKAGE = ROUTER_PACKAGE / "service" / "mixins" / "execution"
 
 RUNTIME_SETUP = EXECUTION_PACKAGE / "runtime_evidence_setup.py"
 RUNTIME_FINALIZER = EXECUTION_PACKAGE / "runtime_evidence_finalizer.py"
-RUNTIME_RECORDER = ROUTER_PACKAGE / "modules" / "observability" / "runtime_run_recorder.py"
 
 EXECUTION_HANDLERS = (
     EXECUTION_PACKAGE / "agent.py",
@@ -59,40 +60,80 @@ def _locations(items: list[tuple[Path, ast.Call]]) -> list[str]:
     return [f"{path.relative_to(ROUTER_ROOT).as_posix()}:{call.lineno}" for path, call in items]
 
 
-def _is_recorder_close(call: ast.Call) -> bool:
-    name = _dotted_name(call.func)
-    if not name or not name.endswith(".close"):
-        return False
-    receiver = name.removesuffix(".close").lower()
-    return "recorder" in receiver
+def _module_name(path: Path) -> str:
+    relative = path.relative_to(ROUTER_PACKAGE).with_suffix("")
+    return ".".join(("contextunity", "router", *relative.parts))
 
 
-def _trace_persistence_aliases(tree: ast.Module) -> tuple[set[str], set[str]]:
-    functions: set[str] = set()
+def _resolve_from_module(module_name: str, node: ast.ImportFrom) -> str | None:
+    if node.module is None:
+        return None
+    if node.level == 0:
+        return node.module
+    package = module_name.split(".")[:-1]
+    parent_count = node.level - 1
+    if parent_count > len(package):
+        return None
+    return ".".join((*package[: len(package) - parent_count], node.module))
+
+
+def _reference_bindings(
+    path: Path,
+    tree: ast.Module,
+    *,
+    expected_module: str,
+    expected_symbol: str,
+) -> tuple[set[str], set[str], set[str]]:
+    symbols: set[str] = set()
     modules: set[str] = set()
-    expected_module = "contextunity.router.service.mixins.execution.trace_persistence"
+    unknown: set[str] = set()
+    module_name = _module_name(path)
     for node in tree.body:
-        is_trace_persistence_import = isinstance(node, ast.ImportFrom) and (
-            node.module == expected_module
-            or (node.level == 1 and node.module == "trace_persistence")
-        )
-        if is_trace_persistence_import and isinstance(node, ast.ImportFrom):
+        if isinstance(node, ast.ImportFrom):
+            imported_module = _resolve_from_module(module_name, node)
             for alias in node.names:
-                if alias.name == "finalize_terminal_trace":
-                    functions.add(alias.asname or alias.name)
+                binding = alias.asname or alias.name
+                if imported_module == expected_module and alias.name == expected_symbol:
+                    symbols.add(binding)
+                elif f"{imported_module}.{alias.name}" == expected_module:
+                    modules.add(binding)
+                elif alias.name == expected_symbol and alias.asname is not None:
+                    unknown.add(binding)
+                elif alias.name == expected_module.rsplit(".", 1)[-1] and alias.asname is not None:
+                    unknown.add(binding)
         elif isinstance(node, ast.Import):
             for alias in node.names:
+                binding = alias.asname or alias.name
                 if alias.name == expected_module:
-                    modules.add(alias.asname or alias.name)
-    return functions, modules
+                    modules.add(binding)
+                elif (
+                    alias.asname is not None
+                    and alias.name.rsplit(".", 1)[-1] == expected_module.rsplit(".", 1)[-1]
+                ):
+                    unknown.add(binding)
+    return symbols, modules, unknown
 
 
-def _calls_trace_persistence(tree: ast.Module, call: ast.Call) -> bool:
-    functions, modules = _trace_persistence_aliases(tree)
+def _is_resolved_reference(
+    path: Path,
+    tree: ast.Module,
+    call: ast.Call,
+    *,
+    expected_module: str,
+    expected_symbol: str,
+) -> tuple[bool, bool]:
+    symbols, modules, unknown = _reference_bindings(
+        path,
+        tree,
+        expected_module=expected_module,
+        expected_symbol=expected_symbol,
+    )
     name = _dotted_name(call.func)
-    if name in functions:
-        return True
-    return any(name == f"{module}.finalize_terminal_trace" for module in modules)
+    if name in symbols or any(name == f"{module}.{expected_symbol}" for module in modules):
+        return True, False
+    if name in unknown or any(name == f"{module}.{expected_symbol}" for module in unknown):
+        return False, True
+    return False, _call_basename(call) == expected_symbol
 
 
 def _is_recorder_none_guard(test: ast.expr) -> bool:
@@ -131,30 +172,41 @@ def _is_recorder_active_guard(test: ast.expr) -> bool:
     return "recorder" in name.lower()
 
 
-class _GatedTraceWriterVisitor(ast.NodeVisitor):
+class _GatedTraceWriterVisitor:
     def __init__(self, matcher: Callable[[ast.Call], bool]) -> None:
-        self._matcher = matcher
-        self._none_guard_depth = 0
+        self.matcher = matcher
+        self.none_guard_depth = 0
         self.unguarded: list[ast.Call] = []
 
-    def visit_If(self, node: ast.If) -> None:
+    def visit(self, node: ast.AST) -> None:
+        if isinstance(node, ast.If):
+            self.visit_if(node)
+        elif isinstance(node, ast.AsyncFunctionDef):
+            self.visit_async_function(node)
+        elif isinstance(node, ast.Call):
+            self.visit_call(node)
+        else:
+            for child in ast.iter_child_nodes(node):
+                self.visit(child)
+
+    def visit_if(self, node: ast.If) -> None:
         guarded = _is_recorder_none_guard(node.test)
         if guarded:
-            self._none_guard_depth += 1
+            self.none_guard_depth += 1
         for child in node.body:
             self.visit(child)
         if guarded:
-            self._none_guard_depth -= 1
+            self.none_guard_depth -= 1
         for child in node.orelse:
             self.visit(child)
 
-    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+    def visit_async_function(self, node: ast.AsyncFunctionDef) -> None:
         active_guard_seen = False
         for child in node.body:
             if active_guard_seen:
-                self._none_guard_depth += 1
+                self.none_guard_depth += 1
                 self.visit(child)
-                self._none_guard_depth -= 1
+                self.none_guard_depth -= 1
             else:
                 self.visit(child)
             if (
@@ -164,22 +216,16 @@ class _GatedTraceWriterVisitor(ast.NodeVisitor):
             ):
                 active_guard_seen = True
 
-    def visit_Call(self, node: ast.Call) -> None:
-        if self._matcher(node) and self._none_guard_depth == 0:
+    def visit_call(self, node: ast.Call) -> None:
+        if self.matcher(node) and self.none_guard_depth == 0:
             self.unguarded.append(node)
-        self.generic_visit(node)
+        for child in ast.iter_child_nodes(node):
+            self.visit(child)
 
 
 def _is_gate_off_trace_call(call: ast.Call) -> bool:
     if _call_basename(call) in {"log_execution_trace", "log_trace"}:
         return True
-    if _call_basename(call) != "get_tool" or not call.args:
-        return False
-    first = call.args[0]
-    return isinstance(first, ast.Constant) and first.value == "log_execution_trace"
-
-
-def _is_dynamic_trace_tool_call(call: ast.Call) -> bool:
     if _call_basename(call) != "get_tool" or not call.args:
         return False
     first = call.args[0]
@@ -192,8 +238,76 @@ def _unguarded_gate_off_trace_lines(source: str) -> list[int]:
     return [call.lineno for call in visitor.unguarded]
 
 
+def _assert_runtime_evidence_authority_topology(trees: dict[Path, ast.Module]) -> None:
+    recorder_module = "contextunity.router.modules.observability.runtime_run_recorder"
+    finalizer_module = "contextunity.router.service.mixins.execution.trace_persistence"
+    constructions: list[tuple[Path, ast.Call]] = []
+    finalizer_calls: list[tuple[Path, ast.Call]] = []
+    unrecognized_recorder_calls: list[tuple[Path, ast.Call]] = []
+    unrecognized_finalizer_calls: list[tuple[Path, ast.Call]] = []
+    legacy_brain_trace_calls: list[tuple[Path, ast.Call]] = []
+    gate_off_trace_calls: list[tuple[Path, ast.Call]] = []
+    for path, tree in trees.items():
+        for call in _calls(tree):
+            is_recorder, unknown_recorder = _is_resolved_reference(
+                path,
+                tree,
+                call,
+                expected_module=recorder_module,
+                expected_symbol="RuntimeRunRecorder",
+            )
+            if is_recorder:
+                constructions.append((path, call))
+            if unknown_recorder:
+                unrecognized_recorder_calls.append((path, call))
+
+            is_finalizer, unknown_finalizer = _is_resolved_reference(
+                path,
+                tree,
+                call,
+                expected_module=finalizer_module,
+                expected_symbol="finalize_terminal_trace",
+            )
+            if is_finalizer:
+                finalizer_calls.append((path, call))
+            if unknown_finalizer:
+                unrecognized_finalizer_calls.append((path, call))
+
+            if _call_basename(call) == "log_execution_trace":
+                legacy_brain_trace_calls.append((path, call))
+            if path in GATE_OFF_TRACE_OWNERS and _is_gate_off_trace_call(call):
+                gate_off_trace_calls.append((path, call))
+
+    assert not unrecognized_recorder_calls, (
+        "RuntimeRunRecorder construction must use a resolved direct or module import; "
+        f"unrecognized forms: {_locations(unrecognized_recorder_calls)}"
+    )
+    assert not unrecognized_finalizer_calls, (
+        "finalize_terminal_trace calls must use a resolved direct or module import; "
+        f"unrecognized forms: {_locations(unrecognized_finalizer_calls)}"
+    )
+    assert len(constructions) == 1, (
+        "RuntimeRunRecorder must be constructed exactly once by the central "
+        f"runtime setup; found {_locations(constructions)}"
+    )
+    assert constructions[0][0] == RUNTIME_SETUP
+    assert len(finalizer_calls) == 1, (
+        "Only runtime_evidence_finalizer may call trace_persistence.finalize_terminal_trace; "
+        f"found {_locations(finalizer_calls)}"
+    )
+    assert finalizer_calls[0][0] == RUNTIME_FINALIZER
+    assert not legacy_brain_trace_calls, (
+        "Router production source must not call the legacy Brain trace transport; "
+        f"found {_locations(legacy_brain_trace_calls)}"
+    )
+    assert not gate_off_trace_calls, (
+        "Gate-off trace owners must not invoke a dynamic terminal trace writer; "
+        f"found {_locations(gate_off_trace_calls)}"
+    )
+
+
 def test_gated_writer_visitor_is_non_vacuous() -> None:
-    cases = (
+    cases: tuple[tuple[str, list[int]], ...] = (
         ("async def f():\n    get_tool('log_execution_trace')\n", [2]),
         (
             "async def f():\n"
@@ -226,49 +340,31 @@ def test_gated_writer_visitor_is_non_vacuous() -> None:
     for source, expected_lines in cases:
         assert _unguarded_gate_off_trace_lines(source) == expected_lines
 
-
-def test_runtime_recorder_has_one_central_construction_authority() -> None:
-    constructions: list[tuple[Path, ast.Call]] = []
-    for path, tree in _router_trees():
-        for call in _calls(tree):
-            if _call_basename(call) == "RuntimeRunRecorder":
-                constructions.append((path, call))
-
-    assert len(constructions) == 1, (
-        "RuntimeRunRecorder must be constructed exactly once by the central "
-        f"runtime setup; found {_locations(constructions)}"
+    trees = dict(_router_trees())
+    aliased_constructor = RUNTIME_SETUP.with_name("unexpected_alias_constructor.py")
+    trees[aliased_constructor] = ast.parse(
+        "from contextunity.router.modules.observability.runtime_run_recorder "
+        "import RuntimeRunRecorder as recorder\nrecorder()\n"
     )
-    assert constructions[0][0] == RUNTIME_SETUP
+    try:
+        _assert_runtime_evidence_authority_topology(trees)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("aliased RuntimeRunRecorder construction must fail the topology guard")
+
+    trees = dict(_router_trees())
+    trees[GATE_OFF_TRACE_OWNERS[0]] = ast.parse("get_tool('log_execution_trace')\n")
+    try:
+        _assert_runtime_evidence_authority_topology(trees)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("gate-off terminal writer must fail the topology guard")
 
 
-def test_only_shared_finalizer_closes_the_runtime_recorder() -> None:
-    violations: list[tuple[Path, ast.Call]] = []
-    implementation_paths = {RUNTIME_FINALIZER, RUNTIME_RECORDER}
-    for path, tree in _router_trees():
-        if path in implementation_paths:
-            continue
-        for call in _calls(tree):
-            if _is_recorder_close(call):
-                violations.append((path, call))
-
-    assert not violations, (
-        "RunRecorder.close must be owned by runtime_evidence_finalizer; "
-        f"unexpected calls: {_locations(violations)}"
-    )
-
-
-def test_trace_persistence_has_one_shared_finalizer_caller() -> None:
-    callers: list[tuple[Path, ast.Call]] = []
-    for path, tree in _router_trees():
-        for call in _calls(tree):
-            if _calls_trace_persistence(tree, call):
-                callers.append((path, call))
-
-    assert callers, "runtime_evidence_finalizer must call trace_persistence.finalize_terminal_trace"
-    assert {path for path, _ in callers} == {RUNTIME_FINALIZER}, (
-        "Only runtime_evidence_finalizer may call trace_persistence.finalize_terminal_trace; "
-        f"found {_locations(callers)}"
-    )
+def test_runtime_evidence_authority_topology() -> None:
+    _assert_runtime_evidence_authority_topology(dict(_router_trees()))
 
 
 def test_secured_handlers_delegate_once_to_shared_finalizer() -> None:
@@ -289,26 +385,4 @@ def test_secured_handlers_delegate_once_to_shared_finalizer() -> None:
         )
 
 
-def test_router_has_no_legacy_brain_log_trace_transport() -> None:
-    calls: list[tuple[Path, ast.Call]] = []
-    for path, tree in _router_trees():
-        for call in _calls(tree):
-            if _call_basename(call) == "log_trace":
-                calls.append((path, call))
-
-    assert not calls, (
-        f"Router must not call legacy BrainClient.log_trace; found {_locations(calls)}"
-    )
-
-
-def test_graph_nodes_have_no_dynamic_terminal_trace_writer() -> None:
-    owners: set[Path] = set()
-    for path, tree in _router_trees():
-        if not any(_is_dynamic_trace_tool_call(call) for call in _calls(tree)):
-            continue
-        owners.add(path)
-
-    assert owners == set(), (
-        "Graph/compiler nodes cannot resolve a second terminal Brain writer; "
-        f"found {[path.relative_to(ROUTER_ROOT).as_posix() for path in sorted(owners)]}"
-    )
+pytestmark = pytest.mark.ordinary

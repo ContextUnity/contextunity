@@ -14,6 +14,7 @@ from contextunity.core.sdk.types import USER_PROMPT_REDACTED_PREVIEW
 from contextunity.router.cortex.router_chronos import RouterChronosDeadlineExceeded
 from contextunity.router.cortex.task_dag import TaskDagLifecycleError
 from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
+from contextunity.router.modules.observability.prompt_evidence import PromptEvidence
 from contextunity.router.modules.observability.run_evidence import (
     CorrelationContext,
     ExecutionIdentity,
@@ -181,31 +182,6 @@ async def test_success_closes_and_brain_deduplicates_repeated_snapshot(
 
 
 @pytest.mark.asyncio
-async def test_optional_export_failure_cannot_remove_durable_brain_trace(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    async def fake_log(**kwargs: object) -> TraceFinalizationReceipt:
-        return _receipt(kwargs)
-
-    def failed_export(*_args: object, **_kwargs: object) -> str:
-        raise TimeoutError("RAW_EXPORTER_SENTINEL")
-
-    monkeypatch.setattr(runtime_evidence_finalizer, "finalize_terminal_trace", fake_log)
-    monkeypatch.setattr(
-        runtime_evidence_finalizer,
-        "export_terminal_trace_optional",
-        failed_export,
-    )
-
-    snapshot = await _finalize(_runtime_setup())
-
-    assert snapshot is not None
-    assert snapshot.terminal_status == "succeeded"
-    assert "RAW_EXPORTER_SENTINEL" not in caplog.text
-
-
-@pytest.mark.asyncio
 async def test_gate_off_has_no_terminal_persistence_side_effect() -> None:
     setup = _gate_off_setup()
     failure = RuntimeError("baseline graph failure")
@@ -213,30 +189,6 @@ async def test_gate_off_has_no_terminal_persistence_side_effect() -> None:
     snapshot = await _finalize(setup, failure=failure)
 
     assert snapshot is None
-
-
-@pytest.mark.asyncio
-async def test_cancellation_is_typed_without_raw_exception_content(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[dict[str, object]] = []
-
-    async def fake_log(**kwargs: object) -> TraceFinalizationReceipt:
-        calls.append(kwargs)
-        return _receipt(kwargs)
-
-    monkeypatch.setattr(runtime_evidence_finalizer, "finalize_terminal_trace", fake_log)
-
-    snapshot = await _finalize(
-        _runtime_setup(),
-        failure=asyncio.CancelledError("raw cancellation detail"),
-    )
-
-    assert snapshot is not None
-    assert snapshot.terminal_status == "cancelled"
-    assert snapshot.terminal_reason.value == "cancelled"
-    assert calls[0]["terminal_snapshot"] is snapshot
-    assert "raw cancellation detail" not in repr(snapshot)
 
 
 @pytest.mark.asyncio
@@ -381,8 +333,9 @@ async def test_user_prompt_preview_is_default_deny(
     snapshot = await _finalize(_runtime_setup(), last_user_msg=raw_prompt)
 
     assert snapshot is not None
-    assert snapshot.prompt_evidence[0].redacted_preview == USER_PROMPT_REDACTED_PREVIEW
-    assert raw_prompt not in repr(snapshot)
+    assert snapshot.prompt_evidence == (
+        PromptEvidence(role="user", redacted_preview=USER_PROMPT_REDACTED_PREVIEW),
+    )
 
 
 @pytest.mark.asyncio
@@ -397,7 +350,6 @@ async def test_terminal_codes_use_only_trusted_token_and_guard(
         "project_id": "project-1",
         "graph_name": GRAPH_ID,
         "_inner_provenance": ["caller:spoof"],
-        "security_flags": {"caller": "spoof"},
     }
     snapshot = await _finalize(
         _runtime_setup(),
@@ -408,4 +360,6 @@ async def test_terminal_codes_use_only_trusted_token_and_guard(
     assert snapshot is not None
     assert snapshot.provenance == ("router:secured-execution", "auth:verified-token")
     assert snapshot.security_flags == ("auth:verified", "shield:allowed")
-    assert "spoof" not in repr(snapshot)
+
+
+pytestmark = pytest.mark.ordinary

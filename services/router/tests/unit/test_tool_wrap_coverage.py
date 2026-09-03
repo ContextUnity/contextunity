@@ -13,6 +13,7 @@ from __future__ import annotations
 import importlib
 import inspect
 
+import pytest
 from langchain_core.tools import BaseTool
 
 from contextunity.router.modules.tools import SecureTool, discover_all_tools
@@ -53,3 +54,6 @@ def test_module_tools_are_all_discovered() -> None:
             f"{module_path} defines tools not reachable through discovery "
             f"(they would bypass SecureTool wrapping): {sorted(missing)}"
         )
+
+
+pytestmark = pytest.mark.ordinary

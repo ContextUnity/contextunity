@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from contextunity.core.types import is_object_dict, is_object_list
 
 # ---------------------------------------------------------------------------
 # sanitize_for_struct
@@ -23,7 +24,9 @@ class TestSanitizeForStruct:
             ("hello", "hello"),
         ],
     )
-    def test_scalar_passthrough(self, value, expected):
+    def test_scalar_passthrough(
+        self, value: None | bool | int | str, expected: None | bool | int | str
+    ) -> None:
         from contextunity.router.service.security import sanitize_for_struct
 
         assert sanitize_for_struct(value) == expected
@@ -75,12 +78,18 @@ class TestSanitizeForStruct:
             "count": 2,
         }
         result = sanitize_for_struct(data)
-        assert isinstance(result["steps"], list)
-        assert isinstance(result["steps"][0]["id"], str)
-        assert result["steps"][0]["data"] == {"nested": True}
+        assert is_object_dict(result)
+        steps = result["steps"]
+        assert is_object_list(steps)
+        first = steps[0]
+        assert is_object_dict(first)
+        assert isinstance(first["id"], str)
+        assert first["data"] == {"nested": True}
 
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # DispatcherService Core functionality
-# ---------------------------------------------------------------------------
+
+
+pytestmark = pytest.mark.ordinary

@@ -7,21 +7,22 @@ from pathlib import Path
 import pytest
 
 from contextunity.router.conductor import (
+    ModelCatalogEntry,
     ModelCatalogError,
     clear_model_catalog_cache,
     load_model_catalog,
 )
 
 from .cost_aware_selection_support import (
-    _clear_catalog_and_config as _clear_catalog_and_config,
+    catalog as catalog,
 )
 from .cost_aware_selection_support import (
-    catalog as catalog,
+    reset_catalog_and_config as reset_catalog_and_config,
 )
 
 
 class TestModelCatalog:
-    def test_loads_phase3_fixture_schema(self, catalog) -> None:
+    def test_loads_phase3_fixture_schema(self, catalog: list[ModelCatalogEntry]) -> None:
         ids = {m.model_id for m in catalog}
         assert ids == {"mock/cheap-fast", "mock/balanced", "mock/premium"}
         cheap = next(m for m in catalog if m.model_id == "mock/cheap-fast")
@@ -187,3 +188,6 @@ def test_empty_catalog_roots_reject_all_paths(
     )
     with pytest.raises(ModelCatalogError, match="outside allowed"):
         load_model_catalog(path)
+
+
+pytestmark = pytest.mark.ordinary

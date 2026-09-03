@@ -14,6 +14,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from contextunity.core.exceptions import SecurityError
+from pydantic import ValidationError
 
 from contextunity.router.core.exceptions import RouterPluginError
 from contextunity.router.core.plugins import (
@@ -24,6 +25,7 @@ from contextunity.router.core.plugins import (
     load_plugin,
     reset_plugins,
 )
+from contextunity.router.core.registry import graph_registry
 
 # ============================================================================
 # Fixtures
@@ -31,7 +33,7 @@ from contextunity.router.core.plugins import (
 
 
 @pytest.fixture(autouse=True)
-def _reset():
+def reset_plugin_registry():
     """Reset plugin registry between tests."""
     reset_plugins()
     yield
@@ -68,23 +70,16 @@ def _write_entry_point(plugin_dir: Path, code: str, name: str = "plugin.py") -> 
 class TestPluginManifest:
     """Test PluginManifest validation."""
 
-    def test_valid_manifest(self):
+    def test_manifest_defaults(self):
         m = PluginManifest(
             name="my-plugin",
             version="1.0.0",
-            description="Test plugin",
-            capabilities=[PluginCapability.TOOLS, PluginCapability.GRAPHS],
         )
         assert m.name == "my-plugin"
         assert m.version == "1.0.0"
-        assert PluginCapability.TOOLS in m.capabilities
-        assert m.entry_point == "plugin.py"
-        assert m.enabled is True
-
-    def test_minimal_manifest(self):
-        m = PluginManifest(name="x", version="0.0.1")
         assert m.capabilities == []
         assert m.entry_point == "plugin.py"
+        assert m.enabled is True
 
 
 # ============================================================================
@@ -175,9 +170,9 @@ entry_point: plugin.py
         with pytest.raises(RouterPluginError, match="expected mapping"):
             load_manifest(tmp_plugin_dir)
 
-    def test_missing_required_field(self, tmp_plugin_dir: Path):
+    def test_missing_required_field_raises_validation_error(self, tmp_plugin_dir: Path):
         _write_manifest(tmp_plugin_dir, "description: no name or version\n")
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             load_manifest(tmp_plugin_dir)
 
 
@@ -189,25 +184,28 @@ entry_point: plugin.py
 class TestLoadPlugin:
     """Test full plugin loading lifecycle."""
 
-    def test_load_plugin_with_on_load(self, tmp_plugin_dir: Path):
+    def test_enabled_plugin_executes_on_load(self, tmp_plugin_dir: Path):
         _write_manifest(
             tmp_plugin_dir,
-            "name: hello-plugin\nversion: 1.0.0\ncapabilities: []\n",
+            "name: hello-plugin\nversion: 1.0.0\ncapabilities: [graphs]\n",
         )
         _write_entry_point(
             tmp_plugin_dir,
             """\
-LOADED = False
+from pathlib import Path
 
 def on_load(ctx):
-    global LOADED
-    LOADED = True
+    ctx.register_graph("plugin:hello-plugin:graph", lambda: None)
+    (Path(__file__).parent / "loaded.txt").write_text(ctx.name)
 """,
         )
 
         ctx = load_plugin(tmp_plugin_dir)
         assert ctx is not None
         assert ctx.name == "hello-plugin"
+        assert (tmp_plugin_dir / "loaded.txt").read_text() == "hello-plugin"
+        assert ctx.summary()["graphs"] == ["plugin:hello-plugin:graph"]
+        assert graph_registry.unregister("plugin:hello-plugin:graph")
 
     def test_load_disabled_plugin(self, tmp_plugin_dir: Path):
         _write_manifest(
@@ -231,7 +229,7 @@ def on_load(ctx):
         with pytest.raises(FileNotFoundError, match="entry point not found"):
             load_plugin(tmp_plugin_dir)
 
-    def test_duplicate_plugin_skipped(self, tmp_plugin_dir: Path):
+    def test_duplicate_plugin_skipped_until_reset(self, tmp_plugin_dir: Path):
         _write_manifest(
             tmp_plugin_dir,
             "name: dup-plugin\nversion: 1.0.0\ncapabilities: []\n",
@@ -241,6 +239,12 @@ def on_load(ctx):
         ctx1 = load_plugin(tmp_plugin_dir)
         ctx2 = load_plugin(tmp_plugin_dir)
         assert ctx1 is ctx2  # Same instance returned
+
+        reset_plugins()
+
+        ctx3 = load_plugin(tmp_plugin_dir)
+        assert ctx3 is not None
+        assert ctx3 is not ctx1
 
 
 # ============================================================================
@@ -295,3 +299,23 @@ class TestScan:
         assert len(loaded) == 2
         names = {p.name for p in loaded}
         assert names == {"alpha-plugin", "beta-plugin"}
+
+    def test_scan_continues_after_bad_plugin(self, tmp_path: Path):
+        from contextunity.router.core.registry import scan
+
+        bad_plugin = tmp_path / "bad-plugin"
+        bad_plugin.mkdir()
+        _write_manifest(bad_plugin, "name: bad-plugin\nversion: 1.0.0\n")
+        _write_entry_point(bad_plugin, "raise RuntimeError('plugin startup failed')\n")
+
+        good_plugin = tmp_path / "good-plugin"
+        good_plugin.mkdir()
+        _write_manifest(good_plugin, "name: good-plugin\nversion: 1.0.0\n")
+        _write_entry_point(good_plugin, "def on_load(ctx): pass\n")
+
+        loaded = scan(tmp_path)
+
+        assert [plugin.name for plugin in loaded] == ["good-plugin"]
+
+
+pytestmark = pytest.mark.ordinary

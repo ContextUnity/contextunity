@@ -2,50 +2,31 @@
 
 from __future__ import annotations
 
+import pytest
+
 from contextunity.router.conductor import (
     FederatedBindingContext,
+    ModelCandidateScore,
+    ModelCatalogEntry,
     estimate_cost_usd,
     select_cheapest_viable,
 )
 
-from .cost_aware_selection_support import (
-    _clear_catalog_and_config as _clear_catalog_and_config,
-)
-from .cost_aware_selection_support import (
-    _q,
-    _req,
-)
-from .cost_aware_selection_support import (
-    catalog as catalog,
-)
-from .cost_aware_selection_support import (
-    fixtures as fixtures,
-)
-from .fixture_synapses import synapses_from_fixture_rows
+from .cost_aware_selection_support import q_evidence, selection_request
+
+pytest_plugins = ("tests.unit.conductor.cost_aware_selection_support",)
 
 
 class TestCheapestViable:
-    def test_missing_quality_signal_uses_configured_safe_model(self, catalog) -> None:
-        """Absent Q evidence must not promote catalog quality floors to learned evidence."""
-        result = select_cheapest_viable(
-            _req(quality_threshold=0.7, default_safe_model="mock/balanced"),
-            catalog=catalog,
-            synapses=[],
-        )
-
-        assert result.status == "selected"
-        assert result.selected_model == "mock/balanced"
-        assert result.reason == "insufficient_evidence"
-
-    def test_cheap_meets_q_threshold(self, catalog) -> None:
+    def test_cheap_meets_q_threshold(self, catalog: list[ModelCatalogEntry]) -> None:
         """Cheap model meets Q threshold → cheap model selected."""
         result = select_cheapest_viable(
-            _req(quality_threshold=0.6),
+            selection_request(quality_threshold=0.6),
             catalog=catalog,
             synapses=[
-                _q("mock/cheap-fast", 0.85),
-                _q("mock/balanced", 0.9),
-                _q("mock/premium", 0.95),
+                q_evidence("mock/cheap-fast", 0.85),
+                q_evidence("mock/balanced", 0.9),
+                q_evidence("mock/premium", 0.95),
             ],
         )
         assert result.status == "selected"
@@ -61,33 +42,56 @@ class TestCheapestViable:
         meta = result.to_metadata()
         assert meta["selected_model"] == "mock/cheap-fast"
         assert meta["event_type"] == "router.model.selected"
-        assert len(meta["candidates"]) == 3
+        candidates = meta["candidates"]
+        assert isinstance(candidates, list)
+        assert len(candidates) == 3
 
-    def test_cheap_below_q_picks_higher_quality(self, catalog) -> None:
-        """Cheap model below Q threshold → higher-quality model selected."""
+    def test_cheap_below_q_picks_higher_quality(self, catalog: list[ModelCatalogEntry]) -> None:
+        """Learned Q changes ranking from the configured safe model to a viable model."""
+        request = selection_request(
+            quality_threshold=0.75,
+            default_safe_model="mock/cheap-fast",
+        )
+        evidence = [
+            q_evidence("mock/cheap-fast", 0.5),
+            q_evidence("mock/balanced", 0.82),
+            q_evidence("mock/premium", 0.95),
+        ]
         result = select_cheapest_viable(
-            _req(quality_threshold=0.75),
+            request,
             catalog=catalog,
-            synapses=[
-                _q("mock/cheap-fast", 0.5),
-                _q("mock/balanced", 0.82),
-                _q("mock/premium", 0.95),
-            ],
+            synapses=evidence,
+        )
+        without_evidence = select_cheapest_viable(
+            request,
+            catalog=catalog,
+            synapses=[],
         )
         assert result.status == "selected"
         assert result.selected_model == "mock/balanced"
         assert result.reason == "cheapest_viable"
+        balanced: ModelCandidateScore = next(
+            candidate for candidate in result.candidates if candidate.model_id == "mock/balanced"
+        )
+        assert balanced.predicted_quality == 0.82
+        assert balanced.has_q_evidence is True
+        assert without_evidence.selected_model == "mock/cheap-fast"
+        assert without_evidence.reason == "insufficient_evidence"
 
-    def test_budget_exceeded_downgrades_or_rejects(self, catalog) -> None:
+    def test_budget_exceeded_downgrades_or_rejects(self, catalog: list[ModelCatalogEntry]) -> None:
         """Budget exceeded → safe fallback with budget reason (or reject if none)."""
         # Only mock/premium has Q above threshold, but mock/premium exceeds tiny budget.
         result = select_cheapest_viable(
-            _req(quality_threshold=0.9, max_cost_usd=0.00001, default_safe_model="mock/balanced"),
+            selection_request(
+                quality_threshold=0.9,
+                max_cost_usd=0.00001,
+                default_safe_model="mock/balanced",
+            ),
             catalog=catalog,
             synapses=[
-                _q("mock/cheap-fast", 0.4),
-                _q("mock/balanced", 0.5),
-                _q("mock/premium", 0.95),
+                q_evidence("mock/cheap-fast", 0.4),
+                q_evidence("mock/balanced", 0.5),
+                q_evidence("mock/premium", 0.95),
             ],
         )
         assert result.status == "rejected"
@@ -97,76 +101,78 @@ class TestCheapestViable:
 
         # Pin + budget: hard reject
         pinned = select_cheapest_viable(
-            _req(pinned_model="mock/premium", max_cost_usd=0.00001),
+            selection_request(pinned_model="mock/premium", max_cost_usd=0.00001),
             catalog=catalog,
-            synapses=[_q("mock/premium", 0.99)],
+            synapses=[q_evidence("mock/premium", 0.99)],
         )
         assert pinned.status == "rejected"
         assert pinned.reason == "pinned_model_budget_exceeded"
         assert pinned.to_metadata()["event_type"] == "router.model.rejected"
 
         pinned_context = select_cheapest_viable(
-            _req(
+            selection_request(
                 pinned_model="mock/premium",
                 input_tokens_estimate=200_000,
                 output_tokens_estimate=1,
                 max_cost_usd=10.0,
             ),
             catalog=catalog,
-            synapses=[_q("mock/premium", 0.99)],
+            synapses=[q_evidence("mock/premium", 0.99)],
         )
         assert pinned_context.status == "rejected"
         assert pinned_context.reason == "pinned_model_context_exceeded"
 
-    def test_context_limit_filters_candidates(self, catalog) -> None:
+    def test_context_limit_filters_candidates(self, catalog: list[ModelCatalogEntry]) -> None:
         """Context limit exceeded → pick a viable larger-context model or reject."""
         result = select_cheapest_viable(
-            _req(
+            selection_request(
                 quality_threshold=0.6,
                 input_tokens_estimate=9000,
                 output_tokens_estimate=1,
             ),
             catalog=catalog,
             synapses=[
-                _q("mock/cheap-fast", 0.99),
-                _q("mock/balanced", 0.9),
-                _q("mock/premium", 0.95),
+                q_evidence("mock/cheap-fast", 0.99),
+                q_evidence("mock/balanced", 0.9),
+                q_evidence("mock/premium", 0.95),
             ],
         )
         assert result.status == "selected"
         assert result.selected_model == "mock/balanced"
-        cheap = next(c for c in result.candidates if c.model_id == "mock/cheap-fast")
+        cheap: ModelCandidateScore = next(
+            c for c in result.candidates if c.model_id == "mock/cheap-fast"
+        )
         assert cheap.fits_context is False
 
         rejected = select_cheapest_viable(
-            _req(
+            selection_request(
                 quality_threshold=0.6,
                 input_tokens_estimate=200_000,
                 output_tokens_estimate=1,
                 default_safe_model="mock/premium",
             ),
             catalog=catalog,
-            synapses=[_q("mock/premium", 0.99)],
+            synapses=[q_evidence("mock/premium", 0.99)],
         )
         assert rejected.status == "rejected"
         assert rejected.reason == "context_limit_exceeded"
 
-    def test_manifest_pinned_used_unless_blocked(self, catalog) -> None:
+    def test_manifest_pinned_used_unless_blocked(self, catalog: list[ModelCatalogEntry]) -> None:
         """Manifest-pinned model used unless policy/budget blocks it."""
         ok = select_cheapest_viable(
-            _req(pinned_model="mock/premium", max_cost_usd=1.0),
+            selection_request(pinned_model="mock/premium", max_cost_usd=1.0),
             catalog=catalog,
-            synapses=[_q("mock/cheap-fast", 0.99)],  # would win without pin
+            synapses=[q_evidence("mock/cheap-fast", 0.99)],  # would win without pin
         )
         assert ok.status == "selected"
         assert ok.selected_model == "mock/premium"
         assert ok.reason == "manifest_pinned"
 
         blocked = select_cheapest_viable(
-            _req(pinned_model="mock/premium", tenant_id="unknown-tenant"),
+            selection_request(pinned_model="mock/premium", tenant_id="unknown-tenant"),
             catalog=[
                 # Rebuild mock/premium restricted to commerce only for this case
-                type(catalog[0])(
+                ModelCatalogEntry(
                     model_id="mock/premium",
                     provider="mock",
                     input_cost_per_1k=0.01,
@@ -185,10 +191,14 @@ class TestCheapestViable:
         assert blocked.status == "rejected"
         assert blocked.reason == "pinned_model_not_allowed"
 
-    def test_missing_quality_signal_uses_default_safe_model(self, catalog) -> None:
+    def test_missing_quality_signal_uses_default_safe_model(
+        self, catalog: list[ModelCatalogEntry]
+    ) -> None:
         """Missing learned evidence keeps the configured safe model authoritative."""
         result = select_cheapest_viable(
-            _req(default_safe_model="mock/premium", quality_threshold=0.7, max_cost_usd=0.05),
+            selection_request(
+                default_safe_model="mock/premium", quality_threshold=0.7, max_cost_usd=0.05
+            ),
             catalog=catalog,
             synapses=[],
         )
@@ -202,7 +212,9 @@ class TestCheapestViable:
 
         # The quality threshold does not turn catalog metadata into Q evidence.
         high = select_cheapest_viable(
-            _req(default_safe_model="mock/premium", quality_threshold=0.99, max_cost_usd=0.05),
+            selection_request(
+                default_safe_model="mock/premium", quality_threshold=0.99, max_cost_usd=0.05
+            ),
             catalog=catalog,
             synapses=[],
         )
@@ -210,87 +222,116 @@ class TestCheapestViable:
         assert high.selected_model == "mock/premium"
         assert high.reason == "insufficient_evidence"
 
-    def test_federated_binding_recorded_without_global_rank_change(self, catalog, fixtures) -> None:
-        """Federated tool path records graph-scoped context; ranking unchanged."""
-        fed_rows = fixtures["federated_bindings"]
-        assert isinstance(fed_rows, list)
-        row = next(
-            r for r in fed_rows if isinstance(r, dict) and r.get("binding") == "federated:search"
-        )
-        binding = FederatedBindingContext(
-            binding=str(row["binding"]),
-            graph_id=str(row["graph_id"]),
-            node_id=str(row["node_id"]),
-            graph_scoped=bool(row.get("graph_scoped", True)),
-            tool_result=dict(row.get("tool_result") or {}),
-        )
-        without = select_cheapest_viable(
-            _req(quality_threshold=0.6),
-            catalog=catalog,
-            synapses=[_q("mock/cheap-fast", 0.9), _q("mock/balanced", 0.9)],
-        )
-        with_fed = select_cheapest_viable(
-            _req(quality_threshold=0.6, federated_binding=binding),
-            catalog=catalog,
-            synapses=[_q("mock/cheap-fast", 0.9), _q("mock/balanced", 0.9)],
-        )
-        assert without.selected_model == with_fed.selected_model == "mock/cheap-fast"
-        assert with_fed.federated_binding is not None
-        assert with_fed.federated_binding.binding == "federated:search"
-        assert with_fed.federated_binding.graph_scoped is True
-        meta = with_fed.to_metadata()
-        assert meta["federated_binding"]["graph_id"] == "commerce_enrichment"
-        # Federated fault fixture must not alter model ranking either
-        fault = next(
-            f
-            for f in fixtures["faults"]
-            if isinstance(f, dict) and f.get("fault") == "federated_fault"
-        )
-        assert fault["expected_event"] == "model_selection_failed"
-
-    def test_uses_phase2_synapses_via_fixture_tagging(self, catalog, fixtures) -> None:
-        """BrainSynapse consumption path accepts phase2 seed via model tags."""
-        raw = fixtures["synapses"]
-        assert isinstance(raw, dict)
-        rows = raw.get("synapses")
-        assert isinstance(rows, list) and rows
-        # Tag first rows with model ids for deterministic Q averages
-        tagged = synapses_from_fixture_rows(
-            rows[:30],
-            model_id_by_index={
-                0: "mock/cheap-fast",
-                1: "mock/cheap-fast",
-                2: "mock/balanced",
-                3: "mock/balanced",
-                4: "mock/premium",
-            },
-        )
-        # Force cheap Q low via override rows + keep tagged mock/balanced high
-        synapses = [
-            *tagged,
-            _q("mock/cheap-fast", 0.1, synapse_id="override-cheap"),
-            _q("mock/balanced", 0.95, synapse_id="override-mock/balanced"),
-        ]
+    def test_safe_model_downgrades_when_viable_quality_is_over_budget(
+        self, catalog: list[ModelCatalogEntry]
+    ) -> None:
+        """A budget-compliant safe model is selected instead of rejecting the request."""
         result = select_cheapest_viable(
-            _req(quality_threshold=0.7, max_cost_usd=0.05),
+            selection_request(
+                quality_threshold=0.9,
+                max_cost_usd=0.01,
+                default_safe_model="mock/balanced",
+            ),
             catalog=catalog,
-            synapses=synapses,
+            synapses=[
+                q_evidence("mock/cheap-fast", 0.4),
+                q_evidence("mock/balanced", 0.5),
+                q_evidence("mock/premium", 0.95),
+            ],
         )
         assert result.status == "selected"
-        assert result.selected_model in {"mock/balanced", "mock/premium", "mock/cheap-fast"}
-        assert result.reason in {
-            "cheapest_viable",
-            "insufficient_evidence_or_budget",
-            "insufficient_evidence",
-        }
-        assert isinstance(result.q_value_evidence, tuple)
+        assert result.selected_model == "mock/balanced"
+        assert result.reason == "insufficient_evidence_or_budget"
+        assert result.fallback_reason == "insufficient_evidence_or_budget"
 
-    def test_unknown_q_model_ids_are_reported_not_ranked(self, catalog) -> None:
-        result = select_cheapest_viable(
-            _req(quality_threshold=0.6),
+    def test_federated_binding_is_preserved_by_public_selection_seam(
+        self, catalog: list[ModelCatalogEntry]
+    ) -> None:
+        """Public selection carries graph-scoped federated context without altering ranking."""
+        binding = FederatedBindingContext(
+            binding="federated:search",
+            graph_id="commerce_enrichment",
+            node_id="search-node",
+            tool_result={"source": "federated"},
+        )
+        request = selection_request(quality_threshold=0.6)
+        unbound = select_cheapest_viable(
+            request,
             catalog=catalog,
-            synapses=[_q("not-in-catalog", 1.0), _q("mock/cheap-fast", 0.8)],
+            synapses=[q_evidence("mock/cheap-fast", 0.9), q_evidence("mock/balanced", 0.9)],
+        )
+        result = select_cheapest_viable(
+            selection_request(quality_threshold=0.6, federated_binding=binding),
+            catalog=catalog,
+            synapses=[q_evidence("mock/cheap-fast", 0.9), q_evidence("mock/balanced", 0.9)],
+        )
+        assert result.status == unbound.status == "selected"
+        assert result.selected_model == "mock/cheap-fast"
+        assert result.selected_model == unbound.selected_model
+        assert result.estimated_cost_usd == unbound.estimated_cost_usd
+        assert result.candidates == unbound.candidates
+        assert result.federated_binding == binding
+        metadata_binding = result.to_metadata()["federated_binding"]
+        assert isinstance(metadata_binding, dict)
+        assert metadata_binding["graph_id"] == "commerce_enrichment"
+
+    def test_equal_cost_candidates_use_quality_then_model_id_tiebreak(
+        self, catalog: list[ModelCatalogEntry]
+    ) -> None:
+        """Equal-cost candidates resolve deterministically by quality, then model ID."""
+        base = catalog[0]
+        tied_catalog = [
+            ModelCatalogEntry(
+                model_id="mock/a",
+                provider=base.provider,
+                input_cost_per_1k=base.input_cost_per_1k,
+                output_cost_per_1k=base.output_cost_per_1k,
+                latency_class=base.latency_class,
+                context_limit=base.context_limit,
+                quality_floor=base.quality_floor,
+                allowed_tenants=base.allowed_tenants,
+                allowed_features=base.allowed_features,
+                capabilities=base.capabilities,
+                policy_class=base.policy_class,
+            ),
+            ModelCatalogEntry(
+                model_id="mock/b",
+                provider=base.provider,
+                input_cost_per_1k=base.input_cost_per_1k,
+                output_cost_per_1k=base.output_cost_per_1k,
+                latency_class=base.latency_class,
+                context_limit=base.context_limit,
+                quality_floor=base.quality_floor,
+                allowed_tenants=base.allowed_tenants,
+                allowed_features=base.allowed_features,
+                capabilities=base.capabilities,
+                policy_class=base.policy_class,
+            ),
+        ]
+        quality_winner = select_cheapest_viable(
+            selection_request(quality_threshold=0.6),
+            catalog=tied_catalog,
+            synapses=[q_evidence("mock/a", 0.8), q_evidence("mock/b", 0.9)],
+        )
+        model_id_winner = select_cheapest_viable(
+            selection_request(quality_threshold=0.6),
+            catalog=tied_catalog,
+            synapses=[q_evidence("mock/a", 0.9), q_evidence("mock/b", 0.9)],
+        )
+        assert quality_winner.selected_model == "mock/b"
+        assert model_id_winner.selected_model == "mock/a"
+
+    def test_unknown_q_model_ids_are_reported_not_ranked(
+        self, catalog: list[ModelCatalogEntry]
+    ) -> None:
+        result = select_cheapest_viable(
+            selection_request(quality_threshold=0.6),
+            catalog=catalog,
+            synapses=[q_evidence("not-in-catalog", 1.0), q_evidence("mock/cheap-fast", 0.8)],
         )
         assert result.selected_model == "mock/cheap-fast"
         assert result.ignored_q_evidence_count == 1
         assert result.to_metadata()["ignored_q_evidence_count"] == 1
+
+
+pytestmark = pytest.mark.ordinary

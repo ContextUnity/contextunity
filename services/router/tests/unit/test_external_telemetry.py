@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 import threading
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,6 +14,11 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 )
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
 from pydantic import SecretStr, ValidationError
+from unit.external_telemetry_test_support import (
+    RAW_PROMPT_CANARY,
+    RAW_RESPONSE_CANARY,
+    redacted_model_io_projection,
+)
 
 from contextunity.router.core.config.observability import (
     ExecutionTraceArtifactLifecycleProfile,
@@ -22,7 +29,6 @@ from contextunity.router.core.config.observability import (
 from contextunity.router.modules.observability import otlp_profile as otlp_profile_module
 from contextunity.router.modules.observability.external_telemetry import (
     SafeExportSpan,
-    SafeModelIOMessage,
     SafeModelIOProjection,
     SafeTraceExport,
     TelemetryTransportSelection,
@@ -34,6 +40,8 @@ from contextunity.router.modules.observability.otlp_profile import (
     ExporterProfilePipeline,
     OtlpHttpTraceExporterClient,
 )
+
+OTLP_AUTH_CANARY = "Basic " + "otlp-credential-canary"
 
 
 def _profile(
@@ -58,7 +66,11 @@ def _profile(
     )
 
 
-def _record(project_id: str = "project-a") -> SafeTraceExport:
+def _record(
+    project_id: str = "project-a",
+    *,
+    model_io: SafeModelIOProjection | None = None,
+) -> SafeTraceExport:
     return SafeTraceExport(
         trace_id="10000000-0000-4000-8000-000000000001",
         run_id="10000000-0000-4000-8000-000000000002",
@@ -114,6 +126,7 @@ def _record(project_id: str = "project-a") -> SafeTraceExport:
                         "openai.accepted_prediction_output_tokens": 1,
                     },
                 ),
+                model_io=model_io,
             ),
             SafeExportSpan(
                 attempt_id="10000000-0000-4000-8000-000000000006",
@@ -131,6 +144,7 @@ def _record(project_id: str = "project-a") -> SafeTraceExport:
     )
 
 
+@pytest.mark.ordinary
 def test_safe_export_record_rejects_raw_content_without_echoing_it() -> None:
     raw_sentinel = "RAW_PROMPT_SENTINEL_must_not_enter_export_errors"
     payload = _record().model_dump(mode="python")
@@ -142,33 +156,7 @@ def test_safe_export_record_rejects_raw_content_without_echoing_it() -> None:
     assert raw_sentinel not in str(error.value)
 
 
-def test_otlp_step_attributes_include_only_redacted_model_io_projection() -> None:
-    attempt_id = "10000000-0000-4000-8000-000000000009"
-    projection = SafeModelIOProjection(
-        attempt_id=attempt_id,
-        redaction_policy_version="contextunity.model-io-external-redaction/v1",
-        request=(SafeModelIOMessage(role="user", content_kind="text", content="[redacted]"),),
-        response=(SafeModelIOMessage(role="assistant", content_kind="text", content="safe"),),
-    )
-    step = SafeExportSpan(
-        attempt_id=attempt_id,
-        kind="model",
-        name="openai/test",
-        status="succeeded",
-        duration_ms=1,
-        input_tokens=1,
-        output_tokens=1,
-        cost_micros=1,
-        model_io=projection,
-    )
-
-    attrs = OtlpHttpTraceExporterClient._step_attributes(step)
-
-    assert "[redacted]" in attrs["gen_ai.input.messages"]
-    assert "safe" in attrs["gen_ai.output.messages"]
-    assert "raw" not in str(attrs)
-
-
+@pytest.mark.ordinary
 def test_protected_model_io_defaults_hard_disabled() -> None:
     settings = ObservabilityExportSettings()
 
@@ -176,6 +164,7 @@ def test_protected_model_io_defaults_hard_disabled() -> None:
     assert settings.protected_model_io.lifecycle_profiles == ()
 
 
+@pytest.mark.ordinary
 def test_shield_protector_requires_and_resolves_allowlisted_lifecycle() -> None:
     lifecycle = ExecutionTraceArtifactLifecycleProfile(
         profile_id="trace-artifacts-standard",
@@ -196,6 +185,7 @@ def test_shield_protector_requires_and_resolves_allowlisted_lifecycle() -> None:
         ProtectedModelIOSettings(protector="shield_rpc")
 
 
+@pytest.mark.ordinary
 def test_lifecycle_rejects_early_purge_and_legal_hold_purge() -> None:
     with pytest.raises(ValidationError, match="cannot precede"):
         ExecutionTraceArtifactLifecycleProfile(
@@ -212,6 +202,7 @@ def test_lifecycle_rejects_early_purge_and_legal_hold_purge() -> None:
         )
 
 
+@pytest.mark.ordinary
 def test_profile_rejects_credentials_in_endpoint_and_insecure_remote_http() -> None:
     with pytest.raises(ValidationError, match="credentials"):
         ExporterProfile(
@@ -243,18 +234,31 @@ def test_profile_rejects_credentials_in_endpoint_and_insecure_remote_http() -> N
         )
 
 
+@pytest.mark.ordinary
 def test_real_otlp_client_rejects_dns_resolving_to_private_network(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    def private_resolver(
+        host: str,
+        port: int,
+        family: int = 0,
+        type: int = 0,
+        proto: int = 0,
+        flags: int = 0,
+    ) -> list[tuple[int, int, int, str, tuple[str, int]]]:
+        _ = host, port, family, type, proto, flags
+        return [(2, 1, 6, "", ("10.0.0.9", 443))]
+
     monkeypatch.setattr(
         otlp_profile_module,
         "getaddrinfo",
-        lambda *_args, **_kwargs: [(2, 1, 6, "", ("10.0.0.9", 443))],
+        private_resolver,
     )
     with pytest.raises(ValueError, match="egress policy"):
         OtlpHttpTraceExporterClient(_profile(), None)
 
 
+@pytest.mark.ordinary
 def test_otlp_connection_uses_checked_ip_without_second_dns_resolution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -289,7 +293,9 @@ def test_otlp_connection_uses_checked_ip_without_second_dns_resolution(
         client.shutdown()
 
 
-def test_real_otlp_http_client_exports_protobuf_without_content(
+@pytest.mark.asyncio
+@pytest.mark.inproc
+async def test_real_otlp_http_client_exports_redacted_model_io_as_protobuf(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     received: dict[str, object] = {}
@@ -305,13 +311,13 @@ def test_real_otlp_http_client_exports_protobuf_without_content(
             self.send_response(200)
             self.end_headers()
 
-        def log_message(self, _format: str, *_args: object) -> None:
-            return
+        def log_message(self, format: str, *_args: object) -> None:
+            _ = format
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    monkeypatch.setenv("CU_TEST_OTLP_AUTH", "Basic bounded-test-token")
+    monkeypatch.setenv("CU_TEST_OTLP_AUTH", OTLP_AUTH_CANARY)
     profile = ExporterProfile(
         profile_id="local",
         transport="otlp_http",
@@ -320,16 +326,17 @@ def test_real_otlp_http_client_exports_protobuf_without_content(
         allowed_projects=("project-a",),
         allow_insecure_localhost=True,
     )
-    client = OtlpHttpTraceExporterClient(profile, "Basic bounded-test-token")
+    projection = await redacted_model_io_projection()
+    client = OtlpHttpTraceExporterClient(profile, OTLP_AUTH_CANARY)
     try:
-        client.export(_record())
+        client.export(_record(model_io=projection))
     finally:
         client.shutdown()
         server.shutdown()
         thread.join(timeout=1)
 
     assert received["path"] == "/v1/traces"
-    assert received["authorization"] == "Basic bounded-test-token"
+    assert received["authorization"] == OTLP_AUTH_CANARY
     assert received["content_type"] == "application/x-protobuf"
     assert bodies
     body = b"".join(bodies)
@@ -338,7 +345,9 @@ def test_real_otlp_http_client_exports_protobuf_without_content(
     assert b"contextunity.registration_hash" in body
     assert b"contextunity.session_id" in body
     assert b"contextunity.user_id" not in body
-    assert b"raw prompt" not in body
+    assert OTLP_AUTH_CANARY.encode() not in body
+    assert RAW_PROMPT_CANARY.encode() not in body
+    assert RAW_RESPONSE_CANARY.encode() not in body
 
     exported_spans: list[Span] = []
     for raw_request in bodies:
@@ -364,11 +373,30 @@ def test_real_otlp_http_client_exports_protobuf_without_content(
     assert (
         attributes["contextunity.gen_ai.usage.provider.openai.cached_input_tokens"].int_value == 2
     )
+    assert json.loads(attributes["gen_ai.input.messages"].string_value) == [
+        {
+            "role": "user",
+            "content_kind": "text",
+            "content": "Please email [redacted] about the private report.",
+        }
+    ]
+    assert json.loads(attributes["gen_ai.output.messages"].string_value) == [
+        {
+            "role": "assistant",
+            "content_kind": "text",
+            "content": "The private report was sent to [redacted].",
+        }
+    ]
+    assert (
+        attributes["contextunity.model_io.redaction_policy_version"].string_value
+        == "contextunity.model-io-external-redaction/v1"
+    )
     retry_span = next(span for span in exported_spans if span.name == "model/openai/retry-1")
     retry_attributes = {attribute.key: attribute.value for attribute in retry_span.attributes}
     assert retry_attributes["contextunity.error_code"].string_value == "provider_timeout"
 
 
+@pytest.mark.ordinary
 def test_oss_direct_posture_rejects_a_second_registered_project() -> None:
     settings = ObservabilityExportSettings(
         single_project_oss_direct=True,
@@ -380,6 +408,7 @@ def test_oss_direct_posture_rejects_a_second_registered_project() -> None:
         validate_oss_direct_registration_set(settings, {"project-a", "project-b"})
 
 
+@pytest.mark.inproc
 def test_real_otlp_http_rejection_is_reported_to_profile_circuit() -> None:
     class RejectHandler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802
@@ -387,8 +416,8 @@ def test_real_otlp_http_rejection_is_reported_to_profile_circuit() -> None:
             self.send_response(401)
             self.end_headers()
 
-        def log_message(self, _format: str, *_args: object) -> None:
-            return
+        def log_message(self, format: str, *_args: object) -> None:
+            _ = format
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), RejectHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -410,6 +439,7 @@ def test_real_otlp_http_rejection_is_reported_to_profile_circuit() -> None:
         thread.join(timeout=1)
 
 
+@pytest.mark.ordinary
 def test_transport_resolution_is_profile_allowlisted_and_has_no_fallback() -> None:
     settings = ObservabilityExportSettings(profiles=(_profile(),))
     selection = resolve_transport_selection(
@@ -477,24 +507,43 @@ class _FakeClient:
     fail: bool = False
     records: list[SafeTraceExport] = field(default_factory=list)
     closed: bool = False
+    exported: threading.Event = field(default_factory=threading.Event)
 
     def export(self, record: SafeTraceExport) -> None:
         if self.fail:
             raise TimeoutError("raw backend text must not escape")
         self.records.append(record)
+        self.exported.set()
 
     def shutdown(self) -> None:
         self.closed = True
 
 
+async def _wait_for_export(client: _FakeClient) -> None:
+    assert await asyncio.to_thread(client.exported.wait, 0.5)
+
+
+class _CircuitOpenedHandler(logging.Handler):
+    def __init__(self, observed: threading.Event) -> None:
+        super().__init__()
+        self.observed = observed
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.getMessage().startswith("Optional OTLP export failed"):
+            self.observed.set()
+
+
 @pytest.mark.asyncio
+@pytest.mark.ordinary
 async def test_registry_isolates_profiles_and_rejects_cross_project_records() -> None:
     clients: dict[str, _FakeClient] = {}
+    created = {"a": threading.Event(), "b": threading.Event()}
 
     def factory(profile: ExporterProfile, credential: str | None) -> _FakeClient:
         assert credential is None
         client = _FakeClient()
         clients[profile.profile_id] = client
+        created[profile.profile_id].set()
         return client
 
     registry = ExporterPipelineRegistry(client_factory=factory)
@@ -511,13 +560,18 @@ async def test_registry_isolates_profiles_and_rejects_cross_project_records() ->
         profile=profile_b,
     )
 
-    assert registry.emit(selection_a, _record("project-a")) == "accepted"
-    assert registry.emit(selection_a, _record("project-a")) == "duplicate"
-    assert registry.emit(selection_b, _record("project-b")) == "accepted"
-    with pytest.raises(ValueError, match="does not match"):
-        registry.emit(selection_a, _record("project-b"))
-    await asyncio.sleep(0.05)
-    await registry.shutdown()
+    try:
+        assert registry.emit(selection_a, _record("project-a")) == "accepted"
+        assert registry.emit(selection_a, _record("project-a")) == "duplicate"
+        assert registry.emit(selection_b, _record("project-b")) == "accepted"
+        with pytest.raises(ValueError, match="does not match"):
+            registry.emit(selection_a, _record("project-b"))
+        assert await asyncio.to_thread(created["a"].wait, 0.5)
+        assert await asyncio.to_thread(created["b"].wait, 0.5)
+        await _wait_for_export(clients["a"])
+        await _wait_for_export(clients["b"])
+    finally:
+        await registry.shutdown()
 
     assert [record.project_id for record in clients["a"].records] == ["project-a"]
     assert [record.project_id for record in clients["b"].records] == ["project-b"]
@@ -526,14 +580,17 @@ async def test_registry_isolates_profiles_and_rejects_cross_project_records() ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.ordinary
 async def test_oss_direct_credential_rotation_creates_isolated_clients() -> None:
     credentials: list[str | None] = []
     clients: list[_FakeClient] = []
+    created: asyncio.Queue[_FakeClient] = asyncio.Queue()
 
     def factory(_profile: ExporterProfile, credential: str | None) -> _FakeClient:
         credentials.append(credential)
         client = _FakeClient()
         clients.append(client)
+        created.put_nowait(client)
         return client
 
     profile = _profile("oss_direct")
@@ -551,34 +608,51 @@ async def test_oss_direct_credential_rotation_creates_isolated_clients() -> None
         ephemeral_credential=SecretStr("credential-two"),
     )
 
-    assert registry.emit(first, _record()) == "accepted"
-    rotated_record = _record().model_copy(
-        update={
-            "trace_id": "20000000-0000-4000-8000-000000000001",
-            "run_id": "20000000-0000-4000-8000-000000000002",
-        }
-    )
-    assert registry.emit(second, rotated_record) == "accepted"
-    await asyncio.sleep(0.05)
-    await registry.shutdown()
+    try:
+        assert registry.emit(first, _record()) == "accepted"
+        first_client = await asyncio.wait_for(created.get(), 0.5)
+        await _wait_for_export(first_client)
+        rotated_record = _record().model_copy(
+            update={
+                "trace_id": "20000000-0000-4000-8000-000000000001",
+                "run_id": "20000000-0000-4000-8000-000000000002",
+            }
+        )
+        assert registry.emit(second, rotated_record) == "accepted"
+        second_client = await asyncio.wait_for(created.get(), 0.5)
+        await _wait_for_export(second_client)
+    finally:
+        await registry.shutdown()
 
     assert credentials == ["credential-one", "credential-two"]
     assert all(client.closed for client in clients)
 
 
 @pytest.mark.asyncio
+@pytest.mark.ordinary
 async def test_dns_resolution_is_off_loop_and_bounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     entered = threading.Event()
     release = threading.Event()
+    circuit_opened = threading.Event()
+    logger = logging.getLogger(otlp_profile_module.__name__)
+    observer = _CircuitOpenedHandler(circuit_opened)
 
-    def blocked_resolver(_profile: ExporterProfile) -> object:
+    def blocked_resolver(
+        host: str,
+        port: int,
+        family: int = 0,
+        type: int = 0,
+        proto: int = 0,
+        flags: int = 0,
+    ) -> list[tuple[int, int, int, str, tuple[str, int]]]:
+        _ = host, port, family, type, proto, flags
         entered.set()
         release.wait(timeout=1)
         raise OSError("resolver unavailable")
 
-    monkeypatch.setattr(otlp_profile_module, "_resolve_destination", blocked_resolver)
+    monkeypatch.setattr(otlp_profile_module, "getaddrinfo", blocked_resolver)
     profile = _profile(max_attempts=1).model_copy(
         update={
             "timeout_seconds": 0.01,
@@ -587,56 +661,63 @@ async def test_dns_resolution_is_off_loop_and_bounded(
         }
     )
     pipeline = ExporterProfilePipeline(profile)
-    assert pipeline.offer(_record()) == "accepted"
-    await asyncio.to_thread(entered.wait, 0.5)
-    await asyncio.sleep(0.03)
-    assert pipeline.offer(_record()) == "circuit_open"
-    release.set()
-    await pipeline.shutdown()
+    logger.addHandler(observer)
+    try:
+        assert pipeline.offer(_record()) == "accepted"
+        assert await asyncio.to_thread(entered.wait, 0.5)
+        release.set()
+        assert await asyncio.to_thread(circuit_opened.wait, 0.5)
+        assert pipeline.offer(_record()) == "circuit_open"
+    finally:
+        release.set()
+        logger.removeHandler(observer)
+        await pipeline.shutdown()
 
 
 @pytest.mark.asyncio
+@pytest.mark.ordinary
 async def test_c0_environment_credential_rotation_replaces_profile_client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     credentials: list[str | None] = []
     clients: list[_FakeClient] = []
+    created: asyncio.Queue[_FakeClient] = asyncio.Queue()
 
     def factory(_profile: ExporterProfile, credential: str | None) -> _FakeClient:
         credentials.append(credential)
         client = _FakeClient()
         clients.append(client)
+        created.put_nowait(client)
         return client
 
     monkeypatch.setenv("CU_TEST_ROTATING_OTLP", "credential-one")
     profile = _profile("rotating").model_copy(update={"credential_env": "CU_TEST_ROTATING_OTLP"})
     pipeline = ExporterProfilePipeline(profile, client_factory=factory)
-    assert pipeline.offer(_record()) == "accepted"
-    for _ in range(50):
-        if clients and clients[0].records:
-            break
-        await asyncio.sleep(0.01)
+    try:
+        assert pipeline.offer(_record()) == "accepted"
+        first_client = await asyncio.wait_for(created.get(), 0.5)
+        await _wait_for_export(first_client)
 
-    monkeypatch.setenv("CU_TEST_ROTATING_OTLP", "credential-two")
-    rotated = _record().model_copy(
-        update={
-            "trace_id": "30000000-0000-4000-8000-000000000001",
-            "run_id": "30000000-0000-4000-8000-000000000002",
-        }
-    )
-    assert pipeline.offer(rotated) == "accepted"
-    for _ in range(50):
-        if len(clients) == 2 and clients[1].records:
-            break
-        await asyncio.sleep(0.01)
-    await pipeline.shutdown()
+        monkeypatch.setenv("CU_TEST_ROTATING_OTLP", "credential-two")
+        rotated = _record().model_copy(
+            update={
+                "trace_id": "30000000-0000-4000-8000-000000000001",
+                "run_id": "30000000-0000-4000-8000-000000000002",
+            }
+        )
+        assert pipeline.offer(rotated) == "accepted"
+        second_client = await asyncio.wait_for(created.get(), 0.5)
+        await _wait_for_export(second_client)
+    finally:
+        await pipeline.shutdown()
 
     assert credentials == ["credential-one", "credential-two"]
     assert all(client.closed for client in clients)
 
 
 @pytest.mark.asyncio
-async def test_shutdown_timeout_still_clears_client_and_secret_state() -> None:
+@pytest.mark.ordinary
+async def test_shutdown_timeout_disables_future_offers_and_closes_client() -> None:
     entered = threading.Event()
     release = threading.Event()
 
@@ -658,15 +739,15 @@ async def test_shutdown_timeout_still_clears_client_and_secret_state() -> None:
         credential_override=SecretStr("ephemeral-secret"),
     )
     assert pipeline.offer(_record()) == "accepted"
-    await asyncio.to_thread(entered.wait, 0.5)
+    assert await asyncio.to_thread(entered.wait, 0.5)
     await pipeline.shutdown()
 
     assert client.closed is True
-    assert pipeline._client is None
-    assert pipeline._credential_override is None
+    assert pipeline.offer(_record()) == "disabled"
 
 
 @pytest.mark.asyncio
+@pytest.mark.ordinary
 async def test_profile_queue_full_is_bounded_and_non_blocking() -> None:
     entered = threading.Event()
     release = threading.Event()
@@ -681,7 +762,7 @@ async def test_profile_queue_full_is_bounded_and_non_blocking() -> None:
     profile = _profile(queue_size=1)
     pipeline = ExporterProfilePipeline(profile, client_factory=lambda _p, _c: client)
     assert pipeline.offer(_record()) == "accepted"
-    await asyncio.to_thread(entered.wait, 0.5)
+    assert await asyncio.to_thread(entered.wait, 0.5)
     assert pipeline.offer(_record()) == "accepted"
     assert pipeline.offer(_record()) == "queue_full"
     release.set()
@@ -689,13 +770,20 @@ async def test_profile_queue_full_is_bounded_and_non_blocking() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.ordinary
 async def test_profile_failure_opens_only_its_circuit(caplog: pytest.LogCaptureFixture) -> None:
     client = _FakeClient(fail=True)
+    circuit_opened = threading.Event()
+    logger = logging.getLogger(otlp_profile_module.__name__)
+    observer = _CircuitOpenedHandler(circuit_opened)
     profile = _profile(queue_size=4, failure_threshold=1, max_attempts=1)
     pipeline = ExporterProfilePipeline(profile, client_factory=lambda _p, _c: client)
-
-    assert pipeline.offer(_record()) == "accepted"
-    await asyncio.sleep(0.05)
-    assert pipeline.offer(_record()) == "circuit_open"
-    assert "raw backend text" not in caplog.text
-    await pipeline.shutdown()
+    logger.addHandler(observer)
+    try:
+        assert pipeline.offer(_record()) == "accepted"
+        assert await asyncio.to_thread(circuit_opened.wait, 0.5)
+        assert pipeline.offer(_record()) == "circuit_open"
+        assert "raw backend text" not in caplog.text
+    finally:
+        logger.removeHandler(observer)
+        await pipeline.shutdown()

@@ -12,7 +12,16 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 
 import pytest
+from contextunity.core.types import is_json_dict
 from pydantic import ValidationError
+
+from contextunity.router.cortex.types import GraphState, require_graph_state
+
+
+def _state(values: dict[str, object]) -> GraphState:
+    """Build platform-tool input through the public graph-state boundary."""
+    return require_graph_state(values)
+
 
 # ── Config Schema Tests ─────────────────────────────────────────────
 
@@ -31,7 +40,7 @@ class TestRLMProcessConfig:
         RLMProcessConfig(reasoning_effort="high")
 
         with pytest.raises(ValidationError):
-            RLMProcessConfig(reasoning_effort="ultra")  # type: ignore[arg-type]
+            RLMProcessConfig.model_validate({"reasoning_effort": "ultra"})
 
 
 # ── Registration Tests ───────────────────────────────────────────────
@@ -55,22 +64,25 @@ class TestRLMProcessExecutor:
 
         from contextunity.router.cortex.compiler.platform_tools.rlm import (
             RLMProcessConfig,
-            _router_rlm_process_executor,
+            router_rlm_process_executor,
         )
+        from contextunity.router.modules.models import ModelRegistry
 
         config = RLMProcessConfig()
-        state: dict = {"rlm_prompt": "match these products"}
+        state = _state({"rlm_prompt": "match these products"})
 
         with pytest.raises(PlatformServiceError, match="requires a model"):
-            await _router_rlm_process_executor(state, config)
+            await router_rlm_process_executor(state, config, registry=ModelRegistry())
 
     @pytest.mark.asyncio
-    async def test_executor_state_output_and_usage(self, monkeypatch):
+    async def test_registered_model_writes_state_output_and_usage(self):
         """Executor writes result to config.output_key and returns usage stats."""
+        from contextunity.router.core.config import RouterConfig
         from contextunity.router.cortex.compiler.platform_tools.rlm import (
             RLMProcessConfig,
-            _router_rlm_process_executor,
+            router_rlm_process_executor,
         )
+        from contextunity.router.modules.models import ModelRegistry
         from contextunity.router.modules.models.base import BaseLLM
         from contextunity.router.modules.models.types import (
             FinalTextEvent,
@@ -82,8 +94,14 @@ class TestRLMProcessExecutor:
             UsageStats,
         )
 
-        class _StubRLMLLM(BaseLLM):
-            def __init__(self) -> None:
+        create_kwargs: dict[str, object] = {}
+
+        class StubRLMLLM(BaseLLM):
+            def __init__(
+                self, config: RouterConfig, *, model_name: str | None = None, **kwargs: object
+            ) -> None:
+                del config, model_name
+                create_kwargs.update(kwargs)
                 super().__init__(provider="test", model_name="stub")
 
             @property
@@ -93,7 +111,7 @@ class TestRLMProcessExecutor:
                 )
 
             async def _generate(self, request: ModelRequest) -> ModelResponse:
-                self._last_request = request
+                del request
                 return ModelResponse(
                     text='{"matches": [1, 2]}',
                     raw_provider=ProviderInfo(
@@ -106,41 +124,35 @@ class TestRLMProcessExecutor:
                 _ = request
                 yield FinalTextEvent(text="")
 
-        stub = _StubRLMLLM()
-        create_kwargs = {}
+        registry = ModelRegistry()
+        registry.register_llm("rlm-test", "stub")(StubRLMLLM)
+        config = RLMProcessConfig(model="rlm-test/stub", output_key="my_result")
+        state = _state({"rlm_prompt": "match", "rlm_data": {"products": [{"id": 1}]}})
 
-        def _create_llm(_self, _key, **kwargs):
-            create_kwargs.update(kwargs)
-            return stub
-
-        monkeypatch.setattr(
-            "contextunity.router.cortex.compiler.platform_tools.rlm.model_registry",
-            type("R", (), {"create_llm": _create_llm})(),
-        )
-
-        config = RLMProcessConfig(model="rlm/gpt-5-mini", output_key="my_result")
-        state = {"rlm_prompt": "match", "rlm_data": {"products": [{"id": 1}]}}
-
-        result = await _router_rlm_process_executor(state, config)
+        result = await router_rlm_process_executor(state, config, registry=registry)
 
         # Output written to configured key
         assert "my_result" in result
         assert result["my_result"] == '{"matches": [1, 2]}'
         # Usage stats extracted
-        assert result["rlm_usage"]["input_tokens"] == 500
-        assert result["rlm_usage"]["output_tokens"] == 1000
-        assert result["rlm_usage"]["total_tokens"] == 1500
+        usage = result.get("rlm_usage")
+        assert is_json_dict(usage)
+        assert usage["input_tokens"] == 500
+        assert usage["output_tokens"] == 1000
+        assert usage["total_tokens"] == 1500
         # Custom tools are fixed at provider-adapter resolution, not passed around runtime calls.
         assert create_kwargs["custom_tools"] == {"products": [{"id": 1}]}
         assert create_kwargs["environment"] == "docker"
 
     @pytest.mark.asyncio
-    async def test_executor_system_prompt_and_temperature(self, monkeypatch):
+    async def test_registered_model_receives_system_prompt_and_temperature(self):
         """System prompt and temperature propagate to ModelRequest."""
+        from contextunity.router.core.config import RouterConfig
         from contextunity.router.cortex.compiler.platform_tools.rlm import (
             RLMProcessConfig,
-            _router_rlm_process_executor,
+            router_rlm_process_executor,
         )
+        from contextunity.router.modules.models import ModelRegistry
         from contextunity.router.modules.models.base import BaseLLM
         from contextunity.router.modules.models.types import (
             FinalTextEvent,
@@ -151,10 +163,13 @@ class TestRLMProcessExecutor:
             UsageStats,
         )
 
-        captured = {}
+        captured: dict[str, object] = {}
 
-        class _CaptureLLM(BaseLLM):
-            def __init__(self) -> None:
+        class CaptureLLM(BaseLLM):
+            def __init__(
+                self, config: RouterConfig, *, model_name: str | None = None, **kwargs: object
+            ) -> None:
+                del config, model_name, kwargs
                 super().__init__(provider="t", model_name="s")
 
             async def _generate(self, request: ModelRequest) -> ModelResponse:
@@ -170,17 +185,16 @@ class TestRLMProcessExecutor:
                 _ = request
                 yield FinalTextEvent(text="")
 
-        monkeypatch.setattr(
-            "contextunity.router.cortex.compiler.platform_tools.rlm.model_registry",
-            type("R", (), {"create_llm": lambda self, key, **kw: _CaptureLLM()})(),
-        )
-
+        registry = ModelRegistry()
+        registry.register_llm("rlm-test", "capture")(CaptureLLM)
         config = RLMProcessConfig(
-            model="rlm/gpt-5-mini",
+            model="rlm-test/capture",
             system_prompt="You are a matcher",
             temperature=0.1,
         )
-        await _router_rlm_process_executor({"rlm_prompt": "go", "rlm_data": {}}, config)
+        await router_rlm_process_executor(
+            _state({"rlm_prompt": "go", "rlm_data": {}}), config, registry=registry
+        )
 
         system = captured["system"]
         assert isinstance(system, str)
@@ -190,23 +204,46 @@ class TestRLMProcessExecutor:
         assert captured["temperature"] == 0.1
 
     @pytest.mark.asyncio
-    async def test_executor_wraps_unexpected_errors(self, monkeypatch):
+    async def test_registered_model_wraps_unexpected_errors(self):
         """Non-PlatformServiceError exceptions get wrapped, not leaked."""
         from contextunity.core.exceptions import PlatformServiceError
 
+        from contextunity.router.core.config import RouterConfig
         from contextunity.router.cortex.compiler.platform_tools.rlm import (
             RLMProcessConfig,
-            _router_rlm_process_executor,
+            router_rlm_process_executor,
+        )
+        from contextunity.router.modules.models import ModelRegistry
+        from contextunity.router.modules.models.base import BaseLLM
+        from contextunity.router.modules.models.types import (
+            ModelRequest,
+            ModelResponse,
+            ModelStreamEvent,
         )
 
-        def _explode(key, **kw):
-            raise RuntimeError("unexpected")
+        class ExplodingLLM(BaseLLM):
+            def __init__(
+                self, config: RouterConfig, *, model_name: str | None = None, **kwargs: object
+            ) -> None:
+                del config, model_name, kwargs
+                raise RuntimeError("unexpected")
 
-        monkeypatch.setattr(
-            "contextunity.router.cortex.compiler.platform_tools.rlm.model_registry",
-            type("R", (), {"create_llm": _explode})(),
-        )
+            async def _generate(self, request: ModelRequest) -> ModelResponse:
+                del request
+                raise AssertionError("unreachable")
 
-        config = RLMProcessConfig(model="rlm/gpt-5-mini")
+            async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+                del request
+                raise AssertionError("unreachable")
+                yield
+
+        registry = ModelRegistry()
+        registry.register_llm("rlm-test", "explode")(ExplodingLLM)
+        config = RLMProcessConfig(model="rlm-test/explode")
         with pytest.raises(PlatformServiceError, match="execution failed"):
-            await _router_rlm_process_executor({"rlm_prompt": "go", "rlm_data": {}}, config)
+            await router_rlm_process_executor(
+                _state({"rlm_prompt": "go", "rlm_data": {}}), config, registry=registry
+            )
+
+
+pytestmark = pytest.mark.ordinary

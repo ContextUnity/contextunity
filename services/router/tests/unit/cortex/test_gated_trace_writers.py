@@ -44,13 +44,22 @@ def _state() -> GraphState:
     }
 
 
+def _tenant_from_state(state: GraphState, *, binding: str = "") -> str:
+    _ = state, binding
+    return "tenant-1"
+
+
+def _missing_tool(name: str) -> None:
+    pytest.fail(f"graph node resolved terminal tool {name}")
+
+
 def _patch_shared_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reflect, "get_core_config", lambda: object())
     monkeypatch.setattr(reflect, "MemoryManager", _NoopMemoryManager)
     monkeypatch.setattr(
         reflect,
         "resolve_tenant_from_state",
-        lambda state, *, binding: "tenant-1",
+        _tenant_from_state,
     )
 
 
@@ -96,7 +105,7 @@ async def test_graph_nodes_never_own_gate_off_trace_write(
     monkeypatch.setattr(
         tools,
         "get_tool",
-        lambda name: pytest.fail(f"graph node resolved terminal tool {name}"),
+        _missing_tool,
     )
 
     async def record_invoke(tool: object, payload: JsonDict) -> JsonDict:
@@ -112,3 +121,6 @@ async def test_graph_nodes_never_own_gate_off_trace_write(
 
     assert result == {}
     assert payloads == []
+
+
+pytestmark = pytest.mark.ordinary

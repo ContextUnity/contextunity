@@ -28,7 +28,7 @@ class TestPlanContentConfig:
         PlanContentConfig(strategy="priority")
 
         with pytest.raises(ValidationError):
-            PlanContentConfig(strategy="random")  # type: ignore[arg-type]
+            PlanContentConfig.model_validate({"strategy": "random"})
 
 
 # ── Registration Tests ───────────────────────────────────────────────
@@ -41,3 +41,6 @@ class TestPlanContentConfig:
 
 
 # ── Template Loading Tests ───────────────────────────────────────────
+
+
+pytestmark = pytest.mark.ordinary

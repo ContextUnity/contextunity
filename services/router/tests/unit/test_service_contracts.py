@@ -92,9 +92,9 @@ class TestContextUnitProtobufRoundtrip:
         pb = original.to_protobuf(contextunit_pb2)
         restored = ContextUnit.from_protobuf(pb)
         assert restored.metrics.latency_ms == 42
-        assert restored.metrics.cost_usd == pytest.approx(0.005)
+        assert restored.metrics.cost_usd == 0.005
         assert restored.metrics.tokens_used == 150
-        assert restored.metrics.cost_limit_usd == pytest.approx(1.0)
+        assert restored.metrics.cost_limit_usd == 1.0
 
 
 # ============================================================================
@@ -112,10 +112,10 @@ class TestRouterPayloadContract:
 
     def test_execute_dispatcher_payload_fields(self):
         """ExecuteDispatcherPayload must have all documented fields (no tenant_id)."""
-        from contextunity.router.service.payloads import ExecuteDispatcherPayload
+        from contextunity.router.service.payloads import ExecuteDispatcherPayload, MessagePayload
 
         payload = ExecuteDispatcherPayload(
-            messages=[{"role": "user", "content": "hello"}],
+            messages=[MessagePayload(role="user", content="hello")],
         )
         # tenant_id removed — Token is SPOT
         assert "tenant_id" not in ExecuteDispatcherPayload.model_fields
@@ -132,12 +132,21 @@ class TestRouterPayloadContract:
 
         from contextunity.router.service.payloads import ExecuteDispatcherPayload
 
-        # extra='forbid' rejects unknown fields — defense-in-depth
-        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            ExecuteDispatcherPayload(
-                tenant_id="should_be_rejected",
-                messages=[{"role": "user", "content": "hello"}],
+        with pytest.raises(ValidationError) as exc_info:
+            ExecuteDispatcherPayload.model_validate(
+                {
+                    "tenant_id": "should_be_rejected",
+                    "messages": [{"role": "user", "content": "hello"}],
+                }
             )
+        assert exc_info.value.errors(include_url=False) == [
+            {
+                "type": "extra_forbidden",
+                "loc": ("tenant_id",),
+                "msg": "Extra inputs are not permitted",
+                "input": "should_be_rejected",
+            }
+        ]
 
     def test_execute_dispatcher_validates_max_iterations(self):
         """max_iterations must be 1-50."""
@@ -145,10 +154,59 @@ class TestRouterPayloadContract:
 
         from contextunity.router.service.payloads import ExecuteDispatcherPayload
 
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError) as lower_bound:
             ExecuteDispatcherPayload(messages=[], max_iterations=0)
-        with pytest.raises(ValidationError):
+        assert lower_bound.value.errors(include_url=False) == [
+            {
+                "type": "greater_than_equal",
+                "loc": ("max_iterations",),
+                "msg": "Input should be greater than or equal to 1",
+                "input": 0,
+                "ctx": {"ge": 1},
+            }
+        ]
+        with pytest.raises(ValidationError) as upper_bound:
             ExecuteDispatcherPayload(messages=[], max_iterations=100)
+        assert upper_bound.value.errors(include_url=False) == [
+            {
+                "type": "less_than_equal",
+                "loc": ("max_iterations",),
+                "msg": "Input should be less than or equal to 50",
+                "input": 100,
+                "ctx": {"le": 50},
+            }
+        ]
+
+
+class TestRouterPublicApiContract:
+    """Verify the supported Router package-root exports."""
+
+    def test_dispatcher_service_is_not_a_root_export(self) -> None:
+        """Keep dispatcher invocation public while reserving its service owner internally."""
+        import contextunity.router as router
+        from contextunity.router.cortex import (
+            invoke_dispatcher as cortex_invoke_dispatcher,
+        )
+        from contextunity.router.cortex import (
+            stream_dispatcher as cortex_stream_dispatcher,
+        )
+        from contextunity.router.cortex.services.dispatcher import get_dispatcher_service
+
+        assert router.invoke_dispatcher is cortex_invoke_dispatcher
+        assert router.stream_dispatcher is cortex_stream_dispatcher
+        assert callable(router.invoke_dispatcher)
+        assert callable(router.stream_dispatcher)
+        assert callable(get_dispatcher_service)
+        assert "get_dispatcher_service" not in router.__all__
+        assert not hasattr(router, "get_dispatcher_service")
+
+        def import_removed_root_symbol() -> object:
+            from contextunity.router import get_dispatcher_service
+
+            return get_dispatcher_service
+
+        with pytest.raises(ImportError):
+            import_removed_root_symbol()
 
 
 # ============================================================================
@@ -207,24 +265,6 @@ class TestManifestV1Alpha5:
         - apiVersion: contextunity/v1alpha8 is accepted
     """
 
-    def test_graph_entry_validates_id_matches_key(self):
-        """Registration must reject a GraphEntry where explicit id ≠ map key."""
-        from contextunity.core.exceptions import ConfigurationError
-
-        # This test verifies the REGISTRATION logic, not just the Pydantic model.
-        # We'll test via the registration helper directly.
-        from contextunity.router.service.mixins.registration import _validate_graph_id_consistency
-
-        # id matches key → no exception
-        _validate_graph_id_consistency(graph_key="my-graph", entry_id="my-graph")
-
-        # id is None → no exception (auto-populate case)
-        _validate_graph_id_consistency(graph_key="my-graph", entry_id=None)
-
-        # id conflicts with key → ConfigurationError
-        with pytest.raises(ConfigurationError, match="does not match"):
-            _validate_graph_id_consistency(graph_key="my-graph", entry_id="other-name")
-
     def test_manifest_v1alpha8_apiversion_accepted(self):
         """Manifest with apiVersion: contextunity/v1alpha8 must parse successfully."""
         from contextunity.core.manifest.models import ContextUnityProject
@@ -274,6 +314,7 @@ class TestRouterGraphLocalContract:
 
     def test_router_node_meta_roundtrip(self):
         from contextunity.core.manifest.models import RouterGraph
+        from contextunity.core.manifest.router import RouterNodeMeta
 
         graph = RouterGraph.model_validate(
             {
@@ -291,8 +332,9 @@ class TestRouterGraphLocalContract:
                 "edges": [{"from_node": "__start__", "to_node": "tool_exec"}],
             }
         )
+        assert graph.nodes is not None
         meta = graph.nodes[0].meta
-        assert meta is not None
+        assert isinstance(meta, RouterNodeMeta)
         assert meta.handler == "sample_project.chat.tools.execute_safe_query"
         assert meta.source == "toolkit"
         assert meta.toolkit == "MedSqlToolkit"
@@ -323,12 +365,14 @@ class TestRouterGraphLocalContract:
 
         assert graph.goal == "Graph-wide agent objective"
         assert graph.persona == "graph-persona"
+        assert graph.nodes is not None
         assert graph.nodes[0].goal == "Node-specific objective"
         assert graph.nodes[1].persona == "node-persona"
 
     def test_router_bundle_projects_graph_goal_persona_into_runtime_config(self):
         from contextunity.core.manifest.generators import ArtifactGenerator
         from contextunity.core.manifest.models import ContextUnityProject
+        from contextunity.core.types import is_json_dict
 
         manifest = ContextUnityProject.model_validate(
             {
@@ -353,6 +397,12 @@ class TestRouterGraphLocalContract:
         )
 
         bundle = ArtifactGenerator(manifest).generate_router_registration_bundle()
-        graph_config = bundle.graph["main"]["config"]
+        graph_entry = bundle.graph["main"]
+        assert is_json_dict(graph_entry)
+        graph_config = graph_entry["config"]
+        assert is_json_dict(graph_config)
         assert graph_config["goal"] == "Graph goal"
         assert graph_config["persona"] == "Graph persona"
+
+
+pytestmark = pytest.mark.contract

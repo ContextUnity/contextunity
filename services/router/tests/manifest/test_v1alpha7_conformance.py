@@ -14,18 +14,29 @@ Two contract guarantees that must not regress as the manifest/tenant work lands:
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import Iterator
+from typing import Generator
 from unittest.mock import MagicMock, patch
 
 import pytest
-from contextunity.core import SecurityScopes
+from contextunity.core import ContextUnit, contextunit_pb2
 from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.permissions import Permissions
+from contextunity.core.sdk.payload import get_json_dict_list
 from contextunity.core.tokens import ContextToken
+from contextunity.core.types import JsonDict, is_json_dict, is_json_value
 from google.protobuf.json_format import MessageToDict
+from unit.runtime_evidence_server_support import RuntimeEvidenceContext
 
+from contextunity.router.cortex.types import is_registered_project_config
+from contextunity.router.service.mixins.execution.types import (
+    ProjectConfigMap,
+    ProjectGraphMap,
+    ProjectToolMap,
+    RouterCallbackMap,
+)
 from contextunity.router.service.mixins.introspection import IntrospectionMixin
 from contextunity.router.service.mixins.registration import RegistrationMixin
+from contextunity.router.service.payloads import GraphEntry
 
 # Keys that must never appear anywhere in the introspection JSON wire.
 _FORBIDDEN_DISCOVERY_KEYS = frozenset(
@@ -48,25 +59,42 @@ _ALLOWED_PROJECT_KEYS = frozenset({"project_id", "tools", "graphs", "services", 
 
 class _DiscoveryService(IntrospectionMixin):
     def __init__(self) -> None:
-        self._project_tools: dict[str, list[str]] = {}
-        self._project_graphs: dict[str, dict[str, str]] = {}
-        self._project_configs: dict[str, dict[str, object]] = {}
+        self._project_tools: ProjectToolMap = {}
+        self._project_graphs: ProjectGraphMap = {}
+        self._project_configs: ProjectConfigMap = {}
 
-
-def _mock_unit(payload: dict[str, object] | None = None) -> MagicMock:
-    unit = MagicMock()
-    unit.payload = payload or {}
-    unit.trace_id = __import__("uuid").uuid4()
-    unit.security = SecurityScopes(read=["router:introspect"])
-    return unit
+    def configure_registration(self, project_id: str) -> None:
+        """Seed the typed runtime projection that public introspection reads."""
+        self._project_tools[project_id] = ["medical_sql"]
+        self._project_graphs[project_id] = {
+            "default": f"project:{project_id}:analytics",
+            "analytics": f"project:{project_id}:analytics",
+        }
+        raw_config: JsonDict = {
+            "project_id": project_id,
+            "owner_tenant": project_id,
+            "tenant_id": project_id,
+            "allowed_tenants": [project_id, f"{project_id}-staging"],
+            "project_secret": "super-secret-hmac",
+            "api_keys": {"openai": "sk-leak"},
+            "secrets": {"CU_ROUTER_DEFAULT_MODEL_KEY": "leak"},
+            "tools": [{"name": "medical_sql", "type": "sql"}],
+            "graph": {
+                "analytics": {
+                    "template": "yaml:retrieval_augmented",
+                    "nodes": [{"name": "planner", "type": "llm", "model": "openai/gpt-5-mini"}],
+                    "edges": [{"from": "__start__", "to": "planner"}],
+                }
+            },
+            "policy": {"models": {"llm": {"default": "openai/gpt-5-mini"}}},
+            "services": {"router": {"enabled": True}},
+        }
+        assert is_registered_project_config(raw_config)
+        self._project_configs[project_id] = raw_config
 
 
 @contextmanager
-def _introspect_auth(
-    token: ContextToken, payload: dict[str, object] | None = None
-) -> Iterator[None]:
-    unit = _mock_unit(payload)
-
+def _introspect_auth(token: ContextToken) -> Generator[None]:
     def _validate(
         _unit: object, _context: object, *, project_id: str | None = None
     ) -> ContextToken:
@@ -80,10 +108,6 @@ def _introspect_auth(
 
     with (
         patch(
-            "contextunity.router.service.mixins.introspection.parse_unit",
-            return_value=unit,
-        ),
-        patch(
             "contextunity.router.service.mixins.introspection.validate_introspection_access",
             side_effect=_validate,
         ),
@@ -92,9 +116,11 @@ def _introspect_auth(
 
 
 def _collect_keys(value: object, sink: set[str]) -> None:
-    if isinstance(value, dict):
+    if not is_json_value(value):
+        return
+    if is_json_dict(value):
         for key, child in value.items():
-            sink.add(str(key))
+            sink.add(key)
             _collect_keys(child, sink)
     elif isinstance(value, list):
         for item in value:
@@ -105,32 +131,7 @@ def _collect_keys(value: object, sink: set[str]) -> None:
 async def test_discovery_json_never_leaks_tenant_or_secret_fields() -> None:
     """Introspection JSON must expose only the sanitized contract keys."""
     service = _DiscoveryService()
-    service._project_tools["sample_project"] = ["medical_sql"]
-    service._project_graphs["sample_project"] = {
-        "default": "project:sample_project:analytics",
-        "analytics": "project:sample_project:analytics",
-    }
-    # In-memory config deliberately carries ownership + credential fields that
-    # MUST be stripped from the wire.
-    service._project_configs["sample_project"] = {
-        "project_id": "sample_project",
-        "owner_tenant": "sample_project",
-        "tenant_id": "sample_project",
-        "allowed_tenants": ["sample_project", "sample_project-staging"],
-        "project_secret": "super-secret-hmac",
-        "api_keys": {"openai": "sk-leak"},
-        "secrets": {"CU_ROUTER_DEFAULT_MODEL_KEY": "leak"},
-        "tools": [{"name": "medical_sql", "type": "sql"}],
-        "graph": {
-            "analytics": {
-                "template": "yaml:retrieval_augmented",
-                "nodes": [{"name": "planner", "type": "llm", "model": "openai/gpt-5-mini"}],
-                "edges": [{"from": "__start__", "to": "planner"}],
-            }
-        },
-        "policy": {"models": {"llm": {"default": "openai/gpt-5-mini"}}},
-        "services": {"router": {"enabled": True}},
-    }
+    service.configure_registration("sample_project")
 
     token = ContextToken(
         token_id="introspect-sample_project",
@@ -139,10 +140,14 @@ async def test_discovery_json_never_leaks_tenant_or_secret_fields() -> None:
     )
 
     with _introspect_auth(token):
-        response = await service.IntrospectRegistrations(request=MagicMock(), context=MagicMock())
+        response = await service.IntrospectRegistrations(
+            request=ContextUnit(payload={}).to_protobuf(contextunit_pb2),
+            context=RuntimeEvidenceContext(),
+        )
 
     payload = MessageToDict(response.payload)
-    projects = payload["projects"]
+    assert is_json_dict(payload)
+    projects = get_json_dict_list(payload, "projects")
     assert len(projects) == 1
     project = projects[0]
 
@@ -163,56 +168,52 @@ async def test_discovery_json_never_leaks_tenant_or_secret_fields() -> None:
 # ────────────────────── Conformance 2: token tenants ⊇ bundle ──────────────────────
 
 
-class _StubGrpcContext:
-    def __init__(self) -> None:
-        self._code: object = None
-        self._details: str = ""
-
-    def invocation_metadata(self) -> tuple[tuple[str, str], ...]:
-        return ()
-
-    def set_trailing_metadata(self, metadata: tuple[tuple[str, str], ...]) -> None:
-        _ = metadata
-
-    async def abort(self, code: object, details: str) -> None:
-        _ = code, details
-
-    def set_code(self, code: object) -> None:
-        self._code = code
-
-    def set_details(self, details: str) -> None:
-        self._details = details
-
-
 class _RegistrationService(RegistrationMixin):
     def __init__(self) -> None:
-        self._project_tools: dict[str, list[str]] = {}
-        self._project_graphs: dict[str, dict[str, str]] = {}
-        self._project_configs: dict[str, dict[str, object]] = {}
-        self._project_router_callbacks: dict[str, dict[str, list[str]]] = {}
+        self._project_tools: ProjectToolMap = {}
+        self._project_graphs: ProjectGraphMap = {}
+        self._project_configs: ProjectConfigMap = {}
+        self._project_router_callbacks: RouterCallbackMap = {}
+        self.hash_matches = False
 
-    async def _persist_registration(self, pid: str, bundle: dict[str, object]) -> None:
-        _ = pid, bundle
+    async def _persist_registration(self, project_id: str, payload: dict[str, object]) -> None:
+        _ = project_id, payload
 
-    async def _check_manifest_hash(self, pid: str, h: str) -> bool:
-        _ = pid, h
-        return bool(getattr(self, "hash_matches", False))
+    async def _check_manifest_hash(self, project_id: str, current_hash: str) -> bool:
+        _ = project_id, current_hash
+        return self.hash_matches
 
     async def _persist_registration_atomic(
-        self, pid: str, bundle: dict[str, object], *, manifest_hash: str
+        self, project_id: str, payload: dict[str, object], *, manifest_hash: str
     ) -> None:
-        _ = pid, bundle, manifest_hash
+        _ = project_id, payload, manifest_hash
 
-    async def _save_manifest_hash(self, pid: str, h: str) -> None:
-        _ = pid, h
+    async def _save_manifest_hash(self, project_id: str, new_hash: str) -> None:
+        _ = project_id, new_hash
 
-    def _register_graph(self, pid: str, config: object, **kwargs: object) -> str:
-        _ = kwargs
-        name = getattr(config, "name", "main")
-        return f"project:{pid}:{name}"
+    def _register_graph(
+        self,
+        project_id: str,
+        graph_config: GraphEntry,
+        *,
+        available_tools: set[str] | None = None,
+    ) -> str:
+        _ = available_tools
+        return f"project:{project_id}:{graph_config.name or 'main'}"
+
+    def seed_hash_matched_registration(self, project_id: str) -> None:
+        self._project_graphs[project_id] = {
+            "default": f"project:{project_id}:main",
+            "main": f"project:{project_id}:main",
+        }
+        self._project_tools[project_id] = ["medical_sql"]
+        self.hash_matches = True
+
+    def has_registered_tools(self, project_id: str) -> bool:
+        return project_id in self._project_tools
 
 
-def _multi_tenant_bundle() -> dict[str, object]:
+def _multi_tenant_bundle() -> JsonDict:
     return {
         "project_id": "sample_project",
         "allowed_tenants": ["sample_project", "sample_project-staging"],
@@ -241,12 +242,7 @@ def _auth_ctx(allowed_tenants: tuple[str, ...]) -> VerifiedAuthContext:
 
 
 @contextmanager
-def _register_auth(auth_ctx: VerifiedAuthContext, bundle: dict[str, object]) -> Iterator[None]:
-    unit = MagicMock()
-    unit.payload = {"bundle": bundle}
-    unit.trace_id = __import__("uuid").uuid4()
-    unit.security = SecurityScopes(write=["tools:register:sample_project"])
-
+def _register_auth(auth_ctx: VerifiedAuthContext) -> Generator[None]:
     async def _get_ctx(
         _context: object,
         *,
@@ -257,12 +253,9 @@ def _register_auth(auth_ctx: VerifiedAuthContext, bundle: dict[str, object]) -> 
         _ = shield_enabled
         return auth_ctx
 
-    with (
-        patch("contextunity.router.service.mixins.registration.parse_unit", return_value=unit),
-        patch(
-            "contextunity.router.service.mixins.registration.get_verified_registration_auth_context",
-            side_effect=_get_ctx,
-        ),
+    with patch(
+        "contextunity.router.service.mixins.registration.get_verified_registration_auth_context",
+        side_effect=_get_ctx,
     ):
         yield
 
@@ -274,16 +267,18 @@ async def test_register_manifest_rejects_token_not_covering_bundle_tenants() -> 
     bundle = _multi_tenant_bundle()
     # Token covers only 'sample_project', bundle requires {'sample_project', 'sample_project-staging'}.
     auth_ctx = _auth_ctx(("sample_project",))
-    context = _StubGrpcContext()
+    context = RuntimeEvidenceContext()
 
-    with _register_auth(auth_ctx, bundle):
-        response = await service.RegisterManifest(MagicMock(), context)
+    with _register_auth(auth_ctx):
+        response = await service.RegisterManifest(
+            ContextUnit(payload={"bundle": bundle}).to_protobuf(contextunit_pb2), context
+        )
 
-    assert context._code is not None
+    assert context.code_value is not None
     payload = MessageToDict(response.payload)
     assert "error" in payload or payload.get("status") == "error"
     # Project state must not be mutated on rejection.
-    assert "sample_project" not in service._project_tools
+    assert not service.has_registered_tools("sample_project")
 
 
 @pytest.mark.asyncio
@@ -291,26 +286,25 @@ async def test_register_manifest_accepts_token_covering_all_bundle_tenants() -> 
     """Bootstrap token covering every bundle tenant passes the tenant gate."""
     service = _RegistrationService()
     # Hash-match early-return path: tenant gate runs, then idempotent return.
-    service._project_graphs["sample_project"] = {
-        "default": "project:sample_project:main",
-        "main": "project:sample_project:main",
-    }
-    service._project_tools["sample_project"] = ["medical_sql"]
+    service.seed_hash_matched_registration("sample_project")
 
     bundle = _multi_tenant_bundle()
     auth_ctx = _auth_ctx(("sample_project", "sample_project-staging"))
-    context = _StubGrpcContext()
+    context = RuntimeEvidenceContext()
 
     allow_decision = MagicMock()
     allow_decision.denied = False
     allow_decision.reason = ""
-    service.hash_matches = True
-
-    with _register_auth(auth_ctx, bundle):
+    with _register_auth(auth_ctx):
         with patch("contextunity.core.authz.authorize", return_value=allow_decision):
-            response = await service.RegisterManifest(MagicMock(), context)
+            response = await service.RegisterManifest(
+                ContextUnit(payload={"bundle": bundle}).to_protobuf(contextunit_pb2), context
+            )
 
     payload = MessageToDict(response.payload)
-    assert context._code is None
+    assert context.code_value is None
     assert payload["status"] == "ok"
     assert payload["hash_matched"] is True
+
+
+pytestmark = pytest.mark.contract

@@ -8,34 +8,46 @@ Tests cover:
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pytest
+from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.types import is_object_dict, is_object_list
 from langchain_core.messages import AIMessage, HumanMessage
 
+from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
 from contextunity.router.cortex.utils.pii import PiiSession
 from contextunity.router.modules.models.types import ModelRequest, TextPart
 
 # ── PiiSession ────────────────────────────────────────────────────────────
 
 
+@pytest.fixture(autouse=True)
+def reset_router_config() -> Iterator[None]:
+    reset_core_config()
+    yield
+    reset_core_config()
+
+
 class TestPiiSession:
-    def test_session_creation(self):
+    def test_session_creation(self) -> None:
         session = PiiSession(session_id="test-session")
         assert session.session_id == "test-session"
-        assert session._anonymizer is not None
+        assert session.hide_text("safe text") == "safe text"
 
-    def test_hide_text_passthrough(self):
+    def test_hide_text_passthrough(self) -> None:
         """Text without PII passes through unchanged."""
         session = PiiSession(session_id="s1")
         result = session.hide_text("hello world")
         assert result == "hello world"
 
-    def test_reveal_text_passthrough(self):
+    def test_reveal_text_passthrough(self) -> None:
         """Text without PII tokens passes through unchanged."""
         session = PiiSession(session_id="s1")
         result = session.reveal_text("hello world")
         assert result == "hello world"
 
-    def test_hide_reveal_roundtrip(self):
+    def test_hide_reveal_roundtrip(self) -> None:
         """Anonymize then deanonymize — original text restored."""
         session = PiiSession(session_id="roundtrip-1")
         hidden = session.hide_text("Contact john@example.com for info")
@@ -43,67 +55,72 @@ class TestPiiSession:
         revealed = session.reveal_text(hidden)
         assert "john@example.com" in revealed
 
-    def test_hide_messages_masks_human_only(self):
+    def test_hide_messages_masks_human_only(self) -> None:
         session = PiiSession(session_id="msg-1")
 
-        msgs = [
+        msgs: list[object] = [
             HumanMessage(content="my email is john@example.com"),
             AIMessage(content="assistant reply with john@example.com"),
         ]
         result = session.hide_messages(msgs)
 
         # Human message should be masked
-        assert "john@example.com" not in result[0].content
+        assert isinstance(result[0], HumanMessage)
+        assert "john@example.com" not in str(result[0].content)
         # AI message passes through unchanged
+        assert isinstance(result[1], AIMessage)
         assert result[1].content == "assistant reply with john@example.com"
 
-    def test_hide_messages_dict_user_masks_email(self):
+    def test_hide_messages_dict_user_masks_email(self) -> None:
         session = PiiSession(session_id="dict-msg-1")
-        msgs = [{"role": "user", "content": "reach me at john@example.com"}]
+        msgs: list[object] = [{"role": "user", "content": "reach me at john@example.com"}]
         result = session.hide_messages(msgs)
-        assert isinstance(result[0], dict)
-        assert "john@example.com" not in result[0]["content"]
+        assert is_object_dict(result[0])
+        assert "john@example.com" not in str(result[0]["content"])
 
-    def test_hide_messages_dict_non_user_passthrough(self):
+    def test_hide_messages_dict_non_user_passthrough(self) -> None:
         session = PiiSession(session_id="dict-msg-2")
-        msgs = [{"role": "assistant", "content": "john@example.com echoed"}]
+        msgs: list[object] = [{"role": "assistant", "content": "john@example.com echoed"}]
         result = session.hide_messages(msgs)
+        assert is_object_dict(result[0])
         assert result[0]["content"] == "john@example.com echoed"
 
-    def test_reveal_dict_preserves_message_types(self):
+    def test_reveal_dict_preserves_message_types(self) -> None:
         """Deanonymize must not JSON-round-trip LangChain messages (type loss)."""
         session = PiiSession(session_id="msg-types-1")
         human = HumanMessage(content="john@example.com")
         ai = AIMessage(content="reply about john@example.com")
-        hidden_msgs = session.hide_messages([human, ai])
+        hidden_msgs = session.hide_trace_messages([human, ai])
         assert isinstance(hidden_msgs[0], HumanMessage)
         assert "john@example.com" not in (hidden_msgs[0].content or "")
-        data = {"messages": hidden_msgs, "final_output": "ok"}
+        data: dict[str, object] = {"messages": hidden_msgs, "final_output": "ok"}
         revealed = session.reveal_dict(data)
         out_msgs = revealed["messages"]
+        assert is_object_list(out_msgs)
         assert isinstance(out_msgs[0], HumanMessage)
         assert isinstance(out_msgs[1], AIMessage)
         assert "john@example.com" in (out_msgs[0].content or "")
 
 
 class TestPiiDict:
-    def test_hide_dict(self):
+    def test_hide_dict(self) -> None:
         session = PiiSession(session_id="dict-1")
-        data = {"name": "John", "count": 42}
+        data: dict[str, object] = {"name": "John", "count": 42}
         result = session.hide_dict(data)
         assert "count" in result
         assert result["count"] == 42  # Non-PII preserved
 
-    def test_reveal_dict_roundtrip(self):
+    def test_reveal_dict_roundtrip(self) -> None:
         session = PiiSession(session_id="dict-2")
-        original = {"greeting": "Hello john@example.com"}
+        original: dict[str, object] = {"greeting": "Hello john@example.com"}
         hidden = session.hide_dict(original)
         revealed = session.reveal_dict(hidden)
+        assert isinstance(revealed["greeting"], str)
         assert "john@example.com" in revealed["greeting"]
 
-    def test_hide_dict_masks_nested_json_payloads(self):
+    def test_hide_dict_masks_nested_json_payloads(self) -> None:
         session = PiiSession(session_id="nested-1")
-        original = {
+        original: dict[str, object] = {
             "rows": [
                 {
                     "doctor_name": "Іван Петренко",
@@ -113,15 +130,17 @@ class TestPiiDict:
         }
 
         hidden = session.hide_dict(original)
-        hidden_row = hidden["rows"][0]
+        rows = hidden["rows"]
+        assert is_object_list(rows)
+        hidden_row = rows[0]
 
-        assert isinstance(hidden_row, dict)
+        assert is_object_dict(hidden_row)
         assert "Іван Петренко" not in str(hidden_row["doctor_name"])
         assert "john@example.com" not in str(hidden_row["contact"])
         revealed = session.reveal_dict(hidden)
         assert revealed == original
 
-    def test_hide_model_request_masks_prompt_parts_and_system(self):
+    def test_hide_model_request_masks_prompt_parts_and_system(self) -> None:
         session = PiiSession(session_id="request-1")
         request = ModelRequest(
             system="Ти допомагаєш лікарю Іван Петренко",
@@ -139,7 +158,7 @@ class TestPiiDict:
         assert "Іван Петренко" in response
         assert "john@example.com" in response
 
-    def test_infra_keys_excluded(self):
+    def test_infra_keys_excluded(self) -> None:
         """__token__ and metadata must be preserved unchanged."""
         session = PiiSession(session_id="infra-1")
         token_obj = object()  # Simulates a ContextToken
@@ -152,7 +171,7 @@ class TestPiiDict:
         assert result["__token__"] is token_obj
         assert result["metadata"] == {"session_id": "s1"}
 
-    def test_non_serializable_values_excluded(self):
+    def test_non_serializable_values_excluded(self) -> None:
         """Non-JSON-serializable values (objects, sets) are preserved as-is."""
         session = PiiSession(session_id="non-serial-1")
         custom_obj = object()
@@ -161,12 +180,12 @@ class TestPiiDict:
         assert result["custom"] is custom_obj
         assert result["text"] == "hello"
 
-    def test_empty_dict_passthrough(self):
+    def test_empty_dict_passthrough(self) -> None:
         session = PiiSession(session_id="empty-1")
         assert session.hide_dict({}) == {}
         assert session.reveal_dict({}) == {}
 
-    def test_reveal_dict_infra_keys_excluded(self):
+    def test_reveal_dict_infra_keys_excluded(self) -> None:
         """reveal_dict also preserves infrastructure keys."""
         session = PiiSession(session_id="reveal-infra-1")
         token_obj = object()
@@ -176,7 +195,7 @@ class TestPiiDict:
 
 
 class TestPiiSessionLifecycle:
-    def test_destroy_clears_mappings(self):
+    def test_destroy_clears_mappings(self) -> None:
         session = PiiSession(session_id="lifecycle-1")
         # Create a mapping
         hidden = session.hide_text("john@example.com")
@@ -193,19 +212,12 @@ class TestPiiEncryptionFailClosed:
     def test_missing_cryptography_raises_without_dev_flag(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from contextunity.core.exceptions import ConfigurationError
-
         def _raise_import(*_args: object, **_kwargs: object) -> None:
             raise ImportError("no cryptography")
 
         monkeypatch.setattr(
             "contextunity.router.cortex.shadower.masking.encryption.EphemeralAES256Backend",
             _raise_import,
-        )
-        monkeypatch.setattr(
-            PiiSession,
-            "_allow_plaintext_pii",
-            staticmethod(lambda: False),
         )
 
         with pytest.raises(ConfigurationError, match="cryptography"):
@@ -221,11 +233,9 @@ class TestPiiEncryptionFailClosed:
             "contextunity.router.cortex.shadower.masking.encryption.EphemeralAES256Backend",
             _raise_import,
         )
-        monkeypatch.setattr(
-            PiiSession,
-            "_allow_plaintext_pii",
-            staticmethod(lambda: True),
-        )
-
+        set_core_config(RouterConfig.model_validate({"privacy": {"allow_plaintext_pii": True}}))
         session = PiiSession(session_id="dev-plain")
-        assert session._anonymizer is not None
+        assert session.hide_text("safe text") == "safe text"
+
+
+pytestmark = pytest.mark.ordinary

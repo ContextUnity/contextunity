@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from contextunity.router.cortex.services.cache import (
     make_query_cache_key,
     make_session_cache_key,
@@ -32,3 +34,6 @@ def test_query_and_settings_keys_parse() -> None:
 
     s = make_settings_cache_key("max_tokens", tenant_id="acme:x")
     assert parse_namespaced_cache_key(s, kind="settings") == ("acme:x", "max_tokens")
+
+
+pytestmark = pytest.mark.ordinary

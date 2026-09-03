@@ -1,204 +1,186 @@
-"""Depth-tier synapse injection tests."""
+"""Public memory and synapse injection depth contracts."""
+
+from __future__ import annotations
+
+from typing import Literal
 
 import pytest
 
+from contextunity.router.cortex.compiler import node_config, types
+from contextunity.router.cortex.compiler.memory_injection import config, graph
+from contextunity.router.cortex.compiler.platform_tools import brain
+
+type MemoryDepth = Literal["shallow", "standard", "deep", "research"]
+
+
+def graph_nodes() -> list[types.CompilerNodeSpec]:
+    return [{"name": "gen", "type": "llm", "config": {}}]
+
+
+def graph_edges() -> list[types.CompilerEdgeSpec]:
+    return [
+        {"from_node": "__start__", "to_node": "gen"},
+        {"from_node": "gen", "to_node": "__end__"},
+    ]
+
+
+def memory_manifest(memory: config.GraphMemoryConfig) -> types.ProjectManifest:
+    return {"config": {"memory": memory.model_dump(exclude_none=True)}}
+
+
+def named_node(nodes: list[types.CompilerNodeSpec], name: str) -> types.CompilerNodeSpec:
+    return next(node for node in nodes if node.get("name") == name)
+
+
+def injected_node_config(nodes: list[types.CompilerNodeSpec], name: str) -> node_config.NodeConfig:
+    return node_config.NodeConfig.model_validate(named_node(nodes, name).get("config"))
+
 
 class TestDepthTierSynapseInjection:
-    """deep/research depth tiers auto-inject a _memory_synapse_query node
-    chained after _memory_load, on a separate state key from facts/conversation_records."""
-
-    def _nodes_and_edges(self):
-        return (
-            [{"name": "gen", "type": "llm", "config": {}}],
-            [
-                {"from_node": "__start__", "to_node": "gen"},
-                {"from_node": "gen", "to_node": "__end__"},
-            ],
+    @pytest.mark.parametrize(
+        ("depth", "synapse_lookup_enabled"),
+        [
+            pytest.param("shallow", True, id="shallow-rollout-ignored"),
+            pytest.param("standard", True, id="standard-rollout-ignored"),
+            pytest.param("deep", False, id="deep-rollout-disabled"),
+        ],
+    )
+    def test_depth_and_rollout_denial_do_not_inject_synapse_node(
+        self, depth: MemoryDepth, synapse_lookup_enabled: bool
+    ) -> None:
+        memory = config.GraphMemoryConfig(inject=True, depth=depth)
+        new_nodes, _ = graph.inject_memory_nodes(
+            graph_nodes(),
+            graph_edges(),
+            memory_manifest(memory),
+            synapse_lookup_enabled=synapse_lookup_enabled,
         )
 
-    def test_shallow_depth_does_not_inject_synapse_node(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            inject_memory_nodes,
+        load_config = brain.BrainMemoryReadConfig.model_validate(
+            injected_node_config(new_nodes, "_memory_load").tool_config
+        )
+        assert load_config.search_depth == depth
+        assert "_memory_synapse_query" not in {node.get("name") for node in new_nodes}
+
+    def test_deep_depth_injects_synapse_node_with_limit_10(self) -> None:
+        new_nodes, _ = graph.inject_memory_nodes(
+            graph_nodes(),
+            graph_edges(),
+            memory_manifest(config.GraphMemoryConfig(inject=True, depth="deep")),
+            synapse_lookup_enabled=True,
         )
 
-        nodes, edges = self._nodes_and_edges()
-        graph_config = {"config": {"memory": {"inject": True, "depth": "shallow"}}}
+        synapse_node = named_node(new_nodes, "_memory_synapse_query")
+        synapse_config = brain.BrainSynapseQueryConfig.model_validate(
+            injected_node_config(new_nodes, "_memory_synapse_query").tool_config
+        )
+        assert synapse_node.get("type") == "tool"
+        assert synapse_node.get("tool_binding") == "brain_synapse_query"
+        assert (
+            injected_node_config(new_nodes, "_memory_synapse_query").state_output_key
+            == "memory_synapses"
+        )
+        assert synapse_config.limit == 10
 
-        new_nodes, _ = inject_memory_nodes(nodes, edges, graph_config, synapse_lookup_enabled=True)
-        assert not any(n["name"] == "_memory_synapse_query" for n in new_nodes)
-
-    def test_standard_depth_does_not_inject_synapse_node(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            inject_memory_nodes,
+    def test_research_depth_injects_synapse_node_with_limit_25(self) -> None:
+        new_nodes, _ = graph.inject_memory_nodes(
+            graph_nodes(),
+            graph_edges(),
+            memory_manifest(config.GraphMemoryConfig(inject=True, depth="research")),
+            synapse_lookup_enabled=True,
         )
 
-        nodes, edges = self._nodes_and_edges()
-        graph_config = {"config": {"memory": {"inject": True, "depth": "standard"}}}
+        synapse_config = brain.BrainSynapseQueryConfig.model_validate(
+            injected_node_config(new_nodes, "_memory_synapse_query").tool_config
+        )
+        assert synapse_config.limit == 25
 
-        new_nodes, _ = inject_memory_nodes(nodes, edges, graph_config)
-        assert not any(n["name"] == "_memory_synapse_query" for n in new_nodes)
-
-    def test_deep_depth_without_rollout_flag_does_not_inject_synapse_node(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            inject_memory_nodes,
+    def test_synapse_node_chained_after_memory_load(self) -> None:
+        _, new_edges = graph.inject_memory_nodes(
+            graph_nodes(),
+            graph_edges(),
+            memory_manifest(config.GraphMemoryConfig(inject=True, depth="deep")),
+            synapse_lookup_enabled=True,
         )
 
-        nodes, edges = self._nodes_and_edges()
-        graph_config = {"config": {"memory": {"inject": True, "depth": "deep"}}}
-
-        new_nodes, _ = inject_memory_nodes(nodes, edges, graph_config)
-        assert not any(n["name"] == "_memory_synapse_query" for n in new_nodes)
-
-    def test_deep_depth_injects_synapse_node_with_limit_10(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            inject_memory_nodes,
-        )
-
-        nodes, edges = self._nodes_and_edges()
-        graph_config = {"config": {"memory": {"inject": True, "depth": "deep"}}}
-
-        new_nodes, _ = inject_memory_nodes(nodes, edges, graph_config, synapse_lookup_enabled=True)
-
-        synapse_node = next(n for n in new_nodes if n["name"] == "_memory_synapse_query")
-        assert synapse_node["type"] == "tool"
-        assert synapse_node["tool_binding"] == "brain_synapse_query"
-        assert synapse_node["config"]["state_output_key"] == "memory_synapses"
-        assert synapse_node["config"]["tool_config"]["limit"] == 10
-
-    def test_research_depth_injects_synapse_node_with_limit_25(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            inject_memory_nodes,
-        )
-
-        nodes, edges = self._nodes_and_edges()
-        graph_config = {"config": {"memory": {"inject": True, "depth": "research"}}}
-
-        new_nodes, _ = inject_memory_nodes(nodes, edges, graph_config, synapse_lookup_enabled=True)
-
-        synapse_node = next(n for n in new_nodes if n["name"] == "_memory_synapse_query")
-        assert synapse_node["config"]["tool_config"]["limit"] == 25
-
-    def test_synapse_node_chained_after_memory_load(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            inject_memory_nodes,
-        )
-
-        nodes, edges = self._nodes_and_edges()
-        graph_config = {"config": {"memory": {"inject": True, "depth": "deep"}}}
-
-        _, new_edges = inject_memory_nodes(nodes, edges, graph_config, synapse_lookup_enabled=True)
-
-        start_edges = [e for e in new_edges if e.get("from_node") == "__start__"]
-        assert start_edges[0]["to_node"] == "_memory_load"
-
-        load_edges = [e for e in new_edges if e.get("from_node") == "_memory_load"]
-        assert len(load_edges) == 1
-        assert load_edges[0]["to_node"] == "_memory_synapse_query"
-
-        synapse_edges = [e for e in new_edges if e.get("from_node") == "_memory_synapse_query"]
-        assert len(synapse_edges) == 1
-        assert synapse_edges[0]["to_node"] == "gen"
-
-    def test_synapse_filter_overrides_propagate(self):
-        from contextunity.router.cortex.compiler.memory_injection import (
-            inject_memory_nodes,
-        )
-
-        nodes, edges = self._nodes_and_edges()
-        graph_config = {
-            "config": {
-                "memory": {
-                    "inject": True,
-                    "depth": "deep",
-                    "synapse_min_q": 0.85,
-                    "synapse_node_role": "worker",
-                    "synapse_action_type": "tool_call",
-                    "synapse_scope_path": "acme.support",
-                }
-            }
-        }
-
-        new_nodes, _ = inject_memory_nodes(nodes, edges, graph_config, synapse_lookup_enabled=True)
-
-        synapse_node = next(n for n in new_nodes if n["name"] == "_memory_synapse_query")
-        tool_cfg = synapse_node["config"]["tool_config"]
-        assert tool_cfg["min_q"] == 0.85
-        assert tool_cfg["node_role"] == "worker"
-        assert tool_cfg["action_type"] == "tool_call"
-        assert tool_cfg["scope_path"] == "acme.support"
-
-    def test_synapse_scope_path_does_not_leak_into_memory_load(self):
-        """synapse_scope_path filters only _memory_synapse_query, never BrainCell reads."""
-        from contextunity.router.cortex.compiler.memory_injection import (
-            inject_memory_nodes,
-        )
-        from contextunity.router.cortex.compiler.platform_tools.brain import (
-            BrainMemoryReadConfig,
-        )
-
-        nodes, edges = self._nodes_and_edges()
-        graph_config = {
-            "config": {
-                "memory": {
-                    "inject": True,
-                    "depth": "deep",
-                    "synapse_scope_path": "acme.synapses.only",
-                }
-            }
-        }
-
-        new_nodes, _ = inject_memory_nodes(nodes, edges, graph_config, synapse_lookup_enabled=True)
-
-        load_node = next(n for n in new_nodes if n["name"] == "_memory_load")
-        load_cfg = load_node["config"]["tool_config"]
-        assert "scope_path" not in load_cfg
-        BrainMemoryReadConfig(**load_cfg)
-
-        synapse_node = next(n for n in new_nodes if n["name"] == "_memory_synapse_query")
-        synapse_cfg = synapse_node["config"]["tool_config"]
-        assert synapse_cfg["scope_path"] == "acme.synapses.only"
-
-    def test_cell_scope_and_synapse_scope_are_independent(self):
-        """scope_path (cells) and synapse_scope_path (synapses) must not cross-apply."""
-        from contextunity.router.cortex.compiler.memory_injection import (
-            inject_memory_nodes,
-        )
-
-        nodes, edges = self._nodes_and_edges()
-        graph_config = {
-            "config": {
-                "memory": {
-                    "inject": True,
-                    "depth": "deep",
-                    "scope_path": "acme.cells",
-                    "synapse_scope_path": "acme.synapses",
-                }
-            }
-        }
-
-        new_nodes, _ = inject_memory_nodes(nodes, edges, graph_config, synapse_lookup_enabled=True)
-
-        load_cfg = next(n for n in new_nodes if n["name"] == "_memory_load")["config"][
-            "tool_config"
+        assert new_edges == [
+            {"from_node": "__start__", "to_node": "_memory_load"},
+            {"from_node": "_memory_save", "to_node": "__end__"},
+            {"from_node": "_memory_load", "to_node": "_memory_synapse_query"},
+            {"from_node": "_memory_synapse_query", "to_node": "gen"},
+            {"from_node": "gen", "to_node": "_memory_save"},
         ]
-        synapse_cfg = next(n for n in new_nodes if n["name"] == "_memory_synapse_query")["config"][
-            "tool_config"
-        ]
-        assert load_cfg["scope_path"] == "acme.cells"
-        assert synapse_cfg["scope_path"] == "acme.synapses"
 
-    def test_invalid_synapse_min_q_raises_validation_error(self):
-        from contextunity.core.exceptions import ConfigurationError
-
-        from contextunity.router.cortex.compiler.memory_injection import (
-            inject_memory_nodes,
+    @pytest.mark.parametrize(
+        ("memory", "expected_load_scope", "expected_synapse"),
+        [
+            pytest.param(
+                config.GraphMemoryConfig(
+                    inject=True,
+                    depth="deep",
+                    synapse_min_q=0.85,
+                    synapse_node_role="worker",
+                    synapse_action_type="tool_call",
+                    synapse_scope_path="acme.support",
+                ),
+                None,
+                brain.BrainSynapseQueryConfig(
+                    limit=10,
+                    min_q=0.85,
+                    node_role="worker",
+                    action_type="tool_call",
+                    scope_path="acme.support",
+                ),
+                id="filter-overrides",
+            ),
+            pytest.param(
+                config.GraphMemoryConfig(
+                    inject=True, depth="deep", synapse_scope_path="acme.synapses.only"
+                ),
+                None,
+                brain.BrainSynapseQueryConfig(limit=10, scope_path="acme.synapses.only"),
+                id="synapse-scope-no-memory-leak",
+            ),
+            pytest.param(
+                config.GraphMemoryConfig(
+                    inject=True,
+                    depth="deep",
+                    scope_path="acme.cells",
+                    synapse_scope_path="acme.synapses",
+                ),
+                "acme.cells",
+                brain.BrainSynapseQueryConfig(limit=10, scope_path="acme.synapses"),
+                id="cell-and-synapse-scope-isolation",
+            ),
+        ],
+    )
+    def test_synapse_filters_and_scopes_stay_at_their_public_boundaries(
+        self,
+        memory: config.GraphMemoryConfig,
+        expected_load_scope: str | None,
+        expected_synapse: brain.BrainSynapseQueryConfig,
+    ) -> None:
+        new_nodes, _ = graph.inject_memory_nodes(
+            graph_nodes(),
+            graph_edges(),
+            memory_manifest(memory),
+            synapse_lookup_enabled=True,
         )
 
-        nodes, edges = self._nodes_and_edges()
-        graph_config = {
-            "config": {"memory": {"inject": True, "depth": "deep", "synapse_min_q": 1.5}}
-        }
+        load_config = brain.BrainMemoryReadConfig.model_validate(
+            injected_node_config(new_nodes, "_memory_load").tool_config
+        )
+        synapse_config = brain.BrainSynapseQueryConfig.model_validate(
+            injected_node_config(new_nodes, "_memory_synapse_query").tool_config
+        )
+        assert load_config.scope_path == expected_load_scope
+        assert synapse_config == expected_synapse
 
-        # resolve_graph_memory_settings fail-closes as ConfigurationError
-        with pytest.raises(ConfigurationError, match="Invalid memory config"):
-            inject_memory_nodes(nodes, edges, graph_config, synapse_lookup_enabled=True)
+    def test_invalid_synapse_min_q_raises_validation_error(self) -> None:
+        with pytest.raises(ValueError):
+            config.GraphMemoryConfig.model_validate(
+                {"inject": True, "depth": "deep", "synapse_min_q": 1.5}
+            )
+
+
+pytestmark = pytest.mark.ordinary

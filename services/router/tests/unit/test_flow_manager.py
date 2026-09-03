@@ -63,3 +63,6 @@ async def test_flow_manager_passes_logic_params_via_configure():
         await manager.run(flow, token=token)
 
     assert captured["params"] == {"max_phrases": 3}
+
+
+pytestmark = pytest.mark.ordinary

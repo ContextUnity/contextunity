@@ -1,327 +1,418 @@
-"""Behavioral tests for dispatcher_agent.nodes.security — security_guard_node.
-
-Tests cover:
-  - No tool calls → empty return
-  - Unknown tool → blocked with tool_not_found
-  - Denied tool → blocked with tool_denied
-  - Token permission denied → blocked with permission_denied
-  - State-level whitelist enforcement (with * wildcard)
-  - Allowed tool passes through
-  - Multiple tool calls with mixed blocking
-  - Security flags accumulation
-"""
+"""Public DispatcherService security contracts for direct node execution."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-from unittest.mock import patch
+from collections.abc import Generator
+from typing import TYPE_CHECKING
 
 import pytest
-from contextunity.core.tokens import ContextToken
+from contextunity.core import (
+    ContextToken,
+    ContextUnit,
+    ProjectBound,
+    contextunit_pb2,
+    create_grpc_metadata_with_token,
+    get_signing_backend,
+)
+from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
+from grpc.aio import Metadata
+from unit.runtime_evidence_server_support import (
+    GRAPH_KEY,
+    NODE_NAME,
+    PROJECT_ID,
+    TENANT_ID,
+    RuntimeEvidenceContext,
+    RuntimeEvidenceGraph,
+    RuntimeEvidenceTerminalCapture,
+    create_runtime_evidence_server,
+    runtime_evidence_registration_bundle,
+)
 
-from contextunity.router.cortex.dispatcher_agent.nodes.security import security_guard_node
-from contextunity.router.cortex.dispatcher_agent.routing import should_execute_tools
+from contextunity.router.service.execution_ports import DispatcherExecutionPorts
+from contextunity.router.service.mixins.execution.types import ProjectGraphMap, ResolvedGraph
+from contextunity.router.service.payloads import ExecuteNodePayload
 
-# ── Helpers ───────────────────────────────────────────────────────────────
-
-
-def _make_tool(name: str) -> SimpleNamespace:
-    return SimpleNamespace(name=name)
+if TYPE_CHECKING:
+    from contextunity.core.sdk.models import SecurityScopes
 
 
-def _make_message(tool_calls: list[dict] | None = None) -> SimpleNamespace:
-    msg = SimpleNamespace()
-    msg.tool_calls = tool_calls or []
-    return msg
+@pytest.fixture(autouse=True)
+def _configured_signing_backend() -> Generator[None, None, None]:
+    set_signing_backend(HmacBackend(PROJECT_ID, "bootstrap-secret"))
+    try:
+        yield
+    finally:
+        reset_signing_backend()
 
 
-def _make_state(
-    tool_calls: list[dict] | None = None,
+_ = _configured_signing_backend
+
+
+def _ports(
     *,
-    token: ContextToken | None = None,
-    allowed_tools: list[str] | None = None,
-    denied_tools: list[str] | None = None,
-    security_flags: list | None = None,
-) -> dict:
-    state = {
-        "messages": [_make_message(tool_calls)],
-        "allowed_tools": ["*"] if allowed_tools is None else allowed_tools,
-        "denied_tools": denied_tools or [],
-    }
-    if token is not None:
-        state["access_token"] = token
-    if security_flags is not None:
-        state["security_flags"] = security_flags
-    return state
+    graph_id: str,
+    graph: RuntimeEvidenceGraph,
+    terminal_capture: RuntimeEvidenceTerminalCapture,
+    production_resolver: bool = False,
+    resolution_calls: list[str] | None = None,
+) -> DispatcherExecutionPorts:
+    from contextunity.router.service.execution_ports import default_dispatcher_execution_ports
+
+    def resolve(graph_name: str, tenant_id: str, project_graphs: ProjectGraphMap) -> ResolvedGraph:
+        _ = graph_name, tenant_id, project_graphs
+        if resolution_calls is not None:
+            resolution_calls.append(graph_name)
+        return ResolvedGraph(graph_id, graph)
+
+    defaults = default_dispatcher_execution_ports()
+    return DispatcherExecutionPorts(
+        access=defaults.access,
+        resolve_graph=defaults.resolve_graph if production_resolver else resolve,
+        terminal_writer=terminal_capture.write,
+    )
 
 
-AVAILABLE_TOOLS = [_make_tool("search"), _make_tool("calculator"), _make_tool("sql_query")]
+async def _server(
+    *,
+    project_id: str = PROJECT_ID,
+    tenant_id: str = TENANT_ID,
+    callbacks: tuple[str, ...] = (NODE_NAME,),
+    production_resolver: bool = False,
+    resolution_calls: list[str] | None = None,
+    resolved_graph_id: str | None = None,
+):
+    graph_id = resolved_graph_id or f"project:{project_id}:{GRAPH_KEY}"
+    set_signing_backend(HmacBackend(project_id, "bootstrap-secret"))
+    terminal_capture = RuntimeEvidenceTerminalCapture()
+    graph = RuntimeEvidenceGraph((NODE_NAME,))
+    registration_token = ContextToken(
+        token_id=f"registration:{project_id}",
+        user_id="user-123",
+        permissions=(f"tools:register:{project_id}",),
+        project_binding=ProjectBound(project_id),
+        allowed_tenants=(tenant_id,),
+    )
+    metadata = Metadata(
+        *create_grpc_metadata_with_token(registration_token, backend=get_signing_backend())
+    )
+    server = await create_runtime_evidence_server(
+        RuntimeEvidenceContext(metadata),
+        execution_ports=_ports(
+            graph_id=graph_id,
+            graph=graph,
+            terminal_capture=terminal_capture,
+            production_resolver=production_resolver,
+            resolution_calls=resolution_calls,
+        ),
+        registration_bundle=runtime_evidence_registration_bundle(
+            project_id=project_id,
+            tenant_id=tenant_id,
+            callbacks=callbacks,
+        ),
+    )
+    return server, graph, terminal_capture
 
 
-# ── Tests ─────────────────────────────────────────────────────────────────
+def _request(
+    node_name: str = NODE_NAME,
+    *,
+    project_id: str = PROJECT_ID,
+    graph_name: str | None = None,
+    security: "SecurityScopes | None" = None,
+) -> contextunit_pb2.ContextUnit:
+    from contextunity.core.sdk.models import SecurityScopes
+
+    return ContextUnit(
+        payload=ExecuteNodePayload(
+            graph_name=graph_name or f"project:{project_id}:{GRAPH_KEY}",
+            node_name=node_name,
+            state={"request": "node"},
+        ).model_dump(),
+        security=SecurityScopes() if security is None else security,
+    ).to_protobuf(contextunit_pb2)
 
 
-class TestSecurityGuardNode:
-    """Behavioral tests for security_guard_node."""
+async def _execute_with_token(
+    server: object,
+    request: contextunit_pb2.ContextUnit,
+    token: ContextToken,
+) -> tuple[contextunit_pb2.ContextUnit, RuntimeEvidenceContext]:
+    from contextunity.core.authz.context import (
+        VerifiedAuthContext,
+        reset_auth_context,
+        set_auth_context,
+    )
 
-    @pytest.mark.asyncio
-    async def test_no_tool_calls_returns_empty(self):
-        """Message without tool_calls returns empty dict."""
-        state = _make_state(tool_calls=[])
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
-        assert result == {}
+    from contextunity.router.service.dispatcher_service import DispatcherService
 
-    @pytest.mark.asyncio
-    async def test_unknown_tool_is_blocked(self):
-        """Tool not in available_tools is blocked with tool_not_found."""
-        state = _make_state([{"name": "nonexistent_tool", "id": "call-1"}])
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+    context = RuntimeEvidenceContext()
+    assert isinstance(server, DispatcherService)
+    set_auth_context(VerifiedAuthContext.from_token(token, "test-token"))
+    try:
+        response = await server.ExecuteNode(request, context)
+    finally:
+        reset_auth_context()
+    return response, context
 
-        assert "messages" in result
-        assert len(result["messages"]) == 1
-        assert "not available" in result["messages"][0].content
-        flags = result.get("security_flags", [])
-        assert any(f["event"] == "tool_not_found" for f in flags)
 
-    @pytest.mark.asyncio
-    async def test_denied_tool_is_blocked(self):
-        """Tool in denied_tools list is blocked with tool_denied."""
-        state = _make_state(
-            [{"name": "search", "id": "call-1"}],
-            denied_tools=["search"],
-        )
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+@pytest.mark.asyncio
+async def test_execute_node_accepts_registered_project_and_tenant():
+    resolution_calls: list[str] = []
+    server, graph, terminal_capture = await _server(
+        resolution_calls=resolution_calls, project_id="project-acme", tenant_id="tenant-acme"
+    )
 
-        assert "messages" in result
-        assert "denied" in result["messages"][0].content.lower()
-        flags = result.get("security_flags", [])
-        assert any(f["event"] == "tool_denied" for f in flags)
+    response, context = await _execute_with_token(
+        server,
+        _request(project_id="project-acme"),
+        ContextToken(
+            token_id="accepted",
+            user_id="user-123",
+            project_binding=ProjectBound("project-acme"),
+            permissions=("router:execute_node",),
+            allowed_tenants=("tenant-acme",),
+        ),
+    )
 
-    @pytest.mark.asyncio
-    async def test_token_permission_denied(self):
-        """Tool denied by token permissions is blocked."""
-        token = ContextToken(
-            token_id="test-guard",
-            user_id="user-1",
-            permissions=("tool:calculator",),  # No tool:search
-        )
-        state = _make_state(
-            [{"name": "search", "id": "call-1"}],
-            token=token,
-        )
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+    assert context.code_value is None
+    assert response.payload["node_name"] == NODE_NAME
+    assert response.payload["output"] == {"answer": "node-ok"}
+    assert len(terminal_capture.snapshots) == 1
+    assert graph.invocation_count == 1
+    assert terminal_capture.snapshots[0].identity.graph_id == "project:project-acme:graph-1"
+    assert resolution_calls == ["project:project-acme:graph-1"]
 
-        assert "messages" in result
-        flags = result.get("security_flags", [])
-        assert any(f["event"] == "permission_denied" for f in flags)
 
-    @pytest.mark.asyncio
-    async def test_token_grants_access(self):
-        """Tool allowed by token permissions passes through."""
-        token = ContextToken(
-            token_id="test-guard",
-            user_id="user-1",
-            permissions=("tool:search", "tool:search:execute"),
-        )
-        state = _make_state(
-            [{"name": "search", "id": "call-1"}],
-            token=token,
-        )
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+@pytest.mark.asyncio
+async def test_execute_node_denies_unregistered_callback_without_terminal_mutation():
+    resolution_calls: list[str] = []
+    server, graph, terminal_capture = await _server(callbacks=(), resolution_calls=resolution_calls)
 
-        # No blocked messages — tool was allowed
-        assert "messages" not in result or not result.get("messages")
+    response, context = await _execute_with_token(
+        server,
+        _request(),
+        ContextToken(
+            token_id="callback",
+            project_binding=ProjectBound(PROJECT_ID),
+            permissions=("router:execute_node",),
+            allowed_tenants=(TENANT_ID,),
+        ),
+    )
 
-    @pytest.mark.asyncio
-    async def test_whitelist_blocks_unlisted_tool(self):
-        """State-level allowed_tools blocks tools not in list (no token)."""
-        state = _make_state(
-            [{"name": "search", "id": "call-1"}],
-            allowed_tools=["calculator"],
-        )
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+    assert context.code_value is not None and context.code_value.name == "PERMISSION_DENIED"
+    assert context.details_value == "[SECURITY_ERROR] Security request denied"
+    assert response.payload["error_type"] == "permission_denied"
+    assert "output" not in response.payload
+    assert terminal_capture.snapshots == []
+    assert graph.invocation_count == 0
+    assert resolution_calls == []
 
-        assert "messages" in result
-        flags = result.get("security_flags", [])
-        assert any(f["event"] == "permission_denied" for f in flags)
 
-    @pytest.mark.asyncio
-    async def test_whitelist_wildcard_allows_all(self):
-        """allowed_tools=['*'] allows all tools when token grants access."""
-        token = ContextToken(
-            token_id="test-guard",
-            user_id="user-1",
-            permissions=("tool:search", "tool:search:execute"),
-        )
-        state = _make_state(
-            [{"name": "search", "id": "call-1"}],
-            allowed_tools=["*"],
-            token=token,
-        )
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+@pytest.mark.asyncio
+async def test_execute_node_denies_missing_permission_without_terminal_mutation():
+    resolution_calls: list[str] = []
+    server, graph, terminal_capture = await _server(resolution_calls=resolution_calls)
 
-        assert "messages" not in result or not result.get("messages")
+    response, context = await _execute_with_token(
+        server, _request(), ContextToken(token_id="denied", allowed_tenants=(TENANT_ID,))
+    )
 
-    @pytest.mark.asyncio
-    async def test_multiple_calls_partial_blocking(self):
-        """Mixed tool calls: one allowed, one denied."""
-        token = ContextToken(
-            token_id="test-guard",
-            user_id="user-1",
-            permissions=("tool:search", "tool:search:execute"),
-        )
-        state = _make_state(
-            [
-                {"name": "search", "id": "call-1"},
-                {"name": "nonexistent", "id": "call-2"},
-            ],
-            token=token,
-        )
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+    assert context.code_value is not None and context.code_value.name == "PERMISSION_DENIED"
+    assert context.details_value == "[SECURITY_ERROR] Security request denied"
+    assert response.payload["error_type"] == "permission_denied"
+    assert terminal_capture.snapshots == []
+    assert graph.invocation_count == 0
+    assert resolution_calls == []
 
-        # Only nonexistent is blocked
-        assert "messages" in result
-        assert len(result["messages"]) == 1
-        assert "nonexistent" in result["messages"][0].content
 
-    @pytest.mark.asyncio
-    async def test_security_flags_accumulate(self):
-        """Existing security_flags are preserved and new ones appended."""
-        existing_flag = {"event": "previous_event", "tool": "old"}
-        state = _make_state(
-            [{"name": "unknown_tool", "id": "call-1"}],
-            security_flags=[existing_flag],
-        )
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+@pytest.mark.asyncio
+async def test_execute_node_denies_missing_auth_context_without_terminal_mutation():
+    from contextunity.core.authz.context import reset_auth_context
 
-        flags = result.get("security_flags", [])
-        assert len(flags) >= 2
-        assert existing_flag in flags
+    resolution_calls: list[str] = []
+    server, graph, terminal_capture = await _server(resolution_calls=resolution_calls)
+    reset_auth_context()
+    context = RuntimeEvidenceContext()
 
-    @pytest.mark.asyncio
-    async def test_tool_call_without_name_blocked(self):
-        """Tool call with no 'name' or 'tool' key is blocked fail-closed."""
-        state = _make_state([{"id": "call-no-name"}])
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
-        assert "messages" in result
-        assert any("unknown" in msg.content for msg in result["messages"])
+    response = await server.ExecuteNode(_request(), context)
 
-    @pytest.mark.asyncio
-    async def test_malformed_tool_arguments_are_blocked_before_toolnode(self):
-        """Invalid model args must not be repaired or routed to ToolNode."""
-        token = ContextToken(
-            token_id="test-guard",
-            user_id="user-1",
-            permissions=("tool:search", "tool:search:execute"),
-        )
-        state = _make_state(
-            [{"name": "search", "args": "not-an-object", "id": "call-malformed"}],
-            token=token,
-        )
-        state["iteration"] = 1
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+    assert context.code_value is not None and context.code_value.name == "PERMISSION_DENIED"
+    assert context.details_value == "[SECURITY_ERROR] Security request denied"
+    assert response.payload["error_type"] == "permission_denied"
+    assert terminal_capture.snapshots == []
+    assert graph.invocation_count == 0
+    assert resolution_calls == []
 
-        assert any("arguments are malformed" in message.content for message in result["messages"])
-        assert any(flag["event"] == "malformed_tool_call" for flag in result["security_flags"])
-        assert should_execute_tools({**state, **result}) == "blocked"
 
-    @pytest.mark.asyncio
-    async def test_tool_call_uses_tool_key_fallback(self):
-        """Tool call with 'tool' key (no 'name') is resolved correctly."""
-        state = _make_state([{"tool": "nonexistent_tool", "id": "call-fb"}])
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+@pytest.mark.asyncio
+async def test_execute_node_denies_expired_token_without_terminal_mutation():
+    resolution_calls: list[str] = []
+    server, graph, terminal_capture = await _server(resolution_calls=resolution_calls)
 
-        assert "messages" in result
-        flags = result.get("security_flags", [])
-        assert any(f["event"] == "tool_not_found" for f in flags)
+    response, context = await _execute_with_token(
+        server,
+        _request(),
+        ContextToken(
+            token_id="expired",
+            permissions=("router:execute_node",),
+            allowed_tenants=(TENANT_ID,),
+            exp_unix=0.0,
+        ),
+    )
 
-    @pytest.mark.asyncio
-    async def test_blocked_call_has_tool_call_id(self):
-        """Blocked tool calls carry the original tool_call_id for ToolMessage routing."""
-        state = _make_state([{"name": "unknown_tool", "id": "call-42"}])
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+    assert context.code_value is not None and context.code_value.name == "PERMISSION_DENIED"
+    assert context.details_value == "[SECURITY_ERROR] Security request denied"
+    assert response.payload["error_type"] == "permission_denied"
+    assert terminal_capture.snapshots == []
+    assert graph.invocation_count == 0
+    assert resolution_calls == []
 
-        assert result["messages"][0].tool_call_id == "call-42"
 
-    @pytest.mark.asyncio
-    async def test_security_flags_have_tool_key(self):
-        """Security flags include 'tool' key with the tool name."""
-        state = _make_state([{"name": "phantom", "id": "call-x"}])
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+@pytest.mark.asyncio
+async def test_execute_node_denies_unit_scope_without_terminal_mutation():
+    from contextunity.core.sdk.models import SecurityScopes
 
-        flags = result.get("security_flags", [])
-        assert len(flags) >= 1
-        assert flags[-1]["tool"] == "phantom"
+    resolution_calls: list[str] = []
+    server, graph, terminal_capture = await _server(resolution_calls=resolution_calls)
 
-    @pytest.mark.asyncio
-    async def test_no_token_blocks_known_tool(self):
-        """Known tool without token is blocked (token required for execution)."""
-        state = _make_state([{"name": "search", "id": "call-1"}])
-        with patch(
-            "contextunity.router.modules.tools.discover_all_tools",
-            return_value=AVAILABLE_TOOLS,
-        ):
-            result = await security_guard_node(state, {})
+    response, context = await _execute_with_token(
+        server,
+        _request(security=SecurityScopes(read=["unit:read"])),
+        ContextToken(
+            token_id="scope-denied",
+            permissions=("router:execute_node",),
+            allowed_tenants=(TENANT_ID,),
+        ),
+    )
 
-        blocked = result.get("messages", [])
-        assert len(blocked) >= 1
-        flags = result.get("security_flags", [])
-        assert any(
-            f.get("event") == "permission_denied" and f.get("tool") == "search" for f in flags
-        )
+    assert context.code_value is not None and context.code_value.name == "PERMISSION_DENIED"
+    assert context.details_value == "[SECURITY_ERROR] Security request denied"
+    assert response.payload["error_type"] == "permission_denied"
+    assert terminal_capture.snapshots == []
+    assert graph.invocation_count == 0
+    assert resolution_calls == []
+
+
+@pytest.mark.asyncio
+async def test_execute_node_denies_tenant_mismatched_graph_without_mutation():
+    resolution_calls: list[str] = []
+    server, graph, terminal_capture = await _server(resolution_calls=resolution_calls)
+
+    response, context = await _execute_with_token(
+        server,
+        _request(),
+        ContextToken(
+            token_id="tenant-mismatch",
+            project_binding=ProjectBound(PROJECT_ID),
+            permissions=("router:execute_node",),
+            allowed_tenants=("tenant-other",),
+        ),
+    )
+
+    assert context.code_value is not None and context.code_value.name == "PERMISSION_DENIED"
+    assert context.details_value == "[SECURITY_ERROR] Security request denied"
+    assert response.payload["error_type"] == "permission_denied"
+    assert terminal_capture.snapshots == []
+    assert graph.invocation_count == 0
+    assert resolution_calls == []
+
+
+@pytest.mark.asyncio
+async def test_execute_node_denies_missing_project_binding_before_graph_lookup():
+    resolution_calls: list[str] = []
+    server, graph, terminal_capture = await _server(resolution_calls=resolution_calls)
+
+    response, context = await _execute_with_token(
+        server,
+        _request(),
+        ContextToken(
+            token_id="missing-project-binding",
+            permissions=("router:execute_node",),
+            allowed_tenants=(TENANT_ID,),
+        ),
+    )
+
+    assert context.code_value is not None and context.code_value.name == "PERMISSION_DENIED"
+    assert context.details_value == "[SECURITY_ERROR] Security request denied"
+    assert response.payload["error_type"] == "permission_denied"
+    assert terminal_capture.snapshots == []
+    assert graph.invocation_count == 0
+    assert resolution_calls == []
+
+
+@pytest.mark.asyncio
+async def test_execute_node_denies_unqualified_graph_selector_before_graph_lookup():
+    resolution_calls: list[str] = []
+    server, graph, terminal_capture = await _server(resolution_calls=resolution_calls)
+
+    response, context = await _execute_with_token(
+        server,
+        _request(graph_name=GRAPH_KEY),
+        ContextToken(
+            token_id="unqualified-graph",
+            project_binding=ProjectBound(PROJECT_ID),
+            permissions=("router:execute_node",),
+            allowed_tenants=(TENANT_ID,),
+        ),
+    )
+
+    assert context.code_value is not None and context.code_value.name == "PERMISSION_DENIED"
+    assert context.details_value == "[SECURITY_ERROR] Security request denied"
+    assert response.payload["error_type"] == "permission_denied"
+    assert terminal_capture.snapshots == []
+    assert graph.invocation_count == 0
+    assert resolution_calls == []
+
+
+@pytest.mark.asyncio
+async def test_execute_node_denies_unregistered_graph_key_before_graph_lookup():
+    resolution_calls: list[str] = []
+    server, graph, terminal_capture = await _server(resolution_calls=resolution_calls)
+
+    response, context = await _execute_with_token(
+        server,
+        _request(graph_name=f"project:{PROJECT_ID}:unregistered"),
+        ContextToken(
+            token_id="unregistered-graph-key",
+            project_binding=ProjectBound(PROJECT_ID),
+            permissions=("router:execute_node",),
+            allowed_tenants=(TENANT_ID,),
+        ),
+    )
+
+    assert context.code_value is not None and context.code_value.name == "PERMISSION_DENIED"
+    assert context.details_value == "[SECURITY_ERROR] Security request denied"
+    assert response.payload["error_type"] == "permission_denied"
+    assert terminal_capture.snapshots == []
+    assert graph.invocation_count == 0
+    assert resolution_calls == []
+
+
+@pytest.mark.asyncio
+async def test_execute_node_denies_resolved_graph_outside_authorized_scope():
+    resolution_calls: list[str] = []
+    server, graph, terminal_capture = await _server(
+        resolution_calls=resolution_calls,
+        resolved_graph_id=f"project:other-project:{GRAPH_KEY}",
+    )
+
+    response, context = await _execute_with_token(
+        server,
+        _request(),
+        ContextToken(
+            token_id="wrong-resolved-project",
+            project_binding=ProjectBound(PROJECT_ID),
+            permissions=("router:execute_node",),
+            allowed_tenants=(TENANT_ID,),
+        ),
+    )
+
+    assert context.code_value is not None and context.code_value.name == "PERMISSION_DENIED"
+    assert context.details_value == "[SECURITY_ERROR] Security request denied"
+    assert response.payload["error_type"] == "permission_denied"
+    assert terminal_capture.snapshots == []
+    assert graph.invocation_count == 0
+    assert resolution_calls == [f"project:{PROJECT_ID}:{GRAPH_KEY}"]
+
+
+pytestmark = pytest.mark.ordinary

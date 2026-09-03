@@ -59,3 +59,6 @@ async def test_reserved_scope_is_skipped_before_model_or_storage_access(tenant_i
         policy=policy,
     )
     assert result == {"accepted": 0, "skipped": True, "reason": "reserved_tenant_forbidden"}
+
+
+pytestmark = pytest.mark.ordinary

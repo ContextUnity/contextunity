@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
+
+from .cost_aware_selection_support import CATALOG_PATH
 from .cost_aware_selection_support import (
-    CATALOG_PATH,
-)
-from .cost_aware_selection_support import (
-    _clear_catalog_and_config as _clear_catalog_and_config,
+    reset_catalog_and_config as reset_catalog_and_config,
 )
 
 
@@ -151,3 +151,6 @@ def test_unknown_task_type_denied_without_feature_pin() -> None:
         policy_class="standard",
     )
     assert catalog_allows_task(pinned, "totally_unknown_task") is True
+
+
+pytestmark = pytest.mark.ordinary

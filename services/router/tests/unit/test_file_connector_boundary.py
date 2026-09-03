@@ -1,69 +1,80 @@
-"""Path-boundary tests for FileConnector.
-
-Pins the contract: the scan never reads outside allowed_root — neither via a
-root that escapes the boundary nor via symlinks resolving outside the tree.
-"""
+"""Public filesystem-boundary contracts for ``FileConnector``."""
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Literal
+
 import pytest
 from contextunity.core.exceptions import SecurityError
+from contextunity.core.sdk.contextunit import ContextUnit
 
 from contextunity.router.modules.connectors.file import FileConnector
 
 
-async def _collect_paths(connector: FileConnector) -> list[str]:
-    return [str(unit.payload["path"]) async for unit in connector.connect()]
+async def _collect_units(connector: FileConnector) -> list[ContextUnit]:
+    return [unit async for unit in connector.connect()]
 
 
 @pytest.mark.asyncio
-async def test_files_inside_root_are_yielded(tmp_path):
-    (tmp_path / "a.txt").write_text("hello")
-    sub = tmp_path / "sub"
-    sub.mkdir()
-    (sub / "b.txt").write_text("world")
+async def test_recursively_yields_files_and_filters_non_files(tmp_path: Path) -> None:
+    (tmp_path / "first.txt").write_bytes(b"first")
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    (nested / "second.txt").write_bytes(b"second")
+    (tmp_path / "directory-only").mkdir()
 
-    paths = await _collect_paths(FileConnector(root=tmp_path))
-    assert len(paths) == 2
+    units = await _collect_units(FileConnector(root=tmp_path))
+
+    assert [unit.payload["data"] for unit in units] == [b"first", b"second"]
+    assert [unit.modality for unit in units] == ["binary", "binary"]
 
 
-def test_root_escaping_allowed_root_rejected(tmp_path):
+@pytest.mark.parametrize("root_case", ["absolute", "parent"])
+def test_out_of_root_roots_are_rejected(
+    tmp_path: Path, root_case: Literal["absolute", "parent"]
+) -> None:
     sandbox = tmp_path / "sandbox"
     sandbox.mkdir()
-    with pytest.raises(SecurityError, match="escapes allowed_root"):
-        FileConnector(root="/", allowed_root=sandbox)
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"must-not-change")
+    root = outside.resolve() if root_case == "absolute" else sandbox / ".." / "outside"
+    connector: FileConnector | None = None
 
+    with pytest.raises(SecurityError):
+        connector = FileConnector(root=root, allowed_root=sandbox)
 
-def test_parent_traversal_root_rejected(tmp_path):
-    sandbox = tmp_path / "sandbox"
-    sandbox.mkdir()
-    with pytest.raises(SecurityError, match="escapes allowed_root"):
-        FileConnector(root=sandbox / ".." / "..", allowed_root=sandbox)
+    # A denied constructor grants no public iterator to the client.
+    assert connector is None
+    assert outside.read_bytes() == b"must-not-change"
 
 
 @pytest.mark.asyncio
-async def test_symlink_escaping_boundary_is_skipped(tmp_path):
+async def test_skips_symlinks_targeting_outside_boundary(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
     secret = outside / "secret.txt"
-    secret.write_text("do-not-read")
+    secret.write_bytes(b"secret")
 
     sandbox = tmp_path / "sandbox"
     sandbox.mkdir()
-    (sandbox / "ok.txt").write_text("fine")
+    (sandbox / "safe.txt").write_bytes(b"safe")
     (sandbox / "escape.txt").symlink_to(secret)
 
-    paths = await _collect_paths(FileConnector(root=sandbox))
-    assert len(paths) == 1
-    assert paths[0].endswith("ok.txt")
+    units = await _collect_units(FileConnector(root=sandbox))
+
+    assert [unit.payload["data"] for unit in units] == [b"safe"]
 
 
 @pytest.mark.asyncio
-async def test_symlink_inside_boundary_is_allowed(tmp_path):
+async def test_yields_symlinks_targeting_inside_boundary(tmp_path: Path) -> None:
     target = tmp_path / "data.txt"
-    target.write_text("inside")
+    target.write_bytes(b"inside")
     (tmp_path / "alias.txt").symlink_to(target)
 
-    paths = await _collect_paths(FileConnector(root=tmp_path))
-    # Both the real file and the in-boundary symlink are readable.
-    assert len(paths) == 2
+    units = await _collect_units(FileConnector(root=tmp_path))
+
+    assert [unit.payload["data"] for unit in units] == [b"inside", b"inside"]
+
+
+pytestmark = pytest.mark.ordinary

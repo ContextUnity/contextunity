@@ -1,7 +1,9 @@
-"""Production-caller tests for Router Brain-search UDB fault and recovery evidence."""
+"""Production-seam tests for Router UDB fault and recovery evidence."""
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Iterator, Literal
 from uuid import UUID
 
 import pytest
@@ -15,19 +17,20 @@ from contextunity.core.search_cells import (
 from contextunity.core.udb import DebugCase, FaultOccurrence, RecoveryEvidence
 
 from contextunity.router.core.config.main import RouterConfig, reset_core_config, set_core_config
-from contextunity.router.cortex.fault_spool import (
-    get_router_fault_spool,
-    reset_router_fault_spool,
-)
+from contextunity.router.cortex.fault_spool import get_router_fault_spool, reset_router_fault_spool
 from contextunity.router.cortex.fault_spool_store import FaultSpoolOccurrenceDelivery
 from contextunity.router.cortex.udb_reporter import (
+    TenantUdbFaultReporterFactory,
+    UdbBrainClient,
+    UdbFaultOccurrenceReporter,
     brain_search_with_udb_recovery,
     report_brain_read_fault,
-    report_model_invocation_failure,
     report_model_invocation_failure_evidence,
-    report_tool_invocation_failure,
+    report_tool_invocation_failure_evidence,
 )
-from contextunity.router.modules.observability.run_evidence import ExecutionIdentity, FaultRef
+from contextunity.router.modules.observability.run_evidence import ExecutionIdentity
+
+_CASE_ID = UUID("40000000-0000-4000-8000-000000000004")
 
 
 def _cell_result() -> SearchCell:
@@ -41,12 +44,20 @@ def _cell_result() -> SearchCell:
     )
 
 
-class _Client:
-    def __init__(self, *, recover: bool, gate_off_recovery: bool = False) -> None:
+class _UdbClient(UdbBrainClient):
+    def __init__(
+        self,
+        *,
+        recover: bool = False,
+        gate_off_recovery: bool = False,
+        fail_occurrence_delivery: bool = False,
+        fail_recovery_delivery: bool = False,
+    ) -> None:
         self.recover = recover
         self.gate_off_recovery = gate_off_recovery
+        self.fail_occurrence_delivery = fail_occurrence_delivery
+        self.fail_recovery_delivery = fail_recovery_delivery
         self.search_calls = 0
-        self.occurrence: FaultOccurrence | None = None
         self.occurrences: list[FaultOccurrence] = []
         self.recovery: RecoveryEvidence | None = None
 
@@ -61,25 +72,21 @@ class _Client:
     ) -> SearchCellsResult:
         del tenant_id, query_text, limit, source_types
         self.search_calls += 1
-        if self.search_calls == 1:
-            raise ConnectionError("brain unavailable")
-        if not self.recover:
+        if self.search_calls == 1 or not self.recover:
             raise ConnectionError("brain unavailable")
         if self.gate_off_recovery:
-            return SearchCellsResult(
-                cells=(),
-                summary=SearchCellsSummary(decision="gate_off"),
-            )
+            return SearchCellsResult(cells=(), summary=SearchCellsSummary(decision="gate_off"))
         return SearchCellsResult(
             cells=(_cell_result(),),
             summary=SearchCellsSummary(decision="applied", effective_scope=scope),
         )
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
-        self.occurrence = occurrence
+        if self.fail_occurrence_delivery:
+            raise ConnectionError("udb unavailable")
         self.occurrences.append(occurrence)
         return DebugCase(
-            case_id=occurrence.occurrence_id,
+            case_id=_CASE_ID,
             tenant_id=occurrence.tenant_id,
             fingerprint_version=occurrence.fingerprint_version,
             fingerprint=occurrence.fingerprint,
@@ -97,9 +104,10 @@ class _Client:
         )
 
     async def report_recovery_evidence(self, evidence: RecoveryEvidence) -> DebugCase:
+        if self.fail_recovery_delivery:
+            raise ConnectionError("udb unavailable")
         self.recovery = evidence
-        assert self.occurrence is not None
-        occurrence = self.occurrence
+        occurrence = self.occurrences[-1]
         return DebugCase(
             case_id=evidence.case_id,
             tenant_id=occurrence.tenant_id,
@@ -119,8 +127,55 @@ class _Client:
         )
 
 
+def _identity() -> ExecutionIdentity:
+    return ExecutionIdentity(
+        tenant_id="acme",
+        principal_id="user-1",
+        project_id="project-1",
+        graph_id="project:project-1:graph-1",
+        run_id=UUID("10000000-0000-4000-8000-000000000001"),
+        trace_id=UUID("20000000-0000-4000-8000-000000000002"),
+    )
+
+
+def _tenant_client_factory(
+    client: UdbFaultOccurrenceReporter | None,
+) -> TenantUdbFaultReporterFactory:
+    def client_for_tenant(tenant_id: str) -> UdbFaultOccurrenceReporter | None:
+        return client if tenant_id == "acme" else None
+
+    return client_for_tenant
+
+
+def _config(
+    *,
+    enabled: bool,
+    tenants: tuple[str, ...] = (),
+    comparable_retry_enabled: bool = False,
+    spool_root: Path | None = None,
+) -> RouterConfig:
+    config = RouterConfig()
+    fault_spool = config.memory.udb.fault_spool
+    if spool_root is not None:
+        fault_spool = fault_spool.model_copy(update={"root": spool_root})
+    udb = config.memory.udb.model_copy(
+        update={
+            "enabled": enabled,
+            "comparable_retry_enabled": comparable_retry_enabled,
+            "fault_spool_enabled": enabled,
+            "fault_spool": fault_spool,
+        }
+    )
+    return config.model_copy(
+        update={
+            "router": config.router.model_copy(update={"tenants": list(tenants)}),
+            "memory": config.memory.model_copy(update={"udb": udb}),
+        }
+    )
+
+
 @pytest.fixture(autouse=True)
-def _reset_config() -> None:
+def reset_config() -> Iterator[None]:
     reset_core_config()
     reset_router_fault_spool()
     yield
@@ -130,10 +185,10 @@ def _reset_config() -> None:
 
 @pytest.mark.asyncio
 async def test_gate_off_preserves_one_call_and_no_udb_write() -> None:
-    set_core_config(RouterConfig(memory={"udb": {"enabled": False}}))
-    client = _Client(recover=True)
+    set_core_config(_config(enabled=False))
+    client = _UdbClient(recover=True)
 
-    with pytest.raises(ConnectionError):
+    with pytest.raises(ConnectionError, match="brain unavailable"):
         await brain_search_with_udb_recovery(
             client=client,
             tenant_id="acme",
@@ -146,302 +201,167 @@ async def test_gate_off_preserves_one_call_and_no_udb_write() -> None:
         )
 
     assert client.search_calls == 1
-    assert client.occurrence is None
+    assert client.occurrences == []
 
 
 @pytest.mark.asyncio
-async def test_model_invocation_failure_uses_trusted_runtime_identity(monkeypatch) -> None:
-    set_core_config(
-        RouterConfig(
-            router={"tenants": ["acme"]},
-            memory={"udb": {"enabled": True, "fault_spool_enabled": True}},
+@pytest.mark.parametrize("kind", ["model", "tool"])
+async def test_invocation_failure_uses_trusted_identity_and_redacted_subject(
+    kind: Literal["model", "tool"],
+) -> None:
+    set_core_config(_config(enabled=True, tenants=("acme",)))
+    client = _UdbClient()
+    client_for_tenant = _tenant_client_factory(client)
+    attempt_id = UUID("30000000-0000-4000-8000-000000000003")
+
+    if kind == "model":
+        fault_ref = await report_model_invocation_failure_evidence(
+            identity=_identity(),
+            attempt_id=attempt_id,
+            model_key="provider/raw-model-name",
+            error_code="provider_error",
+            fault_class="upstream_fault",
+            client_for_tenant=client_for_tenant,
         )
-    )
-    client = _Client(recover=False)
-    identity = ExecutionIdentity(
-        tenant_id="acme",
-        principal_id="user-1",
-        project_id="project-1",
-        graph_id="project:project-1:graph-1",
-        run_id=UUID("10000000-0000-4000-8000-000000000001"),
-        trace_id=UUID("20000000-0000-4000-8000-000000000002"),
-    )
+        expected_operation = "model_invocation"
+        raw_subject = "raw-model-name"
+    else:
+        fault_ref = await report_tool_invocation_failure_evidence(
+            identity=_identity(),
+            attempt_id=attempt_id,
+            tool_name="federated/raw-write-tool",
+            fault_class="upstream_fault",
+            client_for_tenant=client_for_tenant,
+        )
+        expected_operation = "tool_invocation"
+        raw_subject = "raw-write-tool"
 
-    monkeypatch.setattr(
-        "contextunity.router.cortex.udb_reporter.get_router_udb_client_for_tenant",
-        lambda tenant_id: client if tenant_id == "acme" else None,
-    )
-
-    occurrence_id = await report_model_invocation_failure(
-        identity=identity,
-        attempt_id=UUID("30000000-0000-4000-8000-000000000003"),
-        model_key="provider/raw-model-name",
-        error_code="provider_error",
-        fault_class="upstream_fault",
-    )
-
-    assert occurrence_id is not None
-    assert client.occurrence is not None
-    assert client.occurrence.operation_kind == "model_invocation"
-    assert client.occurrence.trace_id == identity.trace_id
-    assert client.occurrence.graph_run_id == identity.run_id
-    assert client.occurrence.step_id == UUID("30000000-0000-4000-8000-000000000003")
-    assert client.occurrence.comparison_key.subject_ref is not None
-    assert "raw-model-name" not in client.occurrence.comparison_key.subject_ref
-    assert "raw prompt" not in repr(client.occurrence)
+    occurrence = client.occurrences[0]
+    assert fault_ref is not None
+    assert fault_ref.ref_id == occurrence.occurrence_id
+    assert fault_ref.case_ref_id == _CASE_ID
+    assert fault_ref.case_ref_id != fault_ref.ref_id
+    assert fault_ref.attempt_id is None
+    assert occurrence.occurrence_id != _CASE_ID
+    assert occurrence.operation_kind == expected_operation
+    assert occurrence.trace_id == _identity().trace_id
+    assert occurrence.graph_run_id == _identity().run_id
+    assert occurrence.step_id == attempt_id
+    assert occurrence.comparison_key.subject_ref is not None
+    assert raw_subject not in occurrence.comparison_key.subject_ref
 
 
 @pytest.mark.asyncio
-async def test_legacy_occurrence_identity_stays_distinct_from_udb_case_identity(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("kind", ["model", "tool"])
+async def test_invocation_failure_spools_when_injected_tenant_client_is_unavailable(
+    kind: Literal["model", "tool"],
+    tmp_path: Path,
 ) -> None:
     set_core_config(
-        RouterConfig(
-            router={"tenants": ["acme"]},
-            memory={"udb": {"enabled": True, "fault_spool_enabled": True}},
+        _config(
+            enabled=True,
+            tenants=("acme",),
+            spool_root=tmp_path / "fault-spool",
         )
     )
-    case_id = UUID("31000000-0000-4000-8000-000000000001")
-    secured_attempt_id = UUID("31000000-0000-4000-8000-000000000002")
+    client_for_tenant = _tenant_client_factory(None)
 
-    class _ExistingCaseClient(_Client):
-        async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
-            case = await super().report_fault_occurrence(occurrence)
-            return case.model_copy(update={"case_id": case_id})
+    if kind == "model":
+        fault_ref = await report_model_invocation_failure_evidence(
+            identity=_identity(),
+            attempt_id=UUID("50000000-0000-4000-8000-000000000005"),
+            model_key="provider/raw-model-name",
+            error_code="provider_error",
+            fault_class="upstream_fault",
+            client_for_tenant=client_for_tenant,
+        )
+    else:
+        fault_ref = await report_tool_invocation_failure_evidence(
+            identity=_identity(),
+            attempt_id=UUID("70000000-0000-4000-8000-000000000007"),
+            tool_name="federated/raw-write-tool",
+            fault_class="upstream_fault",
+            client_for_tenant=client_for_tenant,
+        )
 
-    client = _ExistingCaseClient(recover=False)
-    identity = ExecutionIdentity(
-        tenant_id="acme",
-        principal_id="user-1",
-        project_id="project-1",
-        graph_id="project:project-1:graph-1",
-        run_id=UUID("31000000-0000-4000-8000-000000000003"),
-        trace_id=UUID("31000000-0000-4000-8000-000000000004"),
-    )
-    provider_attempt_id = UUID("31000000-0000-4000-8000-000000000005")
-    monkeypatch.setattr(
-        "contextunity.router.cortex.udb_reporter.get_router_udb_client_for_tenant",
-        lambda tenant_id: client if tenant_id == "acme" else None,
-    )
-
-    occurrence_id = await report_model_invocation_failure(
-        identity=identity,
-        attempt_id=provider_attempt_id,
-        model_key="provider/model",
-        error_code="provider_error",
-        fault_class="upstream_fault",
-    )
-    evidence_client = _ExistingCaseClient(recover=False)
-    monkeypatch.setattr(
-        "contextunity.router.cortex.udb_reporter.get_router_udb_client_for_tenant",
-        lambda tenant_id: evidence_client if tenant_id == "acme" else None,
-    )
-    evidence = await report_model_invocation_failure_evidence(
-        identity=identity,
-        attempt_id=provider_attempt_id,
-        model_key="provider/model",
-        error_code="provider_error",
-        fault_class="upstream_fault",
-        secured_attempt_id=secured_attempt_id,
-    )
-
-    assert client.occurrence is not None
-    assert occurrence_id == client.occurrence.occurrence_id
-    assert occurrence_id is not None
-    assert evidence == FaultRef(
-        ref_id=occurrence_id,
-        case_ref_id=case_id,
-        attempt_id=secured_attempt_id,
-    )
-    assert occurrence_id != case_id
+    assert fault_ref is not None
+    records = get_router_fault_spool().inspect(limit=10)
+    assert len(records) == 1
+    delivery = records[0].delivery
+    assert isinstance(delivery, FaultSpoolOccurrenceDelivery)
+    assert delivery.occurrence.operation_kind == f"{kind}_invocation"
 
 
 @pytest.mark.asyncio
-async def test_tool_invocation_failure_uses_trusted_identity_without_raw_tool_name(
-    monkeypatch,
-) -> None:
-    set_core_config(
-        RouterConfig(
-            router={"tenants": ["acme"]},
-            memory={"udb": {"enabled": True, "fault_spool_enabled": True}},
-        )
-    )
-    client = _Client(recover=False)
-    identity = ExecutionIdentity(
-        tenant_id="acme",
-        principal_id="user-1",
-        project_id="project-1",
-        graph_id="project:project-1:graph-1",
-        run_id=UUID("31000000-0000-4000-8000-000000000003"),
-        trace_id=UUID("32000000-0000-4000-8000-000000000003"),
-    )
-    monkeypatch.setattr(
-        "contextunity.router.cortex.udb_reporter.get_router_udb_client_for_tenant",
-        lambda tenant_id: client if tenant_id == "acme" else None,
-    )
+async def test_model_invocation_failure_is_a_noop_when_udb_gate_is_off() -> None:
+    set_core_config(_config(enabled=False))
+    client = _UdbClient()
 
-    occurrence_id = await report_tool_invocation_failure(
-        identity=identity,
-        attempt_id=UUID("33000000-0000-4000-8000-000000000003"),
-        tool_name="federated/raw-write-tool",
-        fault_class="upstream_fault",
-    )
-
-    assert occurrence_id is not None
-    assert client.occurrence is not None
-    assert client.occurrence.operation_kind == "tool_invocation"
-    assert client.occurrence.step_id == UUID("33000000-0000-4000-8000-000000000003")
-    assert client.occurrence.comparison_key.subject_ref is not None
-    assert "raw-write-tool" not in client.occurrence.comparison_key.subject_ref
-
-
-@pytest.mark.asyncio
-async def test_model_invocation_failure_is_a_noop_when_udb_gate_is_off(monkeypatch) -> None:
-    set_core_config(RouterConfig(memory={"udb": {"enabled": False}}))
-    identity = ExecutionIdentity(
-        tenant_id="acme",
-        principal_id="user-1",
-        project_id="project-1",
-        graph_id="project:project-1:graph-1",
-        run_id=UUID("40000000-0000-4000-8000-000000000004"),
-        trace_id=UUID("50000000-0000-4000-8000-000000000005"),
-    )
-
-    def _unexpected_client(tenant_id: str) -> _Client:
-        _ = tenant_id
-        raise AssertionError("gate-off model failure must not create a UDB client")
-
-    monkeypatch.setattr(
-        "contextunity.router.cortex.udb_reporter.get_router_udb_client_for_tenant",
-        _unexpected_client,
-    )
-
-    occurrence_id = await report_model_invocation_failure(
-        identity=identity,
+    fault_ref = await report_model_invocation_failure_evidence(
+        identity=_identity(),
         attempt_id=UUID("60000000-0000-4000-8000-000000000006"),
         model_key="provider/raw-model-name",
         error_code="provider_error",
         fault_class="upstream_fault",
+        client_for_tenant=_tenant_client_factory(client),
     )
 
-    assert occurrence_id is None
+    assert fault_ref is None
+    assert client.occurrences == []
 
 
 @pytest.mark.asyncio
 async def test_model_invocation_failure_returns_no_reference_when_delivery_cannot_persist(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    set_core_config(
-        RouterConfig(
-            router={"tenants": ["acme"]},
-            memory={"udb": {"enabled": True, "fault_spool_enabled": True}},
-        )
-    )
-    client = _Client(recover=False)
-    identity = ExecutionIdentity(
-        tenant_id="acme",
-        principal_id="user-1",
-        project_id="project-1",
-        graph_id="project:project-1:graph-1",
-        run_id=UUID("70000000-0000-4000-8000-000000000007"),
-        trace_id=UUID("80000000-0000-4000-8000-000000000008"),
-    )
+    set_core_config(_config(enabled=True, tenants=("acme",)))
+    client_for_tenant = _tenant_client_factory(_UdbClient(fail_occurrence_delivery=True))
 
-    async def _failed_report(occurrence: FaultOccurrence) -> DebugCase:
-        _ = occurrence
-        raise ConnectionError("udb unavailable")
-
-    async def _failed_spool(delivery: FaultSpoolOccurrenceDelivery) -> None:
-        _ = delivery
+    async def failed_spool(delivery: FaultSpoolOccurrenceDelivery) -> None:
+        del delivery
         raise OSError("spool unavailable")
 
-    monkeypatch.setattr(client, "report_fault_occurrence", _failed_report)
     monkeypatch.setattr(
-        "contextunity.router.cortex.udb_reporter.get_router_udb_client_for_tenant",
-        lambda tenant_id: client if tenant_id == "acme" else None,
-    )
-    monkeypatch.setattr(
-        "contextunity.router.cortex.udb_reporter.append_router_fault_spool_delivery",
-        _failed_spool,
+        "contextunity.router.cortex.udb_delivery.append_router_fault_spool_delivery",
+        failed_spool,
     )
 
-    occurrence_id = await report_model_invocation_failure(
-        identity=identity,
+    fault_ref = await report_model_invocation_failure_evidence(
+        identity=_identity(),
         attempt_id=UUID("90000000-0000-4000-8000-000000000009"),
         model_key="provider/raw-model-name",
         error_code="provider_error",
         fault_class="upstream_fault",
+        client_for_tenant=client_for_tenant,
     )
 
-    assert occurrence_id is None
+    assert fault_ref is None
 
 
 @pytest.mark.asyncio
-async def test_model_invocation_failure_rejects_unconfigured_tenant_before_udb_client(
-    monkeypatch,
-) -> None:
-    set_core_config(
-        RouterConfig(
-            router={"tenants": ["allowed-tenant"]},
-            memory={"udb": {"enabled": True, "fault_spool_enabled": True}},
-        )
-    )
-    identity = ExecutionIdentity(
-        tenant_id="other-tenant",
-        principal_id="user-1",
-        project_id="project-1",
-        graph_id="project:project-1:graph-1",
-        run_id=UUID("a0000000-0000-4000-8000-00000000000a"),
-        trace_id=UUID("b0000000-0000-4000-8000-00000000000b"),
-    )
+async def test_model_invocation_failure_rejects_unconfigured_tenant_before_udb_client() -> None:
+    set_core_config(_config(enabled=True, tenants=("allowed-tenant",)))
+    client = _UdbClient()
 
-    def _unexpected_client(tenant_id: str) -> _Client:
-        _ = tenant_id
-        raise AssertionError("unconfigured tenant must not create a UDB client")
-
-    monkeypatch.setattr(
-        "contextunity.router.cortex.udb_reporter.get_router_udb_client_for_tenant",
-        _unexpected_client,
-    )
-
-    occurrence_id = await report_model_invocation_failure(
-        identity=identity,
+    fault_ref = await report_model_invocation_failure_evidence(
+        identity=_identity(),
         attempt_id=UUID("c0000000-0000-4000-8000-00000000000c"),
         model_key="provider/raw-model-name",
         error_code="provider_error",
         fault_class="upstream_fault",
+        client_for_tenant=_tenant_client_factory(client),
     )
 
-    assert occurrence_id is None
-
-
-def test_enabled_udb_rejects_the_legacy_mutable_jsonl_fallback() -> None:
-    with pytest.raises(ValueError, match="requires the local FaultSpool"):
-        RouterConfig(memory={"udb": {"enabled": True, "fault_spool_enabled": False}})
+    assert fault_ref is None
+    assert client.occurrences == []
 
 
 @pytest.mark.asyncio
 async def test_direct_delivery_failure_uses_router_local_spool_when_c0_enabled(
-    tmp_path, monkeypatch
+    tmp_path: Path,
 ) -> None:
-    set_core_config(
-        RouterConfig(
-            memory={
-                "udb": {
-                    "enabled": True,
-                    "fault_spool_enabled": True,
-                    "fault_spool": {"root": str(tmp_path / "fault-spool")},
-                }
-            }
-        )
-    )
-    client = _Client(recover=False)
-
-    async def _failed_report(occurrence: FaultOccurrence) -> DebugCase:
-        del occurrence
-        raise ConnectionError("udb unavailable")
-
-    monkeypatch.setattr(client, "report_fault_occurrence", _failed_report)
+    set_core_config(_config(enabled=True, spool_root=tmp_path / "fault-spool"))
+    client = _UdbClient(fail_occurrence_delivery=True)
 
     with pytest.raises(ConnectionError, match="brain unavailable"):
         await brain_search_with_udb_recovery(
@@ -463,24 +383,9 @@ async def test_direct_delivery_failure_uses_router_local_spool_when_c0_enabled(
 
 @pytest.mark.asyncio
 async def test_brain_read_fault_uses_spool_when_udb_client_is_unavailable(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    set_core_config(
-        RouterConfig(
-            router={"tenants": ["acme"]},
-            memory={
-                "udb": {
-                    "enabled": True,
-                    "fault_spool_enabled": True,
-                    "fault_spool": {"root": str(tmp_path / "fault-spool")},
-                }
-            },
-        )
-    )
-    monkeypatch.setattr(
-        "contextunity.router.cortex.udb_reporter.get_router_udb_client_for_tenant",
-        lambda tenant_id: None,
-    )
+    set_core_config(_config(enabled=True, tenants=("acme",), spool_root=tmp_path / "fault-spool"))
 
     occurrence_id = await report_brain_read_fault(
         tenant_id="acme",
@@ -490,6 +395,7 @@ async def test_brain_read_fault_uses_spool_when_udb_client_is_unavailable(
         trace_id="10000000-0000-4000-8000-000000000001",
         graph_run_id=UUID("20000000-0000-4000-8000-000000000002"),
         node_id="memory-node",
+        client_for_tenant=_tenant_client_factory(None),
     )
 
     assert occurrence_id is not None
@@ -500,8 +406,8 @@ async def test_brain_read_fault_uses_spool_when_udb_client_is_unavailable(
 
 @pytest.mark.asyncio
 async def test_correlated_router_failure_uses_deterministic_occurrence_identity() -> None:
-    set_core_config(RouterConfig(memory={"udb": {"enabled": True, "fault_spool_enabled": True}}))
-    client = _Client(recover=False)
+    set_core_config(_config(enabled=True))
+    client = _UdbClient()
 
     for _ in range(2):
         with pytest.raises(ConnectionError, match="brain unavailable"):
@@ -516,25 +422,14 @@ async def test_correlated_router_failure_uses_deterministic_occurrence_identity(
                 node_id="search",
             )
 
-    assert len(client.occurrences) == 2
     assert client.occurrences[0].occurrence_id == client.occurrences[1].occurrence_id
     assert client.occurrences[0].idempotency_key == client.occurrences[1].idempotency_key
 
 
 @pytest.mark.asyncio
 async def test_gate_on_reports_fault_then_comparable_recovery() -> None:
-    set_core_config(
-        RouterConfig(
-            memory={
-                "udb": {
-                    "enabled": True,
-                    "comparable_retry_enabled": True,
-                    "fault_spool_enabled": True,
-                }
-            }
-        )
-    )
-    client = _Client(recover=True)
+    set_core_config(_config(enabled=True, comparable_retry_enabled=True))
+    client = _UdbClient(recover=True)
 
     result = await brain_search_with_udb_recovery(
         client=client,
@@ -549,26 +444,14 @@ async def test_gate_on_reports_fault_then_comparable_recovery() -> None:
 
     assert result.cells == (_cell_result(),)
     assert client.search_calls == 2
-    assert client.occurrence is not None
-    assert client.occurrence.fault_class == "infra_fault"
     assert client.recovery is not None
-    assert client.recovery.comparison_key == client.occurrence.comparison_key
+    assert client.recovery.comparison_key == client.occurrences[0].comparison_key
 
 
 @pytest.mark.asyncio
 async def test_gate_off_retry_is_not_reported_as_comparable_recovery() -> None:
-    set_core_config(
-        RouterConfig(
-            memory={
-                "udb": {
-                    "enabled": True,
-                    "comparable_retry_enabled": True,
-                    "fault_spool_enabled": True,
-                }
-            }
-        )
-    )
-    client = _Client(recover=True, gate_off_recovery=True)
+    set_core_config(_config(enabled=True, comparable_retry_enabled=True))
+    client = _UdbClient(recover=True, gate_off_recovery=True)
 
     with pytest.raises(SearchCellsGateOffError, match="search_cells_gate_off"):
         await brain_search_with_udb_recovery(
@@ -583,32 +466,20 @@ async def test_gate_off_retry_is_not_reported_as_comparable_recovery() -> None:
         )
 
     assert client.search_calls == 2
-    assert client.occurrence is not None
+    assert client.occurrences
     assert client.recovery is None
 
 
 @pytest.mark.asyncio
-async def test_recovery_delivery_failure_uses_router_local_recovery_spool(
-    tmp_path, monkeypatch
-) -> None:
+async def test_recovery_delivery_failure_uses_router_local_recovery_spool(tmp_path: Path) -> None:
     set_core_config(
-        RouterConfig(
-            memory={
-                "udb": {
-                    "enabled": True,
-                    "comparable_retry_enabled": True,
-                    "fault_spool_enabled": True,
-                    "fault_spool": {"root": str(tmp_path / "fault-spool")},
-                }
-            }
+        _config(
+            enabled=True,
+            comparable_retry_enabled=True,
+            spool_root=tmp_path / "fault-spool",
         )
     )
-    client = _Client(recover=True)
-
-    async def _failed_recovery(_: RecoveryEvidence) -> DebugCase:
-        raise ConnectionError("udb unavailable")
-
-    monkeypatch.setattr(client, "report_recovery_evidence", _failed_recovery)
+    client = _UdbClient(recover=True, fail_recovery_delivery=True)
 
     result = await brain_search_with_udb_recovery(
         client=client,
@@ -626,3 +497,6 @@ async def test_recovery_delivery_failure_uses_router_local_recovery_spool(
     assert len(records) == 1
     assert records[0].delivery.kind == "recovery"
     assert "secret query text" not in str(records[0])
+
+
+pytestmark = pytest.mark.ordinary

@@ -59,3 +59,6 @@ def test_attenuation_failure_raises_security_error_not_warning() -> None:
                 tool.invoke({})
     finally:
         reset_current_access_token(token_ref)
+
+
+pytestmark = pytest.mark.ordinary

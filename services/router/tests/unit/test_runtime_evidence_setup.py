@@ -73,7 +73,7 @@ def test_gate_off_preserves_legacy_objects(monkeypatch: pytest.MonkeyPatch) -> N
     _set_gate(monkeypatch, enabled=False)
     tracer = BrainAutoTracer()
     callbacks: list[BaseCallbackHandler] = [tracer]
-    metadata: dict[str, object] = {"project_id": "spoofed"}
+    metadata: ExecutionMetadata = {"project_id": "spoofed"}
 
     setup = setup_runtime_evidence(
         token=_token(),
@@ -135,10 +135,36 @@ def test_oss_direct_requires_exact_c0_project_and_strips_connection_secret(
         baseline_tracer=tracer,
     )
     try:
-        assert setup.telemetry_selection is not None
-        assert setup.telemetry_selection.transport == "oss_direct"
+        selection = setup.telemetry_selection
+        assert selection is not None
+        assert selection.model_dump(mode="json") == {
+            "transport": "oss_direct",
+            "project_id": "project-1",
+            "profile": {
+                "profile_id": "oss_direct",
+                "transport": "otlp_http",
+                "endpoint": "https://otlp.example/api/public/otel/v1/traces",
+                "credential_env": None,
+                "allowed_projects": ["project-1"],
+                "sample_ratio": 1.0,
+                "queue_size": 64,
+                "batch_size": 16,
+                "timeout_seconds": 5.0,
+                "flush_timeout_seconds": 10.0,
+                "max_export_attempts": 2,
+                "circuit_failure_threshold": 3,
+                "circuit_reset_seconds": 30.0,
+                "allow_insecure_localhost": True,
+                "allow_private_network": False,
+                "content_projection": "none",
+                "max_content_projection_bytes": 32_768,
+            },
+            "sample_ratio": 1.0,
+            "ephemeral_credential": "**********",
+        }
+        assert selection.ephemeral_credential is not None
+        assert selection.ephemeral_credential.get_secret_value() == secret
         assert "oss_direct_exporter" not in setup.metadata
-        assert secret not in repr(setup.telemetry_selection)
     finally:
         reset_runtime_evidence(setup)
 
@@ -193,16 +219,19 @@ def test_gate_on_replaces_exact_tracer_and_sets_trusted_metadata(
         assert setup.callbacks[1] is setup.run_recorder
         assert tracer not in setup.callbacks
         assert sum(isinstance(callback, RuntimeRunRecorder) for callback in setup.callbacks) == 1
-        assert setup.metadata["project_id"] == "project-1"
-        assert setup.metadata["graph_name"] == "project:project-1:graph-1"
-        assert setup.metadata["run_id"]
-        assert setup.metadata["trace_id"] == str(TRACE_ID)
+        assert setup.metadata.get("project_id") == "project-1"
+        assert setup.metadata.get("graph_name") == "project:project-1:graph-1"
+        assert setup.metadata.get("run_id")
+        assert setup.metadata.get("trace_id") == str(TRACE_ID)
         assert get_active_run_recorder() is setup.run_recorder
-        assert get_active_runtime_evidence_identity() is not None
-        assert get_active_runtime_evidence_identity().tenant_id == "tenant-1"
+        identity = get_active_runtime_evidence_identity()
+        assert identity is not None
+        assert identity.tenant_id == "tenant-1"
         assert task_dag_lifecycle_enabled() is False
         assert get_active_router_chronos() is None
-        terminal = setup.run_recorder.close(
+        run_recorder = setup.run_recorder
+        assert run_recorder is not None
+        terminal = run_recorder.close(
             terminal_status="succeeded",
             terminal_reason=TerminalReason.VERIFIED_SUCCESS,
         )
@@ -276,7 +305,9 @@ def test_task_dag_gate_is_resolved_once_with_the_runtime_identity(
         assert task_dag_lifecycle_enabled() is True
         chronos = get_active_router_chronos()
         assert chronos is not None
-        decisions = setup.run_recorder.control_snapshot().chronos_decisions
+        run_recorder = setup.run_recorder
+        assert run_recorder is not None
+        decisions = run_recorder.control_snapshot().chronos_decisions
         assert tuple(decision.kind for decision in decisions) == (
             "run_started",
             "schedule_eligible",
@@ -352,14 +383,16 @@ def test_runtime_evidence_context_reset_is_idempotent_and_nested_safe(
 
     assert get_active_run_recorder() is inner.run_recorder
     assert get_active_brain_read_run_cache() is None
-    assert get_active_runtime_evidence_identity() is not None
-    assert get_active_runtime_evidence_identity().graph_id == "project:project-1:inner"
+    inner_identity = get_active_runtime_evidence_identity()
+    assert inner_identity is not None
+    assert inner_identity.graph_id == "project:project-1:inner"
     reset_runtime_evidence(inner)
     reset_runtime_evidence(inner)
     assert get_active_run_recorder() is outer.run_recorder
     assert get_active_brain_read_run_cache() is None
-    assert get_active_runtime_evidence_identity() is not None
-    assert get_active_runtime_evidence_identity().graph_id == "project:project-1:outer"
+    outer_identity = get_active_runtime_evidence_identity()
+    assert outer_identity is not None
+    assert outer_identity.graph_id == "project:project-1:outer"
     reset_runtime_evidence(outer)
     reset_runtime_evidence(outer)
     assert get_active_run_recorder() is None
@@ -373,7 +406,8 @@ def test_gate_on_rejects_missing_or_duplicate_legacy_callback(
     _set_gate(monkeypatch, enabled=True)
     tracer = BrainAutoTracer()
 
-    for callbacks in ([], [tracer, tracer]):
+    callback_sets: tuple[list[BaseCallbackHandler], ...] = ([], [tracer, tracer])
+    for callbacks in callback_sets:
         with pytest.raises(SecurityError, match="exactly one baseline tracer"):
             setup_runtime_evidence(
                 token=_token(),
@@ -697,3 +731,6 @@ def test_model_io_capture_is_resolved_once_and_reset(
     assert get_active_model_io_capture().failure_policy == "best_effort"
     reset_runtime_evidence(setup)
     assert get_active_model_io_capture().capture == "disabled"
+
+
+pytestmark = pytest.mark.ordinary

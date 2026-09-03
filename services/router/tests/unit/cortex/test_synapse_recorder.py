@@ -1,43 +1,19 @@
 from __future__ import annotations
 
 from pathlib import Path
+from time import perf_counter
 
 import pytest
+from contextunity.core.exceptions import SecurityError
 from contextunity.core.tokens import ContextToken, TokenBuilder
-from contextunity.core.types import ContextUnitPayload, JsonDict
 
 from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
-from contextunity.router.cortex.node_observation import NodeExecutionObservation
+from contextunity.router.cortex.node_observation import (
+    NodeExecutionObservation,
+    build_node_execution_observation,
+)
 from contextunity.router.cortex.synapse_recorder import record_node_execution_observation
-
-
-class BrokenBrainClient:
-    async def record_synapse(
-        self,
-        *,
-        tenant_id: str | None = None,
-        agent_id: str,
-        action_type: str,
-        action_data: JsonDict | None = None,
-        action_data_ref: str | None = None,
-        thought_trace_ref: str | None = None,
-        content_hash: str | None = None,
-        graph_name: str | None = None,
-        graph_run_id: str | None = None,
-        node_id: str | None = None,
-        node_name: str | None = None,
-        node_role: str = "worker",
-        scope_path: str | None = None,
-        context_summary: str | None = None,
-        client_id: str | None = None,
-        fault_class: str | None = None,
-        status: str = "active",
-        q_action: float = 0.5,
-        q_hypothesis: float = 0.5,
-        q_relevance: float = 0.5,
-        metadata: JsonDict | None = None,
-    ) -> ContextUnitPayload:
-        raise ConnectionError("brain unavailable")
+from contextunity.router.cortex.types.state import is_graph_state
 
 
 @pytest.fixture
@@ -75,18 +51,13 @@ def observation() -> NodeExecutionObservation:
 @pytest.mark.asyncio
 async def test_record_node_execution_observation_writes_dlq_on_brain_failure(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     access_token: ContextToken,
     observation: NodeExecutionObservation,
 ):
     dlq_path = tmp_path / "router-dlq0.jsonl"
-    config = RouterConfig()
+    config = RouterConfig(brain_url="127.0.0.1:1")
     config.memory.dlq0_path = str(dlq_path)
     set_core_config(config)
-    monkeypatch.setattr(
-        "contextunity.router.cortex.synapse_recorder.get_brain_client",
-        lambda tenant_id, token: BrokenBrainClient(),
-    )
     try:
         await record_node_execution_observation(observation, access_token=access_token)
     finally:
@@ -98,8 +69,8 @@ async def test_record_node_execution_observation_writes_dlq_on_brain_failure(
     assert "idem-1" in text
 
 
-class TestResolveTenantIdFailClosed:
-    """Evidence attribution must stay inside the token's tenant scope."""
+class TestPublicObservationTenantResolution:
+    """Public observation construction must stay inside the token tenant scope."""
 
     def _state(self, tenant_id: str | None) -> dict[str, object]:
         state: dict[str, object] = {"metadata": {}}
@@ -117,59 +88,62 @@ class TestResolveTenantIdFailClosed:
             allowed_tenants=allowed,
         )
 
-    def test_state_tenant_within_token_scope_is_used(self):
-        from contextunity.router.cortex.node_observation import _resolve_tenant_id
+    def _build_observation(
+        self, state: dict[str, object], token: ContextToken
+    ) -> NodeExecutionObservation:
+        assert is_graph_state(state)
+        return build_node_execution_observation(
+            node_name="observed_node",
+            node_spec={"name": "observed_node"},
+            state=state,
+            token=token,
+            started_at=perf_counter(),
+            result={"final_output": {"ok": True}},
+            error=None,
+        )
 
-        assert _resolve_tenant_id(self._state("tenant_a"), self._token("tenant_a")) == "tenant_a"
+    def test_public_observation_uses_state_tenant_within_token_scope(self):
+        observation = self._build_observation(self._state("tenant_a"), self._token("tenant_a"))
 
-    def test_state_tenant_outside_token_scope_is_refused(self):
-        from contextunity.core.exceptions import SecurityError
+        assert observation["tenant_id"] == "tenant_a"
 
-        from contextunity.router.cortex.node_observation import _resolve_tenant_id
-
+    def test_public_observation_refuses_state_tenant_outside_token_scope(self):
         with pytest.raises(SecurityError, match="outside token scope"):
-            _resolve_tenant_id(self._state("someone_else"), self._token("tenant_a", "tenant_b"))
+            self._build_observation(
+                self._state("someone_else"), self._token("tenant_a", "tenant_b")
+            )
 
-    def test_missing_state_tenant_with_single_token_tenant_uses_it(self):
-        from contextunity.router.cortex.node_observation import _resolve_tenant_id
+    def test_public_observation_uses_single_allowed_tenant_when_state_missing(self):
+        observation = self._build_observation(self._state(None), self._token("tenant_a"))
 
-        assert _resolve_tenant_id(self._state(None), self._token("tenant_a")) == "tenant_a"
+        assert observation["tenant_id"] == "tenant_a"
 
-    def test_missing_state_tenant_with_multiple_token_tenants_is_refused(self):
-        from contextunity.core.exceptions import SecurityError
-
-        from contextunity.router.cortex.node_observation import _resolve_tenant_id
-
+    def test_public_observation_refuses_ambiguous_missing_state_tenant(self):
         with pytest.raises(SecurityError, match="multiple allowed_tenants"):
-            _resolve_tenant_id(self._state(None), self._token("tenant_a", "tenant_b"))
+            self._build_observation(self._state(None), self._token("tenant_a", "tenant_b"))
 
-    def test_missing_state_tenant_with_empty_token_tenants_is_refused_not_crash(self):
-        from contextunity.core.exceptions import SecurityError
-
-        from contextunity.router.cortex.node_observation import _resolve_tenant_id
-
+    def test_public_observation_refuses_missing_tenant_scope(self):
         with pytest.raises(SecurityError, match="no allowed_tenants"):
-            _resolve_tenant_id(self._state(None), self._token())
+            self._build_observation(self._state(None), self._token())
 
-    def test_admin_all_token_honors_state_tenant(self):
-        from contextunity.router.cortex.node_observation import _resolve_tenant_id
+    def test_public_observation_admin_all_honors_state_tenant(self):
+        observation = self._build_observation(
+            self._state("tenant_a"), self._token(permissions=("admin:all",))
+        )
 
-        token = self._token(permissions=("admin:all",))
-        assert _resolve_tenant_id(self._state("tenant_a"), token) == "tenant_a"
+        assert observation["tenant_id"] == "tenant_a"
 
 
 def test_node_observation_uses_selected_conductor_model(access_token: ContextToken):
-    from time import perf_counter
-
-    from contextunity.router.cortex.node_observation import build_node_execution_observation
-
+    state = {
+        "tenant_id": "tenant_a",
+        "metadata": {"graph_name": "tenant_a:chat"},
+    }
+    assert is_graph_state(state)
     observation = build_node_execution_observation(
         node_name="answer",
         node_spec={"name": "answer", "type": "llm", "model": "cheap-fast"},
-        state={
-            "tenant_id": "tenant_a",
-            "metadata": {"graph_name": "tenant_a:chat"},
-        },
+        state=state,
         token=access_token,
         started_at=perf_counter(),
         result={
@@ -187,8 +161,10 @@ async def test_observation_build_failure_writes_dlq_event(tmp_path: Path):
     """A build failure (e.g. unresolvable tenant) must leave a replayable
     DLQ-0 trace, same as a failed record — never just a log line."""
     from langchain_core.messages import HumanMessage
+    from langchain_core.runnables import RunnableConfig
 
     from contextunity.router.cortex.secure_node import make_secure_node
+    from contextunity.router.cortex.types.state import GraphState, StateUpdate
 
     dlq_path = tmp_path / "router-dlq0.jsonl"
     config = RouterConfig()
@@ -201,8 +177,8 @@ async def test_observation_build_failure_writes_dlq_event(tmp_path: Path):
         set_current_access_token,
     )
 
-    # Multi-tenant token + state naming a tenant outside its scope →
-    # _resolve_tenant_id refuses inside build_node_execution_observation.
+    # Multi-tenant token + state naming a tenant outside its scope must fail
+    # inside the public observation-building path.
     token = TokenBuilder().mint_root(
         user_ctx={},
         permissions=["tool:*", "brain:write"],
@@ -210,7 +186,7 @@ async def test_observation_build_failure_writes_dlq_event(tmp_path: Path):
         allowed_tenants=["tenant_a", "tenant_b"],
     )
 
-    async def node_func(state, cfg):
+    async def node_func(state: GraphState, config: RunnableConfig) -> StateUpdate:
         return {"final_output": {"ok": True}}
 
     secure = make_secure_node(
@@ -220,7 +196,7 @@ async def test_observation_build_failure_writes_dlq_event(tmp_path: Path):
         requires_llm=False,
         pass_through_token=True,
     )
-    state = {
+    state: dict[str, object] = {
         "tenant_id": "spoofed_tenant",
         "messages": [HumanMessage(content="hi")],
         "metadata": {
@@ -233,6 +209,7 @@ async def test_observation_build_failure_writes_dlq_event(tmp_path: Path):
         },
         "__token__": token,
     }
+    assert is_graph_state(state)
     token_ref = set_current_access_token(token)
     try:
         result = await secure(state, {})
@@ -245,3 +222,6 @@ async def test_observation_build_failure_writes_dlq_event(tmp_path: Path):
     assert "router.node.observation_build_failed" in text
     assert "synapse.observation_build_failed" in text
     assert "observed_node" in text
+
+
+pytestmark = pytest.mark.ordinary

@@ -1,31 +1,22 @@
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
+from contextunity.core import (
+    ContextUnit,
+    SecurityScopes,
+    contextunit_pb2,
+    create_grpc_metadata_with_token,
+)
+from contextunity.core.signing import HmacBackend
+from contextunity.core.tokens import ContextToken
 from google.protobuf.json_format import MessageToDict
+from grpc.aio import Metadata
+from unit.runtime_evidence_server_support import RuntimeEvidenceContext
 
 from contextunity.router.service.mixins.registration import RegistrationMixin
-
-
-class _StubGrpcContext:
-    def __init__(self, metadata: tuple[tuple[str, str], ...] = ()) -> None:
-        self._metadata = metadata
-
-    def invocation_metadata(self) -> tuple[tuple[str, str], ...]:
-        return self._metadata
-
-    def set_trailing_metadata(self, metadata: tuple[tuple[str, str], ...]) -> None:
-        _ = metadata
-
-    async def abort(self, code: object, details: str) -> None:
-        _ = code, details
-
-    def set_code(self, code: object) -> None:
-        self._code = code
-
-    def set_details(self, details: str) -> None:
-        self._details = details
 
 
 class DummyService(RegistrationMixin):
@@ -40,67 +31,62 @@ class DummyService(RegistrationMixin):
         self._project_configs = {}
         self._project_router_callbacks = {}
 
-    async def _persist_registration(self, pid: str, bundle: dict) -> None:
-        _ = pid, bundle
+    async def _persist_registration(self, project_id: str, payload: dict[str, object]) -> None:
+        _ = project_id, payload
 
-    async def _check_manifest_hash(self, pid: str, h: str) -> bool:
-        _ = pid, h
+    async def _check_manifest_hash(self, project_id: str, current_hash: str) -> bool:
+        _ = project_id, current_hash
         return True
 
     async def _persist_registration_atomic(
-        self, pid: str, bundle: dict[str, object], *, manifest_hash: str
+        self, project_id: str, payload: dict[str, object], *, manifest_hash: str
     ) -> None:
-        _ = pid, bundle, manifest_hash
+        _ = project_id, payload, manifest_hash
 
-    async def _save_manifest_hash(self, pid: str, h: str) -> None:
-        _ = pid, h
+    async def _save_manifest_hash(self, project_id: str, new_hash: str) -> None:
+        _ = project_id, new_hash
 
 
-def _make_mock_token():
-    from contextunity.core.tokens import ContextToken
-
+def _make_mock_token() -> ContextToken:
     return ContextToken(
-        token_id="reg-test",
-        permissions=("tools:register:tenant_a",),
-        allowed_tenants=("tenant_a",),
+        token_id="reg-test", permissions=("tools:register:tenant_a",), allowed_tenants=("tenant_a",)
     )
 
 
-def _make_context():
-    from contextunity.core.signing import HmacBackend
-    from contextunity.core.token_utils import serialize_token
-
-    token = _make_mock_token()
-    backend = HmacBackend("tenant_a", "bootstrap-secret")
-    token_str = serialize_token(token, backend=backend)
-    return _StubGrpcContext((("authorization", f"Bearer {token_str}"),))
+def _make_context() -> RuntimeEvidenceContext:
+    return RuntimeEvidenceContext(
+        Metadata(
+            *create_grpc_metadata_with_token(
+                _make_mock_token(),
+                backend=HmacBackend("tenant_a", "bootstrap-secret"),
+            )
+        )
+    )
 
 
 @pytest.mark.asyncio
 async def test_hash_match_returns_registered_state() -> None:
     service = DummyService()
-    mock_unit = MagicMock()
-    mock_unit.payload = {
-        "bundle": {
-            "project_id": "tenant_a",
-            "allowed_tenants": ["tenant_a"],
-            "default_graph": "my_graph",
-            "graph": {"my_graph": {"template": "yaml:retrieval_augmented"}},
-            "policy": {},
-        }
-    }
-    mock_unit.trace_id = __import__("uuid").uuid4()
-
-    from contextunity.core import SecurityScopes
-
-    mock_unit.security = SecurityScopes(write=["tools:register:tenant_a"])
-
-    with (
-        patch("contextunity.router.service.mixins.registration.parse_unit", return_value=mock_unit),
-        patch("contextunity.core.token_utils.verify_token_string", return_value=_make_mock_token()),
+    request = ContextUnit(
+        payload={
+            "bundle": {
+                "project_id": "tenant_a",
+                "allowed_tenants": ["tenant_a"],
+                "default_graph": "my_graph",
+                "graph": {"my_graph": {"template": "yaml:retrieval_augmented"}},
+                "policy": {},
+            }
+        },
+        trace_id=uuid4(),
+        security=SecurityScopes(write=["tools:register:tenant_a"]),
+    ).to_protobuf(contextunit_pb2)
+    with patch(
+        "contextunity.core.token_utils.verify_token_string", return_value=_make_mock_token()
     ):
-        res = await service.RegisterManifest(MagicMock(), _make_context())
-
+        res = await service.RegisterManifest(request, _make_context())
     payload = MessageToDict(res.payload)
     assert payload["hash_matched"] is True
     assert payload["registered_tools"] == ["execute_test_sql"]
+
+
+pytestmark = pytest.mark.contract

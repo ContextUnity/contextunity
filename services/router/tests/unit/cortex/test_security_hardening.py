@@ -25,7 +25,7 @@ from pydantic import ValidationError
 class TestSqlVisualizerConfigLiteral:
     """default_format must be constrained to known values."""
 
-    def test_valid_formats_accepted(self):
+    def test_valid_formats_accepted(self) -> None:
         from contextunity.router.cortex.compiler.platform_tools.sql_visualizer import (
             SqlVisualizerConfig,
         )
@@ -34,13 +34,13 @@ class TestSqlVisualizerConfigLiteral:
             cfg = SqlVisualizerConfig(default_format=fmt)
             assert cfg.default_format == fmt
 
-    def test_invalid_format_rejected(self):
+    def test_invalid_format_rejected(self) -> None:
         from contextunity.router.cortex.compiler.platform_tools.sql_visualizer import (
             SqlVisualizerConfig,
         )
 
         with pytest.raises(ValidationError):
-            SqlVisualizerConfig(default_format="executable_script")
+            SqlVisualizerConfig.model_validate({"default_format": "executable_script"})
 
 
 # ── F7: LanguageToolConfig.language must use Literal ────────────────
@@ -52,17 +52,4 @@ class TestSqlVisualizerConfigLiteral:
 # ── F1/F2: logger must be get_contextunit_logger ────────────────────
 
 
-# ── Helpers ─────────────────────────────────────────────────────────
-
-
-async def _noop_executor(state, config):
-    return {}
-
-
-class _FakeToken:
-    def __init__(self, perms):
-        self.permissions = perms
-
-
-def _make_token(perms):
-    return _FakeToken(perms)
+pytestmark = pytest.mark.ordinary

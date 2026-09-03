@@ -1,127 +1,114 @@
-"""RED test: verify privacy masking module is importable from Router.
-
-TDD Phase 1: This test MUST FAIL initially because cortex/shadower/ doesn't exist yet.
-After we copy + adapt the masking engine, this becomes the smoke test.
-"""
+"""Public masking, storage, scanning, and encryption contracts."""
 
 from __future__ import annotations
 
 import pytest
 
-from contextunity.router.core.exceptions import RouterPIIError
-
 
 class TestMaskingCoreFunctionality:
-    """Verify core masking behaviour works after migration."""
+    """Verify typed public privacy seams."""
 
-    def test_token_generator_random_hex(self) -> None:
+    def test_random_hex_tokens_have_prefix_shape_and_uniqueness(self) -> None:
         from contextunity.router.cortex.shadower.masking.tokens import TokenGenerator
 
-        gen = TokenGenerator(style="random_hex")
-        token = gen.generate("DOC")
-        assert token.startswith("DOC_")
-        assert len(token) == 8  # DOC_ + 4 hex chars
+        generator = TokenGenerator(style="random_hex")
 
-    def test_mapping_store_roundtrip(self) -> None:
+        first = generator.generate("DOC")
+        second = generator.generate("DOC")
+
+        assert first.startswith("DOC_")
+        assert len(first) == 8
+        assert first != second
+
+    def test_sqlite_mapping_is_consistent_and_resolves_roundtrip(self) -> None:
         from contextunity.router.cortex.shadower.masking.store import MappingStore
 
-        store = MappingStore(session_id="test-session", db_path=":memory:")
+        store = MappingStore(
+            session_id="test-session", db_path=":memory:", token_style="sequential"
+        )
+
         token = store.get_or_create_token("John Doe", "doctor", "DOC")
-        assert token.startswith("DOC_")
 
-        # Same value → same token (consistency)
-        token2 = store.get_or_create_token("John Doe", "doctor", "DOC")
-        assert token == token2
-
-        # Resolve back
-        resolved = store.resolve_token(token)
-        assert resolved == "John Doe"
-
+        assert token == "DOC_0001"
+        assert store.get_or_create_token("John Doe", "doctor", "DOC") == token
+        assert store.resolve_token(token) == "John Doe"
         store.close()
 
-    def test_session_stats_entity_counts(self) -> None:
+    def test_sqlite_stats_count_distinct_entity_values(self) -> None:
         from contextunity.router.cortex.shadower.masking.store import MappingStore
 
         store = MappingStore(session_id="stats-session", db_path=":memory:")
-        _ = store.get_or_create_token("Alice", "doctor", "DOC")
-        _ = store.get_or_create_token("Bob", "doctor", "DOC")
-        _ = store.get_or_create_token("x@y.z", "email", "EML")
+        store.get_or_create_token("Alice", "doctor", "DOC")
+        store.get_or_create_token("Bob", "doctor", "DOC")
+        store.get_or_create_token("x@y.z", "email", "EML")
 
-        stats = store.get_session_stats()
-        assert stats == {"doctor": 2, "email": 1}
+        assert store.get_session_stats() == {"doctor": 2, "email": 1}
         store.close()
 
-    def test_masker_mask_text(self) -> None:
-        from contextunity.router.cortex.shadower.masking.config import EntityRule, MaskingConfig
+    def test_masker_replaces_email_and_leaves_plain_text(self) -> None:
+        from contextunity.router.cortex.shadower.masking import MappingStore, MaskingConfig
+        from contextunity.router.cortex.shadower.masking.config import EntityRule
         from contextunity.router.cortex.shadower.masking.masker import PIIMasker
-        from contextunity.router.cortex.shadower.masking.store import MappingStore
 
-        config = MaskingConfig(
-            text_entity_rules=[
-                EntityRule(
-                    entity_type="email",
-                    prefix="EML",
-                    pattern=r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
-                ),
-            ],
+        email_rule = EntityRule(
+            entity_type="email",
+            prefix="EML",
+            pattern=r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
         )
-        store = MappingStore(session_id="test", db_path=":memory:")
-        masker = PIIMasker(store=store, config=config)
+        store = MappingStore(session_id="test-masker", db_path=":memory:")
+        masker = PIIMasker(store=store, config=MaskingConfig(text_entity_rules=[email_rule]))
 
-        masked = masker.mask_text("Contact john@example.com for details")
-        assert "john@example.com" not in masked
-        assert "EML_" in masked
-
+        assert masker.mask_text("Contact john@example.com for details").startswith("Contact EML_")
+        assert masker.mask_text("No contact details") == "No contact details"
         store.close()
 
-    def test_unmasker_roundtrip(self) -> None:
-        from contextunity.router.cortex.shadower.masking.config import EntityRule, MaskingConfig
+    def test_unmasker_roundtrips_and_leaves_unknown_tokens(self) -> None:
+        from contextunity.router.cortex.shadower.masking import MappingStore, MaskingConfig
+        from contextunity.router.cortex.shadower.masking.config import EntityRule
         from contextunity.router.cortex.shadower.masking.masker import PIIMasker
-        from contextunity.router.cortex.shadower.masking.store import MappingStore
         from contextunity.router.cortex.shadower.masking.unmasker import PIIUnmasker
 
         config = MaskingConfig(
             text_entity_rules=[
-                EntityRule(
-                    entity_type="phone",
-                    prefix="PHN",
-                    pattern=r"\+380\d{9}",
-                ),
+                EntityRule(entity_type="phone", prefix="PHN", pattern=r"\+380\d{9}")
             ],
         )
-        store = MappingStore(session_id="test", db_path=":memory:")
+        store = MappingStore(session_id="test-unmasker", db_path=":memory:")
         masker = PIIMasker(store=store, config=config)
         unmasker = PIIUnmasker(store=store)
 
         original = "Call +380991234567 for info"
-        masked = masker.mask_text(original)
-        assert "+380991234567" not in masked
-
-        unmasked = unmasker.unmask_text(masked)
-        assert unmasked == original
-
+        assert unmasker.unmask_text(masker.mask_text(original)) == original
+        assert unmasker.unmask_text("Unknown PHN_dead remains") == "Unknown PHN_dead remains"
         store.close()
 
-    def test_encryption_ephemeral_roundtrip(self) -> None:
+    def test_ephemeral_aes_roundtrip(self) -> None:
+        from contextunity.router.cortex.shadower.masking.encryption import EphemeralAES256Backend
+
+        backend = EphemeralAES256Backend(key_ttl_seconds=60)
+
+        assert backend.decrypt(backend.encrypt("sensitive data")) == "sensitive data"
+
+    def test_ephemeral_aes_rejects_tampered_ciphertext_and_wiped_keys(self) -> None:
+        import pytest
+        from cryptography.exceptions import InvalidTag
+
+        from contextunity.router.core.exceptions import RouterPIIError
         from contextunity.router.cortex.shadower.masking.encryption import EphemeralAES256Backend
 
         backend = EphemeralAES256Backend(key_ttl_seconds=60)
         encrypted = backend.encrypt("sensitive data")
-        decrypted = backend.decrypt(encrypted)
-        assert decrypted == "sensitive data"
+        tampered = encrypted[:-1] + bytes([encrypted[-1] ^ 1])
 
-    def test_encryption_destroy_keys(self) -> None:
-        from contextunity.router.cortex.shadower.masking.encryption import EphemeralAES256Backend
+        with pytest.raises(InvalidTag):
+            backend.decrypt(tampered)
 
-        backend = EphemeralAES256Backend(key_ttl_seconds=60)
-        encrypted = backend.encrypt("sensitive data")
         backend.destroy_all_keys()
         assert backend.active_key_count == 0
-
         with pytest.raises(RouterPIIError, match="Unknown key_id"):
             backend.decrypt(encrypted)
 
-    def test_scanner_detects_known_values(self) -> None:
+    def test_scanner_reports_exact_known_value_and_no_match(self) -> None:
         import hashlib
 
         from contextunity.router.cortex.shadower.masking.scanner import PostMaskScanner
@@ -129,16 +116,19 @@ class TestMaskingCoreFunctionality:
         known = hashlib.sha256("John".encode()).hexdigest()
         scanner = PostMaskScanner(known_values_hashes={known})
 
-        leaks = scanner.scan_text("The doctor John prescribed medicine")
-        assert len(leaks) >= 1
-        assert any(leak.leak_type == "known_value" for leak in leaks)
+        leaks = scanner.scan_text("The doctor John prescribed medicine", source="response")
 
-    def test_default_masking_config_loads(self) -> None:
+        assert [(leak.column, leak.row, leak.leak_type, leak.value_preview) for leak in leaks] == [
+            ("response", 2, "known_value", "John"),
+        ]
+        assert scanner.scan_text("The doctor Jane prescribed medicine") == []
+
+    def test_default_yaml_rules_include_person_phone_and_email(self) -> None:
         from contextunity.router.cortex.shadower.masking.defaults import DEFAULT_MASKING_CONFIG
 
-        assert len(DEFAULT_MASKING_CONFIG.text_entity_rules) > 0
-        # Should have at least person, phone, email rules
-        entity_types = {r.entity_type for r in DEFAULT_MASKING_CONFIG.text_entity_rules}
-        assert "person" in entity_types
-        assert "phone" in entity_types
-        assert "email" in entity_types
+        entity_types = {rule.entity_type for rule in DEFAULT_MASKING_CONFIG.text_entity_rules}
+
+        assert {"person", "phone", "email"} <= entity_types
+
+
+pytestmark = pytest.mark.ordinary

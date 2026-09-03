@@ -1,67 +1,165 @@
-from unittest.mock import patch
+from collections.abc import Mapping
+from typing import Protocol
 
 import pytest
 
-from contextunity.router.cortex.compiler.node_executors.llm import make_llm_node
+from contextunity.router.cortex.compiler.node_executors.llm import (
+    BrainEvent,
+    BrainEventPayload,
+    BrainEventType,
+    LLMNodeRuntimePorts,
+    make_llm_node,
+)
+from contextunity.router.cortex.compiler.types import CompilerNodeSpec
+from contextunity.router.modules.models.base import BaseLLM
 
-from .node_executor_test_support import CATALOG_PATH, _make_llm_mock, _make_state
+from .node_executor_test_support import (
+    CATALOG_PATH,
+    install_auto_extract_runtime_probe,
+    make_state,
+    model_registry_for,
+    model_response,
+)
+
+
+class AutoExtractProbe(Protocol):
+    scheduled: int
+    completed: int
+    append_port_calls: int
+    persistence_calls: int
+
+    async def drain(self) -> None: ...
+
+
+class LLMNodeEventProbe:
+    """Typed public event/alarm port probe for compiled LLM nodes."""
+
+    def __init__(self, *, fail_selection_dispatch: bool = False) -> None:
+        self.brain_events: list[BrainEvent] = []
+        self.selection_dispatches = 0
+        self.selection_dispatch_failures = 0
+        self._fail_selection_dispatch = fail_selection_dispatch
+
+    def emit_brain_event(
+        self,
+        event_type: BrainEventType,
+        node_name: str,
+        data: BrainEventPayload,
+    ) -> None:
+        self.brain_events.append(BrainEvent(type=event_type, node=node_name, data=data))
+
+    def emit_model_selection_event(self, event_name: str, data: Mapping[str, object]) -> None:
+        _ = event_name, data
+        self.selection_dispatches += 1
+        if self._fail_selection_dispatch:
+            raise RuntimeError("callback failed")
+
+    def record_model_selection_dispatch_failure(self) -> None:
+        from contextunity.router.conductor import record_conductor_runtime_alarm
+
+        self.selection_dispatch_failures += 1
+        record_conductor_runtime_alarm("model_selection_event_dispatch_failed")
+
+
+class FailingLLMNodeRegistry:
+    """Typed registry port that raises its configured creation failure."""
+
+    def __init__(self, failure: Exception) -> None:
+        self._failure = failure
+
+    def create_llm(
+        self,
+        key: str,
+        *,
+        config: object | None = None,
+        **kwargs: object,
+    ) -> BaseLLM:
+        _ = key, config, kwargs
+        raise self._failure
+
+
+@pytest.fixture
+def auto_extract_runtime_probe(monkeypatch: pytest.MonkeyPatch) -> AutoExtractProbe:
+    return install_auto_extract_runtime_probe(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_llm_executor_emits_llm_error_on_failure(
+async def test_llm_failure_emits_typed_event_and_redacted_router_error(
     caplog: pytest.LogCaptureFixture,
-):
-    """LLM executor must emit llm_error BrainEvent when LLM invocation fails."""
+) -> None:
+    """The public node seam converts provider failure to a safe typed event/error."""
     from contextunity.router.core.exceptions import RouterLLMError
 
-    node_spec = {
-        "name": "broken_llm",
-        "type": "llm",
-        "model": "gpt-4o",
-        "config": {"state_output_key": "output"},
-    }
+    raw_sentinel = "RAW_PROVIDER_SENTINEL_must_not_enter_logs_or_domain_errors"
+    registry = model_registry_for(("fixture/broken",), failure=Exception(raw_sentinel))
+    events = LLMNodeEventProbe()
 
-    dispatched_events = []
-
-    def capture_event(name, data):
-        dispatched_events.append((name, data))
-
-    with (
-        patch(
-            "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
-        ) as mock_get_registry,
-        patch(
-            "contextunity.router.cortex.compiler.node_executors.llm.dispatch_custom_event",
-            side_effect=capture_event,
-        ),
-    ):
-        mock_model = _make_llm_mock()
-        raw_sentinel = "RAW_PROVIDER_SENTINEL_must_not_enter_logs_or_domain_errors"
-        mock_model.generate.side_effect = Exception(raw_sentinel)
-        mock_get_registry.return_value.create_llm.return_value = mock_model
-
-        executor = make_llm_node(node_spec, {})
-        with pytest.raises(RouterLLMError) as error:
-            await executor(_make_state(messages=[{"role": "user", "content": "test"}]), {})
+    executor = make_llm_node(
+        {
+            "name": "broken_llm",
+            "type": "llm",
+            "model": "fixture/broken",
+            "config": {"state_output_key": "output"},
+        },
+        {},
+        ports=LLMNodeRuntimePorts(registry=registry, events=events),
+    )
+    with pytest.raises(RouterLLMError) as error:
+        await executor(make_state(messages=[{"role": "user", "content": "test"}]), {})
     assert raw_sentinel not in str(error.value)
     assert raw_sentinel not in caplog.text
+    assert [(event.type, event.node, event.data) for event in events.brain_events] == [
+        ("llm_error", "broken_llm", {"model": "fixture/broken", "error": "unexpected_error"})
+    ]
 
-    llm_error_events = [e for e in dispatched_events if e[1].get("event", {}).type == "llm_error"]
-    assert len(llm_error_events) == 1, f"Expected 1 llm_error event, got {len(llm_error_events)}"
-    assert llm_error_events[0][1]["event"].node == "broken_llm"
+
+@pytest.mark.asyncio
+async def test_llm_registry_creation_failure_is_redacted_and_emits_one_typed_event(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Registry failures never expose raw details at the public node boundary."""
+    from contextunity.router.core.exceptions import RouterLLMError
+
+    raw_sentinel = "RAW_REGISTRY_SENTINEL_must_not_enter_logs_or_domain_errors"
+    events = LLMNodeEventProbe()
+    executor = make_llm_node(
+        {
+            "name": "broken_registry",
+            "type": "llm",
+            "model": "fixture/missing",
+            "config": {"state_output_key": "output"},
+        },
+        {},
+        ports=LLMNodeRuntimePorts(
+            registry=FailingLLMNodeRegistry(Exception(raw_sentinel)),
+            events=events,
+        ),
+    )
+
+    with pytest.raises(RouterLLMError) as error:
+        await executor(make_state(messages=[{"role": "user", "content": "test"}]), {})
+
+    assert error.value.__cause__ is None
+    assert error.value.__context__ is None
+    assert raw_sentinel not in str(error.value)
+    assert raw_sentinel not in caplog.text
+    assert [(event.type, event.node, event.data) for event in events.brain_events] == [
+        ("llm_error", "broken_registry", {"model": "fixture/missing", "error": "registry_error"})
+    ]
 
 
 # ── LLM Node Factory — Mutation Killers ───────────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_llm_conductor_event_dispatch_failure_records_alarm_not_static_fallback():
+async def test_llm_conductor_dispatch_failure_alarms_without_static_fallback(
+    auto_extract_runtime_probe: AutoExtractProbe,
+) -> None:
     from contextunity.router.conductor import (
         clear_conductor_runtime_metrics,
         conductor_runtime_metrics,
     )
     from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
-    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
 
     cfg = RouterConfig()
     cfg.conductor.cost_aware_enabled = True
@@ -70,151 +168,124 @@ async def test_llm_conductor_event_dispatch_failure_records_alarm_not_static_fal
     cfg.conductor.default_safe_model = "balanced"
     clear_conductor_runtime_metrics()
     set_core_config(cfg)
-    node_spec = {
+    node_spec: CompilerNodeSpec = {
         "name": "cost_node",
         "type": "llm",
         "model": "cheap-fast",
         "config": {"state_output_key": "answer"},
     }
+    registry = model_registry_for(
+        ("mock/cheap-fast",),
+        response=model_response("ok", model_key="mock/cheap-fast"),
+    )
+
+    events = LLMNodeEventProbe(fail_selection_dispatch=True)
     try:
-        with (
-            patch(
-                "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
-            ) as mock_get_registry,
-            patch(
-                "contextunity.router.cortex.compiler.node_executors.llm.dispatch_custom_event",
-                side_effect=RuntimeError("callback failed"),
-            ),
-        ):
-            mock_model = _make_llm_mock()
-            mock_model.generate.return_value = ModelResponse(
-                text="ok",
-                raw_provider=ProviderInfo(
-                    provider="mock", model_name="balanced", model_key="balanced"
-                ),
-            )
-            mock_get_registry.return_value.create_llm.return_value = mock_model
-            executor = make_llm_node(node_spec, {})
-            result = await executor(_make_state(messages=[{"role": "user", "content": "hi"}]), {})
-            assert result["answer"] == "ok"
-            mock_get_registry.return_value.create_llm.assert_called_once()
-            create_args = mock_get_registry.return_value.create_llm.call_args
-            assert create_args.args[0] == "mock/cheap-fast"
-            assert create_args.kwargs["tenant_id"] == "test_tenant"
-            assert conductor_runtime_metrics()["model_selection_event_dispatch_failed"] == 1
+        executor = make_llm_node(
+            node_spec,
+            {},
+            ports=LLMNodeRuntimePorts(registry=registry, events=events),
+        )
+        result = await executor(make_state(messages=[{"role": "user", "content": "hi"}]), {})
+        assert result["answer"] == "ok"
+        assert events.selection_dispatches == 1
+        assert events.selection_dispatch_failures == 1
+        assert conductor_runtime_metrics()["model_selection_event_dispatch_failed"] == 1
+        await auto_extract_runtime_probe.drain()
+        assert auto_extract_runtime_probe.scheduled == 1
+        assert auto_extract_runtime_probe.completed == 1
+        assert auto_extract_runtime_probe.append_port_calls == 1
+        assert auto_extract_runtime_probe.persistence_calls == 0
     finally:
         clear_conductor_runtime_metrics()
         reset_core_config()
 
 
-@pytest.mark.asyncio
-async def test_llm_node_parallel_mode_raises():
+def test_llm_node_rejects_parallel_mode() -> None:
     """mode='parallel' is reserved — must raise NotImplementedError.
 
     Kills mutant: NotImplementedError removal.
     """
-    node_spec = {"name": "par_node", "mode": "parallel"}
+    node_spec: CompilerNodeSpec = {"name": "par_node", "mode": "parallel"}
     with pytest.raises(NotImplementedError, match="parallel"):
         make_llm_node(node_spec, {})
 
 
 @pytest.mark.asyncio
-async def test_llm_node_default_output_key():
+async def test_llm_node_uses_default_output_and_records_last_node(
+    auto_extract_runtime_probe: AutoExtractProbe,
+) -> None:
     """Default state_output_key is 'final_output' when not specified in config.
 
     Kills mutant: state_output_key default mutation.
     """
-    node_spec = {
+    node_spec: CompilerNodeSpec = {
         "name": "default_key_node",
         "type": "llm",
         "config": {},
     }
 
-    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
-
-    with patch(
-        "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
-    ) as mock_get_registry:
-        mock_model = _make_llm_mock()
-        mock_model.generate.return_value = ModelResponse(
-            text="output",
-            raw_provider=ProviderInfo(
-                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
-            ),
-        )
-        mock_get_registry.return_value.create_llm.return_value = mock_model
-
-        executor = make_llm_node(node_spec, {})
-        result = await executor(_make_state(messages=[{"role": "user", "content": "x"}]), {})
-
-        assert "final_output" in result, "Default state_output_key must be 'final_output'"
+    registry = model_registry_for(("fixture/default",), response=model_response("output"))
+    node_spec["model"] = "fixture/default"
+    result = await make_llm_node(
+        node_spec,
+        {},
+        ports=LLMNodeRuntimePorts(registry=registry, events=LLMNodeEventProbe()),
+    )(make_state(messages=[{"role": "user", "content": "x"}]), {})
+    assert result["final_output"] == "output"
+    assert result["_last_node"] == "default_key_node"
+    await auto_extract_runtime_probe.drain()
+    assert auto_extract_runtime_probe.scheduled == 1
+    assert auto_extract_runtime_probe.completed == 1
+    assert auto_extract_runtime_probe.append_port_calls == 1
+    assert auto_extract_runtime_probe.persistence_calls == 0
 
 
 @pytest.mark.asyncio
-async def test_llm_node_json_output_format():
+async def test_llm_node_projects_json_output(
+    auto_extract_runtime_probe: AutoExtractProbe,
+) -> None:
     """output_format='json' parses LLM output as JSON and merges with input.
 
     Kills mutant: output_format branch removal.
     """
-    node_spec = {
+    node_spec: CompilerNodeSpec = {
         "name": "json_node",
         "type": "llm",
         "config": {
             "output_format": "json",
-            "state_input_key": "messages",
+            "state_input_key": "intermediate_results",
             "state_output_key": "parsed",
         },
     }
 
-    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
-
-    with patch(
-        "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
-    ) as mock_get_registry:
-        mock_model = _make_llm_mock()
-        mock_model.generate.return_value = ModelResponse(
-            text='{"valid": true, "reason": "looks good"}',
-            raw_provider=ProviderInfo(
-                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
-            ),
-        )
-        mock_get_registry.return_value.create_llm.return_value = mock_model
-
-        executor = make_llm_node(node_spec, {})
-        result = await executor(_make_state(messages=[{"role": "user", "content": "x"}]), {})
-
-        assert "parsed" in result
-        assert result["parsed"]["valid"] is True
-        assert "intermediate_results" in result
-
-
-@pytest.mark.asyncio
-async def test_llm_node_records_last_node():
-    """_last_node key records the node name for downstream routing.
-
-    Kills mutant: _last_node assignment removal.
-    """
-    node_spec = {
-        "name": "tracked_node",
-        "type": "llm",
-        "config": {},
+    registry = model_registry_for(
+        ("fixture/json",),
+        response=model_response('{"valid": true, "reason": "looks good"}'),
+    )
+    node_spec["model"] = "fixture/json"
+    result = await make_llm_node(
+        node_spec,
+        {},
+        ports=LLMNodeRuntimePorts(registry=registry, events=LLMNodeEventProbe()),
+    )(
+        make_state(
+            messages=[{"role": "user", "content": "x"}],
+            intermediate_results={"prior": "input"},
+        ),
+        {},
+    )
+    assert result["parsed"] == {
+        "prior": "input",
+        "valid": True,
+        "reason": "looks good",
     }
+    assert result["intermediate_results"] == {"json_node": {"valid": True, "reason": "looks good"}}
+    await auto_extract_runtime_probe.drain()
+    assert auto_extract_runtime_probe.scheduled == 1
+    assert auto_extract_runtime_probe.completed == 1
+    assert auto_extract_runtime_probe.append_port_calls == 1
+    assert auto_extract_runtime_probe.persistence_calls == 0
 
-    from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
 
-    with patch(
-        "contextunity.router.cortex.compiler.node_executors.llm._get_model_registry"
-    ) as mock_get_registry:
-        mock_model = _make_llm_mock()
-        mock_model.generate.return_value = ModelResponse(
-            text="result",
-            raw_provider=ProviderInfo(
-                provider="openai", model_name="gpt-4o", model_key="openai/gpt-4o"
-            ),
-        )
-        mock_get_registry.return_value.create_llm.return_value = mock_model
-
-        executor = make_llm_node(node_spec, {})
-        result = await executor(_make_state(messages=[{"role": "user", "content": "x"}]), {})
-
-        assert result["_last_node"] == "tracked_node"
+pytestmark = pytest.mark.ordinary

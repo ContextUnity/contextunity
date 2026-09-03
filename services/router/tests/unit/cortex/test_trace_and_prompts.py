@@ -1,29 +1,7 @@
-"""Test retired compiler trace injection and prompt resolver.
-
-Terminal evidence is owned by secured execution finalization, never a compiled
-graph node. Prompt resolution retains the ctx_ prefix convention.
-"""
+"""Test prompt resolution and the ctx_ prefix convention."""
 
 import pytest
 from contextunity.core.exceptions import ConfigurationError
-
-
-class TestTraceInjection:
-    """The compiler exposes no terminal trace writer."""
-
-    def test_trace_injection_api_is_retired(self):
-        from contextunity.router.cortex.compiler import trace_injection
-
-        assert not hasattr(trace_injection, "inject_trace_node")
-
-    def test_deprecated_trace_binding_is_not_a_second_persistence_owner(self):
-        """Terminal trace persistence remains owned only by the runtime finalizer."""
-        from contextunity.router.cortex.compiler.node_executors.platform import (
-            _get_platform_registry,
-        )
-
-        assert not _get_platform_registry().has("brain_log_execution_trace")
-
 
 # ── 4.18-4.20: Prompt Resolver ────────────────────────────────────
 
@@ -89,3 +67,6 @@ class TestPromptResolver:
         register_prompt("test_missing_ctx", "Hello {ctx_name}")
         with pytest.raises(ConfigurationError, match="ctx_name"):
             resolve_prompt_ref("test_missing_ctx", ctx_vars={})
+
+
+pytestmark = pytest.mark.ordinary

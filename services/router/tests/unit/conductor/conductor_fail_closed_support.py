@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from contextunity.core.types import is_object_dict
 
 from contextunity.router.conductor import (
     ModelCatalogEntry,
@@ -20,8 +23,40 @@ FIXTURE_DIR = _REPO_ROOT / "tests" / "fixtures" / "phase3"
 CATALOG_PATH = FIXTURE_DIR / "models.yml"
 
 
+@dataclass(frozen=True)
+class ConductorDispatchEvent:
+    """Typed observation of the public conductor callback payload."""
+
+    name: str
+    payload: Mapping[str, object]
+
+
+class ConductorDispatchRecorder:
+    """Observe conductor events through the external callback port."""
+
+    def __init__(self) -> None:
+        self.events: list[ConductorDispatchEvent] = []
+
+    def dispatch(self, name: str, payload: object, **kwargs: object) -> None:
+        """Record typed conductor metadata and ignore unrelated callback details."""
+        _ = kwargs
+        if is_object_dict(payload):
+            self.events.append(ConductorDispatchEvent(name=name, payload=payload))
+
+
+def install_conductor_dispatch_recorder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> ConductorDispatchRecorder:
+    """Install an observation-only implementation of the external callback port."""
+    from contextunity.router.cortex.compiler.node_executors import llm
+
+    recorder = ConductorDispatchRecorder()
+    monkeypatch.setattr(llm, "dispatch_custom_event", recorder.dispatch)
+    return recorder
+
+
 @pytest.fixture(autouse=True)
-def _clear() -> None:
+def _clear() -> Iterator[None]:
     clear_model_catalog_cache()
     clear_conductor_runtime_metrics()
     reset_core_config()
@@ -31,12 +66,15 @@ def _clear() -> None:
     reset_core_config()
 
 
+clear_conductor_state = _clear
+
+
 @pytest.fixture
 def catalog() -> list[ModelCatalogEntry]:
     return load_model_catalog(CATALOG_PATH)
 
 
-def _req(
+def make_selection_request(
     *,
     tenant_id: str = "acme_backend",
     task_type: str = "memory_extract",
@@ -61,7 +99,10 @@ def _req(
     )
 
 
-def _q(model_id: str, q: float) -> dict[str, object]:
+_req = make_selection_request
+
+
+def make_q_evidence(model_id: str, q: float) -> dict[str, object]:
     return {
         "id": f"syn-{model_id}-{q}",
         "q_composite": q,
@@ -70,7 +111,10 @@ def _q(model_id: str, q: float) -> dict[str, object]:
     }
 
 
-def _entry(
+_q = make_q_evidence
+
+
+def make_catalog_entry(
     model_id: str,
     *,
     input_cost: float = 0.001,
@@ -92,3 +136,6 @@ def _entry(
         capabilities=frozenset({"extract"}),
         policy_class="standard",
     )
+
+
+_entry = make_catalog_entry

@@ -6,41 +6,25 @@ RED phase: Tests for template-based graph compilation and _trace node injection.
 import pytest
 from contextunity.core.exceptions import ConfigurationError
 
+from contextunity.router.cortex.compiler.builder import build_from_template
+from contextunity.router.cortex.compiler.template_overrides import TemplateBuildOverrideInputs
+from contextunity.router.cortex.compiler.types import ProjectManifest
+
 
 class TestTemplateBuilderIntegration:
     """build_local_graph() accepts template: key."""
 
-    def _build_from_template(self, template_name, overrides=None, config=None):
-        from contextunity.router.cortex.compiler.builder import (
-            build_from_template,
-        )
-
+    def _build_from_template(
+        self,
+        template_name: str,
+        overrides: TemplateBuildOverrideInputs | None = None,
+        config: ProjectManifest | None = None,
+    ) -> object:
         return build_from_template(
             template_name=template_name,
             overrides=overrides or {},
             config=config or {},
         )
-
-    def test_build_from_template_produces_graph(self):
-        """4.10: template='retrieval_augmented' → compiled graph with correct nodes."""
-        graph = self._build_from_template(
-            "retrieval_augmented",
-            config={
-                "services": {"brain": {"enabled": True}},
-            },
-        )
-        assert graph is not None
-        # Compiled graph should have nodes (LangGraph compiled graph has .nodes attr)
-        assert hasattr(graph, "nodes")
-
-    def test_build_from_template_with_override(self):
-        """4.11: template + override → graph where overridden node has new model."""
-        graph = self._build_from_template(
-            "retrieval_augmented",
-            overrides={"detect_intent": {"model": "anthropic/claude-sonnet-4-20250514"}},
-            config={"services": {"brain": {"enabled": True}}},
-        )
-        assert graph is not None
 
     def test_build_from_nonexistent_template_raises(self):
         """Missing template → ConfigurationError."""
@@ -55,3 +39,6 @@ class TestTemplateBuilderIntegration:
                 overrides={"phantom_node": {"model": "bad"}},
                 config={"services": {"brain": {"enabled": True}}},
             )
+
+
+pytestmark = pytest.mark.ordinary

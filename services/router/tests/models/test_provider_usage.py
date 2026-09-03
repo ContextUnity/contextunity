@@ -71,3 +71,6 @@ def test_provider_adapter_rejects_bool_and_contradictory_subset() -> None:
             input_tokens=10,
             output_tokens=1,
         )
+
+
+pytestmark = pytest.mark.ordinary

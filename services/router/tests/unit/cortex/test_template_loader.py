@@ -10,8 +10,17 @@ Covers:
 - 4.B Override merge (deep merge, unknown node, type lock)
 """
 
+from collections.abc import Mapping
+
 import pytest
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.types import is_json_dict
+
+from contextunity.router.cortex.compiler.types import (
+    TemplateBuildOverrideInputs,
+    TemplateNodeOverride,
+    normalize_template_node_override,
+)
 
 # ── 4.A.1: Template Loading ───────────────────────────────────────
 
@@ -54,7 +63,7 @@ class TestTemplateSchemaHardening:
         )
 
         with pytest.raises(Exception):
-            TemplateNode(name="bad", type="arbitrary_code_exec")
+            TemplateNode.model_validate({"name": "bad", "type": "arbitrary_code_exec"})
 
     def test_template_node_rejects_extra_fields(self):
         """extra='forbid' on TemplateNode."""
@@ -63,7 +72,7 @@ class TestTemplateSchemaHardening:
         )
 
         with pytest.raises(Exception, match="extra"):
-            TemplateNode(name="n", type="llm", backdoor=True)
+            TemplateNode.model_validate({"name": "n", "type": "llm", "backdoor": True})
 
     def test_template_node_response_format_literal(self):
         """response_format must be Literal['text', 'json'] or None."""
@@ -72,7 +81,7 @@ class TestTemplateSchemaHardening:
         )
 
         with pytest.raises(Exception):
-            TemplateNode(name="n", type="llm", response_format="yaml")
+            TemplateNode.model_validate({"name": "n", "type": "llm", "response_format": "yaml"})
 
 
 # ── 4.B: Override Merge ──────────────────────────────────────────
@@ -121,7 +130,9 @@ class TestOverrideMerge:
         )
 
         tpl = self._make_template()
-        overrides = {"intent": {"model": "anthropic/claude-sonnet-4-20250514"}}
+        overrides: TemplateBuildOverrideInputs = {
+            "intent": {"model": "anthropic/claude-sonnet-4-20250514"}
+        }
         result = merge_overrides(tpl, overrides)
 
         # Intent model changed
@@ -139,11 +150,14 @@ class TestOverrideMerge:
         )
 
         tpl = self._make_template()
-        overrides = {"search": {"config": {"tool_config": {"top_k": 20}}}}
+        overrides: TemplateBuildOverrideInputs = {
+            "search": {"config": {"tool_config": {"top_k": 20}}}
+        }
         result = merge_overrides(tpl, overrides)
 
         search = next(n for n in result.nodes if n.name == "search")
         merged_cfg = search.config.as_manifest_dict()
+        assert is_json_dict(merged_cfg["tool_config"])
         assert merged_cfg["tool_config"]["top_k"] == 20
         assert merged_cfg["tool_config"]["rerank"] is True  # preserved
 
@@ -154,7 +168,7 @@ class TestOverrideMerge:
         )
 
         tpl = self._make_template()
-        overrides = {"phantom_node": {"model": "bad"}}
+        overrides: TemplateBuildOverrideInputs = {"phantom_node": {"model": "bad"}}
         with pytest.raises(ConfigurationError, match="phantom_node"):
             merge_overrides(tpl, overrides)
 
@@ -165,7 +179,7 @@ class TestOverrideMerge:
         )
 
         tpl = self._make_template()
-        overrides = {"search": {"type": "llm"}}
+        overrides: TemplateBuildOverrideInputs = {"search": {"type": "llm"}}
         with pytest.raises(ConfigurationError, match="Cannot change node type"):
             merge_overrides(tpl, overrides)
 
@@ -176,9 +190,45 @@ class TestOverrideMerge:
         )
 
         tpl = self._make_template()
-        overrides = {"intent": {"name": "hijacked_node"}}
+        overrides: TemplateBuildOverrideInputs = {"intent": {"name": "hijacked_node"}}
         with pytest.raises(ConfigurationError, match="unsafe keys"):
             merge_overrides(tpl, overrides)
+
+    def test_override_normalizes_literal_contract_from_untrusted_mapping(self) -> None:
+        """Normalization narrows permissive ingress values to the compiler literals."""
+        raw_override: Mapping[str, object] = {"response_format": "json", "type": "agent"}
+
+        normalized: TemplateNodeOverride = normalize_template_node_override(raw_override)
+
+        assert normalized == {"response_format": "json", "type": "agent"}
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            pytest.param("response_format", "yaml", id="response-format"),
+            pytest.param("type", "custom", id="node-type"),
+        ],
+    )
+    def test_override_rejects_invalid_literal_at_ingress(self, field: str, value: str) -> None:
+        """Invalid literal values fail before template-node reconstruction."""
+        with pytest.raises(ConfigurationError, match=field):
+            normalize_template_node_override({field: value})
+
+    def test_build_from_template_rejects_invalid_response_format(self):
+        """The public compiler path rejects an invalid manifest override enum."""
+        from contextunity.router.cortex.compiler.builder import build_from_template
+
+        overrides: TemplateBuildOverrideInputs = {"generate": {"response_format": "yaml"}}
+        with pytest.raises(ConfigurationError, match="response_format"):
+            build_from_template("retrieval_augmented", overrides)
+
+    def test_build_from_template_rejects_invalid_node_type(self):
+        """The public compiler path rejects an invalid node-type override enum."""
+        from contextunity.router.cortex.compiler.builder import build_from_template
+
+        overrides: TemplateBuildOverrideInputs = {"generate": {"type": "custom"}}
+        with pytest.raises(ConfigurationError, match="type"):
+            build_from_template("retrieval_augmented", overrides)
 
 
 # ── Hardening Audit Tests ────────────────────────────────────────
@@ -235,7 +285,7 @@ class TestTemplateSecurityHardening:
         )
 
         with pytest.raises(ValidationError):
-            TemplateNode(name="valid", type="invalid_type_not_in_literal")
+            TemplateNode.model_validate({"name": "valid", "type": "invalid_type_not_in_literal"})
 
     def test_no_condition_value_field(self):
         """TemplateEdge has no condition_value field (removed in audit)."""
@@ -244,4 +294,9 @@ class TestTemplateSecurityHardening:
         )
 
         with pytest.raises(Exception, match="extra"):
-            TemplateEdge(from_node="a", to_node="b", condition_value="old_field")
+            TemplateEdge.model_validate(
+                {"from_node": "a", "to_node": "b", "condition_value": "old_field"}
+            )
+
+
+pytestmark = pytest.mark.ordinary

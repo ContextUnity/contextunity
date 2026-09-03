@@ -73,3 +73,6 @@ def test_secure_tool_intersects_bound_with_already_narrowed_context(
     finally:
         reset_current_access_token(token_ref)
     assert result == "sample_project-staging"
+
+
+pytestmark = pytest.mark.ordinary

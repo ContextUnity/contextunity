@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from contextunity.router.cortex.dispatcher_agent.tool_resolution import (
     dispatcher_tools_for_state,
 )
+from contextunity.router.cortex.types import require_graph_state
 
 
 def test_empty_allowed_tools_means_no_tools() -> None:
-    assert dispatcher_tools_for_state({"allowed_tools": []}) == []
+    assert dispatcher_tools_for_state(require_graph_state({"allowed_tools": []})) == []
 
 
 def test_wildcard_allowed_tools_means_all_discovered() -> None:
@@ -21,7 +24,7 @@ def test_wildcard_allowed_tools_means_all_discovered() -> None:
         "contextunity.router.cortex.dispatcher_agent.tool_resolution.dispatcher_available_tools_for_state",
         return_value=[tool_a],
     ):
-        resolved = dispatcher_tools_for_state({"allowed_tools": ["*"]})
+        resolved = dispatcher_tools_for_state(require_graph_state({"allowed_tools": ["*"]}))
 
     assert len(resolved) == 1
 
@@ -36,6 +39,9 @@ def test_explicit_allow_list_filters_tools() -> None:
         "contextunity.router.cortex.dispatcher_agent.tool_resolution.dispatcher_available_tools_for_state",
         return_value=[tool_a, tool_b],
     ):
-        resolved = dispatcher_tools_for_state({"allowed_tools": ["sql"]})
+        resolved = dispatcher_tools_for_state(require_graph_state({"allowed_tools": ["sql"]}))
 
     assert [t.name for t in resolved] == ["sql"]
+
+
+pytestmark = pytest.mark.ordinary

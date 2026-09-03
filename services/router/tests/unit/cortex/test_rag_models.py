@@ -8,21 +8,10 @@ Zero-mock tests for:
 
 from __future__ import annotations
 
+import pytest
+
+from contextunity.router.modules.retrieval.rag import document_key
 from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
-from contextunity.router.modules.retrieval.rag.parity import (
-    _doc_key,
-)
-
-# ── Helpers ──────────────────────────────────────────────────────────
-
-
-def _doc(
-    source_type: str = "book",
-    content: str = "test",
-    **kwargs,
-) -> RetrievedDoc:
-    return RetrievedDoc(source_type=source_type, content=content, **kwargs)
-
 
 # ═══════════════════════════════════════════════════════════════════════
 # RetrievedDoc model
@@ -33,7 +22,11 @@ class TestRetrievedDoc:
     """Schema validation for RetrievedDoc Pydantic model."""
 
     def test_metadata_dict(self):
-        doc = _doc(metadata={"source": "brain", "collection": "default"})
+        doc = RetrievedDoc(
+            source_type="book",
+            content="test",
+            metadata={"source": "brain", "collection": "default"},
+        )
         assert doc.metadata["source"] == "brain"
 
 
@@ -48,24 +41,46 @@ class TestRetrievedDoc:
 
 
 class TestDocKey:
-    """_doc_key creates stable dedup keys."""
+    """Public document_key creates stable dedup keys."""
 
-    def test_url_preferred(self):
-        doc = _doc(url="https://example.com/page")
-        assert _doc_key(doc) == "https://example.com/page"
+    def test_fallback_hash_matches_canonical_golden_vector(self):
+        doc = RetrievedDoc(
+            source_type="book",
+            title="Same title",
+            content="Same content",
+        )
 
-    def test_url_stripped(self):
-        doc = _doc(url="  https://example.com  ")
-        assert _doc_key(doc) == "https://example.com"
+        assert (
+            document_key(doc) == "348343cfaf1900ada78459ceff0bd064ba1069d90b1acebe9f09d2fec939f4c2"
+        )
 
-    def test_fallback_hash_without_url(self):
-        doc = _doc(title="My Doc", content="Some content")
-        key = _doc_key(doc)
-        # Should be a sha256 hex digest (64 chars)
-        assert len(key) == 64
-        assert all(c in "0123456789abcdef" for c in key)
+    def test_url_precedence_and_whitespace_fallback_use_canonical_vector(self):
+        fallback = RetrievedDoc(
+            source_type="book",
+            title="Same title",
+            content="Same content",
+        )
+        whitespace_url = fallback.model_copy(update={"url": " \t\n "})
+        preferred_url = fallback.model_copy(update={"url": "  https://example.com/page  "})
+
+        assert (
+            document_key(whitespace_url)
+            == "348343cfaf1900ada78459ceff0bd064ba1069d90b1acebe9f09d2fec939f4c2"
+        )
+        assert document_key(whitespace_url) == document_key(fallback)
+        assert document_key(preferred_url) == "https://example.com/page"
+
+    def test_fallback_hash_supports_legacy_optional_title(self):
+        doc = RetrievedDoc(source_type="unknown", title=None, content="legacy content")
+
+        assert document_key(doc) == document_key(
+            RetrievedDoc(source_type="unknown", content="legacy content")
+        )
 
 
 # ═══════════════════════════════════════════════════════════════════════
 # RagRetrievalSettings — defaults
 # ═══════════════════════════════════════════════════════════════════════
+
+
+pytestmark = pytest.mark.ordinary

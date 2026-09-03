@@ -104,3 +104,6 @@ def test_contribution_payload_ref_rejects_expiry_and_cross_tenant_payload() -> N
             tenant_id="tenant-1",
             payload_ref=_payload_ref(tenant_id="tenant-2"),
         )
+
+
+pytestmark = pytest.mark.ordinary

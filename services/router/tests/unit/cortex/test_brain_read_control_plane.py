@@ -27,14 +27,25 @@ from contextunity.router.cortex.brain_reads import (
     request_identity,
 )
 from contextunity.router.cortex.brain_reads.bulkhead import BrainReadBulkhead
-from contextunity.router.cortex.brain_reads.coalescer import ExactBrainReadCoalescer, _Inflight
+from contextunity.router.cortex.brain_reads.coalescer import (
+    ExactBrainReadCoalescer,
+    WaiterCleanupState,
+    WaiterCleanupTransition,
+    waiter_cleanup_transition,
+)
 from contextunity.router.cortex.brain_reads.policy import (
     BrainReadPressure,
+    BrainReadPressureSource,
     RetrievalDegradationPolicy,
 )
 from contextunity.router.cortex.brain_reads.run_cache import (
     install_brain_read_run_cache,
     reset_brain_read_run_cache,
+)
+
+from .brain_read_control_support import (
+    FinalWaiterCleanupBarrier,
+    create_brain_read_coalescer_for_test,
 )
 
 
@@ -76,8 +87,9 @@ def request(tenant: str, query: str = "q", limit: int = 20) -> CellSearchRead:
     )
 
 
-class _SaturatedPressureSource:
-    def snapshot(self, _tenant_id: str) -> BrainReadPressure:
+class _SaturatedPressureSource(BrainReadPressureSource):
+    def snapshot(self, tenant_id: str) -> BrainReadPressure:
+        _ = tenant_id
         return BrainReadPressure(
             active_global=1,
             active_tenant=1,
@@ -270,40 +282,75 @@ async def test_degradation_and_coalescing_are_recorded_independently() -> None:
     assert all(item[1].degraded for item in results)
 
 
-@pytest.mark.asyncio
-async def test_completed_entry_is_not_reused_before_waiter_cleanup(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        (
+            WaiterCleanupState(waiters=2, owner_completed=True),
+            WaiterCleanupTransition(
+                remaining_waiters=1,
+                cancel_owner=False,
+                remove_entry=True,
+            ),
+        ),
+        (
+            WaiterCleanupState(waiters=1, owner_completed=False),
+            WaiterCleanupTransition(
+                remaining_waiters=0,
+                cancel_owner=True,
+                remove_entry=True,
+            ),
+        ),
+        (
+            WaiterCleanupState(waiters=2, owner_completed=False),
+            WaiterCleanupTransition(
+                remaining_waiters=1,
+                cancel_owner=False,
+                remove_entry=False,
+            ),
+        ),
+    ],
+)
+def test_completed_entry_is_not_reused_before_last_waiter_cleanup(
+    state: WaiterCleanupState,
+    expected: WaiterCleanupTransition,
 ) -> None:
+    """Completed owners are evicted even while another waiter still cleans up."""
+    assert waiter_cleanup_transition(state) == expected
+
+
+@pytest.mark.asyncio
+async def test_completed_entry_is_not_reused_before_waiter_cleanup() -> None:
+    """A later identical execute starts a new owner while cleanup is paused."""
+    barrier = FinalWaiterCleanupBarrier()
     control = plane()
-    cleanup_entered = asyncio.Event()
-    second_operation_entered = asyncio.Event()
-    release_cleanup = asyncio.Event()
-    original_release = control.coalescer._release_waiter
+    control.coalescer = create_brain_read_coalescer_for_test(barrier=barrier)
     calls = 0
-
-    async def delayed_release(key: str, entry: _Inflight) -> None:
-        cleanup_entered.set()
-        await release_cleanup.wait()
-        await original_release(key, entry)
-
-    monkeypatch.setattr(control.coalescer, "_release_waiter", delayed_release)
+    owner_operation_completed = asyncio.Event()
+    second_operation_entered = asyncio.Event()
 
     async def operation(resolved: object) -> SearchCellsResult:
         nonlocal calls
         assert isinstance(resolved, CellSearchRead)
         calls += 1
-        if calls == 2:
+        if calls == 1:
+            owner_operation_completed.set()
+        else:
             second_operation_entered.set()
         return _result()
 
-    first = asyncio.create_task(control.execute(request("a"), operation))
-    await cleanup_entered.wait()
-    second = asyncio.create_task(control.execute(request("a"), operation))
-    await second_operation_entered.wait()
+    owner = asyncio.create_task(control.execute(request("a"), operation))
+    await owner_operation_completed.wait()
+    await barrier.entered.wait()
+    assert not owner.done()
 
-    release_cleanup.set()
-    await asyncio.gather(first, second)
+    later = asyncio.create_task(control.execute(request("a"), operation))
+    await second_operation_entered.wait()
     assert calls == 2
+
+    barrier.release.set()
+    executions = await asyncio.gather(owner, later)
+    assert [execution.outcome for _, execution in executions] == ["executed", "executed"]
 
 
 @pytest.mark.asyncio
@@ -487,3 +534,6 @@ def test_router_reuses_the_core_search_cells_aggregate_contract() -> None:
     )
 
     assert RouterSearchCellsResult is CoreSearchCellsResult
+
+
+pytestmark = pytest.mark.ordinary

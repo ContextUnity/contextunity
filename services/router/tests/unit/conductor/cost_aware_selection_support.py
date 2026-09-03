@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-from contextunity.core.parsing import json_loads
-from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.router.conductor import (
     FederatedBindingContext,
+    ModelCatalogEntry,
     ModelSelectionRequest,
     clear_model_catalog_cache,
     load_model_catalog,
@@ -19,37 +19,10 @@ from contextunity.router.conductor import (
 _REPO_ROOT = Path(__file__).resolve().parents[5]
 FIXTURE_DIR = _REPO_ROOT / "tests" / "fixtures" / "phase3"
 CATALOG_PATH = FIXTURE_DIR / "models.yml"
-PHASE2_SYNAPSES = _REPO_ROOT / "tests" / "fixtures" / "phase2" / "synapses_seed_42.json"
-
-
-def _load_json_list(path: Path) -> list[JsonDict]:
-    raw = json_loads(path.read_text())
-    if not isinstance(raw, list):
-        raise ValueError(f"expected list fixture at {path}")
-    out: list[JsonDict] = []
-    for row in raw:
-        if is_json_dict(row):
-            out.append(row)
-    return out
-
-
-def _load_phase3_m05_fixtures() -> JsonDict:
-    """Load M05-relevant phase3 fixtures via the shared seed paths."""
-    fed = _load_json_list(FIXTURE_DIR / "federated_bindings_seed_43.json")
-    faults = _load_json_list(FIXTURE_DIR / "faults_seed_43.json")
-    synapses_raw = json_loads(PHASE2_SYNAPSES.read_text())
-    if not is_json_dict(synapses_raw):
-        raise ValueError("invalid phase2 synapses fixture")
-    return {
-        "federated_bindings": fed,
-        "faults": faults,
-        "synapses": synapses_raw,
-        "models_yml": (FIXTURE_DIR / "models.yml").read_text(),
-    }
 
 
 @pytest.fixture(autouse=True)
-def _clear_catalog_and_config() -> None:
+def reset_catalog_and_config() -> Generator[None, None, None]:
     from contextunity.router.core.config import reset_core_config
 
     clear_model_catalog_cache()
@@ -60,16 +33,11 @@ def _clear_catalog_and_config() -> None:
 
 
 @pytest.fixture(scope="module")
-def catalog():
+def catalog() -> list[ModelCatalogEntry]:
     return load_model_catalog(CATALOG_PATH)
 
 
-@pytest.fixture(scope="module")
-def fixtures() -> JsonDict:
-    return _load_phase3_m05_fixtures()
-
-
-def _q(
+def q_evidence(
     model_id: str,
     q: float,
     *,
@@ -86,7 +54,7 @@ def _q(
     }
 
 
-def _req(
+def selection_request(
     *,
     tenant_id: str = "acme_backend",
     task_type: str = "memory_extract",

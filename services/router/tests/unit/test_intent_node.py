@@ -1,58 +1,40 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import Callable
 
+import pytest
 from langchain_core.messages import HumanMessage
 
+from contextunity.router.core.exceptions import RouterIntentDetectionError
 from contextunity.router.cortex.compiler.platform_tools.intent import detect_intent
-from contextunity.router.modules.models.base import BaseLLM
-from contextunity.router.modules.models.types import (
-    FinalTextEvent,
-    ModelRequest,
-    ModelResponse,
-    ModelStreamEvent,
-    ProviderInfo,
-)
+from contextunity.router.cortex.types import GraphState, require_graph_state
+from contextunity.router.modules.models import ModelRegistry
+
+pytest_plugins = ("tests.unit.intent_node_test_support",)
 
 
-class _StubLLM(BaseLLM):
-    def __init__(self, payload: dict[str, object]):
-        super().__init__(provider="test", model_name="stub")
-        self._payload = payload
-
-    async def _generate(self, request: ModelRequest) -> ModelResponse:
-        _ = request
-        return ModelResponse(
-            text=json.dumps(self._payload),
-            raw_provider=ProviderInfo(provider="test", model_name="stub", model_key="test/stub"),
-        )
-
-    async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
-        _ = request
-        yield FinalTextEvent(text="")
+def _state(message: str, *, data_sources: list[dict[str, str]] | None = None) -> GraphState:
+    state: dict[str, object] = {
+        "messages": [HumanMessage(content=message)],
+        "metadata": {
+            "project_config": {
+                "graph": {},
+                "nodes": [{"name": "detect_intent", "model": "test/intent"}],
+            }
+        },
+    }
+    if data_sources is not None:
+        state["config"] = {"data_sources": data_sources}
+    return require_graph_state(state)
 
 
-class _TextLLM(BaseLLM):
-    def __init__(self, text: str) -> None:
-        super().__init__(provider="test", model_name="stub")
-        self._text = text
-
-    async def _generate(self, request: ModelRequest) -> ModelResponse:
-        _ = request
-        return ModelResponse(
-            text=self._text,
-            raw_provider=ProviderInfo(provider="test", model_name="stub", model_key="test/stub"),
-        )
-
-    async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
-        _ = request
-        yield FinalTextEvent(text="")
-
-
-def test_detect_intent_parses_llm_payload(monkeypatch) -> None:
+@pytest.mark.asyncio
+async def test_detect_intent_parses_structured_payload(
+    intent_model_runtime: tuple[ModelRegistry, Callable[[str], None]],
+) -> None:
     payload = {
-        "intent": "rag",
+        "intent": "unrecognized-intent",
         "ignore_history": False,
         "cleaned_query": "What is the mastermind principle?",
         "retrieval_queries": ["mastermind principle", "Think and Grow Rich mastermind"],
@@ -60,61 +42,77 @@ def test_detect_intent_parses_llm_payload(monkeypatch) -> None:
         "taxonomy_concepts": ["Mastermind Principle", "Success"],
     }
 
-    monkeypatch.setattr(
-        "contextunity.router.modules.models.registry.model_registry.create_llm",
-        lambda *_a, **_kw: _StubLLM(payload),
-    )
+    registry, configure_response = intent_model_runtime
+    configure_response(json.dumps(payload))
 
-    state: dict = {
-        "messages": [HumanMessage(content="What is the mastermind principle?")],
-        "user_query": "",
-    }
-    import asyncio
-
-    out = asyncio.run(detect_intent(state))
-    dynamic = out["dynamic"]
+    state = _state("What is the mastermind principle?")
+    out = await detect_intent(state, registry=registry)
+    dynamic = out.get("dynamic")
+    assert isinstance(dynamic, dict)
 
     assert dynamic["intent"] == "rag"
     assert dynamic["intent_text"] == "What is the mastermind principle?"
+    assert dynamic["user_language"] == "en"
+    assert dynamic["ignore_history"] is False
     assert dynamic["should_retrieve"] is True
-    assert dynamic["retrieval_queries"]
-    assert "taxonomy_concepts" in dynamic
+    assert dynamic["retrieval_queries"] == [
+        "mastermind principle",
+        "Think and Grow Rich mastermind",
+    ]
+    assert dynamic["taxonomy_categories"] == []
+    assert dynamic["taxonomy_concepts"] == ["Mastermind Principle", "Success"]
 
 
-def test_detect_intent_handles_json_fenced_output(monkeypatch) -> None:
+@pytest.mark.asyncio
+async def test_detect_intent_strips_json_fence(
+    intent_model_runtime: tuple[ModelRegistry, Callable[[str], None]],
+) -> None:
     fenced = "```json\n" + json.dumps({"intent": "identity"}) + "\n```"
 
-    monkeypatch.setattr(
-        "contextunity.router.modules.models.registry.model_registry.create_llm",
-        lambda *_a, **_kw: _TextLLM(fenced),
-    )
+    registry, configure_response = intent_model_runtime
+    configure_response(fenced)
 
-    state: dict = {"messages": [HumanMessage(content="Who are you?")]}
-    import asyncio
-
-    out = asyncio.run(detect_intent(state))
-    assert out["dynamic"]["intent"] == "identity"
+    state = _state("Who are you?")
+    out = await detect_intent(state, registry=registry)
+    dynamic = out.get("dynamic")
+    assert isinstance(dynamic, dict)
+    assert dynamic["intent"] == "identity"
 
 
-def test_detect_intent_routes_to_sql_analytics(monkeypatch) -> None:
+@pytest.mark.asyncio
+async def test_detect_intent_routes_sql_analytics(
+    intent_model_runtime: tuple[ModelRegistry, Callable[[str], None]],
+) -> None:
     fenced = "```json\n" + json.dumps({"intent": "sql"}) + "\n```"
 
-    monkeypatch.setattr(
-        "contextunity.router.modules.models.registry.model_registry.create_llm",
-        lambda *_a, **_kw: _TextLLM(fenced),
+    registry, configure_response = intent_model_runtime
+    configure_response(fenced)
+
+    state = _state(
+        "how many patients were admitted last week in SQL?",
+        data_sources=[
+            {"type": "vector", "binding": "router_retrieve"},
+            {"type": "sql", "binding": "router_sql_plan"},
+        ],
     )
+    out = await detect_intent(state, registry=registry)
+    dynamic = out.get("dynamic")
+    assert isinstance(dynamic, dict)
+    assert dynamic["intent"] == "sql"
+    assert dynamic["intent_route"] == "sql_analytics"
 
-    state: dict = {
-        "messages": [HumanMessage(content="how many patients were admitted last week in SQL?")],
-        "config": {
-            "data_sources": [
-                {"type": "vector", "binding": "router_retrieve"},
-                {"type": "sql", "binding": "router_sql_plan"},
-            ]
-        },
-    }
-    import asyncio
 
-    out = asyncio.run(detect_intent(state))
-    assert out["dynamic"]["intent"] == "sql"
-    assert out["dynamic"]["intent_route"] == "sql_analytics"
+@pytest.mark.asyncio
+async def test_detect_intent_rejects_malformed_payload(
+    intent_model_runtime: tuple[ModelRegistry, Callable[[str], None]],
+) -> None:
+    registry, configure_response = intent_model_runtime
+    configure_response("not-json")
+
+    state = _state("What is the mastermind principle?")
+
+    with pytest.raises(RouterIntentDetectionError):
+        await detect_intent(state, registry=registry)
+
+
+pytestmark = pytest.mark.ordinary

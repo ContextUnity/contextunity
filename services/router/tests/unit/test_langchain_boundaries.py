@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from contextunity.router.langchain_boundaries import structured_tool_from_function
 
 
@@ -20,3 +22,6 @@ def test_structured_tool_from_function_infers_args_schema() -> None:
 
     assert tool.name == "medical_sql"
     assert tool.args_schema is not None
+
+
+pytestmark = pytest.mark.ordinary
