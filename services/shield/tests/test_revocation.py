@@ -1,72 +1,47 @@
-"""Tests for RevocationStore using an in-memory Redis double."""
+"""Tests for RevocationStore using fakeredis FakeAsyncRedis."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import cast
+from typing import Never
 
 import pytest
 from contextunity.shield.revocation import EPOCH_KEY_PREFIX, REVOCATION_KEY_PREFIX, RevocationStore
-from redis.asyncio import Redis
+from fakeredis import FakeAsyncRedis
 
 
-class _InMemoryPipeline:
-    """Small redis.asyncio pipeline double for batch revocation."""
-
-    def __init__(self, redis: _InMemoryRedis) -> None:
-        self._redis = redis
-        self._pending: list[tuple[str, str, int | None]] = []
-
-    def set(self, key: str, value: str, *, ex: int | None = None) -> "_InMemoryPipeline":
-        self._pending.append((key, value, ex))
-        return self
-
-    async def execute(self) -> list[bool]:
-        for key, value, ex in self._pending:
-            await self._redis.set(key, value, ex=ex)
-        results = [True] * len(self._pending)
-        self._pending.clear()
-        return results
+@pytest.fixture
+def redis_backend() -> FakeAsyncRedis:
+    return FakeAsyncRedis(decode_responses=True)
 
 
-class _InMemoryRedis:
-    """Minimal async Redis double for RevocationStore tests."""
-
+class ClosingRedis:
     def __init__(self) -> None:
-        self.data: dict[str, str] = {}
-        self.expirations: dict[str, int | None] = {}
-        self.closed = False
-        self.set_calls: list[tuple[str, str, int | None]] = []
+        self.aclose_calls = 0
 
-    async def set(self, key: str, value: str, *, ex: int | None = None) -> bool:
-        self.data[key] = value
-        self.expirations[key] = ex
-        self.set_calls.append((key, value, ex))
-        return True
-
-    async def exists(self, key: str) -> int:
-        return int(key in self.data)
-
-    async def get(self, key: str) -> str | None:
-        return self.data.get(key)
-
-    def pipeline(self) -> _InMemoryPipeline:
-        return _InMemoryPipeline(self)
+    async def set(self, _key: str, _value: str, *, ex: int) -> bool:
+        return ex > 0
 
     async def aclose(self) -> None:
-        self.closed = True
+        self.aclose_calls += 1
 
 
 @pytest.fixture
-def redis_backend() -> _InMemoryRedis:
-    return _InMemoryRedis()
+def store(redis_backend: FakeAsyncRedis, monkeypatch: pytest.MonkeyPatch) -> RevocationStore:
+    def _from_url(*_args: object, **_kwargs: object) -> FakeAsyncRedis:
+        return redis_backend
+
+    monkeypatch.setattr("redis.asyncio.from_url", _from_url)
+    return RevocationStore()
 
 
 @pytest.fixture
-def store(redis_backend: _InMemoryRedis) -> RevocationStore:
-    revocation_store = RevocationStore()
-    revocation_store._redis = cast(Redis, redis_backend)
-    return revocation_store
+def disconnected_store(monkeypatch: pytest.MonkeyPatch) -> RevocationStore:
+    def _from_url(*_args: object, **_kwargs: object) -> Never:
+        raise AssertionError("must not connect to redis")
+
+    monkeypatch.setattr("redis.asyncio.from_url", _from_url)
+    return RevocationStore()
 
 
 def _revocation_keys(*revocation_ids: str) -> Iterable[str]:
@@ -75,41 +50,40 @@ def _revocation_keys(*revocation_ids: str) -> Iterable[str]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("revocation_id", "ttl", "reason", "expected_reason"),
+    [
+        pytest.param("rev-123", 900, "user logout", "user logout", id="explicit-reason-and-ttl"),
+        pytest.param("rev-default", 3600, "", "revoked", id="default-blank-reason"),
+    ],
+)
 async def test_revoke_marks_token_revoked_and_stores_reason(
     store: RevocationStore,
-    redis_backend: _InMemoryRedis,
+    redis_backend: FakeAsyncRedis,
+    revocation_id: str,
+    ttl: int,
+    reason: str,
+    expected_reason: str,
 ) -> None:
-    await store.revoke("rev-123", ttl=900, reason="user logout")
+    await store.revoke(revocation_id, ttl=ttl, reason=reason)
 
-    key = f"{REVOCATION_KEY_PREFIX}:rev-123"
-    assert await store.is_revoked("rev-123") is True
-    assert await store.get_reason("rev-123") == "user logout"
-    assert redis_backend.expirations[key] == 900
-    assert redis_backend.set_calls == [(key, "user logout", 900)]
+    key = f"{REVOCATION_KEY_PREFIX}:{revocation_id}"
+    assert await store.is_revoked(revocation_id) is True
+    assert await store.get_reason(revocation_id) == expected_reason
+    assert await redis_backend.get(key) == expected_reason
+    assert 0 < int(await redis_backend.ttl(key)) <= ttl
 
 
 @pytest.mark.asyncio
-async def test_revoke_uses_default_reason(store: RevocationStore) -> None:
-    await store.revoke("rev-default")
-
-    assert await store.is_revoked("rev-default") is True
-    assert await store.get_reason("rev-default") == "revoked"
-
-
-@pytest.mark.asyncio
-async def test_is_revoked_returns_false_for_missing_and_empty_ids(
-    store: RevocationStore,
-) -> None:
+async def test_is_revoked_returns_false_for_missing_id(store: RevocationStore) -> None:
     assert await store.is_revoked("not-revoked") is False
-    assert await store.is_revoked("") is False
 
 
 @pytest.mark.asyncio
-async def test_empty_revocation_id_does_not_open_redis_connection() -> None:
-    store = RevocationStore()
-
-    assert await store.is_revoked("") is False
-    assert store._redis is None
+async def test_empty_revocation_id_does_not_open_redis_connection(
+    disconnected_store: RevocationStore,
+) -> None:
+    assert await disconnected_store.is_revoked("") is False
 
 
 @pytest.mark.asyncio
@@ -120,7 +94,7 @@ async def test_get_reason_returns_none_for_unknown_id(store: RevocationStore) ->
 @pytest.mark.asyncio
 async def test_revoke_batch_marks_all_tokens_with_shared_ttl_and_reason(
     store: RevocationStore,
-    redis_backend: _InMemoryRedis,
+    redis_backend: FakeAsyncRedis,
 ) -> None:
     revoked = await store.revoke_batch(["rev-a", "rev-b", "rev-c"], ttl=120, reason="admin")
 
@@ -130,42 +104,44 @@ async def test_revoke_batch_marks_all_tokens_with_shared_ttl_and_reason(
     ):
         assert await store.is_revoked(revocation_id) is True
         assert await store.get_reason(revocation_id) == "admin"
-        assert redis_backend.expirations[key] == 120
+        assert 0 < int(await redis_backend.ttl(key)) <= 120
 
 
 @pytest.mark.asyncio
-async def test_revoke_batch_empty_list_does_not_open_redis_connection() -> None:
-    store = RevocationStore()
-
-    assert await store.revoke_batch([]) == 0
-    assert store._redis is None
+async def test_revoke_batch_empty_list_does_not_open_redis_connection(
+    disconnected_store: RevocationStore,
+) -> None:
+    assert await disconnected_store.revoke_batch([]) == 0
 
 
 @pytest.mark.asyncio
 async def test_close_closes_redis_connection(
-    store: RevocationStore,
-    redis_backend: _InMemoryRedis,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    redis_backend = ClosingRedis()
+
+    def _from_url(*_args: object, **_kwargs: object) -> ClosingRedis:
+        return redis_backend
+
+    monkeypatch.setattr("redis.asyncio.from_url", _from_url)
+    store = RevocationStore()
+    await store.revoke("rev-close")
     await store.close()
 
-    assert redis_backend.closed is True
-    assert store._redis is None
-
-
-# ── Project epoch (revoke-all) ──────────────────────────────────────
+    assert redis_backend.aclose_calls == 1
 
 
 @pytest.mark.asyncio
 async def test_bump_project_epoch_sets_watermark(
     store: RevocationStore,
-    redis_backend: _InMemoryRedis,
+    redis_backend: FakeAsyncRedis,
 ) -> None:
     ts = await store.bump_project_epoch("proj-a", at=1_700_000_000.0)
 
     assert ts == 1_700_000_000.0
     key = f"{EPOCH_KEY_PREFIX}:proj-a"
-    assert redis_backend.data[key] == repr(1_700_000_000.0)
-    assert redis_backend.expirations[key] is None  # no TTL — persists
+    assert await redis_backend.get(key) == repr(1_700_000_000.0)
+    assert int(await redis_backend.ttl(key)) == -1
 
 
 @pytest.mark.asyncio

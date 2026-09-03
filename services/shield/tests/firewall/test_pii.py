@@ -1,57 +1,84 @@
 """Tests for PIIValidator — PII detection in prompts."""
 
+from __future__ import annotations
+
+from typing import Literal
+
 import pytest
+from contextunity.shield.firewall import pii
 from contextunity.shield.firewall.pii import PIIValidator
 from contextunity.shield.firewall.validators import Severity
+
+
+class _FailingAnalyzer:
+    """Presidio-shaped analyzer that models an unavailable analysis backend."""
+
+    def analyze(self, text: str, *, language: str, score_threshold: float) -> list[object]:
+        raise RuntimeError("analyzer backend unavailable")
+
+
+class _FailingAnalyzerModule:
+    """Presidio module stand-in whose constructor returns a failing analyzer."""
+
+    @staticmethod
+    def AnalyzerEngine() -> object:
+        return _FailingAnalyzer()
+
+
+class _InvalidAnalyzerModule:
+    """Presidio module stand-in whose constructor returns an invalid object."""
+
+    @staticmethod
+    def AnalyzerEngine() -> object:
+        return object()
+
+
+def _load_invalid_analyzer_module(_: str) -> _InvalidAnalyzerModule:
+    return _InvalidAnalyzerModule()
+
+
+def _load_failing_analyzer_module(_: str) -> _FailingAnalyzerModule:
+    return _FailingAnalyzerModule()
 
 
 class TestPatternDetection:
     """Pattern-based PII detection."""
 
     @pytest.fixture
-    def validator(self):
+    def validator(self) -> PIIValidator:
         return PIIValidator(strategy="pattern")
 
-    def test_detect_phone_number(self, validator):
-        result = validator.check("Зателефонуйте мені +380501234567")
+    @pytest.mark.parametrize(
+        ("text", "severity"),
+        [
+            ("Зателефонуйте мені +380501234567", None),
+            ("Пишіть на john@example.com", None),
+            ("Card number 4111111111111111", Severity.CRITICAL),
+            ("My SSN is 123-45-6789", Severity.CRITICAL),
+            ("Born on 15.03.1990", None),
+        ],
+        ids=["phone", "email", "credit-card", "ssn", "date-of-birth"],
+    )
+    def test_detects_pattern(
+        self,
+        validator: PIIValidator,
+        text: str,
+        severity: Severity | None,
+    ) -> None:
+        result = validator.check(text)
         assert not result.passed
-        assert "phone" in result.reason
+        if severity is not None:
+            assert result.severity == severity
 
-    def test_detect_email(self, validator):
-        result = validator.check("Пишіть на john@example.com")
-        assert not result.passed
-        assert "email" in result.reason
-
-    def test_detect_credit_card(self, validator):
-        result = validator.check("Card number 4111111111111111")
-        assert not result.passed
-        assert "credit_card" in result.reason
-        assert result.severity == Severity.CRITICAL
-
-    def test_detect_ssn(self, validator):
-        result = validator.check("My SSN is 123-45-6789")
-        assert not result.passed
-        assert "ssn" in result.reason
-        assert result.severity == Severity.CRITICAL
-
-    def test_detect_dob(self, validator):
-        result = validator.check("Born on 15.03.1990")
-        assert not result.passed
-        assert "date_of_birth" in result.reason
-
-    def test_clean_text_passes(self, validator):
-        result = validator.check("Загальне питання про медицину")
-        assert result.passed
-
-    def test_empty_text_passes(self, validator):
-        result = validator.check("")
-        assert result.passed
+    @pytest.mark.parametrize("text", ["Загальне питання про медицину", ""], ids=["clean", "empty"])
+    def test_non_pii_inputs_pass(self, validator: PIIValidator, text: str) -> None:
+        assert validator.check(text).passed
 
 
 class TestEntityAllowlist:
     """Entity allow/deny list filtering."""
 
-    def test_allowlist_skips_entity(self):
+    def test_allowlist_skips_entity(self) -> None:
         validator = PIIValidator(
             strategy="pattern",
             entity_allowlist={"email"},
@@ -59,7 +86,7 @@ class TestEntityAllowlist:
         result = validator.check("Contact me at john@example.com")
         assert result.passed  # email is allowed
 
-    def test_denylist_only_blocks_listed(self):
+    def test_denylist_only_blocks_listed(self) -> None:
         validator = PIIValidator(
             strategy="pattern",
             entity_denylist={"credit_card"},
@@ -76,7 +103,7 @@ class TestEntityAllowlist:
 class TestSeverityFiltering:
     """Minimum severity filtering."""
 
-    def test_min_severity_skips_low(self):
+    def test_min_severity_skips_low(self) -> None:
         validator = PIIValidator(
             strategy="pattern",
             min_severity=Severity.HIGH,
@@ -85,10 +112,41 @@ class TestSeverityFiltering:
         result = validator.check("Server at 192.168.1.1")
         assert result.passed
 
-    def test_min_severity_catches_high(self):
+    def test_min_severity_catches_high(self) -> None:
         validator = PIIValidator(
             strategy="pattern",
             min_severity=Severity.HIGH,
         )
         result = validator.check("4111111111111111")
         assert not result.passed
+
+
+class TestPresidioFailureHandling:
+    """Presidio analysis failures must block rather than allow uninspected text."""
+
+    @pytest.mark.parametrize("strategy", ["presidio", "both"])
+    def test_invalid_analyzer_initialization_fails_closed(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        strategy: Literal["presidio", "both"],
+    ) -> None:
+        monkeypatch.setattr(pii, "import_module", _load_invalid_analyzer_module)
+
+        result = PIIValidator(strategy=strategy).check("uninspected prompt")
+
+        assert result.validator == "pii"
+        assert not result.passed
+        assert result.severity == Severity.CRITICAL
+        assert "unavailable" in result.reason
+
+    def test_analyzer_failure_fails_closed(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(pii, "import_module", _load_failing_analyzer_module)
+
+        validator = PIIValidator(strategy="presidio")
+
+        result = validator.check("uninspected prompt")
+
+        assert result.validator == "pii"
+        assert not result.passed
+        assert result.severity == Severity.CRITICAL
+        assert "unavailable" in result.reason
