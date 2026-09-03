@@ -46,8 +46,7 @@ async def test_sqlite_source_history_rejects_direct_mutation(
         ),
         producer_source_type="manual",
     )
-    connection = sqlite_store._get_connection()
-    try:
+    with sqlite_store.get_sqlite_connection() as connection:
         with pytest.raises(sqlite3.IntegrityError, match="accepted source revisions are immutable"):
             connection.execute(
                 "UPDATE cell_source_revisions SET record_count = 0 WHERE revision_id = ?",
@@ -58,8 +57,6 @@ async def test_sqlite_source_history_rejects_direct_mutation(
                 "DELETE FROM cell_source_revision_cells WHERE revision_id = ?",
                 (str(created.revision_id),),
             )
-    finally:
-        connection.close()
 
 
 @pytest.mark.asyncio
@@ -90,8 +87,7 @@ async def test_sqlite_source_managed_cell_payload_is_immutable_but_embedding_is_
     )
     [cell] = await sqlite_store.query_cells(tenant_id=tenant_id, scope_path="immutable.cell")
     cell_id = str(cell["id"])
-    connection = sqlite_store._get_connection()
-    try:
+    with sqlite_store.get_sqlite_connection() as connection:
         with pytest.raises(sqlite3.IntegrityError, match="source-managed Cell mutation"):
             connection.execute(
                 "UPDATE cells SET struct_data = ? WHERE id = ?",
@@ -108,5 +104,3 @@ async def test_sqlite_source_managed_cell_payload_is_immutable_but_embedding_is_
         )
         assert updated.rowcount == 1
         assert created.record_count == 1
-    finally:
-        connection.close()

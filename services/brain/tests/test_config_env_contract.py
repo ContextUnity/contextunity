@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -19,10 +20,14 @@ from pydantic import ValidationError
 from contextunity.brain.core.config import get_core_config, reset_core_config, set_core_config
 from contextunity.brain.core.config.main import BrainConfig, SourceLifecycleConfig
 from contextunity.brain.core.exceptions import BrainValidationError, SourceLifecycleStateError
-from contextunity.brain.source_lifecycle import SourceLifecycleUseCase
+from contextunity.brain.source_lifecycle import (
+    OperatorGateSourcePurgePolicy,
+    SourceLifecycleUseCase,
+)
+from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
-def test_brain_postgres_dsn_is_canonical(monkeypatch):
+def test_brain_postgres_dsn_is_canonical(monkeypatch: pytest.MonkeyPatch) -> None:
     """POSTGRES_DSN is canonical for brain database connection."""
     reset_core_config()
     monkeypatch.delenv("CREDENTIALS_DIRECTORY", raising=False)
@@ -36,7 +41,7 @@ def test_brain_postgres_dsn_is_canonical(monkeypatch):
 
 def test_brain_postgres_credential_directory_precedes_environment(
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path,
+    tmp_path: Path,
 ) -> None:
     """Alembic and runtime resolve the same systemd credential authority."""
     credential_dir = tmp_path / "credentials"
@@ -48,7 +53,9 @@ def test_brain_postgres_credential_directory_precedes_environment(
     assert read_credential("postgres_dsn") == "postgresql://credential-dsn"
 
 
-def test_brain_synapses_rollout_flag_defaults_off_and_env_enables(monkeypatch):
+def test_brain_synapses_rollout_flag_defaults_off_and_env_enables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     reset_core_config()
     assert get_core_config().synapses.enabled is False
 
@@ -59,7 +66,7 @@ def test_brain_synapses_rollout_flag_defaults_off_and_env_enables(monkeypatch):
     reset_core_config()
 
 
-def test_brain_onnx_memory_settings_resolve_from_env(monkeypatch) -> None:
+def test_brain_onnx_memory_settings_resolve_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_core_config()
     monkeypatch.setenv("CU_BRAIN_ONNX_INTRA_OP_THREADS", "4")
     monkeypatch.setenv("CU_BRAIN_ONNX_CPU_MEM_ARENA", "true")
@@ -73,7 +80,7 @@ def test_brain_onnx_memory_settings_resolve_from_env(monkeypatch) -> None:
     reset_core_config()
 
 
-def test_search_cells_policy_defaults_on_and_resolves_env(monkeypatch) -> None:
+def test_search_cells_policy_defaults_on_and_resolves_env(monkeypatch: pytest.MonkeyPatch) -> None:
     reset_core_config()
     assert get_core_config().search_cells.enabled is True
     assert get_core_config().search_cells.max_descendant_depth == 8
@@ -87,7 +94,9 @@ def test_search_cells_policy_defaults_on_and_resolves_env(monkeypatch) -> None:
     reset_core_config()
 
 
-def test_source_lifecycle_c0_defaults_and_environment_mapping(monkeypatch) -> None:
+def test_source_lifecycle_c0_defaults_and_environment_mapping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     reset_core_config()
     defaults = get_core_config().source_lifecycle
     assert defaults.max_records == 10_000
@@ -145,17 +154,33 @@ async def test_source_lifecycle_c0_bound_rejects_before_storage_write() -> None:
         )
     )
 
-    class Storage:
-        async def get_cell_source_replay(self, **_kwargs: object) -> None:
+    class Storage(SqliteBrainStore):
+        async def get_cell_source_replay(
+            self,
+            *,
+            tenant_id: str,
+            user_id: str | None,
+            operation_id: str,
+            command_hash: str,
+            producer_source_type: str,
+        ) -> CellSourceResult | None:
+            del tenant_id, user_id, operation_id, command_hash, producer_source_type
             return None
 
-        async def apply_cell_source_command(self, **_kwargs: object) -> object:
+        async def apply_cell_source_command(
+            self,
+            *,
+            command: CellSourceCommand,
+            producer_source_type: str,
+            graph_enrichment_retry_limit: int | None = None,
+        ) -> CellSourceResult:
+            del command, producer_source_type, graph_enrichment_retry_limit
             raise AssertionError("C0 rejection must occur before storage")
 
     set_core_config(BrainConfig(source_lifecycle=SourceLifecycleConfig(max_records=1)))
     try:
         with pytest.raises(BrainValidationError, match="configured record limit"):
-            await SourceLifecycleUseCase(Storage()).ingest(
+            await SourceLifecycleUseCase(Storage(":memory:")).ingest(
                 command=command,
                 producer_source_type="manual",
             )
@@ -190,17 +215,33 @@ async def test_source_lifecycle_c0_bounds_include_persisted_presentation() -> No
         )
     )
 
-    class Storage:
-        async def get_cell_source_replay(self, **_kwargs: object) -> None:
+    class Storage(SqliteBrainStore):
+        async def get_cell_source_replay(
+            self,
+            *,
+            tenant_id: str,
+            user_id: str | None,
+            operation_id: str,
+            command_hash: str,
+            producer_source_type: str,
+        ) -> CellSourceResult | None:
+            del tenant_id, user_id, operation_id, command_hash, producer_source_type
             return None
 
-        async def apply_cell_source_command(self, **_kwargs: object) -> object:
+        async def apply_cell_source_command(
+            self,
+            *,
+            command: CellSourceCommand,
+            producer_source_type: str,
+            graph_enrichment_retry_limit: int | None = None,
+        ) -> CellSourceResult:
+            del command, producer_source_type, graph_enrichment_retry_limit
             raise AssertionError("C0 rejection must occur before storage")
 
     set_core_config(BrainConfig(source_lifecycle=SourceLifecycleConfig(max_record_bytes=64)))
     try:
         with pytest.raises(BrainValidationError, match="configured UTF-8 byte budget"):
-            await SourceLifecycleUseCase(Storage()).ingest(
+            await SourceLifecycleUseCase(Storage(":memory:")).ingest(
                 command=command,
                 producer_source_type="manual",
             )
@@ -249,17 +290,33 @@ async def test_source_lifecycle_exact_replay_survives_c0_limit_narrowing() -> No
         replayed=True,
     )
 
-    class Storage:
-        async def get_cell_source_replay(self, **_kwargs: object) -> CellSourceResult:
+    class Storage(SqliteBrainStore):
+        async def get_cell_source_replay(
+            self,
+            *,
+            tenant_id: str,
+            user_id: str | None,
+            operation_id: str,
+            command_hash: str,
+            producer_source_type: str,
+        ) -> CellSourceResult | None:
+            del tenant_id, user_id, operation_id, command_hash, producer_source_type
             return receipt
 
-        async def apply_cell_source_command(self, **_kwargs: object) -> object:
+        async def apply_cell_source_command(
+            self,
+            *,
+            command: CellSourceCommand,
+            producer_source_type: str,
+            graph_enrichment_retry_limit: int | None = None,
+        ) -> CellSourceResult:
+            del command, producer_source_type, graph_enrichment_retry_limit
             raise AssertionError("exact replay must return before C0 bound checks and writes")
 
     set_core_config(BrainConfig(source_lifecycle=SourceLifecycleConfig(max_records=1)))
     try:
         assert (
-            await SourceLifecycleUseCase(Storage()).ingest(
+            await SourceLifecycleUseCase(Storage(":memory:")).ingest(
                 command=command,
                 producer_source_type="manual",
             )
@@ -288,26 +345,47 @@ async def test_source_purge_requires_c0_gate_and_explicit_allow_decision() -> No
         record_count=0,
     )
 
-    class Storage:
-        def __init__(self) -> None:
+    class Storage(SqliteBrainStore):
+        def __init__(self, db_path: str) -> None:
+            super().__init__(db_path)
             self.purge_calls: list[dict[str, object]] = []
 
-        async def get_cell_source_replay(self, **_kwargs: object) -> None:
+        async def get_cell_source_replay(
+            self,
+            *,
+            tenant_id: str,
+            user_id: str | None,
+            operation_id: str,
+            command_hash: str,
+            producer_source_type: str,
+        ) -> CellSourceResult | None:
+            del tenant_id, user_id, operation_id, command_hash, producer_source_type
             return None
 
-        async def purge_cell_source(self, **kwargs: object) -> CellSourceResult:
-            self.purge_calls.append(dict(kwargs))
+        async def purge_cell_source(
+            self,
+            *,
+            command: DeleteCellSourceCommand,
+            producer_source_type: str,
+            max_dependency_rows: int,
+        ) -> CellSourceResult:
+            self.purge_calls.append(
+                {
+                    "command": command,
+                    "producer_source_type": producer_source_type,
+                    "max_dependency_rows": max_dependency_rows,
+                }
+            )
             return receipt
 
-    class Allow:
-        async def decide(self, **_kwargs: object) -> str:
-            return "allow"
-
-    storage = Storage()
+    storage = Storage(":memory:")
     set_core_config(BrainConfig(source_lifecycle=SourceLifecycleConfig(purge_enabled=False)))
     try:
         with pytest.raises(SourceLifecycleStateError, match="disabled"):
-            await SourceLifecycleUseCase(storage, purge_policy=Allow()).delete(
+            await SourceLifecycleUseCase(
+                storage,
+                purge_policy=OperatorGateSourcePurgePolicy(enabled=True),
+            ).delete(
                 command=command,
                 producer_source_type="manual",
             )
@@ -326,7 +404,10 @@ async def test_source_purge_requires_c0_gate_and_explicit_allow_decision() -> No
                 producer_source_type="manual",
             )
         assert (
-            await SourceLifecycleUseCase(storage, purge_policy=Allow()).delete(
+            await SourceLifecycleUseCase(
+                storage,
+                purge_policy=OperatorGateSourcePurgePolicy(enabled=True),
+            ).delete(
                 command=command,
                 producer_source_type="manual",
             )

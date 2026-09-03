@@ -21,11 +21,10 @@ from contextunity.brain.core.config.main import BrainConfig, GraphEnrichmentConf
 from contextunity.brain.graph_enrichment import GraphEnrichmentSnapshotRejected
 from contextunity.brain.source_lifecycle import SourceLifecycleUseCase
 from contextunity.brain.storage.contracts import BrainStorageProtocol
-from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
-async def _assert_graph_job_binds_to_reread_snapshot(
+async def assert_graph_job_binds_to_reread_snapshot(
     store: BrainStorageProtocol,
     *,
     tenant_id: str,
@@ -88,7 +87,7 @@ async def _assert_graph_job_binds_to_reread_snapshot(
     )
 
 
-async def _assert_invalid_source_owner_rejects_graph_trigger(
+async def assert_invalid_source_owner_rejects_graph_trigger(
     store: BrainStorageProtocol,
     *,
     tenant_id: str,
@@ -142,19 +141,9 @@ async def _assert_invalid_source_owner_rejects_graph_trigger(
 
 @pytest.mark.asyncio
 async def test_sqlite_graph_job_binds_to_reread_snapshot(sqlite_store: SqliteBrainStore) -> None:
-    await _assert_graph_job_binds_to_reread_snapshot(
+    await assert_graph_job_binds_to_reread_snapshot(
         sqlite_store,
         tenant_id=f"sqlite-snapshot-digest-{uuid4().hex}",
-    )
-
-
-@pytest.mark.asyncio
-async def test_postgres_graph_job_binds_to_reread_snapshot(
-    postgres_store: PostgresBrainStore,
-) -> None:
-    await _assert_graph_job_binds_to_reread_snapshot(
-        postgres_store,
-        tenant_id=f"postgres-snapshot-digest-{uuid4().hex}",
     )
 
 
@@ -162,17 +151,7 @@ async def test_postgres_graph_job_binds_to_reread_snapshot(
 async def test_sqlite_invalid_source_owner_rejects_graph_trigger(
     sqlite_store: SqliteBrainStore,
 ) -> None:
-    await _assert_invalid_source_owner_rejects_graph_trigger(
+    await assert_invalid_source_owner_rejects_graph_trigger(
         sqlite_store,
         tenant_id=f"sqlite-invalid-graph-owner-{uuid4().hex}",
-    )
-
-
-@pytest.mark.asyncio
-async def test_postgres_invalid_source_owner_rejects_graph_trigger(
-    postgres_store: PostgresBrainStore,
-) -> None:
-    await _assert_invalid_source_owner_rejects_graph_trigger(
-        postgres_store,
-        tenant_id=f"postgres-invalid-graph-owner-{uuid4().hex}",
     )

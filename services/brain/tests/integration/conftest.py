@@ -97,27 +97,3 @@ def assert_no_disposable_database_sessions(admin: Connection[tuple[int]], databa
         "SELECT count(*) FROM pg_stat_activity WHERE datname = %s AND pid <> pg_backend_pid()",
         (database,),
     ).fetchone() == (0,)
-
-
-@pytest.fixture
-def live_dsn() -> str:
-    dsn = (os.environ.get("BRAIN_TEST_DSN") or "").strip()
-    if not dsn:
-        pytest.skip("BRAIN_TEST_DSN not set")
-    return dsn
-
-
-@pytest.fixture
-def brain_root() -> Path:
-    return _BRAIN_ROOT
-
-
-@pytest.fixture
-def catalog_live_support() -> CatalogLiveSupport:
-    return CatalogLiveSupport(
-        database_dsn=database_dsn,
-        validate_catalog=validate_catalog,
-        assert_rejected_without_validator_write=assert_rejected_without_validator_write,
-        upgrade_clean_database=upgrade_clean_database,
-        assert_no_disposable_database_sessions=assert_no_disposable_database_sessions,
-    )

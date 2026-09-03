@@ -1,0 +1,204 @@
+"""Focused proofs for the closed deterministic document-graph extractor."""
+
+from __future__ import annotations
+
+from hashlib import sha256
+from uuid import UUID, uuid5
+
+import pytest
+from contextunity.core.cell_edges import CellRelation
+
+from contextunity.brain.core.config import GraphEnrichmentConfig
+from contextunity.brain.graph_enrichment import (
+    GRAPH_ENRICHMENT_EXTRACTOR_ID,
+    GraphEnrichmentBatchRejected,
+    GraphEnrichmentExtractorRejected,
+    GraphEnrichmentRequest,
+    ImmutableSourceRevisionSnapshot,
+    SnapshotMember,
+    graph_enrichment_semantic_digest,
+)
+from contextunity.brain.graph_enrichment.extractor import (
+    extract_document_graph,
+    validate_document_graph_batch,
+)
+
+_SOURCE_ID = UUID("10000000-0000-4000-8000-000000000001")
+_REVISION_ID = UUID("20000000-0000-4000-8000-000000000002")
+
+
+def _member(
+    ordinal: int,
+    record_key: str,
+    *,
+    title: str | None = None,
+    reference_label: str | None = None,
+    reference_locator: str | None = None,
+    reference_anchor: str | None = None,
+) -> SnapshotMember:
+    content = f"canonical content for {record_key}"
+    return SnapshotMember(
+        ordinal=ordinal,
+        record_key=record_key,
+        content=content,
+        content_hash=sha256(content.encode("utf-8")).hexdigest(),
+        manifest_cell_id=UUID(f"30000000-0000-4000-8000-{ordinal + 1:012d}"),
+        title=title,
+        reference_label=reference_label,
+        reference_locator=reference_locator,
+        reference_anchor=reference_anchor,
+        scope_path="documents.proof",
+        source_visibility="user",
+    )
+
+
+def _snapshot(*members: SnapshotMember) -> ImmutableSourceRevisionSnapshot:
+    return ImmutableSourceRevisionSnapshot(
+        tenant_id="tenant-proof",
+        source_id=_SOURCE_ID,
+        source_revision_id=_REVISION_ID,
+        source_owner_user_id="user-proof",
+        source_visibility="user",
+        scope_path="documents.proof",
+        manifest_digest="sha256:" + "a" * 64,
+        members=members,
+    )
+
+
+def _node_key(record_key: str) -> str:
+    return "r:" + sha256(record_key.encode("utf-8")).hexdigest()
+
+
+def test_snapshot_models_reject_malformed_member_order_duplicate_key_and_orphan_anchor() -> None:
+    with pytest.raises(ValueError):
+        _snapshot()
+    with pytest.raises(ValueError, match="contiguous and ordered"):
+        _snapshot(_member(1, "record:one"))
+    with pytest.raises(ValueError, match="record_key values must be unique"):
+        _snapshot(_member(0, "record:duplicate"), _member(1, "record:duplicate"))
+    with pytest.raises(ValueError, match="requires a locator"):
+        _member(0, "record:anchor", reference_anchor="section-1")
+
+
+def test_semantic_digest_binds_snapshot_but_not_operation_id() -> None:
+    request = GraphEnrichmentRequest(
+        tenant_id="tenant-proof",
+        source_id=_SOURCE_ID,
+        source_revision_id=_REVISION_ID,
+        operation_id=UUID("40000000-0000-4000-8000-000000000004"),
+        snapshot_digest="a" * 64,
+    )
+    replay = request.model_copy(
+        update={"operation_id": UUID("50000000-0000-4000-8000-000000000005")}
+    )
+
+    assert graph_enrichment_semantic_digest(request=request) == graph_enrichment_semantic_digest(
+        request=replay
+    )
+    for changed_identity in (
+        request.model_copy(update={"tenant_id": "tenant-other"}),
+        request.model_copy(update={"source_id": UUID("60000000-0000-4000-8000-000000000006")}),
+        request.model_copy(
+            update={"source_revision_id": UUID("70000000-0000-4000-8000-000000000007")}
+        ),
+        request.model_copy(update={"extractor_id": "document_graph/v2"}),
+        request.model_copy(update={"snapshot_digest": "b" * 64}),
+    ):
+        assert graph_enrichment_semantic_digest(
+            request=request
+        ) != graph_enrichment_semantic_digest(request=changed_identity)
+
+
+def test_extractor_emits_deterministic_uuidv5_nodes_and_adjacent_evidenced_edges() -> None:
+    snapshot = _snapshot(
+        _member(0, "record:z"),
+        _member(1, "record:a"),
+        _member(2, "record:m"),
+    )
+
+    first = extract_document_graph(snapshot=snapshot, config=GraphEnrichmentConfig(enabled=True))
+    second = extract_document_graph(snapshot=snapshot, config=GraphEnrichmentConfig(enabled=True))
+
+    assert first == second
+    assert first.snapshot_digest == snapshot.snapshot_digest()
+    assert first.batch_digest() == second.batch_digest()
+    assert [node.source_local_node_key for node in first.nodes] == sorted(
+        _node_key(member.record_key) for member in snapshot.members
+    )
+    assert len(first.nodes) == 3
+    assert len(first.edges) == 2
+    for node in first.nodes:
+        assert node.cell_id == uuid5(
+            _REVISION_ID,
+            f"{GRAPH_ENRICHMENT_EXTRACTOR_ID}:node:{node.source_local_node_key}",
+        )
+        assert node.content_hash == sha256(node.content.encode("utf-8")).hexdigest()
+        assert node.visibility == "private"
+    expected_edges = {
+        (
+            _node_key(source.record_key),
+            _node_key(target.record_key),
+            source.manifest_cell_id,
+        )
+        for source, target in zip(snapshot.members, snapshot.members[1:])
+    }
+    for edge in first.edges:
+        source_key = edge.source_local_node_key
+        target_key = edge.target_local_node_key
+        evidence_id = edge.evidence_ref.id
+        assert (source_key, target_key, evidence_id) in expected_edges
+        expected_edges.remove((source_key, target_key, evidence_id))
+        assert edge.command_id == uuid5(
+            _REVISION_ID,
+            f"{GRAPH_ENRICHMENT_EXTRACTOR_ID}:edge:{source_key}:{target_key}",
+        )
+        assert edge.source_local_node_key == source_key
+        assert edge.target_local_node_key == target_key
+        assert edge.relation is CellRelation.RELATED_TO
+        assert edge.weight == 1.0
+        assert edge.evidence_ref.kind == "brain_cell"
+        assert edge.evidence_ref.id == evidence_id
+        assert edge.review.review_state == "not_required"
+        assert edge.review.review_ref is None
+    assert expected_edges == set()
+
+
+def test_extractor_has_one_node_zero_edges_and_rejects_instead_of_truncating() -> None:
+    single = _snapshot(_member(0, "record:only"))
+    batch = extract_document_graph(snapshot=single, config=GraphEnrichmentConfig(enabled=True))
+
+    assert len(batch.nodes) == 1
+    assert batch.edges == ()
+    assert batch.batch_bytes == len(batch.canonical_bytes())
+    assert batch.batch_digest() == sha256(batch.canonical_bytes()).hexdigest()
+    assert b'"confidence":1.0' not in batch.canonical_bytes()
+    assert b'"weight":1.0' not in batch.canonical_bytes()
+
+    multiple = _snapshot(
+        _member(0, "record:one"), _member(1, "record:two"), _member(2, "record:three")
+    )
+    with pytest.raises(GraphEnrichmentExtractorRejected, match="node limit"):
+        extract_document_graph(
+            snapshot=multiple,
+            config=GraphEnrichmentConfig(enabled=True, max_nodes=2),
+        )
+    with pytest.raises(GraphEnrichmentExtractorRejected, match="edge limit"):
+        extract_document_graph(
+            snapshot=multiple,
+            config=GraphEnrichmentConfig(enabled=True, max_edges=1),
+        )
+    with pytest.raises(GraphEnrichmentExtractorRejected, match="byte limit"):
+        extract_document_graph(
+            snapshot=single,
+            config=GraphEnrichmentConfig(enabled=True, max_batch_bytes=1),
+        )
+
+
+def test_batch_validator_rejects_a_modified_canonical_output() -> None:
+    snapshot = _snapshot(_member(0, "record:only"))
+    config = GraphEnrichmentConfig(enabled=True)
+    batch = extract_document_graph(snapshot=snapshot, config=config)
+    modified = batch.model_copy(update={"snapshot_digest": "f" * 64})
+
+    with pytest.raises(GraphEnrichmentBatchRejected):
+        validate_document_graph_batch(snapshot=snapshot, batch=modified, config=config)

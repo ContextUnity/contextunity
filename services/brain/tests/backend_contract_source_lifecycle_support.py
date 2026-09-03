@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from backend_contract_source_lifecycle_evidence import _revision_adapter_evidence
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
@@ -18,6 +17,8 @@ from contextunity.core.cell_source import (
     NormalizationProfile,
     cell_source_command_hash,
 )
+from psycopg import sql
+from tests.integration.brain.postgres.support import restricted_schema_owner_connection
 
 from contextunity.brain.core.config import reset_core_config, set_core_config
 from contextunity.brain.core.config.main import BrainConfig, SourceLifecycleConfig
@@ -26,15 +27,18 @@ from contextunity.brain.core.exceptions import (
     SourceOperationConflictError,
     StaleSourceRevisionError,
 )
-from contextunity.brain.source_lifecycle import SourceLifecycleUseCase
+from contextunity.brain.source_lifecycle import PurgeDecision, SourceLifecycleUseCase
 from contextunity.brain.storage.contracts import BrainStorageProtocol
+from contextunity.brain.storage.postgres import PostgresBrainStore
+from contextunity.brain.storage.postgres.store.helpers import fetch_all
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
-async def _assert_source_lifecycle_contract(
+async def assert_source_lifecycle_contract(
     store: BrainStorageProtocol,
     *,
     tenant_id: str,
+    postgres_dsn: str | None = None,
 ) -> None:
     source = KnowledgeSourceRef(source_key="parity-source")
     subject = CellSourceSubject(tenant_id=tenant_id)
@@ -205,12 +209,6 @@ async def _assert_source_lifecycle_contract(
         scope_path="docs.managed",
     )
     assert documentation_created.state == "active"
-    adapter_evidence = await _revision_adapter_evidence(
-        store,
-        revision_id=documentation_created.revision_id,
-    )
-    assert adapter_evidence[:2] == ("forge-document-normalizer", "1.0.0")
-    assert adapter_evidence[2].startswith("sha256:")
     other_documentation_created = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
@@ -274,8 +272,7 @@ async def _assert_source_lifecycle_contract(
         row["id"] for row in await store.query_cells(tenant_id="_doc", scope_path="docs.other")
     ] == [other_documentation["id"]]
     if isinstance(store, SqliteBrainStore):
-        connection = store._get_connection()
-        try:
+        with store.get_sqlite_connection() as connection:
             # Deliberate corruption fixture: bypass the application DML guard
             # so currentness still proves fail-closed against damaged authority.
             connection.execute("DROP TRIGGER cell_source_revision_cells_no_delete")
@@ -284,18 +281,31 @@ async def _assert_source_lifecycle_contract(
                 (str(documentation_created.revision_id),),
             )
             connection.commit()
-        finally:
-            connection.close()
-    else:
+    elif isinstance(store, PostgresBrainStore):
         # Deliberate durable corruption is a fixture setup, not an application
         # operation: brain_app must not be able to delete immutable manifests.
-        async with store._pool.connection() as connection:
-            _ = await connection.execute("SELECT set_config('app.current_tenant', '_doc', true)")
-            _ = await connection.execute("SELECT set_config('app.current_user', '*', true)")
-            _ = await connection.execute(
-                "DELETE FROM cell_source_revision_cells WHERE revision_id = %(revision_id)s",
-                {"revision_id": str(documentation_created.revision_id)},
+        if postgres_dsn is None:
+            raise AssertionError("PostgreSQL lifecycle corruption requires the test DSN")
+        async with restricted_schema_owner_connection(postgres_dsn, store.schema) as connection:
+            await connection.execute(
+                "ALTER TABLE cell_source_revision_cells DISABLE ROW LEVEL SECURITY"
             )
+            try:
+                deleted_manifest = await connection.execute(
+                    "DELETE FROM cell_source_revision_cells WHERE revision_id = %(revision_id)s",
+                    {"revision_id": str(documentation_created.revision_id)},
+                )
+                assert deleted_manifest.rowcount == 1
+            finally:
+                await connection.execute(
+                    "ALTER TABLE cell_source_revision_cells ENABLE ROW LEVEL SECURITY"
+                )
+                await connection.execute(
+                    "ALTER TABLE cell_source_revision_cells FORCE ROW LEVEL SECURITY"
+                )
+    else:
+        raise AssertionError("Unsupported lifecycle storage backend")
+    await store.ensure_schema()
     assert (
         await store.current_cell_ids(
             tenant_id="_doc",
@@ -356,7 +366,13 @@ async def _assert_source_lifecycle_contract(
     assert reactivated.outcome == "reactivated"
 
     class AllowPurge:
-        async def decide(self, **_kwargs: object) -> str:
+        async def decide(
+            self,
+            *,
+            command: DeleteCellSourceCommand,
+            producer_source_type: str,
+        ) -> PurgeDecision:
+            del command, producer_source_type
             return "allow"
 
     purge_command = DeleteCellSourceCommand(
@@ -377,19 +393,26 @@ async def _assert_source_lifecycle_contract(
             command=purge_command,
             producer_source_type="manual",
         )
-        replayed_purge = await SourceLifecycleUseCase(store).delete(
-            command=purge_command,
-            producer_source_type="manual",
-        )
+        with pytest.raises(StaleSourceRevisionError):
+            await SourceLifecycleUseCase(store, purge_policy=AllowPurge()).delete(
+                command=purge_command,
+                producer_source_type="manual",
+            )
     finally:
         reset_core_config()
     assert purged.outcome == "purged"
     assert purged.state == "purged"
     assert purged.record_count == 0
-    assert replayed_purge.replayed is True
-    assert replayed_purge.revision_id == purged.revision_id
-    assert await store.query_cells(tenant_id=tenant_id, scope_path="parity.source") == []
-    with pytest.raises(SourceLifecycleStateError, match="Purged"):
+    assert purged.revision_id == reactivated.revision_id
+    assert purged.previous_revision_id is None
+    assert purged.replayed is False
+    await _assert_source_physically_absent(
+        store,
+        tenant_id=tenant_id,
+        source_id=purged.source_id,
+        scope_path="parity.source",
+    )
+    with pytest.raises(StaleSourceRevisionError):
         await store.apply_cell_source_command(
             command=replay_command.model_copy(
                 update={
@@ -400,3 +423,243 @@ async def _assert_source_lifecycle_contract(
             ),
             producer_source_type="manual",
         )
+
+
+async def _assert_source_physically_absent(
+    store: BrainStorageProtocol,
+    *,
+    tenant_id: str,
+    source_id: UUID,
+    scope_path: str,
+) -> None:
+    """Authorized purge leaves no source aggregate, revisions, or current cells."""
+    source_key = str(source_id)
+    if isinstance(store, SqliteBrainStore):
+        with store.get_sqlite_connection() as connection:
+            sources = connection.execute(
+                "SELECT COUNT(*) FROM cell_sources WHERE tenant_id = ? AND source_id = ?",
+                (tenant_id, source_key),
+            ).fetchone()
+            revisions = connection.execute(
+                "SELECT COUNT(*) FROM cell_source_revisions WHERE tenant_id = ? AND source_id = ?",
+                (tenant_id, source_key),
+            ).fetchone()
+            manifests = connection.execute(
+                "SELECT COUNT(*) FROM cell_source_revision_cells "
+                "WHERE tenant_id = ? AND source_id = ?",
+                (tenant_id, source_key),
+            ).fetchone()
+            cells = connection.execute(
+                "SELECT COUNT(*) FROM cells WHERE tenant_id = ? AND source_id = ?",
+                (tenant_id, source_key),
+            ).fetchone()
+        assert sources is not None and revisions is not None
+        assert manifests is not None and cells is not None
+        assert (int(sources[0]), int(revisions[0]), int(manifests[0]), int(cells[0])) == (
+            0,
+            0,
+            0,
+            0,
+        )
+    elif isinstance(store, PostgresBrainStore):
+        async with await store.tenant_connection(tenant_id) as connection:
+            rows = await fetch_all(
+                connection,
+                """
+                SELECT
+                    (SELECT COUNT(*)::integer FROM cell_sources
+                     WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s) AS source_count,
+                    (SELECT COUNT(*)::integer FROM cell_source_revisions
+                     WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s) AS revision_count,
+                    (SELECT COUNT(*)::integer FROM cell_source_revision_cells
+                     WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s) AS manifest_count,
+                    (SELECT COUNT(*)::integer FROM cells
+                     WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s) AS cell_count
+                """,
+                {"tenant_id": tenant_id, "source_id": source_key},
+            )
+        assert len(rows) == 1
+        assert (
+            rows[0].get("source_count"),
+            rows[0].get("revision_count"),
+            rows[0].get("manifest_count"),
+            rows[0].get("cell_count"),
+        ) == (0, 0, 0, 0)
+    else:
+        raise AssertionError("Unsupported lifecycle storage backend")
+    assert await store.query_cells(tenant_id=tenant_id, scope_path=scope_path) == []
+
+
+async def _postgres_source_purge_inventory(
+    store: PostgresBrainStore,
+    *,
+    tenant_id: str,
+    source_id: UUID,
+) -> tuple[int, str, int, int, int, int]:
+    """Read the source head and Brain-owned dependents through the tenant connection."""
+    source_key = str(source_id)
+    async with await store.tenant_connection(tenant_id) as connection:
+        rows = await fetch_all(
+            connection,
+            """
+            SELECT
+                (SELECT COUNT(*)::integer FROM cell_sources
+                 WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s) AS source_count,
+                (SELECT current_revision_id FROM cell_sources
+                 WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s) AS head_revision_id,
+                (SELECT COUNT(*)::integer FROM cell_source_revisions
+                 WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s) AS revision_count,
+                (SELECT COUNT(*)::integer FROM cells
+                 WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s) AS cell_count,
+                (SELECT COUNT(*)::integer FROM cell_source_revision_cells
+                 WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s) AS manifest_count,
+                (SELECT COUNT(*)::integer FROM graph_enrichment_heads
+                 WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s) AS head_count
+            """,
+            {"tenant_id": tenant_id, "source_id": source_key},
+        )
+    assert len(rows) == 1
+    source_count = rows[0].get("source_count")
+    head_revision_id = rows[0].get("head_revision_id")
+    revision_count = rows[0].get("revision_count")
+    cell_count = rows[0].get("cell_count")
+    manifest_count = rows[0].get("manifest_count")
+    head_count = rows[0].get("head_count")
+    if (
+        not isinstance(source_count, int)
+        or not isinstance(head_revision_id, str)
+        or not isinstance(revision_count, int)
+        or not isinstance(cell_count, int)
+        or not isinstance(manifest_count, int)
+        or not isinstance(head_count, int)
+    ):
+        raise AssertionError("PostgreSQL source purge inventory is invalid")
+    return (
+        source_count,
+        head_revision_id,
+        revision_count,
+        cell_count,
+        manifest_count,
+        head_count,
+    )
+
+
+async def assert_postgres_purge_fault_rolls_back_and_does_not_leak_authorization(
+    store: PostgresBrainStore,
+    *,
+    tenant_id: str,
+    postgres_dsn: str,
+) -> None:
+    """Fail after authorized dependent delete, then prove rollback and GUC isolation."""
+    from psycopg.errors import RaiseException
+
+    source = KnowledgeSourceRef(source_key="purge-fault-injection-source")
+    subject = CellSourceSubject(tenant_id=tenant_id)
+    profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
+    created = await store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            expected_revision_id=None,
+            source=source,
+            scope_path="parity.purge_fault",
+            visibility="tenant",
+            normalization_profile=profile,
+            records=(
+                CellSourceRecord(
+                    record_key="root",
+                    search_text="postgres purge fault-injection source",
+                    presentation=KnowledgePresentation(filename="purge-fault.txt"),
+                ),
+            ),
+        ),
+        producer_source_type="manual",
+    )
+    before = await _postgres_source_purge_inventory(
+        store, tenant_id=tenant_id, source_id=created.source_id
+    )
+    assert before[0] == 1
+    assert before[1] == str(created.revision_id)
+    assert before[2:] == (1, 1, 1, 0)
+    token = uuid4().hex
+    function_name = f"test_force_purge_failure_{token}"
+    trigger_name = f"test_force_purge_failure_{token}"
+    async with restricted_schema_owner_connection(postgres_dsn, store.schema) as connection:
+        await connection.execute(
+            sql.SQL("""
+            CREATE FUNCTION {}() RETURNS trigger
+            LANGUAGE plpgsql
+            AS $$
+            BEGIN
+                IF current_setting('app.source_purge_authorized', true) IS DISTINCT FROM 'allow' THEN
+                    RAISE EXCEPTION 'forced purge failure expected authorized GUC';
+                END IF;
+                RAISE EXCEPTION 'forced purge failure after authorized dependent delete';
+            END
+            $$
+            """).format(sql.Identifier(function_name))
+        )
+        await connection.execute(
+            sql.SQL("""
+            CREATE TRIGGER {}
+            AFTER DELETE ON cell_source_revision_cells
+            FOR EACH ROW
+            EXECUTE FUNCTION {}()
+            """).format(sql.Identifier(trigger_name), sql.Identifier(function_name))
+        )
+    try:
+        with pytest.raises(RaiseException, match="forced purge failure after authorized"):
+            await store.purge_cell_source(
+                command=DeleteCellSourceCommand(
+                    operation_id=uuid4(),
+                    subject=subject,
+                    source=source,
+                    scope_path="parity.purge_fault",
+                    expected_revision_id=created.revision_id,
+                    purge=True,
+                ),
+                producer_source_type="manual",
+                max_dependency_rows=50_000,
+            )
+    finally:
+        async with restricted_schema_owner_connection(postgres_dsn, store.schema) as connection:
+            await connection.execute(
+                sql.SQL("DROP TRIGGER IF EXISTS {} ON cell_source_revision_cells").format(
+                    sql.Identifier(trigger_name)
+                )
+            )
+            await connection.execute(
+                sql.SQL("DROP FUNCTION IF EXISTS {}()").format(sql.Identifier(function_name))
+            )
+    await store.ensure_schema()
+    after = await _postgres_source_purge_inventory(
+        store, tenant_id=tenant_id, source_id=created.source_id
+    )
+    assert after == before
+    remaining = await store.query_cells(tenant_id=tenant_id, scope_path="parity.purge_fault")
+    assert [row["content"] for row in remaining] == ["postgres purge fault-injection source"]
+    async with await store.tenant_connection(tenant_id) as connection:
+        setting = await connection.execute(
+            "SELECT current_setting('app.source_purge_authorized', true)"
+        )
+        assert await setting.fetchone() != ("allow",)
+        unauthorized = await connection.execute(
+            """
+            DELETE FROM cell_source_revision_cells
+            WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
+            """,
+            {"tenant_id": tenant_id, "source_id": str(created.source_id)},
+        )
+        assert unauthorized.rowcount == 0
+        unauthorized_cells = await connection.execute(
+            """
+            DELETE FROM cells
+            WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
+            """,
+            {"tenant_id": tenant_id, "source_id": str(created.source_id)},
+        )
+        assert unauthorized_cells.rowcount == 0
+    leaked = await _postgres_source_purge_inventory(
+        store, tenant_id=tenant_id, source_id=created.source_id
+    )
+    assert leaked == before

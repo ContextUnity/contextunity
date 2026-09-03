@@ -1,52 +1,88 @@
-"""Security behavior for Brain web ingestion."""
+"""Public security behavior for Brain web ingestion."""
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
+from pathlib import Path
+
+import httpx
 import pytest
-from contextunity.core.exceptions import SecurityError
 
 from contextunity.brain.ingestion.plugins.web import WebPlugin
+from contextunity.brain.ingestion.settings import IngestionConfig, WebSection
 
 
-def test_web_download_rejects_metadata_endpoint() -> None:
-    with pytest.raises(SecurityError):
-        WebPlugin._download_html(
-            "http://169.254.169.254/latest/meta-data/",
-            user_agent="ContextUnityTest/1.0",
-            timeout_s=1.0,
-        )
+def _write_web_sources(tmp_path: Path, sources: list[dict[str, object]]) -> Path:
+    source_file = tmp_path / "sources.json"
+    source_file.write_text(json.dumps({"sources": sources}), encoding="utf-8")
+    return source_file
 
 
-def test_web_download_uses_safe_fetch_helper(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: dict[str, object] = {}
+@pytest.mark.parametrize(
+    "sources",
+    [
+        [{"url": "http://169.254.169.254/latest/meta-data/"}],
+        [{"url": "file:///etc/passwd"}],
+        [{}],
+    ],
+    ids=["metadata_endpoint", "unsupported_scheme", "missing_url"],
+)
+def test_web_plugin_rejects_unsafe_or_malformed_sources_without_mutation(
+    tmp_path: Path, sources: list[dict[str, object]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_file = _write_web_sources(tmp_path, sources)
+    original = source_file.read_bytes()
+    egress_attempted = False
 
-    def fake_fetch_safe_url_sync(
+    def deny_egress(*args: object, **kwargs: object) -> object:
+        nonlocal egress_attempted
+        egress_attempted = True
+        raise AssertionError("unsafe source attempted outbound HTTP")
+
+    monkeypatch.setattr(httpx, "Client", deny_egress)
+
+    records = WebPlugin().load(
+        str(tmp_path), config=IngestionConfig(web=WebSection(llm_summary_enabled=False))
+    )
+
+    assert records == []
+    assert not egress_attempted
+    assert source_file.read_bytes() == original
+
+
+def test_web_plugin_loads_safe_source_through_public_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_web_sources(tmp_path, [{"url": "https://public.example.test/docs/", "tags": ["docs"]}])
+
+    def fetch_safe_url_sync(
         url: object,
         *,
         timeout_s: float,
-        headers: dict[str, str],
+        headers: Mapping[str, str] | None = None,
     ) -> bytes:
-        captured["url"] = url
-        captured["timeout_s"] = timeout_s
-        captured["headers"] = headers
-        return b"<html><title>ok</title><body>Hello</body></html>"
+        return b"<html><title>Documentation</title><body>Public source content</body></html>"
 
     monkeypatch.setattr(
-        "contextunity.brain.ingestion.plugins.web.fetch_safe_url_sync",
-        fake_fetch_safe_url_sync,
+        "contextunity.brain.ingestion.plugins.web.fetch_safe_url_sync", fetch_safe_url_sync
     )
 
-    html, final_url = WebPlugin._download_html(
-        "https://example.com/docs/",
-        user_agent="ContextUnityTest/1.0",
-        timeout_s=3.0,
+    records = WebPlugin().load(
+        str(tmp_path),
+        config=IngestionConfig(
+            web=WebSection(
+                llm_summary_enabled=False, timeout_s=3.0, user_agent="ContextUnityTest/1.0"
+            )
+        ),
     )
 
-    assert "Hello" in html
-    assert final_url == "https://example.com/docs"
-    assert captured["url"] == "https://example.com/docs/"
-    assert captured["timeout_s"] == 3.0
-    assert captured["headers"] == {
-        "User-Agent": "ContextUnityTest/1.0",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    assert len(records) == 1
+    assert "Public source content" in records[0].content
+    assert records[0].metadata == {
+        "url": "https://public.example.test/docs",
+        "title": "Documentation",
+        "summary": "",
+        "keywords": ["docs"],
+        "crawl_seed_url": "https://public.example.test/docs/",
     }

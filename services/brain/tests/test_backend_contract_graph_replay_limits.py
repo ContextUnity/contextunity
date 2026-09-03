@@ -22,11 +22,10 @@ from contextunity.brain.core.config.main import (
 )
 from contextunity.brain.source_lifecycle import SourceLifecycleUseCase
 from contextunity.brain.storage.contracts import BrainStorageProtocol
-from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
-async def _assert_exact_replay_survives_c0_limit_narrowing(
+async def assert_exact_replay_survives_c0_limit_narrowing(
     store: BrainStorageProtocol,
     *,
     tenant_id: str,
@@ -74,7 +73,7 @@ async def _assert_exact_replay_survives_c0_limit_narrowing(
     assert replay.revision_id == accepted.revision_id
 
 
-async def _assert_accepted_current_enqueues_before_a_following_replacement(
+async def assert_accepted_current_enqueues_before_a_following_replacement(
     store: BrainStorageProtocol,
     *,
     tenant_id: str,
@@ -132,19 +131,9 @@ async def _assert_accepted_current_enqueues_before_a_following_replacement(
 async def test_sqlite_accepted_current_enqueues_before_a_following_replacement(
     sqlite_store: SqliteBrainStore,
 ) -> None:
-    await _assert_accepted_current_enqueues_before_a_following_replacement(
+    await assert_accepted_current_enqueues_before_a_following_replacement(
         sqlite_store,
         tenant_id=f"sqlite-atomic-graph-{uuid4().hex}",
-    )
-
-
-@pytest.mark.asyncio
-async def test_postgres_accepted_current_enqueues_before_a_following_replacement(
-    postgres_store: PostgresBrainStore,
-) -> None:
-    await _assert_accepted_current_enqueues_before_a_following_replacement(
-        postgres_store,
-        tenant_id=f"postgres-atomic-graph-{uuid4().hex}",
     )
 
 
@@ -152,17 +141,7 @@ async def test_postgres_accepted_current_enqueues_before_a_following_replacement
 async def test_sqlite_exact_replay_survives_c0_limit_narrowing(
     sqlite_store: SqliteBrainStore,
 ) -> None:
-    await _assert_exact_replay_survives_c0_limit_narrowing(
+    await assert_exact_replay_survives_c0_limit_narrowing(
         sqlite_store,
         tenant_id=f"sqlite-replay-limit-{uuid4().hex}",
-    )
-
-
-@pytest.mark.asyncio
-async def test_postgres_exact_replay_survives_c0_limit_narrowing(
-    postgres_store: PostgresBrainStore,
-) -> None:
-    await _assert_exact_replay_survives_c0_limit_narrowing(
-        postgres_store,
-        tenant_id=f"postgres-replay-limit-{uuid4().hex}",
     )

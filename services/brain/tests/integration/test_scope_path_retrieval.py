@@ -1,21 +1,25 @@
-"""Real storage parity for canonical exact-or-descendant scope retrieval."""
+"""SQLite canonical exact-or-descendant scope retrieval."""
 
 from __future__ import annotations
 
-import os
-from collections.abc import AsyncIterator
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
-import pytest_asyncio
-from postgres_test_store import migrated_postgres_store
+from contextunity.core.cell_source import (
+    CellSourceCommand,
+    CellSourceRecord,
+    CellSourceSubject,
+    KnowledgePresentation,
+    KnowledgeSourceRef,
+    NormalizationProfile,
+)
 
-from contextunity.brain.storage.postgres import PostgresBrainStore, ScopePath
+from contextunity.brain.storage.postgres import CellSearchResult, ScopePath
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
-async def _seed(store: SqliteBrainStore | PostgresBrainStore) -> None:
+async def _seed(store: SqliteBrainStore) -> None:
     rows = (
         ("root", "system.blueprints"),
         ("child", "system.blueprints.router"),
@@ -43,28 +47,72 @@ async def _seed(store: SqliteBrainStore | PostgresBrainStore) -> None:
     )
 
 
-@pytest_asyncio.fixture(params=("sqlite", "postgres"))
-async def scope_store(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator[object]:
-    if request.param == "sqlite":
-        store = SqliteBrainStore(db_path=tmp_path / "scope.sqlite3", vector_dim=8)
-        yield store
-        await store.close()
-        return
+async def _replace_source_record(store: SqliteBrainStore) -> None:
+    subject = CellSourceSubject(tenant_id="tenant-a")
+    profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
+    source = KnowledgeSourceRef(source_key="scope-currentness")
+    created = await store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            expected_revision_id=None,
+            source=source,
+            scope_path="system.currentness",
+            visibility="tenant",
+            normalization_profile=profile,
+            records=(
+                CellSourceRecord(
+                    record_key="stale",
+                    search_text="scope currentness marker stale",
+                    presentation=KnowledgePresentation(filename="scope.txt"),
+                ),
+            ),
+        ),
+        producer_source_type="manual",
+    )
+    await store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            expected_revision_id=created.revision_id,
+            source=source,
+            scope_path="system.currentness",
+            visibility="tenant",
+            normalization_profile=profile,
+            records=(
+                CellSourceRecord(
+                    record_key="current",
+                    search_text="scope currentness marker current",
+                    presentation=KnowledgePresentation(filename="scope.txt"),
+                ),
+            ),
+        ),
+        producer_source_type="manual",
+    )
 
-    dsn = os.environ.get("BRAIN_TEST_DSN")
-    if not dsn:
-        pytest.skip("BRAIN_TEST_DSN not set — skipping PostgreSQL scope parity")
-    schema = f"scope_path_{uuid4().hex}"
-    async with migrated_postgres_store(dsn, schema) as store:
-        yield store
+
+async def _current_scope_search(
+    store: SqliteBrainStore, *, user_id: str | None = None
+) -> list[CellSearchResult]:
+    return await store.hybrid_search(
+        query_text="scope currentness marker",
+        query_vec=[0.0] * 8,
+        tenant_id="tenant-a",
+        scope=ScopePath(path="system.currentness"),
+        scope_match="exact",
+        max_depth=0,
+        limit=10,
+        user_id=user_id,
+    )
 
 
 @pytest.mark.asyncio
-async def test_scope_path_retrieval_real_sdk_roundtrip(scope_store: object) -> None:
-    assert isinstance(scope_store, (SqliteBrainStore, PostgresBrainStore))
-    await _seed(scope_store)
-
-    exact = await scope_store.hybrid_search(
+async def test_scope_path_retrieval_through_public_storage_backends(
+    tmp_path: Path,
+) -> None:
+    store = SqliteBrainStore(db_path=str(tmp_path / "scope.sqlite3"), vector_dim=8)
+    await _seed(store)
+    exact = await store.hybrid_search(
         query_text="scope retrieval marker",
         query_vec=[0.0] * 8,
         tenant_id="tenant-a",
@@ -73,7 +121,7 @@ async def test_scope_path_retrieval_real_sdk_roundtrip(scope_store: object) -> N
         max_depth=0,
         limit=10,
     )
-    descendants = await scope_store.hybrid_search(
+    descendants = await store.hybrid_search(
         query_text="scope retrieval marker",
         query_vec=[0.0] * 8,
         tenant_id="tenant-a",
@@ -82,26 +130,55 @@ async def test_scope_path_retrieval_real_sdk_roundtrip(scope_store: object) -> N
         max_depth=1,
         limit=10,
     )
-
     assert {item.node.id for item in exact} == {"root"}
     assert {item.node.id for item in descendants} == {"root", "child"}
     assert all(item.node.tenant_id == "tenant-a" for item in descendants)
+    await store.close()
 
 
 @pytest.mark.asyncio
-async def test_scope_storage_rejects_unknown_match_instead_of_widening(
-    scope_store: object,
+async def test_scope_search_excludes_private_competing_and_noncurrent_rows_without_mutation(
+    tmp_path: Path,
 ) -> None:
-    assert isinstance(scope_store, (SqliteBrainStore, PostgresBrainStore))
-    await _seed(scope_store)
-
-    with pytest.raises(ValueError, match="unknown scope_match"):
-        await scope_store.hybrid_search(
-            query_text="scope retrieval marker",
-            query_vec=[0.0] * 8,
-            tenant_id="tenant-a",
-            scope=ScopePath(path="system.blueprints"),
-            scope_match="excat",
-            max_depth=8,
-            limit=10,
-        )
+    store = SqliteBrainStore(db_path=str(tmp_path / "scope.sqlite3"), vector_dim=8)
+    await _replace_source_record(store)
+    await store.upsert_cell(
+        tenant_id="tenant-a",
+        cell_id="tenant-visible",
+        cell_kind="chunk",
+        content="scope currentness marker visible",
+        source_type="manual",
+        scope_path="system.currentness",
+        visibility="tenant",
+    )
+    await store.upsert_cell(
+        tenant_id="tenant-a",
+        cell_id="tenant-private",
+        cell_kind="chunk",
+        content="scope currentness marker private",
+        source_type="manual",
+        scope_path="system.currentness",
+        visibility="private",
+        user_id="owner-a",
+    )
+    await store.upsert_cell(
+        tenant_id="tenant-b",
+        cell_id="other-tenant",
+        cell_kind="chunk",
+        content="scope currentness marker other tenant",
+        source_type="manual",
+        scope_path="system.currentness",
+        visibility="tenant",
+    )
+    before = await _current_scope_search(store)
+    owner = await _current_scope_search(store, user_id="owner-a")
+    after = await _current_scope_search(store)
+    public_contents = {result.node.content for result in before}
+    owner_contents = {result.node.content for result in owner}
+    assert public_contents == {
+        "scope currentness marker current",
+        "scope currentness marker visible",
+    }
+    assert owner_contents == public_contents | {"scope currentness marker private"}
+    assert before == after
+    await store.close()

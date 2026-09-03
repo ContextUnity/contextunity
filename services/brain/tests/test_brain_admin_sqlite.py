@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from contextunity.core.narrowing import as_json_dict, as_str_list
 
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.brain.storage.sqlite.admin_ops import SqliteAdminOps
@@ -12,7 +13,7 @@ from contextunity.brain.storage.sqlite.admin_ops import SqliteAdminOps
 
 @pytest.fixture
 def sqlite_store(tmp_path: Path) -> SqliteBrainStore:
-    return SqliteBrainStore(db_path=tmp_path / "brain.sqlite3", vector_dim=8)
+    return SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
 
 
 @pytest.mark.asyncio
@@ -58,10 +59,10 @@ async def test_sqlite_admin_search_traces_and_analytics(
     analytics = ops.get_analytics_summary(tenant_id=None, hours=None)
     assert analytics["total_traces"] == 1
     assert analytics["total_input_tokens"] == 10
-    assert analytics["tool_usage"].get("search_docs") == 1
+    assert as_json_dict(analytics.get("tool_usage")).get("search_docs") == 1
 
     filters = ops.get_filter_options(tenant_id=None)
-    assert "agent-a" in filters.get("agent_ids", [])
+    assert "agent-a" in as_str_list(filters.get("agent_ids"))
 
     session_traces = ops.get_session_traces(session_id="sess-1", tenant_id=None)
     assert len(session_traces) == 1
@@ -74,6 +75,44 @@ async def test_sqlite_admin_search_traces_and_analytics(
     assert system_analytics["unique_users"] == 1
     assert system_analytics["total_input_tokens"] == 10
     assert system_analytics["total_output_tokens"] == 5
+
+
+@pytest.mark.asyncio
+async def test_admin_trace_search_applies_identity_filters_to_total_and_page(
+    sqlite_store: SqliteBrainStore,
+) -> None:
+    """SQLite count and page use the same complete trace identity predicate."""
+    for suffix, graph_name, user_id, session_id in (
+        ("wanted-first", "support", "operator-1", "session-1"),
+        ("wanted-second", "support", "operator-1", "session-1"),
+        ("other-graph", "analytics", "operator-1", "session-1"),
+        ("other-user", "support", "operator-2", "session-1"),
+        ("other-session", "support", "operator-1", "session-2"),
+    ):
+        await sqlite_store.log_trace(
+            tenant_id="default",
+            agent_id=f"agent-{suffix}",
+            graph_name=graph_name,
+            user_id=user_id,
+            session_id=session_id,
+        )
+
+    traces, total = SqliteAdminOps(sqlite_store).search_traces(
+        tenant_id="default",
+        agent_id=None,
+        graph_name="support",
+        user_id="operator-1",
+        session_id="session-1",
+        hours=None,
+        limit=1,
+        offset=0,
+    )
+
+    assert total == 2
+    assert len(traces) == 1
+    assert traces[0]["graph_name"] == "support"
+    assert traces[0]["user_id"] == "operator-1"
+    assert traces[0]["session_id"] == "session-1"
 
 
 @pytest.mark.asyncio
@@ -131,4 +170,4 @@ async def test_memory_layer_stats_include_embedding_job_states(
 
     stats = SqliteAdminOps(sqlite_store).get_memory_layer_stats(tenant_id="demo")
 
-    assert stats["embedding_jobs"]["pending"] == 1
+    assert as_json_dict(stats.get("embedding_jobs")).get("pending") == 1

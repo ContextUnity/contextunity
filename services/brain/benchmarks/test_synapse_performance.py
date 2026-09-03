@@ -51,9 +51,18 @@ import os
 import statistics
 import time
 import uuid
+from collections.abc import AsyncIterator, Awaitable
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
+from contextunity.core.narrowing import as_str
+
+from contextunity.brain.storage.protocols.memory import MemoryStorageProtocol
+
+if TYPE_CHECKING:
+    from contextunity.brain.storage.postgres import PostgresBrainStore
 
 BRAIN_TEST_DSN = os.environ.get("BRAIN_TEST_DSN")
 
@@ -63,7 +72,7 @@ _CATASTROPHIC_CEILING_MS = 5_000.0
 
 
 @pytest_asyncio.fixture
-async def postgres_store():
+async def postgres_store() -> AsyncIterator[PostgresBrainStore]:
     if not BRAIN_TEST_DSN:
         pytest.skip("BRAIN_TEST_DSN not set — skipping performance benchmarks")
     from contextunity.brain.storage.postgres import PostgresBrainStore
@@ -77,7 +86,7 @@ def _p95(samples_ms: list[float]) -> float:
     return statistics.quantiles(samples_ms, n=100)[94]
 
 
-async def _time_ms(coro) -> float:
+async def _time_ms(coro: Awaitable[object]) -> float:
     started = time.perf_counter()
     await coro
     return (time.perf_counter() - started) * 1000
@@ -91,7 +100,7 @@ def _report(label: str, p95: float, target_ms: float) -> None:
 
 class TestRecordSynapsePerformance:
     @pytest.mark.asyncio
-    async def test_record_synapse_p95(self, postgres_store):
+    async def test_record_synapse_p95(self, postgres_store: MemoryStorageProtocol) -> None:
         tenant = f"perf-record-{uuid.uuid4().hex[:8]}"
         samples: list[float] = []
         for _ in range(50):
@@ -108,16 +117,14 @@ class TestRecordSynapsePerformance:
 
 class TestUpdateSynapseQPerformance:
     @pytest.mark.asyncio
-    async def test_update_synapse_q_p95(self, postgres_store):
+    async def test_update_synapse_q_p95(self, postgres_store: MemoryStorageProtocol) -> None:
         tenant = f"perf-update-{uuid.uuid4().hex[:8]}"
-        recorded_ids = [
-            (
-                await postgres_store.record_synapse(
-                    tenant_id=tenant, agent_id="agent-1", action_type="x"
-                )
-            )["id"]
-            for _ in range(50)
-        ]
+        recorded_ids: list[str] = []
+        for _ in range(50):
+            record = await postgres_store.record_synapse(
+                tenant_id=tenant, agent_id="agent-1", action_type="x"
+            )
+            recorded_ids.append(as_str(record["id"]))
 
         samples: list[float] = []
         for synapse_id in recorded_ids:
@@ -134,7 +141,7 @@ class TestUpdateSynapseQPerformance:
 
 class TestQuerySynapsesPerformance:
     @pytest.mark.asyncio
-    async def test_query_synapses_10k_rows_p95(self, postgres_store):
+    async def test_query_synapses_10k_rows_p95(self, postgres_store: MemoryStorageProtocol) -> None:
         tenant = f"perf-query-{uuid.uuid4().hex[:8]}"
 
         async def _seed_one(i: int) -> None:
@@ -169,7 +176,7 @@ class TestQuerySynapsesPerformance:
 
 class TestDlq0WritePerformance:
     @pytest.mark.asyncio
-    async def test_dlq0_write_p95(self, tmp_path):
+    async def test_dlq0_write_p95(self, tmp_path: Path) -> None:
         from contextunity.core.dlq import LocalFileDlqWriter
         from contextunity.core.faults import fault_event
 

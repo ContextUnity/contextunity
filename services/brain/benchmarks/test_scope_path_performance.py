@@ -2,42 +2,61 @@
 
 from __future__ import annotations
 
-import sqlite3
 import time
 from pathlib import Path
 
+import pytest
+
 from contextunity.brain.storage.postgres import ScopePath
-from contextunity.brain.storage.sqlite.search import _scope_filter
+from contextunity.brain.storage.protocols.cells import CellUpsertInput
+from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
-def test_scope_path_exact_predicate_p95_under_10ms_for_50k_cells(tmp_path: Path) -> None:
-    db = sqlite3.connect(tmp_path / "scope-benchmark.sqlite3")
+@pytest.mark.asyncio
+async def test_exact_scope_path_hybrid_search_p95_under_10ms_for_50k_cells(
+    tmp_path: Path,
+) -> None:
+    store = SqliteBrainStore(db_path=str(tmp_path / "scope-benchmark.sqlite3"), vector_dim=8)
     try:
-        db.execute(
-            "CREATE TABLE cells (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, "
-            "scope_path TEXT, content TEXT NOT NULL)"
-        )
-        db.execute("CREATE INDEX idx_cells_tenant_scope ON cells (tenant_id, scope_path)")
-        db.executemany(
-            "INSERT INTO cells (id, tenant_id, scope_path, content) VALUES (?, ?, ?, ?)",
-            (
-                (str(index), "tenant-a", f"system.blueprints.s{index % 100}", "marker")
+        persisted = await store.upsert_cells(
+            tenant_id="tenant-a",
+            cells=tuple(
+                CellUpsertInput(
+                    cell_id=str(index),
+                    cell_kind="fact",
+                    content=f"scope benchmark marker {index % 500}",
+                    source_type="manual",
+                    scope_path=f"system.blueprints.s{index % 500}",
+                )
                 for index in range(50_000)
             ),
         )
-        db.commit()
-        scope_sql, scope_params = _scope_filter(
-            ScopePath(path="system.blueprints.s42"),
+        assert len(persisted) == 50_000
+
+        _ = await store.hybrid_search(
+            query_text="scope benchmark marker 42",
+            query_vec=[],
+            tenant_id="tenant-a",
+            candidate_k=100,
+            limit=100,
+            scope=ScopePath(path="system.blueprints.s42"),
             scope_match="exact",
             max_depth=0,
         )
-        query = "SELECT id FROM cells WHERE tenant_id = ?" + scope_sql + " LIMIT 100"
-        params = ["tenant-a", *scope_params]
 
         samples_ms: list[float] = []
         for _ in range(20):
             started = time.perf_counter()
-            rows = list(db.execute(query, params))
+            rows = await store.hybrid_search(
+                query_text="scope benchmark marker 42",
+                query_vec=[],
+                tenant_id="tenant-a",
+                candidate_k=100,
+                limit=100,
+                scope=ScopePath(path="system.blueprints.s42"),
+                scope_match="exact",
+                max_depth=0,
+            )
             samples_ms.append((time.perf_counter() - started) * 1000.0)
             assert len(rows) == 100
 
@@ -45,4 +64,4 @@ def test_scope_path_exact_predicate_p95_under_10ms_for_50k_cells(tmp_path: Path)
         p95_ms = samples_ms[int(len(samples_ms) * 0.95) - 1]
         assert p95_ms <= 10.0, {"p95_ms": p95_ms, "samples_ms": samples_ms}
     finally:
-        db.close()
+        await store.close()

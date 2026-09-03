@@ -7,8 +7,9 @@ import json
 import sys
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
+from hashlib import sha256
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 
 from psycopg import AsyncConnection, sql
 
@@ -18,25 +19,41 @@ from contextunity.brain.storage.postgres._schema_v1_catalog_artifact import CATA
 _VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
 _V1_BASELINE = "0001_brain_v1_baseline"
 _PUBLIC_ALEMBIC_LEDGER_LOCK = 489_000_001
+_SOURCE_MANIFEST_TABLE = "cell_source_revision_cells"
+
+
+class _CatalogResult:
+    def scalar_one(self) -> str:
+        return json.dumps(CATALOG_ARTIFACT.catalog)
+
+
+class _CatalogBind:
+    def execute(self, _statement: object) -> _CatalogResult:
+        return _CatalogResult()
+
+
+class _RecordingAlembicOperations:
+    """Narrow concrete Alembic operation recorder for the v1 migration."""
+
+    def __init__(self, statements: list[str]) -> None:
+        self._statements = statements
+
+    def execute(self, statement: str) -> None:
+        self._statements.append(statement)
+
+    def get_bind(self) -> _CatalogBind:
+        return _CatalogBind()
+
+
+class _RecordingAlembicModule(ModuleType):
+    def __init__(self, statements: list[str]) -> None:
+        super().__init__("alembic")
+        self.op = _RecordingAlembicOperations(statements)
 
 
 def _migration_sql(filename: str) -> tuple[str, ...]:
     statements: list[str] = []
-
-    class _CatalogResult:
-        def scalar_one(self) -> str:
-            return json.dumps(CATALOG_ARTIFACT.catalog)
-
-    class _CatalogBind:
-        def execute(self, _statement: object) -> _CatalogResult:
-            return _CatalogResult()
-
-    fake_alembic = ModuleType("alembic")
-    setattr(
-        fake_alembic,
-        "op",
-        SimpleNamespace(execute=statements.append, get_bind=lambda: _CatalogBind()),
-    )
+    fake_alembic = _RecordingAlembicModule(statements)
     real_alembic = sys.modules.get("alembic")
     sys.modules["alembic"] = fake_alembic
     try:
@@ -138,7 +155,7 @@ async def _prepare_public_alembic_ledger(connection: AsyncConnection) -> None:
             (_V1_BASELINE,),
         )
         revisions = await _public_ledger_revisions(connection)
-    if revisions != (_V1_BASELINE,):
+    if len(revisions) != 1 or revisions[0] != _V1_BASELINE:
         raise RuntimeError("public Alembic ledger must contain only the v1 baseline")
 
 
@@ -193,12 +210,243 @@ async def apply_v1_baseline(dsn: str, schema: str) -> None:
         raise BaseExceptionGroup("cleaning up v1 baseline connection failed", cleanup_errors)
 
 
+def _restricted_schema_owner_role(schema: str) -> str:
+    """Return the deterministic NOLOGIN role for one disposable schema."""
+    return "brain_test_schema_" + sha256(schema.encode()).hexdigest()[:32]
+
+
+async def _fixture_catalog(connection: AsyncConnection[object], *, schema: str) -> str:
+    """Read ownership and ACL values which must survive a restricted fixture."""
+    result = await connection.execute(
+        """
+        SELECT jsonb_build_array(
+            schema_owner.rolname,
+            namespace.nspacl::text,
+            table_owner.rolname,
+            relation.relacl::text
+        )::text
+        FROM pg_namespace AS namespace
+        JOIN pg_roles AS schema_owner ON schema_owner.oid = namespace.nspowner
+        JOIN pg_class AS relation ON relation.relnamespace = namespace.oid
+        JOIN pg_roles AS table_owner ON table_owner.oid = relation.relowner
+        WHERE namespace.nspname = %(schema)s
+          AND relation.relname = %(manifest_table)s
+        """,
+        {"manifest_table": _SOURCE_MANIFEST_TABLE, "schema": schema},
+    )
+    catalog = await result.fetchone()
+    if catalog is None:
+        raise RuntimeError(f"fixture catalog is invalid: {catalog!r}")
+    return repr(catalog)
+
+
+async def _assert_restricted_fixture_released(
+    connection: AsyncConnection[object],
+    *,
+    schema: str,
+    canonical_catalog: str,
+) -> None:
+    """Prove cleanup removed the role and restored the precise catalog state."""
+    role = _restricted_schema_owner_role(schema)
+    role_result = await connection.execute(
+        """
+        SELECT
+            NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %(role)s),
+            NOT EXISTS (
+                SELECT 1
+                FROM pg_auth_members AS membership
+                JOIN pg_roles AS granted_role ON granted_role.oid = membership.roleid
+                JOIN pg_roles AS member_role ON member_role.oid = membership.member
+                WHERE granted_role.rolname = %(role)s OR member_role.rolname = %(role)s
+            )
+        """,
+        {"role": role},
+    )
+    if await role_result.fetchone() != (True, True):
+        raise RuntimeError("restricted fixture role or membership remains after cleanup")
+    if await _fixture_catalog(connection, schema=schema) != canonical_catalog:
+        raise RuntimeError("restricted fixture cleanup did not restore the canonical catalog")
+
+
+async def _provision_restricted_schema_owner(dsn: str, schema: str) -> str:
+    """Transfer only source-manifest fixture authority to a disposable role."""
+    role = _restricted_schema_owner_role(schema)
+    connection = await AsyncConnection.connect(dsn, autocommit=True)
+    try:
+        canonical_catalog = await _fixture_catalog(connection, schema=schema)
+        role_exists = await connection.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %(role)s)", {"role": role}
+        )
+        if await role_exists.fetchone() != (True,):
+            await connection.execute(
+                sql.SQL(
+                    "CREATE ROLE {} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
+                    "NOINHERIT NOREPLICATION NOBYPASSRLS"
+                ).format(sql.Identifier(role))
+            )
+        await connection.execute(sql.SQL("GRANT {} TO CURRENT_USER").format(sql.Identifier(role)))
+        await connection.execute(
+            sql.SQL("REVOKE ALL PRIVILEGES ON SCHEMA public FROM {}").format(sql.Identifier(role))
+        )
+        await connection.execute(
+            sql.SQL("ALTER SCHEMA {} OWNER TO {}").format(
+                sql.Identifier(schema), sql.Identifier(role)
+            )
+        )
+        await connection.execute(
+            sql.SQL("ALTER TABLE {}.{} OWNER TO {}").format(
+                sql.Identifier(schema),
+                sql.Identifier(_SOURCE_MANIFEST_TABLE),
+                sql.Identifier(role),
+            )
+        )
+        return canonical_catalog
+    finally:
+        await connection.close()
+
+
+async def _restore_canonical_fixture_catalog(
+    dsn: str,
+    schema: str,
+    *,
+    canonical_catalog: str,
+) -> None:
+    """Return disposable fixture ownership and ACL provenance to the application role."""
+    role = _restricted_schema_owner_role(schema)
+    connection = await AsyncConnection.connect(dsn, autocommit=True)
+    try:
+        await connection.execute(
+            sql.SQL("ALTER SCHEMA {} OWNER TO CURRENT_USER").format(sql.Identifier(schema))
+        )
+        await connection.execute(
+            sql.SQL("ALTER TABLE {}.{} OWNER TO CURRENT_USER").format(
+                sql.Identifier(schema), sql.Identifier(_SOURCE_MANIFEST_TABLE)
+            )
+        )
+        await connection.execute(
+            sql.SQL("REASSIGN OWNED BY {} TO CURRENT_USER;").format(sql.Identifier(role))
+        )
+        await connection.execute(sql.SQL("DROP OWNED BY {};").format(sql.Identifier(role)))
+        await connection.execute(
+            sql.SQL("REVOKE ALL PRIVILEGES ON SCHEMA public FROM {};").format(sql.Identifier(role))
+        )
+        await connection.execute(
+            sql.SQL("REVOKE ALL PRIVILEGES ON SCHEMA {} FROM {};").format(
+                sql.Identifier(schema), sql.Identifier(role)
+            )
+        )
+        await connection.execute(
+            sql.SQL("REVOKE ALL PRIVILEGES ON TABLE {}.{} FROM {};").format(
+                sql.Identifier(schema),
+                sql.Identifier(_SOURCE_MANIFEST_TABLE),
+                sql.Identifier(role),
+            )
+        )
+        await connection.execute(
+            sql.SQL("REVOKE {} FROM CURRENT_USER;").format(sql.Identifier(role))
+        )
+        await connection.execute(sql.SQL("DROP ROLE {};").format(sql.Identifier(role)))
+        await _assert_restricted_fixture_released(
+            connection, schema=schema, canonical_catalog=canonical_catalog
+        )
+    finally:
+        await connection.close()
+
+
+async def _assert_restricted_schema_owner_bounds(
+    connection: AsyncConnection[object], *, schema: str
+) -> None:
+    """Prove the fixture role owns only its disposable schema authority."""
+    role = _restricted_schema_owner_role(schema)
+    result = await connection.execute(
+        """
+        SELECT
+            current_user = %(role)s,
+            NOT roles.rolsuper,
+            NOT roles.rolcreatedb,
+            NOT roles.rolcreaterole,
+            NOT roles.rolcanlogin,
+            NOT roles.rolinherit,
+            NOT roles.rolreplication,
+            NOT roles.rolbypassrls,
+            NOT has_database_privilege(current_user, current_database(), 'CREATE'),
+            NOT has_schema_privilege(current_user, 'public', 'CREATE'),
+            has_schema_privilege(current_user, %(schema)s, 'CREATE'),
+            NOT EXISTS (
+                SELECT 1
+                FROM pg_database AS database
+                WHERE database.datdba = roles.oid
+            ),
+            NOT EXISTS (
+                SELECT 1
+                FROM pg_auth_members AS membership
+                JOIN pg_roles AS application_role ON application_role.oid = membership.roleid
+                WHERE membership.member = roles.oid
+                  AND application_role.rolname IN ('brain_app', 'brain_admin')
+            ),
+            (SELECT array_agg(namespace.nspname::text ORDER BY namespace.nspname)
+             FROM pg_namespace AS namespace
+             WHERE namespace.nspowner = roles.oid) = ARRAY[%(schema)s]::text[],
+            NOT EXISTS (
+                SELECT 1
+                FROM pg_class AS relation
+                JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+                WHERE relation.relowner = roles.oid
+                  AND relation.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+                  AND namespace.nspname <> %(schema)s
+            ),
+            EXISTS (
+                SELECT 1
+                FROM pg_class AS relation
+                JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+                WHERE namespace.nspname = %(schema)s
+                  AND relation.relname = %(manifest_table)s
+                  AND relation.relowner = roles.oid
+            )
+        FROM pg_roles AS roles
+        WHERE roles.rolname = %(role)s
+        """,
+        {"manifest_table": _SOURCE_MANIFEST_TABLE, "role": role, "schema": schema},
+    )
+    bounds = await result.fetchone()
+    if bounds != (True,) * 16:
+        raise RuntimeError(f"restricted schema owner has unexpected authority: {bounds!r}")
+
+
+@asynccontextmanager
+async def restricted_schema_owner_connection(
+    dsn: str, schema: str
+) -> AsyncGenerator[AsyncConnection[object]]:
+    """Yield the least-authority connection for isolated-schema fixture mutation."""
+    role = _restricted_schema_owner_role(schema)
+    canonical_catalog = await _provision_restricted_schema_owner(dsn, schema)
+    connection = await AsyncConnection.connect(dsn)
+    try:
+        await connection.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(role)))
+        await connection.execute(
+            sql.SQL("SET LOCAL search_path TO {}, public").format(sql.Identifier(schema))
+        )
+        await _assert_restricted_schema_owner_bounds(connection, schema=schema)
+        yield connection
+    except BaseException:
+        await connection.rollback()
+        raise
+    else:
+        await connection.commit()
+    finally:
+        try:
+            await connection.close()
+        finally:
+            await _restore_canonical_fixture_catalog(
+                dsn, schema, canonical_catalog=canonical_catalog
+            )
+
+
 @asynccontextmanager
 async def migrated_postgres_store(
     dsn: str,
     schema: str,
     *,
-    vector_dim: int = 8,
     pool_min_size: int = 1,
     pool_max_size: int = 1,
 ) -> AsyncGenerator[PostgresBrainStore]:
@@ -210,7 +458,6 @@ async def migrated_postgres_store(
         pool_max_size=pool_max_size,
     )
     try:
-        _ = vector_dim
         await apply_v1_baseline(dsn, schema)
         yield store
     finally:
@@ -221,6 +468,11 @@ async def migrated_postgres_store(
             try:
                 await admin.execute(
                     sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+                )
+                await admin.execute(
+                    sql.SQL("DROP ROLE IF EXISTS {}").format(
+                        sql.Identifier(_restricted_schema_owner_role(schema))
+                    )
                 )
             finally:
                 await admin.close()

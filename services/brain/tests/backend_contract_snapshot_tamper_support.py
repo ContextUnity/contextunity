@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from uuid import UUID, uuid4
 
 import pytest
@@ -108,7 +109,7 @@ def _apply_sqlite_snapshot_tamper(
     cell_id: str,
     tamper: str,
 ) -> None:
-    connection = store._get_connection()
+    connection = store.get_sqlite_connection()
     try:
         if tamper == "manifest_reference":
             connection.execute("DROP TRIGGER IF EXISTS cell_source_revision_cells_no_update")
@@ -152,7 +153,7 @@ def _restore_sqlite_snapshot_tamper(
     scope_path: str,
     tamper: str,
 ) -> None:
-    connection = store._get_connection()
+    connection = store.get_sqlite_connection()
     try:
         if tamper == "manifest_reference":
             connection.execute("DROP TRIGGER IF EXISTS cell_source_revision_cells_no_update")
@@ -203,19 +204,20 @@ def _restore_sqlite_snapshot_tamper(
 
 
 async def _postgres_snapshot_mutation(
-    store: PostgresBrainStore,
     *,
+    dsn: str,
+    schema: str,
     tenant_id: str,
-    statement: str,
-    params: dict[str, object],
+    statement: bytes,
+    params: Mapping[str, str | None],
     disable_cell_guard: bool,
 ) -> None:
     from psycopg import AsyncConnection, sql
 
-    connection = await AsyncConnection.connect(store._dsn)
+    connection = await AsyncConnection.connect(dsn)
     try:
         await connection.execute(
-            sql.SQL("SET search_path TO {}, public").format(sql.Identifier(store.schema))
+            sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema))
         )
         await connection.execute(
             "SELECT set_config('app.current_tenant', %(tenant_id)s, true)",
@@ -249,11 +251,12 @@ async def _postgres_snapshot_mutation(
         await connection.close()
 
 
-async def _assert_snapshot_tamper_rejected(
+async def assert_snapshot_tamper_rejected(
     store: SqliteBrainStore | PostgresBrainStore,
     *,
     tenant_id: str,
     tamper: str,
+    postgres_dsn: str | None = None,
 ) -> None:
     (
         created,
@@ -292,10 +295,11 @@ async def _assert_snapshot_tamper_rejected(
         return
 
     assert isinstance(store, PostgresBrainStore)
+    assert postgres_dsn is not None
     if tamper == "manifest_reference":
         statement = (
-            "UPDATE cell_source_revision_cells SET reference_label = %(value)s "
-            "WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
+            b"UPDATE cell_source_revision_cells SET reference_label = %(value)s "
+            b"WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
         )
         params = {
             "value": "tampered-reference",
@@ -305,8 +309,8 @@ async def _assert_snapshot_tamper_rejected(
         disable_cell_guard = False
     elif tamper == "manifest_hash":
         statement = (
-            "UPDATE cell_source_revisions SET manifest_hash = %(value)s "
-            "WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
+            b"UPDATE cell_source_revisions SET manifest_hash = %(value)s "
+            b"WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
         )
         params = {
             "value": "tampered-manifest-hash",
@@ -315,17 +319,18 @@ async def _assert_snapshot_tamper_rejected(
         }
         disable_cell_guard = False
     elif tamper == "cell_content":
-        statement = "UPDATE cells SET content = %(value)s WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
+        statement = b"UPDATE cells SET content = %(value)s WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
         params = {"value": "tampered durable content", "tenant_id": tenant_id, "cell_id": cell_id}
         disable_cell_guard = True
     elif tamper == "cell_provenance":
-        statement = "UPDATE cells SET scope_path = %(value)s::ltree WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
+        statement = b"UPDATE cells SET scope_path = %(value)s::ltree WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
         params = {"value": "tampered.scope", "tenant_id": tenant_id, "cell_id": cell_id}
         disable_cell_guard = True
     else:
         raise AssertionError(f"Unknown snapshot tamper: {tamper}")
     await _postgres_snapshot_mutation(
-        store,
+        dsn=postgres_dsn,
+        schema=store.schema,
         tenant_id=tenant_id,
         statement=statement,
         params=params,
@@ -341,8 +346,8 @@ async def _assert_snapshot_tamper_rejected(
     finally:
         if tamper == "manifest_reference":
             statement = (
-                "UPDATE cell_source_revision_cells SET reference_label = %(value)s "
-                "WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
+                b"UPDATE cell_source_revision_cells SET reference_label = %(value)s "
+                b"WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
             )
             params = {
                 "value": reference_label,
@@ -352,8 +357,8 @@ async def _assert_snapshot_tamper_rejected(
             disable_cell_guard = False
         elif tamper == "manifest_hash":
             statement = (
-                "UPDATE cell_source_revisions SET manifest_hash = %(value)s "
-                "WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
+                b"UPDATE cell_source_revisions SET manifest_hash = %(value)s "
+                b"WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s"
             )
             params = {
                 "value": manifest_hash,
@@ -362,15 +367,16 @@ async def _assert_snapshot_tamper_rejected(
             }
             disable_cell_guard = False
         elif tamper == "cell_content":
-            statement = "UPDATE cells SET content = %(value)s WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
+            statement = b"UPDATE cells SET content = %(value)s WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
             params = {"value": content, "tenant_id": tenant_id, "cell_id": cell_id}
             disable_cell_guard = True
         else:
-            statement = "UPDATE cells SET scope_path = %(value)s::ltree WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
+            statement = b"UPDATE cells SET scope_path = %(value)s::ltree WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s"
             params = {"value": scope_path, "tenant_id": tenant_id, "cell_id": cell_id}
             disable_cell_guard = True
         await _postgres_snapshot_mutation(
-            store,
+            dsn=postgres_dsn,
+            schema=store.schema,
             tenant_id=tenant_id,
             statement=statement,
             params=params,

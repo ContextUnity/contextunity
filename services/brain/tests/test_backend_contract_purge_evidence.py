@@ -34,7 +34,7 @@ from contextunity.brain.storage.postgres.store.helpers import fetch_all
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
-async def _assert_purge_removes_cell_edge_evidence_dependency(
+async def assert_purge_removes_cell_edge_evidence_dependency(
     store: SqliteBrainStore | PostgresBrainStore,
     *,
     tenant_id: str,
@@ -253,17 +253,7 @@ async def _cell_edge_receipt_counts(
 async def test_sqlite_purge_removes_cell_edge_evidence_dependency(
     sqlite_store: SqliteBrainStore,
 ) -> None:
-    await _assert_purge_removes_cell_edge_evidence_dependency(
+    await assert_purge_removes_cell_edge_evidence_dependency(
         sqlite_store,
         tenant_id=f"sqlite-wave2-purge-evidence-{uuid4().hex}",
-    )
-
-
-@pytest.mark.asyncio
-async def test_postgres_purge_removes_cell_edge_evidence_dependency(
-    postgres_store: PostgresBrainStore,
-) -> None:
-    await _assert_purge_removes_cell_edge_evidence_dependency(
-        postgres_store,
-        tenant_id=f"postgres-wave2-purge-evidence-{uuid4().hex}",
     )

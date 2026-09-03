@@ -1,33 +1,24 @@
-"""Backend parity for final CellEdge traversal scope projection."""
+"""SQLite coverage for final CellEdge traversal scope projection."""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable
 from pathlib import Path
-from typing import Protocol
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from contextunity.core.cell_edges import CellRelation, TraverseCellGraphInput
 from contextunity.core.search_cells import SearchScope
-from postgres_test_store import migrated_postgres_store
 
 from contextunity.brain.search_cells import AuthorizedSearchScope
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
-class _TraversalStore(Protocol):
-    def upsert_cell(self, **kwargs: object) -> Awaitable[object]: ...
-
-    def traverse_cell_graph(self, **kwargs: object) -> Awaitable[object]: ...
-
-
-async def _assert_deep_entrypoint_is_excluded(store: _TraversalStore) -> None:
+async def _assert_deep_entrypoint_is_excluded(store: SqliteBrainStore) -> None:
     tenant_id = f"scope-depth-{uuid4().hex}"
-    cell_id = str(uuid4())
+    cell_id = uuid4()
     await store.upsert_cell(
         tenant_id=tenant_id,
-        cell_id=cell_id,
+        cell_id=str(cell_id),
         cell_kind="concept",
         content="out of bounded descendant scope",
         source_type="test",
@@ -56,14 +47,14 @@ async def _assert_deep_entrypoint_is_excluded(store: _TraversalStore) -> None:
     assert result.edges == ()
 
 
-async def _assert_node_projection_is_deterministic(store: _TraversalStore) -> None:
+async def _assert_node_projection_is_deterministic(store: SqliteBrainStore) -> None:
     tenant_id = f"node-order-{uuid4().hex}"
-    low_id = "00000000-0000-4000-8000-000000000001"
-    high_id = "00000000-0000-4000-8000-000000000002"
+    low_id = UUID("00000000-0000-4000-8000-000000000001")
+    high_id = UUID("00000000-0000-4000-8000-000000000002")
     for cell_id in (high_id, low_id):
         await store.upsert_cell(
             tenant_id=tenant_id,
-            cell_id=cell_id,
+            cell_id=str(cell_id),
             cell_kind="concept",
             content=f"node {cell_id}",
             source_type="test",
@@ -88,7 +79,7 @@ async def _assert_node_projection_is_deterministic(store: _TraversalStore) -> No
         ),
         allowed_relations=(CellRelation.RELATED_TO,),
     )
-    assert tuple(str(node.cell_id) for node in result.nodes) == (low_id, high_id)
+    assert tuple(str(node.cell_id) for node in result.nodes) == (str(low_id), str(high_id))
 
 
 @pytest.mark.asyncio
@@ -102,15 +93,6 @@ async def test_sqlite_excludes_entrypoint_beyond_descendant_depth(tmp_path: Path
 
 
 @pytest.mark.asyncio
-async def test_postgres_excludes_entrypoint_beyond_descendant_depth(
-    brain_test_dsn: str,
-) -> None:
-    schema = f"cell_edge_scope_depth_{uuid4().hex}"
-    async with migrated_postgres_store(brain_test_dsn, schema) as store:
-        await _assert_deep_entrypoint_is_excluded(store)
-
-
-@pytest.mark.asyncio
 async def test_sqlite_orders_final_node_projection_by_cell_id(tmp_path: Path) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "node-order.sqlite3"))
     await store.ensure_schema()
@@ -118,12 +100,3 @@ async def test_sqlite_orders_final_node_projection_by_cell_id(tmp_path: Path) ->
         await _assert_node_projection_is_deterministic(store)
     finally:
         await store.close()
-
-
-@pytest.mark.asyncio
-async def test_postgres_orders_final_node_projection_by_cell_id(
-    brain_test_dsn: str,
-) -> None:
-    schema = f"cell_edge_node_order_{uuid4().hex}"
-    async with migrated_postgres_store(brain_test_dsn, schema) as store:
-        await _assert_node_projection_is_deterministic(store)

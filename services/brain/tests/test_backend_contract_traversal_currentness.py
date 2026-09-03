@@ -28,7 +28,7 @@ from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
-async def _assert_traversal_excludes_replaced_source_managed_target(
+async def assert_traversal_excludes_replaced_source_managed_target(
     store: SqliteBrainStore | PostgresBrainStore,
     *,
     tenant_id: str,
@@ -186,17 +186,7 @@ async def _assert_traversal_excludes_replaced_source_managed_target(
 async def test_sqlite_traversal_excludes_replaced_source_managed_target(
     sqlite_store: SqliteBrainStore,
 ) -> None:
-    await _assert_traversal_excludes_replaced_source_managed_target(
+    await assert_traversal_excludes_replaced_source_managed_target(
         sqlite_store,
         tenant_id=f"sqlite-traversal-currentness-{uuid4().hex}",
-    )
-
-
-@pytest.mark.asyncio
-async def test_postgres_traversal_excludes_replaced_source_managed_target(
-    postgres_store: PostgresBrainStore,
-) -> None:
-    await _assert_traversal_excludes_replaced_source_managed_target(
-        postgres_store,
-        tenant_id=f"postgres-traversal-currentness-{uuid4().hex}",
     )

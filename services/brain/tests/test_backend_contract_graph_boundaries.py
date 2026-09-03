@@ -22,7 +22,7 @@ from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
-async def _assert_nonconcrete_tenant_rejects_graph_boundaries(
+async def assert_nonconcrete_tenant_rejects_graph_boundaries(
     store: SqliteBrainStore | PostgresBrainStore,
     *,
     tenant_id: str,
@@ -38,7 +38,7 @@ async def _assert_nonconcrete_tenant_rejects_graph_boundaries(
     with pytest.raises(GraphEnrichmentSemanticConflict, match="tenant is not concrete"):
         await store.enqueue_graph_enrichment(request=request, retry_limit=0)
     if isinstance(store, SqliteBrainStore):
-        connection = store._get_connection()
+        connection = store.get_sqlite_connection()
         try:
             connection.execute("BEGIN")
             with pytest.raises(GraphEnrichmentSemanticConflict, match="tenant is not concrete"):
@@ -102,7 +102,7 @@ async def _graph_replay_request(
     )
 
 
-async def _assert_corrupt_replay_rejects_before_comparison(
+async def assert_corrupt_replay_rejects_before_comparison(
     store: SqliteBrainStore | PostgresBrainStore,
     *,
     tenant_id: str,
@@ -111,7 +111,7 @@ async def _assert_corrupt_replay_rejects_before_comparison(
     request = await _graph_replay_request(store, tenant_id=tenant_id)
     await store.enqueue_graph_enrichment(request=request, retry_limit=0)
     if isinstance(store, SqliteBrainStore):
-        connection = store._get_connection()
+        connection = store.get_sqlite_connection()
         try:
             connection.execute(
                 "UPDATE graph_enrichment_jobs SET semantic_digest = ? WHERE tenant_id = ?",
@@ -136,7 +136,7 @@ async def _assert_corrupt_replay_rejects_before_comparison(
                 await store.enqueue_graph_enrichment(request=replay, retry_limit=0)
         return
     if isinstance(store, SqliteBrainStore):
-        connection = store._get_connection()
+        connection = store.get_sqlite_connection()
         try:
             connection.execute("BEGIN")
             for replay in replays:
@@ -172,22 +172,8 @@ async def test_sqlite_nonconcrete_tenant_rejects_graph_boundaries(
     sqlite_store: SqliteBrainStore,
     tenant_id: str,
 ) -> None:
-    await _assert_nonconcrete_tenant_rejects_graph_boundaries(
+    await assert_nonconcrete_tenant_rejects_graph_boundaries(
         sqlite_store,
-        tenant_id=tenant_id,
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "tenant_id", (" ", "*", "system", "project", "system:worker", "project:worker")
-)
-async def test_postgres_nonconcrete_tenant_rejects_graph_boundaries(
-    postgres_store: PostgresBrainStore,
-    tenant_id: str,
-) -> None:
-    await _assert_nonconcrete_tenant_rejects_graph_boundaries(
-        postgres_store,
         tenant_id=tenant_id,
     )
 
@@ -198,21 +184,8 @@ async def test_sqlite_corrupt_semantic_replay_rejects_before_comparison(
     sqlite_store: SqliteBrainStore,
     transactional: bool,
 ) -> None:
-    await _assert_corrupt_replay_rejects_before_comparison(
+    await assert_corrupt_replay_rejects_before_comparison(
         sqlite_store,
         tenant_id=f"sqlite-corrupt-replay-{uuid4().hex}",
-        transactional=transactional,
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("transactional", (False, True))
-async def test_postgres_corrupt_semantic_replay_rejects_before_comparison(
-    postgres_store: PostgresBrainStore,
-    transactional: bool,
-) -> None:
-    await _assert_corrupt_replay_rejects_before_comparison(
-        postgres_store,
-        tenant_id=f"postgres-corrupt-replay-{uuid4().hex}",
         transactional=transactional,
     )

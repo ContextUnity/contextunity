@@ -33,6 +33,10 @@ from contextunity.core.udb import (
     ResolveDebugCase,
     UdbComparisonKey,
 )
+from services.brain.tests.backend_contract_embedding_queue_support import (
+    assert_embedding_queue_parity_contract,
+    assert_embedding_queue_requeue_after_supersede,
+)
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.storage.contracts import BrainStorageProtocol
@@ -155,51 +159,39 @@ async def _assert_udb_mutation_idempotency(
 
 
 async def _assert_embedding_transition_contract(
+    store: SqliteBrainStore | PostgresBrainStore,
+    *,
+    tenant_id: str,
+) -> None:
+    await assert_embedding_queue_parity_contract(store, tenant_id=tenant_id)
+    await assert_embedding_queue_requeue_after_supersede(store, tenant_id=tenant_id)
+
+
+async def assert_embedding_transition_contract(
+    store: SqliteBrainStore | PostgresBrainStore,
+    *,
+    tenant_id: str,
+) -> None:
+    """Expose the composed queue contract to its backend test owner."""
+    await _assert_embedding_transition_contract(store, tenant_id=tenant_id)
+
+
+async def assert_udb_mutation_idempotency(
+    store: SqliteBrainStore | PostgresBrainStore,
+    *,
+    tenant_id: str,
+) -> None:
+    """Expose the UDB contract without leaking its implementation helper."""
+    await _assert_udb_mutation_idempotency(store, tenant_id=tenant_id)
+
+
+async def assert_allowlisted_profile_kind_pairs(
     store: BrainStorageProtocol,
     *,
     tenant_id: str,
 ) -> None:
-    cell = await store.upsert_cell(
-        tenant_id=tenant_id,
-        cell_kind="document",
-        content="Embedding transition contract",
-        source_type="manual",
-    )
-    content_hash = str(cell["content_hash"])
-    accepted = await store.enqueue_embedding_job(
-        tenant_id=tenant_id,
-        cell_id=str(cell["id"]),
-        content_hash=content_hash,
-        profile="default",
-        max_pending=10,
-    )
-    assert accepted["status"] == "pending"
-    assert accepted["accepted"] is True
-
-    first = (await store.claim_embedding_jobs(tenant_id=tenant_id, limit=1, lease_seconds=60))[0]
-    retry = await store.fail_embedding_job(
-        tenant_id=tenant_id,
-        job_id=str(first["job_id"]),
-        lease_id=str(first["lease_id"]),
-        error_code="provider_failure",
-    )
-    assert retry == {"status": "pending", "retryable": True, "attempt": 1}
-
-    second = (await store.claim_embedding_jobs(tenant_id=tenant_id, limit=1, lease_seconds=60))[0]
-    failed = await store.terminal_fail_embedding_job(
-        tenant_id=tenant_id,
-        job_id=str(second["job_id"]),
-        lease_id=str(second["lease_id"]),
-        error_code="provider_failure",
-    )
-    assert failed == {"status": "failed", "attempt": 2}
-    repeated = await store.terminal_fail_embedding_job(
-        tenant_id=tenant_id,
-        job_id=str(second["job_id"]),
-        lease_id=str(second["lease_id"]),
-        error_code="provider_failure",
-    )
-    assert repeated == {"status": "failed", "attempt": 2, "idempotent": True}
+    """Expose the profile-kind contract without leaking its implementation helper."""
+    await _assert_allowlisted_profile_kind_pairs(store, tenant_id=tenant_id)
 
 
 async def _assert_allowlisted_profile_kind_pairs(

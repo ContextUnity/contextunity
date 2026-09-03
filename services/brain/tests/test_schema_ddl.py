@@ -1,0 +1,416 @@
+"""Canonical v1 PostgreSQL schema DDL tests."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+from services.brain.tests import schema_ddl_support
+
+from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.storage.postgres.schema import build_rls_sql, build_schema_sql
+
+
+def test_schema_requires_a_positive_vector_dimension() -> None:
+    with pytest.raises(BrainValidationError, match="vector_dim must be positive"):
+        build_schema_sql(vector_dim=0)
+
+
+def test_graph_batch_validator_emits_a_terminated_do_block() -> None:
+    from contextunity.brain.storage.postgres.schema import (
+        build_graph_enrichment_batch_schema_validation_sql,
+    )
+
+    sql = build_graph_enrichment_batch_schema_validation_sql()
+    assert "END;\n        $$;" in sql
+
+
+def test_cells_ddl_includes_bounded_v1_field_default_and_nullability_declarations() -> None:
+    cells = next(
+        statement for statement in build_schema_sql(vector_dim=768) if "CREATE TABLE" in statement
+    )
+    for definition in (
+        "content_hash    TEXT NOT NULL",
+        "struct_data     JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(struct_data) = 'object')",
+        "confidence      DOUBLE PRECISION NOT NULL DEFAULT 0.5",
+        "visibility      TEXT NOT NULL DEFAULT 'tenant'",
+        "updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()",
+    ):
+        assert definition in cells
+
+
+def test_synapses_ddl_includes_bounded_v1_field_default_and_nullability_declarations_without_compatibility_alter() -> (
+    None
+):
+    synapses = next(
+        statement
+        for statement in build_schema_sql(vector_dim=768)
+        if "CREATE TABLE IF NOT EXISTS synapses" in statement
+    )
+    for definition in (
+        "id              UUID PRIMARY KEY DEFAULT gen_random_uuid()",
+        "tenant_id       TEXT NOT NULL",
+        "agent_id        TEXT NOT NULL",
+        "graph_name      TEXT NULL",
+        "graph_run_id    TEXT NULL",
+        "node_id         TEXT NULL",
+        "node_name       TEXT NULL",
+        "action_type     TEXT NOT NULL",
+        "action_data     JSONB NOT NULL CHECK (jsonb_typeof(action_data) = 'object')",
+        "action_data_ref TEXT NULL",
+        "context_summary TEXT NULL",
+        "thought_trace_ref TEXT NULL",
+        "content_hash    TEXT NULL",
+        "client_id       TEXT NULL",
+        "node_role       TEXT NOT NULL DEFAULT 'worker'",
+        "fault_class     TEXT NULL",
+        "status          TEXT NOT NULL DEFAULT 'active'",
+        "q_action        DOUBLE PRECISION NOT NULL DEFAULT 0.5",
+        "q_hypothesis    DOUBLE PRECISION NOT NULL DEFAULT 0.5",
+        "q_relevance     DOUBLE PRECISION NOT NULL DEFAULT 0.5",
+        "q_composite     DOUBLE PRECISION GENERATED ALWAYS AS",
+        "scope_path      LTREE NULL",
+        "embedding       VECTOR(768) NULL",
+        "metadata        JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(metadata) = 'object')",
+        "created_at      TIMESTAMPTZ NOT NULL DEFAULT now()",
+        "updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()",
+    ):
+        assert definition in synapses
+    assert "ALTER TABLE" not in synapses
+
+
+def test_execution_trace_graph_run_unique_index_matches_finalization_conflict_target() -> None:
+    schema = "\n".join(build_schema_sql(vector_dim=768))
+    assert (
+        "CREATE UNIQUE INDEX IF NOT EXISTS execution_traces_tenant_graph_run_uq "
+        "ON execution_traces (tenant_id, graph_run_id) WHERE graph_run_id IS NOT NULL;"
+    ) in schema
+
+
+_TENANT_TABLES = (
+    "cell_edges",
+    "cell_edge_revisions",
+    "cell_edge_commands",
+    "cell_edge_ingestions",
+    "cell_aliases",
+    "conversation_records",
+    "execution_traces",
+    "outcome_observations",
+    "outcome_synapse_effects",
+    "execution_trace_artifacts",
+    "blackboard",
+    "synapses",
+    "cell_embedding_jobs",
+    "debug_cases",
+    "debug_case_occurrences",
+    "debug_case_recoveries",
+    "debug_case_transitions",
+    "debug_case_mitigations",
+)
+_GRAPH_BATCH_TABLES = (
+    "graph_enrichment_batches",
+    "graph_enrichment_batch_cells",
+    "graph_enrichment_batch_edges",
+    "graph_enrichment_heads",
+)
+_TENANT_FENCE = "tenant_id = current_setting('app.current_tenant', true) OR current_setting('app.current_tenant', true) = '*'"
+_CAST_TENANT_FENCE = "((tenant_id = current_setting('app.current_tenant'::text, true)) OR (current_setting('app.current_tenant'::text, true) = '*'::text))"
+_PURGE = "current_setting('app.source_purge_authorized', true) = 'allow'"
+_CAST_PURGE = "(current_setting('app.source_purge_authorized'::text, true) = 'allow'::text)"
+_TENANT = f"({_TENANT_FENCE})"
+_OWNER = "current_setting('app.current_user', true) = '*' OR user_id = current_setting('app.current_user', true)"
+_VISIBLE = f"{_OWNER} OR visibility IN ('tenant', 'public')"
+_CURRENT_SOURCE = """
+    (
+     (source_id IS NULL AND source_revision_id IS NULL AND source_record_key IS NULL
+      AND NOT EXISTS (SELECT 1 FROM graph_enrichment_batch_cells AS graph_cell
+                      WHERE graph_cell.tenant_id = cells.tenant_id AND graph_cell.cell_id = cells.id))
+     OR EXISTS (SELECT 1 FROM cell_sources AS current_source
+                JOIN cell_source_revision_cells AS current_manifest
+                  ON current_manifest.tenant_id = current_source.tenant_id
+                 AND current_manifest.source_id = current_source.source_id
+                 AND current_manifest.revision_id = current_source.current_revision_id
+                 AND current_manifest.cell_id = cells.id
+                 AND current_manifest.record_key = cells.source_record_key
+                 AND current_manifest.content_hash = cells.content_hash
+                WHERE current_source.tenant_id = cells.tenant_id
+                  AND current_source.source_id = cells.source_id
+                  AND current_source.state = 'active'
+                  AND current_source.current_revision_id = cells.source_revision_id))
+"""
+
+
+def _and(*terms: str) -> str:
+    return " AND ".join(f"({term.strip()})" for term in terms)
+
+
+def _policy(
+    table: str,
+    name: str,
+    command: str,
+    using: str = "",
+    with_check: str = "",
+    permissive: str = "PERMISSIVE",
+) -> schema_ddl_support.PolicyAuthority:
+    return schema_ddl_support.PolicyAuthority(
+        table,
+        name,
+        command,
+        permissive,
+        " ".join(using.split()).replace("( ", "(").replace(" )", ")"),
+        " ".join(with_check.split()).replace("( ", "(").replace(" )", ")"),
+    )
+
+
+def _grant(
+    table: str, role: str, privileges: frozenset[str], columns: tuple[str, ...] = ()
+) -> schema_ddl_support.GrantAuthority:
+    return schema_ddl_support.GrantAuthority(table, role, privileges, tuple(sorted(columns)))
+
+
+def _rls_authority() -> schema_ddl_support.RlsAuthorityProjection:
+    policies = {
+        *(
+            _policy(table, f"{table}_tenant_isolation", "ALL", _TENANT_FENCE, _TENANT_FENCE)
+            for table in _TENANT_TABLES
+        ),
+        *(
+            _policy(
+                table,
+                f"{table}_purge_delete_guard",
+                "DELETE",
+                _CAST_PURGE,
+                permissive="RESTRICTIVE",
+            )
+            for table in _GRAPH_BATCH_TABLES
+        ),
+        *(
+            _policy(
+                table, f"{table}_tenant_isolation", "ALL", _CAST_TENANT_FENCE, _CAST_TENANT_FENCE
+            )
+            for table in _GRAPH_BATCH_TABLES
+        ),
+        _policy(
+            "graph_enrichment_jobs",
+            "graph_enrichment_jobs_purge_delete_guard",
+            "DELETE",
+            _CAST_PURGE,
+            permissive="RESTRICTIVE",
+        ),
+        _policy(
+            "graph_enrichment_jobs",
+            "graph_enrichment_jobs_tenant_isolation",
+            "ALL",
+            _CAST_TENANT_FENCE,
+            _CAST_TENANT_FENCE,
+        ),
+    }
+    source_owner = _and(
+        _TENANT,
+        "current_setting('app.current_user', true) = '*' OR user_id IS NULL OR user_id = current_setting('app.current_user', true)",
+    )
+    source_visible = _and(
+        _TENANT,
+        "current_setting('app.current_user', true) = '*' OR visibility = 'tenant' OR user_id = current_setting('app.current_user', true)",
+    )
+    policies.update(
+        {
+            _policy(
+                "cells",
+                "cells_tenant_isolation_select",
+                "SELECT",
+                _and(_TENANT, _VISIBLE, _CURRENT_SOURCE),
+            ),
+            _policy(
+                "cells", "cells_source_purge_select", "SELECT", _and(_PURGE, _TENANT, _VISIBLE)
+            ),
+            _policy(
+                "cells", "cells_tenant_isolation_insert", "INSERT", with_check=_and(_TENANT, _OWNER)
+            ),
+            _policy(
+                "cells",
+                "cells_tenant_isolation_update",
+                "UPDATE",
+                _and(_TENANT, _VISIBLE, _CURRENT_SOURCE),
+                _and(_TENANT, _OWNER, _CURRENT_SOURCE),
+            ),
+            _policy(
+                "cells",
+                "cells_tenant_isolation_delete",
+                "DELETE",
+                _and(
+                    "(source_id IS NULL AND source_revision_id IS NULL AND source_record_key IS NULL) OR "
+                    + _PURGE,
+                    _TENANT,
+                    _OWNER,
+                ),
+            ),
+            _policy("cell_sources", "cell_sources_tenant_isolation_delete", "DELETE", source_owner),
+            _policy(
+                "cell_sources",
+                "cell_sources_tenant_isolation_insert",
+                "INSERT",
+                with_check=source_owner,
+            ),
+            _policy(
+                "cell_sources", "cell_sources_tenant_isolation_select", "SELECT", source_visible
+            ),
+            _policy(
+                "cell_sources",
+                "cell_sources_tenant_isolation_update",
+                "UPDATE",
+                source_owner,
+                source_owner,
+            ),
+        }
+    )
+    grants = {
+        *(
+            _grant(table, "brain_app", frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"}))
+            for table in _TENANT_TABLES + ("graph_enrichment_jobs",)
+        ),
+        *(
+            _grant(table, "brain_admin", frozenset({"ALL"}))
+            for table in _TENANT_TABLES + ("graph_enrichment_jobs",)
+        ),
+        *(
+            _grant(table, "brain_app", frozenset({"SELECT", "INSERT", "DELETE"}))
+            for table in _GRAPH_BATCH_TABLES
+            if table != "graph_enrichment_heads"
+        ),
+        *(_grant(table, "brain_admin", frozenset({"ALL"})) for table in _GRAPH_BATCH_TABLES),
+        _grant(
+            "cells",
+            "brain_app",
+            frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"}),
+            (
+                "cell_kind",
+                "source_type",
+                "source_ref",
+                "title",
+                "content",
+                "struct_data",
+                "keywords_text",
+                "content_hash",
+                "scope_path",
+                "embedding",
+                "updated_at",
+                "confidence",
+                "visibility",
+                "source_id",
+                "source_revision_id",
+                "source_record_key",
+            ),
+        ),
+        _grant("cells", "brain_admin", frozenset({"ALL"})),
+        _grant(
+            "cell_sources",
+            "brain_app",
+            frozenset({"INSERT", "SELECT", "UPDATE"}),
+            (
+                "state",
+                "current_revision_id",
+                "revision_number",
+                "visibility",
+                "deleted_at",
+                "purged_at",
+                "updated_at",
+            ),
+        ),
+        _grant("cell_sources", "brain_admin", frozenset({"SELECT"})),
+        *(
+            _grant(table, "brain_app", frozenset({"DELETE", "INSERT", "SELECT"}))
+            for table in ("cell_source_revisions", "cell_source_revision_cells")
+        ),
+        *(
+            _grant(table, "brain_admin", frozenset({"SELECT"}))
+            for table in ("cell_source_revisions", "cell_source_revision_cells")
+        ),
+        _grant(
+            "graph_enrichment_heads",
+            "brain_app",
+            frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"}),
+            ("batch_id", "source_revision_id", "updated_at"),
+        ),
+    }
+    for table in ("cell_sources", "cell_source_revisions", "cell_source_revision_cells"):
+        if table != "cell_sources":
+            owner = f"EXISTS ( SELECT 1 FROM cell_sources AS source WHERE source.tenant_id = {table}.tenant_id AND source.source_id = {table}.source_id AND ( current_setting('app.current_user', true) = '*' OR source.user_id IS NULL OR source.user_id = current_setting('app.current_user', true) ) )"
+            visible = f"EXISTS ( SELECT 1 FROM cell_sources AS source WHERE source.tenant_id = {table}.tenant_id AND source.source_id = {table}.source_id AND ( current_setting('app.current_user', true) = '*' OR source.visibility = 'tenant' OR source.user_id = current_setting('app.current_user', true) ) )"
+            policies.update(
+                (
+                    _policy(
+                        table,
+                        f"{table}_purge_delete_guard",
+                        "DELETE",
+                        _PURGE,
+                        permissive="RESTRICTIVE",
+                    ),
+                    _policy(table, f"{table}_tenant_isolation_delete", "DELETE", owner),
+                    _policy(table, f"{table}_tenant_isolation_insert", "INSERT", with_check=owner),
+                    _policy(table, f"{table}_tenant_isolation_select", "SELECT", visible),
+                )
+            )
+    return schema_ddl_support.RlsAuthorityProjection(frozenset(policies), frozenset(grants))
+
+
+def test_rls_installer_matches_the_complete_authority_projection() -> None:
+    schema_ddl_support.assert_rls_authority("\n".join(build_rls_sql()), _rls_authority())
+
+
+def _add_malformed_policy(sql: str) -> str:
+    return sql + "\nCREATE POLICY cells_escape_hatch ON cells FOR SELECT USING (true);"
+
+
+def _add_role_grant(sql: str) -> str:
+    return sql + "\nGRANT SELECT ON cells TO reporting_role;"
+
+
+def _add_update_column(sql: str) -> str:
+    return sql + "\nGRANT UPDATE (tenant_id) ON cells TO brain_app;"
+
+
+def _substitute_existing_role_privilege(sql: str) -> str:
+    return sql.replace(
+        "GRANT SELECT, INSERT, DELETE ON graph_enrichment_batches TO brain_app;",
+        "GRANT SELECT, INSERT, UPDATE ON graph_enrichment_batches TO brain_app;",
+    )
+
+
+def _widen_existing_policy_using(sql: str) -> str:
+    return sql.replace("USING (", "USING (true OR ", 1)
+
+
+def _widen_existing_policy_with_check(sql: str) -> str:
+    return sql.replace("WITH CHECK (", "WITH CHECK (true OR ", 1)
+
+
+def _add_quoted_policy(sql: str) -> str:
+    return sql + '\nCREATE POLICY "cells_escape_hatch" ON cells FOR SELECT USING (true);'
+
+
+def _add_schema_qualified_grant(sql: str) -> str:
+    return sql + "\nGRANT SELECT ON public.cells TO reporting_role;"
+
+
+@pytest.mark.parametrize(
+    ("dimension", "mutation"),
+    (
+        ("malformed_extra_policy", _add_malformed_policy),
+        ("grant_role_widening", _add_role_grant),
+        ("update_column_widening", _add_update_column),
+        ("existing_role_privilege_substitution", _substitute_existing_role_privilege),
+        ("existing_policy_using_widening", _widen_existing_policy_using),
+        ("existing_policy_with_check_widening", _widen_existing_policy_with_check),
+        ("quoted_policy_identity", _add_quoted_policy),
+        ("schema_qualified_grant", _add_schema_qualified_grant),
+    ),
+)
+def test_rls_authority_projection_rejects_widening(
+    dimension: str, mutation: Callable[[str], str]
+) -> None:
+    del dimension
+    with pytest.raises(AssertionError):
+        schema_ddl_support.assert_rls_authority(
+            mutation("\n".join(build_rls_sql())), _rls_authority()
+        )
