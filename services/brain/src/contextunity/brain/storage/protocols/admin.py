@@ -6,15 +6,16 @@ from typing import Protocol, runtime_checkable
 
 from contextunity.core.types import JsonDict
 
-from contextunity.brain.storage.protocols.cells import BrainCellStorageProtocol
-
 
 @runtime_checkable
-class AdminQueryProtocol(BrainCellStorageProtocol, Protocol):
+class AdminQueryProtocol(Protocol):
     """Cross-tenant admin observability queries (Brain Admin RPC backing store).
 
     All methods are async so handlers can ``await`` uniformly. SQLite backends
     wrap sync SQL bodies; Postgres backends run async queries via tenant_connection.
+
+    This capability intentionally excludes BrainCell writes. Bulk upsert remains
+    part of ``BrainCellStorageProtocol`` and is not required by admin backends.
     """
 
     async def list_tenants(self) -> list[JsonDict]: ...
@@ -28,6 +29,9 @@ class AdminQueryProtocol(BrainCellStorageProtocol, Protocol):
         hours: int | None,
         limit: int,
         offset: int,
+        graph_name: str | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
     ) -> tuple[list[JsonDict], int]: ...
 
     async def get_trace_details(

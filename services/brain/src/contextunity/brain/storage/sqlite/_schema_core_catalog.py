@@ -114,7 +114,7 @@ def core_catalog_statements() -> tuple[str, ...]:
             applied_outcome               TEXT NOT NULL CHECK (applied_outcome IN\
  ('created','replaced','reactivated','deleted','purged')),
             result_state                  TEXT NOT NULL CHECK (result_state IN ('active','deleted','purged')),
-            previous_revision_id          TEXT,
+            parent_revision_id            TEXT,
             record_count                  INTEGER NOT NULL CHECK (record_count >= 0 AND record_count <= 10000),
             embedding_jobs_queued         INTEGER NOT NULL DEFAULT 0 CHECK (embedding_jobs_queued >= 0),
             accepted_at                   TEXT NOT NULL DEFAULT (datetime('now')),

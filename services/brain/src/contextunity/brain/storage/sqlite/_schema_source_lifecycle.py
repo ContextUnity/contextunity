@@ -33,6 +33,7 @@ _REQUIRED_GRAPH_OBJECTS = frozenset(
     {
         "idx_graph_enrichment_jobs_claim",
         "idx_graph_enrichment_batches_source",
+        "idx_graph_enrichment_batch_cells_cell",
         "graph_enrichment_batches_no_update",
         "graph_enrichment_batch_cells_no_update",
         "graph_enrichment_batch_edges_no_update",
@@ -53,6 +54,24 @@ _RESERVED_LIFECYCLE_NAMES = frozenset(
 
 def ensure_cell_source_lifecycle_cells(db: sqlite3.Connection) -> None:
     """Verify the v1 source-lifecycle contract without modifying an existing DB."""
+    _validate_v1_source_lifecycle_cells(db, vector_dim=None)
+
+
+def validate_existing_v1_source_lifecycle_cells(
+    db: sqlite3.Connection,
+    *,
+    vector_dim: int,
+) -> None:
+    """Verify an existing v1 catalog matches the configured vector dimension."""
+    _validate_v1_source_lifecycle_cells(db, vector_dim=vector_dim)
+
+
+def _validate_v1_source_lifecycle_cells(
+    db: sqlite3.Connection,
+    *,
+    vector_dim: int | None,
+) -> None:
+    """Verify the v1 source-lifecycle contract without modifying the database."""
     tables = {
         str(row[0])
         for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
@@ -102,7 +121,7 @@ def ensure_cell_source_lifecycle_cells(db: sqlite3.Connection) -> None:
         and required_job_columns <= graph_columns
     ):
         raise sqlite3.IntegrityError("SQLite Brain schema violates the v1 graph-enrichment guards")
-    if not sqlite_v1_catalog_is_canonical(db):
+    if not sqlite_v1_catalog_is_canonical(db, vector_dim=vector_dim):
         raise sqlite3.IntegrityError("SQLite Brain schema violates the complete v1 catalog")
 
 
@@ -112,7 +131,15 @@ def reject_legacy_documentation_for_clean_start(db: sqlite3.Connection) -> None:
         str(row[0])
         for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
     }
-    if "cells" in tables:
+    marker = (
+        db.execute(
+            "SELECT value FROM schema_meta WHERE key = 'canonical_document_clean_start'"
+        ).fetchone()
+        if "schema_meta" in tables
+        else None
+    )
+    has_canonical_marker = marker is not None and marker[0] == "v1"
+    if "cells" in tables and not has_canonical_marker:
         columns = {str(row[1]) for row in db.execute("PRAGMA table_info(cells)").fetchall()}
         predicates = [
             predicate

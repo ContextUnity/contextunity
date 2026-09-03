@@ -306,7 +306,7 @@ async def create_local_brain() -> LocalBrainServer:
     _ = server.add_insecure_port(f"127.0.0.1:{brain_config.port}")
     graph_config = getattr(brain_config, "graph_enrichment", None)
     runner = None
-    if graph_config is not None:
+    if graph_config is not None and graph_config.enabled:
         runner = GraphEnrichmentRunner(
             storage=storage,
             publication=DocumentGraphPublicationPort(

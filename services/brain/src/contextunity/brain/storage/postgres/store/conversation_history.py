@@ -164,6 +164,7 @@ class ConversationHistoryMixin(PostgresStoreBase, ABC):
         if selector is None:
             raise BrainValidationError("conversation projection selector is required")
         order = "DESC" if projection in {"recent", "session", "trace_related"} else "ASC"
+        user_clause = " AND user_id = %(user_id)s" if user_id is not None else ""
         async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
             rows = await fetch_all(
                 conn,
@@ -172,13 +173,14 @@ class ConversationHistoryMixin(PostgresStoreBase, ABC):
                        content, content_hash, source_hash, graph_run_id,
                        metadata_version, idempotency_key, metadata, created_at
                 FROM conversation_records
-                WHERE tenant_id = %(tenant_id)s AND {clause}
+                WHERE tenant_id = %(tenant_id)s AND {clause}{user_clause}
                 ORDER BY created_at {order}, record_id {order}
                 LIMIT %(limit)s OFFSET %(offset)s
                 """,
                 {
                     "tenant_id": tenant_id,
                     "selector": selector,
+                    "user_id": user_id,
                     "limit": limit,
                     "offset": offset,
                 },

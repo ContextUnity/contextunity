@@ -53,6 +53,7 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
         self._pool_max_size: int = pool_max_size
         self._schema: str = schema
         self._pool: AsyncConnectionPool | None = None
+        self._closed = False
         self._vector_dim: int = DEFAULT_EMBEDDING_DIMENSION
 
     def vector_backend_available(self) -> bool:
@@ -65,7 +66,9 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
         Returns:
             AsyncConnectionPool: An instance of AsyncConnectionPool.
         """
-        if self._pool is None or self._pool.closed:
+        if self._closed:
+            raise BrainStorageError("PostgreSQL store is closed")
+        if self._pool is None:
             self._pool = AsyncConnectionPool(
                 self._dsn,
                 min_size=self._pool_min_size,
@@ -233,6 +236,7 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
 
     async def close(self) -> None:
         """Close the connection pool."""
+        self._closed = True
         if self._pool and not self._pool.closed:
             await self._pool.close()
 

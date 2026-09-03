@@ -5,9 +5,7 @@ from __future__ import annotations
 import asyncio
 import signal
 
-import grpc
 from contextunity.core import (
-    brain_pb2_grpc,
     get_contextunit_logger,
     setup_logging,
 )
@@ -15,7 +13,7 @@ from contextunity.core import (
 from ..graph_enrichment.runner import GraphEnrichmentRunner
 from ..storage.protocols.document_graph import DocumentGraphStoragePort
 from ._shutdown import TaskShutdownTimeout, stop_owned_task
-from .brain_service import BrainService
+from .composition import BrainServerComposition, create_production_brain_server_composition
 
 logger = get_contextunit_logger(__name__)
 
@@ -33,41 +31,14 @@ def _raise_lifecycle_failures(message: str, failures: list[BaseException]) -> No
     raise BaseExceptionGroup(message, failures)
 
 
-async def serve():
+async def serve(composition: BrainServerComposition | None = None) -> None:
     """Start the gRPC server."""
-    from contextunity.brain.core.config import get_core_config
-
-    brain_config = get_core_config()  # Load service config once
+    resolved_composition = composition or create_production_brain_server_composition()
+    brain_config = resolved_composition.config
     setup_logging(config=brain_config, service_name="contextunity.brain")
-
-    # Build interceptor list: security + domain permission checks
-    from .interceptors import BrainPermissionInterceptor
-
-    interceptors: list[grpc.aio.ServerInterceptor] = [
-        BrainPermissionInterceptor(
-            shield_url=brain_config.shield_url,
-            config=brain_config,
-        ),
-    ]
-
-    server = grpc.aio.server(
-        interceptors=interceptors,
-        options=(
-            ("grpc.so_reuseport", 1 if brain_config.grpc_reuse_port else 0),
-            ("grpc.max_send_message_length", 50 * 1024 * 1024),
-            ("grpc.max_receive_message_length", 50 * 1024 * 1024),
-        ),
-    )
-
-    brain = BrainService()
-    from contextunity.brain.graph_enrichment.publication import DocumentGraphPublicationPort
-
-    # Verify the migration-owned schema; startup never bootstraps lifecycle DDL.
-    await brain.storage.ensure_schema(
-        vector_dim=brain_config.postgres.vector_dim,
-    )
-
-    brain_pb2_grpc.add_BrainServiceServicer_to_server(brain, server)
+    await resolved_composition.readiness.ensure_ready()
+    server = resolved_composition.server
+    brain = resolved_composition.service
 
     from contextunity.core.grpc_utils import graceful_shutdown, start_grpc_server
 
@@ -84,15 +55,6 @@ async def serve():
 
     runner_stop = asyncio.Event()
     runner_shutdown_failures: list[BaseException] = []
-    publication = (
-        DocumentGraphPublicationPort(
-            storage=brain.storage,
-            cell_edges=brain.cell_edge_use_case,
-            config=brain_config.graph_enrichment,
-        )
-        if isinstance(brain.storage, DocumentGraphStoragePort)
-        else None
-    )
     runner_task: asyncio.Task[None] | None = None
 
     async def _before_stop() -> None:
@@ -112,16 +74,28 @@ async def serve():
                     [runner_failure, asyncio.CancelledError()],
                 )
 
-    runner_task = asyncio.create_task(
-        GraphEnrichmentRunner(
-            storage=brain.storage,
-            publication=publication,
-            config=brain_config.graph_enrichment,
-            tenants=tuple(brain_config.tenants),
-            claimant_id=f"brain-server:{brain_config.instance_name}",
-        ).serve(runner_stop),
-        name="brain-document-graph-runner",
-    )
+    if brain_config.graph_enrichment.enabled:
+        from contextunity.brain.graph_enrichment.publication import DocumentGraphPublicationPort
+
+        publication = (
+            DocumentGraphPublicationPort(
+                storage=brain.storage,
+                cell_edges=brain.cell_edge_use_case,
+                config=brain_config.graph_enrichment,
+            )
+            if isinstance(brain.storage, DocumentGraphStoragePort)
+            else None
+        )
+        runner_task = asyncio.create_task(
+            GraphEnrichmentRunner(
+                storage=brain.storage,
+                publication=publication,
+                config=brain_config.graph_enrichment,
+                tenants=tuple(brain_config.tenants),
+                claimant_id=f"brain-server:{brain_config.instance_name}",
+            ).serve(runner_stop),
+            name="brain-document-graph-runner",
+        )
     shutdown_task = asyncio.create_task(
         graceful_shutdown(
             server,
@@ -133,11 +107,14 @@ async def serve():
     )
     failures: list[BaseException] = []
     try:
+        lifecycle_tasks = {shutdown_task}
+        if runner_task is not None:
+            lifecycle_tasks.add(runner_task)
         done, _ = await asyncio.wait(
-            {runner_task, shutdown_task},
+            lifecycle_tasks,
             return_when=asyncio.FIRST_COMPLETED,
         )
-        if runner_task in done:
+        if runner_task is not None and runner_task in done:
             try:
                 await runner_task
             except BaseException as exc:
@@ -155,9 +132,10 @@ async def serve():
     except BaseException as exc:
         failures.append(exc)
     finally:
-        runner_failure = await _stop_runner(runner_task, runner_stop)
-        if runner_failure is not None and all(runner_failure is not item for item in failures):
-            failures.append(runner_failure)
+        if runner_task is not None:
+            runner_failure = await _stop_runner(runner_task, runner_stop)
+            if runner_failure is not None and all(runner_failure is not item for item in failures):
+                failures.append(runner_failure)
         for runner_failure in runner_shutdown_failures:
             if all(runner_failure is not item for item in failures):
                 failures.append(runner_failure)

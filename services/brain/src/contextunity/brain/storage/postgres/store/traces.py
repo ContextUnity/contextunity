@@ -177,17 +177,17 @@ class TracesMixin(PostgresStoreBase, ABC):
         self,
         *,
         tenant_id: str,
-        user_id: str | None = None,
+        user_id: str,
         agent_id: str | None = None,
         session_id: str | None = None,
         limit: int = 20,
         since: str | None = None,
     ) -> list[JsonDict]:
-        """Get agent traces with optional filters.
+        """Get agent traces bound to one authenticated user.
 
         Args:
             tenant_id: Required tenant filter.
-            user_id: Target user_id for RLS isolation.
+            user_id: Required user binding; omitted/blank/unbound rows fail closed.
             agent_id: Optional filter by agent.
             session_id: Optional filter by session.
             limit: Max results (default 20).
@@ -196,12 +196,19 @@ class TracesMixin(PostgresStoreBase, ABC):
         Returns:
             List of trace dicts ordered by created_at DESC.
         """
-        conditions = ["tenant_id = %(tenant_id)s"]
-        params: dict[str, object] = {"tenant_id": tenant_id, "limit": limit}
-
-        if user_id:
-            conditions.append("user_id = %(user_id)s")
-            params["user_id"] = user_id
+        if not user_id.strip():
+            raise BrainValidationError("execution trace user binding denied")
+        conditions = [
+            "tenant_id = %(tenant_id)s",
+            "user_id = %(user_id)s",
+            "user_id IS NOT NULL",
+            "user_id != ''",
+        ]
+        params: dict[str, object] = {
+            "tenant_id": tenant_id,
+            "user_id": user_id,
+            "limit": limit,
+        }
 
         if agent_id:
             conditions.append("agent_id = %(agent_id)s")

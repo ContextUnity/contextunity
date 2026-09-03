@@ -160,9 +160,7 @@ def validate_tenant_access(
         return  # Missing token is handled by validate_token_for_*.
 
     if hasattr(token, "can_access_tenant") and not token.can_access_tenant(tenant_id):
-        raise SecurityError(
-            message=f"Tenant access denied: {tenant_id}",
-        )
+        raise SecurityError(message="Tenant access denied")
 
     tenant_class = classify_tenant(tenant_id)
     has_permission = getattr(token, "has_permission", None)

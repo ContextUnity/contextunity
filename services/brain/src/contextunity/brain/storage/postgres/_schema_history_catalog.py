@@ -105,7 +105,13 @@ graph_run_id);",
         "CREATE INDEX IF NOT EXISTS execution_traces_session_idx ON execution_traces (session_id);",
         "CREATE INDEX IF NOT EXISTS execution_traces_created_idx ON execution_traces (created_at DESC);",
         "CREATE INDEX IF NOT EXISTS execution_traces_tenant_created_idx ON execution_traces (tenant_id, \
-created_at DESC);",
+ created_at DESC);",
+        "CREATE INDEX IF NOT EXISTS execution_traces_tenant_graph_created_idx ON execution_traces (tenant_id, \
+ graph_name, created_at DESC);",
+        "CREATE INDEX IF NOT EXISTS execution_traces_tenant_user_created_idx ON execution_traces (tenant_id, \
+ user_id, created_at DESC);",
+        "CREATE INDEX IF NOT EXISTS execution_traces_tenant_session_created_idx ON execution_traces (tenant_id, \
+ session_id, created_at DESC);",
         "CREATE UNIQUE INDEX IF NOT EXISTS execution_traces_tenant_id_uq ON execution_traces (tenant_id, id);",
         "CREATE UNIQUE INDEX IF NOT EXISTS execution_traces_tenant_graph_run_uq ON execution_traces (\
 tenant_id, graph_run_id) WHERE graph_run_id IS NOT NULL;",

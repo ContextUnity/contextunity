@@ -1,7 +1,7 @@
 """Admin handler mixin — cross-tenant observability RPCs (WS-8).
 
 Replaces View ``brain_db`` RLS bypass (security finding S8).
-All 11 RPCs require ``admin:read``.
+All 9 RPCs require ``admin:read``.
 
 Tenant scoping rules (enforced here — NEVER in the proto/interceptor alone):
 
@@ -135,6 +135,9 @@ class AdminHandlersMixin(BrainHandlerBase):
         traces, total = await self._admin_ops.search_traces(
             tenant_id=resolved_tenant,
             agent_id=params.agent_id,
+            graph_name=params.graph_name,
+            user_id=params.user_id,
+            session_id=params.session_id,
             status=params.status,
             hours=params.hours,
             limit=params.limit,

@@ -17,6 +17,7 @@ from contextunity.core import contextunit_pb2, get_contextunit_logger
 from contextunity.core.exceptions import StorageError
 from contextunity.core.grpc_errors import grpc_error_handler
 from contextunity.core.narrowing import as_json_dict_list, object_attr
+from contextunity.core.permissions import Permissions
 from contextunity.core.types import JsonDict
 
 from ...core.exceptions import BrainValidationError
@@ -27,7 +28,7 @@ from ..helpers import (
     make_response,
     parse_unit,
     validate_tenant_access,
-    validate_token_for_write,
+    validate_token_for_read,
 )
 
 logger = get_contextunit_logger(__name__)
@@ -196,8 +197,12 @@ class CommerceHandlersMixin(BrainHandlerBase):
 
         unit = parse_unit(request)
         token = extract_token_from_context(context)
-        # Assuming matching requires write access or a specific scope
-        validate_token_for_write(unit, token, context)
+        validate_token_for_read(
+            unit,
+            token,
+            context,
+            required_permission=Permissions.BRAIN_READ,
+        )
 
         from pydantic import ValidationError
 

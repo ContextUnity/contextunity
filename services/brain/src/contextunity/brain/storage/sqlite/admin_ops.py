@@ -41,10 +41,16 @@ class AsyncSqliteAdminOps:
         hours: int | None,
         limit: int,
         offset: int,
+        graph_name: str | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
     ) -> tuple[list[JsonDict], int]:
         return self._ops.search_traces(
             tenant_id=tenant_id,
             agent_id=agent_id,
+            graph_name=graph_name,
+            user_id=user_id,
+            session_id=session_id,
             status=status,
             hours=hours,
             limit=limit,

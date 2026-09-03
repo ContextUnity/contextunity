@@ -127,6 +127,9 @@ class PostgresAdminOps:
         hours: int | None,
         limit: int,
         offset: int,
+        graph_name: str | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
     ) -> tuple[list[JsonDict], int]:
         conditions: list[str] = []
         qparams: dict[str, object] = {}
@@ -136,6 +139,15 @@ class PostgresAdminOps:
         if agent_id:
             conditions.append("agent_id = %(agent_id)s")
             qparams["agent_id"] = agent_id
+        if graph_name:
+            conditions.append("graph_name = %(graph_name)s")
+            qparams["graph_name"] = graph_name
+        if user_id:
+            conditions.append("user_id = %(user_id)s")
+            qparams["user_id"] = user_id
+        if session_id:
+            conditions.append("session_id = %(session_id)s")
+            qparams["session_id"] = session_id
         if status:
             conditions.append("terminal_status = %(status)s")
             qparams["status"] = status

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 from collections import defaultdict
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -27,8 +26,9 @@ from contextunity.core.cell_source import (
     WebPresentation,
     WebSourceRef,
 )
+from contextunity.core.narrowing import as_str
 from contextunity.core.parsing import json_dumps, json_loads
-from contextunity.core.types import is_json_dict
+from contextunity.core.types import JsonDict, is_json_dict
 from pydantic import BaseModel, ConfigDict
 
 from .publication_receipts import PublicationReceipt
@@ -41,7 +41,7 @@ class PrivateIngestionClient(Protocol):
 
 
 class _StructData(BaseModel):
-    model_config = ConfigDict(strict=True, extra="allow")
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 
 
 class _KnowledgeStruct(_StructData):
@@ -83,8 +83,11 @@ class _WebStruct(_StructData):
 
 
 type _TypedStruct = _KnowledgeStruct | _BookStruct | _QaStruct | _VideoStruct | _WebStruct
+type _IngestionSourceRef = (
+    KnowledgeSourceRef | BookSourceRef | QaSourceRef | VideoSourceRef | WebSourceRef
+)
 
-_STRUCT_MODELS: dict[str, type[_StructData]] = {
+_STRUCT_MODELS: dict[str, type[_TypedStruct]] = {
     "knowledge": _KnowledgeStruct,
     "book": _BookStruct,
     "qa": _QaStruct,
@@ -94,36 +97,41 @@ _STRUCT_MODELS: dict[str, type[_StructData]] = {
 
 
 def _required_text(value: object, *, field: str) -> str:
-    if not isinstance(value, str) or not value:
+    text = as_str(value)
+    if not text:
         raise ValueError(f"private-ingestion record requires {field}")
-    return value
+    return text
 
 
-def _load_shadow_file(path: Path, *, root: Path, kind: str) -> tuple[Mapping[str, object], ...]:
+def _struct_payload(value: JsonDict) -> JsonDict:
+    payload = value.get("struct_data")
+    if not is_json_dict(payload):
+        raise ValueError("private-ingestion record requires struct_data")
+    return payload
+
+
+def _load_shadow_file(path: Path, *, root: Path, kind: str) -> tuple[JsonDict, ...]:
     if path.is_symlink() or root.resolve() not in path.resolve().parents:
         raise ValueError("private-ingestion artifact escapes the assets root")
     raw = path.read_bytes()
-    records: list[Mapping[str, object]] = []
+    records: list[JsonDict] = []
     for line in raw.splitlines():
         if not line.strip():
             continue
         try:
-            value = json_loads(line.decode("utf-8"))
+            decoded = json_loads(line.decode("utf-8"))
         except (UnicodeError, ValueError) as error:
             raise ValueError("invalid private-ingestion JSONL") from error
-        if not is_json_dict(value) or value.get("source_type") != kind:
+        if not is_json_dict(decoded) or as_str(decoded.get("source_type")) != kind:
             raise ValueError("private-ingestion artifact kind mismatch")
-        records.append(value)
+        records.append(decoded)
     if not records:
         raise ValueError("private-ingestion artifact is empty")
     return tuple(records)
 
 
-def _parse_struct(kind: str, value: Mapping[str, object]) -> _TypedStruct:
-    parsed = _STRUCT_MODELS[kind].model_validate(value)
-    if isinstance(parsed, _KnowledgeStruct | _BookStruct | _QaStruct | _VideoStruct | _WebStruct):
-        return parsed
-    raise TypeError("private-ingestion struct parser returned an unknown model")
+def _parse_struct(kind: str, value: JsonDict) -> _TypedStruct:
+    return _STRUCT_MODELS[kind].model_validate(value)
 
 
 def _identity(struct: _TypedStruct) -> str:
@@ -178,7 +186,7 @@ def _presentation(struct: _TypedStruct) -> CellSourcePresentation:
     )
 
 
-def _source(kind: str, identity: str):
+def _source(kind: str, identity: str) -> _IngestionSourceRef:
     if kind == "knowledge":
         return KnowledgeSourceRef(source_key=identity)
     if kind == "book":
@@ -204,16 +212,13 @@ async def publish_private_ingestion(
 ) -> tuple[CellSourceResult, ...]:
     """Validate every staged artifact before publishing complete source groups."""
     root = assets_root.resolve()
-    groups: dict[tuple[str, str], list[Mapping[str, object]]] = defaultdict(list)
+    groups: dict[tuple[str, str], list[JsonDict]] = defaultdict(list)
     for kind in _KINDS:
         path = root / "shadow" / f"{kind}.jsonl"
         if not path.is_file():
             continue
         for value in _load_shadow_file(path, root=root, kind=kind):
-            struct_value = value.get("struct_data")
-            if not is_json_dict(struct_value):
-                raise ValueError("private-ingestion record requires struct_data")
-            struct = _parse_struct(kind, struct_value)
+            struct = _parse_struct(kind, _struct_payload(value))
             groups[(kind, _identity(struct))].append(value)
     if not groups:
         raise ValueError("no private-ingestion artifacts found")
@@ -222,9 +227,7 @@ async def publish_private_ingestion(
     for (kind, identity), values in sorted(groups.items()):
         records: list[CellSourceRecord] = []
         for value in values:
-            struct_value = value["struct_data"]
-            assert is_json_dict(struct_value)
-            struct = _parse_struct(kind, struct_value)
+            struct = _parse_struct(kind, _struct_payload(value))
             records.append(
                 CellSourceRecord(
                     record_key=_required_text(value.get("id"), field="id"),
@@ -256,7 +259,9 @@ async def publish_private_ingestion(
         )
         receipt_path = _receipt_path(root, identity_hash)
         receipt = PublicationReceipt.load(receipt_path, identity_hash=identity_hash)
-        expected_revision_id: UUID | None = receipt.revision_id if receipt is not None else None
+        expected_revision_id: UUID | None = None
+        if receipt is not None and receipt.manifest_hash != manifest_hash:
+            expected_revision_id = receipt.revision_id
         prepared.append(
             (
                 CellSourceCommand(

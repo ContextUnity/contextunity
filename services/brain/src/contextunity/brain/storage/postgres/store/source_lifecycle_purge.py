@@ -113,7 +113,7 @@ class SourceLifecyclePurgeMixin(SourceLifecycleOperationBase):
             prior_rows = await fetch_all(
                 conn,
                 """
-                SELECT normalization_profile_id, normalization_profile_version, resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest
+                SELECT 1 AS revision_present
                 FROM cell_source_revisions WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s
                 """,
                 {"tenant_id": tenant_id, "revision_id": expected_revision_id},
@@ -216,16 +216,10 @@ class SourceLifecyclePurgeMixin(SourceLifecycleOperationBase):
                 raise BrainValidationError(
                     message="Source purge exceeds the configured dependency bound"
                 )
-            revision_id = await purge_source_rows(
+            await purge_source_rows(
                 conn=conn,
                 tenant_id=tenant_id,
                 source_id=source_id,
-                revision_cell=revision_cell,
-                prior=prior_rows[0],
-                operation_id=operation_id,
-                command_hash=command_hash,
-                expected_revision_id=expected_revision_id,
-                producer_source_type=producer_source_type,
                 graph_cell_ids=graph_cell_ids,
                 graph_edge_ids=graph_edge_ids,
                 edge_command_ids=edge_command_ids,
@@ -234,8 +228,8 @@ class SourceLifecyclePurgeMixin(SourceLifecycleOperationBase):
             return CellSourceResult(
                 outcome="purged",
                 source_id=uuid.UUID(source_id),
-                revision_id=uuid.UUID(revision_id),
-                previous_revision_id=uuid.UUID(expected_revision_id),
+                revision_id=uuid.UUID(expected_revision_id),
+                previous_revision_id=None,
                 state="purged",
                 record_count=0,
                 embedding_jobs_queued=0,

@@ -9,20 +9,50 @@ from functools import lru_cache
 from ._schema_ddl import build_core_ddl
 from ._schema_vector import build_vector_ddl
 
+_VEC_SHADOW_CATALOG = (
+    (
+        "vec_cells_chunks",
+        'CREATE TABLE "vec_cells_chunks"('
+        "chunk_id INTEGER PRIMARY KEY AUTOINCREMENT,size INTEGER NOT NULL,"
+        "validity BLOB NOT NULL,rowids BLOB NOT NULL)",
+    ),
+    ("vec_cells_info", 'CREATE TABLE "vec_cells_info" (key text primary key, value any)'),
+    (
+        "vec_cells_rowids",
+        'CREATE TABLE "vec_cells_rowids"('
+        "rowid INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE NOT NULL,"
+        "chunk_id INTEGER,chunk_offset INTEGER)",
+    ),
+    (
+        "vec_cells_vector_chunks00",
+        'CREATE TABLE "vec_cells_vector_chunks00"(rowid PRIMARY KEY,vectors BLOB NOT NULL)',
+    ),
+)
+_SOURCE_VEC_CELLS_PREFIX = "CREATE VIRTUAL TABLE IF NOT EXISTS vec_cells USING vec0("
+_PERSISTED_VEC_CELLS_PREFIX = "CREATE VIRTUAL TABLE vec_cells USING vec0("
 
-def sqlite_v1_catalog_is_canonical(db: sqlite3.Connection) -> bool:
+
+def sqlite_v1_catalog_is_canonical(
+    db: sqlite3.Connection,
+    *,
+    vector_dim: int | None = None,
+) -> bool:
     """Return whether durable objects are canonical, including sqlite-vec shadows."""
-    return _durable_catalog(db) == _canonical_sqlite_catalog() and _vector_catalog_is_canonical(db)
+    return _durable_catalog(db) == _canonical_sqlite_catalog() and _vector_catalog_is_canonical(
+        db,
+        vector_dim=vector_dim,
+    )
 
 
 def _durable_catalog(db: sqlite3.Connection) -> tuple[tuple[str, str, str], ...]:
     return tuple(
-        (str(kind), str(name), " ".join(str(definition).split()))
+        (str(kind), str(name), _normalize_sql(str(definition)))
         for kind, name, definition in db.execute(
             "SELECT type, name, sql FROM sqlite_master "
             "WHERE type IN ('table', 'index', 'trigger', 'view') AND sql IS NOT NULL "
-            "AND NOT (type = 'table' AND name = 'vec_cells' "
-            "AND lower(sql) LIKE 'create virtual table%') ORDER BY type, name"
+            "AND name NOT IN ('sqlite_sequence', 'vec_cells', "
+            "'vec_cells_chunks', 'vec_cells_info', 'vec_cells_rowids', "
+            "'vec_cells_vector_chunks00') ORDER BY type, name"
         ).fetchall()
     )
 
@@ -39,42 +69,95 @@ def _canonical_sqlite_catalog() -> tuple[tuple[str, str, str], ...]:
         reference.close()
 
 
-def _vector_catalog_is_canonical(db: sqlite3.Connection) -> bool:
+def _vector_catalog_is_canonical(
+    db: sqlite3.Connection,
+    *,
+    vector_dim: int | None,
+) -> bool:
     try:
         objects = tuple(
-            (str(name), str(kind))
-            for name, kind in db.execute(
-                "SELECT name, type FROM pragma_table_list "
-                "WHERE schema = 'main' AND type IN ('virtual', 'shadow') ORDER BY name"
+            (str(kind), str(name), _normalize_sql(str(definition)))
+            for kind, name, definition in db.execute(
+                "SELECT type, name, sql FROM sqlite_master "
+                "WHERE sql IS NOT NULL AND (name = 'vec_cells' OR name LIKE 'vec_cells_%') "
+                "ORDER BY name"
             ).fetchall()
         )
     except sqlite3.DatabaseError:
         return False
     if not objects:
         return True
-    virtual = tuple(name for name, kind in objects if kind == "virtual")
-    shadows = tuple(name for name, kind in objects if kind == "shadow")
-    if (
-        virtual != ("vec_cells",)
-        or not shadows
-        or any(not name.startswith("vec_cells_") for name in shadows)
-    ):
+    virtual = next((definition for _, name, definition in objects if name == "vec_cells"), None)
+    shadows = tuple((name, definition) for _, name, definition in objects if name != "vec_cells")
+    if virtual is None or shadows != _normalized_vec_shadow_catalog():
         return False
-    definition = db.execute(
-        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'vec_cells'"
-    ).fetchone()
-    return definition is not None and _matches_vec_cells_definition(str(definition[0]))
+    return _matches_vec_cells_definition(virtual, vector_dim=vector_dim)
 
 
 @lru_cache(maxsize=1)
-def _vec_cells_definition_pattern() -> re.Pattern[str]:
-    template = " ".join(build_vector_ddl(1)[0].split())
-    expression = re.escape(template).replace(r"float\[1\]", r"float\[\d+\]")
-    return re.compile(expression, re.IGNORECASE)
+def _normalized_vec_shadow_catalog() -> tuple[tuple[str, str], ...]:
+    return tuple((name, _normalize_sql(definition)) for name, definition in _VEC_SHADOW_CATALOG)
 
 
-def _matches_vec_cells_definition(definition: str) -> bool:
-    return _vec_cells_definition_pattern().fullmatch(" ".join(definition.split())) is not None
+@lru_cache(maxsize=1)
+def _vec_cells_definition_pattern(vector_dim: int | None) -> re.Pattern[str]:
+    dimension = 1 if vector_dim is None else vector_dim
+    template = _normalize_persisted_vec_cells_definition(build_vector_ddl(dimension)[0])
+    expression = re.escape(template)
+    if vector_dim is None:
+        expression = expression.replace(r"float\[1\]", r"float\[\d+\]")
+    return re.compile(expression)
+
+
+def _matches_vec_cells_definition(definition: str, *, vector_dim: int | None) -> bool:
+    return (
+        _vec_cells_definition_pattern(vector_dim).fullmatch(
+            _normalize_persisted_vec_cells_definition(definition)
+        )
+        is not None
+    )
+
+
+def _normalize_persisted_vec_cells_definition(definition: str) -> str:
+    """Restore SQLite's one known sqlite-vec virtual-table prefix rewrite."""
+    normalized = _normalize_sql(definition)
+    prefix = normalized[: len(_SOURCE_VEC_CELLS_PREFIX)]
+    if prefix != _SOURCE_VEC_CELLS_PREFIX:
+        return normalized
+    return _PERSISTED_VEC_CELLS_PREFIX + normalized[len(_SOURCE_VEC_CELLS_PREFIX) :]
+
+
+def _normalize_sql(definition: str) -> str:
+    """Collapse non-semantic SQL whitespace without changing quoted values."""
+    normalized: list[str] = []
+    quote: str | None = None
+    whitespace_pending = False
+    index = 0
+    while index < len(definition):
+        character = definition[index]
+        if quote is not None:
+            normalized.append(character)
+            if character == quote:
+                if index + 1 < len(definition) and definition[index + 1] == quote:
+                    normalized.append(quote)
+                    index += 1
+                else:
+                    quote = None
+        elif character in ("'", '"'):
+            if whitespace_pending:
+                normalized.append(" ")
+                whitespace_pending = False
+            normalized.append(character)
+            quote = character
+        elif character.isspace():
+            whitespace_pending = bool(normalized)
+        else:
+            if whitespace_pending:
+                normalized.append(" ")
+                whitespace_pending = False
+            normalized.append(character)
+        index += 1
+    return "".join(normalized)
 
 
 __all__ = ("sqlite_v1_catalog_is_canonical",)

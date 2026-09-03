@@ -98,6 +98,9 @@ class _SqliteTraceAdminOpsMixin:
         hours: int | None,
         limit: int,
         offset: int,
+        graph_name: str | None = None,
+        user_id: str | None = None,
+        session_id: str | None = None,
     ) -> tuple[list[JsonDict], int]:
         conditions: list[str] = []
         params: list[object] = []
@@ -107,6 +110,15 @@ class _SqliteTraceAdminOpsMixin:
         if agent_id:
             conditions.append("agent_id = ?")
             params.append(agent_id)
+        if graph_name:
+            conditions.append("graph_name = ?")
+            params.append(graph_name)
+        if user_id:
+            conditions.append("user_id = ?")
+            params.append(user_id)
+        if session_id:
+            conditions.append("session_id = ?")
+            params.append(session_id)
         if status:
             conditions.append("terminal_status = ?")
             params.append(status)

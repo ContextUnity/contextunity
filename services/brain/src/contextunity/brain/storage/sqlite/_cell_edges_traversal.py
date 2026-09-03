@@ -97,15 +97,23 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
         }
 
     @staticmethod
-    def _decode_edge_json(row: sqlite3.Row) -> tuple[object, object]:
-        evidence_refs = row["evidence_refs"]
-        review = row["review"]
-        if not isinstance(evidence_refs, str) or not isinstance(review, str):
+    def _decode_edge_json_batch(rows: list[sqlite3.Row]) -> list[tuple[object, object]]:
+        fragments: list[str] = []
+        for row in rows:
+            evidence_refs = row["evidence_refs"]
+            review = row["review"]
+            if not isinstance(evidence_refs, str) or not isinstance(review, str):
+                raise BrainCellDataContractError("stored CellEdge JSON is invalid")
+            fragments.append(f"[{evidence_refs},{review}]")
+        values = json_loads(f"[{','.join(fragments)}]")
+        if not isinstance(values, list) or len(values) != len(rows):
             raise BrainCellDataContractError("stored CellEdge JSON is invalid")
-        values = json_loads(f"[{evidence_refs},{review}]")
-        if not isinstance(values, list) or len(values) != 2:
-            raise BrainCellDataContractError("stored CellEdge JSON is invalid")
-        return values[0], values[1]
+        decoded: list[tuple[object, object]] = []
+        for value in values:
+            if not isinstance(value, list) or len(value) != 2:
+                raise BrainCellDataContractError("stored CellEdge JSON is invalid")
+            decoded.append((value[0], value[1]))
+        return decoded
 
     @staticmethod
     def _load_outgoing_current_edges(
@@ -149,6 +157,12 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
             "({alias}.visibility IN ('tenant', 'public') OR "
             "({alias}.visibility = 'private' AND ? IS NOT NULL AND {alias}.user_id = ?))"
         )
+        if after_edge_id is None:
+            cursor_sql = ""
+            cursor_params: tuple[object, ...] = ()
+        else:
+            cursor_sql = "AND e.edge_id > ? "
+            cursor_params = (after_edge_id,)
         return list(
             db.execute(
                 "SELECT e.edge_id, r.revision_id, r.source_cell_id, r.target_cell_id, "
@@ -165,7 +179,8 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
                 "target_node.scope_path AS target_node_scope_path, "
                 "target_node.visibility AS target_node_visibility, "
                 "target_node.title AS target_node_title "
-                "FROM cell_edges e JOIN cell_edge_revisions r "
+                "FROM cell_edges AS e INDEXED BY idx_cell_edges_source_relation_edge "
+                "JOIN cell_edge_revisions r "
                 "ON r.tenant_id = e.tenant_id AND r.edge_id = e.edge_id "
                 "AND r.revision_id = e.current_revision_id "
                 "JOIN cells source_node ON source_node.tenant_id = e.tenant_id "
@@ -174,7 +189,7 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
                 "AND target_node.id = e.target_cell_id "
                 f"WHERE e.tenant_id = ? AND e.source_cell_id IN ({sources}) "
                 f"AND e.relation IN ({relations}) "
-                "AND (? IS NULL OR e.edge_id > ?) "
+                f"{cursor_sql}"
                 f"AND {visibility_sql.format(alias='source_node')} AND ({source_scope_sql}) "
                 f"AND {visibility_sql.format(alias='target_node')} AND ({target_scope_sql}) "
                 f"AND {source_currentness} AND {target_currentness} "
@@ -183,8 +198,7 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
                     tenant_id,
                     *sorted(source_ids),
                     *relation_values,
-                    after_edge_id,
-                    after_edge_id,
+                    *cursor_params,
                     user_id,
                     user_id,
                     *source_scope_params,
@@ -275,9 +289,12 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
                     candidate_count += len(rows)
                     after_edge_id = str(rows[-1]["edge_id"])
                     candidate_rows = [row for row in rows if str(row["edge_id"]) not in seen_edges]
+                    decoded_rows = self._decode_edge_json_batch(candidate_rows)
                     node_payloads: dict[str, dict[str, object]] = {}
                     edge_payloads: list[dict[str, object]] = []
-                    for row in candidate_rows:
+                    for row, (evidence_refs, review) in zip(
+                        candidate_rows, decoded_rows, strict=True
+                    ):
                         source_id = str(row["source_cell_id"])
                         target_id = str(row["target_cell_id"])
                         if source_id not in node_cache and source_id not in node_payloads:
@@ -292,7 +309,6 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
                                 endpoint="target",
                                 expected_cell_id=target_id,
                             )
-                        evidence_refs, review = self._decode_edge_json(row)
                         edge_payloads.append(
                             {
                                 "edge_id": row["edge_id"],
@@ -328,7 +344,7 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
                             if edge.review.review_ref is None
                             else (*edge.evidence_refs, edge.review.review_ref)
                         )
-                        if not self.resolve_cell_edge_evidence(
+                        if owner_refs and not self.resolve_cell_edge_evidence(
                             db,
                             tenant_id=tenant_id,
                             user_id=user_id,

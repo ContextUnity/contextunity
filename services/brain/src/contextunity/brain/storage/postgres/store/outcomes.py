@@ -8,16 +8,17 @@ from abc import ABC
 from datetime import timezone
 from uuid import uuid4
 
-from contextunity.core.narrowing import as_float, str_list_as_json
+from contextunity.core.narrowing import str_list_as_json
 from contextunity.core.types import JsonDict, is_json_dict
 from psycopg.types.json import Jsonb
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.payloads.outcomes import OutcomeObservationPayload
 from contextunity.brain.reward_policy import apply_node_execution_reward, is_trainable_tenant
+from contextunity.brain.storage.synapse_row_contract import require_persisted_q_triplet
 
 from .base import PostgresStoreBase
-from .helpers import fetch_all
+from .helpers import fetch_all, fetch_all_normalized
 
 
 def _digest(observation: OutcomeObservationPayload) -> str:
@@ -128,6 +129,37 @@ class OutcomeObservationsMixin(PostgresStoreBase, ABC):
             if len(candidate_ids) != len(candidates):
                 raise BrainValidationError("FinalVerdict attribution candidates are malformed")
 
+            pending: list[tuple[str, str, dict[str, float]]] = []
+            for synapse_id in candidate_ids:
+                rows = await fetch_all_normalized(
+                    conn,
+                    """
+                    SELECT id::text, node_role, q_action, q_hypothesis, q_relevance
+                    FROM synapses
+                    WHERE tenant_id=%(tenant_id)s AND id=%(synapse_id)s
+                      AND graph_run_id=%(graph_run_id)s
+                    FOR UPDATE
+                    """,
+                    {
+                        "tenant_id": tenant_id,
+                        "synapse_id": synapse_id,
+                        "graph_run_id": str(observation.graph_run_id),
+                    },
+                )
+                if not rows:
+                    continue
+                row = rows[0]
+                pending.append(
+                    (
+                        synapse_id,
+                        str(row.get("node_role", "worker")),
+                        require_persisted_q_triplet(
+                            row.get("q_action"),
+                            row.get("q_hypothesis"),
+                            row.get("q_relevance"),
+                        ),
+                    )
+                )
             success = observation.observation_kind == "verified_success"
             verified_failure = observation.observation_kind == "verified_failure"
             eligible = is_trainable_tenant(tenant_id) and (
@@ -136,32 +168,10 @@ class OutcomeObservationsMixin(PostgresStoreBase, ABC):
             observation_id = str(uuid4())
             applied: list[str] = []
             if eligible:
-                for synapse_id in candidate_ids:
-                    rows = await fetch_all(
-                        conn,
-                        """
-                        SELECT id::text, node_role, q_action, q_hypothesis, q_relevance
-                        FROM synapses
-                        WHERE tenant_id=%(tenant_id)s AND id=%(synapse_id)s
-                          AND graph_run_id=%(graph_run_id)s
-                        FOR UPDATE
-                        """,
-                        {
-                            "tenant_id": tenant_id,
-                            "synapse_id": synapse_id,
-                            "graph_run_id": str(observation.graph_run_id),
-                        },
-                    )
-                    if not rows:
-                        continue
-                    row = rows[0]
+                for synapse_id, node_role, current_q in pending:
                     updated = apply_node_execution_reward(
-                        node_role=str(row.get("node_role", "worker")),
-                        current_q={
-                            "q_action": as_float(row.get("q_action")),
-                            "q_hypothesis": as_float(row.get("q_hypothesis")),
-                            "q_relevance": as_float(row.get("q_relevance")),
-                        },
+                        node_role=node_role,
+                        current_q=current_q,
                         success=success,
                     )
                     effect = await fetch_all(
@@ -201,13 +211,9 @@ class OutcomeObservationsMixin(PostgresStoreBase, ABC):
                         RETURNING id::text
                         """,
                         {
-                            "q_action": updated.get("q_action", as_float(row.get("q_action"))),
-                            "q_hypothesis": updated.get(
-                                "q_hypothesis", as_float(row.get("q_hypothesis"))
-                            ),
-                            "q_relevance": updated.get(
-                                "q_relevance", as_float(row.get("q_relevance"))
-                            ),
+                            "q_action": updated.get("q_action", current_q["q_action"]),
+                            "q_hypothesis": updated.get("q_hypothesis", current_q["q_hypothesis"]),
+                            "q_relevance": updated.get("q_relevance", current_q["q_relevance"]),
                             "tenant_id": tenant_id,
                             "synapse_id": synapse_id,
                         },

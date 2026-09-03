@@ -108,10 +108,12 @@ class MemoryHandlersMixin(BrainHandlerBase):
         )
         params = QueryConversationHistoryPayload.model_validate(unit.payload or {})
         validate_tenant_access(token, params.tenant_id, context)
-        if not (isinstance(token, ContextToken) and token.has_permission(Permissions.ADMIN_READ)):
+        if not (
+            isinstance(token, ContextToken) and token.has_permission(Permissions.ADMIN_READ)
+        ) and params.projection in {"recent", "session"}:
             validate_user_access(
                 token,
-                params.user_id if params.projection == "recent" else None,
+                params.user_id,
                 context,
             )
         async with get_brain_read_bulkhead().acquire(params.tenant_id):

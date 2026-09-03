@@ -14,6 +14,8 @@ from contextunity.brain.embedding_space import DEFAULT_EMBEDDING_DIMENSION
 from contextunity.brain.storage._braincell_hash_rows import validate_persisted_braincell_hash_rows
 from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
+from ._schema_catalog_validation import sqlite_v1_catalog_is_canonical
+from ._schema_source_lifecycle import validate_existing_v1_source_lifecycle_cells
 from .blackboard import BlackboardMixin
 from .cell_edges import CellEdgesMixin
 from .cells import CellsMixin
@@ -26,6 +28,7 @@ from .schema import (
     SCHEMA_VERSION,
     build_core_ddl,
     build_vector_ddl,
+    ensure_cell_edge_traversal_indexes,
     ensure_cell_source_lifecycle_cells,
     reject_legacy_documentation_for_clean_start,
 )
@@ -91,6 +94,7 @@ class SqliteBrainStore(
             )
 
         with self._get_connection() as db:
+            _ = db.execute("PRAGMA journal_mode=WAL;").fetchone()
             tables = {
                 str(row[0])
                 for row in db.execute(
@@ -98,8 +102,19 @@ class SqliteBrainStore(
                 )
             }
             if tables:
+                if not sqlite_v1_catalog_is_canonical(db, vector_dim=self.vector_dim):
+                    db.execute("SAVEPOINT cell_edge_traversal_indexes")
+                    ensure_cell_edge_traversal_indexes(db)
+                    if sqlite_v1_catalog_is_canonical(db, vector_dim=self.vector_dim):
+                        db.execute("RELEASE SAVEPOINT cell_edge_traversal_indexes")
+                    else:
+                        db.execute("ROLLBACK TO SAVEPOINT cell_edge_traversal_indexes")
+                        db.execute("RELEASE SAVEPOINT cell_edge_traversal_indexes")
+                        raise sqlite3.IntegrityError(
+                            "SQLite Brain schema violates the complete v1 catalog"
+                        )
                 reject_legacy_documentation_for_clean_start(db)
-                ensure_cell_source_lifecycle_cells(db)
+                validate_existing_v1_source_lifecycle_cells(db, vector_dim=self.vector_dim)
                 baseline = (
                     db.execute(
                         "SELECT value FROM schema_meta WHERE key = ?",

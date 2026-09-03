@@ -26,13 +26,20 @@ class AdminSearchTracesPayload(StrictPayloadModel):
     tenant_id: str | None = None
     service: str | None = None
     agent_id: str | None = None
+    graph_name: str | None = Field(default=None, min_length=1, max_length=256)
+    user_id: str | None = Field(default=None, min_length=1, max_length=256)
+    session_id: str | None = Field(default=None, min_length=1, max_length=256)
     status: TraceTerminalStatus | None = None
     hours: int | None = None
     limit: int = Field(default=100, ge=1, le=1000)
     offset: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
-    def _reject_unbacked_service_filter(self) -> "AdminSearchTracesPayload":
+    def _reject_invalid_filters(self) -> "AdminSearchTracesPayload":
+        for field_name in ("graph_name", "user_id", "session_id"):
+            value = getattr(self, field_name)
+            if value is not None and not value.strip():
+                raise ValueError(f"{field_name} must not be whitespace-only")
         if self.service is not None:
             raise ValueError("service filter is unsupported by canonical Trace storage")
         return self

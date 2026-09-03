@@ -11,6 +11,12 @@ from .admin import (
     AdminSearchTracesPayload,
     ListTenantsPayload,
 )
+from .conversation_history import (
+    AppendConversationRecordPayload,
+    ApplyConversationRetentionPayload,
+    GetConversationHistoryStatsPayload,
+    QueryConversationHistoryPayload,
+)
 from .embedding import (
     ClaimCellEmbeddingJobsPayload,
     EmbedClaimedCellPayload,
@@ -21,26 +27,24 @@ from .embedding import (
 )
 from .knowledge import GetCellPayload, QueryCellsPayload, UpsertCellPayload
 from .memory import (
-    AppendConversationRecordPayload,
-    ApplyConversationRetentionPayload,
     ApplyExecutionTraceRetentionPayload,
-    ArchiveExecutionTraceArtifactPayload,
-    FinalizeExecutionTraceArtifactPayload,
-    GetConversationHistoryStatsPayload,
-    GetExecutionTraceArtifactPayload,
-    GetTracesPayload,
-    LogTracePayload,
     MatchDuckDBPayload,
     PruneExpiredBlackboardPayload,
-    PurgeExecutionTraceArtifactPayload,
-    QueryConversationHistoryPayload,
     ReadBlackboardPayload,
-    ReserveExecutionTraceArtifactPayload,
-    RestoreExecutionTraceArtifactPayload,
     WriteBlackboardPayload,
 )
 from .outcomes import OutcomeObservationPayload, ReportOutcomeObservationPayload
 from .synapses import QuerySynapsesPayload, RecordSynapsePayload, UpdateSynapseQPayload
+from .terminal_trace import LogTracePayload
+from .trace_queries import (
+    ArchiveExecutionTraceArtifactPayload,
+    FinalizeExecutionTraceArtifactPayload,
+    GetExecutionTraceArtifactPayload,
+    GetTracesPayload,
+    PurgeExecutionTraceArtifactPayload,
+    ReserveExecutionTraceArtifactPayload,
+    RestoreExecutionTraceArtifactPayload,
+)
 from .udb import (
     GetDebugCasePayload,
     QueryDebugCasesPayload,

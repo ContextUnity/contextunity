@@ -53,7 +53,7 @@ class _ClosingSqliteConnection(sqlite3.Connection):
 class SqliteConnectionMixin:
     """Provides ``_get_connection()`` for domain mixins.
 
-    Handles sqlite_vec extension loading, WAL mode, and row factory.
+    Handles sqlite_vec extension loading and row factory.
     """
 
     db_path: Path = Path()
@@ -72,7 +72,6 @@ class SqliteConnectionMixin:
             timeout=30.0,
         )
         try:
-            _ = db.execute("PRAGMA journal_mode=WAL;")
             _ = db.execute("PRAGMA foreign_keys=ON;")
             db.enable_load_extension(True)
             if _sqlite_vec_module is not None:

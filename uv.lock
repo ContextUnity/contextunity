@@ -798,6 +798,9 @@ dev = [
     { name = "pytest-timeout" },
     { name = "ruff" },
 ]
+migrations = [
+    { name = "alembic" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -876,6 +879,7 @@ dev = [
     { name = "pytest-timeout", specifier = ">=2.4.0" },
     { name = "ruff", specifier = ">=0.14.0" },
 ]
+migrations = [{ name = "alembic", specifier = ">=1.13.0" }]
 
 [[package]]
 name = "contextunity-cli"

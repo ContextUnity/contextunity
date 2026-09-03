@@ -67,6 +67,7 @@ class HttpEmbedder:
         cached = await self._cache.get(self._identity, text)
         if cached is not None:
             return validate_embedding_vector(cached, config=self._config)
+        transport_failure: str | None = None
         try:
             import httpx
 
@@ -93,7 +94,8 @@ class HttpEmbedder:
         except EmbeddingError:
             raise
         except Exception as exc:
-            raise EmbeddingError(f"HTTP embedding request failed: {type(exc).__name__}") from exc
+            transport_failure = type(exc).__name__
+        raise EmbeddingError(f"HTTP embedding request failed: {transport_failure}")
 
 
 __all__ = ["HttpEmbedder"]

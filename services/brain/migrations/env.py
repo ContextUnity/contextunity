@@ -53,17 +53,79 @@ def _prepare_schema(connection: Connection, schema: str) -> None:
     connection.execute(text(f"SET search_path TO {quoted_schema}, public"))
 
 
-def _prepare_version_table(connection: Connection) -> None:
-    """Keep shared Alembic bookkeeping in public with room for revision IDs."""
-    connection.execute(
+def _ledger_has_canonical_shape(connection: Connection) -> bool:
+    """Return whether the public ledger is exactly the supported Alembic shape."""
+    result = connection.execute(
         text(
-            "CREATE TABLE IF NOT EXISTS public.alembic_version "
-            "(version_num VARCHAR(128) NOT NULL PRIMARY KEY)"
+            "WITH ledger AS ("
+            "SELECT c.oid FROM pg_class AS c "
+            "JOIN pg_namespace AS n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relname = 'alembic_version'"
+            ") "
+            "SELECT EXISTS ("
+            "SELECT 1 FROM ledger AS l "
+            "JOIN pg_class AS c ON c.oid = l.oid "
+            "WHERE c.relkind = 'r' AND c.relpersistence = 'p' "
+            "AND NOT c.relispartition AND NOT c.relrowsecurity "
+            "AND NOT c.relforcerowsecurity AND NOT c.relhassubclass "
+            "AND c.relowner = (SELECT oid FROM pg_roles WHERE rolname = current_user) "
+            "AND c.relacl IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM pg_trigger AS t WHERE t.tgrelid = l.oid) "
+            "AND NOT EXISTS (SELECT 1 FROM pg_rewrite AS r WHERE r.ev_class = l.oid) "
+            "AND (SELECT count(*) FROM pg_attribute AS a "
+            "WHERE a.attrelid = l.oid AND a.attnum > 0) = 1 "
+            "AND EXISTS (SELECT 1 FROM pg_attribute AS a "
+            "WHERE a.attrelid = l.oid AND a.attnum > 0 AND NOT a.attisdropped "
+            "AND a.attname = 'version_num' AND a.atttypid = 'varchar'::regtype "
+            "AND a.atttypmod = 132 AND a.attnotnull AND NOT a.atthasdef "
+            "AND a.attidentity = '' AND a.attgenerated = '' "
+            "AND a.attcollation = 'default'::regcollation) "
+            "AND (SELECT count(*) FROM pg_constraint AS con "
+            "WHERE con.conrelid = l.oid) = 1 "
+            "AND EXISTS (SELECT 1 FROM pg_constraint AS con "
+            "JOIN pg_attribute AS a ON a.attrelid = l.oid "
+            "AND a.attnum > 0 AND NOT a.attisdropped "
+            "WHERE con.conrelid = l.oid AND con.contype = 'p' "
+            "AND con.conkey = ARRAY[a.attnum]::smallint[] "
+            "AND NOT con.condeferrable AND NOT con.condeferred) "
+            "AND (SELECT count(*) FROM pg_index AS idx WHERE idx.indrelid = l.oid) = 1 "
+            "AND EXISTS (SELECT 1 FROM pg_index AS idx "
+            "JOIN pg_constraint AS con ON con.conindid = idx.indexrelid "
+            "JOIN pg_attribute AS a ON a.attrelid = l.oid "
+            "AND a.attnum > 0 AND NOT a.attisdropped "
+            "JOIN pg_class AS index_class ON index_class.oid = idx.indexrelid "
+            "JOIN pg_am AS access_method ON access_method.oid = index_class.relam "
+            "JOIN pg_opclass AS opclass ON opclass.oid = idx.indclass[0] "
+            "WHERE idx.indrelid = l.oid AND idx.indisprimary AND idx.indisunique "
+            "AND idx.indisvalid AND idx.indisready AND idx.indislive AND idx.indimmediate "
+            "AND NOT idx.indisclustered AND NOT idx.indisreplident AND NOT idx.indcheckxmin "
+            "AND idx.indnkeyatts = 1 AND idx.indnatts = 1 AND idx.indkey[0] = a.attnum "
+            "AND access_method.amname = 'btree' AND idx.indcollation[0] = 'default'::regcollation "
+            "AND opclass.opcdefault AND opclass.opcname = 'text_ops' "
+            "AND opclass.opcnamespace = 'pg_catalog'::regnamespace "
+            "AND opclass.opcintype = 'text'::regtype AND opclass.opcmethod = index_class.relam "
+            "AND idx.indoption[0] = 0 "
+            "AND idx.indexprs IS NULL AND idx.indpred IS NULL "
+            "AND con.conrelid = l.oid AND con.contype = 'p' "
+            "AND con.conkey = ARRAY[a.attnum]::smallint[] "
+            "AND NOT con.condeferrable AND NOT con.condeferred)"
+            ")"
         )
-    )
-    connection.execute(
-        text("ALTER TABLE public.alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)")
-    )
+    ).scalar_one()
+    return result is True
+
+
+def _prepare_version_table(connection: Connection) -> None:
+    """Create only an absent ledger; reject every noncanonical existing layout."""
+    ledger = connection.execute(text("SELECT to_regclass('public.alembic_version')")).scalar_one()
+    if ledger is None:
+        connection.execute(
+            text(
+                "CREATE TABLE public.alembic_version (version_num VARCHAR(128) NOT NULL PRIMARY KEY)"
+            )
+        )
+    elif not _ledger_has_canonical_shape(connection):
+        raise RuntimeError("public Alembic ledger must have the exact canonical shape")
 
 
 def _reject_nonbaseline_ledger(connection: Connection) -> None:
@@ -79,24 +141,9 @@ def _reject_nonbaseline_ledger(connection: Connection) -> None:
 
 
 def run_migrations_offline() -> None:
-    url = _get_url()
-    schema = _brain_schema()
-    context.configure(
-        url=url,
-        literal_binds=True,
-        dialect_opts={"paramstyle": "named"},
-        version_table_schema="public",
+    raise RuntimeError(
+        "Brain offline migrations are unsupported: online migration is required for ledger validation"
     )
-    context.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
-    context.execute(f'SET search_path TO "{schema}", public')
-    context.execute(
-        "CREATE TABLE IF NOT EXISTS public.alembic_version "
-        "(version_num VARCHAR(128) NOT NULL PRIMARY KEY)"
-    )
-    context.execute("ALTER TABLE public.alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)")
-
-    with context.begin_transaction():
-        context.run_migrations()
 
 
 def run_migrations_online() -> None:
@@ -112,9 +159,9 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         with connection.begin():
-            _prepare_schema(connection, schema)
             _prepare_version_table(connection)
             _reject_nonbaseline_ledger(connection)
+            _prepare_schema(connection, schema)
         context.configure(connection=connection, version_table_schema="public")
 
         with context.begin_transaction():

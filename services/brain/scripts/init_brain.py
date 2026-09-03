@@ -22,21 +22,32 @@ import argparse
 import asyncio
 import os
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from contextunity.core.config.env import read_credential
 from dotenv import load_dotenv
+
+if TYPE_CHECKING:
+    from alembic.config import Config
+
+type AlembicUpgrader = Callable[[Config, str], None]
 
 env_file = Path(__file__).resolve().parents[1] / ".env"
 if env_file.exists():
     load_dotenv(env_file)
 
 
-async def init_brain(
-    dsn: str,
-) -> None:
-    """Apply the canonical Alembic schema; runtime never owns lifecycle DDL."""
+def _upgrade_to_head(alembic_config: Config, revision: str) -> None:
+    """Apply a revision through the production Alembic command boundary."""
     from alembic import command
+
+    command.upgrade(alembic_config, revision)
+
+
+async def init_brain(dsn: str, *, upgrader: AlembicUpgrader = _upgrade_to_head) -> None:
+    """Apply the canonical Alembic schema; runtime never owns lifecycle DDL."""
     from alembic.config import Config
 
     os.environ["POSTGRES_DSN"] = dsn
@@ -45,21 +56,26 @@ async def init_brain(
     print("🧠 Applying Brain Alembic schema...")
     print(f"   DSN: {dsn.split('@')[-1] if '@' in dsn else '***'}")
     print(f"   Vector dim: {os.getenv('PGVECTOR_DIM', '768')}")
-    command.upgrade(alembic_config, "head")
+    upgrader(alembic_config, "head")
 
     print("✅ Brain Alembic schema applied successfully!")
 
 
-def main() -> None:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    upgrader: AlembicUpgrader = _upgrade_to_head,
+) -> None:
+    """Initialize the schema from canonical configuration and explicit boundaries."""
     parser = argparse.ArgumentParser(description="Initialize Brain database schema")
-    parser.parse_args()
+    parser.parse_args(argv)
 
     dsn = read_credential("postgres_dsn")
     if not dsn:
         print("❌ Error: Set POSTGRES_DSN or postgres_dsn credential", file=sys.stderr)
         sys.exit(1)
 
-    asyncio.run(init_brain(dsn))
+    asyncio.run(init_brain(dsn, upgrader=upgrader))
 
 
 if __name__ == "__main__":

@@ -19,7 +19,6 @@ from contextunity.brain.source_lifecycle import source_identity_hash
 
 from ._source_lifecycle_common import (
     SourceLifecycleCommonMixin,
-    manifest_hash,
     restore_source_history_delete_guards,
 )
 from ._source_lifecycle_purge_dependencies import (
@@ -32,7 +31,7 @@ from ._source_lifecycle_purge_dependencies import (
 
 
 class SourceLifecyclePurgeMixin(SourceLifecycleCommonMixin):
-    """Erase bounded Brain-owned source data while retaining a purge receipt."""
+    """Physically erase bounded Brain-owned source data after dependency cleanup."""
 
     async def purge_cell_source(
         self,
@@ -78,9 +77,7 @@ class SourceLifecyclePurgeMixin(SourceLifecycleCommonMixin):
                 raise SourceLifecycleStateError(message="Source is already purged")
             source_id = str(source["source_id"])
             prior = cursor.execute(
-                """SELECT normalization_profile_id, normalization_profile_version,
-                resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest
-                FROM cell_source_revisions WHERE tenant_id = ? AND revision_id = ?""",
+                "SELECT 1 FROM cell_source_revisions WHERE tenant_id = ? AND revision_id = ?",
                 (tenant_id, expected_revision_id),
             ).fetchone()
             if prior is None:
@@ -124,31 +121,6 @@ class SourceLifecyclePurgeMixin(SourceLifecycleCommonMixin):
                 raise BrainValidationError(
                     message="Source purge exceeds the configured dependency bound"
                 )
-            revision_id, revision_number = str(uuid.uuid4()), int(source["revision_number"]) + 1
-            cursor.execute(
-                """INSERT INTO cell_source_revisions (revision_id, source_id, tenant_id, revision_number,
-                operation_id, command_hash, operation_kind, normalization_profile_id,
-                normalization_profile_version, producer_source_type, resolved_adapter_name,
-                resolved_adapter_version, resolved_adapter_digest, manifest_hash, applied_outcome,
-                result_state, previous_revision_id, record_count, embedding_jobs_queued)
-                VALUES (?, ?, ?, ?, ?, ?, 'purge', ?, ?, ?, ?, ?, ?, ?, 'purged', 'purged', ?, 0, 0)""",
-                (
-                    revision_id,
-                    source_id,
-                    tenant_id,
-                    revision_number,
-                    operation_id,
-                    command_hash,
-                    prior["normalization_profile_id"],
-                    prior["normalization_profile_version"],
-                    producer_source_type,
-                    prior["resolved_adapter_name"],
-                    prior["resolved_adapter_version"],
-                    prior["resolved_adapter_digest"],
-                    manifest_hash([]),
-                    expected_revision_id,
-                ),
-            )
             delete_source_dependents(
                 cursor,
                 tenant_id,
@@ -169,27 +141,28 @@ class SourceLifecyclePurgeMixin(SourceLifecycleCommonMixin):
                 "DELETE FROM cells WHERE tenant_id = ? AND source_id = ?", (tenant_id, source_id)
             )
             cursor.execute(
-                """UPDATE cell_sources SET state = 'purged', current_revision_id = ?, revision_number = ?,
-                purged_at = datetime('now'), updated_at = datetime('now') WHERE tenant_id = ? AND source_id = ?""",
-                (revision_id, revision_number, tenant_id, source_id),
+                "DELETE FROM cell_source_revisions WHERE tenant_id = ? AND source_id = ?",
+                (tenant_id, source_id),
             )
             cursor.execute(
-                "DELETE FROM cell_source_revisions WHERE tenant_id = ? AND source_id = ? AND revision_id <> ?",
-                (tenant_id, source_id, revision_id),
+                "DELETE FROM cell_sources WHERE tenant_id = ? AND source_id = ?",
+                (tenant_id, source_id),
             )
             restore_source_history_delete_guards(cursor)
             conn.commit()
             return CellSourceResult(
                 outcome="purged",
                 source_id=uuid.UUID(source_id),
-                revision_id=uuid.UUID(revision_id),
-                previous_revision_id=uuid.UUID(expected_revision_id),
+                revision_id=uuid.UUID(expected_revision_id),
+                previous_revision_id=None,
                 state="purged",
                 record_count=0,
                 embedding_jobs_queued=0,
             )
         except Exception:
             conn.rollback()
+            restore_source_history_delete_guards(conn.cursor())
+            conn.commit()
             raise
         finally:
             conn.close()

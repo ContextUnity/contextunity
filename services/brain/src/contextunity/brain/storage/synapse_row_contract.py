@@ -106,13 +106,28 @@ def _require_json_object(row: Mapping[str, object], field_name: str) -> JsonDict
     return value
 
 
-def _require_q(row: Mapping[str, object], field_name: str) -> float:
-    value = row[field_name]
+def require_finite_q(value: object, field_name: str) -> float:
+    """Return one persisted Q-value or reject a non-finite durable cell."""
     if isinstance(value, bool) or not isinstance(value, float):
         _reject(f"{field_name} must be a finite Q-value")
     if not math.isfinite(value) or not 0.0 <= value <= 1.0:
         _reject(f"{field_name} must be a finite Q-value")
     return value
+
+
+def require_persisted_q_triplet(
+    q_action: object, q_hypothesis: object, q_relevance: object
+) -> dict[str, float]:
+    """Return the three persisted Q inputs or reject a malformed durable row."""
+    return {
+        "q_action": require_finite_q(q_action, "q_action"),
+        "q_hypothesis": require_finite_q(q_hypothesis, "q_hypothesis"),
+        "q_relevance": require_finite_q(q_relevance, "q_relevance"),
+    }
+
+
+def _require_q(row: Mapping[str, object], field_name: str) -> float:
+    return require_finite_q(row[field_name], field_name)
 
 
 def _require_timestamp(row: Mapping[str, object], field_name: str) -> str:
@@ -196,6 +211,8 @@ __all__ = (
     "SYNAPSE_QUERY_FIELDS",
     "SYNAPSE_RECORD_FIELDS",
     "SYNAPSE_UPDATE_FIELDS",
+    "require_finite_q",
+    "require_persisted_q_triplet",
     "validate_synapse_query_row",
     "validate_synapse_record_result",
     "validate_synapse_update_result",

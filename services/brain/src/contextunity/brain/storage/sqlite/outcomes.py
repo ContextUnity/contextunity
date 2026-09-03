@@ -7,7 +7,7 @@ import json
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from contextunity.core.narrowing import as_float, str_list_as_json
+from contextunity.core.narrowing import str_list_as_json
 from contextunity.core.parsing import json_dumps, json_loads
 from contextunity.core.types import JsonDict, is_json_dict
 
@@ -15,6 +15,7 @@ from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.payloads.outcomes import OutcomeObservationPayload
 from contextunity.brain.reward_constants import q_composite
 from contextunity.brain.reward_policy import apply_node_execution_reward, is_trainable_tenant
+from contextunity.brain.storage.synapse_row_contract import require_persisted_q_triplet
 
 from .connection import SqliteConnectionMixin
 
@@ -105,6 +106,22 @@ class OutcomeObservationsMixin(SqliteConnectionMixin):
             if len(candidate_ids) != len(candidates):
                 raise BrainValidationError("FinalVerdict attribution candidates are malformed")
 
+            pending: list[tuple[str, str, dict[str, float]]] = []
+            for synapse_id in candidate_ids:
+                row = db.execute(
+                    "SELECT node_role, q_action, q_hypothesis, q_relevance "
+                    "FROM synapses WHERE tenant_id = ? AND id = ? AND graph_run_id = ?",
+                    (tenant_id, synapse_id, str(observation.graph_run_id)),
+                ).fetchone()
+                if row is None:
+                    continue
+                pending.append(
+                    (
+                        synapse_id,
+                        str(row[0]),
+                        require_persisted_q_triplet(row[1], row[2], row[3]),
+                    )
+                )
             success = observation.observation_kind == "verified_success"
             verified_failure = observation.observation_kind == "verified_failure"
             fault_class = verdict.get("fault_class")
@@ -115,26 +132,15 @@ class OutcomeObservationsMixin(SqliteConnectionMixin):
             updated_at = datetime.now(timezone.utc).isoformat()
             applied: list[str] = []
             if eligible:
-                for synapse_id in candidate_ids:
-                    row = db.execute(
-                        "SELECT node_role, q_action, q_hypothesis, q_relevance "
-                        "FROM synapses WHERE tenant_id = ? AND id = ? AND graph_run_id = ?",
-                        (tenant_id, synapse_id, str(observation.graph_run_id)),
-                    ).fetchone()
-                    if row is None:
-                        continue
+                for synapse_id, node_role, current_q in pending:
                     updated = apply_node_execution_reward(
-                        node_role=str(row[0]),
-                        current_q={
-                            "q_action": as_float(row[1]),
-                            "q_hypothesis": as_float(row[2]),
-                            "q_relevance": as_float(row[3]),
-                        },
+                        node_role=node_role,
+                        current_q=current_q,
                         success=success,
                     )
-                    qa = float(updated.get("q_action", as_float(row[1])))
-                    qh = float(updated.get("q_hypothesis", as_float(row[2])))
-                    qr = float(updated.get("q_relevance", as_float(row[3])))
+                    qa = float(updated.get("q_action", current_q["q_action"]))
+                    qh = float(updated.get("q_hypothesis", current_q["q_hypothesis"]))
+                    qr = float(updated.get("q_relevance", current_q["q_relevance"]))
                     effect = db.execute(
                         "INSERT OR IGNORE INTO outcome_synapse_effects "
                         "(effect_id, tenant_id, observation_id, synapse_id, source_authority, "

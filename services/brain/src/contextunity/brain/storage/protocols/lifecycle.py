@@ -163,9 +163,10 @@ class LifecycleStorageProtocol(Protocol):
         *,
         tenant_id: str,
         project_id: str,
+        user_id: str,
         artifact_id: str,
     ) -> JsonDict | None:
-        """Read one exact tenant/project-scoped protected artifact row."""
+        """Read one exact tenant/project/user-scoped protected artifact row."""
         ...
 
     async def begin_archive_execution_trace_artifact(
@@ -173,10 +174,23 @@ class LifecycleStorageProtocol(Protocol):
         *,
         tenant_id: str,
         project_id: str,
+        user_id: str,
         artifact_id: str,
         expected_revision: int,
     ) -> JsonDict:
         """Claim one hot artifact for Worker cold offload by CAS."""
+        ...
+
+    async def rollback_archive_execution_trace_artifact(
+        self,
+        *,
+        tenant_id: str,
+        project_id: str,
+        user_id: str,
+        artifact_id: str,
+        expected_revision: int,
+    ) -> JsonDict:
+        """Restore the pre-claim hot revision when Worker archive did not commit."""
         ...
 
     async def archive_execution_trace_artifact(
@@ -193,6 +207,7 @@ class LifecycleStorageProtocol(Protocol):
         *,
         tenant_id: str,
         project_id: str,
+        user_id: str,
         artifact_id: str,
         expected_revision: int,
     ) -> JsonDict:
@@ -213,6 +228,7 @@ class LifecycleStorageProtocol(Protocol):
         *,
         tenant_id: str,
         project_id: str,
+        user_id: str,
         artifact_id: str,
         expected_revision: int,
     ) -> JsonDict:
@@ -224,6 +240,7 @@ class LifecycleStorageProtocol(Protocol):
         *,
         tenant_id: str,
         project_id: str,
+        user_id: str,
         artifact_id: str,
         expected_revision: int,
         legal_hold: bool,
@@ -236,6 +253,7 @@ class LifecycleStorageProtocol(Protocol):
         *,
         tenant_id: str,
         project_id: str,
+        user_id: str,
         artifact_id: str,
         expected_revision: int,
         legal_hold: bool,
@@ -253,7 +271,7 @@ class LifecycleStorageProtocol(Protocol):
         self,
         *,
         tenant_id: str,
-        user_id: str | None = None,
+        user_id: str,
         agent_id: str | None = None,
         session_id: str | None = None,
         limit: int = 20,
@@ -263,7 +281,7 @@ class LifecycleStorageProtocol(Protocol):
 
         Args:
             tenant_id: The tenant partition ID to search.
-            user_id: Optional user ID filter.
+            user_id: Required authenticated user binding; unbound stored rows fail closed.
             agent_id: Optional agent ID filter.
             session_id: Optional session ID filter.
             limit: Maximum number of traces to return. Defaults to 20.

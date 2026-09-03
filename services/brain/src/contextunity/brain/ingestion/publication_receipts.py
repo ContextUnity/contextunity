@@ -2,25 +2,41 @@
 
 from __future__ import annotations
 
-import json
 import os
-from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
-from contextunity.core.cell_source import CellSourceResult
+from contextunity.core.cell_source import (
+    CELL_SOURCE_MAX_RECORDS,
+    CellSourceOutcome,
+    CellSourceResult,
+    CellSourceState,
+)
+from contextunity.core.parsing import json_dumps, json_loads
+from contextunity.core.types import is_json_dict
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+_SHA256_HEX = r"^[0-9a-f]{64}$"
 
 
-@dataclass(frozen=True)
-class PublicationReceipt:
-    identity_hash: str
-    manifest_hash: str
+class PublicationReceipt(BaseModel):
+    """Durable CAS receipt written beside private-ingestion shadow artifacts."""
+
+    model_config = ConfigDict(
+        strict=True,
+        extra="forbid",
+        frozen=True,
+        hide_input_in_errors=True,
+    )
+
+    identity_hash: str = Field(pattern=_SHA256_HEX)
+    manifest_hash: str = Field(pattern=_SHA256_HEX)
     operation_id: UUID
     revision_id: UUID
     source_id: UUID
-    state: str
-    outcome: str
-    record_count: int
+    state: CellSourceState
+    outcome: CellSourceOutcome
+    record_count: int = Field(ge=0, le=CELL_SOURCE_MAX_RECORDS)
 
     @classmethod
     def load(cls, path: Path, *, identity_hash: str) -> PublicationReceipt | None:
@@ -29,24 +45,16 @@ class PublicationReceipt:
         if path.is_symlink():
             raise ValueError("publication receipt must not be a symlink")
         try:
-            value = json.loads(path.read_text(encoding="utf-8"))
-            receipt = cls(
-                identity_hash=str(value["identity_hash"]),
-                manifest_hash=str(value["manifest_hash"]),
-                operation_id=UUID(str(value["operation_id"])),
-                revision_id=UUID(str(value["revision_id"])),
-                source_id=UUID(str(value["source_id"])),
-                state=str(value["state"]),
-                outcome=str(value["outcome"]),
-                record_count=int(value["record_count"]),
-            )
+            decoded = json_loads(path.read_text(encoding="utf-8"))
+            if not is_json_dict(decoded):
+                raise ValueError("invalid private-ingestion publication receipt")
+            receipt = cls.model_validate_json(json_dumps(decoded))
         except (
             OSError,
             UnicodeError,
             ValueError,
             TypeError,
-            KeyError,
-            json.JSONDecodeError,
+            ValidationError,
         ) as error:
             raise ValueError("invalid private-ingestion publication receipt") from error
         if receipt.identity_hash != identity_hash:
@@ -77,18 +85,11 @@ class PublicationReceipt:
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists() and path.is_symlink():
             raise ValueError("publication receipt must not be a symlink")
-        payload = {
-            "identity_hash": self.identity_hash,
-            "manifest_hash": self.manifest_hash,
-            "operation_id": str(self.operation_id),
-            "revision_id": str(self.revision_id),
-            "source_id": str(self.source_id),
-            "state": self.state,
-            "outcome": self.outcome,
-            "record_count": self.record_count,
-        }
+        payload = self.model_dump(mode="json")
+        if not is_json_dict(payload):
+            raise ValueError("invalid private-ingestion publication receipt")
         temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        data = json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n"
+        data = json_dumps(payload, sort_keys=True) + "\n"
         try:
             with temporary.open("x", encoding="utf-8") as stream:
                 stream.write(data)

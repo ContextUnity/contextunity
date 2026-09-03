@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import importlib
 import math
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Protocol
 
 from contextunity.core.config import get_env
 from contextunity.core.narrowing import object_attr
@@ -26,6 +28,37 @@ _TOKENIZER_FILE = "tokenizer.json"
 # prefix changes require storage isolation and a complete reindex first.
 _TASK_PREFIX = "task: sentence similarity | query: "
 _MAX_TOKENS = 2048
+_ONNX_IMPORT_ERROR = "ONNX embeddings require the contextunity-brain ONNX dependencies"
+
+
+class OnnxDependencies(Protocol):
+    """Typed prefetch and runtime surface for optional ONNX third-party packages."""
+
+    def prefetch_assets(self, config: EmbeddingProviderConfig) -> tuple[str, str]:
+        """Resolve the pinned graph and tokenizer paths for ``config``."""
+        ...
+
+    def execution_providers(self, device: str) -> list[str]:
+        """Resolve the ONNX execution-provider list for ``device``."""
+        ...
+
+    def inference_session(
+        self,
+        model_path: str,
+        *,
+        config: EmbeddingProviderConfig,
+        providers: Sequence[str],
+    ) -> object:
+        """Load one inference session for ``model_path``."""
+        ...
+
+    def tokenizer_from_file(self, tokenizer_path: str) -> object:
+        """Load and bound the pinned tokenizer used by durable v1 embeddings."""
+        ...
+
+    def int64_array(self, rows: list[list[int]]) -> object:
+        """Build the int64 input tensor expected by the ONNX graph."""
+        ...
 
 
 def _call_attribute(target: object, name: str, *args: object, **kwargs: object) -> object:
@@ -65,133 +98,175 @@ def _vector_from_output(value: object) -> list[float]:
     return vector
 
 
-def _execution_providers(device: str) -> list[str]:
-    """Resolve an ONNX provider list without silently claiming acceleration."""
+def _import_onnx_module(name: str) -> object:
     try:
-        runtime_module = importlib.import_module("onnxruntime")
+        return importlib.import_module(name)
     except ImportError as exc:
-        raise EmbeddingError(
-            "ONNX embeddings require the contextunity-brain ONNX dependencies"
-        ) from exc
-    available_values = _object_items(
-        _call_attribute(runtime_module, "get_available_providers"),
-        error="onnxruntime returned malformed execution providers",
-    )
-    available = {value for value in available_values if isinstance(value, str)}
-    candidates = {
-        "cuda": "CUDAExecutionProvider",
-        "coreml": "CoreMLExecutionProvider",
-        "dml": "DmlExecutionProvider",
-    }
-    if device == "cpu":
-        return ["CPUExecutionProvider"]
-    if device == "auto":
-        for preferred in (
-            "CUDAExecutionProvider",
-            "CoreMLExecutionProvider",
-            "DmlExecutionProvider",
-        ):
-            if preferred in available:
-                return [preferred, "CPUExecutionProvider"]
-        return ["CPUExecutionProvider"]
-    preferred = candidates[device]
-    if preferred not in available:
-        raise EmbeddingError(
-            f"Configured ONNX device={device} is unavailable; install its runtime or use device=auto"
+        if name == "numpy":
+            raise EmbeddingError("ONNX embeddings require numpy") from exc
+        raise EmbeddingError(_ONNX_IMPORT_ERROR) from exc
+
+
+class ImportlibOnnxDependencies:
+    """Production ONNX adapter: current importlib imports and Hub prefetch."""
+
+    def __init__(self, *, hub: object | None = None) -> None:
+        self._hub = hub
+
+    def prefetch_assets(self, config: EmbeddingProviderConfig) -> tuple[str, str]:
+        if config.model != _MODEL:
+            raise EmbeddingError(
+                f"Unsupported ONNX embedding model: {config.model}; supported={_MODEL}"
+            )
+        hub_module = self._hub if self._hub is not None else _import_onnx_module("huggingface_hub")
+        cache_dir = Path(config.model_cache_dir or "~/.cache/contextunity/huggingface").expanduser()
+        local_files_only = (get_env("HF_HUB_OFFLINE") or "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        model_path = _call_attribute(
+            hub_module,
+            "hf_hub_download",
+            repo_id=_MODEL,
+            revision=_MODEL_REVISION,
+            local_files_only=local_files_only,
+            subfolder="onnx",
+            filename=_MODEL_FILE,
+            cache_dir=cache_dir,
         )
-    return [preferred, "CPUExecutionProvider"]
+        model_data_path = _call_attribute(
+            hub_module,
+            "hf_hub_download",
+            repo_id=_MODEL,
+            revision=_MODEL_REVISION,
+            local_files_only=local_files_only,
+            subfolder="onnx",
+            filename=_MODEL_DATA_FILE,
+            cache_dir=cache_dir,
+        )
+        tokenizer_path = _call_attribute(
+            hub_module,
+            "hf_hub_download",
+            repo_id=_MODEL,
+            revision=_MODEL_REVISION,
+            local_files_only=local_files_only,
+            filename=_TOKENIZER_FILE,
+            cache_dir=cache_dir,
+        )
+        if (
+            not isinstance(model_path, str)
+            or not isinstance(model_data_path, str)
+            or not isinstance(tokenizer_path, str)
+        ):
+            raise EmbeddingError("ONNX model download returned an invalid asset path")
+        return model_path, tokenizer_path
 
+    def execution_providers(self, device: str) -> list[str]:
+        runtime_module = _import_onnx_module("onnxruntime")
+        available_values = _object_items(
+            _call_attribute(runtime_module, "get_available_providers"),
+            error="onnxruntime returned malformed execution providers",
+        )
+        available = {value for value in available_values if isinstance(value, str)}
+        candidates = {
+            "cuda": "CUDAExecutionProvider",
+            "coreml": "CoreMLExecutionProvider",
+            "dml": "DmlExecutionProvider",
+        }
+        if device == "cpu":
+            return ["CPUExecutionProvider"]
+        if device == "auto":
+            for preferred in (
+                "CUDAExecutionProvider",
+                "CoreMLExecutionProvider",
+                "DmlExecutionProvider",
+            ):
+                if preferred in available:
+                    return [preferred, "CPUExecutionProvider"]
+            return ["CPUExecutionProvider"]
+        preferred = candidates[device]
+        if preferred not in available:
+            raise EmbeddingError(
+                f"Configured ONNX device={device} is unavailable; install its runtime or use device=auto"
+            )
+        return [preferred, "CPUExecutionProvider"]
 
-def _session_options(runtime_module: object, config: EmbeddingProviderConfig) -> object:
-    """Build the memory-bounded CPU session used by local Brain embeddings."""
-    options = _call_attribute(runtime_module, "SessionOptions")
-    setattr(options, "intra_op_num_threads", config.onnx_intra_op_threads)
-    setattr(options, "inter_op_num_threads", 1)
-    setattr(options, "enable_cpu_mem_arena", config.onnx_cpu_mem_arena)
-    setattr(options, "enable_mem_pattern", config.onnx_mem_pattern)
-    setattr(
-        options,
-        "execution_mode",
-        object_attr(object_attr(runtime_module, "ExecutionMode"), "ORT_SEQUENTIAL"),
-    )
-    setattr(
-        options,
-        "graph_optimization_level",
-        object_attr(
-            object_attr(runtime_module, "GraphOptimizationLevel"),
-            "ORT_ENABLE_ALL",
-        ),
-    )
-    _ = _call_attribute(options, "add_session_config_entry", "session.intra_op.allow_spinning", "0")
-    _ = _call_attribute(options, "add_session_config_entry", "session.inter_op.allow_spinning", "0")
-    return options
+    def inference_session(
+        self,
+        model_path: str,
+        *,
+        config: EmbeddingProviderConfig,
+        providers: Sequence[str],
+    ) -> object:
+        runtime_module = _import_onnx_module("onnxruntime")
+        options = _call_attribute(runtime_module, "SessionOptions")
+        setattr(options, "intra_op_num_threads", config.onnx_intra_op_threads)
+        setattr(options, "inter_op_num_threads", 1)
+        setattr(options, "enable_cpu_mem_arena", config.onnx_cpu_mem_arena)
+        setattr(options, "enable_mem_pattern", config.onnx_mem_pattern)
+        setattr(
+            options,
+            "execution_mode",
+            object_attr(object_attr(runtime_module, "ExecutionMode"), "ORT_SEQUENTIAL"),
+        )
+        setattr(
+            options,
+            "graph_optimization_level",
+            object_attr(
+                object_attr(runtime_module, "GraphOptimizationLevel"),
+                "ORT_ENABLE_ALL",
+            ),
+        )
+        _ = _call_attribute(
+            options, "add_session_config_entry", "session.intra_op.allow_spinning", "0"
+        )
+        _ = _call_attribute(
+            options, "add_session_config_entry", "session.inter_op.allow_spinning", "0"
+        )
+        return _call_attribute(
+            runtime_module,
+            "InferenceSession",
+            model_path,
+            sess_options=options,
+            providers=list(providers),
+        )
+
+    def tokenizer_from_file(self, tokenizer_path: str) -> object:
+        tokenizer_module = _import_onnx_module("tokenizers")
+        tokenizer_type = object_attr(tokenizer_module, "Tokenizer")
+        tokenizer = _call_attribute(tokenizer_type, "from_file", tokenizer_path)
+        _ = _call_attribute(tokenizer, "enable_padding")
+        _ = _call_attribute(tokenizer, "enable_truncation", max_length=_MAX_TOKENS)
+        return tokenizer
+
+    def int64_array(self, rows: list[list[int]]) -> object:
+        numpy_module = _import_onnx_module("numpy")
+        int64 = object_attr(numpy_module, "int64")
+        return _call_attribute(numpy_module, "asarray", rows, dtype=int64)
 
 
 def prefetch_onnx_assets(config: EmbeddingProviderConfig) -> tuple[str, str]:
     """Resolve the pinned graph, external weights, and tokenizer into one cache."""
-    if config.model != _MODEL:
-        raise EmbeddingError(
-            f"Unsupported ONNX embedding model: {config.model}; supported={_MODEL}"
-        )
-    try:
-        hub_module = importlib.import_module("huggingface_hub")
-    except ImportError as exc:
-        raise EmbeddingError(
-            "ONNX embeddings require the contextunity-brain ONNX dependencies"
-        ) from exc
-    cache_dir = Path(config.model_cache_dir or "~/.cache/contextunity/huggingface").expanduser()
-    local_files_only = (get_env("HF_HUB_OFFLINE") or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
-    model_path = _call_attribute(
-        hub_module,
-        "hf_hub_download",
-        repo_id=_MODEL,
-        revision=_MODEL_REVISION,
-        local_files_only=local_files_only,
-        subfolder="onnx",
-        filename=_MODEL_FILE,
-        cache_dir=cache_dir,
-    )
-    model_data_path = _call_attribute(
-        hub_module,
-        "hf_hub_download",
-        repo_id=_MODEL,
-        revision=_MODEL_REVISION,
-        local_files_only=local_files_only,
-        subfolder="onnx",
-        filename=_MODEL_DATA_FILE,
-        cache_dir=cache_dir,
-    )
-    tokenizer_path = _call_attribute(
-        hub_module,
-        "hf_hub_download",
-        repo_id=_MODEL,
-        revision=_MODEL_REVISION,
-        local_files_only=local_files_only,
-        filename=_TOKENIZER_FILE,
-        cache_dir=cache_dir,
-    )
-    if (
-        not isinstance(model_path, str)
-        or not isinstance(model_data_path, str)
-        or not isinstance(tokenizer_path, str)
-    ):
-        raise EmbeddingError("ONNX model download returned an invalid asset path")
-    return model_path, tokenizer_path
+    return ImportlibOnnxDependencies().prefetch_assets(config)
 
 
 class OnnxEmbedder:
     """Lazy EmbeddingGemma ONNX provider with a fixed native 768-dimensional space."""
 
     def __init__(
-        self, config: EmbeddingProviderConfig, *, cache: EmbeddingCache | None = None
+        self,
+        config: EmbeddingProviderConfig,
+        *,
+        cache: EmbeddingCache | None = None,
+        dependencies: OnnxDependencies | None = None,
     ) -> None:
         self._config = config
         self._cache = cache or get_embedding_cache()
+        self._dependencies = (
+            dependencies if dependencies is not None else ImportlibOnnxDependencies()
+        )
         self._session: object | None = None
         self._tokenizer: object | None = None
         self._output_index: int | None = None
@@ -229,20 +304,11 @@ class OnnxEmbedder:
                 await asyncio.to_thread(self._load_blocking)
 
     def _load_blocking(self) -> None:
-        model_path, tokenizer_path = prefetch_onnx_assets(self._config)
-        try:
-            runtime_module = importlib.import_module("onnxruntime")
-            tokenizer_module = importlib.import_module("tokenizers")
-        except ImportError as exc:
-            raise EmbeddingError(
-                "ONNX embeddings require the contextunity-brain ONNX dependencies"
-            ) from exc
-        session = _call_attribute(
-            runtime_module,
-            "InferenceSession",
+        model_path, tokenizer_path = self._dependencies.prefetch_assets(self._config)
+        session = self._dependencies.inference_session(
             model_path,
-            sess_options=_session_options(runtime_module, self._config),
-            providers=_execution_providers(self._config.device),
+            config=self._config,
+            providers=self._dependencies.execution_providers(self._config.device),
         )
         outputs = _object_items(
             _call_attribute(session, "get_outputs"),
@@ -253,12 +319,8 @@ class OnnxEmbedder:
         ]
         if "sentence_embedding" not in output_names:
             raise EmbeddingError("ONNX embedding model has no sentence_embedding output")
-        tokenizer_type = object_attr(tokenizer_module, "Tokenizer")
-        tokenizer = _call_attribute(tokenizer_type, "from_file", tokenizer_path)
-        _ = _call_attribute(tokenizer, "enable_padding")
-        _ = _call_attribute(tokenizer, "enable_truncation", max_length=_MAX_TOKENS)
         self._session = session
-        self._tokenizer = tokenizer
+        self._tokenizer = self._dependencies.tokenizer_from_file(tokenizer_path)
         self._output_index = output_names.index("sentence_embedding")
 
     def _embed_blocking(self, text: str) -> list[float]:
@@ -267,10 +329,6 @@ class OnnxEmbedder:
         output_index = self._output_index
         if session is None or tokenizer is None or output_index is None:
             raise EmbeddingError("ONNX embedding model is not loaded")
-        try:
-            numpy_module = importlib.import_module("numpy")
-        except ImportError as exc:
-            raise EmbeddingError("ONNX embeddings require numpy") from exc
         encoding = _call_attribute(tokenizer, "encode", text)
         input_ids = _integer_items(
             object_attr(encoding, "ids"), error="ONNX tokenizer returned invalid input ids"
@@ -279,12 +337,9 @@ class OnnxEmbedder:
             object_attr(encoding, "attention_mask"),
             error="ONNX tokenizer returned invalid attention mask",
         )
-        int64 = object_attr(numpy_module, "int64")
         model_inputs: dict[str, object] = {
-            "input_ids": _call_attribute(numpy_module, "asarray", [input_ids], dtype=int64),
-            "attention_mask": _call_attribute(
-                numpy_module, "asarray", [attention_mask], dtype=int64
-            ),
+            "input_ids": self._dependencies.int64_array([input_ids]),
+            "attention_mask": self._dependencies.int64_array([attention_mask]),
         }
         outputs = _object_items(
             _call_attribute(session, "run", None, model_inputs),
@@ -299,4 +354,9 @@ class OnnxEmbedder:
         return [value / norm for value in vector]
 
 
-__all__ = ["OnnxEmbedder", "prefetch_onnx_assets"]
+__all__ = [
+    "ImportlibOnnxDependencies",
+    "OnnxDependencies",
+    "OnnxEmbedder",
+    "prefetch_onnx_assets",
+]

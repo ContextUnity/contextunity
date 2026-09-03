@@ -152,6 +152,8 @@ class ConversationHistoryMixin(SqliteConnectionMixin):
         if selector is None:
             raise BrainValidationError("conversation projection selector is required")
         order = "DESC" if projection in {"recent", "session", "trace_related"} else "ASC"
+        user_clause = " AND user_id = ?" if user_id is not None else ""
+        user_params: tuple[str, ...] = (user_id,) if user_id is not None else ()
         with self._get_connection() as db:
             rows: list[sqlite3.Row] = list(
                 db.execute(
@@ -160,11 +162,11 @@ class ConversationHistoryMixin(SqliteConnectionMixin):
                            content, content_hash, source_hash, graph_run_id,
                            metadata_version, idempotency_key, metadata, created_at
                     FROM conversation_records
-                    WHERE tenant_id = ? AND {clause}
+                    WHERE tenant_id = ? AND {clause}{user_clause}
                     ORDER BY created_at {order}, record_id {order}
                     LIMIT ? OFFSET ?
                     """,
-                    (tenant_id, selector, limit, offset),
+                    (tenant_id, selector, *user_params, limit, offset),
                 ).fetchall()
             )
         return [_record_from_row(row) for row in rows]

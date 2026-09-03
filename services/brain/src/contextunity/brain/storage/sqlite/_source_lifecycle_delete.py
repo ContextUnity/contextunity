@@ -70,7 +70,7 @@ class SourceLifecycleDeleteMixin(SourceLifecycleCommonMixin):
                    revision_number, operation_id, command_hash, operation_kind,
                    normalization_profile_id, normalization_profile_version, producer_source_type,
                    resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest,
-                   manifest_hash, applied_outcome, result_state, previous_revision_id,
+                   manifest_hash, applied_outcome, result_state, parent_revision_id,
                    record_count, embedding_jobs_queued) VALUES (?, ?, ?, ?, ?, ?, 'delete', ?, ?, ?, ?, ?, ?, ?,
                    'deleted', 'deleted', ?, 0, 0)""",
                 (

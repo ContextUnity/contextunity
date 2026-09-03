@@ -23,6 +23,7 @@ from psycopg import Error as PsycopgError
 
 from contextunity.brain.core.exceptions import (
     BrainCellDataContractError,
+    BrainStorageError,
     CellEdgeRevisionConflictError,
 )
 
@@ -249,7 +250,7 @@ class PostgresCellEdgeReviseLayer(PostgresCellEdgeCreateLayer):
                 CellEdgeFaultCode.REVISION_CONFLICT,
                 input_index if isinstance(input_index, int) else None,
             )
-        except PsycopgError:
+        except (BrainStorageError, PsycopgError):
             return reject(len(request.mutations), CellEdgeFaultCode.BACKEND_UNAVAILABLE)
         pending_indices = {entry[3] for entry in pending}
         return CellEdgeBatchResult(

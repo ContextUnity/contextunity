@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import uuid
 from hashlib import sha256
+from typing import Protocol
 
 from contextunity.core.braincell_identity import (
     BrainCellIdentityInput,
@@ -29,8 +30,25 @@ from ._source_lifecycle_common import (
 )
 
 
+class ImmutableSourceRevisionTransactionObserver(Protocol):
+    """Observe the immutable-source reader after its SQLite write lock starts."""
+
+    def transaction_started(self) -> None:
+        """Observe the owner transaction after ``BEGIN IMMEDIATE`` succeeds."""
+
+
 class SourceLifecycleReadMixin(SourceLifecycleCommonMixin):
     """Read active immutable manifests as graph-enrichment snapshots."""
+
+    _immutable_source_revision_transaction_observer: (
+        ImmutableSourceRevisionTransactionObserver | None
+    ) = None
+
+    def set_immutable_source_revision_transaction_observer_for_testing(
+        self, observer: ImmutableSourceRevisionTransactionObserver | None
+    ) -> None:
+        """Install an opt-in test observer at the immutable snapshot lock boundary."""
+        self._immutable_source_revision_transaction_observer = observer
 
     async def read_immutable_source_revision(
         self, *, tenant_id: str, source_id: uuid.UUID, source_revision_id: uuid.UUID
@@ -42,6 +60,9 @@ class SourceLifecycleReadMixin(SourceLifecycleCommonMixin):
             conn = self._get_connection()
             cursor = conn.cursor()
             cursor.execute("BEGIN IMMEDIATE")
+            observer = self._immutable_source_revision_transaction_observer
+            if observer is not None:
+                observer.transaction_started()
             source = cursor.execute(
                 """SELECT user_id, visibility, scope_path, state, current_revision_id, owner_source_type
                    FROM cell_sources

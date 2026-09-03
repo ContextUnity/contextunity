@@ -32,7 +32,7 @@ def result_from_row(row: sqlite3.Row, *, replayed: bool) -> CellSourceResult:
                 "replayed": replayed,
                 "source_id": row["source_id"],
                 "revision_id": row["revision_id"],
-                "previous_revision_id": row["previous_revision_id"],
+                "previous_revision_id": row["parent_revision_id"],
                 "state": row["result_state"],
                 "record_count": row["record_count"],
                 "embedding_jobs_queued": row["embedding_jobs_queued"],
@@ -94,7 +94,7 @@ def restore_source_history_delete_guards(cursor: sqlite3.Cursor) -> None:
     """Reinstall immutable-history delete guards after an authorized purge."""
     cursor.execute(
         """
-        CREATE TRIGGER cell_source_revisions_no_delete
+        CREATE TRIGGER IF NOT EXISTS cell_source_revisions_no_delete
         BEFORE DELETE ON cell_source_revisions
         BEGIN
             SELECT RAISE(ABORT, 'accepted source revisions are immutable');
@@ -103,7 +103,7 @@ def restore_source_history_delete_guards(cursor: sqlite3.Cursor) -> None:
     )
     cursor.execute(
         """
-        CREATE TRIGGER cell_source_revision_cells_no_delete
+        CREATE TRIGGER IF NOT EXISTS cell_source_revision_cells_no_delete
         BEFORE DELETE ON cell_source_revision_cells
         BEGIN
             SELECT RAISE(ABORT, 'accepted source manifests are immutable');
@@ -157,7 +157,7 @@ class SourceLifecycleCommonMixin(SqliteConnectionMixin):
     ) -> CellSourceResult | None:
         row = cursor.execute(
             """
-            SELECT revision.revision_id, revision.source_id, revision.previous_revision_id,
+            SELECT revision.revision_id, revision.source_id, revision.parent_revision_id,
                    revision.command_hash, revision.producer_source_type,
                    revision.applied_outcome, revision.result_state, revision.record_count,
                    revision.embedding_jobs_queued

@@ -2,29 +2,20 @@
 
 from __future__ import annotations
 
-import uuid
 from abc import ABC
+from collections.abc import Sequence
 
-from contextunity.core.braincell_identity import (
-    braincell_identity_input,
-    canonical_braincell_content_hash,
-)
-from contextunity.core.search_cells import (
-    CellKind,
-    CellVisibility,
-    validate_cell_kind,
-    validate_cell_visibility,
-    validate_source_type,
-)
+from contextunity.core.search_cells import CellKind, CellVisibility
 from contextunity.core.types import JsonDict
 from psycopg.errors import InsufficientPrivilege, UniqueViolation
 
-from contextunity.brain.cell_confidence import cap_confidence
 from contextunity.brain.core.exceptions import BrainCellDataContractError
+from contextunity.brain.storage._cell_upsert import prepare_cell_upserts
 from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
+from contextunity.brain.storage.protocols.cells import CellUpsertInput
 
 from .base import PostgresStoreBase
-from .helpers import Json, fetch_all
+from .helpers import Json, fetch_all, set_tenant_context
 
 
 def _visibility_filter(user_id: str | None) -> tuple[str, dict[str, object]]:
@@ -56,47 +47,49 @@ class CellsMixin(PostgresStoreBase, ABC):
         visibility: CellVisibility = "tenant",
     ) -> JsonDict:
         """Upsert BrainCell with content-hash idempotency."""
-        cell_kind = validate_cell_kind(cell_kind)
-        visibility = validate_cell_visibility(visibility)
-        persisted_source_type = validate_source_type(source_type or "manual")
-        try:
-            canonical_hash = canonical_braincell_content_hash(
-                identity=braincell_identity_input(
-                    source_type=source_type,
+        rows = await self.upsert_cells(
+            tenant_id=tenant_id,
+            cells=(
+                CellUpsertInput(
+                    cell_kind=cell_kind,
+                    content=content,
                     metadata=metadata,
+                    cell_id=cell_id,
+                    user_id=user_id,
+                    scope_path=scope_path,
+                    content_hash=content_hash,
+                    source_type=source_type,
+                    source_ref=source_ref,
+                    confidence=confidence,
+                    visibility=visibility,
                 ),
-                tenant_id=tenant_id,
-                user_id=user_id,
-                cell_kind=cell_kind,
-                content=content,
-            )
-        except ValueError as exc:
-            raise BrainCellDataContractError(
-                "BrainCell identity input violates canonical source policy"
-            ) from exc
-        if content_hash is not None and content_hash != canonical_hash:
-            raise BrainCellDataContractError(
-                "Caller-supplied BrainCell content_hash does not match canonical identity"
-            )
-        content_hash = canonical_hash
-        if cell_id is None:
-            cell_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{tenant_id}:{content_hash}"))
-        capped = cap_confidence(persisted_source_type, confidence)
-        meta = dict(metadata or {})
-        meta.update(
-            {
-                "cell_kind": cell_kind,
-                "confidence": capped,
-                "visibility": visibility,
-            }
+            ),
         )
-        if source_ref is not None:
-            meta["source_ref"] = source_ref
-        async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
+        return rows[0]
+
+    async def upsert_cells(
+        self,
+        *,
+        tenant_id: str,
+        cells: Sequence[CellUpsertInput],
+    ) -> list[JsonDict]:
+        """Atomically upsert validated Cells through one tenant RLS transaction."""
+        prepared_cells = prepare_cell_upserts(tenant_id=tenant_id, cells=cells)
+        if not prepared_cells:
+            return []
+        async with await self.tenant_connection(tenant_id) as conn:
             try:
-                rows = await fetch_all(
-                    conn,
-                    """
+                rows: list[JsonDict] = []
+                for cell in prepared_cells:
+                    await set_tenant_context(
+                        conn,
+                        tenant_id,
+                        cell.user_id,
+                        search_path=self._rls_search_path(),
+                    )
+                    result = await fetch_all(
+                        conn,
+                        """
                 INSERT INTO cells (
                     id, tenant_id, user_id, cell_kind, source_type, source_ref,
                     content, struct_data, scope_path, content_hash, confidence, visibility
@@ -122,30 +115,31 @@ class CellsMixin(PostgresStoreBase, ABC):
                 RETURNING id, tenant_id, cell_kind, source_type,
                           scope_path, content_hash, confidence, visibility, created_at, updated_at
                 """,
-                    {
-                        "id": cell_id,
-                        "tenant_id": tenant_id,
-                        "user_id": user_id,
-                        "cell_kind": cell_kind,
-                        "source_type": persisted_source_type,
-                        "source_ref": source_ref,
-                        "content": content,
-                        "struct_data": Json(meta),
-                        "scope_path": scope_path,
-                        "content_hash": content_hash,
-                        "confidence": capped,
-                        "visibility": visibility,
-                    },
-                )
+                        {
+                            "id": cell.cell_id,
+                            "tenant_id": tenant_id,
+                            "user_id": cell.user_id,
+                            "cell_kind": cell.cell_kind,
+                            "source_type": cell.source_type,
+                            "source_ref": cell.source_ref,
+                            "content": cell.content,
+                            "struct_data": Json(cell.metadata),
+                            "scope_path": cell.scope_path,
+                            "content_hash": cell.content_hash,
+                            "confidence": cell.confidence,
+                            "visibility": cell.visibility,
+                        },
+                    )
+                    if not result:
+                        raise BrainCellDataContractError(
+                            "Cell identity crosses its tenant or owner authority boundary"
+                        )
+                    rows.append(result[0])
             except (InsufficientPrivilege, UniqueViolation) as exc:
                 raise BrainCellDataContractError(
                     "Cell identity crosses its tenant or owner authority boundary"
                 ) from exc
-            if rows:
-                return rows[0]
-            raise BrainCellDataContractError(
-                "Cell identity crosses its tenant or owner authority boundary"
-            )
+            return rows
 
     async def query_cells(
         self,

@@ -2,10 +2,29 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 from contextunity.core.search_cells import CellKind, CellVisibility
 from contextunity.core.types import JsonDict
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CellUpsertInput:
+    """One canonical BrainCell write within a tenant-scoped batch."""
+
+    cell_kind: CellKind
+    content: str
+    metadata: JsonDict | None = None
+    cell_id: str | None = None
+    user_id: str | None = None
+    scope_path: str | None = None
+    content_hash: str | None = None
+    source_type: str | None = None
+    source_ref: str | None = None
+    confidence: float = 0.5
+    visibility: CellVisibility = "tenant"
 
 
 class BrainCellStorageProtocol(Protocol):
@@ -28,6 +47,15 @@ class BrainCellStorageProtocol(Protocol):
         visibility: CellVisibility = "tenant",
     ) -> JsonDict:
         """Upsert a canonical BrainCell (idempotent on content_hash when supplied)."""
+        ...
+
+    async def upsert_cells(
+        self,
+        *,
+        tenant_id: str,
+        cells: Sequence[CellUpsertInput],
+    ) -> list[JsonDict]:
+        """Atomically upsert canonical BrainCells for one tenant."""
         ...
 
     async def query_cells(

@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+import sqlite3
+
+CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS: tuple[str, ...] = (
+    "CREATE INDEX IF NOT EXISTS idx_cell_edges_source_relation_edge ON cell_edges "
+    "(tenant_id, source_cell_id, relation, edge_id)",
+    "CREATE INDEX IF NOT EXISTS idx_graph_enrichment_batch_cells_cell ON "
+    "graph_enrichment_batch_cells (tenant_id, cell_id)",
+)
+
 
 def graph_enrichment_statements() -> tuple[str, ...]:
     return (
@@ -180,6 +189,7 @@ def graph_enrichment_statements() -> tuple[str, ...]:
         """,
         "CREATE INDEX IF NOT EXISTS idx_cell_edges_source ON cell_edges (tenant_id, source_cell_id)",
         "CREATE INDEX IF NOT EXISTS idx_cell_edges_target ON cell_edges (tenant_id, target_cell_id)",
+        *CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS,
         """
         CREATE TABLE IF NOT EXISTS cell_edge_commands (
             tenant_id               TEXT NOT NULL,
@@ -245,6 +255,12 @@ def graph_enrichment_statements() -> tuple[str, ...]:
         """,
         "CREATE INDEX IF NOT EXISTS idx_execution_traces_tenant ON execution_traces (tenant_id)",
         "CREATE INDEX IF NOT EXISTS idx_execution_traces_session ON execution_traces (session_id)",
+        "CREATE INDEX IF NOT EXISTS idx_execution_traces_tenant_graph_created ON execution_traces \
+(tenant_id, graph_name, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_execution_traces_tenant_user_created ON execution_traces \
+(tenant_id, user_id, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_execution_traces_tenant_session_created ON execution_traces \
+(tenant_id, session_id, created_at DESC)",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_execution_traces_run ON execution_traces (tenant_id,\
  graph_run_id) WHERE graph_run_id IS NOT NULL",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_execution_traces_tenant_id_uq ON execution_traces (tenant_id, id)",
@@ -272,3 +288,22 @@ def graph_enrichment_statements() -> tuple[str, ...]:
         )
         """,
     )
+
+
+def ensure_cell_edge_traversal_indexes(db: sqlite3.Connection) -> None:
+    """Create the bounded CellEdge traversal indexes when the owner tables exist."""
+    tables = {
+        str(row[0])
+        for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    }
+    if "cell_edges" not in tables or "graph_enrichment_batch_cells" not in tables:
+        return
+    for statement in CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS:
+        db.execute(statement)
+
+
+__all__ = (
+    "CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS",
+    "ensure_cell_edge_traversal_indexes",
+    "graph_enrichment_statements",
+)

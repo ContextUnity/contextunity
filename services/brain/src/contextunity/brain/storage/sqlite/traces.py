@@ -176,19 +176,23 @@ class TracesMixin(SqliteConnectionMixin):
         self,
         *,
         tenant_id: str,
-        user_id: str | None = None,
+        user_id: str,
         agent_id: str | None = None,
         session_id: str | None = None,
         limit: int = 20,
         since: str | None = None,
     ) -> list[JsonDict]:
-        """Get agent traces with optional filters."""
-        conditions = ["tenant_id = ?"]
-        params: list[object] = [tenant_id]
+        """Get agent traces bound to one authenticated user."""
+        if not user_id.strip():
+            raise BrainValidationError("execution trace user binding denied")
+        conditions = [
+            "tenant_id = ?",
+            "user_id = ?",
+            "user_id IS NOT NULL",
+            "user_id != ''",
+        ]
+        params: list[object] = [tenant_id, user_id]
 
-        if user_id:
-            conditions.append("user_id = ?")
-            params.append(user_id)
         if agent_id:
             conditions.append("agent_id = ?")
             params.append(agent_id)
