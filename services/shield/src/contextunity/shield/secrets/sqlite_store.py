@@ -280,11 +280,15 @@ class SqliteSecretStore:
 
         seen: set[str] = set()
         results: list[SecretMeta] = []
+        now = datetime.now(timezone.utc)
         for row in rows:
             path = sql_text(row, "path")
             if path in seen:  # rows are version-desc, so the first per path is latest
                 continue
             seen.add(path)
+            expires_at = _opt_dt(row.get("expires_at"))
+            if expires_at is not None and expires_at < now:
+                continue
             if prefix and not path.startswith(prefix):
                 continue
             results.append(self._meta_from_row(row))

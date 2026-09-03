@@ -423,13 +423,6 @@ def create_forge(
         raise typer.Exit(1)
 
 
-@app.command("create-view")
-def create_view(hmac_secret: Annotated[str | None, typer.Option(help="Exact HMAC secret to use")] = None):
-    """Deprecated: use create-forge (registers contextforge, not contextview)."""
-    print("⚠️  create-view is deprecated — use `contextshield create-forge` (project: contextforge).")
-    create_forge(hmac_secret=hmac_secret)
-
-
 @app.command("project-list")
 def project_list():
     """List all registered projects and their keys."""
@@ -452,9 +445,13 @@ def project_list():
 @app.command("rotate-master-key")
 def rotate_master_key():
     """Re-encrypt the Shield DB with a new SHIELD_MASTER_KEY."""
-    from contextunity.shield.admin import rotate_master_key_db
+    from contextunity.shield.admin import MasterKeyRotationError, rotate_master_key_db
 
-    rotate_master_key_db()
+    try:
+        rotate_master_key_db()
+    except MasterKeyRotationError:
+        typer.echo("Error: master key rotation failed.", err=True)
+        raise typer.Exit(1)
 
 
 @app.command("serve")

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.logging import ContextUnitLoggerAdapter
+from contextunity.core.sdk.types import USER_PROMPT_REDACTED_PREVIEW
 from contextunity.shield.schemas import AuditEventDict
 
 logger = get_contextunit_logger(__name__)
@@ -73,6 +74,10 @@ class AuditEvent:
         Returns:
             AuditEventDict: An instance of AuditEventDict.
         """
+        details = self.details.copy()
+        if "input_preview" in details:
+            details["input_preview"] = USER_PROMPT_REDACTED_PREVIEW if details["input_preview"] else ""
+
         return {
             "event_type": self.event_type.value,
             "timestamp": self.timestamp,
@@ -82,7 +87,7 @@ class AuditEvent:
             "severity": self.severity,
             "source": self.source,
             "duration_ms": self.duration_ms,
-            "details": self.details,
+            "details": details,
         }
 
     def to_json(self) -> str:
@@ -175,7 +180,7 @@ class AuditTrail:
                 details={
                     "allowed": allowed,
                     "flags": flags or [],
-                    "input_preview": input_preview[:200],
+                    "input_preview": USER_PROMPT_REDACTED_PREVIEW if input_preview else "",
                     "summary": "allowed" if allowed else f"blocked: {', '.join(flags or [])}",
                 },
             )

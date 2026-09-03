@@ -77,6 +77,8 @@ class TraceArtifactProtector:
             raise ShieldValidationError("trace artifact ciphertext is invalid") from exc
         if self._digest(canonical) != envelope.content_digest:
             raise ShieldValidationError("trace artifact content digest mismatch")
+        if envelope.key_epoch != _KEY_EPOCH:
+            raise ShieldValidationError("trace artifact protection key epoch mismatch")
         decoded = json_loads(canonical)
         if not is_object_dict(decoded):
             raise ShieldValidationError("trace artifact protected envelope is malformed")

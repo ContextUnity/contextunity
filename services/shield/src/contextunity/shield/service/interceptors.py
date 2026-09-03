@@ -44,6 +44,15 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "GetStats": Permissions.SHIELD_CHECK,
 }
 
+_PKI_AUTH_BYPASS_METHODS = frozenset(
+    {
+        "/contextunity.shield.ShieldService/IssueSessionToken",
+        "/contextunity.shield.ShieldService/GetProjectPublicKey",
+        "/contextunity.shield.ShieldService/RotateProjectKey",
+        "/contextunity.shield.ShieldService/SyncProjectPolicy",
+    }
+)
+
 
 class ShieldPermissionInterceptor(ServicePermissionInterceptor):
     """Shield-specific permission interceptor.
@@ -65,6 +74,7 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
             from contextunity.shield.config import load_shield_config
 
             config = load_shield_config()
+        self._shield_config: ShieldConfig = config
         from contextunity.core.auth_posture import resolve_auth_runtime_posture
 
         super().__init__(
@@ -85,10 +95,9 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
     def _get_db(self) -> ShieldDB:
         """get db."""
         if self._db is None:
-            from contextunity.shield.config import load_shield_config
             from contextunity.shield.db import ShieldDB
 
-            config = load_shield_config()
+            config = self._shield_config
             db_path = getattr(config, "shield_db_path", "") or "data/shield.db"
             master_key = getattr(config, "shield_master_key", "")
             self._db = ShieldDB(db_path, master_key=master_key, dev_mode=config.dev_mode)
@@ -141,15 +150,7 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         # Shield's PKI endpoints verify authorization themselves against SQLite DB
         # because the generic interceptor doesn't have access to their local HMAC secrets.
         # SyncProjectPolicy uses admin token auth (not ContextToken), so it must also bypass.
-        if any(
-            rpc in method
-            for rpc in [
-                "IssueSessionToken",
-                "GetProjectPublicKey",
-                "RotateProjectKey",
-                "SyncProjectPolicy",
-            ]
-        ):
+        if method in _PKI_AUTH_BYPASS_METHODS:
             return await continuation(handler_call_details)
 
         return await super().intercept_service(continuation, handler_call_details)

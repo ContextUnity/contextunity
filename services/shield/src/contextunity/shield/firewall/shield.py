@@ -148,11 +148,10 @@ class Shield:
 
         if not result.allowed:
             logger.warning(
-                "Shield BLOCKED (%.1fms, %s): %s | input: %s",
+                "Shield BLOCKED (%.1fms, %s): %s",
                 result.latency_ms,
                 result.severity.name,
                 result.reason,
-                user_input[:100],
             )
 
         return result

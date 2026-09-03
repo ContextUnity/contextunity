@@ -222,7 +222,10 @@ class KmsBackend:
         parts = token_str.strip().rsplit(".", 2)
         if len(parts) != 3:
             return None
-        _kid, payload_b64, sig_b64 = parts
+        kid, payload_b64, sig_b64 = parts
+
+        if kid != self._kid:
+            return None
 
         if not sig_b64:
             return None

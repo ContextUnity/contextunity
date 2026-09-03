@@ -13,12 +13,12 @@ from contextunity.core.sdk.execution_trace_artifacts import (
     ProtectExecutionTraceArtifactRequest,
     UnprotectExecutionTraceArtifactRequest,
 )
-from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import ContextUnitPayload
 from contextunity.shield.config import ShieldConfig
 from contextunity.shield.db import ShieldDB
 from contextunity.shield.firewall import Shield
 from contextunity.shield.helpers import (
+    get_bool,
     get_int,
     get_str,
     request_payload,
@@ -32,6 +32,7 @@ from contextunity.shield.service.handlers.secrets import (
     require_secret_access,
     validate_secret_path,
 )
+from contextunity.shield.service.trace_artifact_authorization import authorize_trace_artifact_binding
 from contextunity.shield.trace_artifact_protector import TraceArtifactProtector
 from grpc.aio import ServicerContext
 
@@ -217,13 +218,16 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         value = get_str(payload, "value")
         payload_tenant = get_str(payload, "tenant_id") or None
         created_by = get_str(payload, "created_by")
-        tags = require_str_dict(payload, "tags")
         ttl_seconds = get_int(payload, "ttl_seconds", 0)
+
+        tenant_id = await _resolve_tenant_id(context, payload_tenant)
 
         if not path or not value:
             return make_response({"error": "validation", "message": "Missing 'path' or 'value'"})
 
-        tenant_id = await _resolve_tenant_id(context, payload_tenant)
+        tags = require_str_dict(payload, "tags")
+        validate_secret_path(path)
+        require_secret_access(path, tenant_id, operation="write")
 
         logger.info("PutSecret path=%s tenant=%s by=%s", path, tenant_id, created_by)
 
@@ -253,6 +257,10 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         payload_tenant = get_str(payload, "tenant_id") or None
         tenant_id = await _resolve_tenant_id(context, payload_tenant)
 
+        if prefix:
+            validate_secret_path(prefix)
+        require_secret_access(prefix, tenant_id, operation="read")
+
         metas = await self.secrets.backend.list(prefix, tenant_id=tenant_id)
         return make_response(
             {
@@ -277,17 +285,22 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
         new_value = get_str(payload, "new_value")
         payload_tenant = get_str(payload, "tenant_id") or None
         created_by = get_str(payload, "created_by")
+        invalidate_previous = get_bool(payload, "invalidate_previous", False)
+
+        tenant_id = await _resolve_tenant_id(context, payload_tenant)
 
         if not path or not new_value:
             return make_response({"error": "validation", "message": "Missing 'path' or 'new_value'"})
 
-        tenant_id = await _resolve_tenant_id(context, payload_tenant)
+        validate_secret_path(path)
+        require_secret_access(path, tenant_id, operation="write")
 
         old_ver, new_ver = await self.secrets.backend.rotate(
             path,
             new_value,
             tenant_id=tenant_id,
             created_by=created_by,
+            invalidate_previous=invalidate_previous,
         )
         return make_response(
             {
@@ -297,28 +310,6 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
                 "status": "ok",
             }
         )
-
-    async def _authorize_trace_artifact_binding(
-        self,
-        *,
-        tenant_id: str,
-        project_id: str,
-        context: ShieldServicerContext,
-    ) -> None:
-        """Bind artifact cryptography to the verified tenant and project token."""
-        resolved_tenant = await _resolve_tenant_id(context, tenant_id)
-        auth_ctx = get_auth_context()
-        token = auth_ctx.token if auth_ctx else None
-        if (
-            token is None
-            or resolved_tenant != tenant_id
-            or not isinstance(token.project_binding, ProjectBound)
-            or token.project_binding.project_id != project_id
-        ):
-            await context.abort(
-                grpc.StatusCode.PERMISSION_DENIED,
-                "Trace artifact protection binding denied.",
-            )
 
     @grpc_error_handler
     async def Encrypt(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
@@ -330,10 +321,11 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
                 "Trace artifact protector is unavailable.",
             )
         params = ProtectExecutionTraceArtifactRequest.model_validate(request_payload(request))
-        await self._authorize_trace_artifact_binding(
+        await authorize_trace_artifact_binding(
             tenant_id=params.identity.tenant_id,
             project_id=params.identity.project_id,
             context=context,
+            resolve_tenant_id=_resolve_tenant_id,
         )
         envelope = protector.protect(params)
         return make_response(envelope.model_dump(mode="json"))
@@ -348,10 +340,11 @@ class ShieldService(shield_pb2_grpc.ShieldServiceServicer):
                 "Trace artifact protector is unavailable.",
             )
         params = UnprotectExecutionTraceArtifactRequest.model_validate(request_payload(request))
-        await self._authorize_trace_artifact_binding(
+        await authorize_trace_artifact_binding(
             tenant_id=params.envelope.identity.tenant_id,
             project_id=params.envelope.identity.project_id,
             context=context,
+            resolve_tenant_id=_resolve_tenant_id,
         )
         plaintext = protector.unprotect(params)
         return make_response(plaintext.model_dump(mode="json"))

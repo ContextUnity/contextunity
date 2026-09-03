@@ -170,6 +170,8 @@ class PIIValidator:
                     if _is_presidio_analyzer(analyzer_obj):
                         self._presidio = analyzer_obj
                         logger.info("PIIValidator: Presidio engine initialized (lang=%s)", language)
+                    else:
+                        logger.warning("Presidio AnalyzerEngine returned an invalid analyzer")
                 else:
                     raise ImportError("AnalyzerEngine not found in presidio_analyzer")
             except ImportError:
@@ -198,8 +200,27 @@ class PIIValidator:
             detections.extend(self._check_patterns(text))
 
         # Strategy 2: Presidio
-        if self._strategy in ("presidio", "both") and self._presidio:
-            detections.extend(self._check_presidio(text))
+        if self._strategy in ("presidio", "both"):
+            if self._presidio is None:
+                logger.warning("Presidio analyzer unavailable; blocking uninspected prompt")
+                return ValidatorResult(
+                    validator=self.name,
+                    passed=False,
+                    severity=Severity.CRITICAL,
+                    reason="PII analyzer unavailable",
+                    score=1.0,
+                )
+            try:
+                detections.extend(self._check_presidio(text))
+            except Exception:
+                logger.warning("Presidio analysis failed; blocking uninspected prompt")
+                return ValidatorResult(
+                    validator=self.name,
+                    passed=False,
+                    severity=Severity.CRITICAL,
+                    reason="PII analyzer unavailable",
+                    score=1.0,
+                )
 
         # Filter by severity and allow/deny lists
         filtered: list[_PIIDetection] = []
@@ -266,24 +287,20 @@ class PIIValidator:
         """
         if not self._presidio:
             return []
-        try:
-            results = self._presidio.analyze(
-                text,
-                language=self._language,
-                score_threshold=0.7,
-            )
-            return [
-                {
-                    "entity": r.entity_type.lower(),
-                    "severity": Severity.HIGH,
-                    "count": 1,
-                    "strategy": "presidio",
-                }
-                for r in results
-            ]
-        except Exception as e:
-            logger.warning("Presidio analysis failed: %s", e)
-            return []
+        results = self._presidio.analyze(
+            text,
+            language=self._language,
+            score_threshold=0.7,
+        )
+        return [
+            {
+                "entity": r.entity_type.lower(),
+                "severity": Severity.HIGH,
+                "count": 1,
+                "strategy": "presidio",
+            }
+            for r in results
+        ]
 
 
 __all__ = ["PIIValidator"]

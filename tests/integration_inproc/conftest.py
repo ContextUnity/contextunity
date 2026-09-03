@@ -161,6 +161,7 @@ async def shield_grpc_addr(tmp_path, monkeypatch: pytest.MonkeyPatch) -> AsyncIt
     """ShieldService + ShieldPermissionInterceptor; SQLite + plaintext crypto for CI."""
     db_path = tmp_path / "shield-inproc.db"
     monkeypatch.setenv("SHIELD_DB_PATH", str(db_path))
+    monkeypatch.setenv("SHIELD_SECRET_BACKEND", "sqlite")
     monkeypatch.setenv("SHIELD_ENCRYPTION_BACKEND", "plaintext")
     monkeypatch.setenv("SHIELD_MASTER_KEY", "rH5KIBASIyJMMOLIqBtUkLXMFsDpsP1I1KbgayDrVMs=")
 

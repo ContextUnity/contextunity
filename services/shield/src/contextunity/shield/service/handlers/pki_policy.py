@@ -1,0 +1,156 @@
+"""Project-admin PKI policy, revocation, and key-management handlers."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from contextunity.core import contextunit_pb2
+from contextunity.core.grpc_metadata import extract_bearer_token
+from contextunity.shield.db.sqlite_access import fetch_one, sql_optional_text
+from contextunity.shield.helpers import ShieldResponseFactory, get_int, get_str, payload_str_list, request_payload
+from contextunity.shield.service.handlers.pki_bootstrap import (
+    ShieldServicerContext,
+    project_id_from_payload,
+    verify_project_bootstrap_token,
+)
+
+ContextUnit = contextunit_pb2.ContextUnit
+_DEFAULT_REVOKE_TTL_SECONDS = 86400
+
+if TYPE_CHECKING:
+    from contextunity.shield.db import ShieldDB
+    from contextunity.shield.revocation import RevocationStore
+
+
+def verify_admin_token(db: ShieldDB, respond: ShieldResponseFactory, token_str: str) -> tuple[str, ContextUnit | None]:
+    """Verify a project-scoped Shield administrative token."""
+    from contextunity.shield.token_hash import verify_admin_token_hash
+
+    if not token_str or not token_str.startswith("shield-admin:"):
+        return "", respond({"error": "unauthenticated"})
+    parts = token_str.split(":", 2)
+    if len(parts) != 3:
+        return "", respond({"error": "invalid_token_format"})
+    project_id = parts[1]
+    conn = db.open_connection()
+    try:
+        row = fetch_one(conn, "SELECT admin_token_hash FROM project_keys WHERE project_id = ?", (project_id,))
+    finally:
+        conn.close()
+    stored_hash = sql_optional_text(row, "admin_token_hash") if row is not None else None
+    if not stored_hash:
+        return "", respond({"error": "no_admin_token"})
+    if not verify_admin_token_hash(token_str, stored_hash):
+        return "", respond({"error": "invalid_admin_token"})
+    return project_id, None
+
+
+async def sync_project_policy(
+    db: ShieldDB,
+    respond: ShieldResponseFactory,
+    get_revocation_store: Callable[[], RevocationStore],
+    request: ContextUnit,
+    context: ShieldServicerContext,
+) -> ContextUnit:
+    """Apply a project-admin policy or revocation operation."""
+    project_id, error = verify_admin_token(db, respond, extract_bearer_token(context))
+    if error is not None:
+        return error
+    payload = request_payload(request)
+    if get_str(payload, "project_id") != project_id:
+        return respond({"error": "forbidden", "message": "Token scoped to different project"})
+
+    match get_str(payload, "action"):
+        case "set_permissions":
+            permissions = [entry.strip() for entry in payload_str_list(payload, "permissions") if entry.strip()]
+            if any(
+                permission.startswith("admin:")
+                or permission.startswith("shield:policy:")
+                or permission.startswith("shield:project_key:")
+                for permission in permissions
+            ):
+                return respond(
+                    {
+                        "error": "forbidden",
+                        "message": "Project admin token cannot grant reserved administrative permissions",
+                    }
+                )
+            policy = db.update_policy(project_id, only_permissions=permissions)
+            return respond({"status": "ok", "allowed_permissions": list(policy.allowed_permissions)})
+        case "set_tenants":
+            tenants = [entry.strip() for entry in payload_str_list(payload, "allowed_tenants") if entry.strip()]
+            policy = db.update_policy(project_id, only_tenants=tenants)
+            return respond({"status": "ok", "allowed_tenants": list(policy.allowed_tenants)})
+        case "reset_hmac":
+            new_secret = db.reset_hmac(project_id, hmac_secret=get_str(payload, "hmac_secret") or None)
+            return respond({"status": "ok", "new_hmac_secret": new_secret})
+        case "revoke_token":
+            revocation_id = get_str(payload, "revocation_id")
+            if not revocation_id:
+                return respond({"error": "validation", "message": "Missing 'revocation_id'"})
+            if not revocation_id.startswith(f"session:{project_id}:"):
+                return respond({"error": "forbidden", "message": "revocation_id does not belong to this project"})
+            ttl_seconds = get_int(payload, "ttl_seconds", _DEFAULT_REVOKE_TTL_SECONDS)
+            if ttl_seconds <= 0:
+                return respond({"error": "validation", "message": "ttl_seconds must be a positive integer"})
+            await get_revocation_store().revoke(revocation_id, ttl=ttl_seconds, reason=f"admin revoke ({project_id})")
+            return respond({"status": "ok", "revoked": revocation_id})
+        case "revoke_all":
+            epoch = await get_revocation_store().bump_project_epoch(project_id)
+            return respond({"status": "ok", "epoch": epoch})
+        case "view_policy":
+            policy = db.get_policy(project_id)
+            if not policy:
+                return respond({"error": "not_found", "message": f"No policy for '{project_id}'"})
+            return respond(
+                {
+                    "project_id": policy.project_id,
+                    "max_ttl_seconds": policy.max_ttl_seconds,
+                    "allowed_permissions": list(policy.allowed_permissions),
+                    "allowed_tenants": list(policy.allowed_tenants),
+                    "created_at": policy.created_at,
+                    "updated_at": policy.updated_at,
+                }
+            )
+        case _:
+            return respond({"error": "unknown_action"})
+
+
+async def get_project_public_key(db: ShieldDB, respond: ShieldResponseFactory, request: ContextUnit) -> ContextUnit:
+    """Return a project's Ed25519 public key for verification."""
+    project_id = project_id_from_payload(request_payload(request))
+    if not project_id:
+        return respond({"error": "validation", "message": "Missing 'project_id'"})
+    key_info = db.get_public_key(project_id)
+    if not key_info:
+        return respond({"error": "not_found", "message": f"Project '{project_id}' not found"})
+    public_key_b64, algorithm, kid = key_info
+    return respond({"public_key_b64": public_key_b64, "algorithm": algorithm, "kid": kid})
+
+
+async def rotate_project_key(
+    db: ShieldDB, respond: ShieldResponseFactory, request: ContextUnit, context: ShieldServicerContext
+) -> ContextUnit:
+    """Rotate a project's Ed25519 keypair after project-bound authorization."""
+    from contextunity.core.permissions import Permissions
+
+    project_id = project_id_from_payload(request_payload(request))
+    if not project_id:
+        return respond({"error": "validation", "message": "Missing 'project_id'"})
+    _verified_token, error_response = verify_project_bootstrap_token(
+        db, respond, context, project_id, Permissions.SHIELD_PROJECT_KEY_ROTATE
+    )
+    if error_response is not None:
+        return error_response
+    try:
+        record = db.rotate_key(project_id)
+    except ValueError as error:
+        return respond({"error": "not_found", "message": str(error)})
+    return respond(
+        {
+            "new_public_key_b64": record.public_key_b64,
+            "kid": record.kid,
+            "rotation_count": record.rotation_count,
+        }
+    )
