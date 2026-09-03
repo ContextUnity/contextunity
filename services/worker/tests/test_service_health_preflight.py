@@ -13,15 +13,12 @@ from contextunity.worker.jobs.memory_synthesis_preflight import (
     embedding_preflight_result,
 )
 
-
-class _ReadyBrainClient:
-    async def get_embedding_capability(self, *, tenant_id: str) -> dict[str, object]:
-        assert tenant_id == "tenant-a"
-        return {"enabled": True, "vector_backend_available": True, "status": "ready"}
+from .memory_synthesis_helpers import FakeBrain
 
 
-class _UnusedDlqWriter:
-    async def write(self, _event: JsonDict) -> None:
+class _UnusedDlq:
+    async def write(self, event: JsonDict) -> None:
+        _ = event
         raise AssertionError("ready capability must not write the DLQ")
 
     async def replay(self) -> AsyncIterator[JsonDict]:
@@ -43,14 +40,14 @@ async def test_embedding_preflight_queues_optional_projection_without_awaiting_r
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     publisher = _QueuedOnlyPublisher()
-    monkeypatch.setattr(
-        preflight_module,
-        "try_get_service_degradation_publisher",
-        lambda _service: publisher,
-    )
+
+    def _publisher(_service: str) -> _QueuedOnlyPublisher:
+        return publisher
+
+    monkeypatch.setattr(preflight_module, "try_get_service_degradation_publisher", _publisher)
     result = await embedding_preflight_result(
-        client=_ReadyBrainClient(),
-        writer=_UnusedDlqWriter(),
+        client=FakeBrain([]),
+        writer=_UnusedDlq(),
         tenant_id="tenant-a",
         run_id="run-a",
     )

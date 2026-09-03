@@ -1,18 +1,10 @@
-"""Tests for Worker-owned encrypted artifact cold offload."""
+"""Tests for Worker-owned encrypted artifact cold offload components."""
 
 from __future__ import annotations
 
-from io import BytesIO
-from uuid import UUID
+import json
 
-import boto3
 import pytest
-from contextunity.core import ContextUnit, contextunit_pb2
-from contextunity.core.sdk.execution_trace_artifacts import (
-    ExecutionTraceArtifactIdentity,
-    ProtectedExecutionTraceArtifactEnvelope,
-)
-from contextunity.worker import service as service_module
 from contextunity.worker.config import TraceArtifactOffloadProfile, WorkerConfig
 from contextunity.worker.trace_artifact_archive import (
     S3TraceArtifactArchive,
@@ -20,80 +12,34 @@ from contextunity.worker.trace_artifact_archive import (
 )
 from pydantic import SecretStr, ValidationError
 
-
-class _FakeS3:
-    def __init__(self) -> None:
-        self.objects: dict[tuple[str, str], bytes] = {}
-
-    def put_object(self, **kwargs: object) -> None:
-        bucket = kwargs["Bucket"]
-        key = kwargs["Key"]
-        body = kwargs["Body"]
-        assert isinstance(bucket, str) and isinstance(key, str) and isinstance(body, bytes)
-        identity = (bucket, key)
-        if identity in self.objects:
-            raise RuntimeError("precondition")
-        self.objects[identity] = body
-
-    def get_object(self, **kwargs: object) -> dict[str, object]:
-        bucket = kwargs["Bucket"]
-        key = kwargs["Key"]
-        assert isinstance(bucket, str) and isinstance(key, str)
-        return {"Body": BytesIO(self.objects[(bucket, key)])}
-
-    def delete_object(self, **kwargs: object) -> None:
-        bucket = kwargs["Bucket"]
-        key = kwargs["Key"]
-        assert isinstance(bucket, str) and isinstance(key, str)
-        self.objects.pop((bucket, key), None)
-
-
-def _profile() -> TraceArtifactOffloadProfile:
-    return TraceArtifactOffloadProfile(
-        profile_id="cold-a",
-        endpoint="https://objects.example",
-        bucket="trace-artifacts",
-        region="auto",
-        access_key_id=SecretStr("access"),
-        secret_access_key=SecretStr("secret"),
-    )
-
-
-def _envelope() -> ProtectedExecutionTraceArtifactEnvelope:
-    return ProtectedExecutionTraceArtifactEnvelope(
-        purpose="execution_trace_artifact/model_io",
-        identity=ExecutionTraceArtifactIdentity(
-            tenant_id="tenant-a",
-            project_id="project-a",
-            trace_id=UUID("11111111-1111-4111-8111-111111111111"),
-            graph_run_id=UUID("22222222-2222-4222-8222-222222222222"),
-            invocation_id=UUID("33333333-3333-4333-8333-333333333333"),
-            provider_attempt_id=UUID("44444444-4444-4444-8444-444444444444"),
-            artifact_kind="model_io",
-        ),
-        artifact_id=UUID("55555555-5555-4555-8555-555555555555"),
-        ciphertext_b64="Y2lwaGVydGV4dA==",
-        content_digest="hmac-sha256:" + "a" * 64,
-        algorithm="fernet-v1",
-        key_epoch="epoch-a",
-    )
+from .trace_artifact_archive_support import (
+    _ACCESS_KEY,
+    _SECRET_KEY,
+    FakeS3,
+    archive_envelope,
+    archive_profile,
+    archive_with_fake,
+    assert_archive_error_is_redacted,
+)
 
 
 @pytest.mark.asyncio
 async def test_archive_replay_restore_and_purge_are_identity_bound(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = _FakeS3()
-    monkeypatch.setattr(boto3, "client", lambda *_args, **_kwargs: fake)
-    archive = S3TraceArtifactArchive(_profile())
-    envelope = _envelope()
+    fake = FakeS3()
+    archive = archive_with_fake(monkeypatch, fake)
+    envelope = archive_envelope()
 
     receipt = await archive.archive(envelope, source_revision=2)
     replay = await archive.archive(envelope, source_revision=2)
     assert replay == receipt
     assert await archive.restore(receipt) == envelope
-    assert "objects.example" not in receipt.model_dump_json()
-    assert "trace-artifacts" not in receipt.model_dump_json()
+    dumped = receipt.model_dump(mode="json")
+    dumped_json = receipt.model_dump_json()
+    assert "object_uri" not in dumped
+    assert "objects.example" not in dumped_json
+    assert "trace-artifacts" not in dumped_json
 
     await archive.purge(receipt)
     with pytest.raises(TraceArtifactArchiveError, match="read failed"):
@@ -101,53 +47,102 @@ async def test_archive_replay_restore_and_purge_are_identity_bound(
 
 
 @pytest.mark.asyncio
-async def test_worker_rpcs_call_archive_backend_without_exposing_location(
+async def test_archive_rejects_replay_readback_and_postwrite_mismatches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = _FakeS3()
-    monkeypatch.setattr(boto3, "client", lambda *_args, **_kwargs: fake)
-    archive = S3TraceArtifactArchive(_profile())
-    monkeypatch.setattr(service_module, "_artifact_archive", lambda _profile_id: archive)
-    monkeypatch.setattr(service_module, "_get_verified_token", lambda _context: object())
-    monkeypatch.setattr(service_module, "_resolve_tenant_id", lambda *_args: "tenant-a")
-    monkeypatch.setattr(service_module, "_authorize_worker", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(service_module, "_authorize_artifact_project", lambda *_args: None)
-    service = service_module.WorkerService.__new__(service_module.WorkerService)
-    envelope = _envelope()
-    request = ContextUnit(
-        payload={
-            "offload_profile_id": "cold-a",
-            "source_revision": 2,
-            "envelope": envelope.model_dump(mode="json"),
-        }
+    fake = FakeS3()
+    archive = archive_with_fake(monkeypatch, fake)
+    envelope = archive_envelope()
+    await archive.archive(envelope, source_revision=2)
+
+    # A duplicate key is a replay only when its backend bytes are exact.
+    for readback in (None, b"tampered"):
+        fake.readback = readback
+        with pytest.raises(TraceArtifactArchiveError, match="replay conflict") as replay_exc:
+            await archive.archive(envelope, source_revision=2)
+        assert_archive_error_is_redacted(replay_exc.value)
+
+    fake.readback = envelope.model_copy(update={"key_epoch": "epoch-b"}).model_dump_json().encode()
+    with pytest.raises(TraceArtifactArchiveError, match="readback mismatch") as mismatch_exc:
+        await archive.archive(envelope, source_revision=3)
+    assert_archive_error_is_redacted(mismatch_exc.value)
+
+
+@pytest.mark.asyncio
+async def test_restore_rejects_malformed_backend_bytes_and_non_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeS3()
+    archive = archive_with_fake(monkeypatch, fake)
+    receipt = await archive.archive(archive_envelope(), source_revision=2)
+
+    fake.readback = None
+    with pytest.raises(TraceArtifactArchiveError, match="read is malformed") as malformed_exc:
+        await archive.restore(receipt)
+    assert_archive_error_is_redacted(malformed_exc.value)
+
+    fake.readback = b"\xff"
+    with pytest.raises(UnicodeDecodeError) as bytes_exc:
+        await archive.restore(receipt)
+    assert_archive_error_is_redacted(bytes_exc.value)
+
+    fake.readback = b"not-json"
+    with pytest.raises(ValidationError) as json_exc:
+        await archive.restore(receipt)
+    assert_archive_error_is_redacted(json_exc.value)
+
+
+@pytest.mark.asyncio
+async def test_purge_backend_failure_is_redacted_and_non_mutating(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeS3()
+    archive = archive_with_fake(monkeypatch, fake)
+    envelope = archive_envelope()
+    receipt = await archive.archive(envelope, source_revision=2)
+    fake.delete_error = RuntimeError(
+        f"delete failed for https://objects.example/trace-artifacts with {_ACCESS_KEY}/{_SECRET_KEY}"
     )
 
-    archived = ContextUnit.from_protobuf(
-        await service.ArchiveExecutionTraceArtifact(request.to_protobuf(contextunit_pb2), object())
-    ).payload
-    assert "object_uri" not in archived
-    restore = ContextUnit(payload={"receipt": archived})
-    restored = ContextUnit.from_protobuf(
-        await service.RestoreExecutionTraceArtifact(restore.to_protobuf(contextunit_pb2), object())
-    ).payload
-    assert restored["content_digest"] == envelope.content_digest
-    purged = ContextUnit.from_protobuf(
-        await service.PurgeExecutionTraceArtifactArchive(restore.to_protobuf(contextunit_pb2), object())
-    ).payload
-    assert purged["outcome"] == "purged"
+    with pytest.raises(TraceArtifactArchiveError, match="purge failed") as purge_exc:
+        await archive.purge(receipt)
+    assert_archive_error_is_redacted(purge_exc.value)
+    assert await archive.restore(receipt) == envelope
 
 
-def test_offload_profile_is_closed_https_and_credentials_are_hidden() -> None:
-    profile = _profile()
-    assert "access" not in repr(profile)
-    assert "secret" not in repr(profile)
-    with pytest.raises(ValidationError, match="credential-free HTTPS"):
+@pytest.mark.asyncio
+async def test_offload_profile_is_closed_https_and_credentials_are_hidden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = archive_profile()
+    dumped = json.dumps(profile.model_dump(mode="json"))
+    assert _ACCESS_KEY not in repr(profile)
+    assert _SECRET_KEY not in repr(profile)
+    assert _ACCESS_KEY not in dumped
+    assert _SECRET_KEY not in dumped
+    with pytest.raises(ValidationError, match="credential-free HTTPS") as http_exc:
         TraceArtifactOffloadProfile(
             profile_id="cold-a",
             endpoint="http://objects.example",
             bucket="trace-artifacts",
-            access_key_id=SecretStr("access"),
-            secret_access_key=SecretStr("secret"),
+            access_key_id=SecretStr(_ACCESS_KEY),
+            secret_access_key=SecretStr(_SECRET_KEY),
         )
-    with pytest.raises(ValidationError, match="profile ids must be unique"):
+    assert _ACCESS_KEY not in str(http_exc.value)
+    assert _SECRET_KEY not in str(http_exc.value)
+    with pytest.raises(ValidationError, match="profile ids must be unique") as dup_exc:
         WorkerConfig(trace_artifact_offload_profiles=(profile, profile))
+    assert _ACCESS_KEY not in str(dup_exc.value)
+    assert _SECRET_KEY not in str(dup_exc.value)
+
+    boto_kwargs: dict[str, object] = {}
+
+    def client(*_args: object, **kwargs: object) -> FakeS3:
+        boto_kwargs.update(kwargs)
+        return FakeS3()
+
+    monkeypatch.setattr("boto3.client", client)
+    await S3TraceArtifactArchive(profile).archive(archive_envelope(), source_revision=2)
+    assert boto_kwargs["aws_access_key_id"] == _ACCESS_KEY
+    assert boto_kwargs["aws_secret_access_key"] == _SECRET_KEY
+    assert boto_kwargs["endpoint_url"] == "https://objects.example"

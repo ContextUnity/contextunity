@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from json import dumps
 from typing import Literal
 from uuid import UUID
 
 import pytest
-from contextunity.core.sdk.payload import get_json_dict
+from contextunity.core.sdk.conversation import ConversationRecord
+from contextunity.core.sdk.payload import get_json_dict, get_str, get_str_list
 from contextunity.core.sdk.responses import TraceFinalizationReceipt
 from contextunity.core.sdk.types import TerminalTraceWire
+from contextunity.core.types import JsonDict
 from contextunity.core.udb import DebugCase, FaultOccurrence
 from contextunity.worker.jobs.memory_synthesis import (
     MemorySynthesisRequest,
@@ -17,7 +20,8 @@ from contextunity.worker.jobs.memory_synthesis import (
     run_memory_synthesis_activity,
 )
 from contextunity.worker.jobs.workflow_dispatch import run_registered_workflow
-from memory_synthesis_helpers import (
+
+from .memory_synthesis_helpers import (
     FakeBrain,
     FakeDlq,
     configure_memory_synthesis_env,
@@ -31,16 +35,22 @@ class ObservableBrain(FakeBrain):
 
     def __init__(
         self,
-        *args: object,
+        conversation_records: list[ConversationRecord],
+        *,
         fail_trace_attempts: int = 0,
         fail_udb_attempts: int = 0,
         trace_outcome: Literal["created", "duplicate"] = "created",
-        **kwargs: object,
+        fail_get: bool = False,
+        conversation_record_total: int | None = None,
     ) -> None:
-        super().__init__(*args, **kwargs)
+        super().__init__(
+            conversation_records,
+            fail_get=fail_get,
+            conversation_record_total=conversation_record_total,
+        )
         self.fail_trace_attempts = fail_trace_attempts
         self.fail_udb_attempts = fail_udb_attempts
-        self.trace_outcome = trace_outcome
+        self.trace_outcome: Literal["created", "duplicate"] = trace_outcome
         self.trace_attempts = 0
         self.udb_attempts = 0
         self.terminal_traces: list[TerminalTraceWire] = []
@@ -49,19 +59,20 @@ class ObservableBrain(FakeBrain):
     async def finalize_execution_trace(self, *, terminal_trace: TerminalTraceWire) -> TraceFinalizationReceipt:
         self.trace_attempts += 1
         if self.trace_attempts <= self.fail_trace_attempts:
-            raise ConnectionError("trace backend unavailable with secret=do-not-copy")
+            raise ConnectionError("trace backend unavailable with secret=[REDACTED:API key param]")
         self.terminal_traces.append(terminal_trace)
+        outcome: Literal["created", "duplicate"] = "duplicate" if self.trace_outcome == "duplicate" else "created"
         return TraceFinalizationReceipt(
             trace_id=terminal_trace["trace_id"],
             graph_run_id=terminal_trace["graph_run_id"],
             digest=terminal_trace["digest"],
-            outcome=self.trace_outcome,
+            outcome=outcome,
         )
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
         self.udb_attempts += 1
         if self.udb_attempts <= self.fail_udb_attempts:
-            raise ConnectionError("udb backend unavailable with token=do-not-copy")
+            raise ConnectionError("udb backend unavailable with token=[REDACTED:API key param]")
         self.fault_occurrences.append(occurrence)
         return DebugCase(
             case_id=occurrence.occurrence_id,
@@ -82,23 +93,28 @@ class ObservableBrain(FakeBrain):
         )
 
 
-class FailingDlq:
+class FailingDlq(FakeDlq):
     """DLQ fallback that fails after a bounded number of successful writes."""
 
     def __init__(self, *, successful_writes: int = 0) -> None:
+        super().__init__()
         self.successful_writes = successful_writes
         self.write_attempts = 0
 
-    async def write(self, _event: object) -> None:
+    async def write(self, event: JsonDict) -> None:
         self.write_attempts += 1
         if self.write_attempts > self.successful_writes:
-            raise OSError("dlq unavailable with secret=do-not-copy")
+            raise OSError("dlq unavailable with secret=[REDACTED:API key param]")
+        await super().write(event)
 
 
 @pytest.fixture(autouse=True)
-def _reset() -> None:
+def _reset() -> Iterator[None]:
     yield
     reset_memory_synthesis_env()
+
+
+_AUTOUSE_FIXTURES = (_reset,)
 
 
 def _enable_observability(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -233,7 +249,7 @@ async def test_failed_run_reports_one_linked_fault_and_failed_trace(
     assert trace["terminal_status"] == "failed"
     assert trace["terminal_reason"] == "failed"
     control = get_json_dict(trace, "control_evidence")
-    assert str(occurrence.occurrence_id) in control["fault_refs"]
+    assert str(occurrence.occurrence_id) in get_str_list(control, "fault_refs")
     wire = dumps(trace, sort_keys=True) + occurrence.model_dump_json()
     assert "brain unavailable" not in wire
     assert "do-not-copy" not in wire
@@ -298,8 +314,8 @@ async def test_udb_outage_keeps_failed_trace_and_writes_only_safe_dlq(
     assert result.evidence is not None
     assert result.evidence.fault_occurrence_id is None
     control = get_json_dict(brain.terminal_traces[0], "control_evidence")
-    assert control["fault_refs"] == []
-    assert dlq.events[-1]["error_code"] == "memory_synthesis.report_fault_occurrence_failed"
+    assert get_str_list(control, "fault_refs") == []
+    assert get_str(dlq.events[-1], "error_code") == "memory_synthesis.report_fault_occurrence_failed"
     assert "do-not-copy" not in dumps(dlq.events[-1], sort_keys=True)
 
 
@@ -414,9 +430,14 @@ async def test_path_l_and_temporal_activity_emit_equivalent_observer_semantics(
     path_l_brain = OwnedObservableBrain([conversation_record("path-l")])
     path_t_brain = OwnedObservableBrain([conversation_record("path-t")])
     brains = [path_l_brain, path_t_brain]
+
+    def create_client(*, host: str, allowed_tenants: Iterable[str]) -> OwnedObservableBrain:
+        _ = (host, allowed_tenants)
+        return brains.pop(0)
+
     monkeypatch.setattr(
         "contextunity.worker.jobs.memory_synthesis_runtime.create_brain_client",
-        lambda **_kwargs: brains.pop(0),
+        create_client,
     )
     request = MemorySynthesisRequest(tenant_id="acme")
 
@@ -433,10 +454,9 @@ async def test_path_l_and_temporal_activity_emit_equivalent_observer_semantics(
     assert [step["name"] for step in path_l_trace["steps"]] == [step["name"] for step in path_t_trace["steps"]]
     assert [step["status"] for step in path_l_trace["steps"]] == [step["status"] for step in path_t_trace["steps"]]
     assert path_l_trace["terminal_status"] == path_t_trace["terminal_status"]
-    assert (
-        get_json_dict(path_l_trace, "control_evidence")["node_attempts"]
-        == (get_json_dict(path_t_trace, "control_evidence")["node_attempts"])
-    )
+    path_l_control = get_json_dict(path_l_trace, "control_evidence")
+    path_t_control = get_json_dict(path_t_trace, "control_evidence")
+    assert path_l_control.get("node_attempts") == path_t_control.get("node_attempts")
 
 
 @pytest.mark.asyncio
@@ -459,5 +479,5 @@ async def test_trace_outage_marks_success_degraded_and_reports_safe_fault(
     assert result.evidence.trace_outcome == "unavailable"
     assert result.evidence.fault_occurrence_id is not None
     assert brain.fault_occurrences[-1].fault_code == "memory_synthesis.trace_unavailable"
-    assert dlq.events[-1]["error_code"] == "memory_synthesis.trace_finalization_failed"
+    assert get_str(dlq.events[-1], "error_code") == "memory_synthesis.trace_finalization_failed"
     assert "do-not-copy" not in dumps(dlq.events[-1], sort_keys=True)

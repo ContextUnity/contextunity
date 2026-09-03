@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import pytest
 from contextunity.worker.config import reset_config
 from contextunity.worker.jobs.memory_synthesis import MemorySynthesisRequest, run_memory_synthesis
-from memory_synthesis_helpers import FakeBrain, FakeDlq, configure_memory_synthesis_env, reset_memory_synthesis_env
 from pydantic import ValidationError
 
+from .memory_synthesis_helpers import FakeBrain, FakeDlq
+from .memory_synthesis_helpers import memory_synthesis_config as _memory_synthesis_config
 
-@pytest.fixture(autouse=True)
-def _memory_synthesis_config(monkeypatch: pytest.MonkeyPatch):
-    configure_memory_synthesis_env(monkeypatch)
-    yield
-    reset_memory_synthesis_env()
+_AUTOUSE_FIXTURES = (_memory_synthesis_config,)
 
 
 @pytest.mark.asyncio
@@ -36,26 +35,12 @@ async def test_memory_synthesis_trigger_mode_mismatch_rejects_even_when_enabled(
 
 
 @pytest.mark.asyncio
-async def test_memory_synthesis_rejects_reserved_tenant_before_brain_call() -> None:
+@pytest.mark.parametrize("tenant_id", ["_doc", "_test"])
+async def test_memory_synthesis_rejects_reserved_tenant_before_brain_call(tenant_id: str) -> None:
     brain = FakeBrain([], fail_get=True)
 
     result = await run_memory_synthesis(
-        MemorySynthesisRequest(tenant_id="_doc"),
-        brain=brain,
-        dlq_writer=FakeDlq(),
-    )
-
-    assert result.status == "rejected"
-    assert result.reason == "reserved_tenant"
-    assert brain.upserts == []
-
-
-@pytest.mark.asyncio
-async def test_memory_synthesis_rejects_test_tenant_before_brain_call() -> None:
-    brain = FakeBrain([], fail_get=True)
-
-    result = await run_memory_synthesis(
-        MemorySynthesisRequest(tenant_id="_test"),
+        MemorySynthesisRequest(tenant_id=tenant_id),
         brain=brain,
         dlq_writer=FakeDlq(),
     )
@@ -101,7 +86,8 @@ async def test_memory_synthesis_requires_worker_tenant_allowlist(monkeypatch: py
 async def test_owned_brain_client_is_scoped_and_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     from contextunity.worker.jobs import memory_synthesis_runtime as runtime
 
-    captured: dict[str, object] = {}
+    captured_host: list[str] = []
+    captured_tenants: list[tuple[str, ...]] = []
 
     class CapturingBrain(FakeBrain):
         def __init__(self) -> None:
@@ -113,9 +99,9 @@ async def test_owned_brain_client_is_scoped_and_closed(monkeypatch: pytest.Monke
 
     client = CapturingBrain()
 
-    def create_client(*, host: str, allowed_tenants: tuple[str, ...]) -> CapturingBrain:
-        captured["host"] = host
-        captured["allowed_tenants"] = allowed_tenants
+    def create_client(*, host: str, allowed_tenants: Iterable[str]) -> CapturingBrain:
+        captured_host.append(host)
+        captured_tenants.append(tuple(allowed_tenants))
         return client
 
     monkeypatch.setattr(
@@ -124,10 +110,14 @@ async def test_owned_brain_client_is_scoped_and_closed(monkeypatch: pytest.Monke
         create_client,
     )
 
-    result = await runtime.run_memory_synthesis(MemorySynthesisRequest(tenant_id="acme"), dlq_writer=FakeDlq())
+    result = await runtime.run_memory_synthesis(
+        MemorySynthesisRequest(tenant_id="acme"),
+        dlq_writer=FakeDlq(),
+    )
 
     assert result.status == "completed"
-    assert captured["allowed_tenants"] == ("acme",)
+    assert captured_tenants == [("acme",)]
+    assert captured_host
     assert client.closed is True
 
 
@@ -144,9 +134,17 @@ async def test_owned_brain_client_closes_after_upstream_failure(monkeypatch: pyt
             self.closed = True
 
     client = FailingBrain()
-    monkeypatch.setattr(runtime, "create_brain_client", lambda **_kwargs: client)
 
-    result = await runtime.run_memory_synthesis(MemorySynthesisRequest(tenant_id="acme"), dlq_writer=FakeDlq())
+    def create_client(*, host: str, allowed_tenants: Iterable[str]) -> FailingBrain:
+        _ = (host, allowed_tenants)
+        return client
+
+    monkeypatch.setattr(runtime, "create_brain_client", create_client)
+
+    result = await runtime.run_memory_synthesis(
+        MemorySynthesisRequest(tenant_id="acme"),
+        dlq_writer=FakeDlq(),
+    )
 
     assert result.status == "failed"
     assert client.closed is True

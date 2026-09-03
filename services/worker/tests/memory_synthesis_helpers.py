@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -30,6 +31,13 @@ class FakeDlq:
 
     async def write(self, event: JsonDict) -> None:
         self.events.append(event)
+
+    def replay(self) -> AsyncIterator[JsonDict]:
+        async def _replay() -> AsyncIterator[JsonDict]:
+            for event in self.events:
+                yield event
+
+        return _replay()
 
 
 class FakeBrain:
@@ -226,6 +234,14 @@ def configure_memory_synthesis_env(
     monkeypatch.setenv("WORKER_MEMORY_SYNTHESIS_ENABLED", enabled)
     monkeypatch.setenv("WORKER_MEMORY_SYNTHESIS_TRIGGER_MODE", trigger_mode)
     monkeypatch.setenv("WORKER_EMBEDDING_ENRICHMENT_ENABLED", "true")
+
+
+@pytest.fixture(autouse=True)
+def memory_synthesis_config(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Reset the shared synthesis configuration around each component test."""
+    configure_memory_synthesis_env(monkeypatch)
+    yield
+    reset_memory_synthesis_env()
 
 
 def reset_memory_synthesis_env() -> None:

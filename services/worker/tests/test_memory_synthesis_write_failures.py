@@ -3,24 +3,22 @@
 from __future__ import annotations
 
 import pytest
+from contextunity.core.sdk.payload import get_str
 from contextunity.worker.jobs.memory_synthesis import (
     MemorySynthesisRequest,
     run_memory_synthesis,
 )
-from memory_synthesis_helpers import (
+
+from .memory_synthesis_helpers import (
     FakeBrain,
     FakeDlq,
-    configure_memory_synthesis_env,
     conversation_record,
-    reset_memory_synthesis_env,
+)
+from .memory_synthesis_helpers import (
+    memory_synthesis_config as _memory_synthesis_config,
 )
 
-
-@pytest.fixture(autouse=True)
-def _memory_synthesis_config(monkeypatch: pytest.MonkeyPatch):
-    configure_memory_synthesis_env(monkeypatch)
-    yield
-    reset_memory_synthesis_env()
+_AUTOUSE_FIXTURES = (_memory_synthesis_config,)
 
 
 @pytest.mark.asyncio
@@ -39,12 +37,16 @@ async def test_memory_synthesis_rejects_pii_candidate_to_dlq_without_deleting_co
         ]
     )
 
-    result = await run_memory_synthesis(MemorySynthesisRequest(tenant_id="acme"), brain=brain, dlq_writer=dlq)
+    result = await run_memory_synthesis(
+        MemorySynthesisRequest(tenant_id="acme"),
+        brain=brain,
+        dlq_writer=dlq,
+    )
 
     assert result.status == "completed"
     assert result.rejected_candidates == 1
     assert result.dlq_events == 1
-    assert dlq.events[0]["event_type"] == "policy_rejection"
+    assert get_str(dlq.events[0], "event_type") == "policy_rejection"
     assert "patient@example.com" not in str(dlq.events[0])
     assert brain.cleanup_conversation_record_ids == []
 
@@ -65,10 +67,14 @@ async def test_memory_synthesis_rejects_iban_candidate_to_dlq() -> None:
         ]
     )
 
-    result = await run_memory_synthesis(MemorySynthesisRequest(tenant_id="acme"), brain=brain, dlq_writer=dlq)
+    result = await run_memory_synthesis(
+        MemorySynthesisRequest(tenant_id="acme"),
+        brain=brain,
+        dlq_writer=dlq,
+    )
 
     assert result.rejected_candidates == 1
-    assert dlq.events[0]["event_type"] == "policy_rejection"
+    assert get_str(dlq.events[0], "event_type") == "policy_rejection"
     assert "GB82WEST12345698765432" not in str(dlq.events[0])
 
 
@@ -77,7 +83,11 @@ async def test_memory_synthesis_upsert_failure_writes_dlq_and_skips_cleanup() ->
     dlq = FakeDlq()
     brain = FakeBrain([conversation_record("record-1", metadata={"synapse_ids": ["syn-1"]})], fail_upsert=True)
 
-    result = await run_memory_synthesis(MemorySynthesisRequest(tenant_id="acme"), brain=brain, dlq_writer=dlq)
+    result = await run_memory_synthesis(
+        MemorySynthesisRequest(tenant_id="acme"),
+        brain=brain,
+        dlq_writer=dlq,
+    )
 
     assert result.status == "partial_failure"
     assert result.reason == "upsert_cell_failed"
@@ -130,4 +140,4 @@ async def test_embedding_preflight_rejects_before_conversation_record_read() -> 
     assert brain.capability_calls == ["acme"]
     assert brain.get_calls == []
     assert brain.upserts == []
-    assert dlq.events[0]["error_code"] == "memory_synthesis.embedding_unavailable"
+    assert get_str(dlq.events[0], "error_code") == "memory_synthesis.embedding_unavailable"

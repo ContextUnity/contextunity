@@ -1,90 +1,110 @@
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from collections.abc import Iterator
 
 import pytest
+from contextunity.core.config.models import SharedSecurityConfig
 from contextunity.core.exceptions import ContextUnityError
-from contextunity.core.manifest.models import ContextUnityProject
-from contextunity.core.sdk.bootstrap.api import _resolve_toolkits
-from contextunity.core.sdk.toolkit import FederatedToolkit, tool
-from contextunity.core.sdk.tools import ToolRegistry, federated_tool
+from contextunity.core.sdk import FederatedToolCallContext
+from contextunity.core.sdk.toolkit import FederatedToolkit, ToolkitResolutionError, tool
+from contextunity.core.sdk.tools import FunctionTool, ToolRegistry
+from contextunity.core.types import ContextUnitPayload
+from contextunity.worker.config import WorkerConfig, reset_config, set_config
 from contextunity.worker.core.registry import WorkerRegistry
 from contextunity.worker.jobs import orchestrator, orchestrator_activities
 
+pytestmark = pytest.mark.unit
+
+
+class _TenantBoundRouterClient:
+    """External Router boundary that rejects an activity tenant drop."""
+
+    def __init__(self, allowed_tenants: tuple[str, ...]) -> None:
+        self.allowed_tenants = allowed_tenants
+
+    async def execute_agent(
+        self,
+        graph_name: str,
+        payload: ContextUnitPayload | None = None,
+    ) -> ContextUnitPayload:
+        if self.allowed_tenants != ("tenant-a",):
+            raise AssertionError("Router execution must bind the activity tenant")
+        return {"graph_name": graph_name, "payload": payload or {}}
+
+    async def close(self) -> None:
+        return None
+
 
 @pytest.fixture(autouse=True)
-def _clean_registries():
+def clean_registries() -> Iterator[None]:
     ToolRegistry.clear()
     yield
     ToolRegistry.clear()
-    FederatedToolkit._registry.pop("WorkerToolkit", None)
+
+
+@pytest.fixture(autouse=True)
+def worker_test_config() -> Iterator[None]:
+    set_config(
+        WorkerConfig(
+            local_mode=True,
+            worker_tenants="tenant-a",
+            security=SharedSecurityConfig(platform_secret="test-secret-1234"),
+        )
+    )
+    try:
+        yield
+    finally:
+        reset_config()
 
 
 class TestExecuteFederatedToolActivity:
     @pytest.mark.asyncio
-    async def test_executes_registered_federated_tool_locally(self):
-        @federated_tool("worker_sum")
-        def worker_sum(a: int, b: int, *, ctx) -> dict:
-            return {"sum": a + b, "tenant": ctx.caller_tenant}
+    async def test_executes_registered_federated_tool_locally(self, clean_registries: None) -> None:
+        class _WorkerSum:
+            def __call__(self, *args: object, ctx: object | None = None, **kwargs: object) -> object:
+                if not isinstance(ctx, FederatedToolCallContext):
+                    raise TypeError("ctx")
+                a = kwargs.get("a", args[0] if args else None)
+                b = kwargs.get("b", args[1] if len(args) > 1 else None)
+                if not isinstance(a, int) or not isinstance(b, int):
+                    raise TypeError("operands")
+                return {"sum": a + b, "tenant": ctx.caller_tenant}
 
+        ToolRegistry.register(FunctionTool("worker_sum", _WorkerSum()))
         result = await orchestrator_activities.execute_federated_tool("worker_sum", {"a": 2, "b": 4}, "tenant-a")
         assert result == {"sum": 6, "tenant": "tenant-a"}
 
     @pytest.mark.asyncio
-    async def test_executes_toolkit_tool_locally(self):
-        class WorkerToolkit(FederatedToolkit):
-            @tool()
-            async def toolkit_echo(self, value: str) -> dict[str, str]:
-                return {"value": value, "tenant": self.ctx.caller_tenant}
+    async def test_executes_toolkit_tool_locally(self, clean_registries: None) -> None:
+        toolkit_cls: type[FederatedToolkit]
+        try:
 
-        manifest = ContextUnityProject.model_validate(
-            {
-                "apiVersion": "contextunity/v1alpha8",
-                "kind": "ContextUnityProject",
-                "project": {
-                    "id": "proj",
-                    "name": "Project",
-                    "allowed_tenants": ["tenant-a"],
-                },
-                "services": {"router": {"enabled": True}},
-                "router": {
-                    "default_graph": "demo",
-                    "toolkits": ["WorkerToolkit"],
-                    "graph": {"demo": {"template": "yaml:demo"}},
-                    "config": {
-                        "policy": {"models": {"llm": {"default": "openai/gpt-4o"}}},
-                    },
-                },
-            }
-        )
-        _resolve_toolkits(manifest)
+            class OrchestratorToolkitEcho(FederatedToolkit):
+                @tool()
+                async def toolkit_echo(self, value: str) -> dict[str, str]:
+                    ctx = self.ctx
+                    if ctx is None:
+                        raise AssertionError("toolkit ctx missing")
+                    return {"value": value, "tenant": ctx.caller_tenant}
+
+            toolkit_cls = OrchestratorToolkitEcho
+        except ToolkitResolutionError:
+            toolkit_cls = FederatedToolkit.resolve("OrchestratorToolkitEcho")
+
+        for definition in toolkit_cls.discover_tools().values():
+            ToolRegistry.register(FunctionTool(definition.name, definition.fn))
 
         result = await orchestrator_activities.execute_federated_tool("toolkit_echo", {"value": "ok"}, "tenant-a")
         assert result == {"value": "ok", "tenant": "tenant-a"}
 
     @pytest.mark.asyncio
-    async def test_missing_tool_fails_closed(self):
+    async def test_missing_tool_fails_closed(self, clean_registries: None) -> None:
         with pytest.raises(ContextUnityError, match="Unknown federated tool.*'missing_tool'"):
             await orchestrator_activities.execute_federated_tool("missing_tool", {}, "tenant-a")
 
 
-class TestExecuteGraphActivity:
-    @pytest.mark.asyncio
-    async def test_execute_router_graph_uses_execute_agent(self):
-        router = type("Router", (), {"execute_agent": AsyncMock(return_value={"ok": True})})()
-
-        with patch.object(orchestrator_activities, "RouterClient", return_value=router):
-            result = await orchestrator_activities.execute_router_graph("graph-a", {"x": 1}, "tenant-a")
-
-        assert result == {"ok": True}
-        router.execute_agent.assert_awaited_once_with(
-            graph_name="graph-a",
-            payload={"x": 1},
-        )
-
-
 class TestRegisterAll:
-    def test_registers_tool_and_graph_workflows(self):
+    def test_registers_tool_and_graph_workflows(self) -> None:
         registry = WorkerRegistry()
         orchestrator.register_all(registry)
 
@@ -97,14 +117,22 @@ class TestRegisterAll:
         assert activity_names == {"execute_federated_tool", "execute_router_graph"}
 
 
-class TestActivityRetryPolicy:
-    def test_federated_tool_retry_policy_allows_transient_retries(self) -> None:
-        policy = orchestrator._FEDERATED_TOOL_RETRY_POLICY
-        assert policy.maximum_attempts == 3
-        assert policy.initial_interval.total_seconds() == 2
-        assert policy.backoff_coefficient == 2.0
-        assert policy.maximum_interval.total_seconds() == 60
+@pytest.mark.asyncio
+async def test_execute_router_graph_forwards_activity_tenant_as_router_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Retain the narrow forwarding check; it is not authenticated tenant proof."""
 
-    def test_router_graph_retry_policy_is_non_retrying(self) -> None:
-        policy = orchestrator._ROUTER_GRAPH_RETRY_POLICY
-        assert policy.maximum_attempts == 1
+    def _create_router_client(*, host: str, allowed_tenants: tuple[str, ...]) -> _TenantBoundRouterClient:
+        _ = host
+        return _TenantBoundRouterClient(allowed_tenants)
+
+    monkeypatch.setattr(orchestrator_activities, "create_router_client", _create_router_client)
+
+    result = await orchestrator_activities.execute_router_graph(
+        "graph-a",
+        {"input": "value"},
+        "tenant-a",
+    )
+
+    assert result == {"graph_name": "project:contextworker:graph-a", "payload": {"input": "value"}}

@@ -3,26 +3,24 @@
 from __future__ import annotations
 
 import pytest
+from contextunity.core.sdk.payload import get_json_dict, get_str, get_str_list
 from contextunity.worker.config import reset_config
 from contextunity.worker.jobs.memory_synthesis import (
     MemorySynthesisRequest,
     run_memory_synthesis,
 )
-from memory_synthesis_helpers import (
+
+from .memory_synthesis_helpers import (
     FakeBrain,
     FakeDlq,
-    configure_memory_synthesis_env,
     conversation_record,
     grpc_conversation_record,
-    reset_memory_synthesis_env,
+)
+from .memory_synthesis_helpers import (
+    memory_synthesis_config as _memory_synthesis_config,
 )
 
-
-@pytest.fixture(autouse=True)
-def _memory_synthesis_config(monkeypatch: pytest.MonkeyPatch):
-    configure_memory_synthesis_env(monkeypatch)
-    yield
-    reset_memory_synthesis_env()
+_AUTOUSE_FIXTURES = (_memory_synthesis_config,)
 
 
 @pytest.mark.asyncio
@@ -97,18 +95,19 @@ async def test_memory_synthesis_writes_cells_updates_q_and_prunes() -> None:
     assert brain.capability_calls == ["acme"]
     assert brain.upserts
     assert len(brain.embedding_enqueues) == len(brain.upserts)
-    assert all(row["tenant_id"] == "acme" for row in brain.embedding_enqueues)
-    assert all(row["source_type"] == "synthesis" for row in brain.upserts)
+    assert all(get_str(row, "tenant_id") == "acme" for row in brain.embedding_enqueues)
+    assert all(get_str(row, "source_type") == "synthesis" for row in brain.upserts)
     assert brain.q_updates
     assert len(brain.q_updates) == 1
-    assert brain.q_updates[0]["metadata"]["content_hashes"]
+    q_meta = get_json_dict(brain.q_updates[0], "metadata")
+    assert get_str_list(q_meta, "content_hashes")
     assert set(brain.cleanup_conversation_record_ids) == {
         str(first.record_id),
         str(second.record_id),
     }
     assert result.pruned_blackboard == 2
-    assert any(row["metadata"]["source_hashes"] for row in brain.upserts)
-    assert any(row["metadata"]["graph_run_ids"] for row in brain.upserts)
+    assert any(get_str_list(get_json_dict(row, "metadata"), "source_hashes") for row in brain.upserts)
+    assert any(get_str_list(get_json_dict(row, "metadata"), "graph_run_ids") for row in brain.upserts)
 
 
 @pytest.mark.asyncio
@@ -119,9 +118,18 @@ async def test_memory_synthesis_preserves_provenance_from_grpc_conversation_reco
     )
     brain = FakeBrain([record])
 
-    result = await run_memory_synthesis(MemorySynthesisRequest(tenant_id="acme"), brain=brain, dlq_writer=FakeDlq())
+    result = await run_memory_synthesis(
+        MemorySynthesisRequest(tenant_id="acme"),
+        brain=brain,
+        dlq_writer=FakeDlq(),
+    )
 
     assert result.status == "completed"
     assert brain.q_updates
-    assert any(record.source_hash in row["metadata"]["source_hashes"] for row in brain.upserts)
-    assert any(str(record.graph_run_id) in row["metadata"]["graph_run_ids"] for row in brain.upserts)
+    assert any(
+        record.source_hash in get_str_list(get_json_dict(row, "metadata"), "source_hashes") for row in brain.upserts
+    )
+    assert any(
+        str(record.graph_run_id) in get_str_list(get_json_dict(row, "metadata"), "graph_run_ids")
+        for row in brain.upserts
+    )

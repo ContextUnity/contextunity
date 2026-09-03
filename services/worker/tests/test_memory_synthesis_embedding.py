@@ -13,20 +13,17 @@ from contextunity.worker.jobs.memory_synthesis import (
     extract_candidate_cells,
     run_memory_synthesis,
 )
-from memory_synthesis_helpers import (
+
+from .memory_synthesis_helpers import (
     FakeBrain,
     FakeDlq,
-    configure_memory_synthesis_env,
     conversation_record,
-    reset_memory_synthesis_env,
+)
+from .memory_synthesis_helpers import (
+    memory_synthesis_config as _memory_synthesis_config,
 )
 
-
-@pytest.fixture(autouse=True)
-def _memory_synthesis_config(monkeypatch: pytest.MonkeyPatch):
-    configure_memory_synthesis_env(monkeypatch)
-    yield
-    reset_memory_synthesis_env()
+_AUTOUSE_FIXTURES = (_memory_synthesis_config,)
 
 
 @pytest.mark.asyncio
@@ -54,6 +51,8 @@ async def test_existing_durable_embedding_job_is_idempotent_success() -> None:
 async def test_embedding_enqueue_concurrency_is_bounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    release = asyncio.Event()
+
     class _ConcurrentBrain(FakeBrain):
         active = 0
         peak = 0
@@ -63,8 +62,10 @@ async def test_embedding_enqueue_concurrency_is_bounded(
         ) -> ContextUnitPayload:
             self.active += 1
             self.peak = max(self.peak, self.active)
+            if self.peak >= 2:
+                release.set()
             try:
-                await asyncio.sleep(0.01)
+                await asyncio.wait_for(release.wait(), timeout=1.0)
                 return await super().enqueue_cell_embedding(
                     tenant_id=tenant_id,
                     cell_id=cell_id,
@@ -108,7 +109,11 @@ async def test_embedding_enqueue_concurrency_is_bounded(
 async def test_memory_synthesis_empty_conversation_record_batch_completes_without_writes() -> None:
     brain = FakeBrain([])
 
-    result = await run_memory_synthesis(MemorySynthesisRequest(tenant_id="acme"), brain=brain, dlq_writer=FakeDlq())
+    result = await run_memory_synthesis(
+        MemorySynthesisRequest(tenant_id="acme"),
+        brain=brain,
+        dlq_writer=FakeDlq(),
+    )
 
     assert result.status == "completed"
     assert result.conversation_records == 0

@@ -1,17 +1,28 @@
-"""
-Tests for WorkerRegistry.
-"""
+"""Tests for WorkerRegistry."""
 
+from __future__ import annotations
+
+import importlib
+from types import ModuleType
+
+import pytest
 from contextunity.worker.core.registry import WorkerRegistry, get_registry
+from contextunity.worker.jobs import register_all
 
 
 class TestWorkerRegistry:
-    """Test WorkerRegistry module registration."""
+    """Public register/lookup/enable/queue grouping on a fresh registry."""
 
-    def test_register_module(self):
-        """Verify register() adds a module to the registry."""
+    def test_register_lookup_enable_and_queue_grouping(self) -> None:
         registry = WorkerRegistry()
         registry.register(name="test-mod", queue="test-queue", workflows=[], activities=[])
+        registry.register(name="dup", queue="q1")
+        registry.register(name="dup", queue="q2")
+        registry.register(name="shared-a", queue="shared")
+        registry.register(name="shared-b", queue="shared")
+        registry.register(name="solo", queue="solo")
+        registry.register(name="off", queue="solo")
+        registry.disable_module("off")
 
         mod = registry.get_module("test-mod")
         assert mod is not None
@@ -20,80 +31,37 @@ class TestWorkerRegistry:
         assert mod.workflows == []
         assert mod.activities == []
         assert mod.enabled is True
-
-    def test_register_duplicate_skipped(self):
-        """Verify duplicate registration is silently skipped."""
-        registry = WorkerRegistry()
-        registry.register(name="dup", queue="q1")
-        registry.register(name="dup", queue="q2")  # should be ignored
-
-        mod = registry.get_module("dup")
-        assert mod.queue == "q1"
-
-    def test_get_all_modules(self):
-        """Verify get_all_modules returns all registered."""
-        registry = WorkerRegistry()
-        registry.register(name="a", queue="qa")
-        registry.register(name="b", queue="qb")
-
-        all_mods = registry.get_all_modules()
-        assert len(all_mods) == 2
-        names = {m.name for m in all_mods}
-        assert names == {"a", "b"}
-
-    def test_get_enabled_modules(self):
-        """Verify enable/disable filtering works."""
-        registry = WorkerRegistry()
-        registry.register(name="on", queue="q")
-        registry.register(name="off", queue="q")
-        registry.disable_module("off")
-
-        enabled = registry.get_enabled_modules()
-        assert len(enabled) == 1
-        assert enabled[0].name == "on"
-
-    def test_get_queues(self):
-        """Verify get_queues groups modules by queue."""
-        registry = WorkerRegistry()
-        registry.register(name="a", queue="shared")
-        registry.register(name="b", queue="shared")
-        registry.register(name="c", queue="solo")
-
-        queues = registry.get_queues()
-        assert len(queues) == 2
-        assert len(queues["shared"]) == 2
-        assert len(queues["solo"]) == 1
-
-    def test_get_module_not_found(self):
-        """Verify get_module returns None for unknown."""
-        registry = WorkerRegistry()
+        duplicate = registry.get_module("dup")
+        assert duplicate is not None
+        assert duplicate.queue == "q1"
         assert registry.get_module("nope") is None
 
-    def test_enable_module(self):
-        """Verify enable_module re-enables a disabled module."""
-        registry = WorkerRegistry()
-        registry.register(name="x", queue="q")
-        registry.disable_module("x")
-        registry.enable_module("x")
+        names = {module.name for module in registry.get_all_modules()}
+        assert names == {"test-mod", "dup", "shared-a", "shared-b", "solo", "off"}
+        enabled_names = {module.name for module in registry.get_enabled_modules()}
+        assert "off" not in enabled_names
+        assert enabled_names == names - {"off"}
 
-        mod = registry.get_module("x")
-        assert mod.enabled is True
+        queues = registry.get_queues()
+        assert {module.name for module in queues["shared"]} == {"shared-a", "shared-b"}
+        assert {module.name for module in queues["solo"]} == {"solo"}
+        assert "off" not in {module.name for grouped in queues.values() for module in grouped}
+
+        registry.enable_module("off")
+        reenabled = registry.get_module("off")
+        assert reenabled is not None
+        assert reenabled.enabled is True
+        assert "off" in {module.name for module in registry.get_enabled_modules()}
 
 
 class TestGetRegistry:
     """Test global registry singleton."""
 
-    def test_returns_same_instance(self):
-        """Verify get_registry returns singleton."""
-        r1 = get_registry()
-        r2 = get_registry()
-        assert r1 is r2
+    def test_returns_same_instance(self) -> None:
+        assert get_registry() is get_registry()
 
 
-def test_builtin_jobs_register_memory_synthesis_module():
-    """Built-in worker discovery includes the M06 synthesis workflow."""
-    from contextunity.worker.jobs import register_all
-
+def test_builtin_jobs_register_memory_synthesis_module() -> None:
     registry = WorkerRegistry()
     register_all(registry)
 
@@ -104,13 +72,37 @@ def test_builtin_jobs_register_memory_synthesis_module():
     assert module.activities
 
 
-def test_embedding_module_registers_split_temporal_activities():
-    """Temporal retry orchestration has distinct claim, attempt, and fail seams."""
-    from contextunity.worker.jobs import register_all
-
+def test_embedding_module_registers_split_temporal_activities() -> None:
     registry = WorkerRegistry()
     register_all(registry)
 
     module = registry.get_module("embedding-enrichment")
     assert module is not None
     assert len(module.activities) == 3
+
+
+def test_builtin_discovery_propagates_nested_import_error_and_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Required built-ins do not hide dependency failures or poison discovery state."""
+    registry = WorkerRegistry()
+    original_import_module = importlib.import_module
+    attempts = 0
+
+    def _import_module(name: str, package: str | None = None) -> ModuleType:
+        nonlocal attempts
+        if name == "contextunity.worker.jobs":
+            attempts += 1
+            if attempts == 1:
+                raise ImportError("missing nested built-in dependency")
+        return original_import_module(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", _import_module)
+
+    with pytest.raises(ImportError, match="missing nested built-in dependency"):
+        registry.discover_plugins()
+
+    registry.discover_plugins()
+
+    assert attempts == 2
+    assert registry.get_module("memory-synthesis") is not None
