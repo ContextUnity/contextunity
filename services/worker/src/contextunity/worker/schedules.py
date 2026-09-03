@@ -98,8 +98,13 @@ async def create_schedule(
     args: list[JsonValue] | None = None,
     workflow_id: str | None = None,
     overlap_skip: bool = False,
+    created_schedule_ids: list[str] | None = None,
 ) -> str:
-    """Create a Temporal schedule for a workflow."""
+    """Create or reconcile a Temporal schedule for a workflow.
+
+    When supplied, ``created_schedule_ids`` receives only IDs created by this
+    call, never IDs reconciled from an existing Temporal schedule.
+    """
     wf_id = workflow_id or f"{schedule_id}-scheduled"
 
     schedule = Schedule(
@@ -119,6 +124,8 @@ async def create_schedule(
             schedule_id,
             schedule,
         )
+        if created_schedule_ids is not None:
+            created_schedule_ids.append(schedule_id)
         logger.info("Created schedule: %s", schedule_id)
         return schedule_id
     except ScheduleAlreadyRunningError:

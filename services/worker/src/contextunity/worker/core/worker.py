@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
+from contextunity.worker.core.exceptions import WorkerValidationError
 from contextunity.worker.types import ActivityCallable, WorkflowClass
 from temporalio.client import Client
 from temporalio.worker import Worker
@@ -60,15 +62,15 @@ async def run_workers(
     selected_modules = frozenset(modules) if modules else None
     if modules:
         known = {m.name for m in registry.get_all_modules()}
-        for name in modules:
-            if name not in known:
-                logger.warning("Module %s not found", name)
+        unknown_modules = sorted(set(modules) - known)
+        if unknown_modules:
+            unknown_names = ", ".join(unknown_modules)
+            raise WorkerValidationError(f"Unknown worker module(s): {unknown_names}")
 
     queues = registry.get_queues()
 
     if not queues:
-        logger.error("No modules registered. Nothing to run.")
-        return
+        raise ConfigurationError("No enabled worker queues are registered")
 
     client = await get_temporal_client(temporal_host)
 
@@ -135,8 +137,7 @@ async def run_workers(
             logger.info("  Activities: %s", [a.__name__ for a in activities])
 
     if not workers:
-        logger.error("No workers created. Check module configuration.")
-        return
+        raise ConfigurationError("No workers were created from enabled worker modules")
 
     logger.info("--- Starting %d worker(s) ---", len(workers))
     # Mesh identity is gRPC "worker" only (no separate worker-temporal registration).

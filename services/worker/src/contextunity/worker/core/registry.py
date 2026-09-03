@@ -6,9 +6,11 @@ Modules are discovered from configured or built-in Python packages.
 
 from __future__ import annotations
 
+import importlib
 from dataclasses import dataclass, field
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.worker.types import ActivityCallable, WorkflowClass
 
 logger = get_contextunit_logger(__name__)
@@ -96,8 +98,6 @@ class WorkerRegistry:
         if self._discovered:
             return
 
-        self._discovered = True
-
         known_packages = [
             "contextunity.worker.jobs",
         ]
@@ -106,26 +106,17 @@ class WorkerRegistry:
 
         if env_modules := get_config().worker_modules:
             custom = [m.strip() for m in env_modules.split(",") if m.strip()]
-            known_packages = custom + known_packages
+            known_packages.extend(custom)
 
-        discovered_any = False
         for package in known_packages:
-            try:
-                import importlib
+            mod = importlib.import_module(package)
+            register_fn = getattr(mod, "register_all", None)
+            if not callable(register_fn):
+                raise ConfigurationError(f"Worker module {package!r} must define register_all")
+            _ = register_fn(self)
+            logger.info("Discovered modules from: %s", package)
 
-                mod = importlib.import_module(package)
-                register_fn = getattr(mod, "register_all", None)
-                if callable(register_fn):
-                    _ = register_fn(self)
-                    logger.info("Discovered modules from: %s", package)
-                    discovered_any = True
-            except ImportError:
-                continue
-
-        if not discovered_any:
-            logger.warning(
-                "No worker modules discovered. Register built-ins or set WORKER_MODULES.",
-            )
+        self._discovered = True
 
 
 _registry: WorkerRegistry | None = None

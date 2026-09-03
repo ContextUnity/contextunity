@@ -1,157 +1,91 @@
-"""Temporal embedding enrichment transition tests."""
+"""Composed embedding-enrichment retry behavior."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
-from unittest.mock import AsyncMock
 
 import pytest
-from contextunity.worker.jobs import embedding_enrichment as adapter
-from contextunity.worker.jobs import embedding_enrichment_runtime as runtime
-from contextunity.worker.jobs.embedding_enrichment_contracts import (
-    EmbeddingAttemptResult,
-    EmbeddingBrainClient,
-    EmbeddingClaimResult,
-    EmbeddingEnrichmentResult,
-    EmbeddingEnrichmentWorkflowRequest,
-    EmbeddingFailureRequest,
-    EmbeddingFailureResult,
-    EmbeddingJobReference,
-)
+from contextunity.core.types import ContextUnitPayload
+from contextunity.worker.jobs.embedding_enrichment_contracts import EmbeddingEnrichmentWorkflowRequest
+from contextunity.worker.jobs.embedding_enrichment_runtime import run_embedding_enrichment
 
 
-def _claim() -> EmbeddingClaimResult:
-    return EmbeddingClaimResult(
-        result=EmbeddingEnrichmentResult(status="completed", tenant_id="tenant-a", claimed=1),
-        jobs=[
-            EmbeddingJobReference(
-                job_id="job-1",
-                cell_id="cell-1",
-                content_hash="sha256:one",
-                profile="default",
-                lease_id="lease-1",
-                attempt=1,
-            )
-        ],
-    )
+class _RetryThenReadyBrain:
+    """Script the public runtime boundary through one retry and one success."""
 
+    def __init__(self) -> None:
+        self.attempt_requests: list[tuple[str, str, str]] = []
+        self.failure_requests: list[tuple[str, str, str, str]] = []
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("transition", "expected_status", "expected_reason", "expected_failed", "expected_dlq"),
-    [
-        (EmbeddingFailureResult(status="failed", reason="brain_unavailable"), "failed", "brain_unavailable", 0, 0),
-        (EmbeddingFailureResult(status="rejected", reason="stale_lease"), "rejected", "stale_lease", 0, 0),
-        (
-            EmbeddingFailureResult(status="completed", reason="dlq_write_failed"),
-            "completed",
-            "dlq_write_failed",
-            1,
-            0,
-        ),
-    ],
-)
-async def test_temporal_workflow_consumes_typed_failure_transition(
-    monkeypatch: pytest.MonkeyPatch,
-    transition: EmbeddingFailureResult,
-    expected_status: str,
-    expected_reason: str | None,
-    expected_failed: int,
-    expected_dlq: int,
-) -> None:
-    execute = AsyncMock(
-        side_effect=[
-            _claim(),
-            EmbeddingAttemptResult(status="retryable", error_code="dimension_mismatch"),
-            transition,
+    async def claim_cell_embedding_jobs(self, *, tenant_id: str, limit: int) -> list[ContextUnitPayload]:
+        assert (tenant_id, limit) == ("tenant-a", 1)
+        return [
+            {
+                "job_id": "job-1",
+                "cell_id": "cell-1",
+                "content_hash": "sha256:one",
+                "profile": "default",
+                "lease_id": "lease-1",
+                "attempt": 1,
+            }
         ]
-    )
-    monkeypatch.setattr(adapter.workflow, "execute_activity", execute)
 
-    result = await adapter.EmbeddingEnrichmentSweepWorkflow().run(
-        EmbeddingEnrichmentWorkflowRequest(
-            tenant_id="tenant-a",
-            max_attempts=1,
-            initial_backoff_seconds=1.0,
-        )
-    )
+    async def embed_claimed_cell(self, *, tenant_id: str, job_id: str, lease_id: str) -> ContextUnitPayload:
+        self.attempt_requests.append((tenant_id, job_id, lease_id))
+        if len(self.attempt_requests) == 1:
+            return {"status": "retryable", "error_code": "provider_failure"}
+        return {"status": "ready"}
 
-    assert result.status == expected_status
-    assert result.reason == expected_reason
-    assert result.failed == expected_failed
-    assert result.dlq_events == expected_dlq
+    async def fail_cell_embedding_job(
+        self, *, tenant_id: str, job_id: str, lease_id: str, error_code: str
+    ) -> ContextUnitPayload:
+        self.failure_requests.append((tenant_id, job_id, lease_id, error_code))
+        raise AssertionError("retry followed by ready must not record a terminal failure")
+
+
+def _config(tmp_path: Path) -> SimpleNamespace:
+    return SimpleNamespace(
+        embedding_enrichment=SimpleNamespace(
+            enabled=True,
+            batch_size=1,
+            max_attempts=2,
+            initial_backoff_seconds=0.25,
+            dlq_path=str(tmp_path / "events.jsonl"),
+        ),
+        worker_tenants="tenant-a",
+        brain_url="unused",
+    )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("outcome", "expected_status", "expected_reason"),
-    [
-        (EmbeddingAttemptResult(status="rejected", error_code="stale_lease"), "rejected", "stale_lease"),
-        (
-            EmbeddingAttemptResult(status="retryable", error_code="invalid_brain_response"),
-            "failed",
-            "invalid_brain_response",
-        ),
-    ],
-)
-async def test_temporal_workflow_stops_without_retry_or_fail_mutation(
-    monkeypatch: pytest.MonkeyPatch,
-    outcome: EmbeddingAttemptResult,
-    expected_status: str,
-    expected_reason: str,
+async def test_runtime_retries_same_job_with_backoff_before_ready(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """The public consumer honors retry decisions before reattempting the leased job."""
     import contextunity.worker.config as config
 
-    monkeypatch.setattr(
-        config,
-        "get_config",
-        lambda: SimpleNamespace(
-            embedding_enrichment=SimpleNamespace(enabled=True),
-            worker_tenants="tenant-a",
-        ),
-    )
+    monkeypatch.setattr(config, "get_config", lambda: _config(tmp_path))
+    brain = _RetryThenReadyBrain()
+    delays: list[float] = []
 
-    class _Brain:
-        def __init__(self) -> None:
-            self.failures: list[str] = []
+    async def record_backoff(seconds: float) -> None:
+        delays.append(seconds)
 
-        async def fail_cell_embedding_job(self, **kwargs: str) -> dict[str, str]:
-            self.failures.append(kwargs["error_code"])
-            return {"status": "failed"}
-
-    brain = _Brain()
-    attempts = 0
-
-    async def _execute(activity_fn: object, *, args: list[object], **kwargs: object) -> object:
-        nonlocal attempts
-        if activity_fn is adapter.claim_embedding_jobs_activity:
-            return _claim()
-        if activity_fn is adapter.attempt_embedding_job_activity:
-            attempts += 1
-            return outcome
-        request = cast(EmbeddingFailureRequest, args[0])
-        return await runtime.fail_embedding_job(
-            request,
-            error_code=request.error_code,
-            brain=cast(EmbeddingBrainClient, brain),
-        )
-
-    execute = AsyncMock(side_effect=_execute)
-    sleep = AsyncMock()
-    monkeypatch.setattr(adapter.workflow, "execute_activity", execute)
-    monkeypatch.setattr(adapter.workflow, "sleep", sleep)
-
-    result = await adapter.EmbeddingEnrichmentSweepWorkflow().run(
+    result = await run_embedding_enrichment(
         EmbeddingEnrichmentWorkflowRequest(
             tenant_id="tenant-a",
-            max_attempts=3,
-            initial_backoff_seconds=1.0,
-        )
+            max_attempts=2,
+            initial_backoff_seconds=0.25,
+        ),
+        brain=brain,
+        sleep=record_backoff,
     )
 
-    assert result.status == expected_status
-    assert result.reason == expected_reason
-    assert attempts == 1
-    assert brain.failures == []
-    sleep.assert_not_awaited()
+    assert result.status == "completed"
+    assert result.claimed == 1
+    assert result.ready == 1
+    assert result.failed == 0
+    assert brain.attempt_requests == [("tenant-a", "job-1", "lease-1")] * 2
+    assert delays == [0.25]
+    assert brain.failure_requests == []

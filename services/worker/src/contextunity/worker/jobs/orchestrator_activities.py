@@ -6,10 +6,15 @@ import logging
 from uuid import uuid4
 
 from contextunity.core.sdk import FederatedToolCallContext, ToolRegistry
-from contextunity.core.sdk.clients.router import RouterClient
 from contextunity.core.sdk.payload import normalize_tool_result
 from contextunity.core.sdk.types import ToolPayload, ToolResult
 from contextunity.core.types import ContextUnitPayload
+from contextunity.worker.config import get_config
+from contextunity.worker.core.brain_token import (
+    bound_worker_tenant,
+    create_router_client,
+    resolve_brain_project_id,
+)
 from temporalio import activity
 
 
@@ -21,13 +26,14 @@ async def execute_federated_tool(
 ) -> ToolResult:
     """Execute a registered tool inside the Worker runtime for one tenant."""
     activity_logger = logging.getLogger("temporal.activity")
-    activity_logger.info("Executing federated tool '%s' for tenant '%s'", tool_name, tenant_id)
+    bound_tenant = bound_worker_tenant(tenant_id)
+    activity_logger.info("Executing federated tool '%s' for tenant '%s'", tool_name, bound_tenant)
 
     auth_ctx = FederatedToolCallContext(
-        project_id=tenant_id,
+        project_id=resolve_brain_project_id(),
         tool_name=tool_name,
         request_id=str(uuid4())[:8],
-        caller_tenant=tenant_id,
+        caller_tenant=bound_tenant,
         user_id=None,
     )
 
@@ -48,16 +54,26 @@ async def execute_router_graph(
 ) -> ContextUnitPayload:
     """Execute a compiled Router graph for one tenant."""
     activity_logger = logging.getLogger("temporal.activity")
-    activity_logger.info("Executing router graph '%s' for tenant '%s'", graph_name, tenant_id)
+    bound_tenant = bound_worker_tenant(tenant_id)
+    activity_logger.info("Executing router graph '%s' for tenant '%s'", graph_name, bound_tenant)
 
-    router = RouterClient()
+    project_id = resolve_brain_project_id()
+    router = create_router_client(
+        host=get_config().router_url,
+        allowed_tenants=(bound_tenant,),
+    )
     try:
-        response = await router.execute_agent(graph_name=graph_name, payload=payload)
+        response = await router.execute_agent(
+            graph_name=f"project:{project_id}:{graph_name}",
+            payload=payload,
+        )
         activity_logger.info("Successfully executed graph '%s'", graph_name)
         return dict(response)
     except Exception as exc:
         activity_logger.error("Failed graph execution '%s': %s", graph_name, exc)
         raise
+    finally:
+        await router.close()
 
 
 __all__ = ["execute_federated_tool", "execute_router_graph"]

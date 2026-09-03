@@ -6,11 +6,14 @@ from typing import TYPE_CHECKING, override
 
 from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.types import ContextUnitPayload, is_object_dict
+from contextunity.worker.core.exceptions import WorkerValidationError
 from pydantic import BaseModel
 
 from .base import BaseTaskEngine
 
 if TYPE_CHECKING:
+    from contextunity.worker.jobs.workflow_dispatch import RegisteredWorkflowInvocation
+    from contextunity.worker.schedules import ScheduleConfig
     from temporalio.client import Client
 
 logger = get_contextunit_logger(__name__)
@@ -137,13 +140,12 @@ class TemporalEngine(BaseTaskEngine):
         tenant_id: str,
         schedules: list[ContextUnitPayload],
     ) -> int:
-        """Register schedules in Temporal."""
+        """Validate then register an all-or-error batch of Temporal schedules."""
         _ = project_id, tenant_id
-        client = await self._get_client()
         from contextunity.worker.jobs.workflow_dispatch import prepare_registered_workflow
-        from contextunity.worker.schedules import create_schedule, schedule_config_from_wire
+        from contextunity.worker.schedules import create_schedule, delete_schedule, schedule_config_from_wire
 
-        registered_count = 0
+        prepared_schedules: list[tuple[ScheduleConfig, RegisteredWorkflowInvocation]] = []
         for sched_data in schedules:
             try:
                 config = schedule_config_from_wire(sched_data)
@@ -152,6 +154,16 @@ class TemporalEngine(BaseTaskEngine):
                     list(config.args or []),
                     tenant_id=tenant_id,
                 )
+            except WorkerValidationError:
+                raise
+            except ValueError as exc:
+                raise WorkerValidationError("Invalid schedule configuration") from exc
+            prepared_schedules.append((config, invocation))
+
+        client = await self._get_client()
+        created_schedule_ids: list[str] = []
+        try:
+            for config, invocation in prepared_schedules:
                 schedule_id = f"{tenant_id}:{project_id}:{config.schedule_id}"
                 _ = await create_schedule(
                     client,
@@ -161,10 +173,20 @@ class TemporalEngine(BaseTaskEngine):
                     cron=config.cron,
                     args=[invocation.request.model_dump(mode="json")],
                     workflow_id=f"{tenant_id}:{project_id}:{config.schedule_id}-scheduled",
+                    created_schedule_ids=created_schedule_ids,
                 )
-                registered_count += 1
-            except Exception as exc:
-                sched_id = sched_data.get("id")
-                logger.error("Failed to register schedule %s: %s", sched_id, exc)
+        except Exception as primary_error:
+            cleanup_failed_ids: list[str] = []
+            for schedule_id in reversed(created_schedule_ids):
+                try:
+                    if not await delete_schedule(schedule_id, client=client):
+                        cleanup_failed_ids.append(schedule_id)
+                except Exception:
+                    cleanup_failed_ids.append(schedule_id)
+                    logger.exception("Failed to remove created schedule %s after batch failure", schedule_id)
+            if cleanup_failed_ids:
+                logger.error("Schedule rollback failed for: %s", ", ".join(cleanup_failed_ids))
+                primary_error.add_note(f"Schedule rollback failed for: {', '.join(cleanup_failed_ids)}")
+            raise
 
-        return registered_count
+        return len(prepared_schedules)

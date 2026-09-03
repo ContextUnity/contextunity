@@ -10,14 +10,20 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from contextunity.core.exceptions import ConfigurationError, SecurityError
-from contextunity.core.sdk import BrainClient
+from contextunity.core.sdk import BrainClient, RouterClient
 from contextunity.core.signing.protocols import AuthBackend
 from contextunity.core.tokens import get_brain_service_token as _get_brain_service_token
-from contextunity.worker.core.tenant_gate import ordered_worker_tenants
+from contextunity.worker.core.tenant_gate import (
+    is_reserved_worker_tenant,
+    ordered_worker_tenants,
+    worker_tenants,
+)
 
 __all__ = [
     "ensure_brain_signing_backend",
+    "bound_worker_tenant",
     "create_brain_client",
+    "create_router_client",
     "resolve_brain_project_id",
     "reset_brain_signing_backend",
 ]
@@ -94,6 +100,43 @@ def _tenant_scope(allowed_tenants: Iterable[str]) -> tuple[str, ...]:
     if not tenants:
         raise SecurityError("Worker Brain access requires an explicit tenant scope")
     return tenants
+
+
+def bound_worker_tenant(tenant_id: str) -> str:
+    """Return one requested tenant after configured Worker scope checks."""
+    requested = tenant_id.strip()
+    if not requested:
+        raise SecurityError("Worker orchestration requires a tenant id")
+
+    from contextunity.worker.config import get_config
+
+    allowed = worker_tenants(get_config().worker_tenants)
+    if not allowed:
+        raise SecurityError("Worker orchestration requires an explicit tenant scope")
+    if is_reserved_worker_tenant(requested, allow_documentation=False):
+        raise SecurityError("Worker orchestration rejects reserved tenants")
+    if requested not in allowed:
+        raise SecurityError("Worker orchestration tenant is outside configured scope")
+    return requested
+
+
+def create_router_client(*, host: str, allowed_tenants: Iterable[str]) -> RouterClient:
+    """Create a Router client with the Worker-owned identity and tenant scope."""
+    tenants = _tenant_scope(allowed_tenants)
+    backend = ensure_brain_signing_backend()
+    from contextunity.core.tokens import ProjectBound
+
+    project_id = resolve_brain_project_id()
+    token = (
+        None
+        if backend.algorithm == "session_token"
+        else _get_brain_service_token(
+            "worker",
+            allowed_tenants=tenants,
+            project_binding=ProjectBound(project_id),
+        )
+    )
+    return RouterClient(host=host, token=token, auth_backend=backend)
 
 
 def create_brain_client(*, host: str, allowed_tenants: Iterable[str]) -> BrainClient:
