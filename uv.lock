@@ -1055,7 +1055,7 @@ requires-dist = [
     { name = "django-oscar", specifier = ">=3.2.0" },
     { name = "django-storages", extras = ["s3"], specifier = ">=1.14.0" },
     { name = "fastmcp", specifier = ">=2.14.5" },
-    { name = "grid-view-spec", specifier = ">=2.0.0" },
+    { name = "grid-view-spec", specifier = ">=2.0.4" },
     { name = "grpcio", specifier = ">=1.62.0" },
     { name = "huey", specifier = ">=2.5.0" },
     { name = "lxml", specifier = ">=5.1.0" },
@@ -2805,14 +2805,14 @@ wheels = [
 
 [[package]]
 name = "grid-view-spec"
-version = "2.0.0"
+version = "2.0.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jinja2" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d5/fe/bb53f8e36c702c0e4abd3c67e684e684056b793ccca49408350fc2c80552/grid_view_spec-2.0.0.tar.gz", hash = "sha256:095727806253422d79d10fb98c690b06c72851e00a3892cc4639bc3a10ee4af6", size = 759838, upload-time = "2026-06-24T10:37:01.143Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1b/9c/e00bcbb07dbe6fe979960566c3589f12f7c3a0c62a8c4887b2f6cc59e712/grid_view_spec-2.0.4.tar.gz", hash = "sha256:b57c3ca4cf7cc335899fc69dcdb8658b3db0c3469a451c8fbedc48ca2f448462", size = 782405, upload-time = "2026-09-03T10:33:27.228Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/41/f2/cc6048fa7ef237a548011874e09d8239d34d2d4e74ce616a692dd96973a0/grid_view_spec-2.0.0-py3-none-any.whl", hash = "sha256:368bb0bd19192be309347fb071ead0ca34f09892eb1c2d3c6a87d386d291f0be", size = 788106, upload-time = "2026-06-24T10:36:59.658Z" },
+    { url = "https://files.pythonhosted.org/packages/64/b2/e944bb54682993ae8459d684acf2cad03da43ebaf1cc614b20613b211570/grid_view_spec-2.0.4-py3-none-any.whl", hash = "sha256:f40a851040d869654fa8cf0f54cca7edbb52c57298e79717d3d063f013560196", size = 806966, upload-time = "2026-09-03T10:33:25.683Z" },
 ]
 
 [package.optional-dependencies]
