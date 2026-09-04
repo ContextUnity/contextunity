@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import pytest
 from contextunity.core import ContextToken, TokenBuilder
+from contextunity.core.sdk.payload import get_bool, get_str
 
-pytestmark = pytest.mark.inproc
+pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
 
 @pytest.fixture
@@ -25,20 +26,22 @@ async def test_gate_off_rejects_without_job(brain_grpc_addr: str, write_token: C
     from contextunity.core.sdk import BrainClient
 
     client = BrainClient(host=brain_grpc_addr, token=write_token)
-    cell = await client.upsert_cell(
-        tenant_id="test-project",
-        cell_kind="document",
-        content="accepted first",
-        source_type="manual",
-    )
-    result = await client.enqueue_cell_embedding(
-        tenant_id="test-project",
-        cell_id=str(cell["id"]),
-        content_hash=str(cell["content_hash"]),
-    )
-    assert result["status"] == "rejected"
-    assert result["reason_code"] == "embedding_disabled"
-    await client.channel.close()
+    try:
+        cell = await client.upsert_cell(
+            tenant_id="test-project",
+            cell_kind="document",
+            content="accepted first",
+            source_type="manual",
+        )
+        result = await client.enqueue_cell_embedding(
+            tenant_id="test-project",
+            cell_id=get_str(cell, "id"),
+            content_hash=get_str(cell, "content_hash"),
+        )
+        assert get_str(result, "status") == "rejected"
+        assert get_str(result, "reason_code") == "embedding_disabled"
+    finally:
+        await client.channel.close()
 
 
 @pytest.mark.asyncio
@@ -53,26 +56,28 @@ async def test_acceptance_is_idempotent_and_claimable(
 
     monkeypatch.setattr(get_core_config().embedding_enrichment, "enabled", True)
     client = BrainClient(host=brain_grpc_addr, token=write_token)
-    cell = await client.upsert_cell(
-        tenant_id="test-project",
-        cell_kind="document",
-        content="accepted once",
-        source_type="manual",
-    )
-    first = await client.enqueue_cell_embedding(
-        tenant_id="test-project",
-        cell_id=str(cell["id"]),
-        content_hash=str(cell["content_hash"]),
-    )
-    second = await client.enqueue_cell_embedding(
-        tenant_id="test-project",
-        cell_id=str(cell["id"]),
-        content_hash=str(cell["content_hash"]),
-    )
-    assert first["accepted"] is True
-    assert second["accepted"] is False
-    jobs = await client.claim_cell_embedding_jobs(tenant_id="test-project", limit=1)
-    job = next(iter(jobs), None)
-    assert job is not None
-    assert job["job_id"] == first["job_id"]
-    await client.channel.close()
+    try:
+        cell = await client.upsert_cell(
+            tenant_id="test-project",
+            cell_kind="document",
+            content="accepted once",
+            source_type="manual",
+        )
+        first = await client.enqueue_cell_embedding(
+            tenant_id="test-project",
+            cell_id=get_str(cell, "id"),
+            content_hash=get_str(cell, "content_hash"),
+        )
+        second = await client.enqueue_cell_embedding(
+            tenant_id="test-project",
+            cell_id=get_str(cell, "id"),
+            content_hash=get_str(cell, "content_hash"),
+        )
+        assert get_bool(first, "accepted") is True
+        assert get_bool(second, "accepted") is False
+        jobs = await client.claim_cell_embedding_jobs(tenant_id="test-project", limit=1)
+        job = next(iter(jobs), None)
+        assert job is not None
+        assert get_str(job, "job_id") == get_str(first, "job_id")
+    finally:
+        await client.channel.close()

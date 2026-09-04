@@ -20,7 +20,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from contextunity.core.types import JsonDict
+from contextunity.core.types import JsonArray, JsonDict
 
 SEED = 42
 
@@ -289,16 +289,16 @@ def build_phase2_fixture_set(
     return {
         "seed": seed,
         "generated_by": "tests.fixtures.phase2.generate_synapses_seed",
-        "tenants": list(TENANTS),
+        "tenants": JsonArray(TENANTS),
         "counts": {
             "synapses_per_tenant": synapses_per_tenant,
             "conversation_records_per_tenant": conversation_records_per_tenant,
             "cells_per_tenant": cells_per_tenant,
         },
-        "synapses": synapses,
-        "conversation_records": conversation_records,
-        "cells": cells,
-        "reference_fixtures": generate_reference_fixtures(rng),
+        "synapses": JsonArray(synapses),
+        "conversation_records": JsonArray(conversation_records),
+        "cells": JsonArray(cells),
+        "reference_fixtures": JsonArray(generate_reference_fixtures(rng)),
     }
 
 

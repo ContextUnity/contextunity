@@ -34,8 +34,9 @@ from contextunity.core.braincell_identity import (
     BrainCellIdentityInput,
     canonical_braincell_content_hash,
 )
+from contextunity.core.narrowing import json_dict_list_as_json
 from contextunity.core.parsing import json_loads
-from contextunity.core.types import JsonDict, JsonValue, is_json_dict
+from contextunity.core.types import JsonArray, JsonDict, JsonValue, is_json_dict
 
 SEED = 43
 
@@ -95,29 +96,28 @@ def _braincell_content_hash(
 
 
 def generate_conversations(tenant_id: str, count: int, rng: random.Random) -> list[JsonDict]:
-    sessions = []
+    sessions: list[JsonDict] = []
     for i in range(count):
         sid = _deterministic_uuid(f"{tenant_id}.conv", i)
-        msgs = [
+        messages: JsonArray = [
             {"role": "user", "content": f"I prefer {tenant_id} fact {i % 5} for feature {i}."},
             {"role": "assistant", "content": f"Response with fact {i % 5}."},
         ]
         if i % 3 == 0:
-            msgs.append({"role": "user", "content": "Also my email is test@example.com"})
-        sessions.append(
-            {
-                "id": sid,
-                "tenant_id": tenant_id,
-                "messages": msgs,
-                "graph_run_id": _deterministic_uuid(f"{tenant_id}.run", i),
-                "timestamp": BASE_TIMESTAMP.isoformat(),
-                "metadata": {"phase": 3, "seed": SEED, "index": i},
-            }
-        )
+            messages.append({"role": "user", "content": "Also my email is test@example.com"})
+        session: JsonDict = {
+            "id": sid,
+            "tenant_id": tenant_id,
+            "messages": messages,
+            "graph_run_id": _deterministic_uuid(f"{tenant_id}.run", i),
+            "timestamp": BASE_TIMESTAMP.isoformat(),
+            "metadata": {"phase": 3, "seed": SEED, "index": i},
+        }
+        sessions.append(session)
     return sessions
 
 
-def generate_documentation_sources() -> dict[str, str]:
+def generate_documentation_sources() -> JsonDict:
     return {
         "demo.proto": 'syntax = "proto3";\n\nservice DemoService {\n  rpc Ping(PingRequest) returns (PingResponse);\n}\n\nmessage PingRequest {\n  string id = 1;\n}\n\nmessage PingResponse {\n  bool success = 1;\n}',
         "sample_config.yml": "feature:\n  enabled: true\n  phase: 3\n",
@@ -126,7 +126,7 @@ def generate_documentation_sources() -> dict[str, str]:
 
 
 def generate_braincells(tenant_id: str, count: int, rng: random.Random) -> list[JsonDict]:
-    cells = []
+    cells: list[JsonDict] = []
     cell_kinds = ["fact", "preference", "entity", "summary"]
     source_types = ["auto_extract", "manual", "documentation"]
     for i in range(count):
@@ -134,25 +134,24 @@ def generate_braincells(tenant_id: str, count: int, rng: random.Random) -> list[
         content = f"Deterministic {cell_kinds[i % len(cell_kinds)]} {i} for {tenant_id}"
         cell_kind = cell_kinds[i % len(cell_kinds)]
         source_type = source_types[i % len(source_types)]
-        cells.append(
-            {
-                "id": cid,
-                "tenant_id": tenant_id,
-                "cell_kind": cell_kind,
-                "content": content,
-                "metadata": {"phase": 3, "seed": SEED, "index": i},
-                "source_type": source_type,
-                "content_hash": _braincell_content_hash(
-                    tenant_id=tenant_id,
-                    cell_kind=cell_kind,
-                    source_type=source_type,
-                    content=content,
-                ),
-                "scope_path": f"{tenant_id}.phase3",
-                "confidence": 0.5 + (i % 5) * 0.1,
-                "visibility": "tenant",
-            }
-        )
+        cell: JsonDict = {
+            "id": cid,
+            "tenant_id": tenant_id,
+            "cell_kind": cell_kind,
+            "content": content,
+            "metadata": {"phase": 3, "seed": SEED, "index": i},
+            "source_type": source_type,
+            "content_hash": _braincell_content_hash(
+                tenant_id=tenant_id,
+                cell_kind=cell_kind,
+                source_type=source_type,
+                content=content,
+            ),
+            "scope_path": f"{tenant_id}.phase3",
+            "confidence": 0.5 + (i % 5) * 0.1,
+            "visibility": "tenant",
+        }
+        cells.append(cell)
     return cells
 
 
@@ -160,11 +159,11 @@ def generate_embedding_enrichment(
     count: int = 20, cells_per_tenant: int = COMMITTED_CELLS_PER_TENANT
 ) -> list[JsonDict]:
     states = ["pending", "ready", "failed", "skipped"]
-    items = []
+    items: list[JsonDict] = []
     for i in range(count):
         status = states[i % len(states)]
         tenant_id = TENANTS[i % len(TENANTS)]
-        item = {
+        item: JsonDict = {
             "id": _deterministic_uuid("emb", i),
             "cell_id": _deterministic_uuid(f"{tenant_id}.cell", i % cells_per_tenant),
             "tenant_id": tenant_id,
@@ -191,85 +190,85 @@ def generate_embedding_enrichment(
 
 
 def generate_federated_bindings() -> list[JsonDict]:
-    return [
-        {
-            "conversation_id": _deterministic_uuid("commerce-pim.conv", 1),
-            "conversation_record_id": _deterministic_uuid("commerce-pim.conversation_record", 1),
-            "graph_id": "commerce_enrichment",
-            "graph_run_id": _deterministic_uuid("commerce-pim.run", 1),
-            "node_id": "export_products",
-            "binding": "federated:search",
-            "graph_scoped": True,
-            "success": True,
-            "tool_result": {"status": "ok", "duration_ms": 42},
-            "metadata": {"phase": 3, "tenant_id": "commerce-pim"},
+    successful_binding: JsonDict = {
+        "conversation_id": _deterministic_uuid("commerce-pim.conv", 1),
+        "conversation_record_id": _deterministic_uuid("commerce-pim.conversation_record", 1),
+        "graph_id": "commerce_enrichment",
+        "graph_run_id": _deterministic_uuid("commerce-pim.run", 1),
+        "node_id": "export_products",
+        "binding": "federated:search",
+        "graph_scoped": True,
+        "success": True,
+        "tool_result": {"status": "ok", "duration_ms": 42},
+        "metadata": {"phase": 3, "tenant_id": "commerce-pim"},
+    }
+    failed_binding: JsonDict = {
+        "conversation_id": _deterministic_uuid("contextmed.conv", 2),
+        "conversation_record_id": _deterministic_uuid("contextmed.conversation_record", 2),
+        "graph_id": "clinical_retrieval",
+        "graph_run_id": _deterministic_uuid("contextmed.run", 2),
+        "node_id": "medical_sql",
+        "binding": "federated:tool",
+        "graph_scoped": True,
+        "success": False,
+        "fault": "federated_fault",
+        "tool_result": {
+            "status": "error",
+            "error_code": "federated.timeout",
+            "retryable": True,
+            "duration_ms": 5000,
         },
-        {
-            "conversation_id": _deterministic_uuid("contextmed.conv", 2),
-            "conversation_record_id": _deterministic_uuid("contextmed.conversation_record", 2),
-            "graph_id": "clinical_retrieval",
-            "graph_run_id": _deterministic_uuid("contextmed.run", 2),
-            "node_id": "medical_sql",
-            "binding": "federated:tool",
-            "graph_scoped": True,
-            "success": False,
-            "fault": "federated_fault",
-            "tool_result": {
-                "status": "error",
-                "error_code": "federated.timeout",
-                "retryable": True,
-                "duration_ms": 5000,
-            },
-            "metadata": {"phase": 3, "tenant_id": "contextmed"},
-        },
-    ]
+        "metadata": {"phase": 3, "tenant_id": "contextmed"},
+    }
+    return [successful_binding, failed_binding]
 
 
 def generate_conversation_records(tenant_id: str, count: int = 12) -> list[JsonDict]:
-    conversation_records = []
+    conversation_records: list[JsonDict] = []
     for i in range(count):
         old = i >= count // 2
         content = f"{'Old' if old else 'Recent'} conversation record {i} for {tenant_id}"
         idempotency_key = f"phase3:{tenant_id}:{i}"
-        conversation_records.append(
-            {
-                "record_id": _deterministic_uuid(f"{tenant_id}.conversation_record", i),
-                "tenant_id": tenant_id,
-                "user_id": f"user-{i % 3}",
-                "session_id": _deterministic_uuid(f"{tenant_id}.session", i % 4),
-                "role": "user" if i % 2 == 0 else "assistant",
-                "kind": "message",
-                "graph_run_id": _deterministic_uuid(f"{tenant_id}.run", i),
-                "age_bucket": "old" if old else "recent",
-                "source_hash": _content_hash(f"conversation_record:{tenant_id}:{i}"),
-                "content": content,
-                "content_hash": _content_hash(content),
-                "metadata_version": 1,
-                "idempotency_key": idempotency_key,
-                "metadata": {"phase": 3, "seed": SEED, "index": i},
-                "created_at": (BASE_TIMESTAMP - timedelta(days=60 if old else 1)).isoformat(),
-            }
-        )
+        conversation_record: JsonDict = {
+            "record_id": _deterministic_uuid(f"{tenant_id}.conversation_record", i),
+            "tenant_id": tenant_id,
+            "user_id": f"user-{i % 3}",
+            "session_id": _deterministic_uuid(f"{tenant_id}.session", i % 4),
+            "role": "user" if i % 2 == 0 else "assistant",
+            "kind": "message",
+            "graph_run_id": _deterministic_uuid(f"{tenant_id}.run", i),
+            "age_bucket": "old" if old else "recent",
+            "source_hash": _content_hash(f"conversation_record:{tenant_id}:{i}"),
+            "content": content,
+            "content_hash": _content_hash(content),
+            "metadata_version": 1,
+            "idempotency_key": idempotency_key,
+            "metadata": {"phase": 3, "seed": SEED, "index": i},
+            "created_at": (BASE_TIMESTAMP - timedelta(days=60 if old else 1)).isoformat(),
+        }
+        conversation_records.append(conversation_record)
     return conversation_records
 
 
 def generate_tenants() -> list[JsonDict]:
-    return [
-        {
+    tenants: list[JsonDict] = []
+    for tenant_id in TENANTS:
+        tenant: JsonDict = {
             "tenant_id": tenant_id,
             "kind": "system" if tenant_id.startswith("_") else "project",
             "docs_authority": tenant_id == "_test",
             "metadata": {"phase": 3, "seed": SEED},
         }
-        for tenant_id in TENANTS
-    ] + [
+        tenants.append(tenant)
+    tenants.append(
         {
             "tenant_id": "_doc",
             "kind": "documentation",
             "docs_authority": True,
             "metadata": {"phase": 3, "seed": SEED},
         }
-    ]
+    )
+    return tenants
 
 
 def generate_faults() -> list[JsonDict]:
@@ -378,9 +377,9 @@ def build_phase3_fixture_set(
     )
     cell_count = cells_per_tenant or (COMMITTED_CELLS_PER_TENANT if small else SCALE_CELLS_TOTAL // len(TENANTS))
 
-    conversations: dict[str, JsonValue] = {}
-    braincells: dict[str, JsonValue] = {}
-    conversation_records: dict[str, JsonValue] = {}
+    conversations: JsonDict = {}
+    braincells: JsonDict = {}
+    conversation_records: JsonDict = {}
     data: JsonDict = {
         "seed": seed,
         "profile": profile or ("golden" if small else "scale"),
@@ -388,18 +387,18 @@ def build_phase3_fixture_set(
         "conversations": conversations,
         "documentation_sources": generate_documentation_sources(),
         "braincells": braincells,
-        "embedding_enrichment": generate_embedding_enrichment(cells_per_tenant=cell_count),
-        "federated_bindings": generate_federated_bindings(),
+        "embedding_enrichment": json_dict_list_as_json(generate_embedding_enrichment(cells_per_tenant=cell_count)),
+        "federated_bindings": json_dict_list_as_json(generate_federated_bindings()),
         "models_yml": generate_models_yml(),
         "conversation_records": conversation_records,
-        "tenants": generate_tenants(),
-        "faults": generate_faults(),
+        "tenants": json_dict_list_as_json(generate_tenants()),
+        "faults": json_dict_list_as_json(generate_faults()),
     }
 
     for tenant in TENANTS:
-        conversations[tenant] = generate_conversations(tenant, conv_count, rng)
-        braincells[tenant] = generate_braincells(tenant, cell_count, rng)
-        conversation_records[tenant] = generate_conversation_records(tenant)
+        conversations[tenant] = json_dict_list_as_json(generate_conversations(tenant, conv_count, rng))
+        braincells[tenant] = json_dict_list_as_json(generate_braincells(tenant, cell_count, rng))
+        conversation_records[tenant] = json_dict_list_as_json(generate_conversation_records(tenant))
 
     return data
 
@@ -533,6 +532,8 @@ def write_phase3_fixture_profile(profile: str) -> Path:
     if not isinstance(docs, dict):
         raise ValueError("documentation_sources must be a mapping")
     for name, content in docs.items():
+        if not isinstance(content, str):
+            raise ValueError(f"documentation_sources/{name} must be text")
         (docs_dir / name).write_text(content)
     manifest = build_fixture_manifest(profile, output_dir, out)
     (output_dir / "fixtures_manifest_seed_43.json").write_text(_json_text(manifest, committed=True))

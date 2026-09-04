@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Literal, TypeAlias
+from typing import Annotated, Generic, Literal, Self, TypeAlias, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
@@ -231,10 +231,14 @@ class MemorySourceReferenceInput(CommonInput):
     documentation_authority: bool
 
 
-class ScenarioBase(ClosedModel):
-    direction: Direction
+DirectionT = TypeVar("DirectionT", bound=Direction)
+InputT = TypeVar("InputT", bound=CommonInput)
+
+
+class ScenarioBase(ClosedModel, Generic[DirectionT, InputT]):
+    direction: DirectionT
     expected: ExpectedOutcome
-    input: CommonInput
+    input: InputT
     key: SafeToken
     scenario_id: UuidText
     tenant_id: TenantId
@@ -243,7 +247,7 @@ class ScenarioBase(ClosedModel):
     internal_platform_test: Literal[True] | None = None
 
     @model_validator(mode="after")
-    def validate_invariants(self) -> ScenarioBase:
+    def validate_invariants(self) -> Self:
         direction = self.direction
         if self.key != f"{direction}.{self.variant}":
             raise ValueError("scenario key must be derived from direction and variant")
@@ -282,59 +286,48 @@ class ScenarioBase(ClosedModel):
         return self
 
 
-class BrainReadPressureScenario(ScenarioBase):
-    direction: Literal["brain_read_pressure"]
-    input: BrainReadPressureInput
+class BrainReadPressureScenario(ScenarioBase[Literal["brain_read_pressure"], BrainReadPressureInput]):
+    """Scenario with bounded tenant-memory read pressure."""
 
 
-class ConversationSynthesisScenario(ScenarioBase):
-    direction: Literal["conversation_synthesis"]
-    input: ConversationSynthesisInput
+class ConversationSynthesisScenario(ScenarioBase[Literal["conversation_synthesis"], ConversationSynthesisInput]):
+    """Scenario with typed conversation synthesis input."""
 
 
-class DagCoordinationScenario(ScenarioBase):
-    direction: Literal["dag_coordination"]
-    input: DagCoordinationInput
+class DagCoordinationScenario(ScenarioBase[Literal["dag_coordination"], DagCoordinationInput]):
+    """Scenario with deterministic DAG coordination input."""
 
 
-class ExecutionIdentityScenario(ScenarioBase):
-    direction: Literal["execution_identity"]
-    input: ExecutionIdentityInput
+class ExecutionIdentityScenario(ScenarioBase[Literal["execution_identity"], ExecutionIdentityInput]):
+    """Scenario with execution-identity input."""
 
 
-class FaultRecoveryScenario(ScenarioBase):
-    direction: Literal["fault_recovery"]
-    input: FaultRecoveryInput
+class FaultRecoveryScenario(ScenarioBase[Literal["fault_recovery"], FaultRecoveryInput]):
+    """Scenario with bounded fault-recovery input."""
 
 
-class FaultSpoolScenario(ScenarioBase):
-    direction: Literal["fault_spool"]
-    input: FaultSpoolInput
+class FaultSpoolScenario(ScenarioBase[Literal["fault_spool"], FaultSpoolInput]):
+    """Scenario with durable fault-spool input."""
 
 
-class MemorySourceReferenceScenario(ScenarioBase):
-    direction: Literal["memory_source_reference"]
-    input: MemorySourceReferenceInput
+class MemorySourceReferenceScenario(ScenarioBase[Literal["memory_source_reference"], MemorySourceReferenceInput]):
+    """Scenario with an attributed memory-source reference."""
 
 
-class ModelInvocationScenario(ScenarioBase):
-    direction: Literal["model_invocation"]
-    input: ModelInvocationInput
+class ModelInvocationScenario(ScenarioBase[Literal["model_invocation"], ModelInvocationInput]):
+    """Scenario with bounded model-invocation input."""
 
 
-class TerminalOutcomeScenario(ScenarioBase):
-    direction: Literal["terminal_outcome"]
-    input: TerminalOutcomeInput
+class TerminalOutcomeScenario(ScenarioBase[Literal["terminal_outcome"], TerminalOutcomeInput]):
+    """Scenario with observed terminal-outcome input."""
 
 
-class ToolEffectScenario(ScenarioBase):
-    direction: Literal["tool_effect"]
-    input: ToolEffectInput
+class ToolEffectScenario(ScenarioBase[Literal["tool_effect"], ToolEffectInput]):
+    """Scenario with replay-safe tool-effect input."""
 
 
-class UdbExposureScenario(ScenarioBase):
-    direction: Literal["udb_exposure"]
-    input: UdbExposureInput
+class UdbExposureScenario(ScenarioBase[Literal["udb_exposure"], UdbExposureInput]):
+    """Scenario with typed UDB exposure input."""
 
 
 _Phase4ScenarioUnion: TypeAlias = (

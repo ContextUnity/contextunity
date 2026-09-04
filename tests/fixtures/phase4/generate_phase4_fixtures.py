@@ -14,40 +14,17 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from contextunity.core.types import JsonDict, JsonValue
+from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 
 if __package__:
-    from . import FIXTURE_DIR, MANIFEST_FILE, MANIFEST_SCHEMA, SCENARIOS_FILE, SCHEMA, SEED
+    from .models import DIRECTIONS, MANIFEST_SCHEMA, SCHEMA, SEED, VARIANTS
 else:
-    from models import MANIFEST_SCHEMA, SCHEMA, SEED
+    from models import DIRECTIONS, MANIFEST_SCHEMA, SCHEMA, SEED, VARIANTS
 
-    FIXTURE_DIR = Path(__file__).parent
-    MANIFEST_FILE = "fixtures_manifest_seed_44.json"
-    SCENARIOS_FILE = "scenarios_seed_44.json"
+FIXTURE_DIR = Path(__file__).parent
+MANIFEST_FILE = "fixtures_manifest_seed_44.json"
+SCENARIOS_FILE = "scenarios_seed_44.json"
 
-DIRECTIONS = (
-    "brain_read_pressure",
-    "conversation_synthesis",
-    "dag_coordination",
-    "execution_identity",
-    "fault_recovery",
-    "fault_spool",
-    "memory_source_reference",
-    "model_invocation",
-    "terminal_outcome",
-    "tool_effect",
-    "udb_exposure",
-)
-VARIANTS = (
-    "cancel",
-    "conflict",
-    "dependency_failure",
-    "duplicate",
-    "failure",
-    "gate_off",
-    "success",
-    "tenant_security",
-)
 TENANTS = ("acme_backend", "commerce-pim", "contextmed", "_doc", "_test")
 
 
@@ -300,14 +277,23 @@ def _scenario(direction: str, variant: str, *, seed: int, index: int) -> JsonDic
     return row
 
 
+def _scenario_key(value: JsonValue) -> str:
+    if not is_json_dict(value):
+        raise ValueError("generated Phase 4 scenario has no string key")
+    key = value.get("key")
+    if not isinstance(key, str):
+        raise ValueError("generated Phase 4 scenario has no string key")
+    return key
+
+
 def build_phase4_corpus(seed: int = SEED) -> JsonDict:
     """Build the owner-neutral corpus in memory without filesystem or env access."""
-    rows = [
+    rows: list[JsonValue] = [
         _scenario(direction, variant, seed=seed, index=direction_index)
         for direction_index, direction in enumerate(DIRECTIONS)
         for variant in VARIANTS
     ]
-    rows.sort(key=lambda row: str(row["key"]))
+    rows.sort(key=_scenario_key)
     return {"schema": SCHEMA, "seed": seed, "scenarios": rows}
 
 
@@ -323,6 +309,8 @@ def _counts(corpus: JsonDict) -> JsonDict:
             if not isinstance(row, dict) or not isinstance(row.get(field), str):
                 raise ValueError(f"generated Phase 4 scenario has invalid {field}")
             label = row[field]
+            if not isinstance(label, str):
+                raise ValueError(f"generated Phase 4 scenario has invalid {field}")
             current = values.get(label, 0)
             if isinstance(current, bool) or not isinstance(current, int):
                 raise ValueError(f"generated Phase 4 count is invalid for {field}.{label}")

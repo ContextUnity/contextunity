@@ -1,106 +1,93 @@
-"""In-process Router platform tool: real PlatformToolRegistry dispatch ->
-real BrainClient -> real in-process ContextBrain gRPC. No mocks.
-
-Goes through ``make_platform_node()`` — the exact factory the graph compiler
-uses — rather than calling ``BrainClient`` directly, so a scope-family
-mismatch between the Router's tool registration and Brain's own permission
-map is caught instead of silently passing.
-"""
+"""In-process Router platform tools: make_platform_node → BrainClient → grpc.aio Brain."""
 
 from __future__ import annotations
 
 import pytest
-from contextunity.core import ContextToken
+from contextunity.core import ContextToken, TokenBuilder
+from contextunity.core.config import get_core_config
+from contextunity.core.exceptions import SecurityError
+from contextunity.core.sdk.payload import get_dict, get_dict_list, get_str
+from contextunity.core.types import JsonValue, is_object_dict
+from contextunity.router.cortex.compiler.node_executors.platform import make_platform_node
+from contextunity.router.cortex.compiler.types import CompilerNodeSpec, ProjectManifest
+from contextunity.router.cortex.types.state import is_graph_state
+from langchain_core.runnables import RunnableConfig
 
 pytestmark = pytest.mark.inproc
 
+_EMPTY_MANIFEST: ProjectManifest = {}
+_EMPTY_CONFIG: RunnableConfig = {}
+_EMPTY_CTX: dict[str, JsonValue] = {}
 
-def _write_node_spec(scope_path: str) -> dict:
+
+def _write_node_spec(scope_path: str) -> CompilerNodeSpec:
     return {
         "name": "write_intermediate",
         "tool_binding": "platform:brain_blackboard_write",
         "tool_name": "brain_blackboard_write",
         "tool_kind": "platform",
         "config": {"tool_config": {"scope_path": scope_path}},
-        "meta": {"handler": "brain_blackboard_write", "source": "platform_registry"},
+        "meta": {"source": "platform_registry", "tool_kind": "platform"},
     }
 
 
-def _read_node_spec(ids: list[str]) -> dict:
+def _read_node_spec(ids: list[str]) -> CompilerNodeSpec:
     return {
         "name": "read_intermediate",
         "tool_binding": "platform:brain_blackboard_read",
         "tool_name": "brain_blackboard_read",
         "tool_kind": "platform",
         "config": {"tool_config": {"ids": ids}},
-        "meta": {"handler": "brain_blackboard_read", "source": "platform_registry"},
+        "meta": {"source": "platform_registry", "tool_kind": "platform"},
+    }
+
+
+def _tool_state(*, tenant_id: str, token: ContextToken) -> dict[str, object]:
+    return {
+        "tenant_id": tenant_id,
+        "messages": [],
+        "__token__": token,
+        "metadata": {"project_id": "test_project"},
     }
 
 
 @pytest.mark.asyncio
 async def test_platform_tool_write_then_read_roundtrip(
     brain_grpc_addr: str, memory_token: ContextToken, monkeypatch: pytest.MonkeyPatch
-):
-    from contextunity.core.config import get_core_config
-    from contextunity.router.cortex.compiler.node_executors.platform import make_platform_node
-
-    # get_core_config() is a cached singleton, already instantiated by the
-    # autouse inproc_auth_env fixture before this test body runs — setting
-    # CU_BRAIN_GRPC_URL via monkeypatch.setenv() here would have no effect
-    # since the config won't re-read the environment. Patch the attribute
-    # on the live singleton directly (same pattern inproc_auth_env itself
-    # uses for shield_url).
+) -> None:
     monkeypatch.setattr(get_core_config(), "brain_url", brain_grpc_addr)
+    state = _tool_state(tenant_id="tenant-a", token=memory_token)
+    assert is_graph_state(state)
 
-    state = {
-        "tenant_id": "tenant-a",
-        "messages": [],
-        "__token__": memory_token,
-        "metadata": {"project_id": "test_project"},
-    }
+    write_update = await make_platform_node(_write_node_spec("tenantA.platform.step1"), _EMPTY_MANIFEST)(
+        state, _EMPTY_CONFIG
+    )
+    assert is_object_dict(write_update)
+    written = get_dict(write_update, "final_output")
+    record_id = get_str(written, "id")
+    assert record_id
+    assert get_str(written, "scope_path") == "tenantA.platform.step1"
 
-    write_node = make_platform_node(_write_node_spec("tenantA.platform.step1"), {})
-    write_update = await write_node(state, {})
-    written = write_update.get("final_output")
-    assert isinstance(written, dict)
-    assert written.get("id")
-    assert written.get("scope_path") == "tenantA.platform.step1"
-
-    read_node = make_platform_node(_read_node_spec([str(written["id"])]), {})
-    read_update = await read_node(state, {})
-    read_result = read_update.get("final_output")
-    assert isinstance(read_result, dict)
-    records = read_result.get("records")
-    assert isinstance(records, list)
+    read_update = await make_platform_node(_read_node_spec([record_id]), _EMPTY_MANIFEST)(state, _EMPTY_CONFIG)
+    assert is_object_dict(read_update)
+    records = get_dict_list(get_dict(read_update, "final_output"), "records")
     assert len(records) == 1
-    assert records[0]["id"] == written["id"]
+    assert get_str(records[0], "id") == record_id
 
 
 @pytest.mark.asyncio
 async def test_platform_tool_rejects_wrong_scope_family(
-    brain_grpc_addr: str, token_builder, monkeypatch: pytest.MonkeyPatch
-):
-    """A brain:write/brain:read-only token must NOT satisfy the Blackboard
-    tools — they require memory:write/memory:read."""
-    from contextunity.core.config import get_core_config
-    from contextunity.core.exceptions import SecurityError
-    from contextunity.router.cortex.compiler.node_executors.platform import make_platform_node
-
+    brain_grpc_addr: str, token_builder: TokenBuilder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(get_core_config(), "brain_url", brain_grpc_addr)
-
     brain_only_token = token_builder.mint_root(
-        user_ctx={},
+        user_ctx=_EMPTY_CTX,
         permissions=("brain:write", "brain:read"),
         allowed_tenants=("tenant-a",),
         ttl_s=3600.0,
     )
-    state = {
-        "tenant_id": "tenant-a",
-        "messages": [],
-        "__token__": brain_only_token,
-        "metadata": {"project_id": "test_project"},
-    }
-
-    write_node = make_platform_node(_write_node_spec("tenantA.platform.denied"), {})
+    state = _tool_state(tenant_id="tenant-a", token=brain_only_token)
+    assert is_graph_state(state)
+    write_node = make_platform_node(_write_node_spec("tenantA.platform.denied"), _EMPTY_MANIFEST)
     with pytest.raises(SecurityError, match="memory:write"):
-        await write_node(state, {})
+        await write_node(state, _EMPTY_CONFIG)

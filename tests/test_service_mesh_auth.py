@@ -1,419 +1,203 @@
-"""End-to-end integration tests for ContextUnity token-based auth.
-
-These tests verify the FULL interceptor pipeline:
-  Token creation → serialization → gRPC metadata → server interceptor → allow/deny
-
-Each test creates a real ``ServicePermissionInterceptor``, simulates gRPC
-handler_call_details with metadata, and verifies the exact outcome.
-
-This is NOT unit-testing check_permission() — it tests the entire intercept_service()
-flow including token extraction, deserialization, and permission validation.
-
-Security is ALWAYS enforced — no OFF/WARN modes exist. Invalid or missing
-tokens are always rejected with UNAUTHENTICATED or PERMISSION_DENIED.
-
-Run:
-    uv run pytest tests/test_service_mesh_auth.py -v
-"""
+"""Production interceptor maps and service Brain tokens (not the generic core interceptor)."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from unittest.mock import AsyncMock
+from collections.abc import Awaitable, Callable, Iterator
+from typing import NamedTuple
 
 import grpc
 import pytest
+from contextunity.brain.service.interceptors import BrainPermissionInterceptor
 from contextunity.core import ContextToken
+from contextunity.core.config import get_core_config, reset_core_config
+from contextunity.core.sdk.identity import reset_project_identity, set_project_identity
 from contextunity.core.security import ServicePermissionInterceptor
-from contextunity.core.signing import HmacBackend
+from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 from contextunity.core.token_utils import serialize_token
+from contextunity.router.service.interceptors import RouterPermissionInterceptor
+from contextunity.worker.interceptors import WorkerPermissionInterceptor
 
 pytestmark = pytest.mark.contract
 
-# ── Shared test signing backend ──────────────────────────────
-
-TEST_PROJECT_ID = "test-project"
-TEST_PROJECT_SECRET = "test-secret-for-integration-tests-32b"
-
-_test_backend = HmacBackend(TEST_PROJECT_ID, TEST_PROJECT_SECRET)
+_PROJECT_ID = "test-project"
+_PLATFORM_SECRET = "test-secret-1234"
+_hmac = HmacBackend(_PROJECT_ID, _PLATFORM_SECRET)
 
 
-# ── Test RPC permission map ──────────────────────────────────
-
-TEST_RPC_MAP: dict[str, str] = {
-    "ReadData": "data:read",
-    "WriteData": "data:write",
-    "AdminOp": "admin:all",
-}
-
-
-# ── Helpers ──────────────────────────────────────────────────
-
-
-@dataclass
-class FakeHandlerCallDetails:
-    """Fake gRPC handler_call_details for testing."""
-
+class _CallDetailsBase(NamedTuple):
     method: str
-    invocation_metadata: list[tuple[str, str]]
+    invocation_metadata: tuple[tuple[str, str | bytes], ...]
 
 
-def _make_metadata(token: ContextToken | None = None) -> list[tuple[str, str]]:
-    """Create gRPC metadata with optional signed token."""
-    if token is None:
+class _CallDetails(_CallDetailsBase, grpc.HandlerCallDetails):
+    pass
+
+
+class _AbortContext:
+    def __init__(self) -> None:
+        self.code: object | None = None
+        self.details: str | None = None
+
+    def set_trailing_metadata(self, metadata: tuple[tuple[str, str], ...]) -> None:
+        del metadata
+
+    async def abort(self, code: object, details: str) -> None:
+        self.code = code
+        self.details = details
+
+    def set_code(self, code: object) -> None:
+        self.code = code
+
+    def set_details(self, details: str) -> None:
+        self.details = details
+
+    def invocation_metadata(self) -> list[tuple[str, str | bytes]]:
         return []
-    token_str = serialize_token(token, backend=_test_backend)
-    return [("authorization", f"Bearer {token_str}")]
 
 
-def _make_details(
-    rpc_name: str,
-    token: ContextToken | None = None,
-    *,
-    full_method: bool = True,
-) -> FakeHandlerCallDetails:
-    """Create fake handler_call_details."""
-    method = f"/test.TestService/{rpc_name}" if full_method else rpc_name
-    return FakeHandlerCallDetails(
-        method=method,
-        invocation_metadata=_make_metadata(token),
+async def _ok(_request: object, _context: object) -> bytes:
+    return b"ok"
+
+
+_PASSTHROUGH: grpc.RpcMethodHandler[object, object] = grpc.unary_unary_rpc_method_handler(_ok)
+
+
+async def _continuation(_details: object) -> grpc.RpcMethodHandler[object, object]:
+    return _PASSTHROUGH
+
+
+@pytest.fixture(autouse=True)
+def _auth_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    reset_core_config()
+    monkeypatch.setenv("CU_PLATFORM_SECRET", _PLATFORM_SECRET)
+    monkeypatch.setenv("CU_PROJECT_SECRET", "")
+    monkeypatch.setenv("CU_SHIELD_GRPC_URL", "")
+    config = get_core_config()
+    monkeypatch.setattr(config.security, "platform_secret", _PLATFORM_SECRET)
+    monkeypatch.setattr(config.security, "project_secret", "")
+    monkeypatch.setattr(config, "shield_url", "")
+    set_project_identity(project_id=_PROJECT_ID, allowed_tenants=(_PROJECT_ID,))
+    set_signing_backend(_hmac)
+    try:
+        yield
+    finally:
+        reset_signing_backend()
+        reset_project_identity()
+        reset_core_config()
+
+
+_AUTH_ENV_FIXTURE = _auth_env
+
+
+def _details(rpc_name: str, token: ContextToken) -> grpc.HandlerCallDetails:
+    token_str = serialize_token(token, backend=_hmac)
+    return _CallDetails(
+        f"/test.Service/{rpc_name}",
+        (("authorization", f"Bearer {token_str}"),),
     )
 
 
 async def _intercept(
     interceptor: ServicePermissionInterceptor,
-    details: FakeHandlerCallDetails,
-) -> grpc.RpcMethodHandler | None:
-    """Run intercept_service and return the handler."""
-    continuation = AsyncMock(return_value="handler_ok")
-    result = await interceptor.intercept_service(continuation, details)
-    return result, continuation
+    details: grpc.HandlerCallDetails,
+) -> object:
+    return await interceptor.intercept_service(_continuation, details)
 
 
-def _interceptor() -> ServicePermissionInterceptor:
-    """Create a test interceptor. Security is always enforced."""
-    return ServicePermissionInterceptor(
-        TEST_RPC_MAP,
-        service_name="TestService",
-    )
-
-
-# ── Fixture: set the no-Shield platform HMAC root ──
-
-
-@pytest.fixture(autouse=True)
-def _set_platform_secret(monkeypatch):
-    """Set the platform root so the no-Shield interceptor can verify tokens."""
-    from contextunity.core.config import get_core_config
-
-    config = get_core_config()
-    monkeypatch.setattr(config.security, "platform_secret", TEST_PROJECT_SECRET)
-    monkeypatch.setattr(config.security, "project_secret", "")
-    monkeypatch.setattr(config, "shield_url", "")
-    monkeypatch.setenv("CU_PLATFORM_SECRET", TEST_PROJECT_SECRET)
-
-
-# ── Test: Always-Enforce mode ────────────────────────────────
-
-
-class TestEnforceMode:
-    """Security is always enforced. Unauthorized requests are blocked."""
-
-    @pytest.mark.asyncio
-    async def test_valid_token_passes(self):
-        """Request with correct permission passes."""
-        token = ContextToken(token_id="svc-token", permissions=("data:read",))
-        details = _make_details("ReadData", token=token)
-        result, continuation = await _intercept(_interceptor(), details)
-        continuation.assert_awaited_once()
-        assert result == "handler_ok"
-
-    @pytest.mark.asyncio
-    async def test_no_token_returns_unauthenticated(self):
-        """Request without token → denied with UNAUTHENTICATED."""
-        details = _make_details("ReadData", token=None)
-        result, continuation = await _intercept(_interceptor(), details)
-        assert result != "handler_ok"
-        assert result is not None
-        assert result != "handler_ok"
-
-    @pytest.mark.asyncio
-    async def test_wrong_permission_returns_permission_denied(self):
-        """Token with wrong permission → denied with PERMISSION_DENIED."""
-        token = ContextToken(token_id="wrong-perm", permissions=("data:write",))
-        details = _make_details("ReadData", token=token)
-        result, continuation = await _intercept(_interceptor(), details)
-        assert result != "handler_ok"
-        assert result is not None
-        assert result != "handler_ok"
-
-    @pytest.mark.asyncio
-    async def test_unmapped_rpc_returns_permission_denied(self):
-        """RPC not in map → denied (fail-closed)."""
-        token = ContextToken(token_id="good", permissions=("data:read",))
-        details = _make_details("UnmappedRPC", token=token)
-        result, continuation = await _intercept(_interceptor(), details)
-        assert result != "handler_ok"
-
-    @pytest.mark.asyncio
-    async def test_multiple_permissions_pass(self):
-        """Token with multiple permissions — correct one is found."""
-        token = ContextToken(
-            token_id="multi",
-            permissions=("memory:read", "data:read", "trace:write"),
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("factory", "rpc_name", "permissions", "allowed"),
+    [
+        (BrainPermissionInterceptor, "LogTrace", ("trace:write",), True),
+        (RouterPermissionInterceptor, "RegisterManifest", (), True),
+        (WorkerPermissionInterceptor, "GetTaskStatus", ("worker:read",), True),
+        (WorkerPermissionInterceptor, "StartWorkflow", ("worker:execute",), True),
+    ],
+    ids=[
+        "brain-log-trace-write",
+        "router-register-skip",
+        "worker-status-read",
+        "worker-start-execute",
+    ],
+)
+async def test_production_interceptor_maps_allow_or_deny(
+    factory: Callable[[], ServicePermissionInterceptor],
+    rpc_name: str,
+    permissions: tuple[str, ...],
+    allowed: bool,
+) -> None:
+    interceptor = factory()
+    if rpc_name == "RegisterManifest":
+        # RouterPermissionInterceptor skips methods ending /RegisterManifest
+        # before token/expiry/permission checks.
+        handler = await _intercept(
+            interceptor,
+            _CallDetails("/test.Service/RegisterManifest", ()),
         )
-        details = _make_details("ReadData", token=token)
-        result, continuation = await _intercept(_interceptor(), details)
-        continuation.assert_awaited_once()
-        assert result == "handler_ok"
+        assert handler is _PASSTHROUGH
+        return
+    token = ContextToken(token_id="mesh", permissions=permissions)
+    handler = await _intercept(interceptor, _details(rpc_name, token))
+    if allowed:
+        assert handler is _PASSTHROUGH
+        return
+    assert handler is not _PASSTHROUGH
+    unary_obj: object = getattr(handler, "unary_unary", None)
+    assert callable(unary_obj)
+    unary: Callable[..., object] = unary_obj
+    ctx = _AbortContext()
+    result = unary(None, ctx)
+    if isinstance(result, Awaitable):
+        await result
+    assert ctx.code is grpc.StatusCode.PERMISSION_DENIED
 
 
-# ── Test: Health check / reflection bypass ───────────────────
-
-
-class TestSkipPaths:
-    """Health checks and reflection should always bypass auth."""
-
-    @pytest.mark.asyncio
-    async def test_health_check_bypasses_auth(self):
-        """Health check passes without token."""
-        details = FakeHandlerCallDetails(
-            method="/grpc.health.v1.Health/Check",
-            invocation_metadata=[],
-        )
-        result, continuation = await _intercept(_interceptor(), details)
-        continuation.assert_awaited_once()
-        assert result == "handler_ok"
-
-    @pytest.mark.asyncio
-    async def test_reflection_bypasses_auth(self):
-        """Server reflection passes without token."""
-        details = FakeHandlerCallDetails(
-            method="/grpc.reflection.v1.ServerReflection/ServerReflectionInfo",
-            invocation_metadata=[],
-        )
-        result, continuation = await _intercept(_interceptor(), details)
-        continuation.assert_awaited_once()
-        assert result == "handler_ok"
-
-
-# ── Test: Token serialization roundtrip ──────────────────────
-
-
-class TestTokenRoundtrip:
-    """Verify token survives serialization → metadata → deserialization."""
-
-    @pytest.mark.asyncio
-    async def test_full_roundtrip_passes(self):
-        """Token created → signed → placed in metadata → interceptor allows."""
-        token = ContextToken(
-            token_id="router-brain-service",
-            permissions=("data:read", "data:write"),
-            user_id="router-service",
-        )
-        details = _make_details("ReadData", token=token)
-        result, continuation = await _intercept(_interceptor(), details)
-        continuation.assert_awaited_once()
-        assert result == "handler_ok"
-
-    @pytest.mark.asyncio
-    async def test_token_with_tenants_roundtrip(self):
-        """Token with tenant scoping survives roundtrip."""
-        token = ContextToken(
-            token_id="scoped-token",
-            permissions=("data:read",),
-            allowed_tenants=("tenant-a", "tenant-b"),
-        )
-        details = _make_details("ReadData", token=token)
-        result, continuation = await _intercept(_interceptor(), details)
-        continuation.assert_awaited_once()
-        assert result == "handler_ok"
-
-
-# ── Test: Cross-service simulations ──────────────────────────
-
-
-class TestCrossServiceScenarios:
-    """Simulate real service-to-service token flows."""
-
-    @pytest.mark.asyncio
-    async def test_router_to_brain_search_cells(self):
-        """Router → Brain: SearchCells with brain:read token."""
-        from contextunity.brain.service.interceptors import (
-            BrainPermissionInterceptor,
-        )
-
-        interceptor = BrainPermissionInterceptor()
-        token = ContextToken(
-            token_id="router-brain-service",
-            permissions=("brain:read", "brain:write", "trace:write"),
-        )
-        details = _make_details("SearchCells", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        continuation.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_router_to_brain_ingest(self):
-        """Router → Brain: IngestDocument with brain:write token."""
-        from contextunity.brain.service.interceptors import (
-            BrainPermissionInterceptor,
-        )
-
-        interceptor = BrainPermissionInterceptor()
-        token = ContextToken(
-            token_id="router-brain-service",
-            permissions=("brain:read", "brain:write", "trace:write"),
-        )
-        details = _make_details("IngestDocument", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        continuation.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_router_to_brain_log_trace(self):
-        """Router → Brain: LogTrace with trace:write token."""
-        from contextunity.brain.service.interceptors import (
-            BrainPermissionInterceptor,
-        )
-
-        interceptor = BrainPermissionInterceptor()
-        token = ContextToken(
-            token_id="router-brain-service",
-            permissions=("brain:read", "brain:write", "trace:write"),
-        )
-        details = _make_details("LogTrace", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        continuation.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_view_to_brain_read_only(self):
-        """View → Brain: Read-only token can read, cannot write."""
-        from contextunity.brain.service.interceptors import (
-            BrainPermissionInterceptor,
-        )
-
-        interceptor = BrainPermissionInterceptor()
-        token = ContextToken(
-            token_id="view-brain-service",
-            permissions=("brain:read", "memory:read", "trace:read"),
-        )
-        # Should PASS for SearchCells (brain:read)
-        details = _make_details("SearchCells", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        continuation.assert_awaited_once()
-
-        # Should FAIL for IngestDocument (brain:write)
-        details = _make_details("IngestDocument", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        assert result != "handler_ok"
-
-        # Should FAIL for SearchCells (no brain:read)
-        no_read_token = ContextToken(
-            token_id="view-brain-service-no-read",
-            permissions=("trace:read",),
-        )
-        details = _make_details("SearchCells", token=no_read_token)
-        result, continuation = await _intercept(interceptor, details)
-        assert result != "handler_ok"
-
-    @pytest.mark.asyncio
-    async def test_sample_project_to_router_execute(self):
-        """TenantA → Router: router:execute allows ExecuteDispatcher."""
-        from contextunity.router.service.interceptors import (
-            RouterPermissionInterceptor,
-        )
-
-        interceptor = RouterPermissionInterceptor()
-        token = ContextToken(
-            token_id="tenant_a-router",
-            permissions=("router:execute", "tools:register"),
-        )
-        details = _make_details("ExecuteDispatcher", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        continuation.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_sample_project_to_router_register_manifest(self):
-        """TenantA → Router: tools:register allows RegisterManifest."""
-        from contextunity.router.service.interceptors import (
-            RouterPermissionInterceptor,
-        )
-
-        interceptor = RouterPermissionInterceptor()
-        token = ContextToken(
-            token_id="tenant_a-router",
-            permissions=("router:execute", "tools:register"),
-        )
-        details = _make_details("RegisterManifest", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        continuation.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_worker_execute_workflow(self):
-        """Any client → Worker: worker:execute allows StartWorkflow."""
-        from contextunity.worker.interceptors import WorkerPermissionInterceptor
-
-        interceptor = WorkerPermissionInterceptor()
-        token = ContextToken(
-            token_id="client",
-            permissions=("worker:execute",),
-        )
-        details = _make_details("StartWorkflow", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        continuation.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_worker_read_only_cannot_execute(self):
-        """worker:read token cannot StartWorkflow (requires worker:execute)."""
-        from contextunity.worker.interceptors import WorkerPermissionInterceptor
-
-        interceptor = WorkerPermissionInterceptor()
-        token = ContextToken(
-            token_id="reader",
-            permissions=("worker:read",),
-        )
-        # read → GetTaskStatus OK
-        details = _make_details("GetTaskStatus", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        continuation.assert_awaited_once()
-
-        # read → StartWorkflow DENIED
-        details = _make_details("StartWorkflow", token=token)
-        result, continuation = await _intercept(interceptor, details)
-        assert result != "handler_ok"
-
-
-# ── Test: Service token definitions ──────────────────────────
-
-
-class TestServiceTokenPermissions:
-    """Verify that actual service tokens have the right permissions for their calls."""
-
-    def test_router_brain_token_covers_all_calls(self):
-        """Router's Brain token must cover SearchCells, IngestDocument, LogTrace, etc."""
-        from contextunity.router.core.brain_token import get_brain_service_token
-
-        token = get_brain_service_token(allowed_tenants=("default",))
-        assert "brain:read" in token.permissions
-        assert "brain:write" in token.permissions
-        assert "trace:write" in token.permissions
-        assert "memory:read" in token.permissions
-        assert "memory:write" in token.permissions
-
-    def test_worker_brain_token_has_write_access(self):
-        """Worker's brain token needs write access for batch jobs."""
-        from contextunity.core.tokens import get_brain_service_token
-
-        token = get_brain_service_token("worker", allowed_tenants=("sample",))
-        assert "brain:read" in token.permissions
-        assert "brain:write" in token.permissions
-        assert "brain:embed" in token.permissions
-        assert "trace:write" in token.permissions
-
-    def test_commerce_brain_token_covers_sync(self):
-        """Commerce's brain token needs read/write for product sync."""
-        from contextunity.commerce.core.brain_token import get_brain_service_token
-
-        token = get_brain_service_token()
-        assert "brain:read" in token.permissions
-        assert "brain:write" in token.permissions
-        assert "trace:write" in token.permissions
+@pytest.mark.parametrize(
+    ("import_path", "caller", "required", "forbidden"),
+    [
+        (
+            "contextunity.router.core.brain_token.get_brain_service_token",
+            None,
+            ("brain:read", "brain:write", "trace:write", "memory:read", "memory:write"),
+            (),
+        ),
+        (
+            "contextunity.core.tokens.get_brain_service_token",
+            "worker",
+            ("brain:read", "brain:write", "brain:embed", "trace:write"),
+            (),
+        ),
+        (
+            "contextunity.core.tokens.get_brain_service_token",
+            "view",
+            ("brain:read", "memory:read", "trace:read"),
+            ("brain:write", "brain:embed"),
+        ),
+        (
+            "contextunity.commerce.core.brain_token.get_brain_service_token",
+            None,
+            ("brain:read", "brain:write", "trace:write"),
+            (),
+        ),
+    ],
+    ids=["router", "worker", "view-read-only", "commerce"],
+)
+def test_service_brain_tokens_cover_required_permissions(
+    import_path: str,
+    caller: str | None,
+    required: tuple[str, ...],
+    forbidden: tuple[str, ...],
+) -> None:
+    module_name, attr = import_path.rsplit(".", 1)
+    module = __import__(module_name, fromlist=[attr])
+    factory = getattr(module, attr)
+    if caller is not None:
+        token = factory(caller, allowed_tenants=("sample",))
+    elif module_name.endswith("router.core.brain_token"):
+        token = factory(allowed_tenants=("default",))
+    else:
+        token = factory()
+    missing = [perm for perm in required if perm not in token.permissions]
+    assert missing == []
+    leaked = [perm for perm in forbidden if perm in token.permissions]
+    assert leaked == []

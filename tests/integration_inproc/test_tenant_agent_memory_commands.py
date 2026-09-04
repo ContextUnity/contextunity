@@ -1,0 +1,652 @@
+"""`contextunity tenant`/`agent`/`memory synapses` — real end-to-end proof.
+
+Mirrors test_blackboard_smoke_command.py's approach: a real in-process Brain
+gRPC server (permission interceptor included), a real signed operator token,
+real `CliRunner` invocation of the actual Typer commands — no mocks.
+
+`agent run` reaches the production DispatcherService and fails closed for an
+unregistered graph. Router's integration owner separately proves successful
+registered-agent execution and its external runtime dependencies.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import grpc
+import pytest
+from typer.testing import CliRunner
+
+runner = CliRunner()
+pytestmark = pytest.mark.inproc
+
+
+@pytest.fixture
+def brain_grpc_addr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """Real in-process Brain gRPC server with the synapses feature flag enabled."""
+    from contextunity.brain.core.config import BrainConfig
+    from contextunity.brain.core.config import reset_core_config as reset_brain_config
+
+    monkeypatch.setenv("CU_BRAIN_SYNAPSES_ENABLED", "true")
+    monkeypatch.setenv("CU_BRAIN_UDB_ENABLED", "true")
+    reset_brain_config()
+
+    server_port: list[int] = []
+    ready = threading.Event()
+    stop_loop = threading.Event()
+
+    def _run_server() -> None:
+        from contextunity.brain.service.brain_service import BrainService
+        from contextunity.brain.service.interceptors import BrainPermissionInterceptor
+        from contextunity.brain.storage.sqlite import SqliteBrainStore
+        from contextunity.core import brain_pb2_grpc
+        from contextunity.core.config.models import SharedSecurityConfig
+
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+        async def _serve() -> None:
+            storage = SqliteBrainStore(db_path=str(tmp_path / "cli-platform-surface.sqlite3"), vector_dim=8)
+            servicer = BrainService(storage=storage)
+            server = grpc.aio.server(
+                interceptors=[
+                    BrainPermissionInterceptor(
+                        shield_url="",
+                        config=BrainConfig(
+                            local_mode=True,
+                            security=SharedSecurityConfig(platform_secret="cli-platform-secret"),
+                        ),
+                    )
+                ]
+            )
+            brain_pb2_grpc.add_BrainServiceServicer_to_server(servicer, server)
+            port = server.add_insecure_port("127.0.0.1:0")
+            await server.start()
+            server_port.append(port)
+            ready.set()
+            while not stop_loop.is_set():
+                await asyncio.sleep(0.05)
+            await server.stop(2.0)
+
+        try:
+            loop.run_until_complete(_serve())
+        finally:
+            asyncio.set_event_loop(None)
+            loop.close()
+
+    thread = threading.Thread(target=_run_server, daemon=True)
+    thread_started = False
+    try:
+        thread.start()
+        thread_started = True
+        assert ready.wait(timeout=2.0), "Brain gRPC server did not become ready"
+        yield f"127.0.0.1:{server_port[0]}"
+    finally:
+        stop_loop.set()
+        try:
+            if thread_started:
+                thread.join(timeout=2.0)
+                assert not thread.is_alive(), "Brain gRPC server did not stop before its deadline"
+        finally:
+            reset_brain_config()
+
+
+@pytest.fixture
+def router_grpc_addr(brain_grpc_addr: str, signed_local_token: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """Production Router composition registered through its public gRPC contract."""
+    server_port: list[int] = []
+    ready = threading.Event()
+    stop_loop = threading.Event()
+
+    from contextunity.core.config import reset_core_config
+
+    monkeypatch.setenv("CU_BRAIN_GRPC_URL", brain_grpc_addr)
+    reset_core_config()
+
+    def _run_server() -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+        async def _serve() -> None:
+            from contextunity.core.config.models import SharedSecurityConfig
+
+            security = SharedSecurityConfig(platform_secret="cli-platform-secret")
+            from contextunity.router.core.config import RouterConfig
+
+            config = RouterConfig(
+                local_mode=True,
+                security=security,
+            )
+            from contextunity.router.service.interceptors import RouterPermissionInterceptor
+
+            server = grpc.aio.server(interceptors=[RouterPermissionInterceptor(shield_url="", config=config)])
+            from contextunity.router.service.dispatcher_service import DispatcherService
+
+            dispatcher = DispatcherService()
+            from contextunity.core import router_pb2_grpc
+
+            router_pb2_grpc.add_RouterServiceServicer_to_server(dispatcher, server)
+            port = server.add_insecure_port("127.0.0.1:0")
+            await server.start()
+            server_port.append(port)
+            ready.set()
+            while not stop_loop.is_set():
+                await asyncio.sleep(0.05)
+            await server.stop(2.0)
+
+        try:
+            loop.run_until_complete(_serve())
+        finally:
+            asyncio.set_event_loop(None)
+            loop.close()
+
+    thread = threading.Thread(target=_run_server, daemon=True)
+    thread.start()
+    assert ready.wait(timeout=2.0), "Router gRPC server did not become ready"
+
+    async def _register_graph() -> None:
+        from contextunity.core import ContextUnit, contextunit_pb2, router_pb2_grpc
+        from contextunity.core.signing import HmacBackend
+        from contextunity.core.token_utils import create_grpc_metadata_with_token
+        from contextunity.core.tokens import ProjectBound, TokenBuilder
+
+        registration_token = TokenBuilder().mint_root(
+            user_ctx={},
+            permissions=("tools:register:cli-test-project",),
+            project_binding=ProjectBound("cli-test-project"),
+            allowed_tenants=("cli-platform",),
+            ttl_s=3600.0,
+        )
+        channel = grpc.aio.insecure_channel(f"127.0.0.1:{server_port[0]}")
+        try:
+            stub = router_pb2_grpc.RouterServiceStub(channel)
+            bundle = {
+                "project_id": "cli-test-project",
+                "allowed_tenants": ["cli-platform"],
+                "default_graph": "coder",
+                "graph": {
+                    "coder": {
+                        "nodes": [
+                            {
+                                "name": "extract",
+                                "type": "tool",
+                                "tool_binding": "router_extract_query",
+                                "config": {"output_mode": "direct"},
+                            }
+                        ],
+                        "edges": [
+                            {"from_node": "__start__", "to_node": "extract"},
+                            {"from_node": "extract", "to_node": "__end__"},
+                        ],
+                    }
+                },
+                "policy": {},
+            }
+            response = await stub.RegisterManifest(
+                ContextUnit(payload={"bundle": bundle}).to_protobuf(contextunit_pb2),
+                metadata=create_grpc_metadata_with_token(
+                    registration_token,
+                    backend=HmacBackend("cli-test-project", "cli-platform-secret"),
+                ),
+            )
+            assert ContextUnit.from_protobuf(response).payload["status"] == "ok"
+        finally:
+            await channel.close()
+
+    asyncio.run(_register_graph())
+    try:
+        yield f"127.0.0.1:{server_port[0]}"
+    finally:
+        stop_loop.set()
+        thread.join(timeout=2.0)
+        assert not thread.is_alive(), "Router gRPC server did not stop before its deadline"
+
+
+@pytest.fixture
+def signed_local_token(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """Real, HMAC-signed local platform-admin operator token string."""
+    from contextunity.core.config import reset_core_config
+    from contextunity.core.operator_auth import mint_local_operator_token
+    from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
+
+    project_id = "cli-test-project"
+    secret = "cli-platform-secret"
+    monkeypatch.setenv("CU_PLATFORM_SECRET", secret)
+    monkeypatch.setenv("CU_PROJECT_SECRET", "")
+    monkeypatch.setenv("CU_SHIELD_GRPC_URL", "")
+    reset_core_config()
+    set_signing_backend(HmacBackend(project_id, secret))
+    bearer, _token, _exp = mint_local_operator_token(platform_secret=secret)
+    yield bearer
+    reset_signing_backend()
+    reset_core_config()
+
+
+def _scoped_bearer(
+    *,
+    permissions: tuple[str, ...],
+    allowed_tenants: tuple[str, ...],
+    project_id: str | None = None,
+    user_id: str | None = None,
+) -> str:
+    """Mint a non-admin bearer scoped to specific permissions/tenants.
+
+    Requires ``signed_local_token`` (or an equivalent fixture) to have
+    already installed the process-global HMAC signing backend this uses.
+    """
+    from contextunity.core.signing import HmacBackend
+    from contextunity.core.token_utils import serialize_token
+    from contextunity.core.tokens import ProjectBound, TokenBuilder
+
+    token = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=permissions,
+        allowed_tenants=allowed_tenants,
+        project_binding=ProjectBound(project_id) if project_id is not None else None,
+        user_id=user_id,
+        ttl_s=3600.0,
+    )
+    return serialize_token(token, backend=HmacBackend("cli-test-project", "cli-platform-secret"))
+
+
+class TestTenantCommands:
+    def test_tenant_list_and_stats(
+        self, brain_grpc_addr: str, signed_local_token: str, monkeypatch: pytest.MonkeyPatch
+    ):
+        from contextunity.cli.main import app
+
+        monkeypatch.setenv("CU_TOKEN", signed_local_token)
+
+        result = runner.invoke(app, ["tenant", "list", "--url", brain_grpc_addr, "--json"])
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert "tenants" in payload
+
+        result = runner.invoke(app, ["tenant", "stats", "--tenant", "cli-platform", "--url", brain_grpc_addr, "--json"])
+        assert result.exit_code == 0, result.output
+        stats = json.loads(result.output)
+        assert stats["tenant"] == "cli-platform"
+        assert "analytics" in stats
+        assert "memory" in stats
+
+
+class TestAgentCommands:
+    def test_agent_run_round_trip(
+        self, router_grpc_addr: str, signed_local_token: str, monkeypatch: pytest.MonkeyPatch
+    ):
+        from contextunity.cli.main import app
+
+        monkeypatch.setenv(
+            "CU_TOKEN",
+            _scoped_bearer(
+                permissions=(
+                    "router:execute",
+                    "privacy:anonymize",
+                    "privacy:check_pii",
+                    "privacy:deanonymize",
+                    "trace:write",
+                ),
+                allowed_tenants=("cli-platform",),
+                project_id="cli-test-project",
+                user_id="cli-user",
+            ),
+        )
+
+        result = runner.invoke(
+            app,
+            [
+                "agent",
+                "run",
+                "cli-test-project:coder",
+                "--tenant",
+                "cli-platform",
+                "--input",
+                "summarize fixture",
+                "--url",
+                router_grpc_addr,
+                "--json",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        dynamic = payload["dynamic"]
+        assert dynamic["intent"] == "rag"
+        assert dynamic["should_retrieve"] is False
+
+    def test_agent_run_rejects_unregistered_graph(
+        self, router_grpc_addr: str, signed_local_token: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from contextunity.cli.main import app
+        from contextunity.core.exceptions import PlatformServiceError
+
+        monkeypatch.setenv(
+            "CU_TOKEN",
+            _scoped_bearer(
+                permissions=("router:execute",),
+                allowed_tenants=("cli-platform",),
+                project_id="cli-test-project",
+                user_id="cli-user",
+            ),
+        )
+
+        result = runner.invoke(
+            app,
+            [
+                "agent",
+                "run",
+                "cli-test-project:missing-agent",
+                "--tenant",
+                "cli-platform",
+                "--input",
+                "summarize fixture",
+                "--url",
+                router_grpc_addr,
+                "--json",
+            ],
+        )
+
+        assert result.exit_code != 0
+        assert isinstance(result.exception, PlatformServiceError)
+        assert str(result.exception) == (
+            "Router ExecuteAgent failed (FAILED_PRECONDITION): [CONFIGURATION_ERROR] "
+            "Graph 'missing-agent' not registered in multi-graph map for 'cli-test-project'"
+        )
+
+    def test_agent_traces(self, brain_grpc_addr: str, signed_local_token: str, monkeypatch: pytest.MonkeyPatch):
+        from contextunity.cli.main import app
+
+        monkeypatch.setenv("CU_TOKEN", signed_local_token)
+
+        result = runner.invoke(app, ["agent", "traces", "--tenant", "cli-platform", "--url", brain_grpc_addr, "--json"])
+
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert "traces" in payload
+
+
+class TestDebugCommands:
+    def test_debug_cases_and_detail_use_real_brain_contract(
+        self,
+        brain_grpc_addr: str,
+        signed_local_token: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from contextunity.cli.client import CLIClient
+        from contextunity.cli.main import app
+        from contextunity.core.udb import FaultOccurrence, UdbComparisonKey
+
+        bearer = _scoped_bearer(
+            permissions=("trace:read", "trace:write", "admin:read"),
+            allowed_tenants=("cli-platform",),
+        )
+
+        async def _seed() -> tuple[str, str]:
+            client = CLIClient(
+                tenant="cli-platform",
+                url=brain_grpc_addr,
+                token=bearer,
+            ).brain()
+            try:
+                stored_trace_id = await client.log_trace(
+                    tenant_id="cli-platform",
+                    agent_id="debug-cli",
+                    session_id="debug-cli-session",
+                    graph_name="debug-cli-graph",
+                    tool_calls=[{"arguments": "must-not-render"}],
+                    security_flags={"private": "must-not-render"},
+                    metadata={"secret": "must-not-render"},
+                    timing_ms=7,
+                )
+                trace_id = UUID(stored_trace_id)
+                case = await client.report_fault_occurrence(
+                    FaultOccurrence(
+                        occurrence_id=uuid4(),
+                        tenant_id="cli-platform",
+                        producer_id="cli:test",
+                        idempotency_key=f"cli:{uuid4()}",
+                        fingerprint_version="contextunity.udb-fingerprint/v1",
+                        fingerprint="c" * 64,
+                        fault_class="upstream_fault",
+                        operation_kind="brain_search",
+                        fault_code="brain.search.unavailable",
+                        comparison_key=UdbComparisonKey(
+                            tenant_id="cli-platform",
+                            operation_kind="brain_search",
+                            capability_class="brain:search",
+                        ),
+                        trace_id=trace_id,
+                        occurred_at=datetime(2026, 7, 20, 10, 15, tzinfo=UTC),
+                    )
+                )
+                return str(case.case_id), str(trace_id)
+            finally:
+                await client.channel.close()
+
+        case_id, trace_ref = asyncio.run(_seed())
+        monkeypatch.setenv("CU_TOKEN", bearer)
+
+        listed = runner.invoke(
+            app,
+            [
+                "debug",
+                "cases",
+                "--tenant",
+                "cli-platform",
+                "--url",
+                brain_grpc_addr,
+                "--trace-id",
+                trace_ref,
+                "--json",
+            ],
+        )
+        assert listed.exit_code == 0, listed.output
+        listed_payload = json.loads(listed.output)
+        assert [item["case_id"] for item in listed_payload["cases"]] == [case_id]
+
+        detailed = runner.invoke(
+            app,
+            [
+                "debug",
+                "case",
+                case_id,
+                "--tenant",
+                "cli-platform",
+                "--url",
+                brain_grpc_addr,
+                "--history-limit",
+                "10",
+                "--json",
+            ],
+        )
+        assert detailed.exit_code == 0, detailed.output
+        detail_payload = json.loads(detailed.output)
+        assert detail_payload["case"]["case_id"] == case_id
+        assert detail_payload["occurrences"][0]["trace_id"] == trace_ref
+
+        trace_list = runner.invoke(
+            app,
+            [
+                "agent",
+                "traces",
+                "--tenant",
+                "cli-platform",
+                "--url",
+                brain_grpc_addr,
+                "--json",
+            ],
+        )
+        assert trace_list.exit_code == 0, trace_list.output
+        trace_list_payload = json.loads(trace_list.output)
+        assert set(trace_list_payload["traces"][0]) == {
+            "id",
+            "tenant_id",
+            "agent_id",
+            "graph_name",
+            "graph_run_id",
+            "timing_ms",
+            "terminal_status",
+            "created_at",
+        }
+        assert "must-not-render" not in trace_list.output
+        assert "debug-cli-session" not in trace_list.output
+
+        trace = runner.invoke(
+            app,
+            [
+                "agent",
+                "trace",
+                trace_ref,
+                "--tenant",
+                "cli-platform",
+                "--url",
+                brain_grpc_addr,
+                "--json",
+            ],
+        )
+        assert trace.exit_code == 0, trace.output
+        trace_payload = json.loads(trace.output)
+        assert trace_payload["id"] == trace_ref
+        assert trace_payload["tenant_id"] == "cli-platform"
+        assert set(trace_payload) == {
+            "id",
+            "tenant_id",
+            "agent_id",
+            "graph_name",
+            "graph_run_id",
+            "timing_ms",
+            "terminal_status",
+            "created_at",
+        }
+        assert "must-not-render" not in trace.output
+        assert "debug-cli-session" not in trace.output
+
+        denied = runner.invoke(
+            app,
+            [
+                "debug",
+                "cases",
+                "--tenant",
+                "other-tenant",
+                "--url",
+                brain_grpc_addr,
+                "--json",
+            ],
+        )
+        assert denied.exit_code != 0
+        assert case_id not in denied.output
+
+
+class TestMemorySynapseCommands:
+    def test_record_query_update_round_trip(
+        self, brain_grpc_addr: str, signed_local_token: str, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Uses a single-tenant scoped token (not the platform-admin one): update-q
+        has no ``--tenant`` override and resolves ownership from the token's
+        ``allowed_tenants``, which an empty-tenants admin:all token can't satisfy.
+        """
+        from contextunity.cli.main import app
+
+        monkeypatch.setenv(
+            "CU_TOKEN", _scoped_bearer(permissions=("memory:read", "memory:write"), allowed_tenants=("cli-platform",))
+        )
+
+        record_result = runner.invoke(
+            app,
+            [
+                "memory",
+                "synapses",
+                "record",
+                "--agent-id",
+                "agent-cli",
+                "--action-type",
+                "tool_call",
+                "--tenant",
+                "cli-platform",
+                "--url",
+                brain_grpc_addr,
+                "--json",
+            ],
+        )
+        assert record_result.exit_code == 0, record_result.output
+        recorded = json.loads(record_result.output)
+        synapse_id = recorded["id"]
+        assert synapse_id
+
+        query_result = runner.invoke(
+            app,
+            [
+                "memory",
+                "synapses",
+                "query",
+                "--tenant",
+                "cli-platform",
+                "--min-q",
+                "0",
+                "--url",
+                brain_grpc_addr,
+                "--json",
+            ],
+        )
+        assert query_result.exit_code == 0, query_result.output
+        queried = json.loads(query_result.output)
+        assert any(row["id"] == synapse_id for row in queried["synapses"])
+
+        update_result = runner.invoke(
+            app,
+            [
+                "memory",
+                "synapses",
+                "update-q",
+                "--synapse-id",
+                synapse_id,
+                "--q-action",
+                "0.9",
+                "--event-id",
+                "cli-test-event",
+                "--url",
+                brain_grpc_addr,
+                "--json",
+            ],
+        )
+        assert update_result.exit_code == 0, update_result.output
+        updated = json.loads(update_result.output)
+        assert updated["q_action"] == 0.9
+
+    def test_record_rejects_spoofed_tenant(
+        self, brain_grpc_addr: str, signed_local_token: str, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A token scoped to one tenant cannot write a Synapse under another."""
+        from contextunity.cli.main import app
+
+        scoped_bearer = _scoped_bearer(
+            permissions=("memory:read", "memory:write"),
+            allowed_tenants=("cli-platform",),
+        )
+        monkeypatch.setenv("CU_TOKEN", scoped_bearer)
+
+        result = runner.invoke(
+            app,
+            [
+                "memory",
+                "synapses",
+                "record",
+                "--agent-id",
+                "agent-cli",
+                "--action-type",
+                "tool_call",
+                "--tenant",
+                "someone-elses-tenant",
+                "--url",
+                brain_grpc_addr,
+                "--json",
+            ],
+        )
+
+        assert result.exit_code != 0

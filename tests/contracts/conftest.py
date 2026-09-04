@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Generator
 
 import pytest
 from contextunity.core import ContextToken, TokenBuilder
 
 
 @pytest.fixture(autouse=True)
-def auth_env(monkeypatch):
+def auth_env(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
     """Open-source auth: HMAC backend + project identity for signed metadata.
 
     ``set_project_identity``/``set_signing_backend`` mutate process-global

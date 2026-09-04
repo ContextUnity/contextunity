@@ -1,11 +1,15 @@
-"""Tests for Phase 3 M00 deterministic fixtures (seed 43).
+"""Tests for Phase 3 M00 deterministic fixtures (seed 43)."""
 
-Verifies generator reproducibility, data shapes, and loader.
-"""
+from __future__ import annotations
 
+import json
+import shutil
 from pathlib import Path
+from types import ModuleType
 
 import pytest
+from contextunity.core.narrowing import as_int, as_json_dict, as_json_dict_list, as_str
+from contextunity.core.types import JsonDict
 
 from . import load_phase3_fixtures
 from .generate_phase3_fixtures import SEED, build_phase3_fixture_set, check_phase3_fixture_profile
@@ -13,66 +17,61 @@ from .generate_phase3_fixtures import SEED, build_phase3_fixture_set, check_phas
 FIXTURE_DIR = Path(__file__).parent
 
 
-def test_generator_is_reproducible():
-    a = build_phase3_fixture_set(seed=SEED, small=True)
-    b = build_phase3_fixture_set(seed=SEED, small=True)
-    assert a == b
+def test_generator_is_reproducible() -> None:
+    assert build_phase3_fixture_set(seed=SEED, small=True) == build_phase3_fixture_set(seed=SEED, small=True)
 
 
-def test_conversations_have_expected_shape():
+def test_golden_fixture_shapes_and_invariants() -> None:
     data = load_phase3_fixtures()
-    for tenant, sessions in data["conversations"].items():
+    conversations = as_json_dict(data["conversations"])
+    for tenant, sessions_raw in conversations.items():
+        sessions = as_json_dict_list(sessions_raw)
         assert len(sessions) > 0
-        s0 = sessions[0]
-        assert s0["tenant_id"] == tenant
-        assert "messages" in s0
-        assert "graph_run_id" in s0
+        first = sessions[0]
+        assert as_str(first["tenant_id"]) == tenant
+        assert "messages" in first
+        assert "graph_run_id" in first
 
-
-def test_braincells_and_embedding_states():
-    data = load_phase3_fixtures()
-    cell_ids = {cell["id"] for cells in data["braincells"].values() for cell in cells}
-    emb = data["embedding_enrichment"]
-    statuses = {item["embedding_status"] for item in emb}
+    braincells = as_json_dict(data["braincells"])
+    cell_ids: set[str] = set()
+    for cells_raw in braincells.values():
+        for cell in as_json_dict_list(cells_raw):
+            cell_ids.add(as_str(cell["id"]))
+    emb = as_json_dict_list(data["embedding_enrichment"])
+    statuses = {as_str(item["embedding_status"]) for item in emb}
     assert {"pending", "ready", "failed", "skipped"} <= statuses
-    assert all(item["cell_id"] in cell_ids for item in emb)
-    failed = [e for e in emb if e.get("embedding_status") == "failed"]
-    assert any(f.get("dlq_event") == "embedding_generation_failed" for f in failed)
-    assert all("payload_ref" in item["metadata"] for item in emb)
+    assert all(as_str(item["cell_id"]) in cell_ids for item in emb)
+    failed = [item for item in emb if as_str(item.get("embedding_status")) == "failed"]
+    assert any(as_str(item.get("dlq_event")) == "embedding_generation_failed" for item in failed)
+    assert all("payload_ref" in as_json_dict(item["metadata"]) for item in emb)
 
+    models_yml = as_str(data["models_yml"])
+    assert "mock/cheap-fast" in models_yml
+    assert "capabilities" in models_yml
+    assert "policy_class" in models_yml
+    feds = as_json_dict_list(data["federated_bindings"])
+    assert any(item.get("graph_scoped") for item in feds)
+    assert any(item.get("success") is True for item in feds)
+    assert any(item.get("success") is False and as_str(item.get("fault")) == "federated_fault" for item in feds)
+    assert all("conversation_id" in item and "graph_run_id" in item and "tool_result" in item for item in feds)
 
-def test_federated_and_models():
-    data = load_phase3_fixtures()
-    assert "mock/cheap-fast" in data["models_yml"]
-    assert "capabilities" in data["models_yml"]
-    assert "policy_class" in data["models_yml"]
-    feds = data["federated_bindings"]
-    assert any(f.get("graph_scoped") for f in feds)
-    assert any(f.get("success") is True for f in feds)
-    assert any(f.get("success") is False and f.get("fault") == "federated_fault" for f in feds)
-    assert all("conversation_id" in f and "graph_run_id" in f and "tool_result" in f for f in feds)
+    docs_raw = data.get("documentation_sources", {})
+    if docs_raw:
+        docs = as_json_dict(docs_raw)
+        assert any("proto" in key.lower() or "DOC" in str(value) for key, value in docs.items())
 
-
-def test_documentation_sources():
-    data = load_phase3_fixtures()
-    docs = data.get("documentation_sources", {})
-    if docs:
-        assert any("proto" in k.lower() or "DOC" in str(v) for k, v in docs.items())
-
-
-def test_conversation_records_tenants_and_faults():
-    data = load_phase3_fixtures()
-    conversation_records = data["conversation_records"]
+    conversation_records = as_json_dict(data["conversation_records"])
     assert conversation_records
-    for tenant_id, rows in conversation_records.items():
-        assert {row["age_bucket"] for row in rows} == {"recent", "old"}
-        assert all(row["tenant_id"] == tenant_id for row in rows)
+    for tenant_id, rows_raw in conversation_records.items():
+        rows = as_json_dict_list(rows_raw)
+        assert {as_str(row["age_bucket"]) for row in rows} == {"recent", "old"}
+        assert all(as_str(row["tenant_id"]) == tenant_id for row in rows)
 
-    tenants = {row["tenant_id"]: row for row in data["tenants"]}
+    tenants = {as_str(row["tenant_id"]): row for row in as_json_dict_list(data["tenants"])}
     assert {"acme_backend", "commerce-pim", "contextmed", "_test", "_doc"} <= tenants.keys()
     assert tenants["_doc"]["docs_authority"] is True
 
-    faults = {row["fault"]: row for row in data["faults"]}
+    faults = {as_str(row["fault"]): row for row in as_json_dict_list(data["faults"])}
     assert {
         "pii",
         "invalid_doc_metadata",
@@ -85,20 +84,21 @@ def test_conversation_records_tenants_and_faults():
     } <= faults.keys()
     assert all("expected_event" in row for row in faults.values())
 
+    manifest = as_json_dict(data["manifest"])
+    counts = as_json_dict(manifest["counts"])
+    files = as_json_dict(manifest["files"])
+    assert as_str(manifest["profile"]) == "golden"
+    assert as_int(counts["conversations_total"]) == 80
+    assert as_int(counts["braincells_total"]) == 200
+    assert as_int(counts["tenants"]) == 5
+    assert "braincells_seed_43.json" in files
 
-def test_fixture_manifest_records_golden_counts():
-    data = load_phase3_fixtures()
-    manifest = data["manifest"]
-    assert manifest["profile"] == "golden"
-    assert manifest["counts"]["conversations_total"] == 80
-    assert manifest["counts"]["braincells_total"] == 200
-    assert manifest["counts"]["tenants"] == 5
-    assert "braincells_seed_43.json" in manifest["files"]
+    synapses = as_json_dict(data["synapses"])
+    assert as_int(synapses.get("seed", 0)) == 42 or "synapses" in synapses
+    assert (FIXTURE_DIR.parent / "phase2" / "synapses_seed_42.json").exists()
 
 
-def _isolated_scale_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    import shutil
-
+def _isolated_scale_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, Path]:
     from . import generate_phase3_fixtures as generator
 
     fixture_root = tmp_path / "fixtures"
@@ -116,43 +116,34 @@ def _isolated_scale_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def test_scale_profile_is_generated_on_demand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    generator, path = _isolated_scale_profile(tmp_path, monkeypatch)
+    _generator, path = _isolated_scale_profile(tmp_path, monkeypatch)
     assert path.name == "scale"
-    assert generator.check_phase3_fixture_profile("scale") == []
-    manifest = generator._load_manifest(path / "fixtures_manifest_seed_43.json")
-    assert manifest["profile"] == "scale"
-    assert manifest["counts"]["conversations_total"] == 500
-    assert manifest["counts"]["braincells_total"] == 10_000
+    assert check_phase3_fixture_profile("scale") == []
+    manifest = as_json_dict(json.loads((path / "fixtures_manifest_seed_43.json").read_text()))
+    counts = as_json_dict(manifest["counts"])
+    assert as_str(manifest["profile"]) == "scale"
+    assert as_int(counts["conversations_total"]) == 500
+    assert as_int(counts["braincells_total"]) == 10_000
 
 
 def test_check_detects_stale_generated_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    generator, profile_path = _isolated_scale_profile(tmp_path, monkeypatch)
+    _generator, profile_path = _isolated_scale_profile(tmp_path, monkeypatch)
     path = profile_path / "fixtures_manifest_seed_43.json"
     original = path.read_text()
     path.write_text(original.replace('"braincells_total": 10000', '"braincells_total": 9999', 1))
-    assert "fixtures_manifest_seed_43.json:counts" in generator.check_phase3_fixture_profile("scale")
+    assert "fixtures_manifest_seed_43.json:counts" in check_phase3_fixture_profile("scale")
 
 
-def test_synapses_reused_from_phase2():
-    """Phase 3 M00 must load Phase 2 synapses seed (required dependency)."""
-    data = load_phase3_fixtures()
-    synapses = data["synapses"]
-    assert isinstance(synapses, dict)
-    assert synapses.get("seed") == 42 or "synapses" in synapses or len(synapses) > 0
-    phase2_path = FIXTURE_DIR.parent / "phase2" / "synapses_seed_42.json"
-    assert phase2_path.exists(), "Phase 2 synapses_seed_42.json is required for Phase 3 M00"
-
-
-def test_golden_profile_check_is_clean():
-    """CI gate: equivalent to ``generate_phase3_fixtures.py --profile=golden --check``."""
+def test_golden_profile_check_is_clean() -> None:
     assert check_phase3_fixture_profile("golden") == []
 
 
 @pytest.mark.skipif(
-    not (FIXTURE_DIR / "conversations_seed_43.json").exists(), reason="run generator to produce committed data"
+    not (FIXTURE_DIR / "conversations_seed_43.json").exists(),
+    reason="run generator to produce committed data",
 )
-def test_committed_data_matches_generator():
-    loaded = load_phase3_fixtures()
+def test_committed_data_matches_generator() -> None:
+    loaded: JsonDict = load_phase3_fixtures()
     gen = build_phase3_fixture_set(seed=SEED, small=True)
     assert loaded["conversations"] == gen["conversations"]
     assert loaded["braincells"] == gen["braincells"]

@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-import pytest
+from typing import TYPE_CHECKING
 
-from tests.integration_inproc.live_runtime_support import _REAL_LLM_ENABLED, _run_router_auto_extract
+import pytest
+from contextunity.core.sdk.payload import get_required_str
+
+if TYPE_CHECKING:
+    from integration_inproc.live_runtime_support import _REAL_LLM_ENABLED, _run_router_auto_extract
+else:
+    from tests.integration_inproc.live_runtime_support import _REAL_LLM_ENABLED, _run_router_auto_extract
 
 pytestmark = pytest.mark.integration
 
@@ -18,5 +24,5 @@ async def test_live_router_auto_extract_uses_configured_llm() -> None:
     """Prove the production extractor without a test seam or model stub."""
     cell = await _run_router_auto_extract()
 
-    assert cell.get("id")
-    assert cell.get("content")
+    assert get_required_str(cell, "id", label="auto_extract.cell.id")
+    assert get_required_str(cell, "content", label="auto_extract.cell.content")

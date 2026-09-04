@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 import uuid
 from pathlib import Path
 from typing import TypeVar
 
 import pytest
-from contextunity.core.types import JsonValue
+from contextunity.core.parsing import json_loads
+from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 
 from . import (
     FIXTURE_DIR,
@@ -36,13 +36,13 @@ from .models import (
     DagCoordinationScenario,
     FaultSpoolScenario,
     ModelInvocationScenario,
-    ScenarioBase,
+    Phase4Scenario,
     TerminalOutcomeScenario,
     ToolEffectScenario,
     UdbExposureScenario,
 )
 
-ScenarioT = TypeVar("ScenarioT", bound=ScenarioBase)
+ScenarioT = TypeVar("ScenarioT", bound=Phase4Scenario)
 
 
 def _scenario(key: str, scenario_type: type[ScenarioT]) -> ScenarioT:
@@ -61,6 +61,24 @@ def _walk(value: JsonValue) -> list[tuple[str, JsonValue]]:
         for child in value:
             found.extend(_walk(child))
     return found
+
+
+def _manifest(files: dict[str, bytes]) -> JsonDict:
+    value = json_loads(files[MANIFEST_FILE].decode())
+    assert is_json_dict(value)
+    return value
+
+
+def _scenario_input(corpus: JsonDict, key: str) -> JsonDict:
+    scenarios = corpus.get("scenarios")
+    assert isinstance(scenarios, list)
+    for row in scenarios:
+        if not is_json_dict(row) or row.get("key") != key:
+            continue
+        input_value = row.get("input")
+        assert is_json_dict(input_value)
+        return input_value
+    raise AssertionError(f"missing scenario: {key}")
 
 
 def test_builder_is_pure_and_byte_deterministic(tmp_path: Path) -> None:
@@ -115,7 +133,8 @@ def test_uuidv5_identity_order_and_canonical_serialization() -> None:
         expected = uuid.uuid5(uuid.NAMESPACE_URL, f"{SCHEMA}:{SEED}:{row.key}")
         assert row.scenario_id == str(expected)
         assert expected.version == 5
-    parsed = json.loads((FIXTURE_DIR / SCENARIOS_FILE).read_bytes())
+    parsed = json_loads((FIXTURE_DIR / SCENARIOS_FILE).read_text(encoding="utf-8"))
+    assert is_json_dict(parsed)
     assert canonical_json_bytes(parsed) == (FIXTURE_DIR / SCENARIOS_FILE).read_bytes()
 
 
@@ -136,9 +155,8 @@ def test_privacy_and_tenant_boundaries_are_fail_closed() -> None:
 def test_raw_llm_content_and_schema_drift_are_rejected() -> None:
     corpus = copy.deepcopy(build_phase4_corpus())
     files = build_phase4_fixture_files()
-    manifest = json.loads(files[MANIFEST_FILE])
-    assert isinstance(manifest, dict)
-    corpus["scenarios"][0]["input"]["raw_prompt"] = "synthetic but forbidden"
+    manifest = _manifest(files)
+    _scenario_input(corpus, "brain_read_pressure.cancel")["raw_prompt"] = "synthetic but forbidden"
     with pytest.raises(ValueError, match="Extra inputs are not permitted"):
         validate_phase4_fixtures(corpus, manifest)
 
@@ -169,9 +187,8 @@ def test_each_direction_rejects_missing_required_input(
     required_field: str,
 ) -> None:
     corpus = copy.deepcopy(build_phase4_corpus())
-    manifest = json.loads(build_phase4_fixture_files()[MANIFEST_FILE])
-    row = next(item for item in corpus["scenarios"] if item["key"] == f"{direction}.success")
-    row["input"].pop(required_field)
+    manifest = _manifest(build_phase4_fixture_files())
+    _scenario_input(corpus, f"{direction}.success").pop(required_field)
     with pytest.raises(ValueError, match="Field required"):
         validate_phase4_fixtures(corpus, manifest)
 
@@ -186,12 +203,11 @@ def test_each_direction_rejects_missing_required_input(
 )
 def test_closed_input_rejects_extra_invalid_enum_and_wrong_type(
     field: str,
-    value: object,
+    value: JsonValue,
 ) -> None:
     corpus = copy.deepcopy(build_phase4_corpus())
-    manifest = json.loads(build_phase4_fixture_files()[MANIFEST_FILE])
-    row = next(item for item in corpus["scenarios"] if item["key"] == "brain_read_pressure.cancel")
-    row["input"][field] = value
+    manifest = _manifest(build_phase4_fixture_files())
+    _scenario_input(corpus, "brain_read_pressure.cancel")[field] = value
     with pytest.raises(ValueError):
         validate_phase4_fixtures(corpus, manifest)
 

@@ -29,21 +29,14 @@ import contextlib
 import socket
 import sqlite3
 from collections.abc import Generator
+from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 from contextunity.core import TokenBuilder
+from contextunity.core.sdk.payload import get_dict_list, get_json_dict, get_required_str
 
 pytestmark = pytest.mark.inproc
-
-
-@pytest.fixture(autouse=True)
-def _isolate_brain_config(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
-    """Prevent an earlier suite lane from leaking a cached SQLite path."""
-    from contextunity.brain.core.config import reset_core_config
-
-    reset_core_config()
-    yield
-    reset_core_config()
 
 
 def _ephemeral_port() -> int:
@@ -53,98 +46,126 @@ def _ephemeral_port() -> int:
         return int(sock.getsockname()[1])
 
 
-@pytest.mark.asyncio
-async def test_create_local_brain_serves_real_blackboard_write_read(tmp_path, monkeypatch: pytest.MonkeyPatch):
+@contextmanager
+def _isolate_local_brain(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    prune_interval_seconds: float | None = None,
+) -> Generator[tuple[Path, int], None, None]:
+    """Reset Brain config, sandbox SQLite onto tmp_path, and bind an ephemeral port."""
+    from contextunity.brain.core.config import get_core_config as get_brain_config
+    from contextunity.brain.core.config import reset_core_config
+    from contextunity.core.config.models import RedisConfig, SharedSecurityConfig
+
+    reset_core_config()
     monkeypatch.setenv("HOME", str(tmp_path))
     db_path = tmp_path / ".contextunity" / "brain_local.sqlite3"
     monkeypatch.setenv("CU_BRAIN_SQLITE_PATH", str(db_path))
-
-    from contextunity.brain.core.config import get_core_config as get_brain_config
-
     brain_config = get_brain_config()
+    monkeypatch.setattr(brain_config, "local_mode", True)
+    monkeypatch.setattr(brain_config, "redis", RedisConfig(enabled=False))
+    monkeypatch.setattr(
+        brain_config,
+        "security",
+        SharedSecurityConfig(platform_secret="test-secret-1234"),
+    )
     monkeypatch.setattr(brain_config, "shield_url", "")
+    if prune_interval_seconds is not None:
+        monkeypatch.setattr(brain_config, "blackboard_prune_interval_seconds", prune_interval_seconds)
     port = _ephemeral_port()
     monkeypatch.setattr(brain_config, "port", port)
-
-    from contextunity.brain.service.local import create_local_brain
-
-    server = await create_local_brain()
-    await server.start()
     try:
-        token = TokenBuilder().mint_root(
-            user_ctx={},
-            permissions=("memory:read", "memory:write"),
-            allowed_tenants=("local-smoke",),
-            ttl_s=3600.0,
-        )
-        from contextunity.core.sdk import BrainClient
-
-        client = BrainClient(host=f"127.0.0.1:{port}", token=token, tenant_id="local-smoke")
-        written = await client.write_blackboard(
-            tenant_id="local-smoke",
-            scope_path="local.smoke.step1",
-            content={"hello": "local mode"},
-        )
-        read = await client.read_blackboard(ids=[str(written["id"])], tenant_id="local-smoke")
-        records = read.get("records")
-        assert isinstance(records, list)
-        assert len(records) == 1
-        assert records[0]["content"] == {"hello": "local mode"}
-        await client.channel.close()
-
-        # The on-disk file this test is sandboxing against actually got used —
-        # proves HOME redirection worked, not that the write silently no-op'd.
-        assert db_path.exists()
+        yield db_path, port
     finally:
-        await server.stop(grace=2)
+        reset_core_config()
+
+
+def _blackboard_row_count(db_path: Path) -> int:
+    with sqlite3.connect(db_path) as db:
+        row = db.execute("SELECT COUNT(*) FROM blackboard").fetchone()
+    if row is None:
+        pytest.fail("blackboard COUNT query returned no row")
+    count = row[0]
+    if not isinstance(count, int):
+        pytest.fail("blackboard COUNT was not an int")
+    return count
 
 
 @pytest.mark.asyncio
-async def test_local_brain_prunes_expired_blackboard_records_in_process(tmp_path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    db_path = tmp_path / ".contextunity" / "brain_local.sqlite3"
-    monkeypatch.setenv("CU_BRAIN_SQLITE_PATH", str(db_path))
-
-    from contextunity.brain.core.config import get_core_config as get_brain_config
-
-    brain_config = get_brain_config()
-    monkeypatch.setattr(brain_config, "shield_url", "")
-    monkeypatch.setattr(brain_config, "blackboard_prune_interval_seconds", 0.05)
-    port = _ephemeral_port()
-    monkeypatch.setattr(brain_config, "port", port)
-
+async def test_create_local_brain_serves_real_blackboard_write_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from contextunity.brain.service.local import create_local_brain
+    from contextunity.core.sdk import BrainClient
 
-    server = await create_local_brain()
-    await server.start()
-    try:
-        token = TokenBuilder().mint_root(
-            user_ctx={},
-            permissions=("memory:read", "memory:write"),
-            allowed_tenants=("local-prune",),
-            ttl_s=3600.0,
-        )
-        from contextunity.core.sdk import BrainClient
+    with _isolate_local_brain(tmp_path, monkeypatch) as (db_path, port):
+        server = await create_local_brain()
+        await server.start()
+        try:
+            token = TokenBuilder().mint_root(
+                user_ctx={},
+                permissions=("memory:read", "memory:write"),
+                allowed_tenants=("local-smoke",),
+                ttl_s=3600.0,
+            )
+            client = BrainClient(host=f"127.0.0.1:{port}", token=token, tenant_id="local-smoke")
+            written = await client.write_blackboard(
+                tenant_id="local-smoke",
+                scope_path="local.smoke.step1",
+                content={"hello": "local mode"},
+            )
+            record_id = get_required_str(written, "id", label="written.id")
+            read = await client.read_blackboard(ids=[record_id], tenant_id="local-smoke")
+            records = get_dict_list(read, "records")
+            assert len(records) == 1
+            assert get_json_dict(records[0], "content") == {"hello": "local mode"}
+            await client.channel.close()
 
-        client = BrainClient(host=f"127.0.0.1:{port}", token=token, tenant_id="local-prune")
-        await client.write_blackboard(
-            tenant_id="local-prune",
-            scope_path="local.prune.step1",
-            content={"expires": True},
-            ttl_seconds=1,
-        )
-        await client.channel.close()
+            # The on-disk file this test is sandboxing against actually got used —
+            # proves HOME redirection worked, not that the write silently no-op'd.
+            assert db_path.exists()
+        finally:
+            await server.stop(grace=2)
 
-        with sqlite3.connect(db_path) as db:
-            assert db.execute("SELECT COUNT(*) FROM blackboard").fetchone()[0] == 1
 
-        deadline = asyncio.get_running_loop().time() + 2.5
-        while asyncio.get_running_loop().time() < deadline:
-            with sqlite3.connect(db_path) as db:
-                count = db.execute("SELECT COUNT(*) FROM blackboard").fetchone()[0]
-            if count == 0:
-                break
-            await asyncio.sleep(0.05)
-        assert count == 0
-    finally:
-        await server.stop(grace=2)
+@pytest.mark.asyncio
+async def test_local_brain_prunes_expired_blackboard_records_in_process(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.brain.service.local import create_local_brain
+    from contextunity.core.sdk import BrainClient
+
+    with _isolate_local_brain(tmp_path, monkeypatch, prune_interval_seconds=0.05) as (db_path, port):
+        server = await create_local_brain()
+        await server.start()
+        try:
+            token = TokenBuilder().mint_root(
+                user_ctx={},
+                permissions=("memory:read", "memory:write"),
+                allowed_tenants=("local-prune",),
+                ttl_s=3600.0,
+            )
+            client = BrainClient(host=f"127.0.0.1:{port}", token=token, tenant_id="local-prune")
+            await client.write_blackboard(
+                tenant_id="local-prune",
+                scope_path="local.prune.step1",
+                content={"expires": True},
+                ttl_seconds=1,
+            )
+            await client.channel.close()
+
+            assert _blackboard_row_count(db_path) == 1
+
+            count = 1
+            deadline = asyncio.get_running_loop().time() + 2.5
+            while asyncio.get_running_loop().time() < deadline:
+                count = _blackboard_row_count(db_path)
+                if count == 0:
+                    break
+                await asyncio.sleep(0.05)
+            assert count == 0
+        finally:
+            await server.stop(grace=2)

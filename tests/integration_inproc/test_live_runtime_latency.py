@@ -4,11 +4,30 @@ from __future__ import annotations
 
 import json
 import time
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
+from contextunity.core.sdk.payload import get_required_str, get_str
 
-from tests.integration_inproc.live_runtime_support import _BRAIN_URL, _ENABLED, _brain_client, _p95, _token
+if TYPE_CHECKING:
+    from integration_inproc.live_runtime_support import (
+        _BRAIN_URL,
+        _ENABLED,
+        _brain_client,
+        _p95,
+        _postgres_brain_store,
+        _token,
+    )
+else:
+    from tests.integration_inproc.live_runtime_support import (
+        _BRAIN_URL,
+        _ENABLED,
+        _brain_client,
+        _p95,
+        _postgres_brain_store,
+        _token,
+    )
 
 pytestmark = pytest.mark.integration
 
@@ -33,17 +52,7 @@ async def test_live_runtime_latency_baseline(
     claim_ms: list[float] = []
     provider_ms: list[float] = []
 
-    from contextunity.brain.storage.postgres import PostgresBrainStore
-
-    store = PostgresBrainStore(
-        dsn=brain_postgres_dsn,
-        schema=brain_postgres_schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
-    try:
-        # Exclude pool creation and initial database cache fill from the
-        # steady-state storage SLO, independent of randomized test order.
+    async with _postgres_brain_store(dsn=brain_postgres_dsn, schema=brain_postgres_schema) as store:
         for index in range(10):
             await store.upsert_cell(
                 tenant_id=tenant_id,
@@ -62,19 +71,6 @@ async def test_live_runtime_latency_baseline(
                 source_type="manual",
             )
             upsert_storage_ms.append((time.perf_counter() - started) * 1000)
-    finally:
-        try:
-            await store.close()
-        finally:
-            from psycopg import AsyncConnection, sql
-
-            admin = await AsyncConnection.connect(brain_postgres_dsn, autocommit=True)
-            try:
-                _ = await admin.execute(
-                    sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(brain_postgres_schema))
-                )
-            finally:
-                await admin.close()
 
     async with _brain_client(("brain:read", "brain:write"), (tenant_id,)) as producer:
         for index in range(5):
@@ -85,10 +81,8 @@ async def test_live_runtime_latency_baseline(
                 content=f"api warmup {index} {uuid4().hex}",
                 source_type="manual",
             )
-            warm_cell_id = warm_cell.get("id")
-            warm_content_hash = warm_cell.get("content_hash")
-            assert isinstance(warm_cell_id, str)
-            assert isinstance(warm_content_hash, str)
+            warm_cell_id = get_required_str(warm_cell, "id", label="warm_cell.id")
+            warm_content_hash = get_required_str(warm_cell, "content_hash", label="warm_cell.content_hash")
             await producer.enqueue_cell_embedding(
                 tenant_id=tenant_id,
                 cell_id=warm_cell_id,
@@ -104,10 +98,8 @@ async def test_live_runtime_latency_baseline(
                 source_type="manual",
             )
             upsert_api_ms.append((time.perf_counter() - started) * 1000)
-            cell_id = cell.get("id")
-            content_hash = cell.get("content_hash")
-            assert isinstance(cell_id, str)
-            assert isinstance(content_hash, str)
+            cell_id = get_required_str(cell, "id", label="cell.id")
+            content_hash = get_required_str(cell, "content_hash", label="cell.content_hash")
             started = time.perf_counter()
             accepted = await producer.enqueue_cell_embedding(
                 tenant_id=tenant_id,
@@ -115,7 +107,7 @@ async def test_live_runtime_latency_baseline(
                 content_hash=content_hash,
             )
             enqueue_ms.append((time.perf_counter() - started) * 1000)
-            assert accepted.get("status") == "pending"
+            assert get_str(accepted, "status") == "pending"
 
     consumer_token = _token(permissions=("brain:embed",), tenants=(tenant_id,))
     consumer = BrainClient(host=_BRAIN_URL, token=consumer_token)
@@ -123,26 +115,22 @@ async def test_live_runtime_latency_baseline(
         for _ in range(5):
             warm_jobs = await consumer.claim_cell_embedding_jobs(tenant_id=tenant_id, limit=1)
             assert len(warm_jobs) == 1
-            warm_job_id = warm_jobs[0].get("job_id")
-            warm_lease_id = warm_jobs[0].get("lease_id")
-            assert isinstance(warm_job_id, str)
-            assert isinstance(warm_lease_id, str)
+            warm_job_id = get_required_str(warm_jobs[0], "job_id", label="warm_job.job_id")
+            warm_lease_id = get_required_str(warm_jobs[0], "lease_id", label="warm_job.lease_id")
             warm_outcome = await consumer.embed_claimed_cell(
                 tenant_id=tenant_id,
                 job_id=warm_job_id,
                 lease_id=warm_lease_id,
             )
-            assert warm_outcome.get("status") == "ready"
+            assert get_str(warm_outcome, "status") == "ready"
         for _ in range(sample_count):
             started = time.perf_counter()
             jobs = await consumer.claim_cell_embedding_jobs(tenant_id=tenant_id, limit=1)
             claim_ms.append((time.perf_counter() - started) * 1000)
             assert len(jobs) == 1
             job = jobs[0]
-            job_id = job.get("job_id")
-            lease_id = job.get("lease_id")
-            assert isinstance(job_id, str)
-            assert isinstance(lease_id, str)
+            job_id = get_required_str(job, "job_id", label="job.job_id")
+            lease_id = get_required_str(job, "lease_id", label="job.lease_id")
             started = time.perf_counter()
             outcome = await consumer.embed_claimed_cell(
                 tenant_id=tenant_id,
@@ -150,7 +138,7 @@ async def test_live_runtime_latency_baseline(
                 lease_id=lease_id,
             )
             provider_ms.append((time.perf_counter() - started) * 1000)
-            assert outcome.get("status") == "ready"
+            assert get_str(outcome, "status") == "ready"
     finally:
         await consumer.close()
 
