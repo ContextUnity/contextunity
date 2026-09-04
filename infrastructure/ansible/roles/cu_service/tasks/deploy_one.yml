@@ -102,7 +102,7 @@
 # this role, `view`, is retired (ContextForge — a Starlette app with no
 # manage.py — replaces it; see group_vars/all/vars.yml). The old
 # `when: svc == "view"` migrate/collectstatic tasks were dead code that would
-# error against Forge if ever reached. Project Django apps (e.g. NSZU) deploy
+# error against Forge if ever reached. Project Django apps deploy
 # from their own playbooks (projects/<name>/deploy/ansible) and run
 # migrate/collectstatic there.
 

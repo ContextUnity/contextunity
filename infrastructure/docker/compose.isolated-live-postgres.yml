@@ -1,0 +1,25 @@
+services:
+  isolated-postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${CU_ISOLATED_POSTGRES_USER:-isolated_test}
+      POSTGRES_PASSWORD: ${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}
+      POSTGRES_DB: ${CU_ISOLATED_POSTGRES_DATABASE:-isolated_test}
+    ports:
+      - "127.0.0.1::5432"
+    volumes:
+      - isolated_postgres_data:/var/lib/postgresql/data
+      - ./isolated-live-postgres/01-init-extensions.sql:/docker-entrypoint-initdb.d/01-init-extensions.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" && psql -U "$$POSTGRES_USER"
+          -d "$$POSTGRES_DB" -tAc "SELECT COUNT(*) FROM pg_extension WHERE extname
+          IN ('pg_trgm', 'btree_gin')" | grep -qx 2
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  isolated_postgres_data:

@@ -4,7 +4,7 @@
   become: yes
   vars_prompt:
     - name: tenant_id
-      prompt: "Enter Tenant/Project ID (e.g. nszu, myproject)"
+      prompt: "Enter Tenant/Project ID (e.g. acme, myproject)"
       private: no
     - name: granted_services
       prompt: "Enter comma-separated services (e.g. brain,router,commerce,medical)"

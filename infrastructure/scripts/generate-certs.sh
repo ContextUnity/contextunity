@@ -21,7 +21,7 @@
 #   ├── worker.key      # Worker server private key
 #   ├── forge.crt       # Forge server certificate (consolidated view+workshop)
 #   ├── forge.key       # Forge server private key
-#   └── client.crt/key  # Generic client cert for projects (NSZU, etc.)
+#   └── client.crt/key  # Generic client cert for consumer projects
 #
 # After running, encrypt ca.key:
 #   ansible-vault encrypt certs/ca.key
@@ -51,7 +51,7 @@ echo "   ✅ CA certificate generated"
 
 # ── 2. Generate service certificates ──────────────────────────────
 
-SERVICES=("brain" "router" "shield" "worker" "forge" "nszu" "client")
+SERVICES=("brain" "router" "shield" "worker" "forge" "client")
 
 # Map services to their host IPs for SAN
 declare -A SERVICE_IPS=(
@@ -60,7 +60,6 @@ declare -A SERVICE_IPS=(
     [shield]="192.168.77.122"
     [worker]="192.168.77.125"
     [forge]="192.168.77.126"
-    [nszu]="192.168.77.128"
     [client]=""
 )
 # NOTE: 'view' and 'workshop' retired -- consolidated into 'forge' (cu-forge on .126).

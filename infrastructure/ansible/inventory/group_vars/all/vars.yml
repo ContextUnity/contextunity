@@ -24,7 +24,6 @@ cu_service_wait_host: "{{ ansible_default_ipv4.address | default(ansible_host | 
 postgres_version: "16"
 postgres_listen_addresses: "*"
 postgres_max_connections: 200
-postgres_dsn: "{{ brain_database_url }}"
 
 # -- Redis --
 redis_bind: "0.0.0.0"
@@ -134,9 +133,9 @@ cu_service_config:
       - { name: shield_master_key, value: "{{ shield_master_key }}" }
       - { name: shield_encryption_key, value: "{{ vault_shield_encryption_key | default('') }}" }
 
-# Canonical document cutover source roots are target-host paths.  They are
-# intentionally not read from the controller environment: the Forge service
-# and its preflight must inspect the same installed release.
+# Forge document source roots are target-host paths. They are intentionally not
+# read from the controller environment so the service resolves its installed
+# release consistently.
 cu_forge_monorepo_root: "{{ cu_install_prefix }}"
 cu_forge_workspace_root: "{{ cu_install_prefix }}"
 cu_forge_doc_roots:

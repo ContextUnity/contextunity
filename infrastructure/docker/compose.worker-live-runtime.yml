@@ -1,0 +1,11 @@
+services:
+  brain:
+    environment:
+      CU_SHIELD_GRPC_URL: ""
+      CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED: "true"
+
+  worker:
+    environment:
+      CU_SHIELD_GRPC_URL: ""
+      WORKER_EMBEDDING_ENRICHMENT_ENABLED: "true"
+      WORKER_TENANTS: phase3-evidence,_doc

@@ -136,7 +136,7 @@ services:
     ports:
       - "${BIND_HOST:-127.0.0.1}:${TEMPORAL_PORT:-7233}:7233"
     healthcheck:
-      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      test: ["CMD-SHELL", "temporal operator cluster health --address 127.0.0.1:7233 && temporal operator namespace list --address 127.0.0.1:7233 >/dev/null"]
       interval: 10s
       timeout: 10s
       retries: 12
@@ -185,8 +185,9 @@ services:
     build:
       context: .
       dockerfile: services/brain/Dockerfile
+      target: brain-migrate
       network: host
-    command: ["alembic", "-c", "alembic.ini", "upgrade", "0031_cell_source_lifecycle"]
+    command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
     environment:
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@postgres:5432/${POSTGRES_DB:-contextunity}
     depends_on:
@@ -235,7 +236,7 @@ services:
       redis:
         condition: service_healthy
       shield:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 50051), 2).close()"]
       interval: 5s
@@ -316,7 +317,13 @@ services:
       temporal:
         condition: service_healthy
       brain:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 50052), 2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
     restart: unless-stopped
 
   # ── Optional Services ─────────────────────────────────────────
@@ -346,6 +353,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 50054), 2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
     restart: unless-stopped
 
   forge:
