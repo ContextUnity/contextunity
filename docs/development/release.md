@@ -25,6 +25,15 @@ Services that depend on core include `packages/core/**` in their path filters. M
 
 `contextshield`, `contextview`, and `contextworkshop` are **not** mirrored or published by CI.
 
+## Router public API removal
+
+`contextunity.router.get_dispatcher_service` is no longer a package-root public API.
+External callers must use Router gRPC or manifest-driven execution; in-process
+callers may use the supported `invoke_dispatcher` or `stream_dispatcher` entry
+points. Repository-internal dispatcher code must use the concrete runtime owner,
+`contextunity.router.cortex.services.dispatcher.get_dispatcher_service`, which is
+not a supported external API.
+
 ## Commit messages in mirror repos
 
 On each `main` push, CI builds a per-service message from:

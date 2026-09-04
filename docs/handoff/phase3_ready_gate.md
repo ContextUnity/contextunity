@@ -44,7 +44,7 @@
 
 ## Performance baselines Phase 3 reuses
 
-From `services/brain/tests/unit/test_synapse_performance_benchmarks.py` (local Postgres, isolation run):
+From `services/brain/tests/test_synapse_performance_benchmarks.py` (local Postgres, isolation run):
 
 | Op | Target | Measured | Status |
 |----|--------|----------|--------|

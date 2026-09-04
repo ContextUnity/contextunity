@@ -56,6 +56,16 @@ select = ["E", "F", "W", "I"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "forge_mcp: Forge MCP transport, tool, auth, workspace, and process contract",
+    "forge_mcp_contract: fast MCP schema, validation, permission, and write contracts",
+    "forge_mcp_component: hermetic MCP component behavior without Code Map builds or processes",
+    "forge_mcp_code_map: isolated Code Map indexing, query, persistence, and currentness integration",
+    "forge_mcp_process: real MCP transport, subprocess, HTTP, or lifecycle integration",
+    "forge_mcp_concurrency: MCP cancellation, capacity, locking, race, or crash behavior",
+    "forge_release: Forge full-checkout release-budget contract",
+]
 
 [tool.uv.sources]
 contextunity-core = { workspace = true }

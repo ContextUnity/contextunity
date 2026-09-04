@@ -1,22 +1,9 @@
+README.md 338L
 # ContextUnity — Ansible Deployment
-
 Production deployment of ContextUnity onto Proxmox LXC containers.
-
 ## Architecture
-
 Each service deploys to its own isolated directory:
-
-```
-/opt/cu/brain/              /opt/cu/router/
-├── pyproject.toml              ├── pyproject.toml
-├── uv.lock                     ├── uv.lock
-├── services/                   ├── services/
-│   ├── cu/core/            │   ├── cu/core/
-│   └── cu/brain/           │   └── cu/router/
-├── certs/                      ├── certs/
-└── .venv/                      └── .venv/
-```
-
+... [lean-ctx: omitted 10 lines]
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │  Proxmox VE (pve1)                                               │
@@ -43,20 +30,14 @@ Each service deploys to its own isolated directory:
 │  └─────────────┘                                                    │
 └──────────────────────────────────────────────────────────────────┘
 ```
-
 ## Prerequisites
-
 - **Control machine**: SSH agent with deploy key loaded (`ssh-add -l`)
-- **Proxmox VE** 8+ with API token created
-- **Ansible** 2.13+ with collections:
+... [lean-ctx: omitted 2 lines]
   ```bash
   ansible-galaxy collection install community.general community.postgresql
   ```
-
 ## Quick Start
-
 ### 1. Provision Containers (Pulumi)
-
 ```bash
 cd infrastructure/pulumi
 
@@ -70,11 +51,8 @@ set -a; source .env; set +a
 export PULUMI_CONFIG_PASSPHRASE=""
 pulumi up
 ```
-
-This creates 8 LXC containers and generates `ansible/inventory/hosts.yml`.
-
+... [lean-ctx: omitted 1 lines]
 ### 2. Configure Secrets
-
 ```bash
 cd infrastructure/ansible
 cp inventory/group_vars/all_secrets.yml.example inventory/group_vars/all_secrets.yml
@@ -82,24 +60,20 @@ vim inventory/group_vars/all_secrets.yml
 
 # Required secrets:
 #   postgres_password      — PostgreSQL superuser password
-#   brain_database_url     — Brain database connection string
+#   postgres_dsn           — Brain database connection string
 #   forge_project_secret   — ContextForge project HMAC (contextshield create-forge)
 
 # Encrypt secrets (recommended):
 ansible-vault encrypt inventory/group_vars/all_secrets.yml
 ```
-
 ### 3. Deploy Services (Ansible)
-
 ```bash
 cd infrastructure/ansible
 ansible-playbook playbooks/site.yml
 # Or with vault:
 ansible-playbook playbooks/site.yml --ask-vault-pass
 ```
-
 ### 4. Verify
-
 ```bash
 # SSH into any container
 ssh cu-brain
@@ -109,29 +83,18 @@ ssh cu-data
 ssh cu-brain systemctl status contextbrain
 ssh cu-infra systemctl status temporal
 ```
-
 ## Deployment Model
-
 **No shared monorepo on remote hosts.** Each service is deployed independently:
-
-| Service | Remote Path | Contents |
-|---------|------------|----------|
-| Brain | `/opt/cu/brain/` | contextcore + contextbrain |
+... [lean-ctx: omitted 3 lines]
 | Router | `/opt/cu/router/` | contextcore + contextrouter |
 | Worker | `/opt/cu/worker/` | contextcore + contextworker |
 | View | `/opt/cu/view/` | contextcore + contextview |
 | Shield | `/opt/cu/shield/` | contextcore + contextshield |
 | Workshop | `/opt/cu/workshop/` | contextcore + contextworkshop |
-
-Each directory contains:
+... [lean-ctx: omitted 1 lines]
 - `pyproject.toml` + `uv.lock` — root workspace config for `uv sync`
-- `services/cu/core/` — shared kernel
-- `services/context<svc>/` — service-specific code
-- `certs/` — TLS certificates (when enabled)
-- `.venv/` — Python virtual environment (created by `uv sync`)
-
+... [lean-ctx: omitted 4 lines]
 ## Fast Deploy (Code-Only)
-
 ```bash
 # Update all hosts (rsync + restart)
 ansible-playbook playbooks/deploy.yml
@@ -142,9 +105,7 @@ ansible-playbook playbooks/deploy.yml --limit cu-brain
 # Force dependency reinstall
 ansible-playbook playbooks/deploy.yml -e cu_force_install=true
 ```
-
 ## Selective Deployment
-
 ```bash
 # Data layer only
 ansible-playbook playbooks/site.yml --tags data
@@ -158,88 +119,56 @@ ansible-playbook playbooks/site.yml --tags sync
 # Specific host
 ansible-playbook playbooks/site.yml --limit cu-brain
 ```
-
 ## Roles
-
 | Role | Hosts | Description |
-|------|-------|-------------|
+... [lean-ctx: omitted 1 lines]
 | `common` | all | Base packages, timezone, NTP, user creation |
-| `uv` | app hosts | UV Python package manager |
+... [lean-ctx: omitted 1 lines]
 | `postgres` | cu-data | PostgreSQL 16 + extensions (pgvector, pg_trgm) |
-| `redis` | cu-infra | Redis 7 with tuned settings |
+... [lean-ctx: omitted 1 lines]
 | `temporal` | cu-infra | Temporal Server + CLI + PostgreSQL databases |
 | `contextunity` | app hosts | Rsync code to /opt/context<svc>/, install deps |
-| `cu_service` | app hosts | Deploy .env, systemd units, TLS certs |
-
+... [lean-ctx: omitted 1 lines]
 ## Inter-Service Connections (.env)
-
 The `cu_service` role generates `.env` files with correct host addresses:
-
-| Service | Connects To |
-|---------|------------|
-| Brain | PostgreSQL, Redis |
-| Router | **Brain**, Redis, optional C0 OTLP endpoint |
+... [lean-ctx: omitted 4 lines]
 | Worker | **Brain**, **Router**, Temporal, Redis, optional C0 S3-compatible artifact archive |
-| View | **Brain**, **Router**, Redis |
-| Shield | (standalone, Redis optional) |
-
+... [lean-ctx: omitted 2 lines]
 All `.env` files are deployed to `<svc_install_dir>/.env` with mode `0600`.
 YAML config files are deployed to `<svc_install_dir>/<svc>.yml` (service CWD) with mode `0640`.
-
 ## Database Layout
-
 | Database | Host | Users |
-|----------|------|-------|
+... [lean-ctx: omitted 1 lines]
 | `contextunity` | cu-data (:5432) | Brain, Router, View |
-| `temporal` | cu-data (:5432) | Temporal Server |
+... [lean-ctx: omitted 1 lines]
 | `temporal_visibility` | cu-data (:5432) | Temporal Server |
-
 ## Redis Layout
-
 All services share **one Redis instance** on `cu-infra:6379` (DB 0) with isolated key prefixes:
-
-| Service | Prefix | Purpose |
-|---------|--------|---------|
+... [lean-ctx: omitted 2 lines]
 | Brain | `emb:{sha256}` | Embedding cache (semantic) |
 | Router | `checkpoint:dispatcher:{id}` | LangGraph checkpoints |
-| Router | `rl:{identifier}` | LLM rate limiter |
-| Router | `query:{tenant}:{hash}` | Query cache |
-| Router | `session:{tenant}:{id}` | Session memory |
+... [lean-ctx: omitted 3 lines]
 | Shield | `contextunity:revoked:{...}` | Token revocation list |
-
----
-
+... [lean-ctx: omitted 1 lines]
 ## OTLP Observability (Router)
-
 Brain's terminal Execution Trace remains required for every graph outcome.
 External export defaults to `disabled`; an operator may define a C0
 `ExporterProfile` with an HTTPS OTLP endpoint, credential environment reference,
 project allowlist, redaction ceiling, and bounded queue/retry settings. Projects
-can select only the profile id and may narrow sampling/content policy.
-
-There is no Python vendor callback or SDK dependency. Rollback sets project
-`observability.tracing.transport: disabled` and does not affect Brain Trace,
+... [lean-ctx: omitted 3 lines]
 protected model-I/O artifacts, or UDB evidence. Store OTLP and object-store
-credentials in Vault/systemd credentials used by service C0 configuration, never
-in a project manifest.
-
----
-
+... [lean-ctx: omitted 3 lines]
 ## gRPC TLS (mTLS)
-
 TLS is **enabled by default** (`grpc_tls_enabled: true`).
 The complete local `.env` fallback block is documented in
 `../.env.services.example`; production deployments should still source secrets
-from systemd credentials / Ansible Vault, not plaintext env files.
-
+... [lean-ctx: omitted 1 lines]
 ### Step 1: Generate Certificates
-
 ```bash
 cd infrastructure
 ./scripts/generate-certs.sh ./ansible/roles/cu_service/files/certs 365
 ```
-
-This creates in `roles/cu_service/files/certs/`:
+... [lean-ctx: omitted 1 lines]
 ```
 ca.crt, ca.key
 brain.crt, brain.key, router.crt, router.key,
@@ -247,15 +176,11 @@ shield.crt, shield.key, worker.crt, worker.key,
 view.crt, view.key,
 workshop.crt, workshop.key, client.crt, client.key
 ```
-
 ### Step 2: Encrypt CA Key
-
 ```bash
 ansible-vault encrypt ansible/roles/cu_service/files/certs/ca.key
 ```
-
 ### Step 3: Deploy with Vault
-
 ```bash
 # Interactive password
 ansible-playbook playbooks/site.yml --ask-vault-pass
@@ -263,9 +188,7 @@ ansible-playbook playbooks/site.yml --ask-vault-pass
 # Or with password file
 ansible-playbook playbooks/site.yml --vault-password-file ~/.vault_pass
 ```
-
 ### Step 4: Verify
-
 ```bash
 ssh cu-brain journalctl -u contextbrain --no-pager -n 5
 # Should show: "Starting ContextBrain Service on [::]:50051 with TLS"
@@ -273,23 +196,17 @@ ssh cu-brain journalctl -u contextbrain --no-pager -n 5
 ssh cu-brain ls -la /opt/cu/brain/certs/
 # Should have: ca.crt, brain.crt, brain.key, client.crt, client.key
 ```
-
 ### Emergency TLS Disable
-
 ```yaml
 # inventory/group_vars/all.yml
 grpc_tls_enabled: false
 ```
-
 ```bash
 ansible-playbook playbooks/site.yml
 # Services restart in insecure mode
 ```
-
 ## SSH Access
-
 SSH config is auto-generated at `~/.ssh/config.d/contextunity`:
-
 ```
 ssh cu-data      # PostgreSQL host
 ssh cu-infra     # Redis + Temporal
@@ -299,9 +216,7 @@ ssh cu-worker    # Worker service
 ssh cu-forge     # Forge dashboard + unified MCP
 ssh cu-shield    # Shield service
 ```
-
 ## Troubleshooting
-
 ### Containers unreachable
 ```bash
 # Check SSH key
@@ -311,18 +226,15 @@ ssh-add -l
 # Test direct connection
 ssh -i ~/.ssh/keys/contextunity root@192.168.77.120
 ```
-
 ### Service won't start
 ```bash
 ssh cu-brain journalctl -u contextbrain -n 50 --no-pager
 ```
-
 ### Check where services are installed
 ```bash
 ssh cu-brain ls -la /opt/cu/brain/
 ssh cu-router ls -la /opt/cu/router/
 ```
-
 ### Pulumi state issues
 ```bash
 cd infrastructure/pulumi
@@ -330,9 +242,11 @@ set -a; source .env; set +a
 export PULUMI_CONFIG_PASSPHRASE=""
 pulumi stack export | python3 -m json.tool | head -50
 ```
-
 ### Regenerate inventory
 ```bash
 cd infrastructure/pulumi
 pulumi up --yes  # Regenerates ansible/inventory/hosts.yml
 ```
+
+
+[lean-ctx] full source: read "/home/oleksii/ContextUnity/worktrees/contextunity-test-refactor/infrastructure/ansible/README.md" directly (no MCP)  ·  or ctx_read("/home/oleksii/ContextUnity/worktrees/contextunity-test-refactor/infrastructure/ansible/README.md", mode="full")

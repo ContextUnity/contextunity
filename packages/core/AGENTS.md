@@ -12,18 +12,18 @@ Run from monorepo root (`contextunity/`).
 
 | Task | Command |
 |------|---------|
-| Tests | `uv run pytest packages/core/tests -q --tb=short` |
+| Tests | [`TESTS.md`](../../TESTS.md) |
 | Lint | `uv run ruff check packages/core/src packages/core/tests` |
 | Types (core — strict) | `uv run basedpyright packages/core/src --warnings` |
 | Monorepo gate | `uv run basedpyright --project pyrightconfig.json --warnings` |
-| Architecture | `uv run pytest tests/test_architecture_conformance.py -q` |
+| Architecture | `uv run pytest tests/test_architecture_conformance.py tests/contracts/test_architecture_*.py -q` |
 | Runtime guards (§8.1) | `uv run pytest packages/core/tests/test_contract_boundaries.py packages/core/tests/test_security.py -q` |
 
 Workspace: `packages/core/` (`src/contextunity/core/`).
 
 ## Always-On Invariants
 
-1. **Pure Infrastructure (Zero Business Logic)**: Core must remain completely generic. Never reference specific project domains (e.g. nszu, traverse), tenant IDs, or product-specific schemas in code.
+1. **Pure Infrastructure (Zero Business Logic)**: Core must remain completely generic. Never reference specific project domains (e.g. acme, traverse), tenant IDs, or product-specific schemas in code.
 2. **Strict Dependency Bound**: Heavy dependencies (e.g., encryption backends, KMS clients) must be loaded lazily to keep the core package load times minimal.
 3. **Protobuf Evolution Policy**: If you modify any `.proto` file in `protos/`, you MUST immediately run:
    ```bash
@@ -43,7 +43,7 @@ Choose at most **1 primary skill** based on the target task:
 | Trigger | Skill |
 |---------|-------|
 | New platform capability / shared SDK surface / cross-service contract flow | approved architecture plan → `builder` |
-| `types.py`, `parsing.py`, SDK payloads, JSON/gRPC seams, `basedpyright` | type boundaries + `type-validation` + verification lanes |
+| `types.py`, `parsing.py`, SDK payloads, JSON/gRPC seams, `basedpyright` | type boundaries + `type-validation` + [`TESTS.md`](../../TESTS.md) |
 | `.proto` changes | Core invariants above + type boundaries + `proto-change` |
 | Exceptions, registry, config schemas | Core invariants above + type boundaries |
 | Security interceptors / Authz | `security-implementation` |

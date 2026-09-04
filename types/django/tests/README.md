@@ -16,4 +16,4 @@ Full decision matrix, wiring, and update triggers: **[../README.md](../README.md
 | Host `typing.py` runtime | e.g. `extensions/commerce/src/contextunity/commerce/typing.py` |
 | Partial pyright stub (exception) | `stubs/contextunity/commerce/catalogue/admin/mixins.pyi` |
 
-When adding a new host (view, NSZU strict module), copy the **tier pattern** from commerce — not the files themselves — and keep tests beside that host's `tests/` directory.
+When adding a new host (view, acme strict module), copy the **tier pattern** from commerce — not the files themselves — and keep tests beside that host's `tests/` directory.

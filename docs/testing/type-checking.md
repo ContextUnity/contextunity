@@ -16,9 +16,9 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run basedpyright packages/core/src --
 
 Single root [`pyrightconfig.json`](../../pyrightconfig.json) extends [`types/django/pyrightconfig.base.json`](../../types/django/pyrightconfig.base.json):
 
-- **Included**: `packages/{core,cli}/src`, all `services/*/src`, `extensions/{commerce,rag,spatial}/src`
-- **Excluded**: protobuf stubs, tests, migrations
-- **Mode**: `typeCheckingMode: strict`, **Python 3.13**
+- **Included**: `packages/{core,cli}/src`, `packages/core/tests`, all `services/*/src`, `services/shield/tests`, `services/worker/tests`, `extensions/{commerce,rag,spatial}/{src,tests}`, root `tests`
+- **Excluded**: protobuf stubs, migrations, owner suites not yet in the project (`packages/cli/tests`, Brain/Router/Forge tests)
+- **Mode**: `typeCheckingMode: strict` (inherited from the Django baseline) on every included path. **Python 3.13**. Do not set `typeCheckingMode: off`/`basic` or `report*: none` on test execution environments.
 - **Django stubs**: `types/django/stubs` via `stubPath` + per-package `executionEnvironments` (strict model field checks; no `report*`: `"none"` overrides)
 - **Third-party stubs**: `reportMissingTypeStubs: false` in baseline — targeted stubs in `types/django/stubs/` instead of CI noise per PyPI package
 - External Django hosts extend the same baseline — see [`types/django/README.md`](../../types/django/README.md)
@@ -33,7 +33,8 @@ uv run pre-commit run --all-files
 
 ## Pre-Push Hook
 
-Full pytest including `tests/integration_inproc` and all extension tests — see [`scripts/hooks/pre-push`](../../scripts/hooks/pre-push).
+The pre-push hook runs all lightweight owners and path-selected resource lanes.
+See [`TESTS.md`](../../TESTS.md) for explicit in-process, process, and live gates.
 
 ## Rules
 

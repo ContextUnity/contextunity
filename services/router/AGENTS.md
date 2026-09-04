@@ -11,7 +11,7 @@ Run from `contextunity/`.
 | Need | Command |
 |---|---|
 | Server | `uv run python -m contextunity.router` or `uv run contextrouter serve` |
-| Tests | `uv run --package contextunity-router pytest services/router/tests` |
+| Tests | [`TESTS.md`](../../TESTS.md) |
 | Lint | `cd services/router && uv run ruff check src tests` |
 | Types | `uv run basedpyright services/router/src/contextunity/router --warnings` |
 
@@ -33,7 +33,7 @@ Apply the monorepo writable-UV-cache and direct-heavy-gate rules.
 
 | Trigger | Route |
 |---|---|
-| Typing, JSON/gRPC, payload boundary | type boundaries + `type-validation` + verification lanes |
+| Typing, JSON/gRPC, payload boundary | type boundaries + `type-validation` + [`TESTS.md`](../../TESTS.md) |
 | gRPC scopes, interceptors, Shield | `security-implementation` |
 | Graph/platform tool | approved architecture plan → `builder` |
 | Bug/test failure | `diagnose` |

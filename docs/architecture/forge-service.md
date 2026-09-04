@@ -117,6 +117,24 @@ queries. Package-qualified protobuf RPC identities remain exact, while the
 short `Service.Method` form resolves only when its package suffix is globally
 unique.
 
+`code_map_query(operation="doctor")` defaults to `mode="summary"`: it reads
+only bounded SQLite/index counts and reports
+`changed_source_paths_status="not_checked"`. Summary does not inspect live
+source, capture digests, run Git, infer currentness, or enqueue refresh work.
+When the cache is schema-valid and readable, Doctor returns
+`status="ready"`, `index_state="unchecked"`, and
+`evidence_currentness="unchecked_source"`: the graph snapshot is usable, but
+its source currentness was deliberately not checked. `stale`, `missing`, and
+`invalid` remain failure/currentness states and are not synonyms for unchecked.
+`mode="candidates"` returns bounded eligible `git status --porcelain` paths as
+`git_hint` routing candidates only. `mode="audit"` compares the persisted
+per-file `mtime_ns` and `size` manifest with a descriptor-safe live inventory,
+hashing only metadata candidates; it returns `metadata_audit`. Both path modes
+carry `changed_source_paths_authority="diagnostic_candidates_only"` and are not
+source-currentness certificates. RPC classification rows require explicit audit
+mode and remain response-bounded. Exact full source comparison remains a
+separate proof-owner primitive, not an ordinary Doctor route.
+
 The stdio-only `code_map_prove_removal` tool returns bounded static evidence;
 it never executes tests or emits `proven_absent`. Its manifest-bound build
 producer records residual, graph, Git deletion or rename, replacement, corpus,

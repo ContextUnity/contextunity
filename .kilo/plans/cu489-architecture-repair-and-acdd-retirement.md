@@ -316,7 +316,7 @@ copies rather than retaining redirects.
 | architecture review | `docs/architecture/architecture-review.md` |
 | concurrency/queues | `docs/architecture/concurrency-and-indexing-queues.md` |
 | contract boundaries | merge unique rules into `docs/architecture/type-boundaries.md` |
-| testing index/focused/compositional/release | `docs/testing/verification-lanes.md` |
+| testing index/focused/compositional/release | `TESTS.md` |
 | diagnosis/test recovery | `docs/testing/test-failure-recovery.md` |
 | independent review | `docs/testing/independent-review.md` |
 | documentation rules | `docs/README.md` and existing docs policy owners |
@@ -340,7 +340,7 @@ Move split-parity tooling to ordinary owners:
 
 1. Update root and all package/service `AGENTS.md` files to direct owners:
    architecture plan, `type-validation`, `security-implementation`,
-   `docs/testing/verification-lanes.md`, direct reviewer, commit workflow, and
+   `TESTS.md`, direct reviewer, commit workflow, and
    handoff.
 2. Update dependent repository skills: close-review-findings add-on,
    core-contract-change, docker-compose, forge-mcp-development,
@@ -526,7 +526,8 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache \
 4. ContextUnity affected component/parity suites.
 5. Live PostgreSQL migration/RLS/publication tests with `BRAIN_TEST_DSN` and no
    required skips.
-6. `CU_REQUIRE_LIVE=1 ./scripts/hooks/pre-push`; outer exit code is authoritative.
+6. Run the ordinary pre-push and required named live gates from `TESTS.md`;
+   outer gate exit codes are authoritative.
 7. Planner shape/link/drift/index rebuild gates after Planner changes.
 
 ## Safe Branch and Integration Strategy

@@ -2,7 +2,7 @@
 
 Mutation testing is a targeted confidence tool, not an unconditional gate for
 every service and every change. The required lanes are defined by
-[verification lanes](../testing/verification-lanes.md) and the pre-push hook.
+[`TESTS.md`](../../TESTS.md) and the pre-push hook.
 
 The repository provides `scripts/gremlins-changed.sh` for supported changed-code
 runs. Inspect its options and installed `pytest-gremlins` version before copying

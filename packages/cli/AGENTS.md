@@ -27,7 +27,7 @@ Unified developer command-line interface for local service lifecycle orchestrati
 Choose at most **1 primary skill** based on the target task:
 - **Adding or modifying Typer commands** → approved architecture plan → `builder`
 - **Implementing/verifying Python code & tests** → `tdd`
-- **Python typing, config/CLI payloads, basedpyright** → type boundaries + `type-validation` + verification lanes
+- **Python typing, config/CLI payloads, basedpyright** → type boundaries + `type-validation` + [`TESTS.md`](../../TESTS.md)
 - **Debugging, traceback analysis, & fixing bugs** → `diagnose`
 - **Configuration or env parsing** → Core invariants + type boundaries
 - **File additions / structural updates** → Architecture Index refresh/query; never sync source into MemPalace

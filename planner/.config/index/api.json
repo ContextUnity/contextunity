@@ -41513,16 +41513,6 @@
     },
     {
       "component": "services-shield",
-      "qualified_name": "contextunity.shield.cli.create_view",
-      "name": "create_view",
-      "kind": "function",
-      "signature": "create_view(hmac_secret: Annotated[str | None, {'arguments': [{'cls': 'ExprKeyword', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'create_view', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}, 'name': 'help', 'value': \"'Exact HMAC secret to use'\"}], 'cls': 'ExprCall', 'function': {'cls': 'ExprAttribute', 'values': [{'cls': 'ExprName', 'member': 'create_view', 'name': 'typer'}, {'cls': 'ExprName', 'member': None, 'name': 'Option'}]}}] = None)",
-      "summary": "Deprecated: use create-forge (registers contextforge, not contextview).",
-      "path": "services/shield/src/contextunity/shield/cli.py",
-      "line": 426
-    },
-    {
-      "component": "services-shield",
       "qualified_name": "contextunity.shield.cli.main",
       "name": "main",
       "kind": "function",
@@ -43670,26 +43660,6 @@
       "summary": "Run Temporal workers for specified modules.",
       "path": "services/worker/src/contextunity/worker/core/worker.py",
       "line": 52
-    },
-    {
-      "component": "services-worker",
-      "qualified_name": "contextunity.worker.core.worker_sdk.AgenticWorkflow",
-      "name": "AgenticWorkflow",
-      "kind": "class",
-      "signature": "class AgenticWorkflow",
-      "summary": "Base class for Temporal workflows that orchestrate contextunity.router.agents.",
-      "path": "services/worker/src/contextunity/worker/core/worker_sdk.py",
-      "line": 44
-    },
-    {
-      "component": "services-worker",
-      "qualified_name": "contextunity.worker.core.worker_sdk.AgenticWorkflow.execute_agent_loop",
-      "name": "execute_agent_loop",
-      "kind": "function",
-      "signature": "execute_agent_loop(agent_id: str, instructions: str, input_unit)",
-      "summary": "Execute an agent loop via contextunity.router.",
-      "path": "services/worker/src/contextunity/worker/core/worker_sdk.py",
-      "line": 62
     },
     {
       "component": "services-worker",

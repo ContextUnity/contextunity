@@ -53,4 +53,4 @@ reject-path tests.
 - Keep optional provider SDKs behind narrow adapters and extras.
 
 Inspect `packages/core/src/contextunity/core/`, `packages/core/protos/`, and
-their tests for exact contract details; `docs/repo_map.txt` is navigation only.
+their tests for exact contract details.

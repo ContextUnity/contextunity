@@ -94,8 +94,15 @@ jobs:
               - 'infrastructure/scripts/start_contextunity_services.sh'
               - 'infrastructure/scripts/project_start_template.sh'
             contextrouter:
+              # Router package defaults and Router-owned root integration seams.
               - 'services/router/**'
               - 'packages/core/**'
+              - 'tests/integration/test_router_*.py'
+              - 'tests/integration_inproc/test_router_*.py'
+              - 'tests/integration_inproc/test_shield_inproc_grpc.py'
+              # Router CI behavior and its explicit live-Redis lane.
+              - '.github/workflows/ci.yml'
+              - 'scripts/test_gate*.py'
             contextworker:
               - 'services/worker/**'
               - 'packages/core/**'
@@ -109,10 +116,12 @@ jobs:
               - 'packages/cli/**'
               - 'packages/core/**'
             integration_tests:
+              # Broad root integration ownership, including non-Router tests.
               - 'tests/**'
               - 'packages/core/**'
               - 'services/brain/**'
               - 'services/router/**'
+              - 'scripts/test_gate*.py'
             commerce:
               - 'extensions/commerce/**'
               - 'types/django/**'
@@ -134,7 +143,8 @@ jobs:
               - '.github/workflows/**'
               - '.github/actions/**'
               - '.pre-commit-config.yaml'
-              - 'scripts/hooks/**'
+              - 'scripts/test_gate*.py'
+              - 'scripts/test_writer_gates.py'
               - 'scripts/install-hooks.sh'
               - 'scripts/verify_split_parity.py'
               - 'scripts/split_parity/**'
@@ -233,7 +243,7 @@ jobs:
         run: sed -i '/\[tool\.uv\.sources\]/,$d' services/forge/pyproject.toml
       - run: uv build --package contextunity-forge
       - run: uv run basedpyright services/forge/src --warnings
-      - run: uv run pytest services/forge/tests/ -v --tb=short
+      - run: uv run pytest services/forge/tests/ -m 'not forge_release' -q --tb=line --strict-markers
 
   build-cli:
     name: build (contextunity-cli)
@@ -295,6 +305,7 @@ jobs:
       needs.changes.outputs.contextcore == 'true' ||
       needs.changes.outputs.contextbrain == 'true' ||
       needs.changes.outputs.contextrouter == 'true' ||
+      needs.changes.outputs.cli == 'true' ||
       needs.changes.outputs.integration_tests == 'true' ||
       needs.changes.outputs.is_release == 'true'
     runs-on: ubuntu-latest
@@ -319,11 +330,9 @@ jobs:
         run: uv run python -m scripts.init_brain
         env:
           POSTGRES_DSN: postgresql://test:test@localhost:5432/test_brain
-      # Root-level tests/ span core+brain+router together (in-proc gRPC,
-      # live-Postgres RLS, fixture generators) — kept on the full workspace
-      # install (no per-package pyproject.toml detach) since they import
-      # across all three packages, unlike the standalone per-service jobs above.
-      - run: uv run pytest tests/ -v --tb=short
+      # Root suites span core+brain+router plus public CLI cross-process lifecycles.
+      # They require the full workspace install because they import across packages.
+      - run: uv run pytest tests/integration tests/connectors tests/contracts tests/integration_inproc tests/tooling tests/test_*.py --ignore=tests/integration/worker/test_live_runtime_execution.py -v --tb=short
         env:
           BRAIN_TEST_DSN: postgresql://test:test@localhost:5432/test_brain
 
@@ -342,9 +351,13 @@ jobs:
       - run: uv build --package contextunity-router
       - name: Test
         run: |
-          if [ -d "services/router/tests" ]; then
-            uv run pytest services/router/tests/ -v --tb=short
-          fi
+          # Live Redis is an explicit manual lane: its controlled gate owns
+          # Compose provisioning, endpoint probing, test selection, and cleanup.
+          # Run python3 scripts/test_gate.py live router when required.
+          uv run --all-packages pytest services/router/tests/ \
+            --ignore=services/router/tests/integration \
+            -m 'not integration_live' \
+            -q --tb=line --strict-markers --timeout=60
 
   build-contextworker:
     name: build (contextworker)
@@ -375,6 +388,48 @@ jobs:
       - uses: ./.github/actions/setup-env
       - run: uv build --package contextunity-shield
       - run: uv run pytest services/shield/tests/ -v --tb=short
+
+  build-extensions:
+    name: build (extensions)
+    needs: [changes, lint]
+    if: >-
+      needs.changes.outputs.commerce == 'true' ||
+      needs.changes.outputs.rag == 'true' ||
+      needs.changes.outputs.spatial == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - name: Test Commerce
+        if: needs.changes.outputs.commerce == 'true'
+        working-directory: extensions/commerce
+        run: >-
+          uv run pytest tests/test_django_imports.py tests/test_django_typing_runtime.py
+          tests/test_orm_contracts.py -q --tb=line --strict-markers
+      - name: Test RAG
+        if: needs.changes.outputs.rag == 'true'
+        run: >-
+          uv run --all-packages pytest extensions/rag/tests
+          -m 'not integration and not integration_live and not forge_mcp and not slow'
+          -q --tb=line --strict-markers
+      - name: Test Spatial
+        if: needs.changes.outputs.spatial == 'true'
+        run: >-
+          uv run --all-packages pytest extensions/spatial/tests
+          -m 'not integration and not integration_live and not forge_mcp and not slow'
+          -q --tb=line --strict-markers
+
+  build-tooling-tests:
+    name: build (test tooling)
+    needs: [changes, lint]
+    if: needs.changes.outputs.tooling == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: >-
+          uv run --all-packages pytest tests/tooling tests/test_test_gate.py
+          tests/test_install_hooks_gate_contract.py -q --tb=line --strict-markers
 
   # ═══════════════════════════════════════════════
   # Stage 4: Integration tests (cross-package contracts)
@@ -438,14 +493,16 @@ jobs:
 
       - name: Full monorepo test matrix
         run: |
+          # Ordinary CI excludes live infrastructure; the root inproc lane above remains selected.
           uv run --all-packages pytest \
             packages/*/tests/ \
             services/*/tests/ \
             extensions/*/tests/ \
+            --ignore=services/router/tests/integration \
             --ignore=extensions/rag/tests \
             --ignore=extensions/commerce/tests \
             --ignore=extensions/spatial/tests \
-            -v --tb=short
+            -m 'not integration_live and not forge_release' -v --tb=short --strict-markers
 
   # ═══════════════════════════════════════════════
   # Stage 5a: Deploy docs (independent, only when docs changed)
@@ -473,12 +530,12 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24.12.0"
           cache: "pnpm"
           cache-dependency-path: website/pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm --config.engine-strict=true install --frozen-lockfile
         working-directory: website
 
       - name: Build Astro site

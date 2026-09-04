@@ -44,9 +44,9 @@ Django ORM modules with `if TYPE_CHECKING:` attribute blocks are checked by **my
 |---------|-------|-------|
 | **basedpyright** | Host app code (views, dashboard, tests); **exclude** model package paths | Local pre-commit / pre-push |
 | **mypy** | ORM model paths only (`mypy.models.ini` per host) | Local pre-commit / pre-push |
-| **CI** | **ruff + pytest only** — no pyright/mypy, no `types/django` checkout required (NSZU) |
+| **CI** | **ruff + pytest only** — no pyright/mypy, no `types/django` checkout required (acme) |
 
-**NSZU**
+**acme**
 
 ```bash
 uv run basedpyright --project pyrightconfig.json --warnings
@@ -65,7 +65,7 @@ cd extensions/commerce && PYTHONPATH=src:. DJANGO_SETTINGS_MODULE=tests.settings
 
 Root `pyrightconfig.json` excludes commerce `catalogue/models.py` and `core/models.py`.
 
-Commerce mypy slice is **local-only** until the baseline reaches 0 errors (currently ~43 in catalogue); not wired into monorepo `quality-gate.sh` yet.
+Commerce mypy slice is **local-only** until the baseline reaches 0 errors (currently ~43 in catalogue); not wired into the root staged gate yet.
 
 Copy [`mypy.models.base.ini`](mypy.models.base.ini) flags into host `mypy.models.ini`; set `[mypy.plugins.django-stubs] django_settings_module`.
 
@@ -125,13 +125,13 @@ Guard script — Pyright regression  Fixed list of files must stay at 0 errors a
 | Situation | Add | Where | CI today |
 |-----------|-----|-------|----------|
 | Host extends root `pyrightconfig.json` | Tier **0**: `uv run basedpyright --project pyrightconfig.json --warnings` | monorepo root | **local pre-commit** (not CI) |
-| ORM models with `TYPE_CHECKING` attrs | **mypy** slice: host `mypy.models.ini` + `src/.../models` | NSZU / commerce | **local pre-push** (not CI) |
+| ORM models with `TYPE_CHECKING` attrs | **mypy** slice: host `mypy.models.ini` + `src/.../models` | acme / commerce | **local pre-push** (not CI) |
 | Module reaches **0 pyright errors** | Add path to Tier **A** import list + L2 guard paths | `test_django_imports.py` + `test_commerce_contract_boundaries.py` | contract job |
 | Module uses **JSONField / TypedDict / narrowing** on ORM or views | Tier **B** ORM contract tests | host `tests/test_orm_contracts.py` + fixtures in `conftest.py` + minimal `settings_test.py` | commerce Tier A/B job |
 | Host `typing.py` defines **`TypedModelAdmin` / `TypedModelForm`** | Tier **C** runtime subscript test | host `tests/test_django_typing_runtime.py` | commerce (with Tier B) |
 | Host has **L2 TypedDict modules** importable without Django | Import guard + optional JSON roundtrip tests | monorepo `tests/test_*_contract_boundaries.py` | `test_commerce_contract_boundaries.py` |
 | Guard modules must not use **`# pyright: ignore` / `cast` / `Any`** | Static bypass scan parametrized over guard paths | monorepo contract boundaries test | commerce |
-| **NSZU dashboard** strict typing on a view module (future) | Copy commerce pattern: guard list → Tier A → Tier B for that module | `projects/nszu/tests/` | not wired yet |
+| **acme dashboard** strict typing on a view module (future) | Copy commerce pattern: guard list → Tier A → Tier B for that module | `projects/acme/tests/` | not wired yet |
 | **Forge dashboard** typing | Not a Django host; use Starlette/GridViewSpec tests under Forge instead of Django stubs | `services/forge/tests/` | forge tests |
 | Third-party **grid/table types** | Fix upstream in `grid-view-spec`; import `grid_view_spec.types` at runtime | upstream package | — |
 
@@ -152,13 +152,13 @@ When a commerce module is promoted to the guard list, update **all three** in lo
 2. `tests/test_commerce_contract_boundaries.py` → `PYRIGHT_GUARD_REL_PATHS`
 3. `extensions/commerce/tests/test_orm_contracts.py` → new test class for that module
 
-### NSZU / view (current state)
+### acme / view (current state)
 
 | Host | `types/django` wired | `typing.py` | Tier A/B/C | Notes |
 |------|---------------------|-------------|------------|-------|
 | **commerce** | yes | full + admin generics | A + B + C + L2 + guard | Reference |
 | **view** | yes | request types only | none | `admin.ModelAdmin` without generics |
-| **NSZU** | yes (editable dep) | `dashboard/typing.py` | none for typing guards | Has dashboard contract tests (`test_contracts.py`); not yet tied to pyright guard list |
+| **acme** | yes (editable dep) | `dashboard/typing.py` | none for typing guards | Has dashboard contract tests (`test_contracts.py`); not yet tied to pyright guard list |
 | **traverse** | hosts commerce | — | via commerce tests | No separate `typing.py` |
 
 ---

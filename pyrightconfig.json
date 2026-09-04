@@ -2,15 +2,27 @@
   "extends": "types/django/pyrightconfig.base.json",
   "include": [
     "packages/core/src",
+    "packages/core/tests",
     "packages/cli/src",
+    "packages/cli/tests",
     "services/router/src",
+    "services/router/tests",
     "services/brain/src",
+    "services/brain/tests",
+    "services/brain/benchmarks",
     "services/worker/src",
+    "services/worker/tests",
     "services/shield/src",
+    "services/shield/tests",
     "services/forge/src",
+    "services/forge/tests",
     "extensions/commerce/src",
+    "extensions/commerce/tests",
     "extensions/rag/src",
-    "extensions/spatial/src"
+    "extensions/rag/tests",
+    "extensions/spatial/src",
+    "extensions/spatial/tests",
+    "tests"
   ],
   "exclude": [
     "**/*_pb2.py",
@@ -18,7 +30,7 @@
     "**/*_pb2.pyi",
     "**/*_pb2_grpc.pyi",
     "**/__pycache__",
-    "**/tests/**",
+    "types/django/tests",
     "**/migrations/**",
     "**/compiled/**",
     "extensions/commerce/src/contextunity/commerce/catalogue/models.py",
@@ -33,11 +45,24 @@
       "extraPaths": ["packages/core/src"]
     },
     {
+      "root": "packages/core/tests",
+      "extraPaths": ["packages/core/src", "packages/core/tests"]
+    },
+    {
       "root": "packages/cli/src",
       "extraPaths": [
         "packages/core/src",
         "packages/cli/src",
         "packages/cli/stubs"
+      ]
+    },
+    {
+      "root": "packages/cli/tests",
+      "extraPaths": [
+        "packages/core/src",
+        "packages/cli/src",
+        "packages/cli/stubs",
+        "packages/cli/tests"
       ]
     },
     {
@@ -49,8 +74,34 @@
       ]
     },
     {
+      "root": "services/router/tests",
+      "extraPaths": [
+        "packages/core/src",
+        "services/router/src",
+        "services/router/stubs",
+        "services/router/tests"
+      ]
+    },
+    {
       "root": "services/brain/src",
       "extraPaths": ["packages/core/src", "services/brain/src"]
+    },
+    {
+      "root": "services/brain/tests",
+      "extraPaths": [
+        ".",
+        "packages/core/src",
+        "services/brain/src",
+        "services/brain/tests"
+      ]
+    },
+    {
+      "root": "services/brain/benchmarks",
+      "extraPaths": [
+        "packages/core/src",
+        "services/brain/src",
+        "services/brain/benchmarks"
+      ]
     },
     {
       "root": "services/worker/src",
@@ -61,12 +112,37 @@
       ]
     },
     {
+      "root": "services/worker/tests",
+      "extraPaths": [
+        "packages/core/src",
+        "services/worker/src",
+        "services/worker/tests"
+      ]
+    },
+    {
       "root": "services/shield/src",
       "extraPaths": ["packages/core/src", "services/shield/src"]
     },
     {
+      "root": "services/shield/tests",
+      "extraPaths": [
+        ".",
+        "packages/core/src",
+        "services/shield/src",
+        "services/shield/tests"
+      ]
+    },
+    {
       "root": "services/forge/src",
       "extraPaths": ["packages/core/src", "services/forge/src"]
+    },
+    {
+      "root": "services/forge/tests",
+      "extraPaths": [
+        "packages/core/src",
+        "services/forge/src",
+        "services/forge/tests"
+      ]
     },
     {
       "root": "extensions/commerce/src",
@@ -93,6 +169,15 @@
       ]
     },
     {
+      "root": "extensions/commerce/tests",
+      "extraPaths": [
+        "packages/core/src",
+        "types/django/stubs",
+        "extensions/commerce/src",
+        "extensions/commerce/tests"
+      ]
+    },
+    {
       "root": "extensions/commerce",
       "extraPaths": [
         "packages/core/src",
@@ -106,8 +191,38 @@
       "extraPaths": ["packages/core/src", "extensions/rag/src"]
     },
     {
+      "root": "extensions/rag/tests",
+      "extraPaths": [
+        "packages/core/src",
+        "extensions/rag/src",
+        "extensions/rag/tests"
+      ]
+    },
+    {
       "root": "extensions/spatial/src",
       "extraPaths": ["packages/core/src", "extensions/spatial/src"]
+    },
+    {
+      "root": "extensions/spatial/tests",
+      "extraPaths": [
+        "packages/core/src",
+        "extensions/spatial/src",
+        "extensions/spatial/tests"
+      ]
+    },
+    {
+      "root": "tests",
+      "extraPaths": [
+        ".",
+        "packages/core/src",
+        "packages/cli/src",
+        "services/router/src",
+        "services/brain/src",
+        "services/worker/src",
+        "services/shield/src",
+        "services/forge/src",
+        "tests"
+      ]
     }
   ]
 }

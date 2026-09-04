@@ -61,6 +61,7 @@ def test_config_tab_pairs_discovered_system_file_with_its_directory(
 ) -> None:
     empty_fallback_dir = tmp_path / "fallback"
     system_config_dir = tmp_path / "system"
+    monkeypatch.chdir(tmp_path)
     empty_fallback_dir.mkdir()
     system_config_dir.mkdir()
     config_file = system_config_dir / "later.yml"

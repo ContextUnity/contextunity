@@ -177,7 +177,8 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "benchmarks"]
+pythonpath = ["../.."]
 python_files = ["test_*.py", "*_test.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
@@ -190,6 +191,7 @@ addopts = [
 markers = [
     "unit: Unit tests",
     "integration: Integration tests",
+    "inproc: Real in-process gRPC transport test",
     "integration_live: Requires real Postgres / external infra",
     "slow: Slow running tests",
 ]

@@ -1,22 +1,15 @@
 repos:
   - repo: local
     hooks:
-      - id: staged-python
-        name: Check staged Python formatting and lint
-        entry: bash scripts/hooks/staged-python.sh
-        language: system
-        pass_filenames: false
-
       - id: check-protos-compiled
         name: Check if ContextUnit protobufs are compiled
         entry: bash -c 'cd packages/core && ./compile_protos.sh && git diff --quiet protos/'
         language: system
         pass_filenames: false
-        always_run: true
+        files: ^(packages/core/protos/|packages/core/compile_protos\.sh$)
 
       - id: quality-gate
-        name: quality gate (ruff fix/check/format + pyright 0/0 + pytest staged)
-        entry: bash scripts/hooks/quality-gate.sh
+        name: staged quality gate (ruff + basedpyright + lightweight owner tests)
+        entry: python3 scripts/test_gate.py staged
         language: system
         pass_filenames: false
-        always_run: true

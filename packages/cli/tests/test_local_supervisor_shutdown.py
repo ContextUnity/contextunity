@@ -53,6 +53,17 @@ class _CliConfig:
     shield: _ServiceConfig = field(default_factory=_ServiceConfig)
 
 
+@pytest.fixture(autouse=True)
+def disable_real_service_config_activation(monkeypatch: pytest.MonkeyPatch) -> None:
+    def activate_configs() -> None:
+        return None
+
+    monkeypatch.setattr(
+        "contextunity.cli.local.activation.activate_all_local_service_configs",
+        activate_configs,
+    )
+
+
 @dataclass(slots=True)
 class _RecordedLease(BrainLease):
     events: list[str] = field(default_factory=list)

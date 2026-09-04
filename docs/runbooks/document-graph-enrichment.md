@@ -68,15 +68,15 @@ operational controls:
 
 ```bash
 UV_CACHE_DIR=/tmp/contextunity-uv-cache \
-  uv run --all-packages pytest services/brain/tests/unit/test_document_graph_publication.py -q --tb=line
+  uv run --all-packages pytest services/brain/tests/test_document_graph_publication.py -q --tb=line
 
 UV_CACHE_DIR=/tmp/contextunity-uv-cache \
-  uv run --all-packages pytest services/brain/tests/unit/test_graph_enrichment_runner.py -q --tb=line
+  uv run --all-packages pytest services/brain/tests/test_graph_enrichment_runner.py -q --tb=line
 
 UV_CACHE_DIR=/tmp/contextunity-uv-cache \
   uv run --all-packages pytest services/brain/tests/test_config_env_contract.py -q --tb=line
 ```
 
-For a release gate that requires live PostgreSQL/RLS evidence, use the
-repository-owned `CU_REQUIRE_LIVE=1 ./scripts/hooks/pre-push` procedure. Do not
-substitute a skipped local result for that gate.
+For a release gate that requires live PostgreSQL/RLS evidence, use the named
+Brain live gate in [`TESTS.md`](../../TESTS.md). Do not substitute a skipped
+local result for that gate.

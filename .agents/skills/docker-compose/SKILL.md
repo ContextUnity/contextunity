@@ -38,11 +38,11 @@ is PATH T; `contextunity local ...` is PATH L.
 **Do not** hand-export `BRAIN_TEST_DSN` for normal work. Use:
 
 ```bash
-./scripts/hooks/pre-push
+python3 scripts/test_gate.py pre-push
 ```
 
 That is the full gate (unit/in-process + prod-like Compose PostgreSQL + Commerce).
-Use [verification lanes](../../../docs/testing/verification-lanes.md) for PATH L, PATH T, PostgreSQL, and E2E lane meaning.
+Use [`TESTS.md`](../../../TESTS.md) for PATH L, PATH T, PostgreSQL, and E2E lane meaning.
 This skill stays on Compose/stack operations only.
 
 ## Standard Compose commands
@@ -95,8 +95,7 @@ docker compose logs --tail=200 worker
 
 ## Live-network pytest (fallback path)
 
-Used automatically by `run-pytest-gate.sh` when host→`127.0.0.1:5432` fails
-(e.g. Tailscale/docker bridge). Manual use:
+Used only by explicit Docker-network workflows. Manual use:
 
 ```bash
 bash infrastructure/docker/build-pytest-image.sh   # once / after uv.lock

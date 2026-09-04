@@ -198,39 +198,6 @@ On any failure, keep Brain stopped. Restore the verified PostgreSQL backup on
 `cu-data`, restore the prior application release, and investigate offline; do
 not retry against a partially diagnosed Stage database.
 
-## Canonical document lifecycle cutover
-
-Run this once for the release that introduces the canonical document lifecycle.
-It is not part of a normal deploy or restart:
-
-```bash
-cd infrastructure
-export FORGE_DOC_ROOTS='contextunity/docs'
-./scripts/deploy.sh canonical-document-cutover
-```
-
-The named playbook is the release owner. It stops Brain and every installed
-Forge writer, synchronizes the release without invoking restart handlers,
-then uses the controller checkout and the explicit `FORGE_DOC_ROOTS` inventory
-to rediscover and normalize every source without contacting Brain. Missing,
-escaping, or symlinked roots and an empty root inventory fail closed before the
-migration. This is a clean-start only: the migration's first, read-only
-preflight rejects every legacy documentation Cell and source inventory before
-any canonical lifecycle schema write. It does not create, verify, retain,
-restore, or require a backup, and it does not adopt, migrate, copy, or preserve
-legacy documentation data. The playbook rejects deployed legacy document
-writers, requires the edited irreversible `0031_cell_source_lifecycle`
-migration, applies it with Brain's encrypted PostgreSQL credential, then starts
-Brain and requires its named standard gRPC health service to report `SERVING`
-before resuming Forge HTTP, MCP, and durable jobs. A residual-scan error and a
-health failure both fail closed; neither is treated as a clean result.
-
-Do not use `deploy.yml`, a partial host limit, or a manual service restart for
-this event. If preflight, migration, startup, or verification fails, keep all
-document writers stopped and investigate from the first failing task. The
-playbook returns Brain to the stopped state if a later Forge verification fails;
-there is no mixed-version or dual-writer fallback.
-
 ## References
 
 - Architecture: `../architecture.md`

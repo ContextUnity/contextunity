@@ -72,6 +72,8 @@ staticfiles/
 # Agent tooling caches
 .lean-ctx/
 .pi-subagents/
+.tmp/
+.tmp_*.py
 
 # RAG runtime SQLite databases
 /extensions/rag/data/sessions.db

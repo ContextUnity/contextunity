@@ -4,8 +4,7 @@
 - [ ] Read the active `planner/roadmap/phase-XX/` phase and milestone files.
 - [ ] Read the active task/plan journal and its blockers.
 - [ ] Inspect current source, protobufs, config models, entrypoints, and tests.
-- [ ] Compare service paths with `docs/repo_map.txt` or regenerate the map.
-- [ ] Query the Code Map when ownership/wiring is unclear, then verify
+- [ ] Query the Code Map for ownership and wiring, then verify
   the result against source.
 - [ ] Confirm the proposed change has a production caller, security gate, and
   fail-path tests.

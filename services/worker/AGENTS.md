@@ -14,7 +14,7 @@ Run from monorepo root (`contextunity/`) unless noted.
 | Workspace | `services/worker/` |
 | Run gRPC | `uv run python -m contextunity.worker` |
 | Run Temporal | `uv run python -m contextunity.worker --temporal` |
-| Tests | `uv run --package contextunity-worker pytest services/worker/tests` |
+| Tests | [`TESTS.md`](../../TESTS.md) |
 | Lint | `cd services/worker && uv run ruff check src tests` |
 | Types (worker scope) | `uv run basedpyright services/worker/src/contextunity/worker --warnings` |
 | Monorepo gate | `uv run basedpyright --project pyrightconfig.json --warnings` |
@@ -28,13 +28,13 @@ Use `from __future__ import annotations` when annotating with `TYPE_CHECKING` im
 | Trigger | Skill |
 |---------|-------|
 | New workflow / job / schedule / dual-runtime product path | approved architecture plan → `builder` |
-| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | type boundaries + `type-validation` + verification lanes |
+| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | type boundaries + `type-validation` + [`TESTS.md`](../../TESTS.md) |
 | Core config / exceptions | Core invariants + type boundaries |
 | Bug / regression | `diagnose` |
 | Implementation loop | `builder` |
-| Full suite / pre-push / Postgres lanes | [verification lanes](../../docs/testing/verification-lanes.md) |
+| Full suite / pre-push / Postgres lanes | [`TESTS.md`](../../TESTS.md) |
 
-Workflows: [type boundaries](../../docs/architecture/type-boundaries.md), [verification lanes](../../docs/testing/verification-lanes.md), and [independent review](../../docs/testing/independent-review.md). Monorepo: [AGENTS.md](../../AGENTS.md).
+Workflows: [type boundaries](../../docs/architecture/type-boundaries.md), [`TESTS.md`](../../TESTS.md), and [independent review](../../docs/testing/independent-review.md). Monorepo: [AGENTS.md](../../AGENTS.md).
 
 ## Platform Invariants
 Follow `packages/core/AGENTS.md` for proto, config, exception, and token rules. In this service:

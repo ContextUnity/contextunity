@@ -53,7 +53,6 @@ src/contextunity/worker/
 ├── core/
 │   ├── registry.py          # WorkerRegistry, plugin discovery
 │   ├── worker.py            # Temporal client setup
-│   ├── worker_sdk.py        # Worker-side helper utilities
 │   ├── brain_token.py       # Brain token helpers
 │   └── tenant_gate.py       # Shared Worker tenant allowlist policy
 ├── engines/                 # Pluggable execution backends
@@ -66,7 +65,6 @@ src/contextunity/worker/
     ├── memory_synthesis_extract.py
     ├── memory_synthesis_observer.py
     ├── memory_synthesis_runtime.py
-    └── retention.py         # Fail-closed tombstone for the removed legacy job
 ```
 
 ---

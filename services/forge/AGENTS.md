@@ -12,7 +12,7 @@ Run from `services/forge/` unless noted.
 |---|---|
 | Run | `mise run forge` |
 | MCP | `mise run mcp` |
-| Tests | `mise run test` or `uv run pytest tests/` |
+| Tests | [`TESTS.md`](../../TESTS.md) |
 | Lint | `mise run lint` |
 | Types | from monorepo root: `uv run basedpyright services/forge/src/contextunity/forge --warnings` |
 
@@ -32,6 +32,6 @@ Apply the monorepo writable-UV-cache and direct-heavy-gate rules.
 |---|---|
 | Dashboard, MCP, CLI feature | approved architecture plan → `builder` |
 | Scaffold/structural work | Code Map refresh/query |
-| Typing or gRPC seam | type boundaries + `type-validation` + verification lanes |
+| Typing or gRPC seam | type boundaries + `type-validation` + [`TESTS.md`](../../TESTS.md) |
 | Security | `security-implementation` |
 | Debugging | `diagnose` |

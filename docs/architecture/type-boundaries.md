@@ -7,7 +7,7 @@ JSON trees, gRPC payloads, and Pydantic domain models. It captures lessons from 
 **Related:** [core-contracts.md](core-contracts.md) · [code-quality.md](code-quality.md)
 
 **Delivery:** [delivery-readiness.md](delivery-readiness.md) ·
-[verification lanes](../testing/verification-lanes.md)
+[`TESTS.md`](../../TESTS.md)
 
 ---
 
@@ -523,7 +523,7 @@ uv run pytest tests/test_commerce_contract_boundaries.py -q
 cd extensions/commerce && uv run pytest tests/test_django_imports.py tests/test_orm_contracts.py -q
 
 # Architecture invariants (JSON boundary, protos, getenv, etc.)
-uv run pytest tests/test_architecture_conformance.py -v
+uv run pytest tests/test_architecture_conformance.py tests/contracts/test_architecture_*.py -v
 ```
 
 **Pre-commit** runs `basedpyright --level error` repo-wide; CI core job uses `--warnings`.

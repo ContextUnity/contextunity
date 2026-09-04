@@ -192,6 +192,10 @@ addopts = [
 markers = [
     "unit: Unit tests",
     "integration: Integration tests",
+    "contract: Hermetic contract tests",
+    "ordinary: Hermetic ordinary tests",
+    "inproc: Local HTTP, gRPC, Shield, or OTLP transport tests",
+    "integration_live: Redis or external-process integration tests",
     "slow: Slow running tests",
 ]
 

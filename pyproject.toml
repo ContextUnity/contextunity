@@ -68,14 +68,23 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "services/brain/benchmarks"]
 pythonpath = ["."]
 python_files = ["test_*.py", "*_test.py"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 addopts = ["--import-mode=importlib"]
 markers = [
   "contract: fast deterministic contract / smoke tests (no real service TCP)",
   "inproc: strict in-process gRPC (real servicer + interceptor + SDK on localhost:0)",
+  "ordinary: hermetic ordinary tests",
+  "forge_mcp: Forge MCP transport, tool, auth, workspace, and process contract",
+  "forge_mcp_contract: fast MCP schema, validation, permission, and write contracts",
+  "forge_mcp_component: hermetic MCP component behavior without Code Map builds or processes",
+  "forge_mcp_code_map: isolated Code Map indexing, query, persistence, and currentness integration",
+  "forge_mcp_process: real MCP transport, subprocess, HTTP, or lifecycle integration",
+  "forge_mcp_concurrency: MCP cancellation, capacity, locking, race, or crash behavior",
+  "forge_release: Forge full-checkout release-budget contract",
   "integration: optional cross-process or legacy integration (prefer contract/inproc)",
   "integration_live: requires Postgres, Redis, or other real infra — not a default CI gate",
   "unit: fast isolated unit tests (packages/core convention)",

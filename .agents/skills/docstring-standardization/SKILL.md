@@ -59,7 +59,3 @@ Example::
 1. **Accurate Types**: Double-check parameters and return types in docstrings against the actual Python type annotations (e.g. `dict[str, Any]`, `str | None`).
 2. **Document Exceptions**: Read the body of the function/method and identify all `raise` statements. Ensure each of them is documented in the `Raises:` section.
 3. **No Redundancy**: Avoid generic docstrings like "Init method" or "Setter function". Describe the actual side effects, constraints, or invariants.
-4. **Regenerate Repo Map**: After public docstring or signature changes, run:
-   ```bash
-   python .agents/skills/repo-map/scripts/generate_repo_map.py
-   ```

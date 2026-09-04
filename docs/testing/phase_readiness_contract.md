@@ -12,7 +12,7 @@ callers. This prevents half-wired work from being merged or handed to the next p
 |----------|------|
 | Task shape + DoD | `planner/roadmap/TASK_DEFINITION_OF_DONE.md` |
 | Architecture completeness | [delivery readiness](../architecture/delivery-readiness.md) |
-| Test and gate selection | [verification lanes](verification-lanes.md) |
+| Test and gate selection | [`TESTS.md`](../../TESTS.md) |
 | Independent review | [independent review](independent-review.md) |
 
 ## Delivery Loop (Per Feature)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 
+_FORGE_RELEASE_TEST = "test_clean_current_checkout_code_map_stays_within_storage_budget"
 _CONTRACT_MODULES = {
     "test_code_map_build_contracts",
     "test_code_map_query_contracts",
@@ -67,6 +68,8 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Assign each MCP module to one cost boundary plus optional concurrency."""
     for item in items:
         module = item.path.stem
+        if module == "test_code_map_discovery" and item.name == _FORGE_RELEASE_TEST:
+            continue
         if module in _CONTRACT_MODULES:
             item.add_marker(pytest.mark.forge_mcp_contract)
         elif module in _PROCESS_MODULES:

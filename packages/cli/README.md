@@ -145,7 +145,7 @@ forge:
   mcp_port: 8301
   mcp_brain_port: 50151
   mcp_capacity_global: 12
-  mcp_capacity_heavy: 2
+  mcp_capacity_heavy: 5
   mcp_capacity_long_poll: 4
 ```
 
@@ -156,7 +156,7 @@ forge:
 | `mcp_brain_port` | 50151 | Dedicated loopback Brain subprocess for local MCP |
 | `mcp_runtime_base_dir` | system temp | Base directory for the shared owned `0700` per-user MCP lease directory; `CU_FORGE_MCP_RUNTIME_BASE_DIR` overrides it |
 | `mcp_capacity_global` | 12 | Aggregate in-flight tool calls across all stdio/HTTP Forge processes sharing the runtime; valid range `1..64` |
-| `mcp_capacity_heavy` | 2 | Aggregate subprocess/static-proof calls; valid range `1..mcp_capacity_global` |
+| `mcp_capacity_heavy` | 5 | Aggregate subprocess/static-proof calls; valid range `1..mcp_capacity_global` |
 | `mcp_capacity_long_poll` | 4 | Aggregate workspace-event long-polls; valid range `1..mcp_capacity_global` |
 
 Capacity is coordinated with crash-safe file locks in the shared runtime. An

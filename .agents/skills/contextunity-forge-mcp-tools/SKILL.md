@@ -9,23 +9,70 @@ Use Forge MCP as bounded orientation and evidence routing, never as architecture
 authority. Verify every material result in the live checkout. Do not chain a
 second impact engine before or after Forge Code Map.
 
-## Workspace Identity Gate
+## Doctor And Currentness
 
-Before coverage or negative claims:
+Start Code Map work with
+`code_map_query(operation="doctor", mode="summary", refresh="never")`.
+Doctor is a bounded diagnostic for the server-owned worktree, never a
+source-currentness certificate:
+
+- `summary` is the default. It reads bounded SQLite/index health only and
+  returns `changed_source_paths_status="not_checked"`. It does not inspect live
+  source, capture digests, run Git, infer currentness, or enqueue refresh.
+  A valid readable cache returns `status="ready"`,
+  `index_state="unchecked"`, and `evidence_currentness="unchecked_source"`.
+  This means the snapshot is usable but source currentness was not checked; it
+  is not `index_state="current"`.
+- `candidates` returns bounded eligible `git status --porcelain` paths with
+  `changed_source_paths_status="git_hint"`. These are routing candidates only,
+  never source delta or currentness evidence.
+- `audit` compares the persisted descriptor metadata with a descriptor-safe
+  live inventory and hashes only metadata candidates. It returns
+  `changed_source_paths_status="metadata_audit"`; its paths remain diagnostic
+  candidates, not a source-currentness certificate.
+- `changed_source_paths_status="unavailable"` means the selected diagnostic
+  failed closed. It is not an empty delta.
+- Doctor `unchecked_source` evidence is normal and does not invalidate direct
+  live-source or focused-test evidence. `stale`, `missing`, and `invalid` are
+  distinct cache/currentness failure states.
+
+Stale Code Map blocks only findings requiring graph impact or absence proof; it
+does not block direct-source diagnosis or focused-test review.
+
+## Required Graph Refresh
+
+Run this bounded route only when current graph coverage is required:
+
+1. Call `code_map_build` once for the exact active worktree.
+2. Read its terminal status. Subscribe and read bounded events only when
+   progress is required; acknowledge every returned event cursor.
+3. After `succeeded`, run one bounded non-Doctor Code Map query against the
+   exact owner with `refresh="auto"` to obtain current graph evidence. A
+   `refresh="never"` query intentionally returns snapshot-only unchecked/stale
+   evidence and cannot verify that a rebuild is current. If the auto query is
+   pending or stale, source changed after the published snapshot; record the
+   coverage gap instead of treating the completed job as a failed publication.
+   If the job is `superseded`,
+   queue at most one successor build for its newer revision, then repeat this
+   step once.
+4. If that query is still stale, record the graph coverage gap and continue with
+   exact live owners, callers, and tests. Do not poll, wait, or enqueue again.
+
+Before current graph coverage or negative claims:
 
 1. Read the active local MCP command and require the host `cwd` to be the exact
    active Git worktree. The launcher validates that directory and owns the
    workspace identity; do not set a workspace-root environment override or
    per-worktree Brain override.
-2. Call `code_map_query(operation="doctor", refresh="never")` and require
-   `status="ready"`, `index_state="current"`, and `result_available=true`.
-3. Treat `doctor=current` as current **for the server-owned workspace only**.
+2. Run the single bounded graph-refresh route above.
+3. Treat current Doctor as current **for the server-owned workspace only**.
    Verify that identity against the active host-`cwd` worktree.
 4. Check one known current symbol with `code_map_inspect`, then verify its
    returned path, digest, and source in that live checkout.
 
-A workspace mismatch, stale digest, missing index, or unavailable required tool
-blocks Code Map coverage claims.
+A workspace mismatch, missing index, or unavailable required tool blocks Code
+Map coverage claims. Stale currentness requires the bounded refresh attempt,
+not a claim that Forge is unavailable.
 
 ## Current Tool Surface
 
@@ -56,19 +103,20 @@ available. Never invent `describe`.
 For each behavioral seam:
 
 1. `code_map_overview(path_prefix=<owner>, source_class="any",
-   profile="tests")` finds owner topology, hotspots, and suspicious direct-test
-   gaps.
-2. `code_map_inspect(selector=<exact function or method>)` verifies the
+   profile="tests", refresh="never")` finds owner topology, hotspots, and
+   suspicious direct-test gaps.
+2. `code_map_inspect(selector=<exact function or method>, refresh="never")` verifies the
    production symbol and its direct/indirect test evidence. A helper in a test
    file may appear under `tests`; exact/high-confidence test callers of that
    helper appear under `indirect_tests` with full bounded paths.
-3. `code_map_explain(selector=<exact symbol>, profile=<contract/security/...>)`
-   identifies bounded ownership and boundary evidence.
-4. `code_map_impact(selector=<exact symbol>, profile="tests")` finds consumers
-   and regression scope.
+3. `code_map_explain(selector=<exact symbol>, profile=<contract/security/...>,
+   refresh="never")` identifies bounded ownership and boundary evidence.
+4. `code_map_impact(selector=<exact symbol>, profile="tests",
+   refresh="never")` finds consumers and regression scope.
 5. Use `code_map_query(operation="path", selector=<test-or-entry>,
-   selector_to=<consumer>)` only after both exact selectors resolve. Use
-   `neighbors` or `slice` for one bounded missing link.
+   selector_to=<consumer>, refresh="never")` only after both exact selectors
+   resolve. Use `neighbors` or `slice` with `refresh="never"` for one bounded
+   missing link.
 6. Use `ast_grep_search` for exact constructor, decorator, call, or private
    access variants and verify matches in live source.
 7. If graph coverage contradicts source, use `code_map_analyze` to inspect exact
@@ -110,11 +158,12 @@ match as bounded evidence.
 
 ## Refresh And Jobs
 
-`refresh="auto"` may return stale evidence plus a pending durable receipt.
-Use `code_map_build` only when a fail-closed refresh is required. Inspect or
-follow a workspace job only after an error, pending required evidence, or a
-suspected stall. Acknowledge the returned cursor before the next long-poll so
-events are not replayed. Do not poll every accepted job.
+Use `refresh="never"` for snapshot review and orientation after Doctor; it
+cannot establish current graph evidence. Use the Required Graph Refresh route
+and then a bounded `refresh="auto"` owner query for current graph evidence. Use
+`refresh="auto"` when a stale/pending result and its durable receipt are
+acceptable.
+Do not poll optional/checkpoint jobs, or enqueue the same revision repeatedly.
 
 After code and docs stabilize, call `session_checkpoint` once with the exact
 changed set. It may refresh Code Map and queue documentation metadata; it does

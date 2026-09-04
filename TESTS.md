@@ -1,0 +1,198 @@
+# ContextUnity Tests
+
+This file is the canonical source for test placement, markers, invocation, and
+gate routing. Test-specific `AGENTS.md` files may add owner-local invariants,
+but must not redefine the repository taxonomy or gate commands.
+
+## Default Workflow
+
+Run tests from the repository root. Start with the smallest target that can
+fail the changed behavior, then widen only to the lanes required by the
+boundary.
+
+```bash
+UV_CACHE_DIR=/tmp/contextunity-uv-cache \
+  uv run --all-packages pytest <nodeid-or-path> -q --tb=line
+```
+
+- Prefer nodeid, then file, then owner directory.
+- Use `-q --tb=line`; do not start with `-v`, `-vv`, or `-s`.
+- On failure, rerun the same target once with `--lf -q --tb=short`.
+- Use `--strict-markers` for owner and integration lanes.
+- A required lane that skips is not green.
+- Run `python3 scripts/test_gate.py pre-push` for the final ordinary gate.
+
+## Test Taxonomy
+
+| Location | Owner and boundary | Required markers |
+| --- | --- | --- |
+| `packages/core/tests/` | Core unit, parser, SDK, manifest, and deterministic component behavior | `unit` where applicable |
+| `packages/cli/tests/` | CLI parsing, commands, local composition, and deterministic process adapters | owner convention |
+| `services/<service>/tests/` | Service-owned unit and deterministic component behavior | owner convention |
+| `services/forge/tests/dashboard/` | Lightweight dashboard and Brain-data projections | no `forge_mcp` |
+| `services/forge/tests/mcp/` | Forge MCP tools, transport, workspace, documentation jobs, and process contracts | `forge_mcp` |
+| `extensions/<extension>/tests/` | Extension-owned unit/component behavior | owner convention |
+| `tests/contracts/` | Static architecture, source, schema, metadata, and gate contracts | `contract` |
+| `tests/integration_inproc/` | Real `grpc.aio` localhost servers, production servicers/interceptors, generated clients, and SDK round-trips | `integration`, `inproc` |
+| `tests/integration/cli/` | Real CLI processes, stdio, worktrees, replay, and lifecycle | `integration` |
+| `tests/integration/brain/postgres/` | Brain PostgreSQL, RLS, migrations, concurrency, restart, and durable parity | `integration`, `integration_live` |
+| `tests/integration/router/` and root Router integration modules | Redis persistence, registration, and process-backed Router behavior | `integration`; add `integration_live` for external state |
+| `tests/integration/shield/` | Shield subprocess or external-state behavior | `integration`; add `integration_live` for external state |
+| `tests/integration/worker/` | Worker process, Temporal, Docker, or runtime behavior | `integration`; add `integration_live` for external state |
+| `tests/tooling/` | Repository test tooling and split-parity utilities | `contract` where static-only |
+| `services/brain/benchmarks/` | Explicit performance contracts | `slow` or owner marker |
+| `infrastructure/ansible/tests/` | Deploy-only Ansible verification, outside ordinary gates | explicit invocation only |
+
+Keep a test with the narrowest production owner. Do not move a test into an
+integration directory merely because it has several collaborators. Split mixed
+unit/transport/live modules at the behavioral seam before moving them.
+
+## Marker Semantics
+
+| Marker | Meaning | Ordinary pre-push |
+| --- | --- | --- |
+| `unit` | Fast isolated behavior | included |
+| `contract` | Fast deterministic static/runtime contract without real service TCP | included |
+| `ordinary` | Hermetic ordinary test | included |
+| `integration`, `inproc` | Real in-process transport | excluded; run explicitly |
+| `integration` | Cross-process or external integration | excluded; run explicitly |
+| `integration_live` | Real PostgreSQL, Redis, Temporal, Docker, or external state | excluded; named gate only |
+| `forge_mcp` | Forge MCP transport/tool/auth/workspace/process contract | named heavy lane |
+| `forge_release` | Full-checkout Code Map release-budget contract | manual release lane |
+| `slow` | Timing or performance contract | excluded; run explicitly |
+| `e2e` | Full user/system flow | explicit only |
+| `flaky` | Quarantined instability requiring investigation | never evidence of completion |
+
+## Evidence Ladder
+
+| Lane | Use when behavior depends on | Required proof |
+| --- | --- | --- |
+| Focused | One changed seam | Success, rejection, gate-off, and regression behavior |
+| Owner component | Shared owner fixtures, storage, config, or composition | Owner suite without external infrastructure |
+| In-process transport | Serialization, generated clients, interceptors, auth, or RPC wiring | Real localhost server and public client |
+| Process integration | CLI, subprocess, filesystem lifecycle, or multi-process behavior | Real production entrypoint and cleanup |
+| Live resource | PostgreSQL, Redis, Temporal, migrations, RLS, transactions, restart, or backend parity | Named fail-closed resource gate |
+| Release | Stable intended diff | Outer pre-push-mode gate exit code plus any required named lanes |
+
+SQLite or fake-backed success is not PostgreSQL/Redis/Temporal parity. A
+metadata-only test is not transport proof.
+
+## Ordinary And Staged Gates
+
+`scripts/test_gate.py pre-push` runs every lightweight owner serially and excludes
+`integration`, `integration_live`, `forge_mcp`, `forge_release`, and `slow`.
+When invoked by Git with pushed ref pairs, exact MCP-owned paths append the fast
+MCP contract lane. Resource paths are classified but launch Docker only when
+`CU_REQUIRE_LIVE=1`; ordinary push must remain infrastructure-free. A manual
+clean-worktree invocation runs the all-lightweight baseline.
+
+Pre-commit uses `scripts/test_gate.py staged`: it runs lint, typing, and staged-owner
+lightweight tests and never runs MCP-heavy or live infrastructure. Unknown or
+shared staged paths and malformed or unavailable ordinary push ranges fall back
+to all lightweight owners. Required-live pre-push rejects an unavailable range
+rather than silently omitting live resources.
+
+Canonical entrypoints:
+
+```bash
+python3 scripts/test_gate.py ordinary
+python3 scripts/test_gate.py pre-push
+CU_REQUIRE_LIVE=1 python3 scripts/test_gate.py pre-push
+python3 scripts/test_gate.py ordinary --keep-going
+```
+
+## Owner Commands
+
+These commands are complete owner-verification suites and may be broader than
+the canonical ordinary marker expression. Use `test_gate.py ordinary` or the
+Git hooks when the lightweight ordinary boundary is required.
+
+```bash
+# Core
+UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest packages/core/tests -q --tb=line --strict-markers
+
+# CLI
+UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest packages/cli/tests -q --tb=line --strict-markers
+
+# Brain, without a live DSN
+BRAIN_TEST_DSN= CU_DISABLE_AUTO_BRAIN_TEST_DSN=1 UV_CACHE_DIR=/tmp/contextunity-uv-cache \
+  uv run --all-packages pytest services/brain/tests -m 'not integration_live' -q --tb=line --strict-markers
+
+# Forge lightweight only
+BRAIN_TEST_DSN= CU_DISABLE_AUTO_BRAIN_TEST_DSN=1 UV_CACHE_DIR=/tmp/contextunity-uv-cache \
+  uv run --all-packages pytest services/forge/tests \
+  -m 'not integration and not integration_live and not forge_mcp and not slow' \
+  --deselect=tests/mcp/test_code_map_discovery.py::test_clean_current_checkout_code_map_stays_within_storage_budget \
+  -q --tb=line --strict-markers
+
+# Router lightweight only
+UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest services/router/tests \
+  --ignore=services/router/tests/integration \
+  -m 'not integration and not integration_live and not slow' -q --tb=line --strict-markers --timeout=60
+
+# Shield and Worker
+UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest services/shield/tests \
+  -m 'not slow' -q --tb=line --strict-markers
+UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest services/worker/tests -q --tb=line --strict-markers
+
+# Root in-process transport
+UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest tests/integration_inproc \
+  -m 'integration and inproc' -q --tb=line --strict-markers
+
+# Root process integration without live resources
+UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest tests/integration \
+  -m 'integration and not integration_live' -q --tb=line --strict-markers
+```
+
+Commerce's ordinary gate is the three Django contract modules selected by
+`scripts/test_gate.py`. RAG and Spatial ordinary tests are their package test
+trees. Package-specific `AGENTS.md` files own only narrower fixtures and
+invariants.
+
+## Named Heavy And Live Gates
+
+| Boundary | Command | Automatic pre-push selection |
+| --- | --- | --- |
+| Brain PostgreSQL/RLS/migrations | `python3 scripts/test_gate.py live brain` | matching paths only with `CU_REQUIRE_LIVE=1` |
+| Router Redis | `python3 scripts/test_gate.py live router` | matching paths only with `CU_REQUIRE_LIVE=1` |
+| Commerce PostgreSQL | `python3 scripts/test_gate.py live commerce` | matching paths only with `CU_REQUIRE_LIVE=1` |
+| RAG PostgreSQL | `python3 scripts/test_gate.py live rag` | matching paths only with `CU_REQUIRE_LIVE=1` |
+| Forge MCP contracts | `python3 scripts/test_gate.py mcp-contract` | MCP-owned Forge and marked CLI paths |
+| Forge MCP components | `python3 scripts/test_gate.py mcp-component` | manual/CI only |
+| Forge MCP Code Map | `python3 scripts/test_gate.py mcp-code-map` | manual/CI only |
+| Forge MCP process | `python3 scripts/test_gate.py mcp-process` | manual/CI only |
+| Forge MCP concurrency | `python3 scripts/test_gate.py mcp-concurrency` | manual/CI diagnostic overlap |
+| Forge MCP full | `python3 scripts/test_gate.py mcp` | manual/CI only |
+| Forge release budget | `python3 scripts/test_gate.py release` | manual only |
+| Worker live runtime | `CU_COMPOSE_E2E=1 CU_PLATFORM_SECRET=... python3 scripts/test_gate.py live worker` | explicit only |
+| Worker Temporal | owner Temporal integration lane | explicit only |
+| CLI process | `tests/integration/cli/` | explicit only |
+
+Every named MCP cost lane excludes `forge_release`; the release-budget test is
+selected only by the dedicated `release` command. With `CU_REQUIRE_LIVE=1`,
+pre-push provisions only resources matched by the changed paths.
+
+The Commerce and RAG wrappers provision isolated PostgreSQL on a dynamic
+loopback port and clean only their generated Compose project. The Brain gate
+uses `BRAIN_TEST_DSN` or its owned host/network-aware setup. Required gates fail
+when infrastructure is absent or when required tests skip.
+
+## Live Infrastructure Rules
+
+- Ordinary pytest must not probe, discover, or synthesize live endpoints.
+- `POSTGRES_DSN` is a Brain runtime setting, not a test selector.
+- Brain live tests use `--brain-test-dsn` or `BRAIN_TEST_DSN`.
+- Root pytest defaults `REDIS_ENABLED=0`; enable Redis only in its named lane.
+- Mesh discovery occurs at service startup, not during config parsing.
+- Keep external credentials and DSNs out of logs and committed files.
+- Use canonical disposable-schema or isolated-resource helpers; do not create a
+  second lifecycle pattern.
+
+## Supporting Procedures
+
+- [`docs/testing/test-failure-recovery.md`](docs/testing/test-failure-recovery.md): diagnose and recover from failures.
+- [`docs/testing/independent-review.md`](docs/testing/independent-review.md): independent review requirements.
+- [`docs/testing/type-checking.md`](docs/testing/type-checking.md): test typing procedure.
+- [`docs/architecture/testing-standards.md`](docs/architecture/testing-standards.md): assertion quality and architectural standards.
+These documents may explain methodology or implementation, but `TESTS.md`
+alone owns taxonomy, placement, markers, and gate selection.

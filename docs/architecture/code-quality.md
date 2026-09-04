@@ -75,6 +75,5 @@ All Pydantic models defined or modified within ContextUnity must conform to thes
 ## 4. Tooling & Conformance Checks
 
 - **Linter**: Python code must format and lint cleanly under `ruff` with standard configurations.
-- **Type boundaries**: Follow [type-boundaries.md](type-boundaries.md) and
-  **`type-validation`**. Tier checklists: [services/router/AGENTS.md](../../services/router/AGENTS.md), [packages/core/AGENTS.md](../../packages/core/AGENTS.md), and each `services/*/AGENTS.md` / `extensions/*/AGENTS.md`. Public summary: [website Code Quality & Types](https://cu.core.dev/development/code-quality/) (`website/src/content/docs/development/code-quality.md`).
-- **Imports Boundary Test**: Global package import boundaries are automatically validated by conformance checks. Run `pytest tests/test_architecture_conformance.py` to ensure no service imports extensions or crosses boundary seams.
+- **Type boundaries**: Follow [type-boundaries.md](type-boundaries.md) and the ContextUnity ACDD contract-boundaries reference (design) → **`type-validation`** skill (toolchain). Tier checklists: [services/router/AGENTS.md](../../services/router/AGENTS.md), [packages/core/AGENTS.md](../../packages/core/AGENTS.md), and each `services/*/AGENTS.md` / `extensions/*/AGENTS.md`. Public summary: [website Code Quality & Types](https://cu.core.dev/development/code-quality/) (`website/src/content/docs/development/code-quality.md`).
+- **Imports Boundary Test**: Global package import boundaries are automatically validated by conformance checks. Run `pytest tests/test_architecture_conformance.py tests/contracts/test_architecture_*.py` to ensure no service imports extensions or crosses boundary seams.

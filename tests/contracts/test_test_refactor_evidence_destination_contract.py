@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import shlex
@@ -11,10 +12,12 @@ from pathlib import Path
 
 import pytest
 
+from scripts import test_writer_gates
+
 pytestmark = pytest.mark.contract
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_WRITER_GATE_PATH = _REPO_ROOT / ".kilo/agent/run-test-writer-gates.py"
+_WRITER_GATE_PATH = _REPO_ROOT / "scripts/test_writer_gates.py"
 _ACTIVE_GUIDANCE_PATHS = (
     ".agents/skills/test-suite-refactor/ADDON.md",
     ".kilo/plans/1786542031711-owner-seam-test-refactor.md",
@@ -28,6 +31,20 @@ _EXECUTABLE_FENCE_LANGUAGES = frozenset({"bash", "code", "console", "fish", "sh"
 _DENY_PROSE_PREFIXES = frozenset({"avoid", "do", "don't", "never"})
 _COMMAND_SEPARATORS = frozenset({";", "|", "||", "&", "&&"})
 _OUTPUT_COMMANDS = frozenset({"echo", "printf"})
+
+
+def test_writer_gate_resolves_the_repository_root_from_scripts() -> None:
+    """Keep the relocated gate's filesystem boundaries anchored to this checkout."""
+    tree = ast.parse(_WRITER_GATE_PATH.read_text(encoding="utf-8"))
+    assignments = {
+        target.id: ast.unparse(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+    assert assignments["REPO_ROOT"] == "Path(__file__).resolve().parents[1]"
 
 
 def _writer_gate_with_evidence_root(evidence_root: str) -> subprocess.CompletedProcess[str]:
@@ -245,3 +262,74 @@ def test_writer_gate_rejects_relative_and_overlapping_evidence_roots(evidence_ro
     result = _writer_gate_with_evidence_root(evidence_root)
     assert result.returncode == 1
     assert expected_message in result.stderr
+
+
+@pytest.mark.parametrize(("value", "expected"), ((0, 0), (19, 19)))
+def test_json_int_accepts_nonnegative_json_integers(value: object, expected: int) -> None:
+    assert test_writer_gates.json_int(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    (None, False, True, 1.5, "1", -1, [], {}, [1], {"value": 1}),
+)
+def test_json_int_rejects_non_integer_json_values(value: object) -> None:
+    with pytest.raises(ValueError, match="nonnegative JSON integer"):
+        test_writer_gates.json_int(value)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    (
+        ('{"summary": {"filesAnalyzed": 0, "errorCount": 0, "warningCount": 0}}', (0, 0, 0)),
+        ('{"summary": {"filesAnalyzed": 2, "errorCount": 1, "warningCount": 3}}', (2, 1, 3)),
+    ),
+)
+def test_parse_pyright_summary_accepts_valid_counters(text: str, expected: tuple[int, int, int]) -> None:
+    assert test_writer_gates.parse_pyright_summary(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "not json",
+        '{"summary": {"filesAnalyzed": 1, "errorCount": 0}}',
+        '{"summary": {"filesAnalyzed": 1, "errorCount": 0, "warningCount": -1}}',
+        '{"summary": {"filesAnalyzed": 1, "errorCount": false, "warningCount": 0}}',
+        '{"summary": []}',
+    ),
+)
+def test_parse_pyright_summary_rejects_malformed_or_missing_counters(text: str) -> None:
+    assert test_writer_gates.parse_pyright_summary(text) == "basedpyright JSON unreadable"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_fragment"),
+    (
+        ('getattr(value, "_client")', "private name"),
+        ('setattr(value, "_client", replacement)', "private name"),
+        ('delattr(value, "_client")', "private name"),
+        ('getattr(value, "__class__")', None),
+        ('import importlib\nimportlib.import_module("pkg._private")', "private module"),
+        ('from importlib import import_module\nimport_module("pkg._private")', "private module"),
+        ('import importlib\nimportlib.import_module("pkg.__init__")', None),
+        ('from importlib import import_module\nimport_module("pkg.public")', None),
+        ("import importlib\nimportlib.import_module(module_name)", None),
+        ('exec("payload")', "exec()"),
+        ('eval("payload")', "eval()"),
+        ("class Derived(External):\n    def __init__(self):\n        self._value = 1", "imported subclass"),
+    ),
+)
+def test_pyright_workaround_errors_rejects_private_bypasses(
+    tmp_path: Path, source: str, expected_fragment: str | None
+) -> None:
+    candidate = tmp_path / "candidate.py"
+    candidate.write_text(source, encoding="utf-8")
+
+    errors = test_writer_gates.pyright_workaround_errors([candidate])
+
+    if expected_fragment is None:
+        assert errors == []
+    else:
+        assert len(errors) == 1
+        assert expected_fragment in errors[0]

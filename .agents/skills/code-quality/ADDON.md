@@ -8,8 +8,7 @@ ContextUnity authority and does not duplicate it.
 1. Read [code quality](../../../docs/architecture/code-quality.md).
 2. Read [type boundaries](../../../docs/architecture/type-boundaries.md) for
    payload, parser, or typed-domain changes.
-3. Read [verification lanes](../../../docs/testing/verification-lanes.md) before
-   selecting proof.
+3. Read [`TESTS.md`](../../../TESTS.md) before selecting proof.
 4. Read the owning package/service `AGENTS.md` for narrower rules.
 
 ## ContextUnity Requirements
@@ -19,10 +18,12 @@ ContextUnity authority and does not duplicate it.
   `contextunity.core.sdk.types`, `contextunity.core.narrowing`, and
   `contextunity.core.sdk.payload` at their owned boundaries.
 - Apply ContextUnity Pydantic hardening for changed boundary models.
-- No changed code or test file may exceed 400 physical lines. Split before the
-  limit at an existing behavior/authority seam into named owner modules. Do not
-  use mechanical chunks, generic `helpers.py`/`utils.py`, wildcard re-exports,
-  or a large private implementation dump behind a facade.
+- No changed production-code file may exceed 400 physical lines. No changed
+  test file may exceed 800 physical lines, with a 10% tolerance (880 lines).
+  Split before the applicable limit at an existing behavior/authority seam into
+  named owner modules. Do not use mechanical chunks, generic
+  `helpers.py`/`utils.py`, wildcard re-exports, or a large private
+  implementation dump behind a facade.
 - Preserve stable imports and behavior when extracting modules. Add import and
   production-path regressions for consumer-crossing extractions.
 

@@ -17,31 +17,11 @@ enabled only through this repository add-on.
   live code, contracts, and tests for runtime truth.
 - Update relevant docs with behavior, API, type, config, or workflow changes.
 
-## Test invocation (always)
+## Tests
 
-Default mode — **narrow, quiet, failure-visible** (fewer tokens, still catches
-errors). Do not invent louder/wider commands for orientation.
-
-```bash
-# from contextunity/ git root; replace <target> with nodeid → file → dir
-UV_CACHE_DIR=/tmp/contextunity-uv-cache \
-  uv run --all-packages pytest <target> -q --tb=line
-```
-
-Rules:
-
-1. Prefer the **smallest** target that can fail the change (one nodeid, then
-   file, then module/component). Do not start with the whole monorepo.
-2. Always `-q --tb=line` first. **Forbidden by default:** `-v` / `-vv` / `-s`,
-   full-suite browsing, pasting entire green logs into the chat.
-3. On failure only, escalate once:
-   `… pytest <same> --lf -q --tb=short` (then fix; do not keep re-running `-vv`).
-4. Ladder and when to widen: [docs/testing/verification-lanes.md](docs/testing/verification-lanes.md).
-5. Exact pre-push / live Postgres: `./scripts/hooks/pre-push` (or
-   `CU_REQUIRE_LIVE=1 …`) as a **heavy** command — outside lean-ctx’s default
-   shell timeout; poll every 60–120s. Inner `pytest passed` ≠ gate green.
-6. Wrong cwd / missing `UV_CACHE_DIR` / missing `--all-packages` is a bad run —
-   fix the command, do not “retry louder”.
+Read [`TESTS.md`](TESTS.md) before placing, moving, or running tests. It is the
+single authority for test taxonomy, markers, commands, and gate routing. The
+nearest package/service `AGENTS.md` may add only owner-local invariants.
 
 ## Development workflow
 
@@ -49,7 +29,7 @@ Start from the approved Planner architecture plan. The direct Terra `builder`
 implements the bounded slice and focused tests; direct read-only `reviewer`
 sessions inspect the frozen diff. Use [delivery readiness](docs/architecture/delivery-readiness.md),
 [type boundaries](docs/architecture/type-boundaries.md),
-[verification lanes](docs/testing/verification-lanes.md), and
+[`TESTS.md`](TESTS.md), and
 [independent review](docs/testing/independent-review.md) for their owned rules.
 
 Before a non-trivial production, migration, configuration, or test edit, load

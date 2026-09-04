@@ -13,7 +13,7 @@ Run from monorepo root (`contextunity/`) unless noted.
 |------|---------|
 | Workspace | `services/shield/` |
 | Run | `uv run python -m contextunity.shield` |
-| Tests | `uv run --package contextunity-shield pytest services/shield/tests` |
+| Tests | [`TESTS.md`](../../TESTS.md) |
 | Lint | `cd services/shield && uv run ruff check src tests` |
 | Types (shield scope) | `uv run basedpyright services/shield/src/contextunity/shield --warnings` |
 | Monorepo gate | `uv run basedpyright --project pyrightconfig.json --warnings` |
@@ -26,13 +26,13 @@ gRPC metadata must accept `tuple`, `list`, and `grpc.aio.Metadata` (see `test_se
 | Trigger | Skill |
 |---------|-------|
 | New security feature / policy surface / auth flow | `security-implementation` |
-| Typing, JSON/gRPC, secrets payloads, basedpyright | type boundaries + `type-validation` + verification lanes |
+| Typing, JSON/gRPC, secrets payloads, basedpyright | type boundaries + `type-validation` + [`TESTS.md`](../../TESTS.md) |
 | Interceptors, scopes, policy | `security-implementation` |
 | Core crypto / tokens | Core invariants + type boundaries |
 | Bug / regression | `diagnose` |
 | Implementation loop | `builder` |
 
-Workflows: [type boundaries](../../docs/architecture/type-boundaries.md), [verification lanes](../../docs/testing/verification-lanes.md), and `security-implementation`. Monorepo: [AGENTS.md](../../AGENTS.md).
+Workflows: [type boundaries](../../docs/architecture/type-boundaries.md), [`TESTS.md`](../../TESTS.md), and `security-implementation`. Monorepo: [AGENTS.md](../../AGENTS.md).
 
 ## Platform Invariants
 Follow `packages/core/AGENTS.md` for proto and exception rules. In this service:

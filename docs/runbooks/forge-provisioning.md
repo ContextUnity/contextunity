@@ -402,8 +402,10 @@ the trusted cache parent.
 2. Run one bounded `search_docs` query. A usable hit has `score > 0` and the
    expected current `revision_id`.
 3. Run `code_map_query(operation="doctor", refresh="never")` for Code Map
-   health. A stale result is navigation evidence only; enqueue one refresh and
-   let the supervised jobs worker consume it.
+    health. A stale result is navigation evidence only; enqueue one refresh and
+    let the supervised jobs worker consume it. When available, its
+    `changed_source_paths` compare current source with the persisted Code Map
+    snapshot, not with Git `HEAD`.
 4. After a documentation enqueue error or stall, inspect the returned job ID;
    do not repeatedly enqueue identical jobs.
 

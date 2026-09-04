@@ -13,10 +13,8 @@ from contextunity.forge.workspace.identity import LocalWorkspace
 
 pytest_plugins = ["support.code_map_parity", "support.workspace_mcp_fixtures"]
 
-_FORGE_RELEASE_NODEID = (
-    "tests/mcp/test_code_map_discovery.py::"
-    "test_clean_current_checkout_code_map_stays_within_storage_budget"
-)
+_FORGE_RELEASE_PATH = (Path(__file__).parent / "mcp" / "test_code_map_discovery.py").resolve()
+_FORGE_RELEASE_TEST = "test_clean_current_checkout_code_map_stays_within_storage_budget"
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -25,7 +23,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         path = Path(str(item.path))
         if "mcp" in path.parts:
             item.add_marker(pytest.mark.forge_mcp)
-        if item.nodeid == _FORGE_RELEASE_NODEID:
+        if item.path.resolve() == _FORGE_RELEASE_PATH and item.name == _FORGE_RELEASE_TEST:
             item.add_marker(pytest.mark.forge_release)
 
 

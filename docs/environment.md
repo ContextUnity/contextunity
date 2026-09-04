@@ -10,7 +10,7 @@ uv run ruff check <target>
 ```
 
 The full test lanes and pre-push behavior are documented in
-`docs/testing/verification-lanes.md` and `scripts/hooks/README.md`. Do not replace
+[`TESTS.md`](../TESTS.md). Do not replace
 those gates with a prose-only command list.
 
 ## Local services

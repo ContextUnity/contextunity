@@ -61,9 +61,9 @@ run = "uv run contextshield admin-create"
 description = "Revoke the admin token for a project (e.g. mise run admin-delete <project_id>)"
 run = "uv run contextshield admin-delete"
 
-[tasks.create-view]
-description = "Create the 'contextview' project in Shield with predefined dashboard permissions"
-run = "uv run contextshield create-view"
+[tasks.create-forge]
+description = "Create the 'contextforge' project in Shield with Forge + Lab permissions"
+run = "uv run contextshield create-forge"
 
 [tasks.project-list]
 description = "List all registered projects in Shield DB"

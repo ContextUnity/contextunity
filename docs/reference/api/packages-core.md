@@ -7,8 +7,8 @@ Package: `contextunity.core`
 Code path: `packages/core`
 Role: Kernel, SDK, ContextUnit, auth, config, discovery, manifest contracts.
 
-Modules: `256`
-Public classes/functions/methods: `950`
+Modules: `257`
+Public classes/functions/methods: `957`
 
 ## `contextunity.core`
 
@@ -3862,6 +3862,14 @@ resolve_prompt_refs(manifest_dict: JsonDict, prompt_map: PromptMap) -> None
 
 Resolve prompt_ref and config refs in-place inside the manifest dict.
 
+### Function `sanitize_router_registration_bundle`
+
+```python
+sanitize_router_registration_bundle(bundle: RouterRegistrationBundle) -> None
+```
+
+Remove Shield-resolved prompt text before Router registration.
+
 ### Function `sign_prompt_integrity`
 
 ```python
@@ -6084,6 +6092,14 @@ class FederatedToolCallContext
 
 Verified Router-derived identity delivered to a project-owned tool.
 
+### Class `StreamLoopControl`
+
+```python
+class StreamLoopControl
+```
+
+Own cancellation and the currently live transport for one stream loop.
+
 ### Function `format_grpc_error`
 
 ```python
@@ -6093,10 +6109,62 @@ format_grpc_error(exc: Exception) -> str
 ### Function `run_stream_loop`
 
 ```python
-run_stream_loop(router_url: str, project_id: str, tool_names: list[str], tool_handler: ToolHandler, register_fn: ManifestRegistrationCallback | None = None, backend: AuthBackend | None = None, *, allowed_tenants: tuple[str, ...] = (), resume_window_seconds: int = 300, max_cache_entries: int = 1024, max_message_bytes: int = 256 * 1024) -> None
+run_stream_loop(router_url: str, project_id: str, tool_names: list[str], tool_handler: ToolHandler, register_fn: ManifestRegistrationCallback | None = None, backend: AuthBackend | None = None, *, allowed_tenants: tuple[str, ...] = (), resume_window_seconds: int = 300, max_cache_entries: int = 1024, max_message_bytes: int = 256 * 1024, control: StreamLoopControl | None = None, on_reconnect: Callable[[], None] | None = None) -> None
 ```
 
 Reconnect transport while retaining one process-local idempotency cache.
+
+## `contextunity.core.sdk.streaming.bidi.StreamLoopControl`
+
+Path: `packages/core/src/contextunity/core/sdk/streaming/bidi.py`
+
+### Function `admission`
+
+```python
+admission() -> Generator[bool, None, None]
+```
+
+Serialize cancellation against one reconnect or stream-start admission.
+
+### Function `bind_channel`
+
+```python
+bind_channel(channel: grpc.Channel) -> None
+```
+
+Bind a live channel within an active admission.
+
+### Function `bind_stream`
+
+```python
+bind_stream(stream: _CancellableStream) -> None
+```
+
+Bind a live stream within an active admission.
+
+### Function `cancel`
+
+```python
+cancel() -> None
+```
+
+Stop waits and cancel the currently bound gRPC transport.
+
+### Function `release`
+
+```python
+release(channel: grpc.Channel, stream: _CancellableStream | None) -> None
+```
+
+Clear bindings that belong to a completed stream session.
+
+### Function `wait`
+
+```python
+wait(timeout: float) -> bool
+```
+
+Wait for cancellation, returning true when cancellation interrupted it.
 
 ## `contextunity.core.sdk.streaming.delivery`
 

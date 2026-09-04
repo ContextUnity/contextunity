@@ -45,6 +45,7 @@ def test_resolve_config_dir_from_env(
 ) -> None:
     cfg_dir = tmp_path / "state"
     cfg_dir.mkdir()
+    monkeypatch.chdir(tmp_path)
     _clear_config_dir_env(monkeypatch)
     monkeypatch.setenv(env_key, str(cfg_dir))
     assert resolve_config_dir() == cfg_dir

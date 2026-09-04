@@ -41,20 +41,12 @@
       "command": [
         "uv",
         "run",
-        "--project",
-        "/home/oleksii/ContextUnity/worktrees/forge-code-map-reliability",
         "contextunity",
         "local",
         "mcp"
       ],
-      "environment": {
-        "CU_BRAIN_SQLITE_PATH": "/home/oleksii/.contextunity/brain_mcp_cu489_architecture_repair.sqlite3",
-        "CU_FORGE_MCP_BRAIN_PORT": "50153",
-        "CU_FORGE_MCP_RUNTIME_BASE_DIR": "/tmp/contextunity-cu489-architecture-repair",
-        "FORGE_WORKSPACE_ROOT": "/home/oleksii/ContextUnity/worktrees/cu489-architecture-repair"
-      },
       "enabled": true,
-      "timeout": 60000
+      "timeout": 180000
     }
   }
 }
