@@ -2,7 +2,7 @@
 
 Clients:
 - ``extensions/commerce/src/contextunity/commerce/typing.py`` (commerce adds ``HttpRequestWithBody``)
-- ``projects/nszu/src/dashboard/typing.py``
+- ``projects/acme/src/dashboard/typing.py``
 
 Keep files in sync with this template. Do not import from ``types/django`` at runtime.
 """
