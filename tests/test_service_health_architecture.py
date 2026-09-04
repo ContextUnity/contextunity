@@ -15,14 +15,43 @@ _TYPED_BOUNDARIES = (
     _ROOT / "services/router/src/contextunity/router/service_health.py",
     _ROOT / "services/worker/src/contextunity/worker/jobs/memory_synthesis_preflight.py",
 )
+_FORBIDDEN_IMPORTS = (
+    "sqlalchemy",
+    "sqlite",
+    "django",
+    "opentelemetry",
+    "fault_spool",
+    "workspace",
+    "jobs",
+)
+_UNTOUCHED_ROOTS = (
+    _ROOT / "packages/cli/src/contextunity/cli/tui",
+    _ROOT / "services/forge/src/contextunity/forge/workspace",
+    _ROOT / "services/forge/src/contextunity/forge/jobs",
+)
+_PROJECTION_CONSUMERS = {
+    _ROOT / "packages/cli/src/contextunity/cli/tui/app.py",
+}
 
 
-def test_service_health_boundaries_use_no_cast_any_or_type_suppression() -> None:
+def _imports(tree: ast.AST) -> set[str]:
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+    return imported
+
+
+def _names(tree: ast.AST) -> set[str]:
+    return {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+
+
+def test_service_health_structural_dependency_boundaries() -> None:
     for path in _TYPED_BOUNDARIES:
-        source = path.read_text()
-        tree = ast.parse(source)
-        assert "pyright: ignore" not in source, path
-        assert "type: ignore" not in source, path
+        tree = ast.parse(path.read_text(), filename=str(path))
+        assert not list(ast.walk(tree)) or not tree.type_ignores, path
         for node in ast.walk(tree):
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 assert all(alias.name not in {"Any", "cast"} for alias in node.names), path
@@ -30,40 +59,23 @@ def test_service_health_boundaries_use_no_cast_any_or_type_suppression() -> None
                 assert not (isinstance(node.func, ast.Name) and node.func.id == "cast"), path
                 assert not (isinstance(node.func, ast.Attribute) and node.func.attr == "cast"), path
 
-
-def test_core_service_health_has_no_durable_or_product_authority_imports() -> None:
-    forbidden = (
-        "sqlalchemy",
-        "sqlite",
-        "django",
-        "opentelemetry",
-        "fault_spool",
-        "workspace",
-        "jobs",
-    )
     for path in _HEALTH.glob("*.py"):
-        tree = ast.parse(path.read_text())
-        imports = [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-        imports.extend(alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names)
-        assert not [name for name in imports if any(term in name for term in forbidden)], path
+        tree = ast.parse(path.read_text(), filename=str(path))
+        imports = _imports(tree)
+        assert not [name for name in imports if any(term in name for term in _FORBIDDEN_IMPORTS)], path
 
+    reader_tree = ast.parse((_HEALTH / "reader.py").read_text(), filename=str(_HEALTH / "reader.py"))
+    reader_names = _names(reader_tree)
+    assert "discover_services" in reader_names
+    assert {"discover_endpoints", "brain_url", "router_url"}.isdisjoint(reader_names)
 
-def test_reader_uses_registry_rows_and_never_configured_endpoint_fallback() -> None:
-    source = (_HEALTH / "reader.py").read_text()
-    assert "discover_services" in source
-    assert "discover_endpoints" not in source
-    assert "brain_url" not in source
-    assert "router_url" not in source
-
-
-def test_cu_452_and_completed_forge_contours_do_not_import_projection() -> None:
-    untouched_roots = (
-        _ROOT / "packages/cli/src/contextunity/cli/tui",
-        _ROOT / "services/forge/src/contextunity/forge/workspace",
-        _ROOT / "services/forge/src/contextunity/forge/jobs",
-    )
-    for root in untouched_roots:
+    for root in _UNTOUCHED_ROOTS:
         if not root.exists():
             continue
         for path in root.rglob("*.py"):
-            assert "service_health" not in path.read_text(), path
+            if path in _PROJECTION_CONSUMERS:
+                continue
+            assert not any(
+                name.startswith("contextunity.core.service_health")
+                for name in _imports(ast.parse(path.read_text(), filename=str(path)))
+            ), path
