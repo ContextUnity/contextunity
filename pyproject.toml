@@ -37,7 +37,7 @@ contextunity-ext-commerce = { workspace = true }
 contextunity-rag = { workspace = true }
 contextunity-spatial = { workspace = true }
 contextunity = { workspace = true }
-# grid-view-spec = { path = "../projects/grid-view-spec", editable = true }
+grid-view-spec = { path = "../../projects/grid-view-spec", editable = true }
 
 [dependency-groups]
 dev = [
