@@ -3,18 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-<<<<<<< HEAD
-=======
 import base64
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 import getpass
 import sqlite3
 from pathlib import Path
 from typing import TextIO
-<<<<<<< HEAD
-=======
 from unittest.mock import call, patch
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 
 import pytest
 from contextunity.core.exceptions import ShieldDecryptionError
@@ -546,8 +540,6 @@ def test_rotate_master_key_cli_rejects_noncanonical_padded_new_key_without_mutat
     assert _stored_secret_blobs(db_path) == before_secrets
 
 
-<<<<<<< HEAD
-=======
 def test_rotate_master_key_cli_uses_strict_urlsafe_base64_decoder(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -573,7 +565,6 @@ def test_rotate_master_key_cli_uses_strict_urlsafe_base64_decoder(
     assert all(expected_decode in decode.call_args_list for expected_decode in expected_strict_decodes)
 
 
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 @pytest.mark.parametrize("invalid_character", ("!", " "))
 def test_rotate_master_key_cli_rejects_noncanonical_new_key_without_mutation(
     monkeypatch: pytest.MonkeyPatch,

@@ -128,14 +128,11 @@ class TestComplianceChecker:
             for finding in report.findings
         )
 
-<<<<<<< HEAD
-=======
     def test_hipaa_check(self) -> None:
         checker = ComplianceChecker(standards=["hipaa"])
         report = checker.check()
         assert len(report.findings) > 0
 
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
     def test_pci_dss_check(self) -> None:
         checker = ComplianceChecker(standards=["pci_dss"])
         report = checker.check()
@@ -145,14 +142,11 @@ class TestComplianceChecker:
             == ("PCI-4", ComplianceStandard.PCI_DSS, FindingSeverity.PASS)
             for finding in report.findings
         )
-<<<<<<< HEAD
-=======
 
     def test_score_calculation(self) -> None:
         checker = ComplianceChecker(standards=["gdpr"])
         report = checker.check()
         assert 0.0 <= report.overall_score <= 1.0
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 
     def test_encryption_key_configured(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from contextunity.core.config import reset_core_config

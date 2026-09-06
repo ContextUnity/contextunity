@@ -26,13 +26,3 @@ def test_create_forge_registers_project(local_shield_db: Path) -> None:
     assert set(policy.allowed_permissions) == set(FORGE_DEFAULT_PERMISSIONS)
     assert Permissions.TRACE_ARTIFACT_READ in policy.allowed_permissions
     assert Permissions.TRACE_ARTIFACT_LIFECYCLE not in policy.allowed_permissions
-<<<<<<< HEAD
-=======
-
-
-def test_create_view_delegates_to_create_forge(local_shield_db: Path) -> None:
-    result = runner.invoke(app, ["create-view"])
-    assert result.exit_code == 0
-    assert "deprecated" in result.stdout.lower()
-    assert FORGE_PROJECT_ID in result.stdout
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)

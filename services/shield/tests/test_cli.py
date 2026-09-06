@@ -8,11 +8,8 @@ import re
 import subprocess
 from pathlib import Path
 
-<<<<<<< HEAD
-from contextunity.core.types import is_object_dict, is_object_list
-=======
 import pytest
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
+from contextunity.core.types import is_object_dict, is_object_list
 from contextunity.shield.cli import app
 from contextunity.shield.db import ShieldDB
 from typer.testing import CliRunner
@@ -20,10 +17,6 @@ from typer.testing import CliRunner
 runner = CliRunner()
 
 
-<<<<<<< HEAD
-def test_compose_shield_authority_db_resolves_to_named_volume() -> None:
-    """Resolved Compose topology binds Shield's authority DB to a named volume."""
-=======
 class _RecordingAdminClient:
     def __init__(self, admin_token: str, *, calls: list[dict[str, object]]) -> None:
         self._calls = calls
@@ -61,9 +54,15 @@ class _RecordingAdminClient:
         return {"status": "ok", "allowed_tenants": allowed_tenants or []}
 
 
-def test_compose_shield_authority_db_is_persistent() -> None:
-    """Compose must keep the encrypted project registry in the mounted volume."""
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
+def _patch_admin_client(monkeypatch: pytest.MonkeyPatch, calls: list[dict[str, object]]) -> None:
+    def _factory(admin_token: str) -> _RecordingAdminClient:
+        return _RecordingAdminClient(admin_token, calls=calls)
+
+    monkeypatch.setattr("contextunity.shield.admin.AdminClient", _factory)
+
+
+def test_compose_shield_authority_db_resolves_to_named_volume() -> None:
+    """Resolved Compose topology binds Shield's authority DB to a named volume."""
     compose = Path(__file__).resolve().parents[3] / "docker-compose.yml"
     result = subprocess.run(
         ["docker", "compose", "-f", str(compose), "config", "--format", "json"],
@@ -81,7 +80,6 @@ def test_compose_shield_authority_db_is_persistent() -> None:
     shield = services.get("shield")
     assert is_object_dict(shield)
 
-<<<<<<< HEAD
     environment = shield.get("environment")
     assert is_object_dict(environment)
     assert environment.get("SHIELD_DB_PATH") == "/data/shield/shield.db"
@@ -96,11 +94,6 @@ def test_compose_shield_authority_db_is_persistent() -> None:
         and mount.get("target") == "/data/shield"
         for mount in mounts
     )
-=======
-def _patch_admin_client(monkeypatch: pytest.MonkeyPatch, calls: list[dict[str, object]]) -> None:
-    def _factory(admin_token: str) -> _RecordingAdminClient:
-        return _RecordingAdminClient(admin_token, calls=calls)
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 
     volumes = resolved.get("volumes")
     assert is_object_dict(volumes)
@@ -200,8 +193,6 @@ class TestProjectPolicy:
         assert "_doc" in result.stdout
         assert "tenant-staging" in result.stdout
 
-<<<<<<< HEAD
-=======
     def test_remote_project_policy_forwards_tenant_ceiling(self, monkeypatch: pytest.MonkeyPatch) -> None:
         calls: list[dict[str, object]] = []
         _patch_admin_client(monkeypatch, calls)
@@ -221,7 +212,6 @@ class TestProjectPolicy:
         assert calls[-1]["action"] == "set_tenants"
         assert calls[-1]["allowed_tenants"] == ["_doc"]
 
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
     def test_revoke_token_requires_admin_token(self, local_shield_db: Path) -> None:
         result = runner.invoke(app, ["project-policy", "some-proj", "--revoke-token", "session:some-proj:abc"])
         assert result.exit_code != 0
@@ -242,3 +232,33 @@ class TestProjectPolicy:
         )
         assert result.exit_code != 0
         assert "not both" in result.stdout
+
+    def test_revoke_token_calls_admin_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[dict[str, object]] = []
+        _patch_admin_client(monkeypatch, calls)
+
+        result = runner.invoke(
+            app,
+            [
+                "project-policy",
+                "some-proj",
+                "--admin-token",
+                "shield-admin:some-proj:secret",
+                "--revoke-token",
+                "session:some-proj:abc",
+            ],
+        )
+        assert result.exit_code == 0
+        assert calls[-1]["action"] == "revoke_token"
+        assert calls[-1]["revocation_id"] == "session:some-proj:abc"
+
+    def test_revoke_all_calls_admin_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[dict[str, object]] = []
+        _patch_admin_client(monkeypatch, calls)
+
+        result = runner.invoke(
+            app,
+            ["project-policy", "some-proj", "--admin-token", "shield-admin:some-proj:secret", "--revoke-all"],
+        )
+        assert result.exit_code == 0
+        assert calls[-1]["action"] == "revoke_all"
