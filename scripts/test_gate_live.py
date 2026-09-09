@@ -198,6 +198,7 @@ def run_live_postgres(
             "extensions/commerce/tests/test_catalogue_brand_migration_postgres_live.py::test_postgres_0032_remaps_wiki_brand_integer_to_catalogue_brand",
             "extensions/commerce/tests/harvester/test_currency.py::DealerSourceCurrencyRateTest::test_dealer_delete_cascades",
             "extensions/commerce/tests/test_harvester_contract_upgrade_postgres_live.py::test_populated_harvester_upgrade_0035_to_0038_preserves_site_link_and_retires_legacy_terms",
+            "extensions/commerce/tests/test_harvester_contract_upgrade_postgres_live.py::test_partially_recorded_legacy_tail_converges_on_canonical_0038",
         ),
         "rag": ("extensions/rag/tests/integration_live/test_postgres_fixture_transfer.py",),
     }
