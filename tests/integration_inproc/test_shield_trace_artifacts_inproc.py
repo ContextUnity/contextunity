@@ -21,11 +21,7 @@ from contextunity.core.sdk.types import TokenProviderFactory
 from contextunity.core.signing import HmacBackend
 from contextunity.core.signing.shield_client import request_session_token
 
-<<<<<<< HEAD
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
-=======
-pytestmark = pytest.mark.inproc
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
 
 
 class _SessionBearer:
@@ -48,10 +44,7 @@ def _trace_request() -> ProtectExecutionTraceArtifactRequest:
         identity=ExecutionTraceArtifactIdentity(
             tenant_id="test-project",
             project_id="test-project",
-<<<<<<< HEAD
             user_id="user-a",
-=======
->>>>>>> e08f7e97 (fix(shield): close security hardening gaps)
             trace_id=uuid4(),
             graph_run_id=uuid4(),
             invocation_id=uuid4(),
