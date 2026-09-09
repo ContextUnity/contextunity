@@ -48,6 +48,31 @@ def test_ast_grep_default_paths_skip_absent_optional_roots(
     assert result.matches[0].symbol.end_line == 2
 
 
+def test_ast_grep_searches_root_integration_tests(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = workspace / "tests/integration_inproc/test_runtime.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "def test_runtime() -> None:\n    target()\n",
+        encoding="utf-8",
+    )
+    build_code_map_for_test(service)
+
+    result = ast_grep_search(
+        construct="call",
+        name="target",
+        language="python",
+        paths=["tests/integration_inproc"],
+    )
+
+    assert result.paths == ["tests/integration_inproc"]
+    assert result.match_count == 1
+    assert result.matches[0].path == "tests/integration_inproc/test_runtime.py"
+    assert result.matches[0].symbol is not None
+    assert result.matches[0].symbol.name == "test_runtime"
+
+
 def test_ast_grep_stops_broad_output_after_caller_limit(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

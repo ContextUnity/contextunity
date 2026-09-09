@@ -12,7 +12,10 @@ from contextunity.core.types import is_object_dict
 from support.code_map_parity import _connection, _query, _write
 
 from contextunity.forge.workspace.code_map import index_builder, index_queries
-from contextunity.forge.workspace.code_map.index_model import discover_source_files
+from contextunity.forge.workspace.code_map.index_model import (
+    discover_source_files,
+    is_eligible_relative_source,
+)
 from contextunity.forge.workspace.code_map.index_query_relations import require_json_objects
 from contextunity.forge.workspace.code_map.index_sources import (
     is_generated_path,
@@ -61,7 +64,7 @@ def test_build_status_and_vertical_slice_match_legacy_contract(
 
 def test_builder_rejects_missing_source_roots(tmp_path: Path) -> None:
     with pytest.raises(
-        LocalEvidenceInvalidArgumentError, match="packages, services, or extensions"
+        LocalEvidenceInvalidArgumentError, match="packages, services, extensions, or tests"
     ):
         index_builder.build(tmp_path, tmp_path / ".cache" / "code-map.sqlite")
 
@@ -71,6 +74,12 @@ def test_source_discovery_prunes_noise_without_using_recursive_glob(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _write(tmp_path, "packages/core/live.py", "def live(): return True")
+    _write(tmp_path, "tests/integration/test_live.py", "def test_live(): return True")
+    _write(
+        tmp_path,
+        "tests/fixtures/phase3/documentation_sources/demo.proto",
+        'syntax = "proto3"; service Fixture {}',
+    )
     _write(tmp_path, "packages/core/node_modules/dependency.py", "def ignored(): return True")
     _write(tmp_path, "services/demo/vendor/library.py", "def ignored(): return True")
     _write(tmp_path, "services/demo/pnpm-lock.yaml", "lockfileVersion: 9")
@@ -82,7 +91,8 @@ def test_source_discovery_prunes_noise_without_using_recursive_glob(
     inventory = discover_source_files(tmp_path)
 
     assert [path.relative_to(tmp_path).as_posix() for path in inventory.paths] == [
-        "packages/core/live.py"
+        "packages/core/live.py",
+        "tests/integration/test_live.py",
     ]
     assert inventory.excluded_files == 1
     assert inventory.pruned_directories == 2
@@ -233,7 +243,15 @@ def test_force_rebuilds_persist_identical_edge_order(
 
 
 def test_source_classification_covers_pytest_suffix_and_generated_stubs() -> None:
+    assert is_test_path("tests/integration/test_runtime.py") is True
     assert is_test_path("services/demo/check_test.py") is True
     assert is_test_path("services/demo/check_test.pyi") is True
     assert is_generated_path("packages/core/demo_pb2.pyi") is True
     assert is_generated_path("packages/core/demo_pb2_grpc.pyi") is True
+    assert is_eligible_relative_source("tests/integration/test_runtime.py") is True
+    assert (
+        is_eligible_relative_source("tests/fixtures/phase3/documentation_sources/demo.proto")
+        is False
+    )
+    assert is_eligible_relative_source("tests/fixtures/phase3/models.real-llm.yml") is False
+    assert is_eligible_relative_source("tests/fixtures/phase3/test_phase3_fixtures_seed.py") is True

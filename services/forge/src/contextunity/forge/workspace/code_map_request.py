@@ -10,10 +10,10 @@ from collections.abc import Callable, Coroutine
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Literal, cast
 
 from . import checkpoint_support, constants, workspace_git
+from .code_map.index_model import is_eligible_relative_source
 from .contracts import _ChangedPath
 from .exceptions import LocalEvidenceQueryTimeoutError
 from .identity import LocalWorkspace, run_git
@@ -32,7 +32,6 @@ _changed_set_fingerprint = cast(
     getattr(checkpoint_support, "_checkpoint_changed_set_fingerprint"),
 )
 _MAX_CHANGED_SET_GIT_BYTES = cast(int, getattr(constants, "_MAX_CHECKPOINT_GIT_BYTES"))
-_CODE_MAP_SOURCE_SUFFIXES = cast(frozenset[str], getattr(constants, "_SOURCE_SUFFIXES"))
 
 
 @dataclass(frozen=True)
@@ -46,12 +45,7 @@ class ChangedSetSelection:
 
 
 def is_code_map_source_path(path: str) -> bool:
-    parts = PurePosixPath(path).parts
-    return bool(
-        parts
-        and parts[0] in {"packages", "services", "extensions"}
-        and PurePosixPath(path).suffix.lower() in _CODE_MAP_SOURCE_SUFFIXES
-    )
+    return is_eligible_relative_source(path)
 
 
 def collect_changed_set(

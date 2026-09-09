@@ -25,6 +25,7 @@ from .constants import (
     _MAX_AST_RESULTS,
     _MAX_AST_TIMEOUT_SECONDS,
     AST_SOURCE_ROOTS,
+    CODE_MAP_SOURCE_ROOTS,
 )
 from .contracts import AstGrepMatch, AstGrepResult, AstGrepSymbol
 from .exceptions import (
@@ -173,7 +174,7 @@ def _parse_ast_match(
             "ast-grep returned a match outside its bounded source snapshot"
         ) from error
     relative = normalize_relative_path(relative, allow_secret_source_namespace=True)
-    if PurePosixPath(relative).parts[0] not in {"packages", "services", "extensions"}:
+    if PurePosixPath(relative).parts[0] not in AST_SOURCE_ROOTS:
         raise LocalEvidenceInvariantError("ast-grep returned a match outside source roots")
 
     range_value = raw.get("range")
@@ -254,11 +255,7 @@ def ast_grep_search(
     requested_paths = (
         paths
         if paths is not None
-        else [
-            root
-            for root in ("packages", "services", "extensions")
-            if (workspace.root / root).is_dir()
-        ]
+        else [root for root in CODE_MAP_SOURCE_ROOTS if (workspace.root / root).is_dir()]
     )
     if len(requested_paths) > _MAX_AST_PATHS:
         raise LocalEvidenceInvalidArgumentError(f"ast-grep accepts at most {_MAX_AST_PATHS} paths")

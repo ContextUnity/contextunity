@@ -17,11 +17,11 @@ from contextunity.forge.documentation.contracts import MAX_PATHS_PER_JOB
 from contextunity.forge.jobs.contracts import JobState
 from contextunity.forge.jobs.runtime import open_job_repository
 
+from .code_map.index_model import is_eligible_relative_source
 from .constants import (
     _MAX_CHECKPOINT_CONTENT_BYTES,
     _MAX_CHECKPOINT_CONTENT_FILES,
     _MAX_CHECKPOINT_FILE_BYTES,
-    _SOURCE_SUFFIXES,
 )
 from .contracts import (
     CheckpointJob,
@@ -76,12 +76,7 @@ def _parse_git_status(data: bytes) -> list[_ChangedPath]:
 
 def _is_source_path(path: str) -> bool:
     """Return whether a changed path participates in Code Map input."""
-    parts = PurePosixPath(path).parts
-    return bool(
-        parts
-        and parts[0] in {"packages", "services", "extensions"}
-        and Path(path).suffix.lower() in _SOURCE_SUFFIXES
-    )
+    return is_eligible_relative_source(path)
 
 
 def _is_checkpoint_content_path(path: str) -> bool:

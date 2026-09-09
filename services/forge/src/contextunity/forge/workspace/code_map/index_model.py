@@ -4,23 +4,25 @@ from __future__ import annotations
 import hashlib
 import os
 import sqlite3
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
+from ..constants import CODE_MAP_SOURCE_ROOTS
 from ..exceptions import LocalEvidenceInvalidArgumentError, LocalEvidenceUnavailableError
 from ..identity import GitOutputLimitError, run_git
 from .index_inventory import INDEX_VERSION
+from .index_model_types import Edge as Edge
+from .index_model_types import Facts as Facts
+from .index_model_types import Node as Node
+from .index_model_types import SourceInventory
 from .index_types import (
     JsonObject,
-    JsonValue,
-    empty_json_object,
     normalize_json,
     parse_json_object,
 )
 
-SOURCE_DIRS = ("packages", "services", "extensions")
+SOURCE_DIRS = CODE_MAP_SOURCE_ROOTS
 LANGUAGES = {
     ".py": "python",
     ".pyi": "python",
@@ -41,73 +43,11 @@ _IGNORED_FILE_NAMES = frozenset(
     {"package-lock.json", "pnpm-lock.yaml", "poetry.lock", "uv.lock", "yarn.lock"}
 )
 _IGNORED_FILE_SUFFIXES = ("-lock.yaml", "-lock.yml", ".min.js", ".min.ts")
+_TEST_FIXTURE_PREFIX = ("tests", "fixtures")
 MAX_SOURCE_FILES = 10_000
 MAX_SOURCE_BYTES = 512 * 1024 * 1024
 MAX_GIT_STATUS_BYTES = 4 * 1024 * 1024
 _HASH_CHUNK_BYTES = 1024 * 1024
-
-
-@dataclass(frozen=True)
-class SourceInventory:
-    """Deterministic source paths plus bounded discovery-quality counters."""
-
-    paths: tuple[Path, ...]
-    excluded_files: int
-    pruned_directories: int
-
-
-@dataclass(frozen=True)
-class Node:
-    id: str
-    kind: str
-    name: str
-    qualname: str
-    path: str
-    line: int = 1
-    is_test: bool = False
-    language: str = "unknown"
-    generated: bool = False
-    details: Mapping[str, JsonValue] = field(default_factory=empty_json_object)
-    end_line: int | None = None
-
-
-@dataclass(frozen=True)
-class Edge:
-    src: str
-    dst: str
-    kind: str
-    path: str
-    line: int
-    evidence: str
-    confidence: str = "exact"
-    occurrence_count: int = field(default=1, compare=False)
-
-
-class Facts:
-    def __init__(self) -> None:
-        self.nodes: dict[str, Node] = {}
-        # Storage collapses semantic relations later; retain every extracted occurrence
-        # here so the persisted occurrence_count remains an honest source observation.
-        self.edges: list[Edge] = []
-        self.errors: list[tuple[str, int, str]] = []
-        self.resolution_coverage: list[tuple[str, int, str, str, str]] = []
-        self.search_content: dict[str, str] = {}
-
-    def node(self, node: Node) -> None:
-        self.nodes.setdefault(node.id, node)
-
-    def edge(self, edge: Edge) -> None:
-        if edge.src != edge.dst:
-            self.edges.append(edge)
-
-    def error(self, path: str, line: int, message: str) -> None:
-        self.errors.append((path, line, message))
-
-    def resolution(self, path: str, line: int, expression: str, status: str, evidence: str) -> None:
-        self.resolution_coverage.append((path, line, expression, status, evidence))
-
-    def searchable(self, node_id: str, content: str) -> None:
-        self.search_content[node_id] = content
 
 
 def _ignored_file(name: str) -> bool:
@@ -127,7 +67,7 @@ def discover_source_files(
     ]
     if not roots:
         raise LocalEvidenceInvalidArgumentError(
-            "root must contain packages, services, or extensions"
+            "root must contain packages, services, extensions, or tests"
         )
 
     def fail_walk(error: OSError) -> None:
@@ -166,7 +106,7 @@ def discover_source_files(
                     excluded_files += 1
                     continue
                 if (
-                    candidate.suffix.lower() in LANGUAGES
+                    is_eligible_relative_source(candidate.relative_to(root).as_posix())
                     and not candidate.is_symlink()
                     and candidate.is_file()
                 ):
@@ -239,6 +179,12 @@ def is_eligible_relative_source(relative: str) -> bool:
     return (
         bool(path.parts)
         and path.parts[0] in SOURCE_DIRS
+        and not (
+            path.parts[:2] == _TEST_FIXTURE_PREFIX
+            and (
+                path.suffix.lower() not in {".py", ".pyi"} or "documentation_sources" in path.parts
+            )
+        )
         and not any(part.lower() in _IGNORED_DIRECTORY_NAMES for part in path.parts[:-1])
         and not _ignored_file(path.name)
         and path.suffix.lower() in LANGUAGES

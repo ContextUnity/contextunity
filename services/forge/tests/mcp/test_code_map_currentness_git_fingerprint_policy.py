@@ -63,6 +63,28 @@ def test_code_map_git_prefilter_matches_case_insensitive_source_policy(workspace
     assert changed != before
 
 
+def test_root_integration_test_mutation_invalidates_code_map(workspace: Path) -> None:
+    from contextunity.forge.workspace.code_map import index_builder
+
+    source = workspace / "tests/integration_inproc/test_runtime.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def test_runtime() -> None:\n    return None\n", encoding="utf-8")
+    database = _owner_only_code_map_database(workspace)
+    index_builder.build(workspace, database)
+    assert index_builder.is_current(workspace, database)
+
+    source.write_text("def test_runtime() -> None:\n    assert True\n", encoding="utf-8")
+
+    assert not index_builder.is_current(workspace, database)
+
+
+def test_root_tests_participate_in_changed_set_routing() -> None:
+    from contextunity.forge.workspace.code_map_request import is_code_map_source_path
+
+    assert is_code_map_source_path("tests/integration/test_runtime.py") is True
+    assert is_code_map_source_path("tests/integration_inproc/test_runtime.py") is True
+
+
 def test_git_reads_disable_repository_fsmonitor_helper(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

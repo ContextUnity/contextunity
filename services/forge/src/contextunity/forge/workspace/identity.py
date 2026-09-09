@@ -304,7 +304,7 @@ def resolve_ast_path(workspace: LocalWorkspace, raw: str) -> Path:
     parts = PurePosixPath(relative).parts
     if parts[0] not in AST_SOURCE_ROOTS:
         raise LocalEvidenceInvalidArgumentError(
-            "AST search paths must be below packages, services, or extensions"
+            "AST search paths must be below packages, services, extensions, or tests"
         )
     unresolved = workspace.root
     for part in parts:
