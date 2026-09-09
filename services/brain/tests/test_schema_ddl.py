@@ -87,6 +87,54 @@ def test_execution_trace_graph_run_unique_index_matches_finalization_conflict_ta
     ) in schema
 
 
+def test_engram_dependency_schema_binds_project_and_exact_immutable_identities() -> None:
+    schema = "\n".join(build_schema_sql(vector_dim=768))
+    dependency_table = next(
+        statement
+        for statement in build_schema_sql(vector_dim=768)
+        if "CREATE TABLE IF NOT EXISTS engram_dependencies" in statement
+    )
+
+    for definition in (
+        "project_id TEXT NOT NULL",
+        "source_revision_id TEXT NULL",
+        "source_content_hash TEXT NULL",
+        "source_manifest_hash TEXT NULL",
+        "edge_revision_id TEXT NULL",
+        "content_hash TEXT NULL",
+        "source_cell_id TEXT NULL",
+        "target_cell_id TEXT NULL",
+        "FOREIGN KEY (tenant_id, project_id, engram_id) REFERENCES engrams(tenant_id, project_id, engram_id)",
+        "dependency_kind = 'brain_cell'",
+        "dependency_kind = 'cell_edge_revision'",
+    ):
+        assert definition in dependency_table
+    assert "UNIQUE (tenant_id, project_id, engram_id)" in schema
+    assert "idx_engram_dependencies_cell_reverse" in schema
+    assert "idx_engram_dependencies_edge_reverse" in schema
+    rls = "\n".join(build_rls_sql())
+    assert "ALTER TABLE IF EXISTS engram_dependencies ENABLE ROW LEVEL SECURITY" in rls
+    assert "ALTER TABLE IF EXISTS engram_dependencies FORCE ROW LEVEL SECURITY" in rls
+    assert "CREATE POLICY engram_dependencies_tenant_isolation ON engram_dependencies" in rls
+
+
+def test_engram_identity_schema_uses_subject_ledger_and_active_content_index() -> None:
+    schema = "\n".join(build_schema_sql(vector_dim=768))
+    ledger = next(
+        statement
+        for statement in build_schema_sql(vector_dim=768)
+        if "CREATE TABLE IF NOT EXISTS engram_operations" in statement
+    )
+    assert "PRIMARY KEY (tenant_id, operation_id)" in ledger
+    assert "FOREIGN KEY (tenant_id, project_id, engram_id) REFERENCES engrams" not in ledger
+    assert "operation_kind IN ('curate','propose','archive','reject','supersede')" in ledger
+    assert "idx_engrams_active_content_identity" in schema
+    assert "WHERE lifecycle = 'active'" in schema
+    rls = "\n".join(build_rls_sql())
+    assert "ALTER TABLE IF EXISTS engram_operations ENABLE ROW LEVEL SECURITY" in rls
+    assert "CREATE POLICY engram_operations_tenant_isolation ON engram_operations" in rls
+
+
 _TENANT_TABLES = (
     "cell_edges",
     "cell_edge_revisions",
@@ -106,6 +154,14 @@ _TENANT_TABLES = (
     "debug_case_recoveries",
     "debug_case_transitions",
     "debug_case_mitigations",
+    "engrams",
+    "engram_revisions",
+    "engram_links",
+    "engram_evidence",
+    "engram_dependencies",
+    "engram_replays",
+    "engram_operations",
+    "engram_transitions",
 )
 _GRAPH_BATCH_TABLES = (
     "graph_enrichment_batches",
@@ -385,6 +441,25 @@ def _widen_existing_policy_with_check(sql: str) -> str:
     return sql.replace("WITH CHECK (", "WITH CHECK (true OR ", 1)
 
 
+def _remove_engram_tenant_isolation_policy(sql: str) -> str:
+    policy = (
+        "CREATE POLICY engrams_tenant_isolation ON engrams USING "
+        f"({_TENANT_FENCE}) WITH CHECK ({_TENANT_FENCE});"
+    )
+    assert policy in sql
+    return sql.replace(policy, "")
+
+
+def _widen_engram_tenant_isolation_policy(sql: str) -> str:
+    policy = (
+        "CREATE POLICY engrams_tenant_isolation ON engrams USING "
+        f"({_TENANT_FENCE}) WITH CHECK ({_TENANT_FENCE});"
+    )
+    assert policy in sql
+    widened_policy = policy.replace(_TENANT_FENCE, f"true OR {_TENANT_FENCE}", 1)
+    return sql.replace(policy, widened_policy)
+
+
 def _add_quoted_policy(sql: str) -> str:
     return sql + '\nCREATE POLICY "cells_escape_hatch" ON cells FOR SELECT USING (true);'
 
@@ -402,6 +477,8 @@ def _add_schema_qualified_grant(sql: str) -> str:
         ("existing_role_privilege_substitution", _substitute_existing_role_privilege),
         ("existing_policy_using_widening", _widen_existing_policy_using),
         ("existing_policy_with_check_widening", _widen_existing_policy_with_check),
+        ("engram_policy_missing", _remove_engram_tenant_isolation_policy),
+        ("engram_policy_using_widening", _widen_engram_tenant_isolation_policy),
         ("quoted_policy_identity", _add_quoted_policy),
         ("schema_qualified_grant", _add_schema_qualified_grant),
     ),

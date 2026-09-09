@@ -35,19 +35,19 @@ class _RecordingBrainAdminServicer(brain_pb2_grpc.BrainServiceServicer):
     def __init__(self) -> None:
         self.authorizations: list[str] = []
         self.events: list[RpcEvent] = []
-        self._responses: dict[str, deque[ContextUnitPayload]] = {}
+        self.responses: dict[str, deque[ContextUnitPayload]] = {}
 
     def queue_responses(self, responses: Mapping[str, Sequence[ContextUnitPayload]]) -> None:
         """Configure response payloads consumed in request-arrival order."""
-        self._responses = {rpc_name: deque(payloads) for rpc_name, payloads in responses.items()}
+        self.responses = {rpc_name: deque(payloads) for rpc_name, payloads in responses.items()}
 
-    def _response_for(self, rpc_name: str) -> ContextUnitPayload:
-        queue = self._responses.get(rpc_name)
+    def response_for(self, rpc_name: str) -> ContextUnitPayload:
+        queue = self.responses.get(rpc_name)
         if queue is None or not queue:
             raise AssertionError(f"unexpected RPC {rpc_name}")
         return queue.popleft()
 
-    def _record(
+    def record(
         self,
         rpc_name: str,
         request: contextunit_pb2.ContextUnit,
@@ -70,8 +70,8 @@ class _RecordingBrainAdminServicer(brain_pb2_grpc.BrainServiceServicer):
         context: grpc.aio.ServicerContext[contextunit_pb2.ContextUnit, contextunit_pb2.ContextUnit],
     ) -> contextunit_pb2.ContextUnit:
         """Record a unary request and return its queued public payload."""
-        self._record(rpc_name, request, context)
-        return ContextUnit(payload=self._response_for(rpc_name)).to_protobuf(contextunit_pb2)
+        self.record(rpc_name, request, context)
+        return ContextUnit(payload=self.response_for(rpc_name)).to_protobuf(contextunit_pb2)
 
     async def stream(
         self,
@@ -80,10 +80,10 @@ class _RecordingBrainAdminServicer(brain_pb2_grpc.BrainServiceServicer):
         context: grpc.aio.ServicerContext[contextunit_pb2.ContextUnit, contextunit_pb2.ContextUnit],
     ) -> AsyncIterator[contextunit_pb2.ContextUnit]:
         """Record a streaming request and yield its queued public payload."""
-        self._record(rpc_name, request, context)
-        yield ContextUnit(payload=self._response_for(rpc_name)).to_protobuf(contextunit_pb2)
+        self.record(rpc_name, request, context)
+        yield ContextUnit(payload=self.response_for(rpc_name)).to_protobuf(contextunit_pb2)
 
-    async def _unsupported(
+    async def unsupported(
         self,
         request: contextunit_pb2.ContextUnit,
         context: grpc.aio.ServicerContext[contextunit_pb2.ContextUnit, contextunit_pb2.ContextUnit],
@@ -94,7 +94,7 @@ class _RecordingBrainAdminServicer(brain_pb2_grpc.BrainServiceServicer):
         context.set_details("test servicer does not implement this method")
         return contextunit_pb2.ContextUnit()
 
-    async def _unsupported_stream(
+    async def unsupported_stream(
         self,
         request: contextunit_pb2.ContextUnit,
         context: grpc.aio.ServicerContext[contextunit_pb2.ContextUnit, contextunit_pb2.ContextUnit],
@@ -105,45 +105,56 @@ class _RecordingBrainAdminServicer(brain_pb2_grpc.BrainServiceServicer):
         context.set_details("test servicer does not implement this method")
         yield contextunit_pb2.ContextUnit()
 
-    AppendConversationRecord = _unsupported
-    ApplyConversationRetention = _unsupported
-    ApplyExecutionTraceRetention = _unsupported
-    ArchiveExecutionTraceArtifact = _unsupported
-    ClaimCellEmbeddingJobs = _unsupported
-    CreateCellEdges = _unsupported
-    DeleteDocument = _unsupported
-    EmbedClaimedCell = _unsupported
-    EnqueueCellEmbedding = _unsupported
-    FailCellEmbeddingJob = _unsupported
-    FinalizeExecutionTraceArtifact = _unsupported
-    GetCell = _unsupported
-    GetCellEmbeddingStatus = _unsupported
-    GetConversationHistoryStats = _unsupported
-    GetEmbeddingCapability = _unsupported
-    GetTraces = _unsupported_stream
-    IngestDocument = _unsupported
-    LogTrace = _unsupported
-    MatchDuckDB = _unsupported
-    PruneExpiredBlackboard = _unsupported
-    PurgeExecutionTraceArtifact = _unsupported
-    QueryCells = _unsupported_stream
-    QuerySynapses = _unsupported_stream
-    ReadBlackboard = _unsupported
-    RecordSynapse = _unsupported
-    ReopenDebugCase = _unsupported
-    ReportFaultOccurrence = _unsupported
-    ReportMitigationAttempt = _unsupported
-    ReportOutcomeObservation = _unsupported
-    ReportRecoveryEvidence = _unsupported
-    ReserveExecutionTraceArtifact = _unsupported
-    ResolveDebugCase = _unsupported
-    RestoreExecutionTraceArtifact = _unsupported
-    ReviseCellEdges = _unsupported
-    SearchCells = _unsupported_stream
-    TraverseCellGraph = _unsupported
-    UpdateSynapseQ = _unsupported
-    UpsertCell = _unsupported
-    WriteBlackboard = _unsupported
+    AppendConversationRecord = unsupported
+    ApplyConversationRetention = unsupported
+    ApplyExecutionTraceRetention = unsupported
+    ArchiveExecutionTraceArtifact = unsupported
+    ClaimCellEmbeddingJobs = unsupported
+    CreateCellEdges = unsupported
+    CurateEngram = unsupported
+    DeleteDocument = unsupported
+    EmbedClaimedCell = unsupported
+    EnqueueCellEmbedding = unsupported
+    FailCellEmbeddingJob = unsupported
+    FinalizeExecutionTraceArtifact = unsupported
+    GetCell = unsupported
+    GetCellEmbeddingStatus = unsupported
+    GetEngram = unsupported
+    GetConversationHistoryStats = unsupported
+    GetEmbeddingCapability = unsupported
+    GetTraces = unsupported_stream
+    IngestDocument = unsupported
+    LogTrace = unsupported
+    MatchDuckDB = unsupported
+    PruneExpiredBlackboard = unsupported
+    PurgeExecutionTraceArtifact = unsupported
+    QueryCells = unsupported_stream
+    QueryEngrams = unsupported_stream
+    QuerySynapses = unsupported_stream
+    ReadBlackboard = unsupported
+    RecordSynapse = unsupported
+    ReopenDebugCase = unsupported
+    ReportFaultOccurrence = unsupported
+    ReportMitigationAttempt = unsupported
+    ReportOutcomeObservation = unsupported
+    ReportRecoveryEvidence = unsupported
+    ReserveExecutionTraceArtifact = unsupported
+    ResolveDebugCase = unsupported
+    RestoreExecutionTraceArtifact = unsupported
+    ReviseCellEdges = unsupported
+    SearchCells = unsupported_stream
+    TraverseCellGraph = unsupported
+    UpdateSynapseQ = unsupported
+    UpsertCell = unsupported
+    WriteBlackboard = unsupported
+
+    async def ProposeEngram(
+        self,
+        request: contextunit_pb2.ContextUnit,
+        context: grpc.aio.ServicerContext[contextunit_pb2.ContextUnit, contextunit_pb2.ContextUnit],
+    ) -> contextunit_pb2.ContextUnit:
+        """Fail closed for the generated proposal RPC outside this admin client seam."""
+        return await self.unsupported(request, context)
 
     async def ListTenants(
         self,

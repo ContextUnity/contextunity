@@ -9,11 +9,14 @@ from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSettings
 
 from ..cell_edges import CellEdgePolicySettings, CellEdgeUseCase
+from ..engrams import EngramCurator, EngramPolicySettings
 from ..search_cells import build_search_cells_use_case
 from ..source_lifecycle import compose_source_lifecycle_use_case
 from ..storage.contracts import BrainStorageProtocol
 from ..storage.duckdb_store import DuckDBStore
 from ..storage.postgres import PostgresBrainStore
+from ..udb_application import UdbApplication
+from ..udb_reporter import BrainUdbReporter
 from .embeddings import Embedder, get_embedder
 from .handler_base import BrainHandlerBase
 from .handlers import (
@@ -24,6 +27,7 @@ from .handlers import (
     CellWriteHandlersMixin,
     CommerceHandlersMixin,
     EmbeddingHandlersMixin,
+    EngramHandlersMixin,
     MemoryHandlersMixin,
     OutcomeObservationHandlersMixin,
     SynapseHandlersMixin,
@@ -44,6 +48,7 @@ class BrainService(
     CellSearchHandlersMixin,
     CellWriteHandlersMixin,
     CellEdgeHandlersMixin,
+    EngramHandlersMixin,
     EmbeddingHandlersMixin,
     MemoryHandlersMixin,
     TraceHandlersMixin,
@@ -119,6 +124,9 @@ class BrainService(
                 max_evidence_refs=config.cell_edges.max_evidence_refs,
             ),
         )
+        udb_reporter = BrainUdbReporter(
+            application=UdbApplication(storage=resolved_storage, enabled=config.udb.enabled)
+        )
         super().__init__(
             storage=resolved_storage,
             duckdb=duckdb or DuckDBStore(),
@@ -133,6 +141,14 @@ class BrainService(
             ),
             cell_edge_use_case=cell_edge_use_case,
             source_lifecycle_use_case=compose_source_lifecycle_use_case(resolved_storage),
+            engram_curator=EngramCurator(
+                storage=resolved_storage,
+                settings=EngramPolicySettings(
+                    enabled=config.engrams.enabled,
+                    policy_version=config.engrams.policy_version,
+                ),
+                reporter=udb_reporter,
+            ),
             trace_artifact_protector=resolved_protector,
             trace_artifact_archive=resolved_archive,
             trace_artifact_settings=trace_artifact_settings or config.trace_artifacts,

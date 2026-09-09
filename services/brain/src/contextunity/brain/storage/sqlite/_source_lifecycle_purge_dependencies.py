@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import sqlite3
 
-from contextunity.brain.storage.source_purge_receipts import receipt_payloads_contain_cell_ids
+from contextunity.brain.core.exceptions import BrainValidationError, SourceLifecycleStateError
+from contextunity.brain.storage.source_purge_receipts import (
+    canonical_receipt_contains_cell_ids,
+    is_supported_engram_evidence_reference,
+    receipt_payloads_contain_cell_ids,
+)
 
 _EDGE_DEPENDENCY_CTE = """
     WITH source_cells AS (SELECT id FROM cells WHERE tenant_id = ? AND source_id = ?),
@@ -18,6 +23,8 @@ _EDGE_DEPENDENCY_CTE = """
             OR EXISTS (SELECT 1 FROM json_each(revision.evidence_refs) AS evidence
                 WHERE json_extract(evidence.value, '$.kind') = 'brain_cell'
                 AND json_extract(evidence.value, '$.id') IN (SELECT id FROM source_cells))
+            OR (json_extract(revision.review, '$.review_ref.kind') = 'brain_cell'
+                AND json_extract(revision.review, '$.review_ref.id') IN (SELECT id FROM source_cells))
         )
     )
 """
@@ -92,27 +99,60 @@ def base_dependency_count(cursor: sqlite3.Cursor, tenant_id: str, source_id: str
 
 
 def receipt_dependents(
-    cursor: sqlite3.Cursor, tenant_id: str, source_cell_ids: frozenset[str]
-) -> tuple[list[str], list[str]]:
-    commands = [
-        str(row["command_id"])
-        for row in cursor.execute(
-            "SELECT command_id, canonical_payload_bytes, result_payload FROM cell_edge_commands WHERE tenant_id = ?",
-            (tenant_id,),
-        ).fetchall()
-        if receipt_payloads_contain_cell_ids(
-            (row["canonical_payload_bytes"], row["result_payload"]), source_cell_ids
-        )
-    ]
-    ingestions = [
-        str(row["ingestion_id"])
-        for row in cursor.execute(
-            "SELECT ingestion_id, result_payload FROM cell_edge_ingestions WHERE tenant_id = ?",
-            (tenant_id,),
-        ).fetchall()
-        if receipt_payloads_contain_cell_ids((row["result_payload"],), source_cell_ids)
-    ]
-    return commands, ingestions
+    cursor: sqlite3.Cursor,
+    tenant_id: str,
+    source_cell_ids: frozenset[str],
+    remaining_capacity: int,
+) -> tuple[list[str], list[str], int]:
+    """Return matching receipts after bounding all tenant receipt materialization."""
+    limit = remaining_capacity + 1
+    command_rows = cursor.execute(
+        """SELECT command_id, canonical_payload_bytes, result_payload FROM cell_edge_commands
+           WHERE tenant_id = ? ORDER BY command_id LIMIT ?""",
+        (tenant_id, limit),
+    ).fetchall()
+    if len(command_rows) > remaining_capacity:
+        raise BrainValidationError(message="Source purge exceeds the configured dependency bound")
+    remaining_capacity -= len(command_rows)
+    ingestion_rows = cursor.execute(
+        """SELECT ingestion_id, result_payload FROM cell_edge_ingestions
+           WHERE tenant_id = ? ORDER BY ingestion_id LIMIT ?""",
+        (tenant_id, remaining_capacity + 1),
+    ).fetchall()
+    if len(ingestion_rows) > remaining_capacity:
+        raise BrainValidationError(message="Source purge exceeds the configured dependency bound")
+    try:
+        commands = [
+            str(row["command_id"])
+            for row in command_rows
+            if canonical_receipt_contains_cell_ids(row["canonical_payload_bytes"], source_cell_ids)
+            or receipt_payloads_contain_cell_ids((row["result_payload"],), source_cell_ids)
+        ]
+        ingestions = [
+            str(row["ingestion_id"])
+            for row in ingestion_rows
+            if receipt_payloads_contain_cell_ids((row["result_payload"],), source_cell_ids)
+        ]
+    except ValueError as exc:
+        raise SourceLifecycleStateError(message="Stored CellEdge purge receipt is invalid") from exc
+    return commands, ingestions, limit - 1 - remaining_capacity + len(ingestion_rows)
+
+
+def has_unsupported_engram_evidence(
+    cursor: sqlite3.Cursor, tenant_id: str, remaining_capacity: int
+) -> tuple[bool, int]:
+    """Validate a bounded, deterministic tenant evidence inventory before mutation."""
+    rows = cursor.execute(
+        """SELECT reference_json FROM engram_evidence WHERE tenant_id = ?
+           ORDER BY engram_id, revision, ordinal LIMIT ?""",
+        (tenant_id, remaining_capacity + 1),
+    ).fetchall()
+    if len(rows) > remaining_capacity:
+        raise BrainValidationError(message="Source purge exceeds the configured dependency bound")
+    return (
+        any(not is_supported_engram_evidence_reference(row["reference_json"]) for row in rows),
+        len(rows),
+    )
 
 
 def edge_dependency_count(cursor: sqlite3.Cursor, tenant_id: str, source_id: str) -> int:
@@ -144,7 +184,27 @@ def delete_source_dependents(
     vector_cell_ids: frozenset[str],
     edge_command_ids: list[str],
     edge_ingestion_ids: list[str],
+    doomed_engrams: frozenset[str],
 ) -> None:
+    if doomed_engrams:
+        placeholders = ", ".join("?" for _ in doomed_engrams)
+        cursor.execute(
+            "DELETE FROM engram_transitions WHERE tenant_id = ? "
+            f"AND (engram_id IN ({placeholders}) OR successor_engram_id IN ({placeholders}))",
+            (tenant_id, *sorted(doomed_engrams), *sorted(doomed_engrams)),
+        )
+        for table in (
+            "engram_replays",
+            "engram_links",
+            "engram_evidence",
+            "engram_dependencies",
+            "engram_revisions",
+            "engrams",
+        ):
+            cursor.execute(
+                f"DELETE FROM {table} WHERE tenant_id = ? AND engram_id IN ({placeholders})",
+                (tenant_id, *sorted(doomed_engrams)),
+            )
     cursor.execute(
         _EDGE_DEPENDENCY_CTE
         + "DELETE FROM cell_edges WHERE tenant_id = ? AND edge_id IN (SELECT edge_id FROM affected_edges)",

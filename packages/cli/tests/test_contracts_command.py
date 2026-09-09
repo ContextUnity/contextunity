@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from contextunity.core.narrowing import as_json_dict_list
+from contextunity.core.types import JsonDict
 from typer.testing import CliRunner
 
 
@@ -24,6 +25,29 @@ def test_contracts_terminal_projection_is_bounded() -> None:
     assert len(result.output) < 100_000
 
 
+def test_command_contract_public_exports_preserve_registry_order() -> None:
+    from contextunity.cli.command_contracts import CommandContract, command_contracts, list_command_contracts
+
+    contracts = command_contracts()
+
+    assert contracts is list_command_contracts()
+    assert isinstance(contracts[0], CommandContract)
+    assert [contract.command for contract in contracts[:4]] == [
+        "contextunity version",
+        "contextunity up",
+        "contextunity local init",
+        "contextunity local up",
+    ]
+    assert [
+        contract.command for contract in contracts if contract.command.startswith("contextunity memory engrams ")
+    ] == [
+        "contextunity memory engrams propose",
+        "contextunity memory engrams curate",
+        "contextunity memory engrams list",
+        "contextunity memory engrams show",
+    ]
+
+
 def test_contracts_json_is_structurally_valid_and_bounded() -> None:
     result = _invoke(["contracts", "--json"])
 
@@ -32,6 +56,72 @@ def test_contracts_json_is_structurally_valid_and_bounded() -> None:
     assert payload
     assert {"command", "capability", "service_owner", "api_path", "output_modes", "phase"} <= payload[0].keys()
     assert len(result.output) < 100_000
+
+
+def test_contracts_export_includes_engram_commands() -> None:
+    result = _invoke(["contracts", "--json"])
+
+    assert result.exit_code == 0, result.output
+    contracts = as_json_dict_list(json.loads(result.output))
+    commands: set[str] = set()
+    for contract in contracts:
+        command = contract["command"]
+        assert isinstance(command, str)
+        commands.add(command)
+    assert {
+        "contextunity memory engrams propose",
+        "contextunity memory engrams curate",
+        "contextunity memory engrams list",
+        "contextunity memory engrams show",
+    } <= commands
+
+
+def test_contracts_export_declares_exact_engram_permissions_and_sdk_paths() -> None:
+    result = _invoke(["contracts", "--json"])
+
+    assert result.exit_code == 0, result.output
+    contracts = as_json_dict_list(json.loads(result.output))
+    engrams: dict[str, JsonDict] = {}
+    for contract in contracts:
+        command = contract.get("command")
+        if isinstance(command, str) and command.startswith("contextunity memory engrams "):
+            engrams[command] = contract
+
+    assert engrams["contextunity memory engrams propose"]["capability"] == [
+        "brain:write",
+        "admin:write",
+    ]
+    assert engrams["contextunity memory engrams propose"]["api_path"] == (
+        "sdk:contextunity.core.sdk.BrainClient.propose_engram"
+    )
+    assert engrams["contextunity memory engrams propose"]["output_modes"] == ["rich", "json"]
+    propose_failure_behavior = engrams["contextunity memory engrams propose"]["failure_behavior"]
+    assert isinstance(propose_failure_behavior, str)
+    assert "brain:write/admin:write" in propose_failure_behavior
+    assert "without printing proposal Markdown" in propose_failure_behavior
+    assert engrams["contextunity memory engrams curate"]["capability"] == [
+        "brain:write",
+        "admin:write",
+    ]
+    assert engrams["contextunity memory engrams curate"]["api_path"] == (
+        "sdk:contextunity.core.sdk.BrainClient.curate_engram"
+    )
+    curate_tenant_behavior = engrams["contextunity memory engrams curate"]["tenant_behavior"]
+    assert isinstance(curate_tenant_behavior, str)
+    assert "brain:write and admin:write" in curate_tenant_behavior
+    assert engrams["contextunity memory engrams list"]["capability"] == ["brain:read"]
+    assert engrams["contextunity memory engrams list"]["api_path"] == (
+        "sdk:contextunity.core.sdk.BrainClient.query_engrams"
+    )
+    assert engrams["contextunity memory engrams show"]["capability"] == ["brain:read"]
+    assert engrams["contextunity memory engrams show"]["api_path"] == (
+        "sdk:contextunity.core.sdk.BrainClient.get_engram"
+    )
+
+    blackboard = next(
+        contract for contract in contracts if contract.get("command") == "contextunity local blackboard-smoke"
+    )
+    assert blackboard["capability"] == "memory:write"
 
 
 def test_contracts_markdown_output_file_uses_registry_renderer(tmp_path: Path) -> None:

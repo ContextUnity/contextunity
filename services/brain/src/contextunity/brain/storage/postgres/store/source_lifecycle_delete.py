@@ -60,7 +60,7 @@ class SourceLifecycleDeleteMixin(SourceLifecycleOperationBase):
             sources = await fetch_all(
                 conn,
                 """
-                SELECT source_id, current_revision_id, revision_number, state, owner_source_type
+                SELECT source_id, current_revision_id, revision_number, state, redaction_status, owner_source_type
                 FROM cell_sources
                 WHERE tenant_id = %(tenant_id)s AND identity_hash = %(identity_hash)s
                   AND current_revision_id = %(expected_revision_id)s
@@ -103,7 +103,7 @@ class SourceLifecycleDeleteMixin(SourceLifecycleOperationBase):
             prior_rows = await fetch_all(
                 conn,
                 """
-                SELECT normalization_profile_id, normalization_profile_version,
+                SELECT normalization_profile_id, normalization_profile_version, redaction_status,
                        resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest
                 FROM cell_source_revisions
                 WHERE tenant_id = %(tenant_id)s AND revision_id = %(revision_id)s
@@ -121,14 +121,15 @@ class SourceLifecycleDeleteMixin(SourceLifecycleOperationBase):
                     revision_id, source_id, tenant_id, revision_number, operation_id,
                     command_hash, operation_kind, normalization_profile_id,
                     normalization_profile_version, producer_source_type,
+                    redaction_status,
                     resolved_adapter_name, resolved_adapter_version,
                     resolved_adapter_digest, manifest_hash, applied_outcome,
                     result_state, previous_revision_id, record_count, embedding_jobs_queued
                 ) VALUES (
                     %(revision_id)s, %(source_id)s, %(tenant_id)s, %(revision_number)s,
                     %(operation_id)s, %(command_hash)s, 'delete', %(profile_id)s,
-                    %(profile_version)s, %(producer_source_type)s, %(adapter_name)s,
-                    %(adapter_version)s, %(adapter_digest)s, %(manifest_hash)s,
+                    %(profile_version)s, %(producer_source_type)s, %(redaction_status)s,
+                    %(adapter_name)s, %(adapter_version)s, %(adapter_digest)s, %(manifest_hash)s,
                     'deleted', 'deleted', %(previous_revision_id)s, 0, 0
                 )
                 """,
@@ -142,6 +143,7 @@ class SourceLifecycleDeleteMixin(SourceLifecycleOperationBase):
                     "profile_id": prior.get("normalization_profile_id"),
                     "profile_version": prior.get("normalization_profile_version"),
                     "producer_source_type": producer_source_type,
+                    "redaction_status": source.get("redaction_status"),
                     "adapter_name": prior.get("resolved_adapter_name"),
                     "adapter_version": prior.get("resolved_adapter_version"),
                     "adapter_digest": prior.get("resolved_adapter_digest"),

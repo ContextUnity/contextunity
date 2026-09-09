@@ -1,6 +1,7 @@
 """Config schemas for Brain platform tools."""
 
 from typing import ClassVar, Literal
+from uuid import UUID
 
 from contextunity.core.cell_edges import CELL_EDGE_MAX_TRAVERSAL_RESULTS, CellRelation
 from contextunity.core.sdk.types import BrainReadDepth
@@ -93,6 +94,15 @@ class BrainMemoryWriteConfig(BaseModel, frozen=True):
     memory_scope: str = "default"
     user_id: str | None = None
     ttl: int | None = None
+
+
+class BrainGetEngramConfig(BaseModel, frozen=True):
+    """Config for one authorized Engram read."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    engram_id: UUID
+    scope: SearchScope | None = None
 
 
 class BrainBlackboardWriteConfig(BaseModel, frozen=True):

@@ -98,6 +98,44 @@ Only the `brain_admin` role can bypass RLS (used by Brain Admin / ContextForge d
 
 ---
 
+## Curated Engrams
+
+Engrams are curated, source-backed Brain records. Their public payload contract
+is defined in [`contextunity.core.engrams`](../../packages/core/src/contextunity/core/engrams.py).
+`BRAIN_ENGRAMS_ENABLED` and `engrams.enabled` resolve to the same Brain gate;
+the default is off. Enable the feature explicitly with a consistent environment
+or Brain configuration value.
+
+Curating requires both `brain:write` and `admin:write`. Reading requires
+`brain:read`; every read and write verifies the bearer tenant, user, and
+project binding. A successful curation is `active` and `provisional` only when
+eligible. Manual submitted confidence is capped at an effective confidence of
+`0.5`; the submitted confidence remains in the record.
+
+The public `ProposeEngram` RPC creates a `draft` with
+`review_required` eligibility. With the gate enabled, the Curator owns the
+explicit proposal, curation, and read flow; it does not use Conversation
+History or session history as Engram evidence.
+
+`operation_id` supports a retry only when the command digest is identical; a
+different digest for the same operation fails. Corrections name both
+`previous_engram_id` and `expected_revision`. Brain checks referenced source
+currentness during curation, read, and replay.
+
+Positive evidence supports manifest-backed BrainCell (`brain_cell`) references
+and exact, current CellEdge (`cell_edge_revision`) references. Every other
+declared evidence kind, including `artifact`, fails closed as unavailable.
+Purging a source physically removes Brain-owned Engram aggregates that
+reference any of its current or historical manifest members, including
+evidence-only references.
+
+Internal storage operations for archive, reject, and Engram history exist, but
+no public transport or privileged production caller exposes them. They are not
+operator capabilities. Router exposes the explicit `brain_get_engram` read
+operation.
+
+---
+
 ## Further Reading
 
 - **Full Documentation**: [ContextBrain on Astro Site](../../website/src/content/docs/brain/)

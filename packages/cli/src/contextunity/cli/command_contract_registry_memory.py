@@ -1,0 +1,95 @@
+"""Brain memory, synapse, and Engram command contracts."""
+
+from __future__ import annotations
+
+from .command_contract_types import CommandContract
+
+MEMORY_CONTRACTS: tuple[CommandContract, ...] = (
+    CommandContract(
+        command="contextunity memory synapses query",
+        capability="memory:read",
+        service_owner="brain",
+        api_path="grpc:BrainService/QuerySynapses",
+        tenant_behavior="Tenant derived from the resolved token; --tenant override rejected server-side on mismatch.",
+        output_modes=("rich", "json"),
+        event_behavior="Read-only query, no event emission.",
+        local_parity=True,
+        failure_behavior="Missing token or Brain RPC error exits non-zero.",
+        phase="P2",
+    ),
+    CommandContract(
+        command="contextunity memory synapses record",
+        capability="memory:write",
+        service_owner="brain",
+        api_path="grpc:BrainService/RecordSynapse",
+        tenant_behavior="Tenant derived from the resolved token; --tenant override rejected server-side on mismatch.",
+        output_modes=("rich", "json"),
+        event_behavior="Writes one BrainSynapse row; oversized --action-data is PassByRef-converted server-side.",
+        local_parity=True,
+        failure_behavior="Validation error or Brain RPC error exits non-zero.",
+        phase="P2",
+    ),
+    CommandContract(
+        command="contextunity memory synapses update-q",
+        capability="memory:write",
+        service_owner="brain",
+        api_path="grpc:BrainService/UpdateSynapseQ",
+        tenant_behavior="No --tenant flag; ownership resolved server-side from the token's allowed_tenants.",
+        output_modes=("rich", "json"),
+        event_behavior="Updates Q-values/fault/status on one Synapse; requires --review-id or --event-id provenance.",
+        local_parity=True,
+        failure_behavior="Missing provenance key or Brain RPC error exits non-zero.",
+        phase="P2",
+    ),
+    CommandContract(
+        command="contextunity memory engrams propose",
+        capability=("brain:write", "admin:write"),
+        service_owner="brain",
+        api_path="sdk:contextunity.core.sdk.BrainClient.propose_engram",
+        tenant_behavior="No CLI tenant selector; Brain authorizes the configured operator token, which requires both brain:write and admin:write.",
+        output_modes=("rich", "json"),
+        event_behavior="No CLI event emission; renders only draft metadata, never proposal Markdown.",
+        local_parity=True,
+        failure_behavior="Invalid local proposal envelope, missing brain:write/admin:write permission, or Brain RPC failure exits non-zero without printing proposal Markdown.",
+        phase="P5",
+    ),
+    CommandContract(
+        command="contextunity memory engrams curate",
+        capability=("brain:write", "admin:write"),
+        service_owner="brain",
+        api_path="sdk:contextunity.core.sdk.BrainClient.curate_engram",
+        tenant_behavior="No CLI tenant selector; Brain authorizes the configured operator token, which requires both brain:write and admin:write.",
+        output_modes=("rich", "json"),
+        event_behavior="No CLI event emission.",
+        local_parity=True,
+        failure_behavior="Invalid local envelope, missing brain:write/admin:write permission, or Brain RPC failure exits non-zero without printing input content.",
+        phase="P5",
+    ),
+    CommandContract(
+        command="contextunity memory engrams list",
+        capability=("brain:read",),
+        service_owner="brain",
+        api_path="sdk:contextunity.core.sdk.BrainClient.query_engrams",
+        tenant_behavior=(
+            "No CLI tenant selector; caller supplies --scope-mode/--scope-path and Brain verifies "
+            "the bearer-bound tenant, user, project, and effective SearchScope."
+        ),
+        output_modes=("rich", "json"),
+        event_behavior="No CLI event emission.",
+        local_parity=True,
+        failure_behavior="Invalid limit or Brain RPC failure exits non-zero.",
+        phase="P5",
+    ),
+    CommandContract(
+        command="contextunity memory engrams show",
+        capability=("brain:read",),
+        service_owner="brain",
+        api_path="sdk:contextunity.core.sdk.BrainClient.get_engram",
+        tenant_behavior="No CLI tenant selector; Brain authorizes the configured brain:read operator token.",
+        output_modes=("rich", "json"),
+        event_behavior="No CLI event emission.",
+        local_parity=True,
+        failure_behavior="Unavailable or absent Engram exits non-zero without an empty success response.",
+        phase="P5",
+    ),
+)

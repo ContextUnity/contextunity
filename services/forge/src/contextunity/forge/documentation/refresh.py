@@ -71,6 +71,7 @@ async def ingest_discovered_document(
             source=DocumentSourceRef(source_path=source_path),
             scope_path=workspace_scope,
             visibility="tenant",
+            redaction_status="not_redacted",
             normalization_profile=NormalizationProfile(
                 profile_id=normalization.DOCUMENTATION_NORMALIZATION_PROFILE_ID,
                 profile_version=normalization.DOCUMENTATION_NORMALIZATION_PROFILE_VERSION,

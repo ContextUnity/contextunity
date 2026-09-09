@@ -271,6 +271,7 @@ async def publish_private_ingestion(
                     source=_source(kind, identity),
                     scope_path=scope_path,
                     visibility="user" if user_id is not None else "tenant",
+                    redaction_status="not_redacted",
                     normalization_profile=NormalizationProfile(
                         profile_id=kind,
                         profile_version="1.0.0",

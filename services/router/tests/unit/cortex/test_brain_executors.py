@@ -4,11 +4,23 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 from uuid import UUID
 
 import pytest
 from contextunity.core import sdk as brain_sdk
 from contextunity.core.cell_edges import CellGraphTraversal, TraverseCellGraphInput
+from contextunity.core.engram_cache import engram_cache_key
+from contextunity.core.engrams import (
+    EngramDependencyReceipt,
+    EngramEligibilityDecision,
+    EngramEvidenceUuidRef,
+    EngramGovernanceState,
+    EngramKind,
+    EngramMaterializationState,
+    EngramProvenanceReceipt,
+    EngramRecord,
+)
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from contextunity.core.sdk.conversation import (
     ConversationAppendReceipt,
@@ -33,6 +45,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from contextunity.router.cortex.compiler.platform_tools.brain.client import BrainClientProtocol
 from contextunity.router.cortex.compiler.platform_tools.brain.executors import (
+    brain_get_engram_executor,
     brain_memory_read_executor,
     brain_memory_write_executor,
     brain_search_executor,
@@ -40,6 +53,7 @@ from contextunity.router.cortex.compiler.platform_tools.brain.executors import (
     brain_upsert_executor,
 )
 from contextunity.router.cortex.compiler.platform_tools.brain.schemas import (
+    BrainGetEngramConfig,
     BrainMemoryReadConfig,
     BrainMemoryWriteConfig,
     BrainSearchConfig,
@@ -96,6 +110,12 @@ class CellQueryCall:
     scope_path: str | None
 
 
+@dataclass(frozen=True)
+class BrainClientConstruction:
+    tenant_id: str
+    token: ContextToken
+
+
 class BrainSdkBoundaryDouble(BrainSdkProtocolDefaults, BrainClientProtocol):
     """Typed, in-memory double installed through the public ``BrainClient`` SDK."""
 
@@ -106,6 +126,10 @@ class BrainSdkBoundaryDouble(BrainSdkProtocolDefaults, BrainClientProtocol):
         self.query_conversation_history_calls: list[ConversationHistoryCall] = []
         self.query_cells_calls: list[CellQueryCall] = []
         self.traverse_calls: list[TraverseCellGraphInput] = []
+        self.client_constructions: list[BrainClientConstruction] = []
+        self.get_engram_ids: list[str] = []
+        self.get_engram_scopes: list[SearchScope] = []
+        self.engram_response: EngramRecord | None = None
         self.documents: list[SearchCell] = []
         self.conversation_records: list[ConversationRecord] = []
         self.fact_cells: list[ContextUnitPayload] = []
@@ -217,6 +241,11 @@ class BrainSdkBoundaryDouble(BrainSdkProtocolDefaults, BrainClientProtocol):
         self.traverse_calls.append(request)
         return CellGraphTraversal(nodes=(), edges=(), truncated=False)
 
+    async def get_engram(self, *, engram_id: str, scope: SearchScope) -> EngramRecord | None:
+        self.get_engram_ids.append(engram_id)
+        self.get_engram_scopes.append(scope)
+        return self.engram_response
+
 
 _PROTOCOL_CHECK: BrainClientProtocol = BrainSdkBoundaryDouble()
 
@@ -237,6 +266,63 @@ def _conversation_record() -> ConversationRecord:
     )
 
 
+def _engram_record(*, eligible: bool = True, reason: str = "approved") -> EngramRecord:
+    linked_cell_id = UUID("11111111-1111-4111-8111-111111111111")
+    evidence_id = UUID("22222222-2222-4222-8222-222222222222")
+    content_hash = sha256(b"# Authorized runbook").hexdigest()
+    source_hash = "b" * 64
+    dependency = EngramDependencyReceipt(
+        cell_id=linked_cell_id,
+        content_hash="sha256:" + content_hash,
+        source_id=evidence_id,
+        source_revision_id=UUID("55555555-5555-4555-8555-555555555555"),
+        manifest_hash="sha256:" + source_hash,
+        scope_path="system",
+        visibility="tenant",
+        owner_user_id="test-user",
+    )
+    provenance = EngramProvenanceReceipt(
+        source_hash=source_hash,
+        dependency_hash=source_hash,
+        dependency_ids=(str(linked_cell_id),),
+        dependencies=(dependency,),
+        scope=SearchScope(mode="exact", path="system"),
+        visibility="tenant",
+    )
+    return EngramRecord(
+        engram_id=UUID("33333333-3333-4333-8333-333333333333"),
+        revision=1,
+        kind=EngramKind("runbook"),
+        markdown="# Authorized runbook",
+        content_hash=content_hash,
+        source_hash=source_hash,
+        materialization_state=EngramMaterializationState("active"),
+        governance_state=EngramGovernanceState("provisional" if eligible else "blocked"),
+        eligibility=EngramEligibilityDecision(
+            eligible=eligible, reason=reason, policy_version="test-policy"
+        ),
+        submitted_confidence=0.8,
+        effective_confidence=0.5,
+        cap_policy_version="test-cap-policy",
+        scope_path="system",
+        visibility="tenant",
+        cache_key=engram_cache_key(
+            content_hash=content_hash,
+            source_hash=source_hash,
+            scope=provenance.scope,
+            visibility="tenant",
+            source_visibility="tenant",
+            redaction_status="not_redacted",
+            source_type="manual",
+            reviewer_state="not_required",
+        ),
+        cache_scope=provenance.scope,
+        linked_cell_ids=(linked_cell_id,),
+        evidence_refs=(EngramEvidenceUuidRef(kind="brain_cell", id=evidence_id),),
+        provenance=provenance,
+    )
+
+
 # ── Fixtures ──────────────────────────────────────────────────────────────
 
 
@@ -250,7 +336,7 @@ def public_brain_sdk(monkeypatch: pytest.MonkeyPatch, fake_brain: BrainSdkBounda
     """Compose executors with the public Brain SDK constructor boundary."""
 
     def build_client(*, tenant_id: str, token: ContextToken) -> BrainSdkBoundaryDouble:
-        del tenant_id, token
+        fake_brain.client_constructions.append(BrainClientConstruction(tenant_id, token))
         return fake_brain
 
     monkeypatch.setattr(brain_sdk, "BrainClient", build_client)
@@ -293,6 +379,61 @@ def _state_with_token(
         "_raw_output": "",
         "dynamic": dynamic or {},
     }
+
+
+# ── Tests: brain_get_engram ──────────────────────────────────────────────
+
+
+@pytest.mark.usefixtures("public_brain_sdk")
+class TestBrainGetEngramExecutor:
+    @pytest.mark.asyncio
+    async def test_returns_eligible_record_with_verified_tenant_and_token(
+        self, fake_brain: BrainSdkBoundaryDouble
+    ) -> None:
+        state = _state_with_token(tenant_id="proj-x")
+        config = BrainGetEngramConfig(
+            engram_id=UUID("44444444-4444-4444-8444-444444444444"),
+            scope=SearchScope(mode="exact", path="system"),
+        )
+        fake_brain.engram_response = _engram_record()
+
+        result = await brain_get_engram_executor(state, config)
+
+        assert result == fake_brain.engram_response.model_dump(mode="json")
+        assert fake_brain.get_engram_ids == [str(config.engram_id)]
+        token = state.get("__token__")
+        assert isinstance(token, ContextToken)
+        assert fake_brain.client_constructions == [BrainClientConstruction("proj-x", token)]
+        assert fake_brain.get_engram_scopes == [SearchScope(mode="exact", path="system")]
+
+    @pytest.mark.asyncio
+    async def test_rejects_missing_engram_with_default_tenant_scope(
+        self, fake_brain: BrainSdkBoundaryDouble
+    ) -> None:
+        result = await brain_get_engram_executor(
+            _state_with_token(),
+            BrainGetEngramConfig(engram_id=UUID("44444444-4444-4444-8444-111111111111")),
+        )
+
+        assert result == {"eligible": False, "reason": "not_authorized_or_not_found"}
+        assert fake_brain.get_engram_scopes == [SearchScope(mode="tenant")]
+
+    @pytest.mark.asyncio
+    async def test_rejects_ineligible_engram_with_bounded_owner_reason(
+        self, fake_brain: BrainSdkBoundaryDouble
+    ) -> None:
+        reason = "x" * 600
+        fake_brain.engram_response = _engram_record(eligible=False, reason=reason)
+
+        result = await brain_get_engram_executor(
+            _state_with_token(),
+            BrainGetEngramConfig(
+                engram_id=UUID("44444444-4444-4444-8444-444444444444"),
+                scope=SearchScope(mode="exact", path="system"),
+            ),
+        )
+
+        assert result == {"eligible": False, "reason": reason[:512]}
 
 
 # ── Tests: brain_search ──────────────────────────────────────────────────

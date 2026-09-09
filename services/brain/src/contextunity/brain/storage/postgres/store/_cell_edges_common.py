@@ -121,6 +121,33 @@ async def acquire_mutation_locks(conn: PgConnection, lock_keys: set[str]) -> Non
         )
 
 
+async def acquire_engram_operation_lock(
+    conn: PgConnection, *, tenant_id: str, operation_id: str
+) -> None:
+    """Serialize replay claims before any Engram identity or aggregate lock."""
+    await execute(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended(%(lock_key)s, 0))",
+        {"lock_key": f"engram-operation:{tenant_id}:{operation_id}"},
+    )
+
+
+async def acquire_engram_identity_lock(
+    conn: PgConnection,
+    *,
+    tenant_id: str,
+    user_id: str,
+    project_id: str,
+    source_hash: str,
+) -> None:
+    """Serialize archival and creation writes for one authorized canonical source."""
+    await execute(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended(%(lock_key)s, 0))",
+        {"lock_key": (f"engram-archive-identity:{tenant_id}:{user_id}:{project_id}:{source_hash}")},
+    )
+
+
 def scope_sql(alias: str, scope: SearchScope, parameter: str) -> tuple[str, dict[str, object]]:
     """Return a parameterized scope predicate equivalent to ``_scope_allows``."""
     if scope.mode == "tenant":

@@ -21,6 +21,7 @@ from ..helpers.base import resolve_tenant_and_token
 from ..helpers.contracts import PlatformResult
 from ..helpers.state import get_last_message_text
 from .client import get_brain_client
+from .read_engram import brain_get_engram_executor
 from .read_memory import brain_memory_read_executor
 from .read_search import brain_search_executor
 from .read_synapse import brain_synapse_query_executor
@@ -322,6 +323,7 @@ __all__ = [
     "brain_blackboard_write_executor",
     "brain_traverse_cell_graph_executor",
     "brain_memory_read_executor",
+    "brain_get_engram_executor",
     "brain_memory_write_executor",
     "brain_search_executor",
     "brain_synapse_query_executor",

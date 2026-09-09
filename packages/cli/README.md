@@ -40,6 +40,44 @@ The CLI package orchestrates core services (Brain, Router, Worker, Forge) for lo
 
 `config show` supports `--json` for machine-readable output.
 
+### `contextunity memory engrams` — Curated Engram operator commands
+
+The Brain `engrams.enabled` gate defaults to `false`. Propose and curate require
+`brain:write` and `admin:write`; show and list
+require `brain:read`. Brain verifies the bearer tenant, user, and project
+binding. Use a local environment variable loaded through the existing
+credential workflow. `--token` remains a process argument.
+
+```bash
+: "${CU_TOKEN:?Load an operator bearer through your credential workflow}"
+
+contextunity memory engrams propose --input FILE --profile default --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams curate --input FILE --profile default --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams show --engram-id UUID --scope-mode exact --scope-path PATH --profile default --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams list --limit N --profile default --url HOST --token "$CU_TOKEN" --json
+```
+
+`propose --input` accepts a validated JSON
+[`ProposeEngramInput`](../core/src/contextunity/core/engrams.py) file, creates
+a `draft` with `review_required` eligibility, and prints only the draft
+identity, revision, kind, materialization state, and governance state.
+`curate --input` accepts a validated JSON
+[`EngramCommand`](../core/src/contextunity/core/engrams.py) file. Both input
+commands apply a 1 MiB local file guard. The curation `operation_id` retries
+only with the same request digest. A correction supplies `previous_engram_id`
+and `expected_revision`. The server derives effective confidence, caps manual
+effective confidence at `0.5`, retains submitted confidence, and returns only
+eligible `active`/`provisional` records.
+
+Current positive evidence accepts only manifest-backed `brain_cell` references.
+`artifact` and every other deferred reference kind reject as unavailable. No
+public terminal command exists for archive, reject, or Engram history.
+CellEdge synchronization and automatic Router injection are not part of these
+commands. Router's `brain_get_engram` is an explicit read operation, not
+automatic injection. A static tool `SearchScope` only narrows the verified
+tenant, user, and project authority; without one, Router uses tenant scope.
+Path-level RLS remains deferred.
+
 ## Architecture
 
 ```

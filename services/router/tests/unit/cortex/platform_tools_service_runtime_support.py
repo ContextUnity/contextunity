@@ -4,21 +4,33 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from contextunity.core.engrams import EngramRecord
+from contextunity.core.search_cells import SearchScope
 from contextunity.core.tokens import ContextToken
 from contextunity.core.types import JsonDict
 
 
 @dataclass
 class PlatformSdkBoundary:
-    """Record calls crossing the public Worker and Shield SDK constructors."""
+    """Record calls crossing the public Worker, Shield, and Brain SDK constructors."""
 
+    brain_tenants: list[str] = field(default_factory=list)
     worker_tenants: list[str] = field(default_factory=list)
     shield_tenants: list[str] = field(default_factory=list)
+    brain_tokens: list[ContextToken] = field(default_factory=list)
     worker_tokens: list[ContextToken] = field(default_factory=list)
     shield_tokens: list[ContextToken] = field(default_factory=list)
+    brain_get_ids: list[str] = field(default_factory=list)
+    brain_get_scopes: list[SearchScope] = field(default_factory=list)
     worker_calls: list[object] = field(default_factory=list)
     shield_calls: list[object] = field(default_factory=list)
     shield_response: JsonDict = field(default_factory=lambda: {"allowed": True, "blocked": False})
+    brain_response: EngramRecord | None = None
+
+    def brain_client(self, *, tenant_id: str, token: ContextToken) -> BrainSdkFake:
+        self.brain_tenants.append(tenant_id)
+        self.brain_tokens.append(token)
+        return BrainSdkFake(self)
 
     def worker_client(self, *, tenant_id: str, token: ContextToken) -> WorkerSdkFake:
         self.worker_tenants.append(tenant_id)
@@ -110,3 +122,15 @@ class ShieldSdkFake:
     async def scan(self, *, content: str, categories: list[str]) -> JsonDict:
         self.boundary.shield_calls.append({"content": content, "categories": categories})
         return self.boundary.shield_response
+
+
+@dataclass
+class BrainSdkFake:
+    """Bounded external Brain SDK fake for one authorized Engram read."""
+
+    boundary: PlatformSdkBoundary
+
+    async def get_engram(self, *, engram_id: str, scope: SearchScope) -> EngramRecord | None:
+        self.boundary.brain_get_ids.append(engram_id)
+        self.boundary.brain_get_scopes.append(scope)
+        return self.boundary.brain_response

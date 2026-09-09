@@ -1,6 +1,6 @@
 """PostgreSQL source revision ingestion."""
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
 import uuid
 from typing import TYPE_CHECKING
@@ -24,12 +24,7 @@ from contextunity.brain.graph_enrichment import (
 )
 from contextunity.brain.graph_enrichment.errors import GraphEnrichmentSnapshotRejected
 from contextunity.brain.source_lifecycle import (
-    cell_kind_for_command,
-    cell_visibility_for_command,
     ingestion_kind,
-    record_content_hash,
-    record_metadata,
-    record_title,
     resolve_normalization_evidence,
     source_family,
     source_identity_hash,
@@ -37,15 +32,11 @@ from contextunity.brain.source_lifecycle import (
 )
 from contextunity.brain.source_lifecycle._graph_snapshot import (
     accepted_revision_snapshot,
-    record_reference,
 )
 
-from .helpers import Json, fetch_all
-from .source_lifecycle_common import (
-    ManifestRow,
-    lock_source_lifecycle,
-    manifest_hash,
-)
+from .helpers import fetch_all
+from .source_lifecycle_common import lock_source_lifecycle, manifest_hash
+from .source_lifecycle_ingest_cells import write_revision_cells
 
 if TYPE_CHECKING:
     from .source_lifecycle_common import (
@@ -88,7 +79,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                 conn,
                 """
                 SELECT source_id, current_revision_id, revision_number, state,
-                       scope_path::text AS scope_path, visibility, owner_source_type
+                       scope_path::text AS scope_path, visibility, redaction_status, owner_source_type
                 FROM cell_sources
                 WHERE tenant_id = %(tenant_id)s AND identity_hash = %(identity_hash)s
                 FOR UPDATE
@@ -123,12 +114,12 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                             """
                             INSERT INTO cell_sources (
                                 source_id, tenant_id, user_id, identity_hash, source_family,
-                                ingestion_kind, source_key, scope_path, visibility,
+                                ingestion_kind, source_key, scope_path, visibility, redaction_status,
                                 owner_source_type, state, current_revision_id, revision_number
                             ) VALUES (
                                 %(source_id)s, %(tenant_id)s, %(user_id)s, %(identity_hash)s,
                                 %(source_family)s, %(ingestion_kind)s, %(source_key)s,
-                                %(scope_path)s::ltree, %(visibility)s, %(owner_source_type)s,
+                                %(scope_path)s::ltree, %(visibility)s, %(redaction_status)s, %(owner_source_type)s,
                                 'active', NULL, 0
                             )
                             """,
@@ -142,6 +133,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                                 "source_key": stable_key,
                                 "scope_path": command.scope_path,
                                 "visibility": command.visibility,
+                                "redaction_status": command.redaction_status,
                                 "owner_source_type": producer_source_type,
                             },
                         )
@@ -170,6 +162,8 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                     raise SourceLifecycleStateError(
                         message="Source producer authority does not match the aggregate owner"
                     )
+                if source.get("redaction_status") != command.redaction_status:
+                    raise SourceLifecycleStateError(message="Source redaction status is immutable")
                 state = str(source.get("state"))
                 if state == "purged":
                     raise SourceLifecycleStateError(message="Purged sources cannot be reactivated")
@@ -202,64 +196,14 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                 revision_number = revision_cell + 1
 
             revision_id = str(uuid.uuid4())
-            cell_rows: list[ManifestRow] = []
-            cell_kind = cell_kind_for_command(command)
-            visibility = cell_visibility_for_command(command)
-            for ordinal, record in enumerate(command.records):
-                content_hash = record_content_hash(
-                    command=command, record=record, producer_source_type=producer_source_type
-                )
-                cell_id = str(uuid.uuid5(uuid.UUID(revision_id), record.record_key + content_hash))
-                metadata = record_metadata(
-                    command=command,
-                    record=record,
-                    source_id=source_id,
-                    revision_id=revision_id,
-                    ordinal=ordinal,
-                )
-                await conn.execute(
-                    """
-                    INSERT INTO cells (
-                        id, tenant_id, user_id, cell_kind, source_type, source_id,
-                        source_revision_id, source_record_key, source_ref, title, content,
-                        struct_data, scope_path, content_hash, confidence, visibility,
-                        updated_at
-                    ) VALUES (
-                        %(id)s, %(tenant_id)s, %(user_id)s, %(cell_kind)s,
-                        %(source_type)s, %(source_id)s, %(source_revision_id)s,
-                        %(source_record_key)s, %(source_ref)s, %(title)s, %(content)s,
-                        %(struct_data)s, %(scope_path)s::ltree, %(content_hash)s,
-                        0.8, %(visibility)s, now()
-                    )
-                    """,
-                    {
-                        "id": cell_id,
-                        "tenant_id": tenant_id,
-                        "user_id": command.subject.user_id,
-                        "cell_kind": cell_kind,
-                        "source_type": producer_source_type,
-                        "source_id": source_id,
-                        "source_revision_id": revision_id,
-                        "source_record_key": record.record_key,
-                        "source_ref": stable_key,
-                        "title": record_title(record=record),
-                        "content": record.search_text,
-                        "struct_data": Json(metadata),
-                        "scope_path": command.scope_path,
-                        "content_hash": content_hash,
-                        "visibility": visibility,
-                    },
-                )
-                cell_rows.append(
-                    (
-                        ordinal,
-                        record.record_key,
-                        cell_id,
-                        content_hash,
-                        *record_reference(record=record),
-                        None,
-                    )
-                )
+            cell_rows = await write_revision_cells(
+                conn,
+                command=command,
+                producer_source_type=producer_source_type,
+                source_id=source_id,
+                revision_id=revision_id,
+                stable_key=stable_key,
+            )
 
             try:
                 async with conn.transaction():
@@ -269,6 +213,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                     revision_id, source_id, tenant_id, revision_number, operation_id,
                     command_hash, operation_kind, normalization_profile_id,
                     normalization_profile_version, producer_source_type,
+                    redaction_status,
                     resolved_adapter_name, resolved_adapter_version,
                     resolved_adapter_digest, manifest_hash, applied_outcome,
                     result_state, previous_revision_id, record_count,
@@ -277,6 +222,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                     %(revision_id)s, %(source_id)s, %(tenant_id)s, %(revision_number)s,
                     %(operation_id)s, %(command_hash)s, %(operation_kind)s,
                     %(profile_id)s, %(profile_version)s, %(producer_source_type)s,
+                    %(redaction_status)s,
                     %(adapter_name)s, %(adapter_version)s, %(adapter_digest)s,
                     %(manifest_hash)s, %(outcome)s, 'active',
                     %(previous_revision_id)s, %(record_count)s, 0
@@ -295,6 +241,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                             "profile_id": command.normalization_profile.profile_id,
                             "profile_version": command.normalization_profile.profile_version,
                             "producer_source_type": producer_source_type,
+                            "redaction_status": command.redaction_status,
                             "adapter_name": adapter_evidence.name
                             if adapter_evidence is not None
                             else None,

@@ -10,6 +10,7 @@ from .admin import BrainAdminMixin
 from .base import BrainClientBase
 from .commerce import CommerceCompatMixin
 from .embedding import EmbeddingMixin
+from .engrams import EngramMixin
 from .knowledge import KnowledgeMixin
 from .memory import MemoryMixin
 from .outcomes import OutcomeObservationMixin
@@ -23,6 +24,7 @@ class BrainClient(
     CommerceCompatMixin,
     OutcomeObservationMixin,
     KnowledgeMixin,
+    EngramMixin,
     EmbeddingMixin,
     MemoryMixin,
     SynapseMixin,

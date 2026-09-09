@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Self
 
 from contextunity.core.sdk.types import StrictPayloadModel
 from contextunity.core.types import JsonDict
-from pydantic import AfterValidator, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, model_validator
 
 SEARCH_SCOPE_MAX_DEPTH = 64
 _SCOPE_PATH_PATTERN = re.compile(r"^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$")
@@ -113,6 +113,8 @@ def validate_source_type(value: str) -> SourceType:
 
 class SearchScope(StrictPayloadModel):
     """One explicit tenant, exact-path, or descendant search scope."""
+
+    model_config = ConfigDict(frozen=True)
 
     mode: Literal["tenant", "exact", "descendants"]
     path: ScopePath | None = None

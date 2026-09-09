@@ -11,6 +11,8 @@ from .cell_edges import CellEdgesMixin
 from .cells import CellsMixin
 from .conversation_history import ConversationHistoryMixin
 from .embedding_jobs import EmbeddingJobsMixin
+from .engram_proposals import EngramProposalsMixin
+from .engram_transitions import EngramTransitionsMixin
 from .graph_enrichment import DocumentGraphStorageMixin
 from .outcomes import OutcomeObservationsMixin
 from .search import SearchMixin
@@ -22,6 +24,8 @@ from .udb import UdbMixin
 
 
 class PostgresBrainStore(
+    EngramTransitionsMixin,
+    EngramProposalsMixin,
     DocumentGraphStorageMixin,
     CellEdgesMixin,
     SourceLifecycleMixin,

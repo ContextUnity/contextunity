@@ -25,6 +25,7 @@ from ._source_lifecycle_common import (
     manifest_hash,
     snapshot_optional_str,
     snapshot_ordinal,
+    snapshot_redaction_status,
     snapshot_required_str,
     snapshot_visibility,
 )
@@ -64,7 +65,7 @@ class SourceLifecycleReadMixin(SourceLifecycleCommonMixin):
             if observer is not None:
                 observer.transaction_started()
             source = cursor.execute(
-                """SELECT user_id, visibility, scope_path, state, current_revision_id, owner_source_type
+                """SELECT user_id, visibility, redaction_status, scope_path, state, current_revision_id, owner_source_type
                    FROM cell_sources
                    WHERE tenant_id = ? AND source_id = ?""",
                 (tenant_id, source_key),
@@ -74,7 +75,7 @@ class SourceLifecycleReadMixin(SourceLifecycleCommonMixin):
             if source["state"] != "active" or source["current_revision_id"] != revision_key:
                 raise StaleSourceRevisionError()
             revision = cursor.execute(
-                """SELECT manifest_hash FROM cell_source_revisions
+                """SELECT manifest_hash, redaction_status FROM cell_source_revisions
                    WHERE tenant_id = ? AND source_id = ? AND revision_id = ?""",
                 (tenant_id, source_key, revision_key),
             ).fetchone()
@@ -99,6 +100,9 @@ class SourceLifecycleReadMixin(SourceLifecycleCommonMixin):
             if not rows:
                 raise BrainGraphError(message="Source revision snapshot has no immutable members")
             visibility = snapshot_visibility(source["visibility"])
+            redaction_status = snapshot_redaction_status(source["redaction_status"])
+            if snapshot_redaction_status(revision["redaction_status"]) != redaction_status:
+                raise BrainGraphError(message="Source snapshot redaction status is invalid")
             scope_path = snapshot_required_str(source["scope_path"], field="scope path")
             owner_user_id = snapshot_optional_str(source["user_id"], field="owner")
             cell_visibility = "private" if visibility == "user" else "tenant"
@@ -175,8 +179,10 @@ class SourceLifecycleReadMixin(SourceLifecycleCommonMixin):
                     SnapshotMember(
                         ordinal=ordinal,
                         record_key=record_key,
-                        content=content,
-                        content_hash=sha256(content.encode("utf-8")).hexdigest(),
+                        content="" if redaction_status == "redacted" else content,
+                        content_hash=sha256(
+                            ("" if redaction_status == "redacted" else content).encode("utf-8")
+                        ).hexdigest(),
                         manifest_cell_id=manifest_cell_id,
                         title=snapshot_optional_str(row["title"], field="title"),
                         reference_label=snapshot_optional_str(
@@ -203,6 +209,7 @@ class SourceLifecycleReadMixin(SourceLifecycleCommonMixin):
                 source_revision_id=source_revision_id,
                 source_owner_user_id=owner_user_id,
                 source_visibility=visibility,
+                redaction_status=redaction_status,
                 scope_path=scope_path,
                 manifest_digest=manifest_digest,
                 members=tuple(members),

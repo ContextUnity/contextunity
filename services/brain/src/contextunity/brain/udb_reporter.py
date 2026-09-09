@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from hashlib import sha256
 from json import dumps as canonical_dumps
+from typing import Literal
 from uuid import NAMESPACE_URL, uuid5
 
 from contextunity.core import get_contextunit_logger
@@ -15,6 +16,8 @@ from contextunity.brain.core.exceptions import UdbFeatureDisabledError
 from contextunity.brain.udb_application import UdbApplication
 
 logger = get_contextunit_logger(__name__)
+
+EngramCurationFaultCode = Literal["brain.engram.curation.storage_failure"]
 
 
 class BrainUdbReporter:
@@ -120,6 +123,59 @@ class BrainUdbReporter:
             occurred_at=datetime.now(UTC),
         )
         await self._report(occurrence)
+
+    async def report_engram_curation_failure(
+        self,
+        *,
+        tenant_id: str,
+        operation_id: str,
+    ) -> None:
+        """Record one actionable Curator storage failure by hashed operation reference."""
+        fault_code: EngramCurationFaultCode = "brain.engram.curation.storage_failure"
+        try:
+            identity = uuid5(
+                NAMESPACE_URL,
+                canonical_dumps(
+                    {
+                        "operation_id": operation_id,
+                        "operation_kind": "memory_synthesis",
+                        "tenant_id": tenant_id,
+                    },
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
+            )
+            comparison_key = UdbComparisonKey(
+                tenant_id=tenant_id,
+                operation_kind="memory_synthesis",
+                subject_ref=(
+                    f"engram-curation-operation:{sha256(operation_id.encode('utf-8')).hexdigest()}"
+                ),
+                capability_class="brain:engram-curation",
+            )
+            occurrence = FaultOccurrence(
+                occurrence_id=identity,
+                tenant_id=tenant_id,
+                producer_id="brain:engram-curator",
+                idempotency_key=str(identity),
+                fingerprint_version="contextunity.udb-fingerprint/v1",
+                fingerprint=udb_fingerprint(
+                    fault_code=fault_code,
+                    comparison_key=comparison_key,
+                ),
+                fault_class="infra_fault",
+                operation_kind="memory_synthesis",
+                fault_code=fault_code,
+                comparison_key=comparison_key,
+                occurred_at=datetime.now(UTC),
+            )
+            await self._report(occurrence)
+        except Exception:
+            logger.warning(
+                "Brain UDB local occurrence construction failed: producer=%s fault_code=%s",
+                "brain:engram-curator",
+                fault_code,
+            )
 
     async def _report(self, occurrence: FaultOccurrence) -> None:
         """Deliver a fully sanitized occurrence without recursive fault handling."""

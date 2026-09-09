@@ -11,6 +11,7 @@ from ..helpers.registration import PlatformRegistry, ToolRegistrationSpec, regis
 from .executors import (
     brain_blackboard_read_executor,
     brain_blackboard_write_executor,
+    brain_get_engram_executor,
     brain_memory_read_executor,
     brain_memory_write_executor,
     brain_search_executor,
@@ -23,6 +24,7 @@ from .executors import (
 from .schemas import (
     BrainBlackboardReadConfig,
     BrainBlackboardWriteConfig,
+    BrainGetEngramConfig,
     BrainMemoryReadConfig,
     BrainMemoryWriteConfig,
     BrainSearchConfig,
@@ -50,6 +52,12 @@ def register_brain_tools(registry: PlatformRegistry) -> None:
                 executor=brain_memory_read_executor,
                 config_schema=BrainMemoryReadConfig,
                 required_scopes=["memory:read"],
+            ),
+            ToolRegistrationSpec(
+                binding="brain_get_engram",
+                executor=brain_get_engram_executor,
+                config_schema=BrainGetEngramConfig,
+                required_scopes=["brain:read"],
             ),
             ToolRegistrationSpec(
                 binding="brain_memory_write",
@@ -116,6 +124,7 @@ __all__ = [
     "register_brain_tools",
     "BrainSearchConfig",
     "BrainMemoryReadConfig",
+    "BrainGetEngramConfig",
     "BrainMemoryWriteConfig",
     "BrainBlackboardWriteConfig",
     "BrainBlackboardReadConfig",

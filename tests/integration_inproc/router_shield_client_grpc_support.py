@@ -22,13 +22,13 @@ from contextunity.core.signing import HmacBackend
 from contextunity.core.security import ServicePermissionInterceptor
 from contextunity.core.token_utils import serialize_token
 from contextunity.core.tokens import ContextToken, ProjectBound
-from contextunity.core.config.models import SharedSecurityConfig
+from contextunity.core.config.models import RedisConfig, SharedSecurityConfig
 from contextunity.router.core.config import RouterConfig
 from contextunity.shield.config import ShieldConfig
 from contextunity.shield.db import ShieldDB
 from contextunity.shield.secrets.models import SecretMeta, SecretValue
 from contextunity.shield.service.handlers.secrets import SecretsHandler
-from contextunity.shield.service.interceptors import RPC_PERMISSION_MAP
+from contextunity.shield.service.interceptors import RPC_PERMISSION_MAP, ShieldPermissionInterceptor
 from contextunity.shield.service.shield_service import ShieldService
 
 PROJECT_ID = "router"
@@ -150,18 +150,33 @@ class InMemorySecretBackend:
 class ShieldGrpcHarness:
     """Run the production aio Shield service and permission interceptor in a thread."""
 
-    def __init__(self, database_path: str) -> None:
+    def __init__(
+        self,
+        database_path: str,
+        *,
+        production_auth: bool = False,
+        project_permissions: tuple[str, ...] = (),
+        project_tenants: tuple[str, ...] = (),
+    ) -> None:
         self.backend = InMemorySecretBackend()
+        self._production_auth = production_auth
         self._hmac_secret = token_urlsafe(32)
         self._config = ShieldConfig(
             dev_mode=True,
             local_mode=True,
             shield_master_key="",
             shield_db_path=database_path,
+            redis=RedisConfig(enabled=False, url=""),
             security=SharedSecurityConfig(platform_secret=self._hmac_secret),
         )
         database = ShieldDB(database_path, dev_mode=True)
         database.create_project(PROJECT_ID, hmac_secret=self._hmac_secret)
+        if project_permissions or project_tenants:
+            database.update_policy(
+                PROJECT_ID,
+                only_permissions=list(project_permissions),
+                only_tenants=list(project_tenants),
+            )
         self._ready = Event()
         self._stopped = Event()
         self._endpoint = ""
@@ -244,10 +259,13 @@ class ShieldGrpcHarness:
         try:
             service = ShieldService(self._config)
             service.secrets = SecretsHandler(backend=self.backend)
-            interceptor = _RouterHarnessPermissionInterceptor(
-                config=self._config,
-                hmac_secret=self._hmac_secret,
-            )
+            if self._production_auth:
+                interceptor = ShieldPermissionInterceptor(config=self._config)
+            else:
+                interceptor = _RouterHarnessPermissionInterceptor(
+                    config=self._config,
+                    hmac_secret=self._hmac_secret,
+                )
             server = grpc.aio.server(interceptors=(interceptor,))
             shield_pb2_grpc.add_ShieldServiceServicer_to_server(service, server)
             port = server.add_insecure_port("127.0.0.1:0")
@@ -261,8 +279,19 @@ class ShieldGrpcHarness:
             self._stopped.set()
 
 
-def start_shield_grpc_harness(tmp_path: Path) -> ShieldGrpcHarness:
+def start_shield_grpc_harness(
+    tmp_path: Path,
+    *,
+    production_auth: bool = False,
+    project_permissions: tuple[str, ...] = (),
+    project_tenants: tuple[str, ...] = (),
+) -> ShieldGrpcHarness:
     """Start an in-process Shield harness rooted in pytest's temporary directory."""
-    harness = ShieldGrpcHarness(str(tmp_path / "shield.db"))
+    harness = ShieldGrpcHarness(
+        str(tmp_path / "shield.db"),
+        production_auth=production_auth,
+        project_permissions=project_permissions,
+        project_tenants=project_tenants,
+    )
     harness.start()
     return harness

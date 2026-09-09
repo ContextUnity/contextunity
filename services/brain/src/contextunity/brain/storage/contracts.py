@@ -23,6 +23,7 @@ from contextunity.core.cell_edges import (
 from contextunity.brain.storage.protocols.admin import AdminQueryProtocol
 from contextunity.brain.storage.protocols.cells import BrainCellStorageProtocol
 from contextunity.brain.storage.protocols.connection import TenantConnection
+from contextunity.brain.storage.protocols.engrams import EngramStorageProtocol
 from contextunity.brain.storage.protocols.knowledge import KnowledgeStorageProtocol
 from contextunity.brain.storage.protocols.lifecycle import LifecycleStorageProtocol
 from contextunity.brain.storage.protocols.memory import MemoryStorageProtocol
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
 @runtime_checkable
 class BrainStorageProtocol(
     BrainCellStorageProtocol,
+    EngramStorageProtocol,
     CellSourceStorageProtocol,
     LifecycleStorageProtocol,
     KnowledgeStorageProtocol,

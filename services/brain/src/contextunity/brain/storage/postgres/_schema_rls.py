@@ -40,6 +40,14 @@ _TENANT_TABLES = (
     "debug_case_recoveries",
     "debug_case_transitions",
     "debug_case_mitigations",
+    "engrams",
+    "engram_revisions",
+    "engram_links",
+    "engram_evidence",
+    "engram_dependencies",
+    "engram_replays",
+    "engram_operations",
+    "engram_transitions",
 )
 
 

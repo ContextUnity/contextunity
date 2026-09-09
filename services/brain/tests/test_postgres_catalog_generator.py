@@ -74,9 +74,13 @@ def test_generate_installs_canonical_ddl_and_writes_valid_artifact(
     """The public generator bootstraps v1 directly before writing its catalog."""
     import services.brain.scripts.generate_postgres_v1_catalog as generator
 
-    factory = RecordingConnectionFactory(
-        json.dumps(CATALOG_ARTIFACT.catalog, separators=(",", ":"))
+    dynamic_catalog = json.loads(
+        json.dumps(CATALOG_ARTIFACT.catalog).replace("isolated_test", "contextunity")
     )
+    dynamic_catalog["schema"] = [
+        ["contextunity", "{contextunity=UC/contextunity,brain_app=U/contextunity}"]
+    ]
+    factory = RecordingConnectionFactory(json.dumps(dynamic_catalog, separators=(",", ":")))
     monkeypatch.setattr(generator, "connect", factory)
     output = tmp_path / "catalog.json"
 

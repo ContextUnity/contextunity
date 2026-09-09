@@ -72,7 +72,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleCommonMixin):
                 return replay
             source = cursor.execute(
                 """SELECT source_id, current_revision_id, revision_number, state, scope_path,
-                   visibility, owner_source_type FROM cell_sources
+                   visibility, redaction_status, owner_source_type FROM cell_sources
                    WHERE tenant_id = ? AND identity_hash = ?""",
                 (tenant_id, identity_hash),
             ).fetchone()
@@ -84,8 +84,8 @@ class SourceLifecycleIngestMixin(SourceLifecycleCommonMixin):
                 cursor.execute(
                     """INSERT INTO cell_sources (source_id, tenant_id, user_id, identity_hash,
                        source_family, ingestion_kind, source_key, scope_path, visibility,
-                       owner_source_type, state, current_revision_id, revision_number)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, 0)""",
+                       redaction_status, owner_source_type, state, current_revision_id, revision_number)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, 0)""",
                     (
                         source_id,
                         tenant_id,
@@ -96,6 +96,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleCommonMixin):
                         source_key(command.source),
                         command.scope_path,
                         command.visibility,
+                        command.redaction_status,
                         producer_source_type,
                     ),
                 )
@@ -113,6 +114,8 @@ class SourceLifecycleIngestMixin(SourceLifecycleCommonMixin):
                     raise SourceLifecycleStateError(
                         message="Source producer authority does not match the aggregate owner"
                     )
+                if source["redaction_status"] != command.redaction_status:
+                    raise SourceLifecycleStateError(message="Source redaction status is immutable")
                 state = str(source["state"])
                 if state == "purged":
                     raise SourceLifecycleStateError(message="Purged sources cannot be reactivated")
@@ -192,9 +195,9 @@ class SourceLifecycleIngestMixin(SourceLifecycleCommonMixin):
                 """INSERT INTO cell_source_revisions (revision_id, source_id, tenant_id,
                    revision_number, operation_id, command_hash, operation_kind,
                    normalization_profile_id, normalization_profile_version, producer_source_type,
-                   resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest,
+                   redaction_status, resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest,
                    manifest_hash, applied_outcome, result_state, parent_revision_id,
-                   record_count, embedding_jobs_queued) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                   record_count, embedding_jobs_queued) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                    'active', ?, ?, 0)""",
                 (
                     revision_id,
@@ -207,6 +210,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleCommonMixin):
                     command.normalization_profile.profile_id,
                     command.normalization_profile.profile_version,
                     producer_source_type,
+                    command.redaction_status,
                     adapter_evidence.name if adapter_evidence else None,
                     adapter_evidence.version if adapter_evidence else None,
                     adapter_evidence.digest if adapter_evidence else None,

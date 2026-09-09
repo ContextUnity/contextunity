@@ -7,11 +7,14 @@ contracts that do not cross that boundary.
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 
 from contextunity.router.cortex.compiler.platform_tools.brain.schemas import (
     BrainBlackboardReadConfig,
     BrainBlackboardWriteConfig,
+    BrainGetEngramConfig,
     BrainSearchConfig,
 )
 
@@ -34,6 +37,18 @@ class TestBrainToolConfigs:
     def test_blackboard_read_config_requires_ids(self) -> None:
         with pytest.raises(ValueError):
             BrainBlackboardReadConfig.model_validate({})
+
+    def test_get_engram_config_requires_only_a_uuid(self) -> None:
+        engram_id = uuid4()
+
+        assert (
+            BrainGetEngramConfig.model_validate({"engram_id": str(engram_id)}).engram_id
+            == engram_id
+        )
+        with pytest.raises(ValueError):
+            BrainGetEngramConfig.model_validate({"engram_id": "not-a-uuid"})
+        with pytest.raises(ValueError):
+            BrainGetEngramConfig.model_validate({"engram_id": str(engram_id), "unexpected": True})
 
 
 def test_brain_search_exact_scope_uses_canonical_absent_depth() -> None:

@@ -70,6 +70,15 @@ def snapshot_required_str(value: object, *, field: str) -> str:
     raise BrainGraphError(message=f"Source snapshot has an invalid {field}")
 
 
+def snapshot_redaction_status(value: object) -> Literal["not_redacted", "redacted"]:
+    """Narrow the immutable source-owned redaction classification."""
+    if value == "not_redacted":
+        return "not_redacted"
+    if value == "redacted":
+        return "redacted"
+    raise BrainGraphError(message="Source snapshot has an invalid redaction status")
+
+
 def snapshot_optional_str(value: object, *, field: str) -> str | None:
     if value is None or isinstance(value, str):
         return value

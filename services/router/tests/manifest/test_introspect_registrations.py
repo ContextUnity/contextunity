@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
 
 import grpc
 import pytest
@@ -13,12 +15,37 @@ import pytest
 if TYPE_CHECKING:
     from contextunity.core import ContextToken
     from contextunity.core.sdk.types import GrpcMetadata
-    from contextunity.core.signing import VerifierBackend
     from contextunity.core.types import ContextUnitPayload
+
+    class _ShieldBackend(Protocol):
+        outage_message: str | None
+
+    class ShieldGrpcHarness(Protocol):
+        backend: _ShieldBackend
+        endpoint: str
+        hmac_secret: str
+
+        async def seed_secret(self, path: str, value: str, *, tenant_id: str) -> None: ...
+
+        def close(self) -> None: ...
+
+    def start_shield_grpc_harness(
+        tmp_path: Path,
+        *,
+        production_auth: bool = False,
+        project_permissions: tuple[str, ...] = (),
+        project_tenants: tuple[str, ...] = (),
+    ) -> ShieldGrpcHarness: ...
+else:
+    from tests.integration_inproc.router_shield_client_grpc_support import (
+        ShieldGrpcHarness,
+        start_shield_grpc_harness,
+    )
 
 _PROJECT_ID = "test-project"
 _SECOND_PROJECT_ID = "hidden-project"
 _TENANT_ID = "clinical-tenant-a"
+_SHIELD_TENANT_ID = "router"
 _GRAPH_KEY = "analytics"
 _PROMPT_CONTENT = "Registered system prompt"
 _FORBIDDEN_DISCOVERY_FIELDS = frozenset(
@@ -26,32 +53,11 @@ _FORBIDDEN_DISCOVERY_FIELDS = frozenset(
 )
 
 
-def _registered_shield_prompt(path: str, *, tenant_id: str) -> str:
-    _ = path, tenant_id
-    return _PROMPT_CONTENT
-
-
-def _changed_shield_prompt(path: str, *, tenant_id: str) -> str:
-    _ = path, tenant_id
-    return "changed"
-
-
-def _unavailable_shield_prompt(path: str, *, tenant_id: str) -> None:
-    _ = path, tenant_id
-
-
-async def _shield_registration_verifier(
-    *, token_str: str, project_id: str, shield_enabled: bool
-) -> VerifierBackend:
-    """Represent Shield's unavailable verifier port with the local test signer."""
-    _ = token_str, shield_enabled
-    from contextunity.core.signing import HmacBackend
-
-    return HmacBackend(project_id, "test-secret-1234")
-
-
 def _registration_bundle(
-    project_id: str = _PROJECT_ID, *, prompt_version: str | None = None
+    project_id: str = _PROJECT_ID,
+    *,
+    prompt_version: str | None = None,
+    tenant_id: str = _TENANT_ID,
 ) -> ContextUnitPayload:
     planner: dict[str, object] = {
         "name": "planner",
@@ -66,7 +72,7 @@ def _registration_bundle(
         services["shield"] = {"enabled": True}
     return {
         "project_id": project_id,
-        "allowed_tenants": [_TENANT_ID],
+        "allowed_tenants": [tenant_id],
         "default_graph": _GRAPH_KEY,
         "graph": {
             _GRAPH_KEY: {
@@ -102,7 +108,13 @@ def _registration_bundle(
     }
 
 
-def _token(*, project_id: str, permissions: tuple[str, ...]) -> ContextToken:
+def _token(
+    *,
+    project_id: str,
+    permissions: tuple[str, ...],
+    tenant_id: str = _TENANT_ID,
+    agent_id: str | None = None,
+) -> ContextToken:
     from contextunity.core import TokenBuilder
     from contextunity.core.tokens import ProjectBound
 
@@ -110,9 +122,42 @@ def _token(*, project_id: str, permissions: tuple[str, ...]) -> ContextToken:
         user_ctx={},
         permissions=permissions,
         project_binding=ProjectBound(project_id),
-        allowed_tenants=(_TENANT_ID,),
+        allowed_tenants=(tenant_id,),
+        agent_id=agent_id,
         ttl_s=3600.0,
     )
+
+
+async def _shield_registration_token(
+    harness: ShieldGrpcHarness, *, project_id: str, tenant_id: str
+) -> str:
+    from contextunity.core import TokenBuilder
+    from contextunity.core.signing import HmacBackend
+    from contextunity.core.signing.shield_client import request_session_token
+    from contextunity.core.tokens import ProjectBound
+
+    requested = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(
+            f"tools:register:{project_id}",
+            "router:introspect",
+            f"router:introspect:{project_id}",
+            "shield:secrets:read",
+        ),
+        project_binding=ProjectBound(project_id),
+        allowed_tenants=(tenant_id,),
+        agent_id=f"node:{project_id}:planner",
+        ttl_s=3600.0,
+    )
+    bearer, _kid, _expires_at = await asyncio.to_thread(
+        request_session_token,
+        project_id,
+        harness.endpoint,
+        HmacBackend(project_id, harness.hmac_secret),
+        None,
+        requested,
+    )
+    return bearer
 
 
 @pytest.fixture
@@ -133,11 +178,15 @@ def router_auth_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("CU_PLATFORM_SECRET", "test-secret-1234")
     core_config = get_core_config()
     monkeypatch.setattr(core_config, "local_mode", True)
+    monkeypatch.setattr(core_config.redis, "enabled", False)
+    monkeypatch.setattr(core_config.redis, "url", "")
     monkeypatch.setattr(
         core_config, "security", SharedSecurityConfig(platform_secret="test-secret-1234")
     )
     router_config = get_router_config()
     monkeypatch.setattr(router_config, "local_mode", True)
+    monkeypatch.setattr(router_config.redis, "enabled", False)
+    monkeypatch.setattr(router_config.redis, "url", "")
     monkeypatch.setattr(
         router_config, "security", SharedSecurityConfig(platform_secret="test-secret-1234")
     )
@@ -155,6 +204,54 @@ def router_auth_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         reset_router_config()
 
 
+@pytest.fixture
+def shield_grpc_harness(tmp_path: Path) -> Iterator[ShieldGrpcHarness]:
+    harness = start_shield_grpc_harness(
+        tmp_path,
+        production_auth=True,
+        project_permissions=(
+            "tools:register:router",
+            "router:introspect",
+            "router:introspect:router",
+            "shield:secrets:read",
+        ),
+        project_tenants=(_SHIELD_TENANT_ID,),
+    )
+    try:
+        yield harness
+    finally:
+        harness.close()
+
+
+@pytest.fixture
+def router_shield_env(
+    monkeypatch: pytest.MonkeyPatch,
+    router_auth_env: None,
+    shield_grpc_harness: ShieldGrpcHarness,
+) -> ShieldGrpcHarness:
+    from contextunity.core.config import get_core_config
+    from contextunity.core.config.models import SharedSecurityConfig
+    from contextunity.core.sdk.identity import set_project_identity
+
+    core_config = get_core_config()
+    monkeypatch.setattr(
+        core_config,
+        "security",
+        SharedSecurityConfig(platform_secret=shield_grpc_harness.hmac_secret),
+    )
+    from contextunity.router.core.config import get_core_config as get_router_config
+
+    router_config = get_router_config()
+    monkeypatch.setattr(router_config, "shield_url", shield_grpc_harness.endpoint)
+    monkeypatch.setattr(
+        router_config,
+        "security",
+        SharedSecurityConfig(platform_secret=shield_grpc_harness.hmac_secret),
+    )
+    set_project_identity(project_id="router", allowed_tenants=(_SHIELD_TENANT_ID,))
+    return shield_grpc_harness
+
+
 @asynccontextmanager
 async def _router_addr() -> AsyncGenerator[str]:
     from contextunity.core import router_pb2_grpc
@@ -165,7 +262,7 @@ async def _router_addr() -> AsyncGenerator[str]:
 
     config = get_core_config()
     server = grpc.aio.server(
-        interceptors=[RouterPermissionInterceptor(shield_url="", config=config)]
+        interceptors=[RouterPermissionInterceptor(shield_url=config.shield_url, config=config)]
     )
     router_pb2_grpc.add_RouterServiceServicer_to_server(DispatcherService(), server)
     port = server.add_insecure_port("127.0.0.1:0")
@@ -176,17 +273,23 @@ async def _router_addr() -> AsyncGenerator[str]:
         await server.stop(5.0)
 
 
-def _metadata(token: ContextToken, *, project_id: str) -> GrpcMetadata:
+def _metadata(
+    token: ContextToken | str, *, project_id: str, secret: str = "test-secret-1234"
+) -> GrpcMetadata:
+    if isinstance(token, str):
+        return (("authorization", f"Bearer {token}"),)
     from contextunity.core import create_grpc_metadata_with_token
     from contextunity.core.signing import HmacBackend
 
-    return create_grpc_metadata_with_token(
-        token, backend=HmacBackend(project_id, "test-secret-1234")
-    )
+    return create_grpc_metadata_with_token(token, backend=HmacBackend(project_id, secret))
 
 
 async def _register(
-    channel: grpc.aio.Channel, bundle: ContextUnitPayload, token: ContextToken, *, project_id: str
+    channel: grpc.aio.Channel,
+    bundle: ContextUnitPayload,
+    token: ContextToken | str,
+    *,
+    project_id: str,
 ) -> ContextUnitPayload:
     from contextunity.core import ContextUnit, contextunit_pb2
 
@@ -203,7 +306,12 @@ async def _register(
 
 
 async def _introspect(
-    channel: grpc.aio.Channel, payload: ContextUnitPayload, token: ContextToken
+    channel: grpc.aio.Channel,
+    payload: ContextUnitPayload,
+    token: ContextToken | str,
+    *,
+    project_id: str = _PROJECT_ID,
+    secret: str = "test-secret-1234",
 ) -> ContextUnitPayload:
     from contextunity.core import ContextUnit, contextunit_pb2
 
@@ -214,7 +322,7 @@ async def _introspect(
     )
     response = await introspect(
         ContextUnit(payload=payload).to_protobuf(contextunit_pb2),
-        metadata=_metadata(token, project_id=_PROJECT_ID),
+        metadata=_metadata(token, project_id=project_id, secret=secret),
     )
     return ContextUnit.from_protobuf(response).payload
 
@@ -341,96 +449,104 @@ async def test_introspection_empty_and_foreign_project_denial(
 
 @pytest.mark.asyncio
 async def test_prompt_lookup_fails_closed_for_tenant_and_identity(
-    monkeypatch: pytest.MonkeyPatch, router_auth_env: None
+    router_shield_env: ShieldGrpcHarness,
 ) -> None:
     from contextunity.core import compute_prompt_version
-    from contextunity.core.permissions import Permissions
     from contextunity.core.sdk.payload import get_json_dict
 
-    from contextunity.router.service import registration_auth, shield_client
+    from contextunity.router.cortex.prompt_source import shield_prompt_path
 
     version = compute_prompt_version(_PROMPT_CONTENT)
-    registration_token = _token(
-        project_id=_PROJECT_ID,
-        permissions=(Permissions.register(_PROJECT_ID),),
+    prompt_path = shield_prompt_path("router", "planner", graph_key=_GRAPH_KEY)
+    registration_token = await _shield_registration_token(
+        router_shield_env,
+        project_id="router",
+        tenant_id=_SHIELD_TENANT_ID,
     )
-    introspection_token = _token(
-        project_id=_PROJECT_ID,
-        permissions=(Permissions.ROUTER_INTROSPECT, Permissions.introspect(_PROJECT_ID)),
-    )
-    monkeypatch.setattr(shield_client, "shield_get_secret", _registered_shield_prompt)
-    monkeypatch.setattr(
-        registration_auth, "build_registration_verifier", _shield_registration_verifier
-    )
+    await router_shield_env.seed_secret(prompt_path, _PROMPT_CONTENT, tenant_id=_SHIELD_TENANT_ID)
     async with _router_addr() as address:
         async with grpc.aio.insecure_channel(address) as channel:
             await _register(
                 channel,
-                _registration_bundle(prompt_version=version),
+                _registration_bundle(
+                    project_id="router", prompt_version=version, tenant_id=_SHIELD_TENANT_ID
+                ),
                 registration_token,
-                project_id=_PROJECT_ID,
+                project_id="router",
             )
             resolved = await _introspect(
                 channel,
                 {
-                    "tenant_id": _TENANT_ID,
-                    "project_id": _PROJECT_ID,
+                    "tenant_id": _SHIELD_TENANT_ID,
+                    "project_id": "router",
                     "prompt_ref": "src/prompts.py::SYSTEM",
                     "prompt_version": version,
                 },
-                introspection_token,
+                registration_token,
+                project_id="router",
+                secret=router_shield_env.hmac_secret,
             )
             assert get_json_dict(resolved, "prompt_lookup")["content"] == _PROMPT_CONTENT
             with pytest.raises(grpc.aio.AioRpcError) as missing:
                 await _introspect(
                     channel,
-                    {"project_id": _PROJECT_ID, "prompt_ref": "src/prompts.py::SYSTEM"},
-                    introspection_token,
+                    {"project_id": "router", "prompt_ref": "src/prompts.py::SYSTEM"},
+                    registration_token,
+                    project_id="router",
+                    secret=router_shield_env.hmac_secret,
                 )
             with pytest.raises(grpc.aio.AioRpcError) as tenant:
                 await _introspect(
                     channel,
                     {
                         "tenant_id": "outside-scope",
-                        "project_id": _PROJECT_ID,
+                        "project_id": "router",
                         "prompt_ref": "src/prompts.py::SYSTEM",
                         "prompt_version": "deadbeef",
                     },
-                    introspection_token,
+                    registration_token,
+                    project_id="router",
+                    secret=router_shield_env.hmac_secret,
                 )
             with pytest.raises(grpc.aio.AioRpcError) as registered_mismatch:
                 await _introspect(
                     channel,
                     {
-                        "tenant_id": _TENANT_ID,
-                        "project_id": _PROJECT_ID,
+                        "tenant_id": _SHIELD_TENANT_ID,
+                        "project_id": "router",
                         "prompt_ref": "src/prompts.py::SYSTEM",
                         "prompt_version": "deadbeef",
                     },
-                    introspection_token,
+                    registration_token,
+                    project_id="router",
+                    secret=router_shield_env.hmac_secret,
                 )
-            monkeypatch.setattr(shield_client, "shield_get_secret", _changed_shield_prompt)
+            await router_shield_env.seed_secret(prompt_path, "changed", tenant_id=_SHIELD_TENANT_ID)
             with pytest.raises(grpc.aio.AioRpcError) as canonical_mismatch:
                 await _introspect(
                     channel,
                     {
-                        "tenant_id": _TENANT_ID,
-                        "project_id": _PROJECT_ID,
+                        "tenant_id": _SHIELD_TENANT_ID,
+                        "project_id": "router",
                         "prompt_ref": "src/prompts.py::SYSTEM",
                         "prompt_version": version,
                     },
-                    introspection_token,
+                    registration_token,
+                    project_id="router",
+                    secret=router_shield_env.hmac_secret,
                 )
-            monkeypatch.setattr(shield_client, "shield_get_secret", _unavailable_shield_prompt)
+            router_shield_env.backend.outage_message = "storage outage"
             unavailable = await _introspect(
                 channel,
                 {
-                    "tenant_id": _TENANT_ID,
-                    "project_id": _PROJECT_ID,
+                    "tenant_id": _SHIELD_TENANT_ID,
+                    "project_id": "router",
                     "prompt_ref": "src/prompts.py::SYSTEM",
                     "prompt_version": version,
                 },
-                introspection_token,
+                registration_token,
+                project_id="router",
+                secret=router_shield_env.hmac_secret,
             )
 
     assert missing.value.code() is grpc.StatusCode.UNKNOWN
@@ -444,4 +560,4 @@ async def test_prompt_lookup_fails_closed_for_tenant_and_identity(
     }
 
 
-pytestmark = pytest.mark.inproc
+pytestmark = [pytest.mark.integration, pytest.mark.inproc]

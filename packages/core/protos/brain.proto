@@ -83,6 +83,14 @@ service BrainService {
     // Response payload is contextunity.cell-source-result/v1.
     rpc DeleteDocument(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 
+    // Canonical revisioned Markdown Engrams. Tenant, actor, project, scope,
+    // visibility, lifecycle, and source hashes derive only from verified context.
+    // Proposals create review-required drafts and cannot activate an Engram.
+    rpc ProposeEngram(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc CurateEngram(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc GetEngram(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc QueryEngrams(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
+
     // Durable asynchronous embedding enrichment. Payloads contain references
     // and status only; Brain keeps cell text/provider calls internal.
     rpc EnqueueCellEmbedding(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);

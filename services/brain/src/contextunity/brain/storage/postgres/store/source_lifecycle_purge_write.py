@@ -11,6 +11,7 @@ _EDGE_DEPENDENCY_CTE = """
         UNION SELECT revision.edge_id FROM cell_edge_revisions AS revision WHERE revision.tenant_id = %(tenant_id)s AND (
             revision.source_cell_id IN (SELECT id FROM source_cells) OR revision.target_cell_id IN (SELECT id FROM source_cells)
             OR EXISTS (SELECT 1 FROM jsonb_array_elements(revision.evidence_refs) AS evidence WHERE evidence->>'kind' = 'brain_cell' AND evidence->>'id' IN (SELECT id FROM source_cells))
+            OR (revision.review->'review_ref'->>'kind' = 'brain_cell' AND revision.review->'review_ref'->>'id' IN (SELECT id FROM source_cells))
         )
     )
 """
@@ -25,8 +26,34 @@ async def purge_source_rows(
     graph_edge_ids: frozenset[str],
     edge_command_ids: list[str],
     edge_ingestion_ids: list[str],
+    doomed_engrams: frozenset[str],
 ) -> None:
     """Physically delete the bounded source aggregate and its Brain-owned dependents."""
+    if doomed_engrams:
+        await conn.execute(
+            """
+            DELETE FROM engram_transitions
+            WHERE tenant_id = %(tenant_id)s
+              AND (
+                  engram_id = ANY(%(engram_ids)s::uuid[])
+                  OR successor_engram_id = ANY(%(engram_ids)s::uuid[])
+              )
+            """,
+            {"tenant_id": tenant_id, "engram_ids": list(doomed_engrams)},
+        )
+        for table in (
+            "engram_replays",
+            "engram_links",
+            "engram_evidence",
+            "engram_dependencies",
+            "engram_revisions",
+            "engrams",
+        ):
+            await conn.execute(
+                f"DELETE FROM {table} WHERE tenant_id = %(tenant_id)s "
+                "AND engram_id = ANY(%(engram_ids)s::uuid[])",
+                {"tenant_id": tenant_id, "engram_ids": list(doomed_engrams)},
+            )
     await conn.execute(
         _EDGE_DEPENDENCY_CTE
         + """

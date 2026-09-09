@@ -65,6 +65,14 @@ def _visibility(value: object) -> Literal["user", "tenant"]:
     raise BrainGraphError(message="Source snapshot has an invalid visibility")
 
 
+def _redaction_status(value: object) -> Literal["not_redacted", "redacted"]:
+    if value == "not_redacted":
+        return "not_redacted"
+    if value == "redacted":
+        return "redacted"
+    raise BrainGraphError(message="Source snapshot has an invalid redaction status")
+
+
 async def insert_derived_document_graph_cells_in_transaction(
     *,
     transaction: AsyncConnection[object],
@@ -152,7 +160,7 @@ class SourceLifecycleSnapshotMixin(PostgresStoreBase):
                 sources = await fetch_all(
                     conn,
                     """
-                    SELECT user_id, visibility, scope_path::text AS scope_path, state,
+                    SELECT user_id, visibility, redaction_status, scope_path::text AS scope_path, state,
                            current_revision_id, owner_source_type
                     FROM cell_sources
                     WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
@@ -170,7 +178,7 @@ class SourceLifecycleSnapshotMixin(PostgresStoreBase):
                 revisions = await fetch_all(
                     conn,
                     """
-                    SELECT manifest_hash FROM cell_source_revisions
+                    SELECT manifest_hash, redaction_status FROM cell_source_revisions
                     WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
                       AND revision_id = %(revision_id)s
                     """,
@@ -215,6 +223,9 @@ class SourceLifecycleSnapshotMixin(PostgresStoreBase):
                         message="Source revision snapshot has no immutable members"
                     )
                 visibility = _visibility(source["visibility"])
+                redaction_status = _redaction_status(source["redaction_status"])
+                if _redaction_status(revisions[0]["redaction_status"]) != redaction_status:
+                    raise BrainGraphError(message="Source snapshot redaction status is invalid")
                 scope_path = _required_str(source["scope_path"], field="scope path")
                 owner_user_id = _optional_str(source["user_id"], field="owner")
                 cell_visibility = "private" if visibility == "user" else "tenant"
@@ -294,8 +305,10 @@ class SourceLifecycleSnapshotMixin(PostgresStoreBase):
                         SnapshotMember(
                             ordinal=ordinal,
                             record_key=record_key,
-                            content=content,
-                            content_hash=sha256(content.encode("utf-8")).hexdigest(),
+                            content="" if redaction_status == "redacted" else content,
+                            content_hash=sha256(
+                                ("" if redaction_status == "redacted" else content).encode("utf-8")
+                            ).hexdigest(),
                             manifest_cell_id=manifest_cell_id,
                             title=_optional_str(row["title"], field="title"),
                             reference_label=_optional_str(
@@ -322,6 +335,7 @@ class SourceLifecycleSnapshotMixin(PostgresStoreBase):
                     source_revision_id=source_revision_id,
                     source_owner_user_id=owner_user_id,
                     source_visibility=visibility,
+                    redaction_status=redaction_status,
                     scope_path=scope_path,
                     manifest_digest=manifest_digest,
                     members=tuple(members),

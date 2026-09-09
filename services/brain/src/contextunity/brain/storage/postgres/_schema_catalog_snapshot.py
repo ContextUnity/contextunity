@@ -50,6 +50,8 @@ REQUIRED_EXTENSION_VERSIONS = (
     ("pgcrypto", "1.3"),
     ("vector", "0.8.1"),
 )
+_CANONICAL_SCHEMA_OWNER = "isolated_test"
+_CANONICAL_SCHEMA_ACL = "{isolated_test=UC/isolated_test,brain_app=U/isolated_test}"
 
 
 def catalog_ddl_digest(*, vector_dimension: int = VECTOR_DIMENSION) -> str:
@@ -159,6 +161,78 @@ def catalog_snapshot_sql(*, vector_dimension: int = VECTOR_DIMENSION) -> str:
 def catalog_snapshot_select_sql(*, vector_dimension: int = VECTOR_DIMENSION) -> str:
     """Return the one read-only statement used by migration and startup validation."""
     return f"SELECT ({catalog_snapshot_sql(vector_dimension=vector_dimension)})::text"
+
+
+def normalize_catalog_bootstrap_owner(catalog: Catalog) -> Catalog:
+    """Canonicalize only one pristine installer bootstrap principal.
+
+    PostgreSQL records the installer session role as schema, extension, relation,
+    and function owner, and as the matching ACL grantor. That deployment-local
+    identity is not v1 DDL. The schema's exact bootstrap ACL is the admission
+    guard: any owner, grantor, grantee, privilege, or ordering mutation leaves
+    a raw catalog value and therefore fails validation.
+    """
+    schema_rows = catalog["schema"]
+    if len(schema_rows) != 1 or len(schema_rows[0]) != 2:
+        return catalog
+    owner, schema_acl = schema_rows[0]
+    if (
+        not isinstance(owner, str)
+        or not isinstance(schema_acl, str)
+        or not owner.isascii()
+        or not owner.isidentifier()
+        or schema_acl != f"{{{owner}=UC/{owner},brain_app=U/{owner}}}"
+    ):
+        return catalog
+    if not (
+        all(len(row) == 3 and row[2] == owner for row in catalog["extensions"])
+        and all(len(row) == 3 and row[0] == owner for row in catalog["memberships"])
+        and all(
+            len(row) == 9
+            and row[2] == owner
+            and isinstance(row[7], str)
+            and all(
+                "/" in acl_entry and acl_entry.rsplit("/", 1)[1] == owner
+                for acl_entry in row[7][1:-1].split(",")
+            )
+            for row in catalog["relations"]
+        )
+        and all(len(row) == 11 and row[2] == owner for row in catalog["functions"])
+    ):
+        return catalog
+
+    return {
+        **catalog,
+        "schema": ((_CANONICAL_SCHEMA_OWNER, _CANONICAL_SCHEMA_ACL),),
+        "extensions": tuple(
+            (row[0], row[1], _CANONICAL_SCHEMA_OWNER) if len(row) == 3 and row[2] == owner else row
+            for row in catalog["extensions"]
+        ),
+        "memberships": tuple(
+            (_CANONICAL_SCHEMA_OWNER, row[1], row[2]) if len(row) == 3 and row[0] == owner else row
+            for row in catalog["memberships"]
+        ),
+        "relations": tuple(
+            (
+                *row[:2],
+                _CANONICAL_SCHEMA_OWNER,
+                *row[3:7],
+                row[7].replace(owner, _CANONICAL_SCHEMA_OWNER)
+                if isinstance(row[7], str)
+                else row[7],
+                row[8],
+            )
+            if len(row) == 9 and row[2] == owner
+            else row
+            for row in catalog["relations"]
+        ),
+        "functions": tuple(
+            (*row[:2], _CANONICAL_SCHEMA_OWNER, *row[3:])
+            if len(row) == 11 and row[2] == owner
+            else row
+            for row in catalog["functions"]
+        ),
+    }
 
 
 def _reject_constant(value: str) -> None:
@@ -293,6 +367,7 @@ __all__ = (
     "VECTOR_DIMENSION",
     "catalog_ddl_digest",
     "catalog_from_json_text",
+    "normalize_catalog_bootstrap_owner",
     "catalog_snapshot_select_sql",
     "catalog_snapshot_sql",
 )

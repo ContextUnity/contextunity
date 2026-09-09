@@ -7,6 +7,7 @@ from .cell_search import CellSearchHandlersMixin
 from .cell_write import CellWriteHandlersMixin
 from .commerce import CommerceHandlersMixin
 from .embedding import EmbeddingHandlersMixin
+from .engrams import EngramHandlersMixin
 from .memory import MemoryHandlersMixin
 from .outcomes import OutcomeObservationHandlersMixin
 from .synapses import SynapseHandlersMixin
@@ -26,4 +27,5 @@ __all__ = [
     "UdbHandlersMixin",
     "CommerceHandlersMixin",
     "EmbeddingHandlersMixin",
+    "EngramHandlersMixin",
 ]

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 from typing import TYPE_CHECKING
-from uuid import UUID
 
 from contextunity.core.cell_source import (
     CellSourceResult,
@@ -18,10 +17,15 @@ from contextunity.brain.core.exceptions import (
     StaleSourceRevisionError,
 )
 from contextunity.brain.source_lifecycle import source_identity_hash
-from contextunity.brain.storage.source_purge_receipts import receipt_payloads_contain_cell_ids
+from contextunity.brain.storage.source_purge_receipts import (
+    canonical_receipt_contains_cell_ids,
+    receipt_payloads_contain_cell_ids,
+)
 
-from .helpers import fetch_all, fetch_all_raw
+from ._cell_edges_common import acquire_mutation_locks
+from .helpers import PgConnection, fetch_all, fetch_all_raw
 from .source_lifecycle_common import lock_source_lifecycle
+from .source_lifecycle_purge_inventory import inventory_engram_dependencies
 from .source_lifecycle_purge_write import purge_source_rows
 
 if TYPE_CHECKING:
@@ -38,9 +42,63 @@ _EDGE_DEPENDENCY_CTE = """
         UNION SELECT revision.edge_id FROM cell_edge_revisions AS revision WHERE revision.tenant_id = %(tenant_id)s AND (
             revision.source_cell_id IN (SELECT id FROM source_cells) OR revision.target_cell_id IN (SELECT id FROM source_cells)
             OR EXISTS (SELECT 1 FROM jsonb_array_elements(revision.evidence_refs) AS evidence WHERE evidence->>'kind' = 'brain_cell' AND evidence->>'id' IN (SELECT id FROM source_cells))
+            OR (revision.review->'review_ref'->>'kind' = 'brain_cell' AND revision.review->'review_ref'->>'id' IN (SELECT id FROM source_cells))
         )
     )
 """
+
+
+def _materialization_limit(
+    *, max_dependency_rows: int, dependency_count: int, selected_count: int
+) -> int:
+    """Return the database-side remaining-capacity sentinel for one counted selection."""
+    return max_dependency_rows - dependency_count + selected_count + 1
+
+
+async def _receipt_dependents(
+    conn: PgConnection,
+    *,
+    tenant_id: str,
+    source_cell_ids: frozenset[str],
+    remaining_capacity: int,
+) -> tuple[list[str], list[str], int]:
+    """Return matching receipts after bounding all tenant receipt materialization."""
+    original_capacity = remaining_capacity
+    params = {"tenant_id": tenant_id, "limit": remaining_capacity + 1}
+    command_rows = await fetch_all_raw(
+        conn,
+        """SELECT command_id, canonical_payload_bytes, result_payload FROM cell_edge_commands
+           WHERE tenant_id = %(tenant_id)s ORDER BY command_id LIMIT %(limit)s""",
+        params,
+    )
+    if len(command_rows) > remaining_capacity:
+        raise BrainValidationError(message="Source purge exceeds the configured dependency bound")
+    remaining_capacity -= len(command_rows)
+    ingestion_rows = await fetch_all_raw(
+        conn,
+        """SELECT ingestion_id, result_payload FROM cell_edge_ingestions
+           WHERE tenant_id = %(tenant_id)s ORDER BY ingestion_id LIMIT %(limit)s""",
+        {**params, "limit": remaining_capacity + 1},
+    )
+    if len(ingestion_rows) > remaining_capacity:
+        raise BrainValidationError(message="Source purge exceeds the configured dependency bound")
+    try:
+        commands = [
+            str(row["command_id"])
+            for row in command_rows
+            if canonical_receipt_contains_cell_ids(
+                row.get("canonical_payload_bytes"), source_cell_ids
+            )
+            or receipt_payloads_contain_cell_ids((row.get("result_payload"),), source_cell_ids)
+        ]
+        ingestions = [
+            str(row["ingestion_id"])
+            for row in ingestion_rows
+            if receipt_payloads_contain_cell_ids((row.get("result_payload"),), source_cell_ids)
+        ]
+    except ValueError as exc:
+        raise SourceLifecycleStateError(message="Stored CellEdge purge receipt is invalid") from exc
+    return commands, ingestions, original_capacity - remaining_capacity + len(ingestion_rows)
 
 
 class SourceLifecyclePurgeMixin(SourceLifecycleOperationBase):
@@ -149,52 +207,151 @@ class SourceLifecyclePurgeMixin(SourceLifecycleOperationBase):
                 raise SourceLifecycleStateError(
                     message="Stored purge dependency inventory is invalid"
                 )
+            if dependency_count > max_dependency_rows:
+                raise BrainValidationError(
+                    message="Source purge exceeds the configured dependency bound"
+                )
+            source_cell_count_rows = await fetch_all(
+                conn,
+                """SELECT COUNT(*)::integer AS dependency_count FROM cells
+                   WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s""",
+                {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            source_cell_count = source_cell_count_rows[0].get("dependency_count")
+            if not isinstance(source_cell_count, int):
+                raise SourceLifecycleStateError(
+                    message="Stored purge dependency inventory is invalid"
+                )
             cell_rows = await fetch_all(
                 conn,
-                "SELECT id FROM cells WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s",
-                {"tenant_id": tenant_id, "source_id": source_id},
+                """SELECT id FROM cells WHERE tenant_id = %(tenant_id)s AND source_id = %(source_id)s
+                   ORDER BY id LIMIT %(limit)s""",
+                {
+                    "tenant_id": tenant_id,
+                    "source_id": source_id,
+                    "limit": _materialization_limit(
+                        max_dependency_rows=max_dependency_rows,
+                        dependency_count=dependency_count,
+                        selected_count=source_cell_count,
+                    ),
+                },
             )
             source_cell_ids = frozenset(
                 str(row.get("id")) for row in cell_rows if isinstance(row.get("id"), str)
             )
-            graph_rows = await fetch_all_raw(
+            graph_cell_count_rows = await fetch_all(
                 conn,
-                """
-                SELECT graph_cell.cell_id, graph_edge.edge_id FROM graph_enrichment_batches batch
-                LEFT JOIN graph_enrichment_batch_cells graph_cell ON graph_cell.batch_id = batch.batch_id
-                LEFT JOIN graph_enrichment_batch_edges graph_edge ON graph_edge.batch_id = batch.batch_id
-                WHERE batch.tenant_id = %(tenant_id)s AND batch.source_id = %(source_id)s
-                """,
+                """SELECT COUNT(DISTINCT graph_cell.cell_id)::integer AS dependency_count
+                   FROM graph_enrichment_batch_cells graph_cell
+                   JOIN graph_enrichment_batches batch ON batch.batch_id = graph_cell.batch_id
+                   WHERE batch.tenant_id = %(tenant_id)s AND batch.source_id = %(source_id)s""",
                 {"tenant_id": tenant_id, "source_id": source_id},
             )
+            graph_cell_count = graph_cell_count_rows[0].get("dependency_count")
+            if not isinstance(graph_cell_count, int):
+                raise SourceLifecycleStateError(
+                    message="Stored purge dependency inventory is invalid"
+                )
+            graph_cell_rows = await fetch_all_raw(
+                conn,
+                """
+                SELECT DISTINCT graph_cell.cell_id FROM graph_enrichment_batch_cells graph_cell
+                JOIN graph_enrichment_batches batch ON batch.batch_id = graph_cell.batch_id
+                WHERE batch.tenant_id = %(tenant_id)s AND batch.source_id = %(source_id)s
+                ORDER BY graph_cell.cell_id LIMIT %(limit)s
+                """,
+                {
+                    "tenant_id": tenant_id,
+                    "source_id": source_id,
+                    "limit": _materialization_limit(
+                        max_dependency_rows=max_dependency_rows,
+                        dependency_count=dependency_count,
+                        selected_count=graph_cell_count,
+                    ),
+                },
+            )
+            graph_edge_count_rows = await fetch_all(
+                conn,
+                """SELECT COUNT(DISTINCT graph_edge.edge_id)::integer AS dependency_count
+                   FROM graph_enrichment_batch_edges graph_edge
+                   JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id
+                   WHERE batch.tenant_id = %(tenant_id)s AND batch.source_id = %(source_id)s""",
+                {"tenant_id": tenant_id, "source_id": source_id},
+            )
+            graph_edge_count = graph_edge_count_rows[0].get("dependency_count")
+            if not isinstance(graph_edge_count, int):
+                raise SourceLifecycleStateError(
+                    message="Stored purge dependency inventory is invalid"
+                )
+            graph_edge_rows = await fetch_all_raw(
+                conn,
+                """
+                SELECT DISTINCT graph_edge.edge_id::text AS edge_id FROM graph_enrichment_batch_edges graph_edge
+                JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id
+                WHERE batch.tenant_id = %(tenant_id)s AND batch.source_id = %(source_id)s
+                ORDER BY edge_id LIMIT %(limit)s
+                """,
+                {
+                    "tenant_id": tenant_id,
+                    "source_id": source_id,
+                    "limit": _materialization_limit(
+                        max_dependency_rows=max_dependency_rows,
+                        dependency_count=dependency_count,
+                        selected_count=graph_edge_count,
+                    ),
+                },
+            )
             graph_cell_ids = frozenset(
-                str(row["cell_id"]) for row in graph_rows if isinstance(row.get("cell_id"), str)
+                cell_id for row in graph_cell_rows if isinstance(cell_id := row.get("cell_id"), str)
             )
             graph_edge_ids = frozenset(
-                str(row["edge_id"]) for row in graph_rows if isinstance(row.get("edge_id"), UUID)
+                edge_id for row in graph_edge_rows if isinstance(edge_id := row.get("edge_id"), str)
             )
-            command_rows = await fetch_all_raw(
+            edge_command_ids, edge_ingestion_ids, receipt_row_count = await _receipt_dependents(
                 conn,
-                "SELECT command_id, canonical_payload_bytes, result_payload FROM cell_edge_commands WHERE tenant_id = %(tenant_id)s",
-                {"tenant_id": tenant_id},
+                tenant_id=tenant_id,
+                source_cell_ids=source_cell_ids,
+                remaining_capacity=max_dependency_rows - dependency_count,
             )
-            edge_command_ids = [
-                str(row.get("command_id"))
-                for row in command_rows
-                if receipt_payloads_contain_cell_ids(
-                    (row.get("canonical_payload_bytes"), row.get("result_payload")), source_cell_ids
+            remaining_capacity = max_dependency_rows - dependency_count - receipt_row_count
+            (
+                doomed_engrams,
+                pre_lock_engram_inventory_count,
+                unsupported_engram_evidence,
+            ) = await inventory_engram_dependencies(
+                conn,
+                tenant_id=tenant_id,
+                source_id=source_id,
+                max_dependency_rows=remaining_capacity,
+            )
+            if unsupported_engram_evidence:
+                raise SourceLifecycleStateError(
+                    message="Engram purge dependency reconciliation is invalid"
                 )
-            ]
-            ingestion_rows = await fetch_all_raw(
+            await acquire_mutation_locks(
                 conn,
-                "SELECT ingestion_id, result_payload FROM cell_edge_ingestions WHERE tenant_id = %(tenant_id)s",
-                {"tenant_id": tenant_id},
+                {f"engram-aggregate:{tenant_id}:{engram_id}" for engram_id in doomed_engrams},
             )
-            edge_ingestion_ids = [
-                str(row.get("ingestion_id"))
-                for row in ingestion_rows
-                if receipt_payloads_contain_cell_ids((row.get("result_payload"),), source_cell_ids)
-            ]
+            remaining_capacity = (
+                max_dependency_rows
+                - dependency_count
+                - receipt_row_count
+                - pre_lock_engram_inventory_count
+            )
+            (
+                doomed_engrams,
+                post_lock_engram_inventory_count,
+                unsupported_engram_evidence,
+            ) = await inventory_engram_dependencies(
+                conn,
+                tenant_id=tenant_id,
+                source_id=source_id,
+                max_dependency_rows=remaining_capacity,
+            )
+            if unsupported_engram_evidence:
+                raise SourceLifecycleStateError(
+                    message="Engram purge dependency reconciliation is invalid"
+                )
             edge_rows = await fetch_all(
                 conn,
                 _EDGE_DEPENDENCY_CTE
@@ -210,7 +367,11 @@ class SourceLifecyclePurgeMixin(SourceLifecycleOperationBase):
                     message="Stored CellEdge purge dependency inventory is invalid"
                 )
             if (
-                dependency_count + len(edge_command_ids) + len(edge_ingestion_ids) + edge_count
+                dependency_count
+                + receipt_row_count
+                + edge_count
+                + pre_lock_engram_inventory_count
+                + post_lock_engram_inventory_count
                 > max_dependency_rows
             ):
                 raise BrainValidationError(
@@ -224,6 +385,7 @@ class SourceLifecyclePurgeMixin(SourceLifecycleOperationBase):
                 graph_edge_ids=graph_edge_ids,
                 edge_command_ids=edge_command_ids,
                 edge_ingestion_ids=edge_ingestion_ids,
+                doomed_engrams=doomed_engrams,
             )
             return CellSourceResult(
                 outcome="purged",

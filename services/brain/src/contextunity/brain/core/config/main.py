@@ -1,5 +1,6 @@
 """Main configuration class that combines all config modules."""
 
+from pathlib import Path
 from typing import ClassVar, Literal
 
 from contextunity.core.cell_edges import (
@@ -13,8 +14,12 @@ from contextunity.core.cell_source import (
     CELL_SOURCE_MAX_REVISION_BYTES,
 )
 from contextunity.core.config import ServiceConfig, ServiceConfigRegistry
+from contextunity.core.config.env import read_credential
+from contextunity.core.config.loader import load_config_file, read_service_file
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSettings
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from contextunity.core.types import ConfigMapping, is_json_dict
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from .models import ModelsConfig
 from .providers import (
@@ -142,6 +147,61 @@ class CellEdgesConfig(BaseModel):
         return self
 
 
+class EngramsConfig(BaseModel):
+    """Operator gate and versioned policy for curated Markdown Engrams."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    policy_version: Literal["contextunity.engram-curation/v1"] = "contextunity.engram-curation/v1"
+
+
+_ENGRAMS_ENV_KEY = "BRAIN_ENGRAMS_ENABLED"
+_ENGRAMS_CREDENTIAL_NAME = _ENGRAMS_ENV_KEY.lower()
+_BOOL_ADAPTER = TypeAdapter(bool)
+
+
+def _read_brain_config_data(config_path: str | None) -> ConfigMapping:
+    """Read the Brain config through the factory's existing file resolution."""
+    if config_path:
+        return load_config_file(Path(config_path))
+    return read_service_file("brain")
+
+
+def _read_yaml_engram_gate(config_path: str | None) -> bool | None:
+    """Return the explicit YAML Engram gate, preserving absent as unset."""
+    file_data = _read_brain_config_data(config_path)
+    if "engrams" not in file_data:
+        return None
+
+    engrams = file_data["engrams"]
+    if not is_json_dict(engrams):
+        raise ConfigurationError(
+            "brain engrams configuration must be a mapping",
+            code="CONFIGURATION_ERROR",
+        )
+    if "enabled" not in engrams:
+        return None
+    return _BOOL_ADAPTER.validate_python(engrams["enabled"])
+
+
+def _read_env_engram_gate() -> bool | None:
+    """Return the factory-resolved credential or environment Engram gate."""
+    value = read_credential(_ENGRAMS_CREDENTIAL_NAME)
+    return _BOOL_ADAPTER.validate_python(value) if value else None
+
+
+def _validate_engram_gate_sources(config_path: str | None) -> None:
+    """Reject contradictory C0 Engram sources before generic config merging."""
+    yaml_enabled = _read_yaml_engram_gate(config_path)
+    env_enabled = _read_env_engram_gate()
+    if yaml_enabled is not None and env_enabled is not None and yaml_enabled != env_enabled:
+        raise ConfigurationError(
+            "brain engrams.enabled conflicts with BRAIN_ENGRAMS_ENABLED",
+            code="CONFIGURATION_ERROR",
+        )
+
+
 class GraphEnrichmentConfig(BaseModel):
     """C0 operator policy for private revision-bound graph enrichment only."""
 
@@ -191,6 +251,7 @@ class BrainConfig(ServiceConfig):
     search_cells: SearchCellsConfig = Field(default_factory=SearchCellsConfig)
     source_lifecycle: SourceLifecycleConfig = Field(default_factory=SourceLifecycleConfig)
     cell_edges: CellEdgesConfig = Field(default_factory=CellEdgesConfig)
+    engrams: EngramsConfig = Field(default_factory=EngramsConfig)
     graph_enrichment: GraphEnrichmentConfig = Field(default_factory=GraphEnrichmentConfig)
 
     @model_validator(mode="after")
@@ -271,15 +332,18 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "CU_BRAIN_SOURCE_PURGE_ENABLED": "source_lifecycle.purge_enabled",
         "CU_BRAIN_SOURCE_PURGE_MAX_DEPENDENCY_ROWS": "source_lifecycle.max_dependency_rows",
         "BRAIN_CELL_EDGES_ENABLED": "cell_edges.enabled",
+        "BRAIN_ENGRAMS_ENABLED": "engrams.enabled",
         "CU_BRAIN_CELL_EDGES_MAX_ENTRYPOINTS": "cell_edges.max_entrypoints",
     }
 
-    return load_service_config(
+    config = load_service_config(
         BrainConfig,
         "brain",
         env_mappings=env_mappings,
         config_path=config_path,
     )
+    _validate_engram_gate_sources(config_path)
+    return config
 
 
 _registry = ServiceConfigRegistry(load_config)

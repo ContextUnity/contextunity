@@ -25,9 +25,18 @@ from ._source_lifecycle_purge_dependencies import (
     base_dependency_count,
     delete_source_dependents,
     edge_dependency_count,
+    has_unsupported_engram_evidence,
     has_vector_table,
     receipt_dependents,
 )
+from .engram_dependency_reconciliation import inventory_reconciled_engram_dependencies
+
+
+def _materialization_limit(
+    *, max_dependency_rows: int, dependency_count: int, selected_count: int
+) -> int:
+    """Return the database-side remaining-capacity sentinel for one counted selection."""
+    return max_dependency_rows - dependency_count + selected_count + 1
 
 
 class SourceLifecyclePurgeMixin(SourceLifecycleCommonMixin):
@@ -83,31 +92,104 @@ class SourceLifecyclePurgeMixin(SourceLifecycleCommonMixin):
             if prior is None:
                 raise StaleSourceRevisionError()
             dependency_count = base_dependency_count(cursor, tenant_id, source_id)
+            if dependency_count > max_dependency_rows:
+                raise BrainValidationError(
+                    message="Source purge exceeds the configured dependency bound"
+                )
+            source_cell_count = int(
+                cursor.execute(
+                    "SELECT COUNT(*) AS dependency_count FROM cells WHERE tenant_id = ? AND source_id = ?",
+                    (tenant_id, source_id),
+                ).fetchone()["dependency_count"]
+            )
             source_cell_ids = frozenset(
                 str(row["id"])
                 for row in cursor.execute(
-                    "SELECT id FROM cells WHERE tenant_id = ? AND source_id = ?",
-                    (tenant_id, source_id),
+                    "SELECT id FROM cells WHERE tenant_id = ? AND source_id = ? ORDER BY id LIMIT ?",
+                    (
+                        tenant_id,
+                        source_id,
+                        _materialization_limit(
+                            max_dependency_rows=max_dependency_rows,
+                            dependency_count=dependency_count,
+                            selected_count=source_cell_count,
+                        ),
+                    ),
                 ).fetchall()
             )
-            graph_rows = cursor.execute(
-                """SELECT graph_cell.cell_id, graph_edge.edge_id FROM graph_enrichment_batches batch
-                LEFT JOIN graph_enrichment_batch_cells graph_cell ON graph_cell.batch_id = batch.batch_id
-                LEFT JOIN graph_enrichment_batch_edges graph_edge ON graph_edge.batch_id = batch.batch_id
-                WHERE batch.tenant_id = ? AND batch.source_id = ?""",
-                (tenant_id, source_id),
+            graph_cell_count = int(
+                cursor.execute(
+                    """SELECT COUNT(DISTINCT graph_cell.cell_id) AS dependency_count
+                    FROM graph_enrichment_batch_cells graph_cell
+                    JOIN graph_enrichment_batches batch ON batch.batch_id = graph_cell.batch_id
+                    WHERE batch.tenant_id = ? AND batch.source_id = ?""",
+                    (tenant_id, source_id),
+                ).fetchone()["dependency_count"]
+            )
+            graph_cell_rows = cursor.execute(
+                """SELECT DISTINCT graph_cell.cell_id FROM graph_enrichment_batch_cells graph_cell
+                JOIN graph_enrichment_batches batch ON batch.batch_id = graph_cell.batch_id
+                WHERE batch.tenant_id = ? AND batch.source_id = ? ORDER BY graph_cell.cell_id LIMIT ?""",
+                (
+                    tenant_id,
+                    source_id,
+                    _materialization_limit(
+                        max_dependency_rows=max_dependency_rows,
+                        dependency_count=dependency_count,
+                        selected_count=graph_cell_count,
+                    ),
+                ),
             ).fetchall()
-            graph_cell_ids = frozenset(
-                str(row["cell_id"]) for row in graph_rows if row["cell_id"] is not None
+            graph_edge_count = int(
+                cursor.execute(
+                    """SELECT COUNT(DISTINCT graph_edge.edge_id) AS dependency_count
+                    FROM graph_enrichment_batch_edges graph_edge
+                    JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id
+                    WHERE batch.tenant_id = ? AND batch.source_id = ?""",
+                    (tenant_id, source_id),
+                ).fetchone()["dependency_count"]
             )
-            graph_edge_ids = frozenset(
-                str(row["edge_id"]) for row in graph_rows if row["edge_id"] is not None
+            graph_edge_rows = cursor.execute(
+                """SELECT DISTINCT graph_edge.edge_id FROM graph_enrichment_batch_edges graph_edge
+                JOIN graph_enrichment_batches batch ON batch.batch_id = graph_edge.batch_id
+                WHERE batch.tenant_id = ? AND batch.source_id = ? ORDER BY graph_edge.edge_id LIMIT ?""",
+                (
+                    tenant_id,
+                    source_id,
+                    _materialization_limit(
+                        max_dependency_rows=max_dependency_rows,
+                        dependency_count=dependency_count,
+                        selected_count=graph_edge_count,
+                    ),
+                ),
+            ).fetchall()
+            graph_cell_ids = frozenset(str(row["cell_id"]) for row in graph_cell_rows)
+            graph_edge_ids = frozenset(str(row["edge_id"]) for row in graph_edge_rows)
+            edge_command_ids, edge_ingestion_ids, receipt_row_count = receipt_dependents(
+                cursor,
+                tenant_id,
+                source_cell_ids,
+                max_dependency_rows - dependency_count,
             )
-            edge_command_ids, edge_ingestion_ids = receipt_dependents(
-                cursor, tenant_id, source_cell_ids
+            remaining_capacity = max_dependency_rows - dependency_count - receipt_row_count
+            unsupported_engram_evidence, engram_evidence_audit_count = (
+                has_unsupported_engram_evidence(cursor, tenant_id, remaining_capacity)
             )
-            dependency_count += len(edge_command_ids) + len(edge_ingestion_ids)
+            if unsupported_engram_evidence:
+                raise SourceLifecycleStateError(
+                    message="Engram purge dependency reconciliation is invalid"
+                )
+            remaining_capacity -= engram_evidence_audit_count
+            doomed_engrams, engram_dependency_count = inventory_reconciled_engram_dependencies(
+                cursor,
+                tenant_id=tenant_id,
+                source_id=source_id,
+                max_dependency_rows=remaining_capacity,
+            )
+            dependency_count += receipt_row_count
+            dependency_count += engram_evidence_audit_count
             dependency_count += edge_dependency_count(cursor, tenant_id, source_id)
+            dependency_count += engram_dependency_count
             vector_cell_ids = source_cell_ids | graph_cell_ids
             if has_vector_table(cursor) and vector_cell_ids:
                 placeholders = ", ".join("?" for _ in vector_cell_ids)
@@ -130,6 +212,7 @@ class SourceLifecyclePurgeMixin(SourceLifecycleCommonMixin):
                 vector_cell_ids,
                 edge_command_ids,
                 edge_ingestion_ids,
+                doomed_engrams,
             )
             cursor.execute("DROP TRIGGER IF EXISTS cell_source_revision_cells_no_delete")
             cursor.execute("DROP TRIGGER IF EXISTS cell_source_revisions_no_delete")

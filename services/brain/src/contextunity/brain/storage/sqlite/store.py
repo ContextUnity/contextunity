@@ -22,6 +22,8 @@ from .cells import CellsMixin
 from .connection import SqliteConnectionMixin
 from .conversation_history import ConversationHistoryMixin
 from .embedding_jobs import EmbeddingJobsMixin
+from .engram_proposals import EngramProposalsMixin
+from .engram_transitions import EngramTransitionsMixin
 from .graph_enrichment import DocumentGraphStorageMixin
 from .outcomes import OutcomeObservationsMixin
 from .schema import (
@@ -43,6 +45,8 @@ logger = get_contextunit_logger(__name__)
 
 
 class SqliteBrainStore(
+    EngramTransitionsMixin,
+    EngramProposalsMixin,
     DocumentGraphStorageMixin,
     CellEdgesMixin,
     SourceLifecycleMixin,

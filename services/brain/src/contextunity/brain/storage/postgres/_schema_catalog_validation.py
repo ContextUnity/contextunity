@@ -9,6 +9,7 @@ from ._schema_catalog_snapshot import (
     catalog_ddl_digest,
     catalog_from_json_text,
     catalog_snapshot_select_sql,
+    normalize_catalog_bootstrap_owner,
 )
 from ._schema_v1_catalog_artifact import CATALOG_ARTIFACT
 
@@ -72,10 +73,12 @@ def validate_catalog_snapshot(
 ) -> None:
     """Reject any catalog difference without mutating the connected database."""
     _verify_artifact_provenance(vector_dimension=vector_dimension)
-    actual = catalog_from_json_text(
-        snapshot,
-        require_canonical_extension_versions=False,
-        schema_name=schema_name,
+    actual = normalize_catalog_bootstrap_owner(
+        catalog_from_json_text(
+            snapshot,
+            require_canonical_extension_versions=False,
+            schema_name=schema_name,
+        )
     )
     for catalog_name, expected_rows in CATALOG_ARTIFACT.catalog.items():
         actual_rows = actual[catalog_name]

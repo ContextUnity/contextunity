@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from contextunity.core.cell_edges import CellGraphTraversal, TraverseCellGraphInput
+from contextunity.core.engrams import EngramRecord
 from contextunity.core.parsing import json_loads
 from contextunity.core.sdk.conversation import (
     ConversationAppendReceipt,
@@ -12,7 +13,7 @@ from contextunity.core.sdk.conversation import (
     conversation_source_hash,
 )
 from contextunity.core.sdk.responses import SynapseRecord
-from contextunity.core.search_cells import SearchCellsResult
+from contextunity.core.search_cells import SearchCellsResult, SearchScope
 from contextunity.core.tokens import ContextToken
 from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
 from contextunity.core.udb import DebugCase, DebugCaseQuery, FaultOccurrence, RecoveryEvidence
@@ -140,6 +141,10 @@ class RecordingBrainClient(BrainClientProtocol):
     async def get_cell(self, **kwargs: object) -> ContextUnitPayload | None:
         del kwargs
         return None
+
+    async def get_engram(self, *, engram_id: str, scope: SearchScope) -> EngramRecord | None:
+        del engram_id, scope
+        raise AssertionError("Engram reads are outside the auto-extract test seam")
 
     async def write_blackboard(self, **kwargs: object) -> ContextUnitPayload:
         del kwargs

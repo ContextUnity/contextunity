@@ -42,7 +42,7 @@ class SourceLifecycleDeleteMixin(SourceLifecycleCommonMixin):
                 conn.commit()
                 return replay
             source = cursor.execute(
-                """SELECT source_id, current_revision_id, revision_number, state, owner_source_type
+                """SELECT source_id, current_revision_id, revision_number, state, redaction_status, owner_source_type
                    FROM cell_sources WHERE tenant_id = ? AND identity_hash = ?
                    AND current_revision_id = ?""",
                 (tenant_id, source_identity_hash(command), expected_revision_id),
@@ -58,7 +58,7 @@ class SourceLifecycleDeleteMixin(SourceLifecycleCommonMixin):
             source_id, revision_id = str(source["source_id"]), str(uuid.uuid4())
             revision_number = int(source["revision_number"]) + 1
             prior = cursor.execute(
-                """SELECT normalization_profile_id, normalization_profile_version,
+                """SELECT normalization_profile_id, normalization_profile_version, redaction_status,
                    resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest
                    FROM cell_source_revisions WHERE tenant_id = ? AND revision_id = ?""",
                 (tenant_id, expected_revision_id),
@@ -69,9 +69,9 @@ class SourceLifecycleDeleteMixin(SourceLifecycleCommonMixin):
                 """INSERT INTO cell_source_revisions (revision_id, source_id, tenant_id,
                    revision_number, operation_id, command_hash, operation_kind,
                    normalization_profile_id, normalization_profile_version, producer_source_type,
-                   resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest,
+                   redaction_status, resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest,
                    manifest_hash, applied_outcome, result_state, parent_revision_id,
-                   record_count, embedding_jobs_queued) VALUES (?, ?, ?, ?, ?, ?, 'delete', ?, ?, ?, ?, ?, ?, ?,
+                   record_count, embedding_jobs_queued) VALUES (?, ?, ?, ?, ?, ?, 'delete', ?, ?, ?, ?, ?, ?, ?, ?,
                    'deleted', 'deleted', ?, 0, 0)""",
                 (
                     revision_id,
@@ -83,6 +83,7 @@ class SourceLifecycleDeleteMixin(SourceLifecycleCommonMixin):
                     prior["normalization_profile_id"],
                     prior["normalization_profile_version"],
                     producer_source_type,
+                    source["redaction_status"],
                     prior["resolved_adapter_name"],
                     prior["resolved_adapter_version"],
                     prior["resolved_adapter_digest"],

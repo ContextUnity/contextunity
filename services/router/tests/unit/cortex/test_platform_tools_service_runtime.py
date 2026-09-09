@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from hashlib import sha256
+from uuid import uuid4
 
 import pytest
 from contextunity.core import sdk as core_sdk
@@ -11,7 +13,19 @@ from contextunity.core.authz.context import (
     reset_auth_context,
     set_auth_context,
 )
+from contextunity.core.engram_cache import engram_cache_key
+from contextunity.core.engrams import (
+    EngramDependencyReceipt,
+    EngramEligibilityDecision,
+    EngramEvidenceUuidRef,
+    EngramGovernanceState,
+    EngramKind,
+    EngramMaterializationState,
+    EngramProvenanceReceipt,
+    EngramRecord,
+)
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
+from contextunity.core.search_cells import SearchScope
 from contextunity.core.tokens import ContextToken, ProjectBound
 from contextunity.core.types import JsonDict
 
@@ -26,6 +40,7 @@ from .platform_tools_service_runtime_support import PlatformSdkBoundary
 def public_platform_sdk(monkeypatch: pytest.MonkeyPatch) -> PlatformSdkBoundary:
     """Compose registered tools through the public external SDK constructors."""
     boundary = PlatformSdkBoundary()
+    monkeypatch.setattr(core_sdk, "BrainClient", boundary.brain_client)
     monkeypatch.setattr(core_sdk, "WorkerClient", boundary.worker_client)
     monkeypatch.setattr(core_sdk, "ShieldClient", boundary.shield_client)
     return boundary
@@ -112,6 +127,63 @@ def assert_attenuated_service_token(token: ContextToken, tenant_id: str) -> None
     assert not token.has_permission("shield:scan")
 
 
+def _engram_record() -> EngramRecord:
+    linked_cell_id = uuid4()
+    evidence_id = uuid4()
+    content_hash = sha256(b"# Authorized runbook").hexdigest()
+    source_hash = "b" * 64
+    dependency = EngramDependencyReceipt(
+        cell_id=linked_cell_id,
+        content_hash="sha256:" + content_hash,
+        source_id=evidence_id,
+        source_revision_id=uuid4(),
+        manifest_hash="sha256:" + source_hash,
+        scope_path="system",
+        visibility="tenant",
+        owner_user_id="test-user",
+    )
+    provenance = EngramProvenanceReceipt(
+        source_hash=source_hash,
+        dependency_hash=source_hash,
+        dependency_ids=(str(linked_cell_id),),
+        dependencies=(dependency,),
+        scope=SearchScope(mode="exact", path="system"),
+        visibility="tenant",
+    )
+    return EngramRecord(
+        engram_id=uuid4(),
+        revision=1,
+        kind=EngramKind("runbook"),
+        markdown="# Authorized runbook",
+        content_hash=content_hash,
+        source_hash=source_hash,
+        materialization_state=EngramMaterializationState("active"),
+        governance_state=EngramGovernanceState("provisional"),
+        eligibility=EngramEligibilityDecision(
+            eligible=True, reason="approved", policy_version="test-policy"
+        ),
+        submitted_confidence=0.8,
+        effective_confidence=0.5,
+        cap_policy_version="test-cap-policy",
+        scope_path="system",
+        visibility="tenant",
+        cache_key=engram_cache_key(
+            content_hash=content_hash,
+            source_hash=source_hash,
+            scope=provenance.scope,
+            visibility="tenant",
+            source_visibility="tenant",
+            redaction_status="not_redacted",
+            source_type="manual",
+            reviewer_state="not_required",
+        ),
+        cache_scope=provenance.scope,
+        linked_cell_ids=(linked_cell_id,),
+        evidence_refs=(EngramEvidenceUuidRef(kind="brain_cell", id=evidence_id),),
+        provenance=provenance,
+    )
+
+
 @pytest.mark.asyncio
 async def test_registered_worker_start_preserves_request_response_and_token_tenant(
     public_platform_sdk: PlatformSdkBoundary,
@@ -139,6 +211,31 @@ async def test_registered_worker_start_preserves_request_response_and_token_tena
             "provenance": ["router:platform_tool:worker_start_workflow"],
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_registered_brain_get_engram_preserves_token_and_returns_ordinary_result(
+    public_platform_sdk: PlatformSdkBoundary,
+) -> None:
+    record = _engram_record()
+    public_platform_sdk.brain_response = record
+    caller_token = platform_token("brain:read")
+    engram_id = str(uuid4())
+
+    result = await registered_node(
+        "brain_get_engram",
+        {"engram_id": engram_id, "scope": {"mode": "exact", "path": "system"}},
+    )(platform_state(token=caller_token), {})
+
+    expected_record = record.model_dump(mode="json")
+    assert result["final_output"] == expected_record
+    assert result["intermediate_results"] == {"brain_get_engram": expected_record}
+    assert result["_last_node"] == "brain_get_engram"
+    assert public_platform_sdk.brain_tenants == ["token-tenant"]
+    assert public_platform_sdk.brain_tokens == [caller_token]
+    assert public_platform_sdk.brain_get_ids == [engram_id]
+    assert public_platform_sdk.brain_get_scopes == [SearchScope(mode="exact", path="system")]
+    assert "memory" not in result
 
 
 @pytest.mark.asyncio

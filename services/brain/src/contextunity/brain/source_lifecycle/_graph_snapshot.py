@@ -80,14 +80,19 @@ def accepted_revision_snapshot(
             source_revision_id=UUID(revision_id),
             source_owner_user_id=command.subject.user_id,
             source_visibility=command.visibility,
+            redaction_status=command.redaction_status,
             scope_path=scope_path,
             manifest_digest=manifest_hash,
             members=tuple(
                 SnapshotMember(
                     ordinal=ordinal,
                     record_key=record.record_key,
-                    content=record.search_text,
-                    content_hash=sha256(record.search_text.encode("utf-8")).hexdigest(),
+                    content="" if command.redaction_status == "redacted" else record.search_text,
+                    content_hash=sha256(
+                        (
+                            "" if command.redaction_status == "redacted" else record.search_text
+                        ).encode("utf-8")
+                    ).hexdigest(),
                     manifest_cell_id=UUID(cell_id),
                     title=record_title(record=record),
                     reference_label=label,

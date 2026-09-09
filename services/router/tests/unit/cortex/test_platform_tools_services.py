@@ -22,6 +22,7 @@ _BINDINGS_BY_CATEGORY: dict[str, dict[str, tuple[tuple[str, ...], str] | None]] 
     "brain": {
         "brain_search": (("brain:read",), "brain"),
         "brain_memory_read": (("memory:read",), "brain"),
+        "brain_get_engram": (("brain:read",), "brain"),
         "brain_memory_write": (("memory:write",), "brain"),
         "brain_blackboard_write": (("memory:write",), "brain"),
         "brain_blackboard_read": (("memory:read",), "brain"),
@@ -79,7 +80,7 @@ def test_all_bindings_registered(monkeypatch: pytest.MonkeyPatch) -> None:
             assert bindings.isdisjoint(other_bindings)
     for _, bindings in category_bindings:
         expected_universe.update(bindings)
-    assert len(expected_universe) == 39
+    assert len(expected_universe) == 40
 
     fresh_registry = PlatformToolRegistry()
     register_all_platform_tools(fresh_registry)

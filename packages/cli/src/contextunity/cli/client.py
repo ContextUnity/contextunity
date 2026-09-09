@@ -115,4 +115,22 @@ class CLIClient:
         raise NotImplementedError("CLIClient.forge() is not implemented yet — use `brain()` for admin RPCs.")
 
 
-__all__ = ["CLIClient"]
+def create_cli_client(
+    *,
+    profile: str | None = None,
+    tenant: str | None = None,
+    url: str | None = None,
+    router_url: str | None = None,
+    token: str | None = None,
+) -> CLIClient:
+    """Construct the public CLI client at a command composition boundary."""
+    return CLIClient(
+        profile=profile,
+        tenant=tenant,
+        url=url,
+        router_url=router_url,
+        token=token,
+    )
+
+
+__all__ = ["CLIClient", "create_cli_client"]

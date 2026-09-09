@@ -10,7 +10,7 @@ from uuid import UUID
 from contextunity.core.sdk.execution_trace_artifacts import ExecutionTraceArtifactRef
 from contextunity.core.sdk.types import StrictPayloadModel
 from contextunity.core.search_cells import CellKind, CellVisibility, ScopePath, SearchScope, SourceType
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 CELL_EDGE_FORMAT_VERSION = "contextunity.celledge/v1"
 CELL_EDGE_MAX_ENTRYPOINTS = 1_000
@@ -64,6 +64,8 @@ class CellEdgeFaultCode(str, Enum):
 class UuidCellEdgeEvidenceRef(StrictPayloadModel):
     """Evidence reference whose owner has one tenant-local UUID."""
 
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
     kind: Literal[
         "brain_cell",
         "brain_synapse",
@@ -76,6 +78,8 @@ class UuidCellEdgeEvidenceRef(StrictPayloadModel):
 
 class ExecutionTraceArtifactCellEdgeEvidenceRef(StrictPayloadModel):
     """Raw-content-free trace artifact evidence reference."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     kind: Literal["execution_trace_artifact"]
     artifact_ref: ExecutionTraceArtifactRef
@@ -197,6 +201,8 @@ class CellEdgeRevisionContent(StrictPayloadModel):
 
 
 class CellEdgeRevisionRef(StrictPayloadModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
     kind: Literal["cell_edge_revision"] = "cell_edge_revision"
     edge_id: UUID
     revision_id: UUID

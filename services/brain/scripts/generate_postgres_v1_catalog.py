@@ -17,6 +17,7 @@ from contextunity.brain.storage.postgres._schema_catalog_snapshot import (
     catalog_ddl_digest,
     catalog_from_json_text,
     catalog_snapshot_select_sql,
+    normalize_catalog_bootstrap_owner,
 )
 from contextunity.brain.storage.postgres.schema import (
     build_extension_sql,
@@ -38,7 +39,7 @@ def _snapshot(connection: Connection[tuple[str]]) -> Catalog:
     row = connection.execute(catalog_snapshot_select_sql().encode()).fetchone()
     if row is None:
         raise RuntimeError("PostgreSQL catalog snapshot query returned no JSON text")
-    return catalog_from_json_text(row[0])
+    return normalize_catalog_bootstrap_owner(catalog_from_json_text(row[0]))
 
 
 def _require_postgresql_16(connection: Connection[tuple[str]]) -> None:

@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+from contextunity.core.engrams import EngramRecord
 from contextunity.core.sdk.responses import SynapseRecord
+from contextunity.core.search_cells import SearchScope
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from contextunity.core.udb import DebugCase, DebugCaseQuery, FaultOccurrence, RecoveryEvidence
 
 
 class BrainSdkProtocolDefaults:
     """Fail-closed or empty behavior for unused public SDK protocol methods."""
+
+    async def get_engram(self, *, engram_id: str, scope: SearchScope) -> EngramRecord | None:
+        del engram_id, scope
+        return None
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
         del occurrence

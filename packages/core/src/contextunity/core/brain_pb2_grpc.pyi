@@ -92,6 +92,14 @@ class BrainServiceStub:
     Request payload is contextunity.cell-source-delete/v1.
     Response payload is contextunity.cell-source-result/v1.
     """
+    ProposeEngram: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """Canonical revisioned Markdown Engrams. Tenant, actor, project, scope,
+    visibility, lifecycle, and source hashes derive only from verified context.
+    Proposals create review-required drafts and cannot activate an Engram.
+    """
+    CurateEngram: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    GetEngram: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    QueryEngrams: _grpc.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     EnqueueCellEmbedding: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Durable asynchronous embedding enrichment. Payloads contain references
     and status only; Brain keeps cell text/provider calls internal.
@@ -381,6 +389,14 @@ class BrainServiceAsyncStub(BrainServiceStub):
     Request payload is contextunity.cell-source-delete/v1.
     Response payload is contextunity.cell-source-result/v1.
     """
+    ProposeEngram: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """Canonical revisioned Markdown Engrams. Tenant, actor, project, scope,
+    visibility, lifecycle, and source hashes derive only from verified context.
+    Proposals create review-required drafts and cannot activate an Engram.
+    """
+    CurateEngram: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    GetEngram: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    QueryEngrams: _aio.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     EnqueueCellEmbedding: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Durable asynchronous embedding enrichment. Payloads contain references
     and status only; Brain keeps cell text/provider calls internal.
@@ -718,6 +734,37 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         Response payload is contextunity.cell-source-result/v1.
         """
 
+    @_abc_1.abstractmethod
+    def ProposeEngram(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Canonical revisioned Markdown Engrams. Tenant, actor, project, scope,
+        visibility, lifecycle, and source hashes derive only from verified context.
+        Proposals create review-required drafts and cannot activate an Engram.
+        """
+
+    @_abc_1.abstractmethod
+    def CurateEngram(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
+    def GetEngram(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
+    def QueryEngrams(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[
+        _abc.Iterator[_contextunit_pb2.ContextUnit], _abc.AsyncIterator[_contextunit_pb2.ContextUnit]
+    ]: ...
     @_abc_1.abstractmethod
     def EnqueueCellEmbedding(
         self,

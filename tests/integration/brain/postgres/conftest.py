@@ -17,3 +17,11 @@ async def postgres_store(brain_test_dsn: str) -> AsyncGenerator[PostgresBrainSto
     schema = f"root_brain_integration_{uuid4().hex}"
     async with migrated_postgres_store(brain_test_dsn, schema) as store:
         yield store
+
+
+@pytest_asyncio.fixture
+async def concurrent_postgres_store(brain_test_dsn: str) -> AsyncGenerator[PostgresBrainStore]:
+    """Yield a migrated store with mutation holders, contenders, and an observer."""
+    schema = f"root_brain_integration_concurrent_{uuid4().hex}"
+    async with migrated_postgres_store(brain_test_dsn, schema, pool_max_size=4) as store:
+        yield store

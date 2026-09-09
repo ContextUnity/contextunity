@@ -3,20 +3,27 @@
 from __future__ import annotations
 
 import unicodedata
-from hashlib import sha256
 from pathlib import PurePosixPath
-from typing import Annotated, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Literal, Self
 from uuid import UUID
 
-from contextunity.core.parsing import json_dumps
-from contextunity.core.sdk.types import StrictPayloadModel
 from contextunity.core.search_cells import ScopePath
-from contextunity.core.types import (
-    ContextUnitPayload,
-    is_object_mapping,
-    is_object_sequence,
-)
-from pydantic import ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, field_validator, model_validator
+
+from .cell_source_base import CellSourcePayloadModel
+
+if TYPE_CHECKING:
+    from .cell_source_codecs import (
+        decode_cell_source_command,
+        decode_cell_source_command_from_contextunit,
+        decode_cell_source_result,
+        decode_cell_source_result_from_contextunit,
+        decode_delete_cell_source_command,
+        encode_cell_source_command,
+        encode_cell_source_result,
+        encode_delete_cell_source_command,
+    )
+    from .cell_source_results import CellSourceResult, DeleteCellSourceCommand
 
 CELL_SOURCE_COMMAND_SCHEMA = "contextunity.cell-source-command/v1"
 CELL_SOURCE_DELETE_SCHEMA = "contextunity.cell-source-delete/v1"
@@ -28,36 +35,10 @@ CELL_SOURCE_MAX_REVISION_BYTES = 10_000_000
 type CellSourceState = Literal["active", "deleted", "purged"]
 type CellSourceOutcome = Literal["created", "replaced", "reactivated", "deleted", "purged"]
 type CellSourceVisibility = Literal["tenant", "user"]
+type CellSourceRedactionStatus = Literal["not_redacted", "redacted"]
 type IngestionKind = Literal["knowledge", "book", "qa", "video", "web"]
 type BoundedKey = Annotated[str, StringConstraints(min_length=1, max_length=2048)]
 type BoundedPresentationText = Annotated[str, StringConstraints(min_length=1, max_length=4096)]
-
-
-def _reject_nul(value: object) -> None:
-    if isinstance(value, str):
-        if "\x00" in value:
-            raise ValueError("Cell-source fields must not contain NUL")
-        return
-    if is_object_mapping(value):
-        for key, item in value.items():
-            _reject_nul(key)
-            _reject_nul(item)
-        return
-    if is_object_sequence(value):
-        for item in value:
-            _reject_nul(item)
-
-
-class CellSourcePayloadModel(StrictPayloadModel):
-    """Strict source-contract base with backend-neutral persisted text validation."""
-
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    @model_validator(mode="before")
-    @classmethod
-    def reject_nul(cls, value: object) -> object:
-        _reject_nul(value)
-        return value
 
 
 class CellSourceSubject(CellSourcePayloadModel):
@@ -271,6 +252,7 @@ class CellSourceCommand(CellSourceWireModel):
     source: CellSourceRef
     scope_path: ScopePath | None = None
     visibility: CellSourceVisibility
+    redaction_status: CellSourceRedactionStatus = "not_redacted"
     normalization_profile: NormalizationProfile
     records: tuple[CellSourceRecord, ...] = Field(
         min_length=1,
@@ -304,155 +286,51 @@ class CellSourceCommand(CellSourceWireModel):
 
 def cell_source_record_bytes(record: CellSourceRecord) -> int:
     """Return the UTF-8 budget of one fully persisted normalized record."""
+    from contextunity.core.parsing import json_dumps
+
     canonical = json_dumps(record.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
     return len(canonical.encode("utf-8"))
 
 
-class DeleteCellSourceCommand(CellSourceWireModel):
-    """CAS-bound logical-delete or policy-gated purge request for one source."""
-
-    schema_version: Literal["contextunity.cell-source-delete/v1"] = Field(
-        default=CELL_SOURCE_DELETE_SCHEMA,
-        validation_alias="schema",
-        serialization_alias="schema",
-    )
-    operation_id: UUID
-    subject: CellSourceSubject
-    source: CellSourceRef
-    scope_path: ScopePath | None
-    expected_revision_id: UUID
-    purge: bool = False
-
-
-class CellSourceResult(CellSourceWireModel):
-    """Applied aggregate transition receipt returned by Brain."""
-
-    schema_version: Literal["contextunity.cell-source-result/v1"] = Field(
-        default=CELL_SOURCE_RESULT_SCHEMA,
-        validation_alias="schema",
-        serialization_alias="schema",
-    )
-    outcome: CellSourceOutcome
-    replayed: bool = False
-    source_id: UUID
-    revision_id: UUID
-    previous_revision_id: UUID | None
-    state: CellSourceState
-    record_count: int = Field(ge=0, le=CELL_SOURCE_MAX_RECORDS)
-    embedding_jobs_queued: int = Field(default=0, ge=0)
-
-
-def encode_cell_source_command(command: CellSourceCommand) -> ContextUnitPayload:
-    return command.model_dump(mode="json")
-
-
-def _has_required_schema(payload: object, expected: str) -> bool:
-    if not is_object_mapping(payload):
-        return False
-    schema = payload.get("schema")
-    return isinstance(schema, str) and schema == expected
-
-
-def decode_cell_source_command(payload: object) -> CellSourceCommand:
-    if not _has_required_schema(payload, CELL_SOURCE_COMMAND_SCHEMA):
-        raise ValueError("invalid Cell-source command payload")
-    try:
-        return CellSourceCommand.model_validate_json(json_dumps(payload))
-    except ValidationError as error:
-        raise ValueError("invalid Cell-source command payload") from error
-
-
-def _decode_contextunit_integral_number(value: object, *, field: str) -> int:
-    """Recover one lossless integer from protobuf Struct's numeric representation."""
-    if isinstance(value, bool) or not isinstance(value, float) or not value.is_integer():
-        raise ValueError(f"{field} must be an integral protobuf Struct number")
-    return int(value)
-
-
-def _decode_contextunit_presentation(presentation: object) -> ContextUnitPayload:
-    """Copy a strict presentation after recovering its known integer fields."""
-    if not is_object_mapping(presentation):
-        raise ValueError("presentation must be an object")
-    decoded: ContextUnitPayload = {}
-    for key, value in presentation.items():
-        if not isinstance(key, str):
-            raise ValueError("presentation keys must be strings")
-        if key in {"page_start", "page_end", "phase"} and value is not None:
-            decoded[key] = _decode_contextunit_integral_number(value, field=key)
-        else:
-            decoded[key] = value
-    return decoded
-
-
-def decode_cell_source_command_from_contextunit(payload: ContextUnitPayload) -> CellSourceCommand:
-    """Decode a command after protobuf Struct has losslessly erased integer tags."""
-    decoded: ContextUnitPayload = {}
-    for key, value in payload.items():
-        if key != "records":
-            decoded[key] = value
-            continue
-        if not is_object_sequence(value):
-            raise ValueError("records must be an array")
-        records: list[ContextUnitPayload] = []
-        for record in value:
-            if not is_object_mapping(record):
-                raise ValueError("record must be an object")
-            decoded_record: ContextUnitPayload = {}
-            for record_key, record_value in record.items():
-                if not isinstance(record_key, str):
-                    raise ValueError("record keys must be strings")
-                decoded_record[record_key] = (
-                    _decode_contextunit_presentation(record_value)
-                    if record_key == "presentation" and record_value is not None
-                    else record_value
-                )
-            records.append(decoded_record)
-        decoded[key] = records
-    return decode_cell_source_command(decoded)
-
-
-def encode_delete_cell_source_command(command: DeleteCellSourceCommand) -> ContextUnitPayload:
-    return command.model_dump(mode="json")
-
-
-def decode_delete_cell_source_command(payload: object) -> DeleteCellSourceCommand:
-    if not _has_required_schema(payload, CELL_SOURCE_DELETE_SCHEMA):
-        raise ValueError("invalid Cell-source delete payload")
-    try:
-        return DeleteCellSourceCommand.model_validate_json(json_dumps(payload))
-    except ValidationError as error:
-        raise ValueError("invalid Cell-source delete payload") from error
-
-
-def encode_cell_source_result(result: CellSourceResult) -> ContextUnitPayload:
-    return result.model_dump(mode="json")
-
-
-def decode_cell_source_result(payload: object) -> CellSourceResult:
-    if not _has_required_schema(payload, CELL_SOURCE_RESULT_SCHEMA):
-        raise ValueError("invalid Cell-source result payload")
-    try:
-        return CellSourceResult.model_validate_json(json_dumps(payload))
-    except ValidationError as error:
-        raise ValueError("invalid Cell-source result payload") from error
-
-
-def decode_cell_source_result_from_contextunit(payload: ContextUnitPayload) -> CellSourceResult:
-    """Decode a result after protobuf Struct has losslessly erased integer tags."""
-    decoded = dict(payload)
-    for field in ("record_count", "embedding_jobs_queued"):
-        if field in decoded:
-            decoded[field] = _decode_contextunit_integral_number(decoded[field], field=field)
-    return decode_cell_source_result(decoded)
-
-
 def cell_source_command_hash(command: CellSourceCommand | DeleteCellSourceCommand) -> str:
     """Return the canonical semantic hash used for exact operation replay."""
+    from hashlib import sha256
+
+    from contextunity.core.parsing import json_dumps
+
     body = json_dumps(command.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
     return "sha256:" + sha256(body.encode("utf-8")).hexdigest()
 
 
-__all__ = [
+_CODEC_EXPORTS = frozenset(
+    {
+        "decode_cell_source_command",
+        "decode_cell_source_command_from_contextunit",
+        "decode_cell_source_result",
+        "decode_cell_source_result_from_contextunit",
+        "decode_delete_cell_source_command",
+        "encode_cell_source_command",
+        "encode_cell_source_result",
+        "encode_delete_cell_source_command",
+    }
+)
+_RESULT_MODEL_EXPORTS = frozenset({"CellSourceResult", "DeleteCellSourceCommand"})
+
+
+def __getattr__(name: str) -> object:
+    """Lazily preserve the stable public codecs and lifecycle-model imports."""
+    if name in _CODEC_EXPORTS:
+        from . import cell_source_codecs
+
+        return getattr(cell_source_codecs, name)
+    if name in _RESULT_MODEL_EXPORTS:
+        from . import cell_source_results
+
+        return getattr(cell_source_results, name)
+    raise AttributeError(name)
+
+
+__all__ = (
     "CELL_SOURCE_COMMAND_SCHEMA",
     "CELL_SOURCE_DELETE_SCHEMA",
     "CELL_SOURCE_MAX_RECORDS",
@@ -465,6 +343,7 @@ __all__ = [
     "CellSourceOutcome",
     "CellSourcePresentation",
     "CellSourceRecord",
+    "CellSourceRedactionStatus",
     "CellSourceRef",
     "CellSourceResult",
     "CellSourceState",
@@ -493,4 +372,4 @@ __all__ = [
     "encode_cell_source_command",
     "encode_cell_source_result",
     "encode_delete_cell_source_command",
-]
+)
