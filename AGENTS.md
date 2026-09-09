@@ -25,6 +25,16 @@ nearest package/service `AGENTS.md` may add only owner-local invariants.
 
 ## Development workflow
 
+For multi-owner work or any public-interface, security, persistence,
+concurrency, migration, or compatibility change, the primary delivery session
+loads `acdd-flow` before the first production edit. Freeze the risk preflight,
+unresolved authority questions, production callers/backends, failure semantics,
+proof timing, observable test oracle, sensitivity mutations, exact gates, and
+evidence artifacts in the Contract. Under `deferred-final-test`, freeze and
+review the oracle before Build but author executable tests only after
+implementation review converges; implementation behavior never defines expected
+results.
+
 Start from the approved Planner architecture plan. The direct Terra `builder`
 implements the bounded slice and focused tests; direct read-only `reviewer`
 sessions inspect the frozen diff. Use [delivery readiness](docs/architecture/delivery-readiness.md),

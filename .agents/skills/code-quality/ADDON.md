@@ -24,6 +24,10 @@ ContextUnity authority and does not duplicate it.
   named owner modules. Do not use mechanical chunks, generic
   `helpers.py`/`utils.py`, wildcard re-exports, or a large private
   implementation dump behind a facade.
+- Before review, enumerate the exact changed production and test paths and
+  record each physical line count against these limits or an explicit current
+  Contract override. Do not infer changed-set compliance from a broad
+  architecture suite.
 - Preserve stable imports and behavior when extracting modules. Add import and
   production-path regressions for consumer-crossing extractions.
 

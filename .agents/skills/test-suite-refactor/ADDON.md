@@ -1,19 +1,3 @@
-[mode overridden: auto -> full, reason=intent-target]
-
-[mode overridden: auto -> map, reason=knowledge-high-relevance]
-[mode overridden: map -> full, reason=instruction file requires complete content]
-
-[mode overridden: auto -> map, reason=knowledge-high-relevance]
-[mode overridden: map -> full, reason=instruction file requires complete content]
-
-[mode overridden: auto -> map, reason=knowledge-high-relevance]
-[mode overridden: map -> full, reason=instruction file requires complete content]
-
-[mode overridden: auto -> map, reason=knowledge-high-relevance]
-[mode overridden: map -> full, reason=instruction file requires complete content]
-
-[mode overridden: auto -> full, reason=instruction file requires complete content]
-
 # ContextUnity Test-Suite-Refactor Add-On
 
 Load this add-on after the global `test-suite-refactor` skill. It supplies

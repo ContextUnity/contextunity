@@ -16,6 +16,13 @@ weakening global admission, independence, sensitivity, or evidence rules.
 4. Use the quiet focused command from repository `AGENTS.md`; widen only to the
    consumer/backend lanes named by the evidence map.
 
+For `deferred-final-test`, the admitted pre-Build Contract must already freeze
+the observable outcome, failure semantics, required lane, and sensitivity
+mutation. Keep executable authoring after implementation review convergence so
+tests cannot canonize an unsettled or defective implementation. The independent
+test author uses implementation only to locate the public seam; expected results
+come exclusively from the frozen authority.
+
 ## Evidence
 
 - Prove the real SDK, gRPC, workflow, storage, CLI, or MCP seam claimed by the
