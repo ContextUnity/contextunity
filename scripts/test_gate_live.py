@@ -192,13 +192,13 @@ def run_live_postgres(
     nodes = {
         "brain": ("tests/integration/brain/postgres",),
         "commerce": (
-            "extensions/commerce/tests/test_taxonomy_migration_postgres_live.py::test_empty_postgres_schema_migrates_to_0031_with_explicit_price_history_table",
-            "extensions/commerce/tests/test_taxonomy_migration_postgres_live.py::test_populated_postgres_taxonomy_adoption_and_0030_round_trip",
-            "extensions/commerce/tests/test_catalogue_brand_migration_postgres_live.py::test_empty_postgres_schema_migrates_through_harvester_0032",
-            "extensions/commerce/tests/test_catalogue_brand_migration_postgres_live.py::test_postgres_0032_remaps_wiki_brand_integer_to_catalogue_brand",
+            "extensions/commerce/tests/test_canonical_migrations_postgres_live.py::test_fresh_canonical_postgres_schema_has_runtime_artifacts_and_is_idempotent",
+            "extensions/commerce/tests/test_canonical_migrations_postgres_live.py::test_atomic_catalogue_failure_rolls_back_and_retries_cleanly",
+            "extensions/commerce/tests/test_canonical_migrations_postgres_live.py::test_retained_legacy_heads_are_adopted_without_schema_or_data_changes",
+            "extensions/commerce/tests/test_canonical_migrations_postgres_live.py::test_partial_legacy_history_fails_before_commerce_ddl",
+            "extensions/commerce/tests/test_canonical_migrations_postgres_live.py::test_canonical_reverse_is_rejected_before_schema_changes",
             "extensions/commerce/tests/harvester/test_currency.py::DealerSourceCurrencyRateTest::test_dealer_delete_cascades",
-            "extensions/commerce/tests/test_harvester_contract_upgrade_postgres_live.py::test_populated_harvester_upgrade_0035_to_0038_preserves_site_link_and_retires_legacy_terms",
-            "extensions/commerce/tests/test_harvester_contract_upgrade_postgres_live.py::test_partially_recorded_legacy_tail_converges_on_canonical_0038",
+            "extensions/commerce/tests/harvester/test_currency.py::test_persist_fx_rates_restores_one_from_file_rate_after_second_source_run",
         ),
         "rag": ("extensions/rag/tests/integration_live/test_postgres_fixture_transfer.py",),
     }
