@@ -1,12 +1,8 @@
 # Dev-only partial stubs for Oscar (untyped) and cross-host seams.
 
-**Wagtail:** use runtime package types — do not stub here (conflicts with built-in annotations).
-
 **psycopg (v3):** use the installed package — it ships `py.typed`. **Do not** add stubs under `psycopg/`; partial stubs shadow official types and break brain/router/rag postgres typing.
 
 **psycopg2:** minimal stub in `psycopg2/` only for commerce harvester sync helpers (`extras.execute_batch`, etc.).
-
-**wagtail_localize:** add under `wagtail_localize/` only when commerce translators need it (not started).
 
 ## Oscar (`oscar/`)
 

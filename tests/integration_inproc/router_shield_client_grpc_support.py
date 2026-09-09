@@ -41,6 +41,7 @@ def router_config_for_shield_harness(endpoint: str, hmac_secret: str) -> RouterC
     return RouterConfig(
         shield_url=endpoint,
         local_mode=True,
+        redis=RedisConfig(enabled=False),
         security=SharedSecurityConfig(platform_secret=hmac_secret),
     )
 
@@ -164,6 +165,7 @@ class ShieldGrpcHarness:
         self._config = ShieldConfig(
             dev_mode=True,
             local_mode=True,
+            redis=RedisConfig(enabled=False),
             shield_master_key="",
             shield_db_path=database_path,
             redis=RedisConfig(enabled=False, url=""),

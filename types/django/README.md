@@ -169,7 +169,6 @@ When a commerce module is promoted to the guard list, update **all three** in lo
 |---------|--------|
 | Stricter pyright rule for all Django hosts | Edit `pyrightconfig.base.json`; fix regressions per host |
 | Commerce imports new **Oscar** symbol with pyright errors | Add minimal stub under `stubs/oscar/…` mirroring import path ([`stubs/README.md`](stubs/README.md)) |
-| Commerce imports **Wagtail** symbol | Prefer runtime types (`py.typed`); **do not** add Wagtail stubs here — they override real annotations and break admin |
 | New **django** / **huey** gap shared across hosts | Add targeted stub; **never** stub **psycopg v3** (has `py.typed`) or `stubs/django/__init__.pyi` / broad `django/contrib/admin/*.pyi` |
 | Commerce module newly at **0 errors** | Append to commerce Tier A/B/L2 lists (see above) |
 | Host adds **`TypedModelAdmin`** pattern | Document in host `typing.py`; add Tier C test in host tests (copy commerce) |
@@ -193,8 +192,6 @@ Full checklist also in [docs/architecture/type-boundaries.md §8.1–§9](../../
 | Package | Stub here? | Why |
 |---------|------------|-----|
 | **Oscar** | Yes — incremental under `stubs/oscar/` | Untyped at runtime |
-| **Wagtail** | **No** | Ships typed surface; local stubs cause MRO/`Meta` conflicts |
-| **wagtail_localize** | Only when strict-typing `commerce/core/translators.py` | Deferred until needed |
 | **grid-view-spec** | **No** | Import runtime types from `grid_view_spec.types`; fix gaps upstream |
 | **django** core | **Avoid** | Use django-stubs; partial overrides break commerce admin |
 | **Host `contextunity.*`** | Rare partial stubs only | e.g. commerce `mixins.pyi` for multiple inheritance MRO |
