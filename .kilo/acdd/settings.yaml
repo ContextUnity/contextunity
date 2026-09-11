@@ -1,0 +1,92 @@
+schema: acdd/kilo-adapter/v1
+policy:
+  maxArtifactBytes: 65536
+  maxRunArtifactBytes: 1048576
+  maxReadChunkBytes: 16384
+  maxParallelTasks: 3
+  maxRepairWaves: 2
+repository:
+  id: contextunity-cu385-cu387-engram-view-toon
+  root: .
+roles:
+  plan:
+    coordinator: { agent: acdd-planning-coordinator, model: { providerID: openai, modelID: gpt-5.6-luna, variant: high } }
+    contractAuthor: { agent: acdd-contract-author, model: { providerID: openai, modelID: gpt-5.6-terra, variant: high } }
+    contractVerifier: { agent: acdd-contract-verifier, model: { providerID: openai, modelID: gpt-5.6-sol, variant: medium } }
+  build:
+    coordinator: { agent: acdd-build-coordinator, model: { providerID: openai, modelID: gpt-5.6-sol, variant: high } }
+    contextScout: { agent: acdd-context-scout, model: { providerID: openai, modelID: gpt-5.6-sol, variant: low } }
+    builder: { agent: acdd-builder, model: { providerID: openai, modelID: gpt-5.6-terra, variant: high } }
+    reviewer1: { agent: acdd-final-reviewer-1, model: { providerID: openai, modelID: gpt-5.6-sol, variant: low } }
+    reviewer2: { agent: acdd-final-reviewer-2, model: { providerID: openai, modelID: gpt-5.6-sol, variant: low } }
+    reviewer3: { agent: acdd-final-reviewer-3, model: { providerID: openai, modelID: gpt-5.6-sol, variant: low } }
+  test:
+    coordinator: { agent: acdd-test-coordinator, model: { providerID: openai, modelID: gpt-5.6-sol, variant: high } }
+    contextScout: { agent: acdd-context-scout, model: { providerID: openai, modelID: gpt-5.6-sol, variant: low } }
+    testAuthor: { agent: acdd-test-author, model: { providerID: openai, modelID: gpt-5.6-terra, variant: high } }
+    testReviewer: { agent: acdd-test-reviewer, model: { providerID: openai, modelID: gpt-5.6-sol, variant: low } }
+    reviewer2: { agent: acdd-final-reviewer-2, model: { providerID: openai, modelID: gpt-5.6-sol, variant: low } }
+    reviewer3: { agent: acdd-final-reviewer-3, model: { providerID: openai, modelID: gpt-5.6-sol, variant: low } }
+  handoff:
+    coordinator: { agent: acdd-handoff-coordinator, model: { providerID: openai, modelID: gpt-5.6-sol, variant: high } }
+    reporter: { agent: acdd-contract-scope-reporter, model: { providerID: openai, modelID: gpt-5.6-sol, variant: low } }
+    handoffValidator: { agent: acdd-handoff-validator, model: { providerID: openai, modelID: gpt-5.6-terra, variant: xhigh } }
+paths:
+  production:
+    - packages
+    - services
+    - extensions
+    - infrastructure
+    - website
+    - scripts
+    - docs
+    - pyproject.toml
+    - pyrightconfig.json
+  tests:
+    - tests
+    - packages/core/tests
+    - packages/cli/tests
+    - services/brain/tests
+    - services/router/tests
+    - services/worker/tests
+    - services/shield/tests
+    - services/forge/tests
+    - extensions/commerce/tests
+    - extensions/rag/tests
+    - extensions/spatial/tests
+commands:
+  plan: []
+  build:
+    - id: ruff-check
+      argv: [uv, run, ruff, check, .]
+      cwd: .
+      timeoutSeconds: 900
+      idempotent: true
+    - id: ruff-format-check
+      argv: [uv, run, ruff, format, --check, .]
+      cwd: .
+      timeoutSeconds: 900
+      idempotent: true
+    - id: basedpyright
+      argv: [uv, run, basedpyright, --project, pyrightconfig.json, --warnings]
+      cwd: .
+      timeoutSeconds: 1800
+      idempotent: true
+  test:
+    - id: pre-push
+      argv: [python3, scripts/test_gate.py, pre-push]
+      cwd: .
+      timeoutSeconds: 3600
+      kind: test
+      idempotent: true
+  handoff:
+    - id: collect-llm-context
+      argv: [./scripts/collect-llm-context.sh]
+      cwd: .
+      timeoutSeconds: 300
+      idempotent: true
+    - id: diff-check
+      argv: [git, diff, --check]
+      cwd: .
+      timeoutSeconds: 120
+      idempotent: true

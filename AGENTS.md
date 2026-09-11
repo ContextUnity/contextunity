@@ -25,6 +25,10 @@ nearest package/service `AGENTS.md` may add only owner-local invariants.
 
 ## Development workflow
 
+For an explicit `/acdd` request, require successful runtime admission before
+dispatching work. On activation or admission failure, stop and report the error;
+do not substitute ordinary agents or direct edits without explicit user approval.
+
 For multi-owner work or any public-interface, security, persistence,
 concurrency, migration, or compatibility change, the primary delivery session
 loads `acdd-flow` before the first production edit. Freeze the risk preflight,
@@ -62,7 +66,9 @@ candidate historical/planning context and validate it against live Planner
 authority and source before relying on it. Do not treat it as Contract, review,
 or runtime evidence; do not mine, sync, mutate the KG, or add corpus drawers.
 
-Keep ordinary implementation and verification in the primary session. When
+For delegated delivery, the primary consolidates review findings and resumes the
+same Builder for repairs; it does not edit production code or tests itself.
+Keep only non-delegated implementation and verification in the primary session. When
 staging or committing is explicitly authorized, load the shared
 `commit-workflow` skill. Load `close-review-findings` before fixing a defect or
 closing review findings, then load

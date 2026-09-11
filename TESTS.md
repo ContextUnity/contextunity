@@ -21,6 +21,8 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache \
 - Use `--strict-markers` for owner and integration lanes.
 - A required lane that skips is not green.
 - Run `python3 scripts/test_gate.py pre-push` for the final ordinary gate.
+- Start named heavy or live gates with a generous command timeout.
+- Reduce that timeout only after repeated successful runs establish a stable duration.
 
 ## Test Taxonomy
 
@@ -187,6 +189,34 @@ when infrastructure is absent or when required tests skip.
 - Keep external credentials and DSNs out of logs and committed files.
 - Use canonical disposable-schema or isolated-resource helpers; do not create a
   second lifecycle pattern.
+
+## PostgreSQL Catalog Regeneration
+
+Before treating unset `BRAIN_TEST_DSN` as a blocker, check Docker and permitted
+native shell access; an MCP-shell denial does not imply native-shell denial.
+With artifact writes and test-resource provisioning authorized, reuse the
+isolated PG16 helper in `uv run --all-packages python`:
+
+```python
+from scripts.test_gate_live import postgres_context
+from services.brain.scripts.generate_postgres_v1_catalog import generate
+
+with postgres_context() as dsn:
+    generate(dsn)
+```
+
+The helper owns startup and cleanup. Generation requires admin privileges and
+changes cluster-wide roles: never use production or an unapproved shared server.
+Keep the DSN out of logs and committed files. Then verify:
+
+```bash
+uv run --all-packages pytest services/brain/tests/test_postgres_catalog_artifact.py services/brain/tests/test_postgres_catalog_generator.py -q --tb=line --strict-markers
+```
+
+Run `python3 scripts/test_gate.py live brain` for live proof; it provisions
+PostgreSQL but does not regenerate the artifact or export a DSN to your shell.
+Keep stale-artifact checks enabled. Report concrete permission, bootstrap, or
+scope blockers instead of bypassing them.
 
 ## Supporting Procedures
 
