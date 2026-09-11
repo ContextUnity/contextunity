@@ -120,6 +120,10 @@ class _RecordingBrainAdminServicer(brain_pb2_grpc.BrainServiceServicer):
     GetCell = unsupported
     GetCellEmbeddingStatus = unsupported
     GetEngram = unsupported
+    GetEngramView = unsupported
+    FocusEngramView = unsupported
+    ExpandEngramView = unsupported
+    GetEngramViewCells = unsupported
     GetConversationHistoryStats = unsupported
     GetEmbeddingCapability = unsupported
     GetTraces = unsupported_stream

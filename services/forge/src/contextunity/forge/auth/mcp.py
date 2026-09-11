@@ -1,7 +1,7 @@
 """Forge MCP HTTP bearer / ContextToken gate (WS-3).
 
 When the MCP server runs in ``streamable-http`` or ``sse`` mode, every inbound
-tool call MUST carry a valid ContextToken. The closed registry below assigns
+tool call and resource read MUST carry a valid ContextToken. The closed registry assigns
 ``admin:read`` or ``admin:write`` to job tools and ``brain:read`` to
 CellEdge traversal.
 
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.permissions import Permissions
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import ResourceError, ToolError
 from fastmcp.server.middleware import Middleware
 
 from contextunity.forge.auth.operator_bearer import (
@@ -24,9 +24,10 @@ from contextunity.forge.auth.operator_bearer import (
 )
 
 if TYPE_CHECKING:
+    from fastmcp.resources.base import ResourceResult
     from fastmcp.server.middleware import CallNext, MiddlewareContext
     from fastmcp.tools.base import ToolResult
-    from mcp.types import CallToolRequestParams
+    from mcp.types import CallToolRequestParams, ReadResourceRequestParams
 
 logger = get_contextunit_logger(__name__)
 
@@ -39,8 +40,12 @@ HTTP_TOOL_PERMISSIONS = MappingProxyType(
         "enqueue_doc_refresh": Permissions.ADMIN_WRITE,
         "enqueue_doc_rename": Permissions.ADMIN_WRITE,
         "traverse_cell_graph": Permissions.BRAIN_READ,
+        "get_engram_view": Permissions.BRAIN_READ,
+        "focus_engram_view": Permissions.BRAIN_READ,
+        "expand_engram_view": Permissions.BRAIN_READ,
     }
 )
+_ENGRAM_RESOURCE_PREFIX = "engram://view/"
 
 
 def verify_mcp_bearer(bearer: str | None) -> object | None:  # returns ContextToken | None
@@ -95,6 +100,24 @@ def check_mcp_tool_access(
     return True, ""
 
 
+def check_mcp_resource_access(bearer: str | None, uri: str) -> tuple[bool, str]:
+    """Authorize only the closed authenticated Engram resource namespace."""
+    if not uri.startswith(_ENGRAM_RESOURCE_PREFIX):
+        return False, "Resource is not authorized for HTTP transport"
+    token = verify_mcp_bearer(bearer)
+    if token is None:
+        return (
+            False,
+            f"Authentication required — provide a ContextToken with {Permissions.BRAIN_READ}",
+        )
+    has_permission = getattr(token, "has_permission", None)
+    if not callable(has_permission):
+        return False, "Invalid token — cannot evaluate permissions"
+    if not has_permission(Permissions.BRAIN_READ):
+        return False, f"Engram resource requires {Permissions.BRAIN_READ} over HTTP transport."
+    return True, ""
+
+
 def _http_bearer() -> str | None:
     """Return a strict Bearer credential or fail closed without HTTP context."""
     from fastmcp.server.dependencies import get_http_request
@@ -110,7 +133,7 @@ def _http_bearer() -> str | None:
 
 
 class ForgeMcpAuthMiddleware(Middleware):
-    """Enforce :func:`check_mcp_tool_access` on every HTTP tool call.
+    """Enforce closed bearer admission on every HTTP tool call and resource read.
 
     This middleware is installed only on authenticated HTTP/SSE servers. stdio
     uses a separate server instance and never installs this middleware. Missing
@@ -134,10 +157,28 @@ class ForgeMcpAuthMiddleware(Middleware):
         finally:
             reset_request_operator_bearer(context_token)
 
+    async def on_read_resource(
+        self,
+        context: MiddlewareContext[ReadResourceRequestParams],
+        call_next: CallNext[ReadResourceRequestParams, ResourceResult],
+    ) -> ResourceResult:
+        bearer = _http_bearer()
+        uri = str(context.message.uri)
+        allowed, reason = check_mcp_resource_access(bearer, uri)
+        if not allowed:
+            logger.warning("MCP HTTP: denied resource %r — %s", uri, reason)
+            raise ResourceError(reason)
+        context_token = set_request_operator_bearer(bearer)
+        try:
+            return await call_next(context)
+        finally:
+            reset_request_operator_bearer(context_token)
+
 
 __all__ = [
     "HTTP_TOOL_PERMISSIONS",
     "ForgeMcpAuthMiddleware",
+    "check_mcp_resource_access",
     "check_mcp_tool_access",
     "verify_mcp_bearer",
 ]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextunity.core.engram_view import EngramViewRequest
 from contextunity.core.search_cells import SearchScope
 
 from contextunity.router.cortex.compiler.platform_tools.helpers.base import resolve_tenant_and_token
@@ -35,7 +36,30 @@ async def brain_get_engram_executor(
             "eligible": False,
             "reason": record.eligibility.reason[:_MAX_ELIGIBILITY_REASON_CHARS],
         }
-    return record.model_dump(mode="json")
+    view = await client.get_engram_view(
+        EngramViewRequest(
+            engram_id=record.engram_id,
+            scope=_effective_scope(config),
+            expected_revision=record.revision,
+            expected_source_hash=record.source_hash,
+            expected_content_hash=record.content_hash,
+        )
+    )
+    if view is not None:
+        return {"kind": "view", "view": view.model_dump(mode="json")}
+
+    # A rejected View never authorizes stale canonical content as fallback.
+    fresh_record = await client.get_engram(
+        engram_id=str(config.engram_id), scope=_effective_scope(config)
+    )
+    if fresh_record is None:
+        return {"eligible": False, "reason": "not_authorized_or_not_found"}
+    if not fresh_record.eligibility.eligible:
+        return {
+            "eligible": False,
+            "reason": fresh_record.eligibility.reason[:_MAX_ELIGIBILITY_REASON_CHARS],
+        }
+    return {"kind": "markdown", "markdown": fresh_record.model_dump(mode="json")}
 
 
 __all__ = ["brain_get_engram_executor"]

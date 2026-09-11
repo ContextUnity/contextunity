@@ -35,6 +35,8 @@ from contextunity.forge.mcp.admission_queue import (
 )
 
 if TYPE_CHECKING:
+    from fastmcp.resources.base import ResourceResult
+
     from contextunity.forge.config import ForgeConfig
 
 
@@ -53,6 +55,9 @@ TOOL_RESOURCE_CLASSES = MappingProxyType(
                 "enqueue_doc_refresh",
                 "enqueue_doc_rename",
                 "traverse_cell_graph",
+                "get_engram_view",
+                "focus_engram_view",
+                "expand_engram_view",
                 "search_docs",
                 "get_doc",
                 "code_map_build",
@@ -75,6 +80,7 @@ TOOL_RESOURCE_CLASSES = MappingProxyType(
         "read_workspace_job_events": ToolResourceClass.LONG_POLL,
     }
 )
+RESOURCE_URI_CLASSES = MappingProxyType({"engram://view/": ToolResourceClass.STANDARD})
 
 WORKSPACE_FIFO_TOOLS: Final = frozenset(
     (
@@ -185,10 +191,23 @@ class McpCapacityAdmission:
             os.close(directory_fd)
 
     def acquire(self, tool_name: str) -> AdmissionLease:
-        if sys.platform != "linux":
-            raise ForgeMcpAdmissionStateError()
         resource_class = TOOL_RESOURCE_CLASSES.get(tool_name)
         if resource_class is None:
+            raise ForgeMcpAdmissionStateError()
+        return self._acquire_resource_class(resource_class)
+
+    def acquire_resource(self, uri: str) -> AdmissionLease:
+        """Acquire the declared class for one closed MCP resource URI."""
+        resource_class = next(
+            (kind for prefix, kind in RESOURCE_URI_CLASSES.items() if uri.startswith(prefix)),
+            None,
+        )
+        if resource_class is None:
+            raise ForgeMcpAdmissionStateError()
+        return self._acquire_resource_class(resource_class)
+
+    def _acquire_resource_class(self, resource_class: ToolResourceClass) -> AdmissionLease:
+        if sys.platform != "linux":
             raise ForgeMcpAdmissionStateError()
         directory_fd = _open_admission_directory(self.settings.runtime_dir)
         descriptors: list[int] = []
@@ -302,7 +321,7 @@ class McpCapacityAdmission:
 
 
 class ForgeMcpCapacityMiddleware(Middleware):
-    """Hold cross-process admission until a tool fully terminates."""
+    """Hold cross-process admission until a tool or resource read terminates."""
 
     def __init__(
         self, admission: McpCapacityAdmission, workspace_id: Callable[[], str] | None = None
@@ -345,6 +364,17 @@ class ForgeMcpCapacityMiddleware(Middleware):
             else await self.admission.acquire_for_request(tool_name)
         )
 
+        try:
+            return await call_next(context)
+        finally:
+            lease.release()
+
+    async def on_read_resource(
+        self,
+        context: MiddlewareContext[mt.ReadResourceRequestParams],
+        call_next: CallNext[mt.ReadResourceRequestParams, ResourceResult],
+    ) -> ResourceResult:
+        lease = self.admission.acquire_resource(context.message.uri)
         try:
             return await call_next(context)
         finally:

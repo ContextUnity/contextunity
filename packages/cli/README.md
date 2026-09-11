@@ -55,6 +55,8 @@ contextunity memory engrams propose --input FILE --profile default --url HOST --
 contextunity memory engrams curate --input FILE --profile default --url HOST --token "$CU_TOKEN" --json
 contextunity memory engrams show --engram-id UUID --scope-mode exact --scope-path PATH --profile default --url HOST --token "$CU_TOKEN" --json
 contextunity memory engrams list --limit N --profile default --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams view --engram-id UUID --scope-mode exact --scope-path PATH --profile default --url HOST --token "$CU_TOKEN" --json
+contextunity memory engrams focus --engram-id UUID --scope-mode exact --scope-path PATH --line-id LINE_ID --profile default --url HOST --token "$CU_TOKEN" --json
 ```
 
 `propose --input` accepts a validated JSON
@@ -77,6 +79,10 @@ commands. Router's `brain_get_engram` is an explicit read operation, not
 automatic injection. A static tool `SearchScope` only narrows the verified
 tenant, user, and project authority; without one, Router uses tenant scope.
 Path-level RLS remains deferred.
+
+`view` returns Brain's servable parent-pinned View or freshly authorized
+canonical Markdown. `focus` returns one View line or the same authorized
+Markdown fallback. Neither command expands canonical sources locally.
 
 ## Architecture
 

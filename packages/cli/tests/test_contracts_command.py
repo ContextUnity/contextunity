@@ -45,6 +45,8 @@ def test_command_contract_public_exports_preserve_registry_order() -> None:
         "contextunity memory engrams curate",
         "contextunity memory engrams list",
         "contextunity memory engrams show",
+        "contextunity memory engrams view",
+        "contextunity memory engrams focus",
     ]
 
 
@@ -73,6 +75,8 @@ def test_contracts_export_includes_engram_commands() -> None:
         "contextunity memory engrams curate",
         "contextunity memory engrams list",
         "contextunity memory engrams show",
+        "contextunity memory engrams view",
+        "contextunity memory engrams focus",
     } <= commands
 
 

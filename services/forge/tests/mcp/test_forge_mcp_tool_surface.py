@@ -58,12 +58,21 @@ FAST_TOOLS = frozenset(
         "get_doc_job_status",
     }
 )
-BRAIN_TOOLS = frozenset({"search_docs", "get_doc", "traverse_cell_graph"})
+BRAIN_TOOLS = frozenset(
+    {
+        "search_docs",
+        "get_doc",
+        "traverse_cell_graph",
+        "get_engram_view",
+        "focus_engram_view",
+        "expand_engram_view",
+    }
+)
 LONG_POLL_TOOLS = frozenset({"read_workspace_job_events"})
 
 
 def test_registered_tools_have_one_closed_admission_classification() -> None:
-    """The 22-tool transport catalog has no unclassified or dual-admission tool."""
+    """The 25-tool transport catalog has no unclassified or dual-admission tool."""
     workspace_heavy = frozenset({"code_map_prove_removal", "ast_grep_search", "worktree"})
     workspace_standard = WORKSPACE_FIFO_TOOLS - workspace_heavy
     classes = {
@@ -75,7 +84,7 @@ def test_registered_tools_have_one_closed_admission_classification() -> None:
 
     assert EXPECTED_STDIO_TOOLS == frozenset().union(*classes.values())
     assert (
-        sum(len(tool_names) for tool_names in classes.values()) == len(EXPECTED_STDIO_TOOLS) == 22
+        sum(len(tool_names) for tool_names in classes.values()) == len(EXPECTED_STDIO_TOOLS) == 25
     )
     assert set(TOOL_RESOURCE_CLASSES) == EXPECTED_STDIO_TOOLS
     assert {TOOL_RESOURCE_CLASSES[name] for name in FAST_TOOLS | BRAIN_TOOLS} == {
@@ -130,7 +139,7 @@ async def _wait_for_http_server(url: str, process: subprocess.Popen[str]) -> Non
 
 @pytest.mark.asyncio
 async def test_fresh_stdio_tools_list_is_the_closed_catalog(tmp_path: Path) -> None:
-    """A newly spawned trusted stdio server exposes precisely the supported 22 tools."""
+    """A newly spawned trusted stdio server exposes precisely the supported 25 tools."""
     helper = Path(__file__).parents[1] / "support" / "mcp_tool_surface_stdio_server.py"
     environment = _minimal_environment(tmp_path, FORGE_WORKSPACE_TOOLS_ENABLED="true")
 
@@ -156,7 +165,7 @@ async def test_fresh_stdio_tools_list_is_the_closed_catalog(tmp_path: Path) -> N
         assert worktree.annotations.destructive_hint is True
 
     assert {tool.name for tool in tools} == EXPECTED_STDIO_TOOLS
-    assert len(EXPECTED_STDIO_TOOLS) == 22
+    assert len(EXPECTED_STDIO_TOOLS) == 25
 
 
 @pytest.mark.asyncio

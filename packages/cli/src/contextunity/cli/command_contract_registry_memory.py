@@ -92,4 +92,34 @@ MEMORY_CONTRACTS: tuple[CommandContract, ...] = (
         failure_behavior="Unavailable or absent Engram exits non-zero without an empty success response.",
         phase="P5",
     ),
+    CommandContract(
+        command="contextunity memory engrams view",
+        capability=("brain:read",),
+        service_owner="brain",
+        api_path="sdk:contextunity.core.sdk.BrainClient.get_engram_view",
+        tenant_behavior=(
+            "No CLI tenant selector; Brain derives tenant and authorization from the bearer, while CLI pins the "
+            "View request to the returned authorized Engram parent."
+        ),
+        output_modes=("rich", "json"),
+        event_behavior="No CLI event emission; unavailable or stale View reauthorizes and renders Brain Markdown fallback.",
+        local_parity=True,
+        failure_behavior="Denied or absent Engram exits non-zero; only an authorized unavailable View falls back to Markdown.",
+        phase="P5",
+    ),
+    CommandContract(
+        command="contextunity memory engrams focus",
+        capability=("brain:read",),
+        service_owner="brain",
+        api_path="sdk:contextunity.core.sdk.BrainClient.focus_engram_view",
+        tenant_behavior=(
+            "No CLI tenant selector; Brain derives tenant and authorization from the bearer, while CLI pins focus "
+            "to the returned authorized Engram parent."
+        ),
+        output_modes=("rich", "json"),
+        event_behavior="No CLI event emission; unavailable or stale View reauthorizes and renders Brain Markdown fallback.",
+        local_parity=True,
+        failure_behavior="Denied, absent, or rejected focus exits non-zero; only an authorized unavailable View falls back to Markdown.",
+        phase="P5",
+    ),
 )

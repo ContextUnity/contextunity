@@ -24,6 +24,7 @@ from tests.integration.brain.engram_test_support import (
     brain_service,
     engram_command,
     engram_config,
+    engram_verified_subject,
     serialized_test_token,
     source_cell_id,
 )
@@ -153,7 +154,11 @@ async def test_engram_cli_process_curates_reads_and_denies_non_admin_without_lea
     assert "operator-approved source material" not in denied_output
     assert "engram-source.md" not in curate_stdout + show_stdout + list_stdout
     records = await store.query_engrams(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", query=EngramQuery()
+        subject=engram_verified_subject(),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="platform",
+        query=EngramQuery(),
     )
     assert len(records) == 1
     assert str(records[0].engram_id) == engram_id
@@ -218,6 +223,10 @@ async def test_engram_cli_process_proposes_draft_and_denies_non_admin_without_ma
     assert denied_status != 0
     assert proposal.markdown not in denied_stdout + denied_stderr
     records = await store.query_engrams(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", query=EngramQuery()
+        subject=engram_verified_subject(),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="platform",
+        query=EngramQuery(),
     )
     assert records == ()

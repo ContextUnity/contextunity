@@ -5,6 +5,7 @@ from uuid import UUID
 
 from contextunity.core import ContextToken
 from contextunity.core.cell_edges import CellGraphTraversal, TraverseCellGraphInput
+from contextunity.core.engram_view import EngramViewIndex, EngramViewRequest
 from contextunity.core.engrams import EngramRecord
 from contextunity.core.sdk.conversation import (
     ConversationAppendReceipt,
@@ -71,6 +72,11 @@ class BrainClientProtocol(Protocol):
     async def get_engram(self, *, engram_id: str, scope: SearchScope) -> EngramRecord | None:
         """Read one current authorized Engram within the caller's scope."""
         ...
+
+    async def get_engram_view(self, request: EngramViewRequest) -> EngramViewIndex | None:
+        """Read one validated parent-pinned disposable Engram View."""
+        del request
+        return None
 
     async def append_conversation_record(
         self,

@@ -12,6 +12,14 @@ from uuid import uuid4
 
 import pytest
 from contextunity.core.engram_cache import engram_cache_key
+from contextunity.core.engram_view import (
+    EngramViewFocusResponse,
+    EngramViewIndex,
+    EngramViewLine,
+    EngramViewPromptCacheMetadata,
+    EngramViewRequest,
+    FocusEngramViewRequest,
+)
 from contextunity.core.engrams import (
     EngramCommand,
     EngramDependencyReceipt,
@@ -126,6 +134,25 @@ def _proposal_record() -> EngramRecord:
     )
 
 
+def _view(record: EngramRecord) -> EngramViewIndex:
+    return EngramViewIndex(
+        engram_id=record.engram_id,
+        revision=record.revision,
+        source_hash=record.source_hash,
+        parent_content_hash=record.content_hash,
+        content_hash="c" * 64,
+        prompt_cache_metadata=EngramViewPromptCacheMetadata.from_parent(record),
+        lines=(EngramViewLine(line_id="summary", text="Authorized view summary."),),
+        sections=(),
+        references=(),
+        token_estimate=4,
+        token_reduction_percent=50,
+        codec_decision="json_disabled",
+        status="generated",
+        pin_state="pin_set",
+    )
+
+
 @dataclass
 class FakeBrain:
     record: EngramRecord
@@ -133,12 +160,17 @@ class FakeBrain:
     proposals: list[ProposeEngramInput] = field(default_factory=list)
     get_ids: list[str] = field(default_factory=list)
     queries: list[EngramQuery | None] = field(default_factory=list)
+    view_requests: list[EngramViewRequest] = field(default_factory=list)
+    focus_requests: list[FocusEngramViewRequest] = field(default_factory=list)
     closed: int = 0
     missing: bool = False
+    view: EngramViewIndex | None = None
     curate_error: Exception | None = None
     propose_error: Exception | None = None
     get_error: Exception | None = None
     query_error: Exception | None = None
+    view_error: Exception | None = None
+    focus_error: Exception | None = None
 
     async def curate_engram(self, command: EngramCommand) -> EngramRecord:
         self.curate_commands.append(command)
@@ -158,6 +190,20 @@ class FakeBrain:
         if self.get_error is not None:
             raise self.get_error
         return None if self.missing else self.record
+
+    async def get_engram_view(self, request: EngramViewRequest) -> EngramViewIndex | None:
+        self.view_requests.append(request)
+        if self.view_error is not None:
+            raise self.view_error
+        return self.view
+
+    async def focus_engram_view(self, request: FocusEngramViewRequest) -> EngramViewFocusResponse:
+        self.focus_requests.append(request)
+        if self.focus_error is not None:
+            raise self.focus_error
+        if self.view is None:
+            raise RuntimeError("Engram View not found")
+        return EngramViewFocusResponse(line=self.view.lines[0])
 
     async def query_engrams(self, query: EngramQuery | None = None) -> AsyncIterator[EngramRecord]:
         self.queries.append(query)
@@ -427,6 +473,235 @@ def test_show_renders_authorized_record(monkeypatch: pytest.MonkeyPatch) -> None
     assert result.exit_code == 0, result.output
     assert brain.get_ids == [engram_id]
     assert str(brain.record.engram_id) in result.output
+    assert brain.closed == 1
+
+
+def test_view_renders_the_authorized_typed_projection(monkeypatch: pytest.MonkeyPatch) -> None:
+    record = _record()
+    view = _view(record)
+    brain = FakeBrain(record, view=view)
+    client_calls = _install_client(monkeypatch, brain)
+
+    result = _invoke(
+        [
+            "memory",
+            "engrams",
+            "view",
+            "--engram-id",
+            str(record.engram_id),
+            "--scope-mode",
+            "exact",
+            "--scope-path",
+            "system",
+            "--token",
+            "operator-bearer",
+            "--json",
+        ]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {"kind": "view", "view": view.model_dump(mode="json")}
+    assert brain.view_requests == [
+        EngramViewRequest(
+            engram_id=record.engram_id,
+            scope=SearchScope(mode="exact", path="system"),
+            expected_revision=record.revision,
+            expected_source_hash=record.source_hash,
+            expected_content_hash=record.content_hash,
+        )
+    ]
+    assert brain.focus_requests == []
+    assert brain.closed == 1
+    assert client_calls == [("default", None, "operator-bearer")]
+
+
+def test_focus_uses_the_typed_view_request_and_renders_one_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    record = _record()
+    brain = FakeBrain(record, view=_view(record))
+    _install_client(monkeypatch, brain)
+
+    result = _invoke(
+        [
+            "memory",
+            "engrams",
+            "focus",
+            "--engram-id",
+            str(record.engram_id),
+            "--scope-mode",
+            "exact",
+            "--scope-path",
+            "system",
+            "--line-id",
+            "summary",
+            "--json",
+        ]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {
+        "kind": "focus",
+        "line": {"line_id": "summary", "text": "Authorized view summary."},
+    }
+    assert brain.focus_requests == [
+        FocusEngramViewRequest(
+            engram_id=record.engram_id,
+            scope=SearchScope(mode="exact", path="system"),
+            expected_revision=record.revision,
+            expected_source_hash=record.source_hash,
+            expected_content_hash=record.content_hash,
+            line_id="summary",
+        )
+    ]
+    assert brain.closed == 1
+
+
+def test_view_unavailable_projection_falls_back_to_a_fresh_authorized_markdown_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = _record()
+    brain = FakeBrain(record, view=None)
+    _install_client(monkeypatch, brain)
+
+    result = _invoke(
+        [
+            "memory",
+            "engrams",
+            "view",
+            "--engram-id",
+            str(record.engram_id),
+            "--scope-mode",
+            "exact",
+            "--scope-path",
+            "system",
+            "--json",
+        ]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {"kind": "markdown", "record": record.model_dump(mode="json")}
+    assert brain.get_ids == [str(record.engram_id), str(record.engram_id)]
+    assert len(brain.view_requests) == 1
+    assert brain.focus_requests == []
+    assert brain.closed == 1
+
+
+def test_focus_unavailable_projection_falls_back_without_calling_focus(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = _record()
+    brain = FakeBrain(record, view=None)
+    _install_client(monkeypatch, brain)
+
+    result = _invoke(
+        [
+            "memory",
+            "engrams",
+            "focus",
+            "--engram-id",
+            str(record.engram_id),
+            "--scope-mode",
+            "exact",
+            "--scope-path",
+            "system",
+            "--line-id",
+            "summary",
+            "--json",
+        ]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {"kind": "markdown", "record": record.model_dump(mode="json")}
+    assert brain.get_ids == [str(record.engram_id), str(record.engram_id)]
+    assert len(brain.view_requests) == 1
+    assert brain.focus_requests == []
+    assert brain.closed == 1
+
+
+@pytest.mark.parametrize("error", ["Brain RPC failed secret", "PERMISSION_DENIED secret"])
+def test_view_rpc_or_denial_error_is_fail_closed_without_markdown_fallback(
+    monkeypatch: pytest.MonkeyPatch, error: str
+) -> None:
+    record = _record()
+    brain = FakeBrain(record, view_error=RuntimeError(error))
+    _install_client(monkeypatch, brain)
+
+    result = _invoke(
+        [
+            "memory",
+            "engrams",
+            "view",
+            "--engram-id",
+            str(record.engram_id),
+            "--scope-mode",
+            "exact",
+            "--scope-path",
+            "system",
+        ]
+    )
+
+    assert result.exit_code != 0
+    assert error not in result.output
+    assert record.markdown not in result.output
+    assert len(brain.view_requests) == 1
+    assert brain.focus_requests == []
+    assert brain.get_ids == [str(record.engram_id)]
+    assert brain.closed == 1
+
+
+@pytest.mark.parametrize("error", ["Brain RPC failed secret", "PERMISSION_DENIED secret"])
+def test_focus_rpc_or_denial_error_is_fail_closed_without_markdown_fallback(
+    monkeypatch: pytest.MonkeyPatch, error: str
+) -> None:
+    record = _record()
+    brain = FakeBrain(record, view=_view(record), focus_error=RuntimeError(error))
+    _install_client(monkeypatch, brain)
+
+    result = _invoke(
+        [
+            "memory",
+            "engrams",
+            "focus",
+            "--engram-id",
+            str(record.engram_id),
+            "--scope-mode",
+            "exact",
+            "--scope-path",
+            "system",
+            "--line-id",
+            "summary",
+        ]
+    )
+
+    assert result.exit_code != 0
+    assert error not in result.output
+    assert record.markdown not in result.output
+    assert len(brain.view_requests) == 1
+    assert len(brain.focus_requests) == 1
+    assert brain.get_ids == [str(record.engram_id)]
+    assert brain.closed == 1
+
+
+def test_view_denial_is_fail_closed_without_markdown_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    record = _record()
+    brain = FakeBrain(record, get_error=RuntimeError("PERMISSION_DENIED secret"))
+    _install_client(monkeypatch, brain)
+
+    result = _invoke(
+        [
+            "memory",
+            "engrams",
+            "view",
+            "--engram-id",
+            str(record.engram_id),
+            "--scope-mode",
+            "tenant",
+        ]
+    )
+
+    assert result.exit_code != 0
+    assert "PERMISSION_DENIED secret" not in result.output
+    assert brain.view_requests == []
+    assert brain.focus_requests == []
     assert brain.closed == 1
 
 

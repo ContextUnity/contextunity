@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextunity.core.engram_view import EngramViewIndex, EngramViewRequest
 from contextunity.core.engrams import EngramRecord
 from contextunity.core.sdk.responses import SynapseRecord
 from contextunity.core.search_cells import SearchScope
@@ -14,6 +15,10 @@ class BrainSdkProtocolDefaults:
 
     async def get_engram(self, *, engram_id: str, scope: SearchScope) -> EngramRecord | None:
         del engram_id, scope
+        return None
+
+    async def get_engram_view(self, request: EngramViewRequest) -> EngramViewIndex | None:
+        del request
         return None
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 import mcp_types as mt
 from contextunity.core.exceptions import ContextUnityError
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import ResourceError, ToolError
 from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import ToolResult
@@ -14,6 +15,9 @@ from pydantic import ValidationError as PydanticValidationError
 
 from contextunity.forge.mcp.write_contract import McpWriteContractMismatchError
 from contextunity.forge.workspace.exceptions import LocalEvidenceInvalidArgumentError
+
+if TYPE_CHECKING:
+    from fastmcp.resources.base import ResourceResult
 
 
 def _contextunity_error(error: BaseException) -> ContextUnityError | None:
@@ -121,6 +125,28 @@ class ContextUnityMcpErrorMiddleware(Middleware):
                     raise ToolError(f"Error calling tool {tool_name!r}") from None
                 raise ToolError("Error calling tool") from None
             raise ToolError(_error_payload(typed)) from None
+
+    async def on_read_resource(
+        self,
+        context: MiddlewareContext[mt.ReadResourceRequestParams],
+        call_next: CallNext[mt.ReadResourceRequestParams, ResourceResult],
+    ) -> ResourceResult:
+        try:
+            return await call_next(context)
+        except ResourceError as error:
+            typed = _contextunity_error(error)
+            if typed is None:
+                raise
+            raise ResourceError(_error_payload(typed)) from None
+        except FastMCPValidationError as error:
+            raise ResourceError(_error_payload(_fastmcp_validation_error(error))) from None
+        except PydanticValidationError as error:
+            raise ResourceError(_error_payload(_validation_error(error))) from None
+        except Exception as error:
+            typed = _contextunity_error(error)
+            if typed is None:
+                raise ResourceError("Error reading resource") from None
+            raise ResourceError(_error_payload(typed)) from None
 
 
 __all__ = ["ContextUnityMcpErrorMiddleware"]

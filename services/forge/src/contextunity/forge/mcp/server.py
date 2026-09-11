@@ -32,7 +32,7 @@ from fastmcp import FastMCP
 
 from contextunity.forge.auth.mcp import HTTP_TOOL_PERMISSIONS
 from contextunity.forge.config import get_config as _get_forge_config
-from contextunity.forge.lab.mcp.tools import cell_edges, doc_job_tools
+from contextunity.forge.lab.mcp.tools import cell_edges, doc_job_tools, engrams
 from contextunity.forge.mcp.capacity import (
     CapacitySettings,
     ForgeMcpCapacityMiddleware,
@@ -47,6 +47,9 @@ _REMOTE_TOOL_DESCRIPTIONS = {
     "enqueue_doc_refresh": "Queue refresh/cleanup metadata and return a job id",
     "enqueue_doc_rename": "Queue exact documentation rename metadata",
     "traverse_cell_graph": "Read authorized CellEdge topology",
+    "get_engram_view": "Read an exact parent-pinned Engram View",
+    "focus_engram_view": "Read one addressable Engram View line",
+    "expand_engram_view": "Expand one closed Engram View evidence reference",
 }
 
 
@@ -166,6 +169,7 @@ def _create_mcp(
     server.add_middleware(capacity_middleware)
     doc_job_tools.register(server)
     cell_edges.register(server)
+    engrams.register(server)
     if include_workspace_tools:
         from contextunity.forge.lab.mcp.tools import docs
         from contextunity.forge.lab.mcp.tools.workspace import register as register_workspace_tools

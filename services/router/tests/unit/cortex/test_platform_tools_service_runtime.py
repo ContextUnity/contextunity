@@ -217,8 +217,17 @@ async def test_registered_worker_start_preserves_request_response_and_token_tena
 async def test_registered_brain_get_engram_preserves_token_and_returns_ordinary_result(
     public_platform_sdk: PlatformSdkBoundary,
 ) -> None:
-    record = _engram_record()
-    public_platform_sdk.brain_response = record
+    initial_record = _engram_record()
+    fresh_content_hash = sha256(b"# Fresh authorized runbook").hexdigest()
+    fresh_record = initial_record.model_copy(
+        update={
+            "revision": 2,
+            "markdown": "# Fresh authorized runbook",
+            "content_hash": fresh_content_hash,
+            "source_hash": "c" * 64,
+        }
+    )
+    public_platform_sdk.brain_responses = [initial_record, fresh_record]
     caller_token = platform_token("brain:read")
     engram_id = str(uuid4())
 
@@ -227,14 +236,18 @@ async def test_registered_brain_get_engram_preserves_token_and_returns_ordinary_
         {"engram_id": engram_id, "scope": {"mode": "exact", "path": "system"}},
     )(platform_state(token=caller_token), {})
 
-    expected_record = record.model_dump(mode="json")
-    assert result["final_output"] == expected_record
-    assert result["intermediate_results"] == {"brain_get_engram": expected_record}
+    expected_record = fresh_record.model_dump(mode="json")
+    expected_envelope = {"kind": "markdown", "markdown": expected_record}
+    assert result["final_output"] == expected_envelope
+    assert result["intermediate_results"] == {"brain_get_engram": expected_envelope}
     assert result["_last_node"] == "brain_get_engram"
     assert public_platform_sdk.brain_tenants == ["token-tenant"]
     assert public_platform_sdk.brain_tokens == [caller_token]
-    assert public_platform_sdk.brain_get_ids == [engram_id]
-    assert public_platform_sdk.brain_get_scopes == [SearchScope(mode="exact", path="system")]
+    assert public_platform_sdk.brain_get_ids == [engram_id, engram_id]
+    assert public_platform_sdk.brain_get_scopes == [
+        SearchScope(mode="exact", path="system"),
+        SearchScope(mode="exact", path="system"),
+    ]
     assert "memory" not in result
 
 

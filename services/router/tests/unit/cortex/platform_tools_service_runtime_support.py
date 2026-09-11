@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from contextunity.core.engram_view import EngramViewIndex, EngramViewRequest
 from contextunity.core.engrams import EngramRecord
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.tokens import ContextToken
@@ -26,6 +27,7 @@ class PlatformSdkBoundary:
     shield_calls: list[object] = field(default_factory=list)
     shield_response: JsonDict = field(default_factory=lambda: {"allowed": True, "blocked": False})
     brain_response: EngramRecord | None = None
+    brain_responses: list[EngramRecord | None] = field(default_factory=list)
 
     def brain_client(self, *, tenant_id: str, token: ContextToken) -> BrainSdkFake:
         self.brain_tenants.append(tenant_id)
@@ -133,4 +135,13 @@ class BrainSdkFake:
     async def get_engram(self, *, engram_id: str, scope: SearchScope) -> EngramRecord | None:
         self.boundary.brain_get_ids.append(engram_id)
         self.boundary.brain_get_scopes.append(scope)
-        return self.boundary.brain_response
+        return (
+            self.boundary.brain_responses.pop(0)
+            if self.boundary.brain_responses
+            else self.boundary.brain_response
+        )
+
+    async def get_engram_view(self, request: EngramViewRequest) -> EngramViewIndex | None:
+        """Represent the unavailable derived View branch of the public SDK contract."""
+        del request
+        return None
