@@ -7,16 +7,13 @@ from abc import ABC
 from uuid import uuid4
 
 from contextunity.core.engram_cache import engram_cache_key
-from contextunity.core.engrams import (
-    EngramCommand,
-    EngramProvenanceReceipt,
-    EngramRecord,
-)
+from contextunity.core.engrams import EngramCommand, EngramRecord
 from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
 from contextunity.brain.core.exceptions import BrainValidationError
-from contextunity.brain.engrams.edge_evidence import postgres_dependencies
+from contextunity.brain.engrams.dependency_index import EngramResolvedDependencies
+from contextunity.brain.engrams.edge_evidence import EngramVerifiedSubject, postgres_dependencies
 from contextunity.brain.engrams.provenance import (
     replacement_is_nonexpanding,
 )
@@ -33,15 +30,19 @@ from .helpers import PgConnection, fetch_all_normalized
 
 
 class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDependenciesMixin, ABC):
-    """Persist Engrams only while their Cell-manifest evidence remains current."""
-
     @staticmethod
     def _content_hash(command: EngramCommand) -> str:
         return hashlib.sha256(command.markdown.encode("utf-8")).hexdigest()
 
     async def _validate_record(
-        self, conn: PgConnection, *, tenant_id: str, user_id: str, record: EngramRecord
-    ) -> EngramProvenanceReceipt:
+        self,
+        conn: PgConnection,
+        *,
+        tenant_id: str,
+        user_id: str,
+        subject: EngramVerifiedSubject,
+        record: EngramRecord,
+    ) -> EngramResolvedDependencies:
         await self._reject_redacted_source_content(
             conn, tenant_id=tenant_id, linked_cell_ids=record.linked_cell_ids
         )
@@ -49,12 +50,13 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
             conn,
             tenant_id=tenant_id,
             user_id=user_id,
+            subject=subject,
             linked_cell_ids=record.linked_cell_ids,
             evidence_refs=record.evidence_refs,
         )
         if resolved.provenance != record.provenance:
             raise BrainValidationError("Engram dependency provenance is no longer current")
-        return resolved.provenance
+        return resolved
 
     @staticmethod
     async def _reject_redacted_source_content(
@@ -94,9 +96,16 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
         return rows[0] if len(rows) == 1 else None
 
     async def curate_engram(
-        self, *, tenant_id: str, user_id: str, project_id: str, command: EngramCommand
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        user_id: str,
+        project_id: str,
+        command: EngramCommand,
     ) -> EngramRecord:
         """Persist or replay only a current subject-authorized immutable receipt."""
+        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
         digest = command.canonical_digest()
         operation_kind = "supersede" if command.previous_engram_id is not None else "curate"
         async with await self.tenant_connection(tenant_id, user_id) as conn:
@@ -126,9 +135,10 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 ) != self._positive_int(row, "revision"):
                     raise BrainValidationError("accepted Engram replay is unavailable")
                 record = await self._record(conn, row)
-                await self._validate_record(
-                    conn, tenant_id=tenant_id, user_id=user_id, record=record
+                resolved = await self._validate_record(
+                    conn, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
                 )
+                await self._revalidate_receipts(conn, tenant_id, subject, record, resolved)
                 return record
 
             await self._reject_redacted_source_content(
@@ -138,6 +148,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 conn,
                 tenant_id=tenant_id,
                 user_id=user_id,
+                subject=subject,
                 linked_cell_ids=command.linked_cell_ids,
                 evidence_refs=command.evidence_refs,
             )
@@ -326,6 +337,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 engram_id=engram_id,
                 revision=1,
                 resolved=resolved,
+                subject=subject,
             )
             _ = await conn.execute(
                 "INSERT INTO engram_replays (tenant_id, owner_user_id, project_id, operation_id, request_digest, engram_id, revision) VALUES (%s, %s, %s, %s, %s, %s, 1)",

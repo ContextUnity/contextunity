@@ -38,6 +38,26 @@ uv run alembic -c services/brain/alembic.ini upgrade head
 Migrations and runtime resolve `POSTGRES_DSN`. Managed deployments provide the
 same value through the `postgres_dsn` systemd credential.
 
+`0001_brain_v1_baseline` is the sole fresh-schema procedure. Use `upgrade head`
+only for a fresh schema under that baseline; historical in-place data upgrade is
+unsupported. Do not create, alter, or backfill `engram_view_indexes` or
+`engram_view_sections` by hand. The baseline owns those disposable View tables
+with the complete Brain catalog.
+
+## Engram View diagnostics
+
+Check `engram_view.enabled` and `engram_view.structured_codec_enabled` together
+with `BRAIN_ENGRAM_VIEW_ENABLED` and
+`BRAIN_ENGRAM_VIEW_STRUCTURED_CODEC_ENABLED`. Both gates default to `false`. If
+YAML and environment set the same gate, their boolean values must agree; a
+conflict fails Brain startup rather than selecting a precedence winner.
+
+A valid View has exact parent revision, source-hash, and content-hash pins.
+Unavailable means Brain has no current valid projection; it does not mean a
+stale or partial View is usable. Diagnose View reads through authenticated Brain
+RPCs. Router separately authorizes a fresh canonical Markdown read before its
+fallback and must not use stale content after a View rejection.
+
 ## Bounded Trace and DebugCase inspection
 
 Use the authenticated Brain surfaces; do not diagnose operator-visible Trace or

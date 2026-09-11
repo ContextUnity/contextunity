@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 from uuid import uuid4
@@ -15,13 +16,13 @@ from contextunity.core.engrams import (
     EngramQuery,
     ProposeEngramInput,
 )
-from contextunity.core.exceptions import SecurityError
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.udb import DebugCase, FaultOccurrence
 from tests.integration.brain.engram_test_support import TENANT_ID, USER_ID, source_cell_id
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams import EngramCurator, EngramPolicySettings
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.brain.udb_application import UdbApplication
 from contextunity.brain.udb_reporter import BrainUdbReporter
@@ -36,6 +37,7 @@ class _FailingCurationStorage:
     async def curate_engram(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
@@ -46,6 +48,7 @@ class _FailingCurationStorage:
     async def propose_engram(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
@@ -56,6 +59,7 @@ class _FailingCurationStorage:
     async def get_engram(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
@@ -66,13 +70,20 @@ class _FailingCurationStorage:
         raise AssertionError("read path is outside this test")
 
     async def query_engrams(
-        self, *, tenant_id: str, user_id: str, project_id: str, query: EngramQuery
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        user_id: str,
+        project_id: str,
+        query: EngramQuery,
     ) -> NoReturn:
         raise AssertionError("read path is outside this test")
 
     async def get_engram_history(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
@@ -113,16 +124,19 @@ def _curator(*, reporter: BrainUdbReporter, failure: OSError | None = None) -> E
 @pytest.mark.asyncio
 async def test_curation_persistence_fault_is_reference_only_and_deduplicated(
     tmp_path: Path,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
     reporter = BrainUdbReporter(application=UdbApplication(storage=store, enabled=True))
     curator = _curator(reporter=reporter)
     operation_id = str(uuid4())
     command = _command(str(uuid4()), operation_id=operation_id)
+    subject = engram_subject_factory(TENANT_ID, USER_ID, "platform")
 
     for _ in range(2):
         with pytest.raises(OSError, match="curation persistence unavailable"):
             await curator.curate_engram_candidate(
+                subject=subject,
                 tenant_id=TENANT_ID,
                 user_id=USER_ID,
                 project_id="platform",
@@ -147,14 +161,18 @@ async def test_curation_persistence_fault_is_reference_only_and_deduplicated(
 
 
 @pytest.mark.asyncio
-async def test_curation_fault_does_not_write_when_udb_is_disabled(tmp_path: Path) -> None:
+async def test_curation_fault_does_not_write_when_udb_is_disabled(
+    tmp_path: Path, engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject]
+) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
     curator = _curator(
         reporter=BrainUdbReporter(application=UdbApplication(storage=store, enabled=False))
     )
+    subject = engram_subject_factory(TENANT_ID, USER_ID, "platform")
 
     with pytest.raises(OSError, match="curation persistence unavailable"):
         await curator.curate_engram_candidate(
+            subject=subject,
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="platform",
@@ -167,14 +185,18 @@ async def test_curation_fault_does_not_write_when_udb_is_disabled(tmp_path: Path
 
 
 @pytest.mark.asyncio
-async def test_udb_delivery_failure_preserves_curation_failure(tmp_path: Path) -> None:
+async def test_udb_delivery_failure_preserves_curation_failure(
+    tmp_path: Path, engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject]
+) -> None:
     udb_store = _FailingUdbStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
     curator = _curator(
         reporter=BrainUdbReporter(application=UdbApplication(storage=udb_store, enabled=True))
     )
+    subject = engram_subject_factory(TENANT_ID, USER_ID, "platform")
 
     with pytest.raises(OSError, match="curation persistence unavailable"):
         await curator.curate_engram_candidate(
+            subject=subject,
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="platform",
@@ -187,6 +209,7 @@ async def test_udb_delivery_failure_preserves_curation_failure(tmp_path: Path) -
 async def test_malformed_udb_tenant_preserves_original_curation_error(
     tmp_path: Path,
     udb_enabled: bool,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
     failure = OSError(5, "curation persistence unavailable")
@@ -194,9 +217,11 @@ async def test_malformed_udb_tenant_preserves_original_curation_error(
         reporter=BrainUdbReporter(application=UdbApplication(storage=store, enabled=udb_enabled)),
         failure=failure,
     )
+    subject = engram_subject_factory("t" * 129, USER_ID, "platform")
 
     with pytest.raises(OSError) as exc_info:
         await curator.curate_engram_candidate(
+            subject=subject,
             tenant_id="t" * 129,
             user_id=USER_ID,
             project_id="platform",
@@ -211,7 +236,9 @@ async def test_malformed_udb_tenant_preserves_original_curation_error(
 
 
 @pytest.mark.asyncio
-async def test_valid_curation_is_unchanged_and_does_not_report(tmp_path: Path) -> None:
+async def test_valid_curation_is_unchanged_and_does_not_report(
+    tmp_path: Path, engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject]
+) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
     curator = EngramCurator(
         storage=store,
@@ -219,8 +246,10 @@ async def test_valid_curation_is_unchanged_and_does_not_report(tmp_path: Path) -
         reporter=BrainUdbReporter(application=UdbApplication(storage=store, enabled=True)),
     )
     cell_id = await source_cell_id(store)
+    subject = engram_subject_factory(TENANT_ID, USER_ID, "platform")
 
     created = await curator.curate_engram_candidate(
+        subject=subject,
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="platform",
@@ -235,7 +264,9 @@ async def test_valid_curation_is_unchanged_and_does_not_report(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
-async def test_curation_gate_and_project_denials_do_not_report(tmp_path: Path) -> None:
+async def test_curation_gate_and_project_denials_do_not_report(
+    tmp_path: Path, engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject]
+) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
     reporter = BrainUdbReporter(application=UdbApplication(storage=store, enabled=True))
     command = _command(str(uuid4()))
@@ -244,22 +275,18 @@ async def test_curation_gate_and_project_denials_do_not_report(tmp_path: Path) -
         settings=EngramPolicySettings(enabled=False, policy_version="test/v1"),
         reporter=reporter,
     )
-    project_denied = _curator(reporter=reporter)
+    subject = engram_subject_factory(TENANT_ID, USER_ID, "platform")
 
     with pytest.raises(BrainValidationError, match="disabled"):
         await gated.curate_engram_candidate(
+            subject=subject,
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="platform",
             command=command,
         )
-    with pytest.raises(SecurityError, match="project-bound"):
-        await project_denied.curate_engram_candidate(
-            tenant_id=TENANT_ID,
-            user_id=USER_ID,
-            project_id="",
-            command=command,
-        )
+    with pytest.raises(ValueError, match="non-empty project_id"):
+        engram_subject_factory(TENANT_ID, USER_ID, "")
 
     with store.get_sqlite_connection() as db:
         count = db.execute("SELECT COUNT(*) FROM debug_case_occurrences").fetchone()

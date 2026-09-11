@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
+from contextunity.core.engram_view import EngramViewIndex
 from contextunity.core.engrams import (
     ArchiveEngramInput,
     EngramCommand,
@@ -15,11 +16,14 @@ from contextunity.core.engrams import (
     RejectEngramInput,
 )
 from contextunity.core.search_cells import SearchScope
+from contextunity.core.toon import StructuredCellEdgeRow
 
 from contextunity.brain.engrams.dependency_index import (
     EngramDependencyLookup,
     EngramDependencyTarget,
 )
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.view import EngramViewGeneration
 
 
 class EngramStorageProtocol(Protocol):
@@ -28,6 +32,7 @@ class EngramStorageProtocol(Protocol):
     async def curate_engram(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
@@ -37,6 +42,7 @@ class EngramStorageProtocol(Protocol):
     async def propose_engram(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
@@ -46,6 +52,7 @@ class EngramStorageProtocol(Protocol):
     async def get_engram(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
@@ -56,6 +63,7 @@ class EngramStorageProtocol(Protocol):
     async def query_engrams(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
@@ -65,12 +73,55 @@ class EngramStorageProtocol(Protocol):
     async def get_engram_history(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
         engram_id: str,
         query: EngramHistoryQuery,
     ) -> tuple[EngramHistoryEntry, ...]: ...
+
+
+@runtime_checkable
+class EngramViewStorageProtocol(Protocol):
+    """Optional derived-view storage seam; canonical Engram storage stays compatible."""
+
+    async def put_engram_view(
+        self, *, tenant_id: str, parent: EngramRecord, view: EngramViewIndex
+    ) -> None: ...
+
+    async def put_engram_view_generation_outcome(
+        self, *, tenant_id: str, outcome: EngramViewGeneration
+    ) -> None: ...
+
+    async def get_engram_view_generation_outcome(
+        self,
+        *,
+        tenant_id: str,
+        engram_id: str,
+        expected_revision: int,
+        expected_source_hash: str,
+        expected_content_hash: str,
+    ) -> EngramViewGeneration | None: ...
+
+    async def get_engram_view(
+        self,
+        *,
+        tenant_id: str,
+        parent: EngramRecord,
+        engram_id: str,
+        expected_revision: int,
+        expected_source_hash: str,
+        expected_content_hash: str,
+    ) -> EngramViewIndex | None: ...
+
+    async def materialize_engram_view_edge_rows(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        record: EngramRecord,
+    ) -> tuple[StructuredCellEdgeRow, ...]: ...
 
 
 @runtime_checkable
@@ -109,4 +160,5 @@ __all__ = (
     "EngramDependencyLookupStorageProtocol",
     "EngramStorageProtocol",
     "EngramTerminalTransitionStorageProtocol",
+    "EngramViewStorageProtocol",
 )

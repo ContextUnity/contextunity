@@ -10,12 +10,16 @@ import pytest
 import pytest_asyncio
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import (
+    EngramCellEdgeSubjectReceipt,
     EngramDependencyKind,
     EngramDependencyLookup,
     EngramDependencyTarget,
 )
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store.helpers import fetch_all
+from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_edges import (
     CellEdgeReviewInput,
     CellEdgeRevisionContent,
@@ -36,10 +40,30 @@ from contextunity.core.cell_source import (
     NormalizationProfile,
 )
 from contextunity.core.engrams import EngramCommand, EngramKind, EngramQuery
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import ProjectBound, TokenBuilder
+from contextunity.core.toon import StructuredCellEdgeRow
 
 from .support import migrated_postgres_store
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+
+
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-edge-evidence-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-edge-evidence-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
 @pytest_asyncio.fixture
@@ -192,7 +216,9 @@ async def test_live_postgres_rechecks_exact_edge_hash_head_and_endpoints(
     target, _, _ = await _source_cell(postgres_store, tenant_id=tenant_id, key="target")
     edge = await _edge(postgres_store, tenant_id=tenant_id, source_cell_id=source, target_cell_id=target)
     command = _command(source, edge)
+    subject = _subject(tenant_id, "operator", "project")
     created = await postgres_store.curate_engram(
+        subject=subject,
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -219,6 +245,7 @@ async def test_live_postgres_rechecks_exact_edge_hash_head_and_endpoints(
         assert await postgres_store.find_engram_dependents(tenant_id=tenant_id, lookup=mismatch) == ()
     with pytest.raises(BrainValidationError, match="CellEdge evidence"):
         await postgres_store.curate_engram(
+            subject=subject,
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -246,6 +273,7 @@ async def test_live_postgres_rechecks_exact_edge_hash_head_and_endpoints(
     assert revised.decision == "applied"
     assert (
         await postgres_store.get_engram(
+            subject=subject,
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -255,7 +283,11 @@ async def test_live_postgres_rechecks_exact_edge_hash_head_and_endpoints(
     )
     assert (
         await postgres_store.query_engrams(
-            tenant_id=tenant_id, user_id="operator", project_id="project", query=EngramQuery()
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id="operator",
+            project_id="project",
+            query=EngramQuery(),
         )
         == ()
     )
@@ -270,8 +302,13 @@ async def test_live_postgres_source_head_advance_rejects_direct_and_replay(
     target, target_ref, target_revision = await _source_cell(postgres_store, tenant_id=tenant_id, key="target")
     edge = await _edge(postgres_store, tenant_id=tenant_id, source_cell_id=source, target_cell_id=target)
     command = _command(source, edge)
+    subject = _subject(tenant_id, "operator", "project")
     created = await postgres_store.curate_engram(
-        tenant_id=tenant_id, user_id="operator", project_id="project", command=command
+        subject=subject,
+        tenant_id=tenant_id,
+        user_id="operator",
+        project_id="project",
+        command=command,
     )
 
     await _advance_source(
@@ -283,6 +320,7 @@ async def test_live_postgres_source_head_advance_rejects_direct_and_replay(
     before_direct_rejection = await _engram_counts(postgres_store, tenant_id=tenant_id)
     with pytest.raises(BrainValidationError, match="current through its source manifest"):
         await postgres_store.curate_engram(
+            subject=subject,
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -292,11 +330,16 @@ async def test_live_postgres_source_head_advance_rejects_direct_and_replay(
     before_replay_rejection = await _engram_counts(postgres_store, tenant_id=tenant_id)
     with pytest.raises(BrainValidationError, match="current through its source manifest"):
         await postgres_store.curate_engram(
-            tenant_id=tenant_id, user_id="operator", project_id="project", command=command
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id="operator",
+            project_id="project",
+            command=command,
         )
     assert await _engram_counts(postgres_store, tenant_id=tenant_id) == before_replay_rejection
     assert (
         await postgres_store.get_engram(
+            subject=subject,
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -306,7 +349,86 @@ async def test_live_postgres_source_head_advance_rejects_direct_and_replay(
     )
     assert (
         await postgres_store.query_engrams(
-            tenant_id=tenant_id, user_id="operator", project_id="project", query=EngramQuery()
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id="operator",
+            project_id="project",
+            query=EngramQuery(),
         )
         == ()
     )
+
+
+@pytest.mark.asyncio
+async def test_live_postgres_persists_and_revalidates_celledge_subject_receipts(
+    postgres_store: PostgresBrainStore,
+) -> None:
+    """A durable receipt is exact, tenant-scoped, and rejects a corrupted replay."""
+    tenant_id = f"engram-edge-receipt-{uuid4().hex}"
+    source, _, _ = await _source_cell(postgres_store, tenant_id=tenant_id, key="source")
+    target, _, _ = await _source_cell(postgres_store, tenant_id=tenant_id, key="target")
+    edge = await _edge(postgres_store, tenant_id=tenant_id, source_cell_id=source, target_cell_id=target)
+    command = _command(source, edge)
+    subject = _subject(tenant_id, "operator", "project")
+    created = await postgres_store.curate_engram(
+        subject=subject,
+        tenant_id=tenant_id,
+        user_id="operator",
+        project_id="project",
+        command=command,
+    )
+    async with await postgres_store.tenant_connection(tenant_id) as connection:
+        rows = await fetch_all(
+            connection,
+            "SELECT receipt_json FROM engram_edge_subject_receipts "
+            "WHERE tenant_id = %(tenant_id)s AND engram_id = %(engram_id)s AND revision = 1",
+            {"tenant_id": tenant_id, "engram_id": str(created.engram_id)},
+        )
+    assert len(rows) == 1
+    receipt = EngramCellEdgeSubjectReceipt.model_validate(rows[0]["receipt_json"])
+    assert (receipt.edge_id, receipt.edge_revision_id, receipt.edge_content_hash) == (
+        edge.edge_id,
+        edge.revision_id,
+        edge.content_hash,
+    )
+    assert receipt.owner_user_id == "operator"
+    assert receipt.project.project_id == "project"
+    assert await postgres_store.materialize_engram_view_edge_rows(
+        subject=subject, tenant_id=tenant_id, record=created
+    ) == (
+        StructuredCellEdgeRow(
+            edge_id=edge.edge_id,
+            revision_id=edge.revision_id,
+            content_hash=edge.content_hash,
+            relation=CellRelation.SUPPORTS,
+        ),
+    )
+    assert (
+        await postgres_store.curate_engram(
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id="operator",
+            project_id="project",
+            command=command,
+        )
+        == created
+    )
+
+    async with await postgres_store.tenant_connection(tenant_id) as connection:
+        _ = await connection.execute(
+            "UPDATE engram_edge_subject_receipts SET receipt_json = '{}'::jsonb "
+            "WHERE tenant_id = %s AND engram_id = %s AND revision = 1",
+            (tenant_id, str(created.engram_id)),
+        )
+    with pytest.raises(BrainValidationError, match="CellEdge subject receipt"):
+        await postgres_store.materialize_engram_view_edge_rows(subject=subject, tenant_id=tenant_id, record=created)
+    before = await _engram_counts(postgres_store, tenant_id=tenant_id)
+    with pytest.raises(BrainValidationError, match="CellEdge subject receipt"):
+        await postgres_store.curate_engram(
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id="operator",
+            project_id="project",
+            command=command,
+        )
+    assert await _engram_counts(postgres_store, tenant_id=tenant_id) == before

@@ -30,6 +30,7 @@ from tests.integration.brain.engram_test_support import (
     TENANT_ID,
     USER_ID,
     engram_command,
+    engram_verified_subject,
     source_cell_id,
 )
 
@@ -222,6 +223,7 @@ async def test_router_brain_get_engram_fails_closed_when_yaml_gate_is_off(
         store = SqliteBrainStore(db_path=str(tmp_path / "router-config.sqlite3"), vector_dim=8)
         cell_id = await source_cell_id(store)
         record = await store.curate_engram(
+            subject=engram_verified_subject(),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id=_PROJECT_ID,
@@ -229,6 +231,7 @@ async def test_router_brain_get_engram_fails_closed_when_yaml_gate_is_off(
         )
         assert record.eligibility.eligible is True
         before = await store.query_engrams(
+            subject=engram_verified_subject(),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id=_PROJECT_ID,
@@ -249,6 +252,7 @@ async def test_router_brain_get_engram_fails_closed_when_yaml_gate_is_off(
             await _engram_node(record.engram_id)(_router_state(reader_token), {})
 
         after = await store.query_engrams(
+            subject=engram_verified_subject(),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id=_PROJECT_ID,
@@ -284,6 +288,7 @@ async def test_router_brain_get_engram_defaults_to_tenant_scope_without_project_
         store = SqliteBrainStore(db_path=str(tmp_path / "scope-router.sqlite3"), vector_dim=8)
         cell_id = await source_cell_id(store)
         record = await store.curate_engram(
+            subject=engram_verified_subject(),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id=_PROJECT_ID,
@@ -298,7 +303,7 @@ async def test_router_brain_get_engram_defaults_to_tenant_scope_without_project_
         result = await _engram_node(record.engram_id)(_router_state(_reader_token()), {})
         output = result["final_output"]
         assert is_object_dict(output)
-        assert output.get("markdown") == record.markdown
+        assert output == {"kind": "markdown", "markdown": record.model_dump(mode="json")}
     finally:
         if composition is not None:
             await composition.server.stop(0)

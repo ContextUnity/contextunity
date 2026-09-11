@@ -10,6 +10,7 @@ from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSett
 
 from ..cell_edges import CellEdgePolicySettings, CellEdgeUseCase
 from ..engrams import EngramCurator, EngramPolicySettings
+from ..engrams.view import EngramViewPolicySettings
 from ..search_cells import build_search_cells_use_case
 from ..source_lifecycle import compose_source_lifecycle_use_case
 from ..storage.contracts import BrainStorageProtocol
@@ -146,6 +147,15 @@ class BrainService(
                 settings=EngramPolicySettings(
                     enabled=config.engrams.enabled,
                     policy_version=config.engrams.policy_version,
+                ),
+                view_settings=EngramViewPolicySettings(
+                    enabled=config.engram_view.enabled,
+                    structured_codec_enabled=config.engram_view.structured_codec_enabled,
+                    codec=config.engram_view.codec,
+                    max_index_bytes=config.engram_view.max_index_bytes,
+                    max_sections=config.engram_view.max_sections,
+                    minimum_savings_percent=config.engram_view.minimum_savings_percent,
+                    max_fidelity_delta=config.engram_view.max_fidelity_delta,
                 ),
                 reporter=udb_reporter,
             ),

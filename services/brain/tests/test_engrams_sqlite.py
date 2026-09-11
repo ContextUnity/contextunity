@@ -16,6 +16,7 @@ from contextunity.core.engrams import (
     EngramRecord,
 )
 from contextunity.core.search_cells import SearchScope
+from services.brain.tests.conftest import EngramSubjectFactory
 from services.brain.tests.engram_sqlite_test_support import command as _command
 from services.brain.tests.engram_sqlite_test_support import engram_counts as _engram_counts
 from services.brain.tests.engram_sqlite_test_support import proposal as _proposal
@@ -35,7 +36,9 @@ from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
 @pytest.mark.asyncio
-async def test_curation_persists_exact_tenant_scoped_reverse_dependencies(tmp_path: Path) -> None:
+async def test_curation_persists_exact_tenant_scoped_reverse_dependencies(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     source_id = UUID("00000000-0000-0000-0000-000000000101")
     source_revision_id = UUID("00000000-0000-0000-0000-000000000102")
@@ -49,6 +52,7 @@ async def test_curation_persists_exact_tenant_scoped_reverse_dependencies(tmp_pa
         cell_id=cell_id,
     ) == str(cell_id)
     created = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -94,7 +98,7 @@ async def test_curation_persists_exact_tenant_scoped_reverse_dependencies(tmp_pa
 
 @pytest.mark.asyncio
 async def test_reverse_lookup_requires_all_cell_fields_project_and_orders_bounded_results(
-    tmp_path: Path,
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     source_id = UUID("00000000-0000-0000-0000-000000000201")
@@ -109,6 +113,7 @@ async def test_reverse_lookup_requires_all_cell_fields_project_and_orders_bounde
         cell_id=cell_id,
     )
     created = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -136,6 +141,7 @@ async def test_reverse_lookup_requires_all_cell_fields_project_and_orders_bounde
         assert await store.find_engram_dependents(tenant_id="tenant-a", lookup=mismatch) == ()
 
     cross_project = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-b"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-b",
@@ -154,6 +160,7 @@ async def test_reverse_lookup_requires_all_cell_fields_project_and_orders_bounde
     for index in range(3):
         ordered.append(
             await store.propose_engram(
+                subject=engram_subject_factory("tenant-a", "user-a", "project-order"),
                 tenant_id="tenant-a",
                 user_id="user-a",
                 project_id="project-order",
@@ -195,7 +202,9 @@ async def test_reverse_lookup_rejects_invalid_limits(tmp_path: Path, limit: int)
 
 
 @pytest.mark.asyncio
-async def test_reverse_lookup_fails_closed_for_malformed_persisted_target(tmp_path: Path) -> None:
+async def test_reverse_lookup_fails_closed_for_malformed_persisted_target(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     source_id = UUID("00000000-0000-0000-0000-000000000401")
     source_revision_id = UUID("00000000-0000-0000-0000-000000000402")
@@ -209,6 +218,7 @@ async def test_reverse_lookup_fails_closed_for_malformed_persisted_target(tmp_pa
         cell_id=cell_id,
     )
     created = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -303,16 +313,26 @@ def test_provenance_retains_equal_and_all_none_scopes() -> None:
 
 
 @pytest.mark.asyncio
-async def test_curate_replay_conflict_and_get_use_one_sqlite_transaction(tmp_path: Path) -> None:
+async def test_curate_replay_conflict_and_get_use_one_sqlite_transaction(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     cell_id = _source_managed_cell(store)
     command = _command(cell_id=cell_id)
 
     created = await store.curate_engram(
-        tenant_id="tenant-a", user_id="user-a", project_id="project-a", command=command
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+        tenant_id="tenant-a",
+        user_id="user-a",
+        project_id="project-a",
+        command=command,
     )
     replayed = await store.curate_engram(
-        tenant_id="tenant-a", user_id="user-a", project_id="project-a", command=command
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+        tenant_id="tenant-a",
+        user_id="user-a",
+        project_id="project-a",
+        command=command,
     )
 
     assert created == replayed
@@ -320,6 +340,7 @@ async def test_curate_replay_conflict_and_get_use_one_sqlite_transaction(tmp_pat
     assert created.effective_confidence == 0.5
     assert (
         await store.get_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -330,6 +351,7 @@ async def test_curate_replay_conflict_and_get_use_one_sqlite_transaction(tmp_pat
 
     with pytest.raises(BrainValidationError, match="different request"):
         await store.curate_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -338,12 +360,18 @@ async def test_curate_replay_conflict_and_get_use_one_sqlite_transaction(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_replay_oracle_is_bound_to_exact_actor_and_project(tmp_path: Path) -> None:
+async def test_replay_oracle_is_bound_to_exact_actor_and_project(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     cell_id = _source_managed_cell(store)
     command = _command(cell_id=cell_id)
     created = await store.curate_engram(
-        tenant_id="tenant-a", user_id="user-a", project_id="project-a", command=command
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+        tenant_id="tenant-a",
+        user_id="user-a",
+        project_id="project-a",
+        command=command,
     )
     counts = _engram_counts(store, tenant_id="tenant-a")
 
@@ -351,6 +379,7 @@ async def test_replay_oracle_is_bound_to_exact_actor_and_project(tmp_path: Path)
         for replay in (command, command.model_copy(update={"markdown": "# changed\n"})):
             with pytest.raises(BrainValidationError, match="accepted Engram replay is unavailable"):
                 await store.curate_engram(
+                    subject=engram_subject_factory("tenant-a", peer_user, peer_project),
                     tenant_id="tenant-a",
                     user_id=peer_user,
                     project_id=peer_project,
@@ -360,12 +389,17 @@ async def test_replay_oracle_is_bound_to_exact_actor_and_project(tmp_path: Path)
 
     assert (
         await store.curate_engram(
-            tenant_id="tenant-a", user_id="user-a", project_id="project-a", command=command
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+            tenant_id="tenant-a",
+            user_id="user-a",
+            project_id="project-a",
+            command=command,
         )
         == created
     )
     with pytest.raises(BrainValidationError, match="different request"):
         await store.curate_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -375,19 +409,30 @@ async def test_replay_oracle_is_bound_to_exact_actor_and_project(tmp_path: Path)
 
 
 @pytest.mark.asyncio
-async def test_correction_requires_supersession_and_dedup_is_subject_bound(tmp_path: Path) -> None:
+async def test_correction_requires_supersession_and_dedup_is_subject_bound(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     cell_id = _source_managed_cell(store)
     command = _command(cell_id=cell_id)
     original = await store.curate_engram(
-        tenant_id="tenant-a", user_id="user-a", project_id="project-a", command=command
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+        tenant_id="tenant-a",
+        user_id="user-a",
+        project_id="project-a",
+        command=command,
     )
     correction = command.model_copy(update={"operation_id": uuid4(), "markdown": "# Corrected"})
     with pytest.raises(BrainValidationError):
         await store.curate_engram(
-            tenant_id="tenant-a", user_id="user-a", project_id="project-a", command=correction
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+            tenant_id="tenant-a",
+            user_id="user-a",
+            project_id="project-a",
+            command=correction,
         )
     distinct = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-b", "project-b"),
         tenant_id="tenant-a",
         user_id="user-b",
         project_id="project-b",
@@ -395,6 +440,7 @@ async def test_correction_requires_supersession_and_dedup_is_subject_bound(tmp_p
     )
     assert distinct.engram_id != original.engram_id
     replacement = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -410,17 +456,19 @@ async def test_correction_requires_supersession_and_dedup_is_subject_bound(tmp_p
 
 @pytest.mark.asyncio
 async def test_supersession_advances_old_aggregate_and_leaves_one_durable_link(
-    tmp_path: Path,
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     cell_id = _source_managed_cell(store)
     original = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
         command=_command(cell_id=cell_id),
     )
     successor = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -455,6 +503,7 @@ async def test_supersession_advances_old_aggregate_and_leaves_one_durable_link(
         )
     assert dependency_ids == tuple(sorted((str(original.engram_id), str(successor.engram_id))))
     history = await store.get_engram_history(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -465,10 +514,13 @@ async def test_supersession_advances_old_aggregate_and_leaves_one_durable_link(
 
 
 @pytest.mark.asyncio
-async def test_stale_supersession_cas_leaves_no_successor_or_history_row(tmp_path: Path) -> None:
+async def test_stale_supersession_cas_leaves_no_successor_or_history_row(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     cell_id = _source_managed_cell(store)
     original = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -478,6 +530,7 @@ async def test_stale_supersession_cas_leaves_no_successor_or_history_row(tmp_pat
 
     with pytest.raises(BrainValidationError, match="revision conflict"):
         await store.curate_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -502,11 +555,15 @@ async def test_stale_supersession_cas_leaves_no_successor_or_history_row(tmp_pat
     [(None, None), ("project.beta", None), ("project.alpha", "user-a")],
 )
 async def test_supersession_cannot_expand_scope_or_visibility(
-    tmp_path: Path, new_scope: str | None, old_user: str | None
+    tmp_path: Path,
+    new_scope: str | None,
+    old_user: str | None,
+    engram_subject_factory: EngramSubjectFactory,
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     original_cell = _source_managed_cell(store, scope_path="project.alpha", user_id=old_user)
     original = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -515,6 +572,7 @@ async def test_supersession_cannot_expand_scope_or_visibility(
     new_cell = _source_managed_cell(store, scope_path=new_scope)
     with pytest.raises(BrainValidationError):
         await store.curate_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -526,6 +584,7 @@ async def test_supersession_cannot_expand_scope_or_visibility(
         )
     assert (
         await store.get_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -536,10 +595,13 @@ async def test_supersession_cannot_expand_scope_or_visibility(
 
 
 @pytest.mark.asyncio
-async def test_persisted_markdown_tampering_cannot_be_read(tmp_path: Path) -> None:
+async def test_persisted_markdown_tampering_cannot_be_read(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     cell_id = _source_managed_cell(store)
     original = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -552,6 +614,7 @@ async def test_persisted_markdown_tampering_cannot_be_read(tmp_path: Path) -> No
         )
     with pytest.raises(BrainValidationError):
         await store.get_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -560,7 +623,9 @@ async def test_persisted_markdown_tampering_cannot_be_read(tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
-async def test_curate_uses_current_manifest_not_historical_active_revision(tmp_path: Path) -> None:
+async def test_curate_uses_current_manifest_not_historical_active_revision(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     cell_id = _source_managed_cell(store)
     with store.get_sqlite_connection() as db:
@@ -579,6 +644,7 @@ async def test_curate_uses_current_manifest_not_historical_active_revision(tmp_p
 
     with pytest.raises(BrainValidationError, match="current through its source manifest"):
         await store.curate_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -587,11 +653,14 @@ async def test_curate_uses_current_manifest_not_historical_active_revision(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_currentness_rechecks_linked_and_evidence_only_cells_on_read(tmp_path: Path) -> None:
+async def test_currentness_rechecks_linked_and_evidence_only_cells_on_read(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     linked_cell = _source_managed_cell(store, scope_path="project.alpha")
     evidence_cell = _source_managed_cell(store, scope_path="project.alpha")
     created = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -607,6 +676,7 @@ async def test_currentness_rechecks_linked_and_evidence_only_cells_on_read(tmp_p
 
     assert (
         await store.get_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -616,17 +686,24 @@ async def test_currentness_rechecks_linked_and_evidence_only_cells_on_read(tmp_p
     )
     assert (
         await store.query_engrams(
-            tenant_id="tenant-a", user_id="user-a", project_id="project-a", query=EngramQuery()
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+            tenant_id="tenant-a",
+            user_id="user-a",
+            project_id="project-a",
+            query=EngramQuery(),
         )
         == ()
     )
 
 
 @pytest.mark.asyncio
-async def test_source_head_advance_removes_previously_curated_markdown(tmp_path: Path) -> None:
+async def test_source_head_advance_removes_previously_curated_markdown(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     cell_id = _source_managed_cell(store)
     created = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -648,6 +725,7 @@ async def test_source_head_advance_removes_previously_curated_markdown(tmp_path:
 
     assert (
         await store.get_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -657,25 +735,36 @@ async def test_source_head_advance_removes_previously_curated_markdown(tmp_path:
     )
     assert (
         await store.query_engrams(
-            tenant_id="tenant-a", user_id="user-a", project_id="project-a", query=EngramQuery()
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+            tenant_id="tenant-a",
+            user_id="user-a",
+            project_id="project-a",
+            query=EngramQuery(),
         )
         == ()
     )
 
 
 @pytest.mark.asyncio
-async def test_provenance_is_scoped_subject_bound_and_replay_cannot_leak(tmp_path: Path) -> None:
+async def test_provenance_is_scoped_subject_bound_and_replay_cannot_leak(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     cell_id = _source_managed_cell(store, scope_path="project.alpha", user_id="user-a")
     command = _command(cell_id=cell_id)
     created = await store.curate_engram(
-        tenant_id="tenant-a", user_id="user-a", project_id="project-a", command=command
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+        tenant_id="tenant-a",
+        user_id="user-a",
+        project_id="project-a",
+        command=command,
     )
 
     assert created.scope_path == "project.alpha"
     assert created.visibility == "private"
     assert (
         await store.get_engram(
+            subject=engram_subject_factory("tenant-a", "user-b", "project-a"),
             tenant_id="tenant-a",
             user_id="user-b",
             project_id="project-a",
@@ -685,6 +774,7 @@ async def test_provenance_is_scoped_subject_bound_and_replay_cannot_leak(tmp_pat
     )
     assert (
         await store.get_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-b"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-b",
@@ -694,10 +784,15 @@ async def test_provenance_is_scoped_subject_bound_and_replay_cannot_leak(tmp_pat
     )
     with pytest.raises(BrainValidationError, match="replay is unavailable"):
         await store.curate_engram(
-            tenant_id="tenant-a", user_id="user-b", project_id="project-a", command=command
+            subject=engram_subject_factory("tenant-a", "user-b", "project-a"),
+            tenant_id="tenant-a",
+            user_id="user-b",
+            project_id="project-a",
+            command=command,
         )
     assert (
         await store.query_engrams(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -708,11 +803,14 @@ async def test_provenance_is_scoped_subject_bound_and_replay_cannot_leak(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_curation_intersects_visibility_and_rejects_scope_unions(tmp_path: Path) -> None:
+async def test_curation_intersects_visibility_and_rejects_scope_unions(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     private_cell = _source_managed_cell(store, scope_path="project.alpha", user_id="user-a")
     tenant_cell = _source_managed_cell(store, scope_path="project.alpha")
     created = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -727,6 +825,7 @@ async def test_curation_intersects_visibility_and_rejects_scope_unions(tmp_path:
     assert created.scope_path == "project.alpha"
     assert (
         await store.query_engrams(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -736,6 +835,7 @@ async def test_curation_intersects_visibility_and_rejects_scope_unions(tmp_path:
     )
     with pytest.raises(BrainValidationError, match="dependency receipt is invalid"):
         await store.curate_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -745,6 +845,7 @@ async def test_curation_intersects_visibility_and_rejects_scope_unions(tmp_path:
         )
     with pytest.raises(BrainValidationError, match="content hash"):
         await store.curate_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -755,7 +856,9 @@ async def test_curation_intersects_visibility_and_rejects_scope_unions(tmp_path:
 
 
 @pytest.mark.asyncio
-async def test_operator_gate_rejects_before_any_storage_write(tmp_path: Path) -> None:
+async def test_operator_gate_rejects_before_any_storage_write(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     curator = EngramCurator(
         storage=store, settings=EngramPolicySettings(enabled=False, policy_version="v1")
@@ -764,6 +867,7 @@ async def test_operator_gate_rejects_before_any_storage_write(tmp_path: Path) ->
 
     with pytest.raises(BrainValidationError, match="disabled"):
         await curator.curate_engram_candidate(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -775,18 +879,20 @@ async def test_operator_gate_rejects_before_any_storage_write(tmp_path: Path) ->
 
 @pytest.mark.asyncio
 async def test_same_markdown_rejects_distinct_kind_and_immutable_manifest_receipts(
-    tmp_path: Path,
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     first_cell = _source_managed_cell(store, content="first", scope_path="project.alpha")
     second_cell = _source_managed_cell(store, content="second", scope_path="project.beta")
     first = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
         command=_command(cell_id=first_cell),
     )
     corrected = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -800,6 +906,74 @@ async def test_same_markdown_rejects_distinct_kind_and_immutable_manifest_receip
     ):
         with pytest.raises(BrainValidationError, match="content hash"):
             await store.curate_engram(
-                tenant_id="tenant-a", user_id="user-a", project_id="project-a", command=command
+                subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+                tenant_id="tenant-a",
+                user_id="user-a",
+                project_id="project-a",
+                command=command,
             )
     assert corrected.engram_id != first.engram_id
+
+
+@pytest.mark.asyncio
+async def test_sqlite_curation_rejects_mismatched_verified_subject_for_new_and_replay(
+    tmp_path: Path,
+    engram_subject_factory: EngramSubjectFactory,
+) -> None:
+    store = SqliteBrainStore(str(tmp_path / "subject.sqlite3"))
+    command = _command(cell_id=_source_managed_cell(store))
+    subject = engram_subject_factory("tenant-a", "user-a", "project-a")
+    await store.curate_engram(
+        subject=subject,
+        tenant_id="tenant-a",
+        user_id="user-a",
+        project_id="project-a",
+        command=command,
+    )
+    before = _engram_counts(store, tenant_id="tenant-a")
+    mismatch = engram_subject_factory("tenant-a", "user-b", "project-a")
+
+    for candidate in (command, command.model_copy(update={"operation_id": uuid4()})):
+        with pytest.raises(BrainValidationError, match="verified subject"):
+            await store.curate_engram(
+                subject=mismatch,
+                tenant_id="tenant-a",
+                user_id="user-a",
+                project_id="project-a",
+                command=candidate,
+            )
+        assert _engram_counts(store, tenant_id="tenant-a") == before
+
+
+@pytest.mark.asyncio
+async def test_sqlite_read_and_query_revalidate_with_the_verified_subject(
+    tmp_path: Path,
+    engram_subject_factory: EngramSubjectFactory,
+) -> None:
+    store = SqliteBrainStore(str(tmp_path / "read-subject.sqlite3"))
+    subject = engram_subject_factory("tenant-a", "user-a", "project-a")
+    created = await store.curate_engram(
+        subject=subject,
+        tenant_id="tenant-a",
+        user_id="user-a",
+        project_id="project-a",
+        command=_command(cell_id=_source_managed_cell(store)),
+    )
+
+    assert (
+        await store.get_engram(
+            subject=subject,
+            tenant_id="tenant-a",
+            user_id="user-a",
+            project_id="project-a",
+            engram_id=str(created.engram_id),
+        )
+        == created
+    )
+    assert await store.query_engrams(
+        subject=subject,
+        tenant_id="tenant-a",
+        user_id="user-a",
+        project_id="project-a",
+        query=EngramQuery(),
+    ) == (created,)

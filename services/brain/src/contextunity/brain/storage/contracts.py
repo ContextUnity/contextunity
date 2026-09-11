@@ -13,12 +13,15 @@ from uuid import UUID
 from contextunity.core.cell_edges import (
     CellEdgeBatchResult,
     CellEdgeEvidenceRef,
+    CellEdgeProjection,
+    CellEdgeRevisionRef,
     CellGraphTraversal,
     CellRelation,
     CreateCellEdgesInput,
     ReviseCellEdgesInput,
     TraverseCellGraphInput,
 )
+from contextunity.core.search_cells import SearchScope
 
 from contextunity.brain.storage.protocols.admin import AdminQueryProtocol
 from contextunity.brain.storage.protocols.cells import BrainCellStorageProtocol
@@ -78,6 +81,16 @@ class BrainStorageProtocol(
         user_id: str | None,
         edge_ids: tuple[UUID, ...],
     ) -> tuple[bool, ...]: ...
+
+    async def get_cell_edge_revision(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str,
+        reference: CellEdgeRevisionRef,
+        project_id: str | None = None,
+        scope: SearchScope | None = None,
+    ) -> CellEdgeProjection | None: ...
 
     async def create_cell_edges(
         self,

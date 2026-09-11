@@ -7,9 +7,14 @@ from uuid import uuid4
 
 import pytest
 from contextunity.brain.core.exceptions import BrainValidationError, SourceLifecycleStateError
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.engrams.provenance import provenance_from_dependencies
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store.helpers import fetch_all
+from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 
 from services.brain.tests.engram_source_purge_support import apply_source as apply_source_for_audit
 from services.brain.tests.engram_source_purge_support import command as command_for_audit
@@ -17,6 +22,23 @@ from services.brain.tests.engram_source_purge_support import purge as purge_for_
 from tests.integration.brain.engram_test_support import create_edge
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+
+
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-purge-audit-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-purge-audit-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
 async def _populate_unrelated_evidence_ledger(store: PostgresBrainStore, *, tenant_id: str, count: int) -> None:
@@ -29,6 +51,7 @@ async def _populate_unrelated_evidence_ledger(store: PostgresBrainStore, *, tena
             scope_path="purge.engrams.unrelated_evidence",
         )
         await store.curate_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -195,12 +218,14 @@ async def test_live_purge_rejects_consistent_extra_provenance_and_index_without_
         scope_path="purge.engrams.extra_source",
     )
     created = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
         command=command_for_audit(cell_id=source_cell_id, markdown="# Purge extra source\n"),
     )
     unrelated = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -309,12 +334,14 @@ async def test_live_purge_rejects_corrupt_supersession_closure_without_mutation(
         scope_path="purge.engrams.transition_predecessor",
     )
     predecessor = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
         command=command_for_audit(cell_id=predecessor_cell_id),
     )
     successor = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",

@@ -13,6 +13,7 @@ from contextunity.core.engrams import (
 from contextunity.core.search_cells import SearchScope
 
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.engrams.provenance import scope_allows_provenance
 
 from .engrams import EngramsMixin
@@ -24,6 +25,7 @@ class EngramHistoryMixin(EngramsMixin):
     async def get_engram_history(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
@@ -31,6 +33,7 @@ class EngramHistoryMixin(EngramsMixin):
         query: EngramHistoryQuery,
     ) -> tuple[EngramHistoryEntry, ...]:
         """Return metadata-only history for one exact subject-authorized aggregate."""
+        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
         with self._get_connection() as db:
             aggregate = db.execute(
                 """SELECT 1 FROM engrams WHERE tenant_id = ? AND engram_id = ?
@@ -74,6 +77,7 @@ class EngramHistoryMixin(EngramsMixin):
     async def get_engram(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
@@ -81,6 +85,7 @@ class EngramHistoryMixin(EngramsMixin):
         scope: SearchScope | None = None,
     ) -> EngramRecord | None:
         """Read one authorized active/provisional Engram with current dependencies."""
+        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
         with self._get_connection() as db:
             row = self._authorized_current_row(
                 db, tenant_id=tenant_id, user_id=user_id, project_id=project_id, engram_id=engram_id
@@ -90,7 +95,7 @@ class EngramHistoryMixin(EngramsMixin):
             record = self._record_from_row(db, row)
             try:
                 self._validate_record_dependencies(
-                    db, tenant_id=tenant_id, user_id=user_id, record=record
+                    db, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
                 )
             except BrainValidationError:
                 return None
@@ -99,9 +104,16 @@ class EngramHistoryMixin(EngramsMixin):
             return record
 
     async def query_engrams(
-        self, *, tenant_id: str, user_id: str, project_id: str, query: EngramQuery
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        user_id: str,
+        project_id: str,
+        query: EngramQuery,
     ) -> tuple[EngramRecord, ...]:
         """Return only current subject-authorized Engrams within the requested scope."""
+        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
         with self._get_connection() as db:
             cursor = db.execute(
                 """SELECT revision.* FROM engrams AS engram
@@ -121,7 +133,7 @@ class EngramHistoryMixin(EngramsMixin):
                     record = self._record_from_row(db, row)
                     try:
                         self._validate_record_dependencies(
-                            db, tenant_id=tenant_id, user_id=user_id, record=record
+                            db, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
                         )
                     except BrainValidationError:
                         continue

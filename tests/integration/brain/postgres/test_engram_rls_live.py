@@ -5,8 +5,13 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store.helpers import fetch_all
+from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 
 from services.brain.tests.engram_source_purge_support import (
     apply_source,
@@ -14,6 +19,24 @@ from services.brain.tests.engram_source_purge_support import (
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+
+
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-rls-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-rls-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
+
 
 _ENGRAM_TABLES = (
     "engrams",
@@ -62,18 +85,28 @@ async def test_brain_app_rls_fences_every_engram_table_in_one_active_transaction
     _, _, cell_b = await apply_source(postgres_store, tenant_id=tenant_b, source_key="rls-b")
     _, _, supporting_cell_b = await apply_source(postgres_store, tenant_id=tenant_b, source_key="rls-b-support")
     original_a = await postgres_store.curate_engram(
-        tenant_id=tenant_a, user_id="operator", project_id="project", command=command(cell_id=cell_a)
+        subject=_subject(tenant_a, "operator", "project"),
+        tenant_id=tenant_a,
+        user_id="operator",
+        project_id="project",
+        command=command(cell_id=cell_a),
     )
     await postgres_store.curate_engram(
+        subject=_subject(tenant_a, "operator", "project"),
         tenant_id=tenant_a,
         user_id="operator",
         project_id="project",
         command=command(cell_id=cell_a, previous=original_a.engram_id, revision=original_a.revision),
     )
     original_b = await postgres_store.curate_engram(
-        tenant_id=tenant_b, user_id="operator", project_id="project", command=command(cell_id=cell_b)
+        subject=_subject(tenant_b, "operator", "project"),
+        tenant_id=tenant_b,
+        user_id="operator",
+        project_id="project",
+        command=command(cell_id=cell_b),
     )
     successor_b = await postgres_store.curate_engram(
+        subject=_subject(tenant_b, "operator", "project"),
         tenant_id=tenant_b,
         user_id="operator",
         project_id="project",

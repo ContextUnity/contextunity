@@ -21,6 +21,7 @@ from tests.integration.brain.engram_test_support import (
     brain_server,
     brain_service,
     engram_command,
+    engram_verified_subject,
     source_cell_id,
 )
 from tests.integration.brain.engram_test_support import (
@@ -85,7 +86,11 @@ async def test_curate_replays_same_operation_and_rejects_digest_conflict(
 
     assert replayed == created
     assert await store.query_engrams(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", query=EngramQuery()
+        subject=engram_verified_subject(),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="platform",
+        query=EngramQuery(),
     ) == (created,)
 
 
@@ -109,6 +114,12 @@ async def test_gate_off_and_missing_admin_permission_reject_without_engram_mutat
                 await client.curate_engram(engram_command(cell_id))
 
     assert (
-        await store.query_engrams(tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", query=EngramQuery())
+        await store.query_engrams(
+            subject=engram_verified_subject(),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="platform",
+            query=EngramQuery(),
+        )
         == ()
     )

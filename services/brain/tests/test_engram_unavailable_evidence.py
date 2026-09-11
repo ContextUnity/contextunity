@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
@@ -22,6 +23,7 @@ from tests.integration.brain.engram_test_support import (
 )
 
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 Operation = Literal["command", "proposal"]
@@ -81,16 +83,21 @@ def _counts(store: SqliteBrainStore, *, tenant_id: str) -> tuple[int, ...]:
     ],
 )
 async def test_unavailable_evidence_rejects_command_and_proposal_without_sqlite_mutation(
-    tmp_path: Path, operation: Operation, evidence_kind: UnavailableEvidenceKind
+    tmp_path: Path,
+    operation: Operation,
+    evidence_kind: UnavailableEvidenceKind,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     store = SqliteBrainStore(
         str(tmp_path / f"unavailable-{operation}-{evidence_kind}.sqlite3"), vector_dim=8
     )
     cell_id = await source_cell_id(store)
     before = _counts(store, tenant_id=TENANT_ID)
+    subject = engram_subject_factory(TENANT_ID, USER_ID, "platform")
     with pytest.raises(BrainValidationError) as error:
         if operation == "command":
             await store.curate_engram(
+                subject=subject,
                 tenant_id=TENANT_ID,
                 user_id=USER_ID,
                 project_id="platform",
@@ -98,6 +105,7 @@ async def test_unavailable_evidence_rejects_command_and_proposal_without_sqlite_
             )
         else:
             await store.propose_engram(
+                subject=subject,
                 tenant_id=TENANT_ID,
                 user_id=USER_ID,
                 project_id="platform",

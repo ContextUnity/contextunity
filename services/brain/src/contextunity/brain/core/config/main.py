@@ -21,6 +21,7 @@ from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSett
 from contextunity.core.types import ConfigMapping, is_json_dict
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
+from .engram_view import validate_engram_view_gate_sources
 from .models import ModelsConfig
 from .providers import (
     EmbeddingProviderConfig,
@@ -156,6 +157,28 @@ class EngramsConfig(BaseModel):
     policy_version: Literal["contextunity.engram-curation/v1"] = "contextunity.engram-curation/v1"
 
 
+class EngramViewConfig(BaseModel):
+    """C0 policy for disposable, validated Engram View projections."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    structured_codec_enabled: bool = False
+    codec: Literal["toon"] | None = None
+    max_index_bytes: int = Field(default=65_536, ge=1, le=65_536)
+    max_sections: int = Field(default=16, ge=1, le=16)
+    minimum_savings_percent: int = Field(default=18, ge=1, le=90)
+    max_fidelity_delta: int = Field(default=0, ge=0, le=0)
+
+    @model_validator(mode="after")
+    def require_codec_authority(self) -> "EngramViewConfig":
+        if self.structured_codec_enabled and self.codec != "toon":
+            raise ValueError("engram_view.codec must be toon when the structured codec is enabled")
+        if not self.structured_codec_enabled and self.codec is not None:
+            raise ValueError("engram_view.codec requires the structured codec gate")
+        return self
+
+
 _ENGRAMS_ENV_KEY = "BRAIN_ENGRAMS_ENABLED"
 _ENGRAMS_CREDENTIAL_NAME = _ENGRAMS_ENV_KEY.lower()
 _BOOL_ADAPTER = TypeAdapter(bool)
@@ -252,6 +275,7 @@ class BrainConfig(ServiceConfig):
     source_lifecycle: SourceLifecycleConfig = Field(default_factory=SourceLifecycleConfig)
     cell_edges: CellEdgesConfig = Field(default_factory=CellEdgesConfig)
     engrams: EngramsConfig = Field(default_factory=EngramsConfig)
+    engram_view: EngramViewConfig = Field(default_factory=EngramViewConfig)
     graph_enrichment: GraphEnrichmentConfig = Field(default_factory=GraphEnrichmentConfig)
 
     @model_validator(mode="after")
@@ -275,7 +299,6 @@ def load_config(config_path: str | None = None) -> BrainConfig:
     from contextunity.core.config import load_service_config
 
     env_mappings = {
-        # Postgres configuration
         "POSTGRES_DSN": "postgres.dsn",
         "POSTGRES_POOL_MIN_SIZE": "postgres.pool_min_size",
         "POSTGRES_POOL_MAX_SIZE": "postgres.pool_max_size",
@@ -294,7 +317,6 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "CU_BRAIN_ONNX_INTRA_OP_THREADS": "embeddings.onnx_intra_op_threads",
         "CU_BRAIN_ONNX_CPU_MEM_ARENA": "embeddings.onnx_cpu_mem_arena",
         "CU_BRAIN_ONNX_MEM_PATTERN": "embeddings.onnx_mem_pattern",
-        # Server settings
         "CU_BRAIN_DEBUG": "debug",
         "BRAIN_INSTANCE_NAME": "instance_name",
         "BRAIN_SCHEMA": "schema_name",
@@ -307,7 +329,6 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "CU_BRAIN_GRAPH_ENRICHMENT_MAX_CONCURRENCY": "graph_enrichment.max_concurrency",
         "CU_BRAIN_GRAPH_ENRICHMENT_RETRY_LIMIT": "graph_enrichment.retry_limit",
         "CU_BRAIN_SQLITE_PATH": "sqlite_path",
-        # Phase 2 BrainSynapse rollout flags
         "CU_BRAIN_SYNAPSES_ENABLED": "synapses.enabled",
         "CU_BRAIN_SYNAPSES_DECAY_ENABLED": "synapses.decay_enabled",
         "CU_BRAIN_OUTCOME_RESOLVER_ENABLED": "synapses.outcome_resolver_enabled",
@@ -333,16 +354,38 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "CU_BRAIN_SOURCE_PURGE_MAX_DEPENDENCY_ROWS": "source_lifecycle.max_dependency_rows",
         "BRAIN_CELL_EDGES_ENABLED": "cell_edges.enabled",
         "BRAIN_ENGRAMS_ENABLED": "engrams.enabled",
+        "BRAIN_ENGRAM_VIEW_ENABLED": "engram_view.enabled",
+        "BRAIN_ENGRAM_VIEW_STRUCTURED_CODEC_ENABLED": "engram_view.structured_codec_enabled",
+        "BRAIN_ENGRAM_VIEW_CODEC": "engram_view.codec",
+        "BRAIN_ENGRAM_VIEW_MAX_INDEX_BYTES": "engram_view.max_index_bytes",
+        "BRAIN_ENGRAM_VIEW_MAX_SECTIONS": "engram_view.max_sections",
+        "BRAIN_ENGRAM_VIEW_MINIMUM_SAVINGS_PERCENT": "engram_view.minimum_savings_percent",
+        "BRAIN_ENGRAM_VIEW_MAX_FIDELITY_DELTA": "engram_view.max_fidelity_delta",
         "CU_BRAIN_CELL_EDGES_MAX_ENTRYPOINTS": "cell_edges.max_entrypoints",
     }
 
     config = load_service_config(
-        BrainConfig,
-        "brain",
-        env_mappings=env_mappings,
-        config_path=config_path,
+        BrainConfig, "brain", env_mappings=env_mappings, config_path=config_path
     )
     _validate_engram_gate_sources(config_path)
+    validate_engram_view_gate_sources(config_path)
+    raw_view = _read_brain_config_data(config_path).get("engram_view", {})
+    if is_json_dict(raw_view):
+        for field in (
+            "max_index_bytes",
+            "max_sections",
+            "minimum_savings_percent",
+            "max_fidelity_delta",
+        ):
+            if read_credential(f"brain_engram_view_{field}") and field in raw_view:
+                yaml_value = getattr(
+                    EngramViewConfig.model_validate({field: raw_view[field]}), field
+                )
+                if getattr(config.engram_view, field) != yaml_value:
+                    raise ConfigurationError(
+                        f"brain engram_view.{field} conflicts with BRAIN_ENGRAM_VIEW_{field.upper()}",
+                        code="CONFIGURATION_ERROR",
+                    )
     return config
 
 

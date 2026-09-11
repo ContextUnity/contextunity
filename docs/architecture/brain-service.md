@@ -36,6 +36,41 @@ families include:
 Do not document an RPC by an old helper name. Verify it in `brain.proto`, then
 verify the handler and store call path.
 
+### Engram View reads
+
+Brain provides four typed, unary Engram View RPCs: `GetEngramView`,
+`FocusEngramView`, `ExpandEngramView`, and `GetEngramViewCells`. Their SDK
+methods use strict payload models. Every call carries the exact parent pins
+`engram_id`, `expected_revision`, `expected_source_hash`, and
+`expected_content_hash`, plus a token-authorized narrowing `SearchScope`.
+`FocusEngramView` accepts one bounded `line_id`; `ExpandEngramView` accepts one
+declared closed evidence reference; `GetEngramViewCells` accepts one to 128
+declared BrainCell identifiers.
+
+Brain reauthorizes the canonical parent and validates every pin before it reads
+the derived projection. `GetEngramView` returns a valid View only when all pins
+match; an absent or stale projection is unavailable, not a degraded View.
+`FocusEngramView`, `ExpandEngramView`, and `GetEngramViewCells` therefore do
+not accept unpinned or open-ended selectors. View generation runs after the
+canonical transaction as best effort. The projection and its status are derived
+and disposable; neither changes canonical Markdown, Engram lifecycle, or
+authorization.
+
+`ExpandEngramView` materializes only a typed current canonical BrainCell source
+or exact current CellEdge revision whose declared closed reference still
+matches. `GetEngramViewCells` materializes only typed current BrainCell sources
+for declared identifiers and rejects the entire request on any absent, foreign,
+stale, or mismatched source. These operations do not decode View sections or
+recreate canonical source content from the projection.
+They retain the authorized project and exact or descendant `SearchScope` for
+every canonical Cell and CellEdge read, rejecting tenant-visible source members
+outside that scope.
+
+Router performs a separately authorized canonical Engram read before using
+Markdown as a fallback. It rechecks the canonical record after a missing or
+rejected View and does not use fallback content when that recheck fails or the
+record is no longer eligible.
+
 ## Memory-read bulkhead
 
 Brain independently protects the canonical retrieval RPCs used by Router and
@@ -89,17 +124,13 @@ and RLS when enabled. SQLite is the local parity store and applies tenant filter
 in service/store logic. `BRAIN_SCHEMA` selects the Postgres schema; the server
 ensures the current schema at startup, including enabled commerce structures.
 
-The tenant/scope index is created normally during empty-schema bootstrap. Upgrade
-migration `0023_scope_path_retrieval` uses PostgreSQL `CREATE INDEX CONCURRENTLY`
-inside Alembic's autocommit block so inserts, updates and deletes remain available.
-It checks `pg_index.indisvalid`: a valid bootstrap index is reused, while an
-invalid artifact from an interrupted concurrent build is dropped concurrently
-before retry.
-
 The embedding dimension is a contract: configured provider dimension and
 Postgres vector dimension must agree. The default provider profile is defined
 in `core/config/providers.py`; operators should inspect effective configuration
 rather than copying model names from prose.
+
+`0001_brain_v1_baseline` installs the complete Brain catalog, including Engram
+View tables, into a fresh schema.
 
 Documentation access is a special `_doc` policy. It requires documentation
 scopes and documentation record kinds; visibility/lifecycle metadata is not an
@@ -114,6 +145,12 @@ embedding provider/model/dimension settings, `BRAIN_SCHEMA`,
 `CU_BRAIN_SEARCH_CELLS_MAX_DESCENDANT_DEPTH`, and service identity.
 `CU_BRAIN_SQLITE_PATH` is a local-store setting, not a production substitute for
 Postgres.
+
+`engram_view.enabled` / `BRAIN_ENGRAM_VIEW_ENABLED` and
+`engram_view.structured_codec_enabled` /
+`BRAIN_ENGRAM_VIEW_STRUCTURED_CODEC_ENABLED` default to `false`. If a YAML gate
+and its environment counterpart are both set, they must be equal; Brain rejects
+startup on a conflict before normal configuration precedence applies.
 
 Configuration parsing performs no Redis or mesh I/O. Runtime startup resolves
 endpoints once and installs the resolved singleton.

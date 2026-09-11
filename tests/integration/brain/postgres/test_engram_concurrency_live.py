@@ -9,12 +9,15 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store import engram_transitions
 from contextunity.brain.storage.postgres.store._cell_edges_common import (
     acquire_engram_identity_lock,
 )
 from contextunity.brain.storage.postgres.store.helpers import PgConnection, fetch_all
+from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
@@ -32,10 +35,29 @@ from contextunity.core.engrams import (
     EngramQuery,
     EngramRecord,
 )
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 
 from .support import migrated_postgres_store
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+
+
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-concurrency-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-concurrency-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
 @pytest_asyncio.fixture
@@ -84,7 +106,13 @@ async def _candidate(
 
 
 async def _curate(store: PostgresBrainStore, tenant: str, command: EngramCommand) -> EngramRecord:
-    return await store.curate_engram(tenant_id=tenant, user_id="operator", project_id="project", command=command)
+    return await store.curate_engram(
+        subject=_subject(tenant, "operator", "project"),
+        tenant_id=tenant,
+        user_id="operator",
+        project_id="project",
+        command=command,
+    )
 
 
 async def _attempt(
@@ -146,7 +174,11 @@ async def test_concurrent_identical_engram_operation_replays_one_record(
     records = await asyncio.gather(*(_curate(postgres_store, tenant, command) for _ in range(8)))
     assert all(record == records[0] for record in records)
     assert await postgres_store.query_engrams(
-        tenant_id=tenant, user_id="operator", project_id="project", query=EngramQuery()
+        subject=_subject(tenant, "operator", "project"),
+        tenant_id=tenant,
+        user_id="operator",
+        project_id="project",
+        query=EngramQuery(),
     ) == (records[0],)
 
 
@@ -164,7 +196,11 @@ async def test_concurrent_different_operations_commit_one_active_engram(
     assert len(accepted) == 1
     assert len(rejected) == 7
     assert await postgres_store.query_engrams(
-        tenant_id=tenant, user_id="operator", project_id="project", query=EngramQuery()
+        subject=_subject(tenant, "operator", "project"),
+        tenant_id=tenant,
+        user_id="operator",
+        project_id="project",
+        query=EngramQuery(),
     ) == (accepted[0],)
 
 
@@ -183,7 +219,11 @@ async def test_concurrent_different_evidence_for_one_content_hash_commits_one_ac
     rejected = [result for result in results if isinstance(result, BrainValidationError)]
     assert len(accepted) == len(rejected) == 1
     assert await postgres_store.query_engrams(
-        tenant_id=tenant, user_id="operator", project_id="project", query=EngramQuery()
+        subject=_subject(tenant, "operator", "project"),
+        tenant_id=tenant,
+        user_id="operator",
+        project_id="project",
+        query=EngramQuery(),
     ) == (accepted[0],)
 
 
@@ -201,7 +241,11 @@ async def test_concurrent_conflicting_operation_is_typed_and_nonmutating(
     rejected = [result for result in results if isinstance(result, BrainValidationError)]
     assert len(accepted) == len(rejected) == 1
     assert await postgres_store.query_engrams(
-        tenant_id=tenant, user_id="operator", project_id="project", query=EngramQuery()
+        subject=_subject(tenant, "operator", "project"),
+        tenant_id=tenant,
+        user_id="operator",
+        project_id="project",
+        query=EngramQuery(),
     ) == (accepted[0],)
 
 
@@ -218,6 +262,7 @@ async def test_replay_oracle_is_bound_to_exact_actor_and_project(
         for replay in (command, command.model_copy(update={"markdown": "# Changed"})):
             with pytest.raises(BrainValidationError, match="accepted Engram replay is unavailable"):
                 await postgres_store.curate_engram(
+                    subject=_subject(tenant, peer_user, peer_project),
                     tenant_id=tenant,
                     user_id=peer_user,
                     project_id=peer_project,
@@ -242,6 +287,7 @@ async def test_engram_correction_requires_cas_but_distinct_subject_is_independen
     with pytest.raises(BrainValidationError):
         await _curate(postgres_store, tenant, correction)
     other = await postgres_store.curate_engram(
+        subject=_subject(tenant, "another-operator", "another-project"),
         tenant_id=tenant,
         user_id="another-operator",
         project_id="another-project",
@@ -258,7 +304,11 @@ async def test_engram_correction_requires_cas_but_distinct_subject_is_independen
     assert replacement.engram_id != original.engram_id
     assert (
         await postgres_store.get_engram(
-            tenant_id=tenant, user_id="operator", project_id="project", engram_id=str(original.engram_id)
+            subject=_subject(tenant, "operator", "project"),
+            tenant_id=tenant,
+            user_id="operator",
+            project_id="project",
+            engram_id=str(original.engram_id),
         )
         is None
     )
@@ -289,6 +339,7 @@ async def test_concurrent_supersession_commits_one_old_transition_and_successor_
     assert len(accepted) == 1
     assert len(rejected) == 7
     history = await postgres_store.get_engram_history(
+        subject=_subject(tenant, "operator", "project"),
         tenant_id=tenant,
         user_id="operator",
         project_id="project",
@@ -363,7 +414,11 @@ async def test_archive_commit_blocks_synchronized_recuration_of_unchanged_eviden
     assert "archived canonical evidence" in str(recuration)
     assert (
         await postgres_store.query_engrams(
-            tenant_id=tenant, user_id="operator", project_id="project", query=EngramQuery()
+            subject=_subject(tenant, "operator", "project"),
+            tenant_id=tenant,
+            user_id="operator",
+            project_id="project",
+            query=EngramQuery(),
         )
         == ()
     )
@@ -400,6 +455,7 @@ async def test_archive_and_supersession_have_one_coherent_serial_outcome(
     rejected = [result for result in (archive_result, supersession_result) if isinstance(result, BrainValidationError)]
     assert len(accepted) == len(rejected) == 1
     history = await postgres_store.get_engram_history(
+        subject=_subject(tenant, "operator", "project"),
         tenant_id=tenant,
         user_id="operator",
         project_id="project",
@@ -411,9 +467,38 @@ async def test_archive_and_supersession_have_one_coherent_serial_outcome(
     if transitions[-1][0] == "archive":
         assert (
             await postgres_store.query_engrams(
-                tenant_id=tenant, user_id="operator", project_id="project", query=EngramQuery()
+                subject=_subject(tenant, "operator", "project"),
+                tenant_id=tenant,
+                user_id="operator",
+                project_id="project",
+                query=EngramQuery(),
             )
             == ()
         )
     else:
         assert history[-1].successor_engram_id == accepted[0].engram_id
+
+
+@pytest.mark.asyncio
+async def test_postgres_curation_rejects_mismatched_verified_subject_for_new_and_replay(
+    postgres_store: PostgresBrainStore,
+) -> None:
+    tenant = f"engram-subject-{uuid4().hex}"
+    command = await _candidate(postgres_store, tenant)
+    subject = _subject(tenant, "operator", "project")
+    await postgres_store.curate_engram(
+        subject=subject, tenant_id=tenant, user_id="operator", project_id="project", command=command
+    )
+    before = await _engram_counts(postgres_store, tenant_id=tenant)
+    mismatch = _subject(tenant, "other", "project")
+
+    for candidate in (command, command.model_copy(update={"operation_id": uuid4()})):
+        with pytest.raises(BrainValidationError, match="verified subject"):
+            await postgres_store.curate_engram(
+                subject=mismatch,
+                tenant_id=tenant,
+                user_id="operator",
+                project_id="project",
+                command=candidate,
+            )
+        assert await _engram_counts(postgres_store, tenant_id=tenant) == before

@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC
 from collections.abc import Sequence
 
-from contextunity.core.search_cells import CellKind, CellVisibility
+from contextunity.core.search_cells import CellKind, CellVisibility, SearchScope
 from contextunity.core.types import JsonDict
 from psycopg.errors import InsufficientPrivilege, UniqueViolation
 
@@ -14,6 +14,7 @@ from contextunity.brain.storage._cell_upsert import prepare_cell_upserts
 from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 from contextunity.brain.storage.protocols.cells import CellUpsertInput
 
+from ._cell_edges_common import scope_allows
 from .base import PostgresStoreBase
 from .helpers import Json, fetch_all, set_tenant_context
 
@@ -199,8 +200,16 @@ class CellsMixin(PostgresStoreBase, ABC):
             return await fetch_all(conn, sql, params)
 
     async def get_cell(
-        self, *, tenant_id: str, cell_id: str, user_id: str | None = None
+        self,
+        *,
+        tenant_id: str,
+        cell_id: str,
+        user_id: str | None = None,
+        project_id: str | None = None,
+        scope: SearchScope | None = None,
     ) -> JsonDict | None:
+        if project_id == "":
+            return None
         async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
             visibility_sql, visibility_params = _visibility_filter(user_id)
             params: dict[str, object] = {
@@ -222,7 +231,12 @@ class CellsMixin(PostgresStoreBase, ABC):
                 """,
                 params,
             )
-            return rows[0] if rows else None
+            if not rows:
+                return None
+            result = rows[0]
+            if scope is not None and not scope_allows(scope, result.get("scope_path")):
+                return None
+            return result
 
 
 __all__ = ["CellsMixin"]

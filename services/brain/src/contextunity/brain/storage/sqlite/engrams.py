@@ -12,12 +12,12 @@ from contextunity.core.engrams import (
     EngramCommand,
     EngramGovernanceState,
     EngramMaterializationState,
-    EngramProvenanceReceipt,
     EngramRecord,
 )
 
 from contextunity.brain.core.exceptions import BrainValidationError
-from contextunity.brain.engrams.edge_evidence import sqlite_dependencies
+from contextunity.brain.engrams.dependency_index import EngramResolvedDependencies
+from contextunity.brain.engrams.edge_evidence import EngramVerifiedSubject, sqlite_dependencies
 from contextunity.brain.engrams.provenance import (
     replacement_is_nonexpanding,
 )
@@ -40,8 +40,9 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
         *,
         tenant_id: str,
         user_id: str,
+        subject: EngramVerifiedSubject,
         record: EngramRecord,
-    ) -> EngramProvenanceReceipt:
+    ) -> EngramResolvedDependencies:
         self._reject_redacted_source_content(
             db, tenant_id=tenant_id, linked_cell_ids=record.linked_cell_ids
         )
@@ -49,12 +50,13 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
             db,
             tenant_id=tenant_id,
             user_id=user_id,
+            subject=subject,
             linked_cell_ids=record.linked_cell_ids,
             evidence_refs=record.evidence_refs,
         )
         if resolved.provenance != record.provenance:
             raise BrainValidationError("Engram dependency provenance is no longer current")
-        return resolved.provenance
+        return resolved
 
     @staticmethod
     def _reject_redacted_source_content(
@@ -73,9 +75,16 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
             raise BrainValidationError("redacted source content cannot curate an Engram")
 
     async def curate_engram(
-        self, *, tenant_id: str, user_id: str, project_id: str, command: EngramCommand
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        user_id: str,
+        project_id: str,
+        command: EngramCommand,
     ) -> EngramRecord:
         """Persist one current receipt or return an authorized current replay."""
+        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
         digest = command.canonical_digest()
         operation_kind = "supersede" if command.previous_engram_id is not None else "curate"
         with self._get_connection() as db:
@@ -102,9 +111,10 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 ) != self._required_revision(row, "revision"):
                     raise BrainValidationError("accepted Engram replay is unavailable")
                 record = self._record_from_row(db, row)
-                self._validate_record_dependencies(
-                    db, tenant_id=tenant_id, user_id=user_id, record=record
+                resolved = self._validate_record_dependencies(
+                    db, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
                 )
+                self._revalidate_receipts(db, tenant_id, subject, record, resolved)
                 return record
             self._reject_redacted_source_content(
                 db, tenant_id=tenant_id, linked_cell_ids=command.linked_cell_ids
@@ -113,6 +123,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 db,
                 tenant_id=tenant_id,
                 user_id=user_id,
+                subject=subject,
                 linked_cell_ids=command.linked_cell_ids,
                 evidence_refs=command.evidence_refs,
             )
@@ -310,6 +321,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 engram_id=engram_id,
                 revision=1,
                 resolved=resolved,
+                subject=subject,
             )
             db.execute(
                 "INSERT INTO engram_replays (tenant_id, owner_user_id, project_id, operation_id, request_digest, engram_id, revision) VALUES (?, ?, ?, ?, ?, ?, 1)",

@@ -7,8 +7,11 @@ from uuid import UUID, uuid4
 import pytest
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams import EngramCurator, EngramPolicySettings
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store.helpers import fetch_all
+from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.engrams import (
     ArchiveEngramInput,
     EngramEvidenceUuidRef,
@@ -18,10 +21,29 @@ from contextunity.core.engrams import (
     ProposeEngramInput,
     RejectEngramInput,
 )
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 
 from tests.integration.brain.engram_test_support import USER_ID, engram_command, source_cell
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+
+
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-admin-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-admin-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
 def _curator(store: PostgresBrainStore) -> EngramCurator:
@@ -60,6 +82,7 @@ async def test_postgres_terminal_transitions_are_cas_bound_and_metadata_only(
     curator = _curator(postgres_store)
     source = await source_cell(postgres_store, tenant_id=tenant_id, user_id=USER_ID)
     active = await curator.curate_engram_candidate(
+        subject=_subject(tenant_id, USER_ID, "project"),
         tenant_id=tenant_id,
         user_id=USER_ID,
         project_id="project",
@@ -76,6 +99,7 @@ async def test_postgres_terminal_transitions_are_cas_bound_and_metadata_only(
     )
     assert (
         await curator.get_engram(
+            subject=_subject(tenant_id, USER_ID, "project"),
             tenant_id=tenant_id,
             user_id=USER_ID,
             project_id="project",
@@ -85,7 +109,13 @@ async def test_postgres_terminal_transitions_are_cas_bound_and_metadata_only(
         is None
     )
     assert (
-        await curator.query_engrams(tenant_id=tenant_id, user_id=USER_ID, project_id="project", query=EngramQuery())
+        await curator.query_engrams(
+            subject=_subject(tenant_id, USER_ID, "project"),
+            tenant_id=tenant_id,
+            user_id=USER_ID,
+            project_id="project",
+            query=EngramQuery(),
+        )
         == ()
     )
     assert await _transition_count(postgres_store, tenant_id, USER_ID) == 1
@@ -113,7 +143,11 @@ async def test_postgres_archive_draft_and_reject_require_exact_internal_subject(
     curator = _curator(postgres_store)
     source = await source_cell(postgres_store, tenant_id=tenant_id, user_id=USER_ID)
     draft = await curator.propose_engram(
-        tenant_id=tenant_id, user_id=USER_ID, project_id="project", proposal=_proposal(source.cell_id)
+        subject=_subject(tenant_id, USER_ID, "project"),
+        tenant_id=tenant_id,
+        user_id=USER_ID,
+        project_id="project",
+        proposal=_proposal(source.cell_id),
     )
     archived = await curator.archive_engram(
         tenant_id=tenant_id,
@@ -125,11 +159,16 @@ async def test_postgres_archive_draft_and_reject_require_exact_internal_subject(
 
     reject_source = await source_cell(postgres_store, tenant_id=tenant_id, user_id=USER_ID)
     rejected_draft = await curator.propose_engram(
-        tenant_id=tenant_id, user_id=USER_ID, project_id="project", proposal=_proposal(reject_source.cell_id)
+        subject=_subject(tenant_id, USER_ID, "project"),
+        tenant_id=tenant_id,
+        user_id=USER_ID,
+        project_id="project",
+        proposal=_proposal(reject_source.cell_id),
     )
     before = await _transition_count(postgres_store, tenant_id, USER_ID)
     active_source = await source_cell(postgres_store, tenant_id=tenant_id, user_id=USER_ID)
     active = await curator.curate_engram_candidate(
+        subject=_subject(tenant_id, USER_ID, "project"),
         tenant_id=tenant_id,
         user_id=USER_ID,
         project_id="project",
@@ -166,12 +205,14 @@ async def test_postgres_history_is_internal_subject_scoped_and_metadata_only(
     curator = _curator(postgres_store)
     source = await source_cell(postgres_store, tenant_id=tenant_id, user_id=USER_ID)
     original = await curator.curate_engram_candidate(
+        subject=_subject(tenant_id, USER_ID, "project"),
         tenant_id=tenant_id,
         user_id=USER_ID,
         project_id="project",
         command=engram_command(source.cell_id),
     )
     successor = await curator.curate_engram_candidate(
+        subject=_subject(tenant_id, USER_ID, "project"),
         tenant_id=tenant_id,
         user_id=USER_ID,
         project_id="project",
@@ -185,6 +226,7 @@ async def test_postgres_history_is_internal_subject_scoped_and_metadata_only(
     )
 
     history = await postgres_store.get_engram_history(
+        subject=_subject(tenant_id, USER_ID, "project"),
         tenant_id=tenant_id,
         user_id=USER_ID,
         project_id="project",
@@ -198,13 +240,12 @@ async def test_postgres_history_is_internal_subject_scoped_and_metadata_only(
     ]
     assert history[1].successor_engram_id == successor.engram_id
     assert set(history[1].model_dump()).isdisjoint({"markdown", "evidence_refs", "provenance", "source_hash"})
-    assert (
+    with pytest.raises(BrainValidationError, match="verified subject"):
         await postgres_store.get_engram_history(
+            subject=_subject(tenant_id, USER_ID, "project"),
             tenant_id=tenant_id,
             user_id="other-user",
             project_id="project",
             engram_id=str(original.engram_id),
             query=EngramHistoryQuery(),
         )
-        == ()
-    )

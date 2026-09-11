@@ -17,7 +17,10 @@ from contextunity.brain.udb_application import UdbApplication
 
 logger = get_contextunit_logger(__name__)
 
-EngramCurationFaultCode = Literal["brain.engram.curation.storage_failure"]
+EngramCurationFaultCode = Literal[
+    "brain.engram.curation.storage_failure",
+    "brain.engram.projection.generation_failure",
+]
 
 
 class BrainUdbReporter:
@@ -174,6 +177,59 @@ class BrainUdbReporter:
             logger.warning(
                 "Brain UDB local occurrence construction failed: producer=%s fault_code=%s",
                 "brain:engram-curator",
+                fault_code,
+            )
+
+    async def report_engram_projection_failure(
+        self,
+        *,
+        tenant_id: str,
+        operation_id: str,
+    ) -> None:
+        """Record an actionable post-commit projection fault without source content."""
+        fault_code: EngramCurationFaultCode = "brain.engram.projection.generation_failure"
+        try:
+            identity = uuid5(
+                NAMESPACE_URL,
+                canonical_dumps(
+                    {
+                        "operation_id": operation_id,
+                        "operation_kind": "memory_synthesis",
+                        "tenant_id": tenant_id,
+                    },
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
+            )
+            comparison_key = UdbComparisonKey(
+                tenant_id=tenant_id,
+                operation_kind="memory_synthesis",
+                subject_ref=(
+                    f"engram-projection-operation:{sha256(operation_id.encode('utf-8')).hexdigest()}"
+                ),
+                capability_class="brain:engram-view",
+            )
+            occurrence = FaultOccurrence(
+                occurrence_id=identity,
+                tenant_id=tenant_id,
+                producer_id="brain:engram-view-generator",
+                idempotency_key=str(identity),
+                fingerprint_version="contextunity.udb-fingerprint/v1",
+                fingerprint=udb_fingerprint(
+                    fault_code=fault_code,
+                    comparison_key=comparison_key,
+                ),
+                fault_class="infra_fault",
+                operation_kind="memory_synthesis",
+                fault_code=fault_code,
+                comparison_key=comparison_key,
+                occurred_at=datetime.now(UTC),
+            )
+            await self._report(occurrence)
+        except Exception:
+            logger.warning(
+                "Brain UDB local occurrence construction failed: producer=%s fault_code=%s",
+                "brain:engram-view-generator",
                 fault_code,
             )
 

@@ -9,11 +9,16 @@ import pytest
 from contextunity.brain.core.config import reset_core_config, set_core_config
 from contextunity.brain.core.config.main import BrainConfig, SourceLifecycleConfig
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.source_lifecycle import SourceLifecycleUseCase
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store.helpers import PgConnection, fetch_all
+from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_source import CellSourceSubject, DeleteCellSourceCommand
 from contextunity.core.engrams import ArchiveEngramInput, EngramQuery, EngramRecord
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 
 from services.brain.tests.engram_source_purge_support import AllowPurge
 from services.brain.tests.engram_source_purge_support import advance_source as advance_source_for_concurrency
@@ -25,6 +30,23 @@ from services.brain.tests.engram_source_purge_support import (
 from services.brain.tests.engram_source_purge_support import purge as purge_for_concurrency
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+
+
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-purge-concurrency-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-purge-concurrency-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
 async def _transition_race_dependency_total(store: PostgresBrainStore, *, tenant_id: str, source_key: str) -> int:
@@ -117,6 +139,7 @@ async def test_purge_and_supersession_serialize_the_same_doomed_aggregate(
         postgres_store, tenant_id=tenant_id, source_key="supersession-race"
     )
     original = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -129,6 +152,7 @@ async def test_purge_and_supersession_serialize_the_same_doomed_aggregate(
         supersession_started.set()
         try:
             return await postgres_store.curate_engram(
+                subject=_subject(tenant_id, "operator", "project"),
                 tenant_id=tenant_id,
                 user_id="operator",
                 project_id="project",
@@ -186,6 +210,7 @@ async def test_purge_and_terminal_transition_serialize_the_doomed_aggregate(
         postgres_store, tenant_id=tenant_id, source_key="transition-race"
     )
     created = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -268,6 +293,7 @@ async def test_curation_serializes_with_source_mutation_and_never_leaves_stale_m
     async def curate() -> EngramRecord | BrainValidationError:
         try:
             return await postgres_store.curate_engram(
+                subject=_subject(tenant_id, "operator", "project"),
                 tenant_id=tenant_id,
                 user_id="operator",
                 project_id="project",
@@ -321,7 +347,11 @@ async def test_curation_serializes_with_source_mutation_and_never_leaves_stale_m
     assert isinstance(curation, (EngramRecord, BrainValidationError))
     assert (
         await postgres_store.query_engrams(
-            tenant_id=tenant_id, user_id="operator", project_id="project", query=EngramQuery()
+            subject=_subject(tenant_id, "operator", "project"),
+            tenant_id=tenant_id,
+            user_id="operator",
+            project_id="project",
+            query=EngramQuery(),
         )
         == ()
     )

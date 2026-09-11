@@ -6,6 +6,7 @@ import json
 from uuid import uuid4
 
 import pytest
+from services.brain.tests.conftest import EngramSubjectFactory
 from services.brain.tests.engram_source_purge_support import apply_source as apply_source_for_audit
 from services.brain.tests.engram_source_purge_support import command as command_for_audit
 from services.brain.tests.engram_source_purge_support import purge as purge_for_audit
@@ -20,7 +21,11 @@ from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
 async def _populate_unrelated_evidence_ledger(
-    store: SqliteBrainStore, *, tenant_id: str, count: int
+    store: SqliteBrainStore,
+    *,
+    tenant_id: str,
+    count: int,
+    engram_subject_factory: EngramSubjectFactory,
 ) -> None:
     """Create tenant-wide Engram evidence unrelated to the source under purge."""
     for index in range(count):
@@ -31,6 +36,7 @@ async def _populate_unrelated_evidence_ledger(
             scope_path="purge.engrams.unrelated_evidence",
         )
         await store.curate_engram(
+            subject=engram_subject_factory(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -44,12 +50,15 @@ async def _populate_unrelated_evidence_ledger(
 @pytest.mark.asyncio
 async def test_purge_allows_exact_unrelated_engram_evidence_inventory_bound(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: EngramSubjectFactory,
 ) -> None:
     tenant_id = f"engram-source-purge-evidence-exact-{uuid4().hex}"
     source, revision_id, _ = await apply_source_for_audit(
         sqlite_store, tenant_id=tenant_id, source_key="unrelated-evidence-target"
     )
-    await _populate_unrelated_evidence_ledger(sqlite_store, tenant_id=tenant_id, count=4)
+    await _populate_unrelated_evidence_ledger(
+        sqlite_store, tenant_id=tenant_id, count=4, engram_subject_factory=engram_subject_factory
+    )
     before = purge_reconciliation_snapshot_for_audit(
         sqlite_store, tenant_id=tenant_id, revision_id=revision_id
     )
@@ -72,12 +81,15 @@ async def test_purge_allows_exact_unrelated_engram_evidence_inventory_bound(
 @pytest.mark.asyncio
 async def test_purge_rejects_overbound_unrelated_engram_evidence_without_mutation(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: EngramSubjectFactory,
 ) -> None:
     tenant_id = f"engram-source-purge-evidence-overbound-{uuid4().hex}"
     source, revision_id, _ = await apply_source_for_audit(
         sqlite_store, tenant_id=tenant_id, source_key="unrelated-evidence-target"
     )
-    await _populate_unrelated_evidence_ledger(sqlite_store, tenant_id=tenant_id, count=4)
+    await _populate_unrelated_evidence_ledger(
+        sqlite_store, tenant_id=tenant_id, count=4, engram_subject_factory=engram_subject_factory
+    )
     snapshot = purge_reconciliation_snapshot_for_audit(
         sqlite_store, tenant_id=tenant_id, revision_id=revision_id
     )
@@ -102,6 +114,7 @@ async def test_purge_rejects_overbound_unrelated_engram_evidence_without_mutatio
 @pytest.mark.asyncio
 async def test_purge_rejects_tenant_evidence_audit_plus_doomed_closure_over_bound_without_mutation(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: EngramSubjectFactory,
 ) -> None:
     """Kill accounting that omits tenant-wide audit rows from the purge bound."""
     tenant_id = f"engram-source-purge-audit-closure-{uuid4().hex}"
@@ -109,12 +122,14 @@ async def test_purge_rejects_tenant_evidence_audit_plus_doomed_closure_over_boun
         sqlite_store, tenant_id=tenant_id, source_key="audit-closure-target"
     )
     original = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
         command=command_for_audit(cell_id=source_cell_id),
     )
     successor = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -124,7 +139,9 @@ async def test_purge_rejects_tenant_evidence_audit_plus_doomed_closure_over_boun
             revision=original.revision,
         ),
     )
-    await _populate_unrelated_evidence_ledger(sqlite_store, tenant_id=tenant_id, count=2)
+    await _populate_unrelated_evidence_ledger(
+        sqlite_store, tenant_id=tenant_id, count=2, engram_subject_factory=engram_subject_factory
+    )
     snapshot = purge_reconciliation_snapshot_for_audit(
         sqlite_store, tenant_id=tenant_id, revision_id=revision_id
     )
@@ -150,12 +167,15 @@ async def test_purge_rejects_tenant_evidence_audit_plus_doomed_closure_over_boun
 @pytest.mark.asyncio
 async def test_purge_rejects_malformed_unrelated_engram_evidence_within_bound_without_mutation(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: EngramSubjectFactory,
 ) -> None:
     tenant_id = f"engram-source-purge-evidence-malformed-{uuid4().hex}"
     source, revision_id, _ = await apply_source_for_audit(
         sqlite_store, tenant_id=tenant_id, source_key="unrelated-evidence-target"
     )
-    await _populate_unrelated_evidence_ledger(sqlite_store, tenant_id=tenant_id, count=4)
+    await _populate_unrelated_evidence_ledger(
+        sqlite_store, tenant_id=tenant_id, count=4, engram_subject_factory=engram_subject_factory
+    )
     with sqlite_store.get_sqlite_connection() as connection:
         connection.execute(
             "UPDATE engram_evidence SET reference_json = ? WHERE tenant_id = ?",
@@ -236,7 +256,7 @@ async def test_purge_rejects_malformed_or_overbound_receipts_without_mutation(
 
 @pytest.mark.asyncio
 async def test_purge_rejects_consistent_extra_provenance_and_index_without_mutation(
-    sqlite_store: SqliteBrainStore,
+    sqlite_store: SqliteBrainStore, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     tenant_id = f"engram-source-purge-extra-{uuid4().hex}"
     source, revision_id, source_cell_id = await apply_source_for_audit(
@@ -249,12 +269,14 @@ async def test_purge_rejects_consistent_extra_provenance_and_index_without_mutat
         scope_path="purge.engrams.extra_source",
     )
     created = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
         command=command_for_audit(cell_id=source_cell_id),
     )
     unrelated = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -362,7 +384,7 @@ async def test_purge_rejects_overbound_unrelated_receipt_inventory_without_mutat
     ("predecessor_lifecycle", "predecessor_revision", "transition_metadata", "successor_coherence"),
 )
 async def test_purge_rejects_corrupt_supersession_closure_without_mutation(
-    sqlite_store: SqliteBrainStore, corruption: str
+    sqlite_store: SqliteBrainStore, corruption: str, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     tenant_id = f"engram-source-purge-transition-{corruption}-{uuid4().hex}"
     _, _, predecessor_cell_id = await apply_source_for_audit(
@@ -375,12 +397,14 @@ async def test_purge_rejects_corrupt_supersession_closure_without_mutation(
         scope_path="purge.engrams.transition_predecessor",
     )
     predecessor = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
         command=command_for_audit(cell_id=predecessor_cell_id),
     )
     successor = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",

@@ -7,8 +7,11 @@ from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
 import pytest
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store.helpers import fetch_all
+from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.engrams import (
     ArchiveEngramInput,
     EngramEvidenceUuidRef,
@@ -16,11 +19,30 @@ from contextunity.core.engrams import (
     ProposeEngramInput,
     RejectEngramInput,
 )
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 from psycopg import AsyncConnection, errors, sql
 
 from ..engram_test_support import TENANT_ID, USER_ID, engram_command, source_cell_id
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+
+
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-rollback-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-rollback-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
 def _count(value: object) -> int:
@@ -104,6 +126,7 @@ async def test_postgres_curation_replay_failure_rolls_back_reverse_index_rows(
     async with _late_child_failure(brain_test_dsn, postgres_store.schema, table="engram_replays"):
         with pytest.raises(errors.RaiseException, match="late Engram child failure"):
             await postgres_store.curate_engram(
+                subject=_subject(TENANT_ID, USER_ID, "project"),
                 tenant_id=TENANT_ID,
                 user_id=USER_ID,
                 project_id="project",
@@ -119,6 +142,7 @@ async def test_postgres_supersession_transition_failure_rolls_back_predecessor_a
 ) -> None:
     cell_id = await source_cell_id(postgres_store)
     original = await postgres_store.curate_engram(
+        subject=_subject(TENANT_ID, USER_ID, "project"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="project",
@@ -129,6 +153,7 @@ async def test_postgres_supersession_transition_failure_rolls_back_predecessor_a
     async with _late_child_failure(brain_test_dsn, postgres_store.schema, table="engram_transitions"):
         with pytest.raises(errors.RaiseException, match="late Engram child failure"):
             await postgres_store.curate_engram(
+                subject=_subject(TENANT_ID, USER_ID, "project"),
                 tenant_id=TENANT_ID,
                 user_id=USER_ID,
                 project_id="project",
@@ -186,6 +211,7 @@ async def test_postgres_terminal_transition_insert_failure_rolls_back_aggregate_
     cell_id = await source_cell_id(postgres_store)
     if transition == "archive":
         original = await postgres_store.curate_engram(
+            subject=_subject(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",
@@ -205,6 +231,7 @@ async def test_postgres_terminal_transition_insert_failure_rolls_back_aggregate_
                 )
     else:
         original = await postgres_store.propose_engram(
+            subject=_subject(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",

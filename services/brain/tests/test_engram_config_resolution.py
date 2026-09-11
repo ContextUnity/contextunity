@@ -8,6 +8,7 @@ in-process integration proof in ``tests/integration_inproc/brain``.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -33,6 +34,7 @@ from contextunity.brain.core.config import (
 )
 from contextunity.brain.core.config.providers import PostgresConfig
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.service.composition import create_brain_server_composition
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
@@ -233,7 +235,9 @@ async def _source_cell_id(store: SqliteBrainStore) -> UUID:
 
 @pytest.mark.asyncio
 async def test_absent_setting_composes_default_off_and_does_not_mutate(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     """An omitted setting reaches Brain composition as a closed gate."""
     _clear_resolution_environment(monkeypatch)
@@ -246,8 +250,10 @@ async def test_absent_setting_composes_default_off_and_does_not_mutate(
     try:
         store = SqliteBrainStore(db_path=str(tmp_path / "absent.sqlite3"), vector_dim=8)
         composition = create_brain_server_composition(config=config, storage=store)
+        subject = engram_subject_factory("tenant-a", "user-a", "project-a")
         with pytest.raises(BrainValidationError, match="disabled by operator policy"):
             await composition.service.engram_curator.curate_engram_candidate(
+                subject=subject,
                 tenant_id="tenant-a",
                 user_id="user-a",
                 project_id="project-a",
@@ -255,6 +261,7 @@ async def test_absent_setting_composes_default_off_and_does_not_mutate(
             )
         assert (
             await store.query_engrams(
+                subject=subject,
                 tenant_id="tenant-a",
                 user_id="user-a",
                 project_id="project-a",
@@ -264,6 +271,7 @@ async def test_absent_setting_composes_default_off_and_does_not_mutate(
         )
         with pytest.raises(BrainValidationError, match="disabled by operator policy"):
             await composition.service.engram_curator.query_engrams(
+                subject=subject,
                 tenant_id="tenant-a",
                 user_id="user-a",
                 project_id="project-a",
@@ -271,6 +279,7 @@ async def test_absent_setting_composes_default_off_and_does_not_mutate(
             )
         with pytest.raises(BrainValidationError, match="disabled by operator policy"):
             await composition.service.engram_curator.get_engram(
+                subject=subject,
                 tenant_id="tenant-a",
                 user_id="user-a",
                 project_id="project-a",
@@ -285,7 +294,9 @@ async def test_absent_setting_composes_default_off_and_does_not_mutate(
 
 @pytest.mark.asyncio
 async def test_canonical_yaml_enables_curation_through_brain_composition(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     """A valid canonical YAML value configures the composed curator gate."""
     _clear_resolution_environment(monkeypatch)
@@ -299,7 +310,9 @@ async def test_canonical_yaml_enables_curation_through_brain_composition(
         store = SqliteBrainStore(db_path=str(tmp_path / "yaml-enabled.sqlite3"), vector_dim=8)
         composition = create_brain_server_composition(config=config, storage=store)
         cell_id = await _source_cell_id(store)
+        subject = engram_subject_factory("tenant-a", "user-a", "project-a")
         record = await composition.service.engram_curator.curate_engram_candidate(
+            subject=subject,
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -307,6 +320,7 @@ async def test_canonical_yaml_enables_curation_through_brain_composition(
         )
         assert record.linked_cell_ids == (cell_id,)
         assert await store.query_engrams(
+            subject=subject,
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -320,7 +334,9 @@ async def test_canonical_yaml_enables_curation_through_brain_composition(
 
 @pytest.mark.asyncio
 async def test_brain_env_enables_curation_through_brain_composition(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     """The approved environment source enables the composed curator gate."""
     _clear_resolution_environment(monkeypatch)
@@ -335,13 +351,16 @@ async def test_brain_env_enables_curation_through_brain_composition(
         store = SqliteBrainStore(db_path=str(tmp_path / "env-enabled.sqlite3"), vector_dim=8)
         composition = create_brain_server_composition(config=config, storage=store)
         cell_id = await _source_cell_id(store)
+        subject = engram_subject_factory("tenant-a", "user-a", "project-a")
         record = await composition.service.engram_curator.curate_engram_candidate(
+            subject=subject,
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
             command=_engram_command(cell_id),
         )
         assert await store.query_engrams(
+            subject=subject,
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",

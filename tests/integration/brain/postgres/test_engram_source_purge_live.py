@@ -13,8 +13,11 @@ from contextunity.brain.core.exceptions import (
     StaleSourceRevisionError,
 )
 from contextunity.brain.engrams import EngramCurator, EngramPolicySettings
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store.helpers import fetch_all
+from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_source import (
     CellSourceSubject,
     DeleteCellSourceCommand,
@@ -26,6 +29,8 @@ from contextunity.core.engrams import (
     EngramKind,
     EngramRecord,
 )
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 
 from services.brain.tests.engram_source_purge_support import advance_source as _advance_source
 from services.brain.tests.engram_source_purge_support import apply_source as _apply_source
@@ -34,6 +39,23 @@ from services.brain.tests.engram_source_purge_support import purge as _purge
 from tests.integration.brain.engram_test_support import create_edge
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+
+
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-purge-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-purge-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
 async def _engram_counts(store: PostgresBrainStore, tenant_id: str) -> tuple[int, int, int, int, int, int, int]:
@@ -80,9 +102,14 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
         postgres_store, tenant_id=tenant_id, source_key="purge-bound-source"
     )
     original = await postgres_store.curate_engram(
-        tenant_id=tenant_id, user_id="operator", project_id="project", command=_command(cell_id=cell_id)
+        subject=_subject(tenant_id, "operator", "project"),
+        tenant_id=tenant_id,
+        user_id="operator",
+        project_id="project",
+        command=_command(cell_id=cell_id),
     )
     replacement = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -95,6 +122,7 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
         scope_path="purge.engrams.purge_bound_source",
     )
     evidence_only = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "evidence-operator", "project"),
         tenant_id=tenant_id,
         user_id="evidence-operator",
         project_id="project",
@@ -110,6 +138,7 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
     other_tenant = f"engram-source-purge-other-{uuid4().hex}"
     _, _, other_cell_id = await _apply_source(postgres_store, tenant_id=other_tenant, source_key="unaffected-source")
     unaffected = await postgres_store.curate_engram(
+        subject=_subject(other_tenant, "operator", "project"),
         tenant_id=other_tenant,
         user_id="operator",
         project_id="project",
@@ -125,6 +154,7 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
     assert await _engram_counts(postgres_store, tenant_id) == (0, 0, 0, 0, 0, 0, 0)
     assert (
         await postgres_store.get_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -134,6 +164,7 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
     )
     assert (
         await postgres_store.get_engram(
+            subject=_subject(tenant_id, "evidence-operator", "project"),
             tenant_id=tenant_id,
             user_id="evidence-operator",
             project_id="project",
@@ -145,6 +176,7 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
     assert await _engram_counts(postgres_store, other_tenant) == (1, 1, 1, 1, 1, 1, 0)
     assert (
         await postgres_store.get_engram(
+            subject=_subject(other_tenant, "operator", "project"),
             tenant_id=other_tenant,
             user_id="operator",
             project_id="project",
@@ -167,12 +199,14 @@ async def test_postgres_purge_rejects_multihop_and_fanin_predecessor_closure_wit
         scope_path="purge.engrams.predecessor_source",
     )
     predecessor = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
         command=_command(cell_id=cell_a, markdown="# Purge predecessor\n"),
     )
     middle = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -184,6 +218,7 @@ async def test_postgres_purge_rejects_multihop_and_fanin_predecessor_closure_wit
         ),
     )
     successor = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -205,6 +240,7 @@ async def test_postgres_purge_rejects_multihop_and_fanin_predecessor_closure_wit
         fan_in_predecessors.append(
             (
                 await postgres_store.curate_engram(
+                    subject=_subject(tenant_id, "operator", "project"),
                     tenant_id=tenant_id,
                     user_id="operator",
                     project_id="project",
@@ -280,6 +316,7 @@ async def test_postgres_purge_erases_engram_referencing_an_edge_with_a_purged_en
         target_cell_id=endpoint_cell_id,
     )
     created = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -310,6 +347,7 @@ async def test_postgres_purge_erases_engram_referencing_an_edge_with_a_purged_en
     assert await _engram_counts(postgres_store, tenant_id) == (0, 0, 0, 0, 0, 0, 0)
     assert (
         await postgres_store.get_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -348,6 +386,7 @@ async def test_postgres_purge_erases_review_ref_edge_and_transitive_engram(
         review_ref=EngramEvidenceUuidRef(kind="brain_cell", id=purged_cell_id),
     )
     created = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -401,6 +440,7 @@ async def test_postgres_purge_erases_review_ref_edge_and_transitive_engram(
     assert edge_rows == [{"edges": 0, "revisions": 0}]
     assert (
         await postgres_store.get_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -430,6 +470,7 @@ async def test_postgres_purge_rejects_malformed_or_duplicate_canonical_rows_with
         scope_path="purge.engrams.unknown_surviving_source",
     )
     created = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -529,7 +570,11 @@ async def test_purge_rejects_engram_dependencies_over_bound_without_mutation(
     tenant_id = f"engram-source-purge-bound-target-{uuid4().hex}"
     source, revision_id, cell_id = await _apply_source(postgres_store, tenant_id=tenant_id, source_key="bounded-source")
     created = await postgres_store.curate_engram(
-        tenant_id=tenant_id, user_id="operator", project_id="project", command=_command(cell_id=cell_id)
+        subject=_subject(tenant_id, "operator", "project"),
+        tenant_id=tenant_id,
+        user_id="operator",
+        project_id="project",
+        command=_command(cell_id=cell_id),
     )
     before = await _engram_counts(postgres_store, tenant_id)
     with pytest.raises(BrainValidationError, match="dependency bound"):
@@ -543,6 +588,7 @@ async def test_purge_rejects_engram_dependencies_over_bound_without_mutation(
     assert await _engram_counts(postgres_store, tenant_id) == before
     assert (
         await postgres_store.get_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -567,6 +613,7 @@ async def test_purge_latest_revision_erases_evidence_only_engram_from_historical
         scope_path="purge.engrams.historical_source",
     )
     evidence_only = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -592,6 +639,7 @@ async def test_purge_latest_revision_erases_evidence_only_engram_from_historical
     assert await _engram_counts(postgres_store, tenant_id) == (0, 0, 0, 0, 0, 0, 0)
     assert (
         await postgres_store.get_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -611,7 +659,11 @@ async def test_soft_delete_hides_an_engram_without_claiming_physical_erasure(
         postgres_store, tenant_id=tenant_id, source_key="soft-delete-source"
     )
     created = await postgres_store.curate_engram(
-        tenant_id=tenant_id, user_id="operator", project_id="project", command=_command(cell_id=cell_id)
+        subject=_subject(tenant_id, "operator", "project"),
+        tenant_id=tenant_id,
+        user_id="operator",
+        project_id="project",
+        command=_command(cell_id=cell_id),
     )
     deleted = await postgres_store.delete_cell_source(
         command=DeleteCellSourceCommand(
@@ -626,6 +678,7 @@ async def test_soft_delete_hides_an_engram_without_claiming_physical_erasure(
     assert deleted.outcome == "deleted"
     assert (
         await postgres_store.get_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -645,7 +698,11 @@ async def test_postgres_purge_physically_deletes_engram_transition_history(
         postgres_store, tenant_id=tenant_id, source_key="transition-history"
     )
     created = await postgres_store.curate_engram(
-        tenant_id=tenant_id, user_id="operator", project_id="project", command=_command(cell_id=cell_id)
+        subject=_subject(tenant_id, "operator", "project"),
+        tenant_id=tenant_id,
+        user_id="operator",
+        project_id="project",
+        command=_command(cell_id=cell_id),
     )
     curator = EngramCurator(
         storage=postgres_store, settings=EngramPolicySettings(enabled=True, policy_version="test/v1")
@@ -685,6 +742,7 @@ async def test_postgres_purge_preserves_engram_operation_identity(
     )
     original_command = _command(cell_id=cell_id)
     await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -699,6 +757,7 @@ async def test_postgres_purge_preserves_engram_operation_identity(
     )
     with pytest.raises(BrainValidationError) as replay_error:
         await postgres_store.curate_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -709,6 +768,7 @@ async def test_postgres_purge_preserves_engram_operation_identity(
 
     with pytest.raises(BrainValidationError) as digest_error:
         await postgres_store.curate_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -725,6 +785,7 @@ async def test_postgres_active_source_purge_survives_store_restart(
     tenant_id = f"engram-source-purge-restart-{uuid4().hex}"
     source, revision_id, cell_id = await _apply_source(postgres_store, tenant_id=tenant_id, source_key="restart-source")
     await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",

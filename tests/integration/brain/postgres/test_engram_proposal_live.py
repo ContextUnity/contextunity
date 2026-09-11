@@ -9,8 +9,11 @@ from uuid import UUID, uuid4
 import pytest
 import pytest_asyncio
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store.helpers import fetch_all
+from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.engrams import (
     EngramEvidenceRef,
     EngramEvidenceUuidRef,
@@ -18,6 +21,8 @@ from contextunity.core.engrams import (
     EngramQuery,
     ProposeEngramInput,
 )
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 from psycopg import AsyncConnection, errors, sql
 
 from tests.integration.brain.engram_test_support import (
@@ -34,6 +39,23 @@ from tests.integration.brain.engram_test_support import (
 from .support import migrated_postgres_store
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+
+
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-proposal-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-proposal-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
 @pytest_asyncio.fixture
@@ -126,13 +148,25 @@ async def test_postgres_proposal_replays_durable_draft_without_default_read_visi
     proposal = _proposal(cell_id)
 
     created = await postgres_store.propose_engram(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=proposal
+        subject=_subject(TENANT_ID, USER_ID, "platform"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="platform",
+        proposal=proposal,
     )
     replayed = await postgres_store.propose_engram(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=proposal
+        subject=_subject(TENANT_ID, USER_ID, "platform"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="platform",
+        proposal=proposal,
     )
     second = await postgres_store.propose_engram(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=_proposal(cell_id)
+        subject=_subject(TENANT_ID, USER_ID, "platform"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="platform",
+        proposal=_proposal(cell_id),
     )
 
     assert replayed == created
@@ -143,13 +177,21 @@ async def test_postgres_proposal_replays_durable_draft_without_default_read_visi
     assert created.eligibility.reason == "review_required"
     assert (
         await postgres_store.get_engram(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", engram_id=str(created.engram_id)
+            subject=_subject(TENANT_ID, USER_ID, "platform"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="platform",
+            engram_id=str(created.engram_id),
         )
         is None
     )
     assert (
         await postgres_store.query_engrams(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", query=EngramQuery()
+            subject=_subject(TENANT_ID, USER_ID, "platform"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="platform",
+            query=EngramQuery(),
         )
         == ()
     )
@@ -162,7 +204,11 @@ async def test_postgres_proposal_replays_same_digest_after_reopen(
     cell_id = await source_cell_id(postgres_store)
     proposal = _proposal(cell_id)
     created = await postgres_store.propose_engram(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=proposal
+        subject=_subject(TENANT_ID, USER_ID, "platform"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="platform",
+        proposal=proposal,
     )
     before = await _engram_counts(postgres_store, tenant_id=TENANT_ID)
     schema = postgres_store.schema
@@ -171,7 +217,11 @@ async def test_postgres_proposal_replays_same_digest_after_reopen(
     try:
         await reopened.ensure_schema()
         replayed = await reopened.propose_engram(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=proposal
+            subject=_subject(TENANT_ID, USER_ID, "platform"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="platform",
+            proposal=proposal,
         )
         assert replayed == created
         assert await _engram_counts(reopened, tenant_id=TENANT_ID) == before
@@ -186,6 +236,7 @@ async def test_postgres_proposal_changed_digest_conflict_does_not_mutate(
     cell_id = await source_cell_id(postgres_store)
     operation_id = uuid4()
     await postgres_store.propose_engram(
+        subject=_subject(TENANT_ID, USER_ID, "platform"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="platform",
@@ -194,12 +245,37 @@ async def test_postgres_proposal_changed_digest_conflict_does_not_mutate(
     before = await _engram_counts(postgres_store, tenant_id=TENANT_ID)
     with pytest.raises(BrainValidationError, match="different request"):
         await postgres_store.propose_engram(
+            subject=_subject(TENANT_ID, USER_ID, "platform"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="platform",
             proposal=_proposal(cell_id, operation_id=operation_id, markdown="# changed"),
         )
     assert await _engram_counts(postgres_store, tenant_id=TENANT_ID) == before
+
+
+@pytest.mark.asyncio
+async def test_postgres_proposal_rejects_mismatched_verified_subject_for_new_and_replay(
+    postgres_store: PostgresBrainStore,
+) -> None:
+    proposal = _proposal(await source_cell_id(postgres_store))
+    subject = _subject(TENANT_ID, USER_ID, "platform")
+    await postgres_store.propose_engram(
+        subject=subject, tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=proposal
+    )
+    before = await _engram_counts(postgres_store, tenant_id=TENANT_ID)
+    mismatch = _subject(TENANT_ID, "different-user", "platform")
+
+    for candidate in (proposal, proposal.model_copy(update={"operation_id": uuid4()})):
+        with pytest.raises(BrainValidationError, match="verified subject"):
+            await postgres_store.propose_engram(
+                subject=mismatch,
+                tenant_id=TENANT_ID,
+                user_id=USER_ID,
+                project_id="platform",
+                proposal=candidate,
+            )
+        assert await _engram_counts(postgres_store, tenant_id=TENANT_ID) == before
 
 
 @pytest.mark.asyncio
@@ -211,6 +287,7 @@ async def test_postgres_proposal_late_replay_failure_rolls_back_all_rows(
     async with _engram_replay_failure_trigger(brain_test_dsn, postgres_store.schema, TENANT_ID):
         with pytest.raises(errors.RaiseException, match="late Engram child failure"):
             await postgres_store.propose_engram(
+                subject=_subject(TENANT_ID, USER_ID, "platform"),
                 tenant_id=TENANT_ID,
                 user_id=USER_ID,
                 project_id="platform",
@@ -227,6 +304,7 @@ async def test_postgres_rls_isolates_tenant_engram_aggregates(
     foreign_tenant = f"engram-rls-foreign-{uuid4().hex}"
     source_a = await source_cell(postgres_store, tenant_id=tenant_a, user_id=None, visibility="tenant")
     created_a = await postgres_store.propose_engram(
+        subject=_subject(tenant_a, "operator-a", "platform"),
         tenant_id=tenant_a,
         user_id="operator-a",
         project_id="platform",
@@ -237,6 +315,7 @@ async def test_postgres_rls_isolates_tenant_engram_aggregates(
     assert await _engram_counts(postgres_store, tenant_id=foreign_tenant) == (0, 0, 0, 0, 0, 0, 0)
     assert (
         await postgres_store.get_engram(
+            subject=_subject(foreign_tenant, "operator-foreign", "platform"),
             tenant_id=foreign_tenant,
             user_id="operator-foreign",
             project_id="platform",
@@ -252,16 +331,27 @@ async def test_postgres_same_digest_replay_denies_stale_source_head(
 ) -> None:
     source = await source_cell(postgres_store)
     proposal = _proposal(source.cell_id)
-    await postgres_store.propose_engram(tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=proposal)
+    await postgres_store.propose_engram(
+        subject=_subject(TENANT_ID, USER_ID, "platform"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="platform",
+        proposal=proposal,
+    )
     await advance_source_cell(postgres_store, source)
     before = await _engram_counts(postgres_store, tenant_id=TENANT_ID)
     with pytest.raises(BrainValidationError, match="current through its source manifest"):
         await postgres_store.propose_engram(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=proposal
+            subject=_subject(TENANT_ID, USER_ID, "platform"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="platform",
+            proposal=proposal,
         )
     assert await _engram_counts(postgres_store, tenant_id=TENANT_ID) == before
     with pytest.raises(BrainValidationError, match="current through its source manifest"):
         await postgres_store.propose_engram(
+            subject=_subject(TENANT_ID, USER_ID, "platform"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="platform",
@@ -276,16 +366,27 @@ async def test_postgres_same_digest_replay_denies_deleted_source(
 ) -> None:
     source = await source_cell(postgres_store)
     proposal = _proposal(source.cell_id)
-    await postgres_store.propose_engram(tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=proposal)
+    await postgres_store.propose_engram(
+        subject=_subject(TENANT_ID, USER_ID, "platform"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="platform",
+        proposal=proposal,
+    )
     await delete_source_cell(postgres_store, source)
     before = await _engram_counts(postgres_store, tenant_id=TENANT_ID)
     with pytest.raises(BrainValidationError, match="current through its source manifest"):
         await postgres_store.propose_engram(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=proposal
+            subject=_subject(TENANT_ID, USER_ID, "platform"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="platform",
+            proposal=proposal,
         )
     assert await _engram_counts(postgres_store, tenant_id=TENANT_ID) == before
     with pytest.raises(BrainValidationError, match="current through its source manifest"):
         await postgres_store.propose_engram(
+            subject=_subject(TENANT_ID, USER_ID, "platform"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="platform",
@@ -307,16 +408,27 @@ async def test_postgres_same_digest_replay_denies_stale_edge_head(
         target_cell_id=target.cell_id,
     )
     proposal = _proposal(source.cell_id, evidence_refs=(edge.evidence_ref(),))
-    await postgres_store.propose_engram(tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=proposal)
+    await postgres_store.propose_engram(
+        subject=_subject(TENANT_ID, USER_ID, "platform"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="platform",
+        proposal=proposal,
+    )
     await advance_edge(postgres_store, edge)
     before = await _engram_counts(postgres_store, tenant_id=TENANT_ID)
     with pytest.raises(BrainValidationError, match="CellEdge evidence"):
         await postgres_store.propose_engram(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", proposal=proposal
+            subject=_subject(TENANT_ID, USER_ID, "platform"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="platform",
+            proposal=proposal,
         )
     assert await _engram_counts(postgres_store, tenant_id=TENANT_ID) == before
     with pytest.raises(BrainValidationError, match="CellEdge evidence"):
         await postgres_store.propose_engram(
+            subject=_subject(TENANT_ID, USER_ID, "platform"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="platform",

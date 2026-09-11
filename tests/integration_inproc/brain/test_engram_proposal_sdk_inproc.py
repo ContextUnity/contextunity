@@ -27,6 +27,7 @@ from tests.integration.brain.engram_test_support import (
     brain_server,
     brain_service,
     delete_source_cell,
+    engram_verified_subject,
     source_cell,
     source_cell_id,
 )
@@ -134,7 +135,13 @@ async def test_propose_sdk_gate_and_admin_denials_do_not_write(tmp_path: Path, e
     assert gate_retry.markdown == "# gate retry"
     assert admin_retry.markdown == "# admin retry"
     assert (
-        await store.query_engrams(tenant_id=TENANT_ID, user_id=USER_ID, project_id="platform", query=EngramQuery())
+        await store.query_engrams(
+            subject=engram_verified_subject(),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="platform",
+            query=EngramQuery(),
+        )
         == ()
     )
 

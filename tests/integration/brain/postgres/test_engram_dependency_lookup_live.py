@@ -15,8 +15,11 @@ from contextunity.brain.engrams.dependency_index import (
     EngramDependencyLookup,
     EngramDependencyTarget,
 )
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store.helpers import PgConnection, fetch_all
+from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
@@ -32,10 +35,29 @@ from contextunity.core.engrams import (
     EngramRecord,
     ProposeEngramInput,
 )
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 
 from .support import migrated_postgres_store
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+
+
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-lookup-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-lookup-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
 @dataclass(frozen=True)
@@ -147,6 +169,7 @@ async def test_live_postgres_reverse_lookup_requires_exact_source_identity(
     tenant_id = f"engram-lookup-{uuid4().hex}"
     fixture = await _source_fixture(postgres_store, tenant_id=tenant_id)
     created = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project-a"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project-a",
@@ -194,6 +217,7 @@ async def test_live_postgres_reverse_lookup_orders_truncates_and_rejects_limits(
     for index in range(3):
         created.append(
             await postgres_store.propose_engram(
+                subject=_subject(tenant_id, "operator", "project-order"),
                 tenant_id=tenant_id,
                 user_id="operator",
                 project_id="project-order",

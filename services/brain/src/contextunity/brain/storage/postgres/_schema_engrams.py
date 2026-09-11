@@ -93,7 +93,7 @@ def engrams_schema() -> tuple[str, ...]:
             ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
             reference_json JSONB NOT NULL,
             PRIMARY KEY (engram_id, revision, ordinal),
-            FOREIGN KEY (tenant_id, engram_id, revision) REFERENCES engram_revisions(tenant_id, engram_id, revision) ON DELETE RESTRICT
+            FOREIGN KEY (tenant_id, engram_id, revision) REFERENCES engram_revisions(tenant_id, engram_id, revision) ON DELETE CASCADE
         )
         """,
         """
@@ -122,6 +122,17 @@ def engrams_schema() -> tuple[str, ...]:
         )
         """,
         """
+        CREATE TABLE IF NOT EXISTS engram_edge_subject_receipts (
+            engram_id UUID NOT NULL,
+            revision INTEGER NOT NULL CHECK (revision >= 1),
+            tenant_id TEXT NOT NULL,
+            edge_id UUID NOT NULL,
+            receipt_json JSONB NOT NULL,
+            PRIMARY KEY (engram_id, revision, edge_id),
+            FOREIGN KEY (tenant_id, engram_id, revision) REFERENCES engram_revisions(tenant_id, engram_id, revision) ON DELETE CASCADE
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS engram_replays (
             tenant_id TEXT NOT NULL,
             owner_user_id TEXT NOT NULL DEFAULT '',
@@ -147,12 +158,62 @@ def engrams_schema() -> tuple[str, ...]:
             PRIMARY KEY (tenant_id, operation_id)
         )
         """,
+        """
+        CREATE TABLE IF NOT EXISTS engram_view_indexes (
+            tenant_id TEXT NOT NULL,
+            engram_id UUID NOT NULL,
+            revision INTEGER NOT NULL CHECK (revision >= 1),
+            source_hash TEXT NOT NULL,
+            parent_content_hash TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            prompt_cache_metadata_json JSONB NOT NULL,
+            lines_json JSONB NOT NULL,
+            references_json JSONB NOT NULL,
+            token_estimate INTEGER NOT NULL CHECK (token_estimate >= 0 AND token_estimate <= 100000),
+            token_reduction_percent INTEGER NOT NULL CHECK (token_reduction_percent >= 0 AND token_reduction_percent <= 100),
+            codec_decision TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('generated','fidelity_failed','fallback_used','regenerated')),
+            pin_state TEXT NOT NULL CHECK (pin_state IN ('pin_set','pin_degraded','pin_stale','pin_refreshed')),
+            PRIMARY KEY (tenant_id, engram_id, revision),
+            FOREIGN KEY (tenant_id, engram_id, revision) REFERENCES engram_revisions(tenant_id, engram_id, revision) ON DELETE CASCADE
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS engram_view_generation_outcomes (
+            tenant_id TEXT NOT NULL,
+            engram_id UUID NOT NULL,
+            revision INTEGER NOT NULL CHECK (revision >= 1),
+            source_hash TEXT NOT NULL,
+            parent_content_hash TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('generated','fidelity_failed','fallback_used','regenerated')),
+            pin_state TEXT NOT NULL CHECK (pin_state IN ('pin_set','pin_degraded','pin_stale','pin_refreshed')),
+            PRIMARY KEY (tenant_id, engram_id, revision, source_hash, parent_content_hash),
+            FOREIGN KEY (tenant_id, engram_id, revision) REFERENCES engram_revisions(tenant_id, engram_id, revision) ON DELETE CASCADE
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS engram_view_sections (
+            tenant_id TEXT NOT NULL,
+            engram_id UUID NOT NULL,
+            revision INTEGER NOT NULL CHECK (revision >= 1),
+            ordinal INTEGER NOT NULL CHECK (ordinal >= 0 AND ordinal < 16),
+            codec TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            token_count INTEGER NOT NULL CHECK (token_count >= 0 AND token_count <= 100000),
+            source_rows INTEGER NOT NULL CHECK (source_rows >= 0 AND source_rows <= 128),
+            PRIMARY KEY (tenant_id, engram_id, revision, ordinal),
+            FOREIGN KEY (tenant_id, engram_id, revision) REFERENCES engram_view_indexes(tenant_id, engram_id, revision) ON DELETE CASCADE
+        )
+        """,
         "CREATE INDEX IF NOT EXISTS idx_engrams_tenant_current ON engrams (tenant_id, lifecycle, eligibility)",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_engrams_active_content_identity ON engrams (tenant_id, owner_user_id, project_id, active_content_hash) WHERE lifecycle = 'active'",
         "CREATE INDEX IF NOT EXISTS idx_engram_links_cell ON engram_links (tenant_id, cell_id)",
         "CREATE INDEX IF NOT EXISTS idx_engram_dependencies_cell_reverse ON engram_dependencies (tenant_id, project_id, dependency_kind, dependency_id, source_revision_id, source_content_hash, source_manifest_hash, engram_id, revision)",
         "CREATE INDEX IF NOT EXISTS idx_engram_dependencies_edge_reverse ON engram_dependencies (tenant_id, project_id, dependency_kind, dependency_id, edge_revision_id, content_hash, source_cell_id, target_cell_id, engram_id, revision)",
         "CREATE INDEX IF NOT EXISTS idx_engram_dependencies_source ON engram_dependencies (tenant_id, source_id, source_revision_id)",
+        "CREATE INDEX IF NOT EXISTS idx_engram_view_indexes_parent ON engram_view_indexes (tenant_id, engram_id, revision, source_hash, parent_content_hash)",
+        "CREATE INDEX IF NOT EXISTS idx_engram_view_generation_outcomes_parent ON engram_view_generation_outcomes (tenant_id, engram_id, revision, source_hash, parent_content_hash)",
     )
 
 

@@ -12,8 +12,11 @@ from uuid import uuid4
 
 import pytest
 from contextunity.brain.core.config import BrainConfig, reset_core_config, set_core_config
+from contextunity.brain.core.config.main import EngramViewConfig
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
@@ -28,6 +31,7 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.clients.brain import BrainClient
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.signing import HmacBackend
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 from contextunity.core.types import is_object_dict
 from contextunity.router.cortex.compiler.node_executors.platform import make_platform_node
 from contextunity.router.cortex.compiler.platform_tools.brain import read_engram
@@ -52,9 +56,27 @@ from tests.integration.brain.engram_test_support import (
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
 
 
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-router-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-router-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
+
+
 @pytest.fixture
 def live_engram_config() -> Generator[BrainConfig, None, None]:
     config = engram_config()
+    config.engram_view = EngramViewConfig(enabled=True, structured_codec_enabled=True, codec="toon")
     set_core_config(config)
     try:
         yield config
@@ -86,12 +108,14 @@ async def test_postgres_query_limit_is_applied_after_scope_eligibility_filtering
     eligible = await source_cell(postgres_store, scope_path="project.parent.child")
     out_of_scope = await source_cell(postgres_store, scope_path="project.sibling")
     expected = await postgres_store.curate_engram(
+        subject=_subject(TENANT_ID, USER_ID, "platform"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="platform",
         command=engram_command(eligible.cell_id, markdown="# eligible"),
     )
     await postgres_store.curate_engram(
+        subject=_subject(TENANT_ID, USER_ID, "platform"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="platform",
@@ -99,6 +123,7 @@ async def test_postgres_query_limit_is_applied_after_scope_eligibility_filtering
     )
 
     records = await postgres_store.query_engrams(
+        subject=_subject(TENANT_ID, USER_ID, "platform"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="platform",
@@ -186,6 +211,24 @@ async def test_cli_curate_postgres_record_is_read_by_router_then_hidden_after_so
         assert process.returncode == 0, stderr.decode()
         curated = json.loads(stdout)
         engram_id = curated["engram_id"]
+        record = await postgres_store.get_engram(
+            subject=_subject(TENANT_ID, USER_ID, "platform"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="platform",
+            engram_id=engram_id,
+            scope=_exact("tenant_a.engrams"),
+        )
+        assert record is not None
+        view = await postgres_store.get_engram_view(
+            tenant_id=TENANT_ID,
+            parent=record,
+            engram_id=engram_id,
+            expected_revision=record.revision,
+            expected_source_hash=record.source_hash,
+            expected_content_hash=record.content_hash,
+        )
+        assert view is not None
 
         def live_brain_client(tenant_id: str, access_token: ContextToken) -> BrainClient:
             assert tenant_id == TENANT_ID
@@ -216,10 +259,24 @@ async def test_cli_curate_postgres_record_is_read_by_router_then_hidden_after_so
             {},
         )
         router_result = await platform_node(_router_state(reader_token), {})
-        router_record = router_result["final_output"]
+        router_view = router_result["final_output"]
+        assert is_object_dict(router_view)
+        assert router_view["kind"] == "view"
+        assert is_object_dict(router_view["view"])
+        assert router_view["view"]["engram_id"] == engram_id
+
+        failed_view = view.model_copy(update={"status": "fidelity_failed"})
+        await postgres_store.put_engram_view(
+            tenant_id=TENANT_ID,
+            parent=record,
+            view=failed_view.model_copy(update={"content_hash": failed_view.canonical_digest()}),
+        )
+        fallback_result = await platform_node(_router_state(reader_token), {})
+        router_record = fallback_result["final_output"]
         assert is_object_dict(router_record)
-        assert router_record["markdown"] == "# Router-visible runbook"
-        assert router_record["provenance"] == curated["provenance"]
+        assert router_record["kind"] == "markdown"
+        assert is_object_dict(router_record["markdown"])
+        assert router_record["markdown"] == record.model_dump(mode="json")
 
         deleted = await postgres_store.delete_cell_source(
             command=DeleteCellSourceCommand(

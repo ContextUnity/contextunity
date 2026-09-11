@@ -11,10 +11,12 @@ from uuid import UUID, uuid4
 import grpc
 from contextunity.brain.core.config import BrainConfig, EmbeddingProviderConfig, PostgresConfig
 from contextunity.brain.core.config.main import EngramsConfig
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.service.brain_service import BrainService
 from contextunity.brain.service.interceptors import BrainPermissionInterceptor
 from contextunity.brain.storage.contracts import BrainStorageProtocol
 from contextunity.core import ContextToken, brain_pb2_grpc
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_edges import (
     CellEdgeEvidenceRef,
     CellEdgeReviewInput,
@@ -40,6 +42,7 @@ from contextunity.core.cell_source import (
 from contextunity.core.config import SharedSecurityConfig
 from contextunity.core.config.models import RedisConfig
 from contextunity.core.engrams import EngramCommand, EngramEvidenceRef, EngramEvidenceUuidRef, EngramKind
+from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.clients.brain import BrainClient
 from contextunity.core.sdk.execution_trace_artifacts import (
     ExecutionTraceArtifactIdentity,
@@ -178,6 +181,18 @@ def test_token(*permissions: str, user_id: str = USER_ID) -> ContextToken:
         user_id=user_id,
         agent_id="engram-curation-inproc",
     )
+
+
+def engram_verified_subject(*, user_id: str = USER_ID) -> EngramVerifiedSubject:
+    """Derive a curation subject from the same verified local test authority."""
+    token = test_token(Permissions.BRAIN_WRITE, user_id=user_id)
+    auth_context = VerifiedAuthContext.from_token(
+        token,
+        "engram-inproc-subject",
+        project_binding=ProjectBound("platform"),
+        active_tenant=TENANT_ID,
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=TENANT_ID)
 
 
 def serialized_test_token(*permissions: str) -> str:

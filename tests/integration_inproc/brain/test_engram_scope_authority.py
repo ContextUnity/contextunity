@@ -23,6 +23,7 @@ from tests.integration.brain.engram_test_support import (
     brain_server,
     brain_service,
     engram_command,
+    engram_verified_subject,
     source_cell,
 )
 from tests.integration.brain.engram_test_support import (
@@ -91,12 +92,14 @@ async def test_sqlite_query_limit_is_applied_after_scope_eligibility_filtering(t
     eligible = await source_cell(store, scope_path="project.parent.child")
     out_of_scope = await source_cell(store, scope_path="project.sibling")
     expected = await store.curate_engram(
+        subject=engram_verified_subject(),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="platform",
         command=engram_command(eligible.cell_id, markdown="# eligible"),
     )
     await store.curate_engram(
+        subject=engram_verified_subject(),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="platform",
@@ -104,6 +107,7 @@ async def test_sqlite_query_limit_is_applied_after_scope_eligibility_filtering(t
     )
 
     records = await store.query_engrams(
+        subject=engram_verified_subject(),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="platform",
@@ -122,12 +126,14 @@ async def test_supersession_narrowing_persists_successor_and_readback(
     parent = await source_cell(store, scope_path="project.parent")
     child = await source_cell(store, scope_path="project.parent.child")
     original = await store.curate_engram(
+        subject=engram_verified_subject(),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="platform",
         command=engram_command(parent.cell_id, markdown="# parent"),
     )
     successor = await store.curate_engram(
+        subject=engram_verified_subject(),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="platform",
@@ -139,6 +145,7 @@ async def test_supersession_narrowing_persists_successor_and_readback(
     assert successor.markdown == "# child"
     assert (
         await store.get_engram(
+            subject=engram_verified_subject(),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="platform",
@@ -148,6 +155,7 @@ async def test_supersession_narrowing_persists_successor_and_readback(
     )
     assert (
         await store.get_engram(
+            subject=engram_verified_subject(),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="platform",
@@ -166,6 +174,7 @@ async def test_supersession_widening_rejects_without_mutating_current_readback(
     child = await source_cell(store, scope_path="project.parent.child")
     parent = await source_cell(store, scope_path="project.parent")
     original = await store.curate_engram(
+        subject=engram_verified_subject(),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="platform",
@@ -174,6 +183,7 @@ async def test_supersession_widening_rejects_without_mutating_current_readback(
 
     with pytest.raises(BrainValidationError, match="supersession cannot expand scope"):
         await store.curate_engram(
+            subject=engram_verified_subject(),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="platform",
@@ -184,6 +194,7 @@ async def test_supersession_widening_rejects_without_mutating_current_readback(
 
     assert (
         await store.get_engram(
+            subject=engram_verified_subject(),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="platform",

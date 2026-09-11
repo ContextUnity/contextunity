@@ -16,7 +16,7 @@ from contextunity.core.engrams import (
 )
 
 from contextunity.brain.core.exceptions import BrainValidationError
-from contextunity.brain.engrams.edge_evidence import sqlite_dependencies
+from contextunity.brain.engrams.edge_evidence import EngramVerifiedSubject, sqlite_dependencies
 
 from .engrams import EngramsMixin
 
@@ -48,12 +48,14 @@ class EngramProposalsMixin(EngramsMixin):
     async def propose_engram(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
         proposal: ProposeEngramInput,
     ) -> EngramRecord:
         """Persist or replay one immutable draft after current evidence resolution."""
+        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
         digest = proposal.canonical_digest()
         with self._get_connection() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -80,7 +82,7 @@ class EngramProposalsMixin(EngramsMixin):
                     raise BrainValidationError("accepted Engram replay is unavailable")
                 record = self._record_from_row(db, row)
                 self._validate_record_dependencies(
-                    db, tenant_id=tenant_id, user_id=user_id, record=record
+                    db, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
                 )
                 return record
             self._reject_redacted_source_content(
@@ -90,6 +92,7 @@ class EngramProposalsMixin(EngramsMixin):
                 db,
                 tenant_id=tenant_id,
                 user_id=user_id,
+                subject=subject,
                 linked_cell_ids=proposal.linked_cell_ids,
                 evidence_refs=proposal.evidence_refs,
             )

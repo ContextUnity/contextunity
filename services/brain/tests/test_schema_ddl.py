@@ -159,9 +159,13 @@ _TENANT_TABLES = (
     "engram_links",
     "engram_evidence",
     "engram_dependencies",
+    "engram_edge_subject_receipts",
     "engram_replays",
     "engram_operations",
     "engram_transitions",
+    "engram_view_indexes",
+    "engram_view_generation_outcomes",
+    "engram_view_sections",
 )
 _GRAPH_BATCH_TABLES = (
     "graph_enrichment_batches",

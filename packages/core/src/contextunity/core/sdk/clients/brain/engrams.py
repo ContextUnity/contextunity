@@ -6,6 +6,21 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 import grpc
+from contextunity.core.engram_view import (
+    EngramViewCellsResponse,
+    EngramViewExpandResponse,
+    EngramViewFocusResponse,
+    EngramViewIndex,
+    EngramViewRequest,
+    ExpandEngramViewRequest,
+    FocusEngramViewRequest,
+    GetEngramViewCellsRequest,
+    decode_engram_view_cells_response,
+    decode_engram_view_expand_response,
+    decode_engram_view_focus_response,
+    decode_engram_view_response,
+    encode_engram_view_request,
+)
 from contextunity.core.engrams import (
     EngramCommand,
     EngramQuery,
@@ -63,6 +78,46 @@ class EngramMixin(_MixinBase):
             with wrap_client_error("Brain", "GetEngram"):
                 raise
         return decode_engram_record(ContextUnit.from_protobuf(response).payload)
+
+    async def get_engram_view(self, request: EngramViewRequest) -> EngramViewIndex | None:
+        """Read one exact parent-pinned derived view or report it unavailable."""
+        unit = ContextUnit(
+            payload=encode_engram_view_request(request),
+            provenance=["sdk:brain_client:get_engram_view"],
+        )
+        try:
+            response = await self._stub.GetEngramView(unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata())
+        except grpc.RpcError as error:
+            if error.code() == grpc.StatusCode.NOT_FOUND:
+                return None
+            with wrap_client_error("Brain", "GetEngramView"):
+                raise
+        return decode_engram_view_response(ContextUnit.from_protobuf(response).payload).view
+
+    async def focus_engram_view(self, request: FocusEngramViewRequest) -> EngramViewFocusResponse:
+        """Focus one bounded view line under the same parent pins."""
+        unit = ContextUnit(payload=request.model_dump(mode="json"), provenance=["sdk:brain_client:focus_engram_view"])
+        with wrap_client_error("Brain", "FocusEngramView"):
+            response = await self._stub.FocusEngramView(unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata())
+        return decode_engram_view_focus_response(ContextUnit.from_protobuf(response).payload)
+
+    async def expand_engram_view(self, request: ExpandEngramViewRequest) -> EngramViewExpandResponse:
+        """Expand one declared closed evidence reference under complete pins."""
+        unit = ContextUnit(payload=request.model_dump(mode="json"), provenance=["sdk:brain_client:expand_engram_view"])
+        with wrap_client_error("Brain", "ExpandEngramView"):
+            response = await self._stub.ExpandEngramView(unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata())
+        return decode_engram_view_expand_response(ContextUnit.from_protobuf(response).payload)
+
+    async def get_engram_view_cells(self, request: GetEngramViewCellsRequest) -> EngramViewCellsResponse:
+        """Return a bounded requested set of view cell references."""
+        unit = ContextUnit(
+            payload=request.model_dump(mode="json"), provenance=["sdk:brain_client:get_engram_view_cells"]
+        )
+        with wrap_client_error("Brain", "GetEngramViewCells"):
+            response = await self._stub.GetEngramViewCells(
+                unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata()
+            )
+        return decode_engram_view_cells_response(ContextUnit.from_protobuf(response).payload)
 
     async def query_engrams(self, query: EngramQuery | None = None) -> AsyncIterator[EngramRecord]:
         """Stream one bounded page of current authorized Engrams."""

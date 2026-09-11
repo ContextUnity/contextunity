@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from contextunity.core.search_cells import CellKind, CellVisibility
+from contextunity.core.search_cells import CellKind, CellVisibility, SearchScope
 from contextunity.core.types import JsonDict
 
 
@@ -75,7 +75,13 @@ class BrainCellStorageProtocol(Protocol):
         ...
 
     async def get_cell(
-        self, *, tenant_id: str, cell_id: str, user_id: str | None = None
+        self,
+        *,
+        tenant_id: str,
+        cell_id: str,
+        user_id: str | None = None,
+        project_id: str | None = None,
+        scope: SearchScope | None = None,
     ) -> JsonDict | None:
         """Retrieve one tenant-owned BrainCell by ID."""
         ...

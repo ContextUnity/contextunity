@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
@@ -25,6 +26,7 @@ from contextunity.core.engrams import (
 from tests.integration.brain.engram_test_support import TENANT_ID, USER_ID
 
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 RedactionStatus = Literal["not_redacted", "redacted"]
@@ -85,7 +87,7 @@ def _cell_id(store: SqliteBrainStore, *, source_id: UUID) -> UUID:
 
 @pytest.mark.asyncio
 async def test_owner_redaction_status_persists_immutably_and_blocks_engram_boundaries(
-    tmp_path: Path,
+    tmp_path: Path, engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject]
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "redaction.sqlite3"), vector_dim=8)
     command = _source_command(source_key="redacted-source", redaction_status="redacted")
@@ -115,11 +117,13 @@ async def test_owner_redaction_status_persists_immutably_and_blocks_engram_bound
     assert "SECRET redacted source bytes" not in str(snapshot_payload)
     cell_id = _cell_id(store, source_id=applied.source_id)
     before = _counts(store, tenant_id=TENANT_ID)
+    subject = engram_subject_factory(TENANT_ID, USER_ID, "platform")
 
     for operation in ("curate", "propose"):
         with pytest.raises(BrainValidationError) as error:
             if operation == "curate":
                 await store.curate_engram(
+                    subject=subject,
                     tenant_id=TENANT_ID,
                     user_id=USER_ID,
                     project_id="platform",
@@ -134,6 +138,7 @@ async def test_owner_redaction_status_persists_immutably_and_blocks_engram_bound
                 )
             else:
                 await store.propose_engram(
+                    subject=subject,
                     tenant_id=TENANT_ID,
                     user_id=USER_ID,
                     project_id="platform",

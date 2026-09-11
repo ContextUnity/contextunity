@@ -4,9 +4,129 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import Literal, Self
 from uuid import UUID
 
-from contextunity.core.engrams import EngramProvenanceReceipt
+from contextunity.core.cell_edges import CellRelation
+from contextunity.core.engrams import EngramDependencyReceipt, EngramProvenanceReceipt
+from contextunity.core.sdk.types import StrictPayloadModel
+from contextunity.core.search_cells import CellVisibility, SearchScope
+from contextunity.core.tokens import ProjectBound
+from pydantic import ConfigDict, Field, field_validator, model_validator
+
+_PIN_ASSOCIATION_ORDER: dict[str, int] = {
+    "source_cell_id": 0,
+    "target_cell_id": 1,
+    "supporting": 2,
+}
+_VISIBILITY_RANK: dict[CellVisibility, int] = {"private": 0, "tenant": 1, "public": 2}
+
+
+class CellEdgeSourcePin(StrictPayloadModel):
+    """One immutable source-lifecycle pin for a CellEdge endpoint or support Cell."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    tenant_id: str = Field(min_length=1, max_length=128)
+    owner_user_id: str | None = Field(default=None, min_length=1, max_length=256)
+    project_id: str = Field(min_length=1)
+    cell_id: UUID
+    source_id: UUID
+    source_revision_id: UUID
+    manifest_hash: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    cell_content_hash: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    search_scope: SearchScope
+    visibility: CellVisibility
+    association: Literal["source_cell_id", "target_cell_id", "supporting"]
+
+    @field_validator("project_id")
+    @classmethod
+    def validate_project_id(cls, value: str) -> str:
+        """Require the same normalized project identity as signed Brain subjects."""
+        return ProjectBound(value).project_id
+
+
+class EngramCellEdgeSubjectReceipt(StrictPayloadModel):
+    """Immutable subject and source evidence needed to materialize one CellEdge row."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    tenant_id: str = Field(min_length=1, max_length=128)
+    owner_user_id: str | None = Field(default=None, min_length=1, max_length=256)
+    project: ProjectBound
+    search_scope: SearchScope
+    visibility: CellVisibility
+    edge_id: UUID
+    edge_revision_id: UUID
+    edge_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    pins: tuple[CellEdgeSourcePin, ...] = Field(min_length=2)
+    relation: CellRelation = CellRelation.SUPPORTS
+
+    @model_validator(mode="after")
+    def validate_pins(self) -> Self:
+        """Require canonical endpoint/support evidence without widening source policy."""
+        if self.pins != tuple(sorted(self.pins, key=_pin_order)):
+            raise ValueError("CellEdge source pins must use canonical association and Cell order")
+        if sum(pin.association == "source_cell_id" for pin in self.pins) != 1:
+            raise ValueError("CellEdge receipt requires one source endpoint pin")
+        if sum(pin.association == "target_cell_id" for pin in self.pins) != 1:
+            raise ValueError("CellEdge receipt requires one target endpoint pin")
+        cell_ids = tuple(pin.cell_id for pin in self.pins)
+        if len(set(cell_ids)) != len(cell_ids):
+            raise ValueError("CellEdge receipt Cell pins must not cross associations")
+        if any(pin.tenant_id != self.tenant_id for pin in self.pins):
+            raise ValueError("CellEdge source pins must match the verified receipt subject")
+        if any(pin.owner_user_id != self.owner_user_id for pin in self.pins):
+            raise ValueError("CellEdge source pins must match the verified receipt subject")
+        if any(pin.project_id != self.project.project_id for pin in self.pins):
+            raise ValueError("CellEdge source pins must match the verified receipt subject")
+        if any(not _scope_contains(pin.search_scope, self.search_scope) for pin in self.pins):
+            raise ValueError("CellEdge receipt scope must not widen a source pin")
+        if any(
+            _VISIBILITY_RANK[self.visibility] > _VISIBILITY_RANK[pin.visibility]
+            for pin in self.pins
+        ):
+            raise ValueError("CellEdge receipt visibility must not widen a source pin")
+        return self
+
+    @property
+    def source_cell_id(self) -> UUID:
+        """Return the exact source endpoint named by the canonical pin sequence."""
+        return self.pins[0].cell_id
+
+    @property
+    def target_cell_id(self) -> UUID:
+        """Return the exact target endpoint named by the canonical pin sequence."""
+        return self.pins[1].cell_id
+
+    @property
+    def supporting_cell_ids(self) -> tuple[UUID, ...]:
+        """Return supporting Cells in their canonical immutable order."""
+        return tuple(pin.cell_id for pin in self.pins[2:])
+
+
+def _pin_order(pin: CellEdgeSourcePin) -> tuple[int, str]:
+    return _PIN_ASSOCIATION_ORDER[pin.association], str(pin.cell_id)
+
+
+def _scope_contains(source: SearchScope, effective: SearchScope) -> bool:
+    """Return whether the effective scope is no wider than one source pin."""
+    if source.mode == "tenant":
+        return True
+    if effective.mode == "tenant" or source.path is None or effective.path is None:
+        return False
+    if not (effective.path == source.path or effective.path.startswith(f"{source.path}.")):
+        return False
+    if source.mode == "exact":
+        return effective.mode == "exact"
+    if source.max_depth is None:
+        return False
+    effective_base_depth = len(effective.path.split(".")) - len(source.path.split("."))
+    if effective.mode == "exact":
+        return effective_base_depth <= source.max_depth
+    if effective.max_depth is None:
+        return False
+    return effective_base_depth + effective.max_depth <= source.max_depth
 
 
 class EngramDependencyKind(str, Enum):
@@ -116,6 +236,8 @@ class EngramEdgeDependencyReceipt:
     content_hash: str
     source_cell_id: UUID
     target_cell_id: UUID
+    relation: CellRelation
+    supporting_cell_ids: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -124,6 +246,7 @@ class EngramResolvedDependencies:
 
     provenance: EngramProvenanceReceipt
     edge_dependencies: tuple[EngramEdgeDependencyReceipt, ...]
+    current_dependencies: tuple[EngramDependencyReceipt, ...]
 
     def __post_init__(self) -> None:
         edge_ids = tuple(receipt.edge_id for receipt in self.edge_dependencies)
@@ -161,7 +284,9 @@ def dependency_rows(resolved: EngramResolvedDependencies) -> tuple[EngramDepende
 
 
 __all__ = (
+    "CellEdgeSourcePin",
     "EngramDependencyKind",
+    "EngramCellEdgeSubjectReceipt",
     "EngramDependencyLookup",
     "EngramDependencyRow",
     "EngramDependencyTarget",

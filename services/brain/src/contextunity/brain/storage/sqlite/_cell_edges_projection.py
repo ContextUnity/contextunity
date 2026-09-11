@@ -10,6 +10,7 @@ from contextunity.core.cell_edges import (
     CellEdgeBatchItem,
     CellEdgeProjection,
     CellEdgeRevisionContent,
+    CellEdgeRevisionRef,
     CellGraphEdge,
     CellGraphNode,
     CreateCellEdgeMutation,
@@ -17,6 +18,7 @@ from contextunity.core.cell_edges import (
     cell_edge_revision_content_hash,
     validate_cell_edge_command_replay,
 )
+from contextunity.core.search_cells import SearchScope
 from pydantic import TypeAdapter
 
 from contextunity.brain.core.exceptions import (
@@ -26,6 +28,7 @@ from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ._cell_edges_common import (
     cell_visible,
+    scope_allows,
     stored_time,
 )
 from .codecs import json_loads
@@ -170,6 +173,45 @@ class SqliteCellEdgeProjectionLayer(SqliteConnectionMixin):
             (tenant_id, edge_id),
         ).fetchone()
 
+    async def get_cell_edge_revision(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str,
+        reference: CellEdgeRevisionRef,
+        project_id: str | None = None,
+        scope: SearchScope | None = None,
+    ) -> CellEdgeProjection | None:
+        """Read one exact current, endpoint-visible CellEdge revision."""
+        if project_id == "":
+            return None
+        with self._get_connection() as db:
+            row = self._load_current_edge(db, tenant_id=tenant_id, edge_id=str(reference.edge_id))
+            if (
+                row is None
+                or str(row["revision_id"]) != str(reference.revision_id)
+                or str(row["content_hash"]) != reference.content_hash
+                or not self._endpoint_is_visible(
+                    db,
+                    tenant_id=tenant_id,
+                    cell_id=str(row["source_cell_id"]),
+                    user_id=user_id,
+                    scope=scope,
+                )
+                or not self._endpoint_is_visible(
+                    db,
+                    tenant_id=tenant_id,
+                    cell_id=str(row["target_cell_id"]),
+                    user_id=user_id,
+                    scope=scope,
+                )
+            ):
+                return None
+            try:
+                return self._projection_from_row(row)
+            except (TypeError, ValueError, BrainCellDataContractError):
+                return None
+
     def _endpoint_is_visible(
         self,
         db: sqlite3.Connection,
@@ -177,6 +219,7 @@ class SqliteCellEdgeProjectionLayer(SqliteConnectionMixin):
         tenant_id: str,
         cell_id: str,
         user_id: str | None,
+        scope: SearchScope | None = None,
     ) -> bool:
         row = db.execute(
             "SELECT id, user_id, cell_kind, source_type, scope_path, visibility, title "
@@ -184,7 +227,11 @@ class SqliteCellEdgeProjectionLayer(SqliteConnectionMixin):
             f"AND {CELL_CURRENTNESS_SQL}",
             (tenant_id, cell_id),
         ).fetchone()
-        if row is None or not cell_visible(row, user_id):
+        if (
+            row is None
+            or not cell_visible(row, user_id)
+            or (scope is not None and not scope_allows(scope, row["scope_path"]))
+        ):
             return False
         try:
             if str(UUID(cell_id)) != cell_id:

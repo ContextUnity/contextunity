@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from contextunity.core.authz.context import VerifiedAuthContext
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.sqlite import SqliteBrainStore
+
+type EngramSubjectFactory = Callable[[str, str, str], EngramVerifiedSubject]
 
 
 @pytest.fixture(scope="session", name="brain_test_dsn")
@@ -28,3 +34,34 @@ def brain_test_dsn_fixture(pytestconfig: pytest.Config) -> str:
 @pytest.fixture
 def sqlite_store(tmp_path: Path) -> SqliteBrainStore:
     return SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
+
+
+@pytest.fixture
+def engram_subject_factory() -> EngramSubjectFactory:
+    """Mint an interceptor-shaped token and derive a Brain-private Engram subject."""
+
+    def make_subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+        project = ProjectBound(project_id)
+        token = TokenBuilder().mint_root(
+            user_ctx={},
+            permissions=("brain:write",),
+            ttl_s=60,
+            project_binding=project,
+            allowed_tenants=(tenant_id,),
+            user_id=user_id,
+            agent_id="engram-test",
+        )
+        auth_context = VerifiedAuthContext.from_token(
+            token, "test-token", project_binding=project, active_tenant=tenant_id
+        )
+        return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
+
+    return make_subject
+
+
+@pytest.fixture
+def engram_subject(
+    engram_subject_factory: EngramSubjectFactory,
+) -> EngramVerifiedSubject:
+    """Provide the canonical Engram test principal through the verified factory."""
+    return engram_subject_factory("tenant-a", "user-a", "project-a")

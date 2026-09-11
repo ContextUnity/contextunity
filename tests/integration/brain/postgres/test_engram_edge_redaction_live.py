@@ -8,8 +8,11 @@ from uuid import UUID, uuid4
 import pytest
 import pytest_asyncio
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.brain.storage.postgres.store.helpers import fetch_all
+from contextunity.core import ContextToken
+from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_edges import (
     CellEdgeReviewInput,
     CellEdgeRevisionContent,
@@ -29,11 +32,30 @@ from contextunity.core.cell_source import (
     NormalizationProfile,
 )
 from contextunity.core.engrams import EngramCommand, EngramKind, EngramQuery, ProposeEngramInput
+from contextunity.core.permissions import Permissions
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 from psycopg import AsyncConnection, sql
 
 from .support import migrated_postgres_store
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+
+
+def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSubject:
+    project = ProjectBound(project_id)
+    token: ContextToken = TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=(Permissions.BRAIN_WRITE,),
+        ttl_s=60,
+        project_binding=project,
+        allowed_tenants=(tenant_id,),
+        user_id=user_id,
+        agent_id="engram-edge-redaction-postgres-live",
+    )
+    auth_context = VerifiedAuthContext.from_token(
+        token, "engram-edge-redaction-postgres-live", project_binding=project, active_tenant=tenant_id
+    )
+    return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
 @pytest_asyncio.fixture
@@ -183,6 +205,7 @@ async def test_live_postgres_redacted_supporting_edge_reference_rejects_and_hide
         ),
     )
     created = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -200,6 +223,7 @@ async def test_live_postgres_redacted_supporting_edge_reference_rejects_and_hide
 
     with pytest.raises(BrainValidationError) as curate_error:
         await postgres_store.curate_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -210,6 +234,7 @@ async def test_live_postgres_redacted_supporting_edge_reference_rejects_and_hide
 
     with pytest.raises(BrainValidationError) as proposal_error:
         await postgres_store.propose_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -220,6 +245,7 @@ async def test_live_postgres_redacted_supporting_edge_reference_rejects_and_hide
 
     assert (
         await postgres_store.get_engram(
+            subject=_subject(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -230,7 +256,11 @@ async def test_live_postgres_redacted_supporting_edge_reference_rejects_and_hide
     )
     assert (
         await postgres_store.query_engrams(
-            tenant_id=tenant_id, user_id="operator", project_id="project", query=EngramQuery()
+            subject=_subject(tenant_id, "operator", "project"),
+            tenant_id=tenant_id,
+            user_id="operator",
+            project_id="project",
+            query=EngramQuery(),
         )
         == ()
     )

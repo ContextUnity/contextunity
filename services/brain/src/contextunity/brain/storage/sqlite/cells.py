@@ -6,7 +6,7 @@ import json
 import sqlite3
 from collections.abc import Sequence
 
-from contextunity.core.search_cells import CellKind, CellVisibility
+from contextunity.core.search_cells import CellKind, CellVisibility, SearchScope
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.core.exceptions import BrainCellDataContractError
@@ -14,6 +14,7 @@ from contextunity.brain.storage._cell_upsert import prepare_cell_upserts
 from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 from contextunity.brain.storage.protocols.cells import CellUpsertInput
 
+from ._cell_edges_common import scope_allows
 from .connection import SqliteConnectionMixin
 
 
@@ -198,8 +199,16 @@ class CellsMixin(SqliteConnectionMixin):
             conn.close()
 
     async def get_cell(
-        self, *, tenant_id: str, cell_id: str, user_id: str | None = None
+        self,
+        *,
+        tenant_id: str,
+        cell_id: str,
+        user_id: str | None = None,
+        project_id: str | None = None,
+        scope: SearchScope | None = None,
     ) -> JsonDict | None:
+        if project_id == "":
+            return None
         conn = self._get_connection()
         try:
             cur = conn.cursor()
@@ -216,7 +225,15 @@ class CellsMixin(SqliteConnectionMixin):
             params.extend(visibility_params)
             cur.execute(sql, params)
             row = cur.fetchone()
-            return None if row is None else _decode_metadata(row)
+            if row is None:
+                return None
+            result = _decode_metadata(row)
+            scope_path = result.get("scope_path")
+            if scope is not None and not scope_allows(
+                scope, scope_path if isinstance(scope_path, str) else None
+            ):
+                return None
+            return result
         finally:
             conn.close()
 

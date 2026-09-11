@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -27,6 +28,7 @@ from contextunity.core.engrams import (
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams import EngramCurator, EngramPolicySettings
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 TENANT_ID = "tenant-a"
@@ -37,6 +39,9 @@ def _curator(store: SqliteBrainStore) -> EngramCurator:
     return EngramCurator(
         storage=store, settings=EngramPolicySettings(enabled=True, policy_version="test/v1")
     )
+
+
+type EngramSubjectFactory = Callable[[str, str, str], EngramVerifiedSubject]
 
 
 def _command(cell_id: UUID) -> EngramCommand:
@@ -99,18 +104,26 @@ async def _source_cell_id(store: SqliteBrainStore) -> UUID:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("draft", (False, True))
 async def test_archive_is_terminal_metadata_only_and_hides_normal_reads(
-    tmp_path: Path, draft: bool
+    tmp_path: Path, draft: bool, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "archive.sqlite3"))
     curator = _curator(store)
     cell_id = await _source_cell_id(store)
     if draft:
         created = await curator.propose_engram(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", proposal=_proposal(cell_id)
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="project",
+            proposal=_proposal(cell_id),
         )
     else:
         created = await curator.curate_engram_candidate(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=_command(cell_id)
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="project",
+            command=_command(cell_id),
         )
 
     archived = await curator.archive_engram(
@@ -126,6 +139,7 @@ async def test_archive_is_terminal_metadata_only_and_hides_normal_reads(
     assert archived.materialization_state.value == "archived"
     assert (
         await curator.get_engram(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",
@@ -136,7 +150,11 @@ async def test_archive_is_terminal_metadata_only_and_hides_normal_reads(
     )
     assert (
         await curator.query_engrams(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", query=EngramQuery()
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="project",
+            query=EngramQuery(),
         )
         == ()
     )
@@ -151,15 +169,25 @@ async def test_archive_is_terminal_metadata_only_and_hides_normal_reads(
 
 
 @pytest.mark.asyncio
-async def test_reject_requires_draft_and_conflicts_do_not_mutate(tmp_path: Path) -> None:
+async def test_reject_requires_draft_and_conflicts_do_not_mutate(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "reject.sqlite3"))
     curator = _curator(store)
     cell_id = await _source_cell_id(store)
     active = await curator.curate_engram_candidate(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=_command(cell_id)
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="project",
+        command=_command(cell_id),
     )
     draft = await curator.propose_engram(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", proposal=_proposal(cell_id)
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="project",
+        proposal=_proposal(cell_id),
     )
     before = _transition_count(store)
 
@@ -169,7 +197,10 @@ async def test_reject_requires_draft_and_conflicts_do_not_mutate(tmp_path: Path)
     ):
         with pytest.raises(BrainValidationError):
             await curator.reject_engram(
-                tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=command
+                tenant_id=TENANT_ID,
+                user_id=USER_ID,
+                project_id="project",
+                command=command,
             )
         assert _transition_count(store) == before
 
@@ -186,12 +217,18 @@ async def test_reject_requires_draft_and_conflicts_do_not_mutate(tmp_path: Path)
 
 
 @pytest.mark.asyncio
-async def test_terminal_transition_is_subject_bound_and_replay_digest_bound(tmp_path: Path) -> None:
+async def test_terminal_transition_is_subject_bound_and_replay_digest_bound(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "replay.sqlite3"))
     curator = _curator(store)
     cell_id = await _source_cell_id(store)
     created = await curator.curate_engram_candidate(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=_command(cell_id)
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="project",
+        command=_command(cell_id),
     )
     command = ArchiveEngramInput(
         operation_id=uuid4(), engram_id=created.engram_id, expected_revision=1
@@ -200,16 +237,25 @@ async def test_terminal_transition_is_subject_bound_and_replay_digest_bound(tmp_
     for user_id, project_id in (("other-user", "project"), (USER_ID, "other-project")):
         with pytest.raises(BrainValidationError, match="unavailable"):
             await curator.archive_engram(
-                tenant_id=TENANT_ID, user_id=user_id, project_id=project_id, command=command
+                tenant_id=TENANT_ID,
+                user_id=user_id,
+                project_id=project_id,
+                command=command,
             )
         assert _transition_count(store) == 0
 
     archived = await curator.archive_engram(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=command
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="project",
+        command=command,
     )
     assert (
         await curator.archive_engram(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=command
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="project",
+            command=command,
         )
         == archived
     )
@@ -224,14 +270,21 @@ async def test_terminal_transition_is_subject_bound_and_replay_digest_bound(tmp_
 
 
 @pytest.mark.asyncio
-async def test_internal_history_is_bounded_subject_scoped_and_metadata_only(tmp_path: Path) -> None:
+async def test_internal_history_is_bounded_subject_scoped_and_metadata_only(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "history.sqlite3"))
     curator = _curator(store)
     cell_id = await _source_cell_id(store)
     original = await curator.curate_engram_candidate(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=_command(cell_id)
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="project",
+        command=_command(cell_id),
     )
     successor = await curator.curate_engram_candidate(
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="project",
@@ -245,6 +298,7 @@ async def test_internal_history_is_bounded_subject_scoped_and_metadata_only(tmp_
     )
 
     history = await store.get_engram_history(
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="project",
@@ -264,28 +318,30 @@ async def test_internal_history_is_bounded_subject_scoped_and_metadata_only(tmp_
     assert set(history[1].model_dump()).isdisjoint(
         {"markdown", "evidence_refs", "provenance", "source_hash"}
     )
+    for user_id, project_id in (("other-user", "project"), (USER_ID, "other-project")):
+        with pytest.raises(BrainValidationError, match="verified subject"):
+            await store.get_engram_history(
+                subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+                tenant_id=TENANT_ID,
+                user_id=user_id,
+                project_id=project_id,
+                engram_id=str(original.engram_id),
+                query=EngramHistoryQuery(),
+            )
     assert (
         await store.get_engram_history(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
-            user_id="other-user",
+            user_id=USER_ID,
             project_id="project",
             engram_id=str(original.engram_id),
             query=EngramHistoryQuery(),
         )
-        == ()
+        == history
     )
     assert (
         await store.get_engram_history(
-            tenant_id=TENANT_ID,
-            user_id=USER_ID,
-            project_id="other-project",
-            engram_id=str(original.engram_id),
-            query=EngramHistoryQuery(),
-        )
-        == ()
-    )
-    assert (
-        await store.get_engram_history(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",
@@ -295,6 +351,7 @@ async def test_internal_history_is_bounded_subject_scoped_and_metadata_only(tmp_
         == ()
     )
     assert await store.get_engram_history(
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="project",
@@ -305,13 +362,14 @@ async def test_internal_history_is_bounded_subject_scoped_and_metadata_only(tmp_
 
 @pytest.mark.asyncio
 async def test_internal_history_rejects_duplicate_creation_replay_without_mutation(
-    tmp_path: Path,
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "history-corruption.sqlite3"))
     curator = _curator(store)
     cell_id = await _source_cell_id(store)
     command = _command(cell_id)
     created = await curator.curate_engram_candidate(
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="project",
@@ -338,6 +396,7 @@ async def test_internal_history_rejects_duplicate_creation_replay_without_mutati
 
     with pytest.raises(BrainValidationError, match="creation history is invalid"):
         await store.get_engram_history(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",

@@ -85,6 +85,19 @@ log_level: INFO
 #   enabled: false
 #   policy_version: contextunity.engram-curation/v1
 
+# Disposable Engram Views are default-off. Both YAML values are fail-closed
+# agreement gates: when a matching BRAIN_ENGRAM_VIEW_* environment variable is
+# also set, its boolean value must match or Brain rejects startup. Views remain
+# derived projections, never a replacement for canonical Markdown.
+# engram_view:
+#   enabled: false
+#   structured_codec_enabled: false
+#   codec: toon  # required when structured_codec_enabled is true
+#   max_index_bytes: 65536
+#   max_sections: 16
+#   minimum_savings_percent: 18
+#   max_fidelity_delta: 0
+
 # models:
 #   ingestion:
 #     taxonomy:

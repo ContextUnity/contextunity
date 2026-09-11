@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -23,6 +23,7 @@ from tests.integration.brain.engram_test_support import (
     source_cell_id,
 )
 
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
@@ -93,13 +94,17 @@ def _proposal(cell_id: UUID) -> ProposeEngramInput:
 
 
 @pytest.mark.asyncio
-async def test_sqlite_curation_replay_failure_rolls_back_reverse_index_rows(tmp_path: Path) -> None:
+async def test_sqlite_curation_replay_failure_rolls_back_reverse_index_rows(
+    tmp_path: Path, engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject]
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "rollback.sqlite3"))
     cell_id = await source_cell_id(store)
+    subject = engram_subject_factory(TENANT_ID, USER_ID, "project")
 
     with _late_child_failure(store, table="engram_replays"):
         with pytest.raises(sqlite3.IntegrityError, match="late Engram child failure"):
             await store.curate_engram(
+                subject=subject,
                 tenant_id=TENANT_ID,
                 user_id=USER_ID,
                 project_id="project",
@@ -110,13 +115,17 @@ async def test_sqlite_curation_replay_failure_rolls_back_reverse_index_rows(tmp_
 
 
 @pytest.mark.asyncio
-async def test_sqlite_proposal_replay_failure_rolls_back_reverse_index_rows(tmp_path: Path) -> None:
+async def test_sqlite_proposal_replay_failure_rolls_back_reverse_index_rows(
+    tmp_path: Path, engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject]
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "rollback.sqlite3"))
     cell_id = await source_cell_id(store)
+    subject = engram_subject_factory(TENANT_ID, USER_ID, "project")
 
     with _late_child_failure(store, table="engram_replays"):
         with pytest.raises(sqlite3.IntegrityError, match="late Engram child failure"):
             await store.propose_engram(
+                subject=subject,
                 tenant_id=TENANT_ID,
                 user_id=USER_ID,
                 project_id="project",
@@ -129,10 +138,13 @@ async def test_sqlite_proposal_replay_failure_rolls_back_reverse_index_rows(tmp_
 @pytest.mark.asyncio
 async def test_sqlite_supersession_transition_failure_rolls_back_predecessor_and_children(
     tmp_path: Path,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "rollback.sqlite3"))
     cell_id = await source_cell_id(store)
+    subject = engram_subject_factory(TENANT_ID, USER_ID, "project")
     original = await store.curate_engram(
+        subject=subject,
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="project",
@@ -143,6 +155,7 @@ async def test_sqlite_supersession_transition_failure_rolls_back_predecessor_and
     with _late_child_failure(store, table="engram_transitions"):
         with pytest.raises(sqlite3.IntegrityError, match="late Engram child failure"):
             await store.curate_engram(
+                subject=subject,
                 tenant_id=TENANT_ID,
                 user_id=USER_ID,
                 project_id="project",
@@ -181,11 +194,14 @@ async def test_sqlite_terminal_transition_insert_failure_rolls_back_aggregate_an
     transition: str,
     lifecycle: str,
     eligibility: str,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "rollback.sqlite3"))
     cell_id = await source_cell_id(store)
+    subject = engram_subject_factory(TENANT_ID, USER_ID, "project")
     if transition == "archive":
         original = await store.curate_engram(
+            subject=subject,
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",
@@ -205,6 +221,7 @@ async def test_sqlite_terminal_transition_insert_failure_rolls_back_aggregate_an
                 )
     else:
         original = await store.propose_engram(
+            subject=subject,
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",

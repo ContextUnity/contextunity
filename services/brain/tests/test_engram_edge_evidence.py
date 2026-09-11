@@ -19,15 +19,21 @@ from contextunity.core.cell_edges import (
 )
 from contextunity.core.engrams import EngramCommand, EngramKind, EngramQuery, ProposeEngramInput
 from contextunity.core.parsing import json_dumps
+from contextunity.core.search_cells import SearchScope
+from contextunity.core.tokens import ProjectBound
+from services.brain.tests.conftest import EngramSubjectFactory
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import (
+    CellEdgeSourcePin,
+    EngramCellEdgeSubjectReceipt,
     EngramDependencyKind,
     EngramDependencyLookup,
     EngramDependencyRow,
     EngramDependencyTarget,
 )
 from contextunity.brain.engrams.edge_evidence import sqlite_dependencies
+from contextunity.brain.engrams.edge_evidence_receipts import subject_receipt
 from contextunity.brain.engrams.provenance import provenance_from_dependencies
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
@@ -168,6 +174,270 @@ def _seven_table_counts(store: SqliteBrainStore, *, tenant_id: str) -> tuple[int
         )
 
 
+def _source_pin(
+    *,
+    cell_id: UUID,
+    association: Literal["source_cell_id", "target_cell_id", "supporting"],
+    scope: SearchScope,
+    visibility: Literal["private", "tenant", "public"] = "tenant",
+    tenant_id: str = "tenant-a",
+    owner_user_id: str | None = None,
+    project_id: str = "project-a",
+) -> CellEdgeSourcePin:
+    return CellEdgeSourcePin(
+        cell_id=cell_id,
+        source_id=uuid4(),
+        source_revision_id=uuid4(),
+        manifest_hash="sha256:" + "a" * 64,
+        cell_content_hash="sha256:" + "b" * 64,
+        search_scope=scope,
+        visibility=visibility,
+        association=association,
+        tenant_id=tenant_id,
+        owner_user_id=owner_user_id,
+        project_id=project_id,
+    )
+
+
+def _subject_receipt(
+    *,
+    scope: SearchScope | None = None,
+    visibility: Literal["private", "tenant", "public"] = "tenant",
+    pins: tuple[CellEdgeSourcePin, ...] | None = None,
+    owner_user_id: str | None = None,
+    project: ProjectBound | None = None,
+    tenant_id: str = "tenant-a",
+    edge_content_hash: str = "c" * 64,
+) -> EngramCellEdgeSubjectReceipt:
+    effective_scope = scope or SearchScope(mode="descendants", path="project", max_depth=2)
+    effective_project = project or ProjectBound("project-a")
+    return EngramCellEdgeSubjectReceipt(
+        tenant_id=tenant_id,
+        owner_user_id=owner_user_id,
+        project=effective_project,
+        search_scope=effective_scope,
+        visibility=visibility,
+        edge_id=uuid4(),
+        edge_revision_id=uuid4(),
+        edge_content_hash=edge_content_hash,
+        pins=pins
+        or (
+            _source_pin(
+                cell_id=UUID(int=1),
+                association="source_cell_id",
+                scope=effective_scope,
+                tenant_id=tenant_id,
+                owner_user_id=owner_user_id,
+                project_id=effective_project.project_id,
+            ),
+            _source_pin(
+                cell_id=UUID(int=2),
+                association="target_cell_id",
+                scope=effective_scope,
+                tenant_id=tenant_id,
+                owner_user_id=owner_user_id,
+                project_id=effective_project.project_id,
+            ),
+            _source_pin(
+                cell_id=UUID(int=3),
+                association="supporting",
+                scope=effective_scope,
+                tenant_id=tenant_id,
+                owner_user_id=owner_user_id,
+                project_id=effective_project.project_id,
+            ),
+        ),
+    )
+
+
+def test_celledge_subject_receipt_is_immutable_and_canonical() -> None:
+    receipt = _subject_receipt()
+
+    assert receipt.source_cell_id == UUID(int=1)
+    assert receipt.target_cell_id == UUID(int=2)
+    assert receipt.supporting_cell_ids == (UUID(int=3),)
+    assert all(pin.tenant_id == receipt.tenant_id for pin in receipt.pins)
+    assert all(pin.owner_user_id == receipt.owner_user_id for pin in receipt.pins)
+    assert all(pin.project_id == receipt.project.project_id for pin in receipt.pins)
+    assert tuple(pin.association for pin in receipt.pins) == (
+        "source_cell_id",
+        "target_cell_id",
+        "supporting",
+    )
+    with pytest.raises(ValueError):
+        setattr(receipt, "tenant_id", "tenant-b")
+
+
+def test_celledge_subject_receipt_builder_creates_the_canonical_model() -> None:
+    receipt = _subject_receipt()
+
+    assert (
+        subject_receipt(
+            tenant_id=receipt.tenant_id,
+            owner_user_id=receipt.owner_user_id,
+            project=receipt.project,
+            search_scope=receipt.search_scope,
+            visibility=receipt.visibility,
+            edge_id=receipt.edge_id,
+            edge_revision_id=receipt.edge_revision_id,
+            edge_content_hash=receipt.edge_content_hash,
+            pins=receipt.pins,
+        )
+        == receipt
+    )
+
+
+@pytest.mark.parametrize(
+    ("owner_user_id", "association", "field", "value"),
+    (
+        (None, "source_cell_id", "tenant_id", "tenant-b"),
+        (None, "target_cell_id", "owner_user_id", "user-a"),
+        ("user-a", "supporting", "owner_user_id", None),
+        (None, "supporting", "project_id", "project-b"),
+    ),
+)
+def test_celledge_subject_receipt_builder_rejects_cross_pin_subject_mutations(
+    owner_user_id: str | None,
+    association: Literal["source_cell_id", "target_cell_id", "supporting"],
+    field: str,
+    value: str | None,
+) -> None:
+    receipt = _subject_receipt(owner_user_id=owner_user_id)
+    pins = tuple(
+        pin.model_copy(update={field: value}) if pin.association == association else pin
+        for pin in receipt.pins
+    )
+
+    with pytest.raises(BrainValidationError, match="subject"):
+        subject_receipt(
+            tenant_id=receipt.tenant_id,
+            owner_user_id=receipt.owner_user_id,
+            project=receipt.project,
+            search_scope=receipt.search_scope,
+            visibility=receipt.visibility,
+            edge_id=receipt.edge_id,
+            edge_revision_id=receipt.edge_revision_id,
+            edge_content_hash=receipt.edge_content_hash,
+            pins=pins,
+        )
+
+
+@pytest.mark.parametrize(
+    ("scope", "path", "max_depth"),
+    (
+        (SearchScope(mode="tenant"), None, None),
+        (SearchScope(mode="exact", path="project"), "project", None),
+        (SearchScope(mode="descendants", path="project", max_depth=2), "project", 2),
+    ),
+)
+def test_celledge_subject_receipt_preserves_every_effective_scope_field(
+    scope: SearchScope, path: str | None, max_depth: int | None
+) -> None:
+    receipt = _subject_receipt(scope=scope)
+
+    assert receipt.search_scope.mode == scope.mode
+    assert receipt.search_scope.path == path
+    assert receipt.search_scope.max_depth == max_depth
+    assert all(pin.search_scope == scope for pin in receipt.pins)
+
+
+@pytest.mark.parametrize(
+    "field",
+    (
+        "edge_content_hash",
+        "manifest_hash",
+        "cell_content_hash",
+    ),
+)
+def test_celledge_subject_receipt_rejects_malformed_hashes(field: str) -> None:
+    if field == "edge_content_hash":
+        with pytest.raises(ValueError):
+            _subject_receipt(edge_content_hash="C" * 64)
+        return
+    with pytest.raises(ValueError):
+        CellEdgeSourcePin(
+            cell_id=UUID(int=1),
+            source_id=uuid4(),
+            source_revision_id=uuid4(),
+            manifest_hash="sha256:" + ("C" * 64 if field == "manifest_hash" else "a" * 64),
+            cell_content_hash="sha256:" + ("C" * 64 if field == "cell_content_hash" else "b" * 64),
+            search_scope=SearchScope(mode="tenant"),
+            visibility="tenant",
+            association="source_cell_id",
+            tenant_id="tenant-a",
+            owner_user_id=None,
+            project_id="project-a",
+        )
+
+
+def test_celledge_subject_receipt_rejects_unsigned_project_and_blank_owner() -> None:
+    with pytest.raises(ValueError):
+        EngramCellEdgeSubjectReceipt.model_validate(
+            _subject_receipt().model_dump() | {"project": "project-a"}
+        )
+    with pytest.raises(ValueError):
+        _subject_receipt(owner_user_id="")
+
+
+def test_celledge_subject_receipt_rejects_widened_scope_and_visibility() -> None:
+    source_scope = SearchScope(mode="exact", path="project")
+    pins = (
+        _source_pin(cell_id=UUID(int=1), association="source_cell_id", scope=source_scope),
+        _source_pin(cell_id=UUID(int=2), association="target_cell_id", scope=source_scope),
+    )
+    with pytest.raises(ValueError, match="scope"):
+        _subject_receipt(scope=SearchScope(mode="tenant"), pins=pins)
+    with pytest.raises(ValueError, match="visibility"):
+        _subject_receipt(
+            scope=SearchScope(mode="tenant"),
+            visibility="public",
+            pins=tuple(
+                _source_pin(
+                    cell_id=pin.cell_id,
+                    association=pin.association,
+                    scope=SearchScope(mode="tenant"),
+                )
+                for pin in pins
+            ),
+        )
+
+
+def test_celledge_subject_receipt_rejects_duplicate_or_conflicting_associations() -> None:
+    scope = SearchScope(mode="tenant")
+    source = _source_pin(cell_id=UUID(int=1), association="source_cell_id", scope=scope)
+    target = _source_pin(cell_id=UUID(int=2), association="target_cell_id", scope=scope)
+    duplicate_supporting = _source_pin(cell_id=UUID(int=3), association="supporting", scope=scope)
+    conflicting_source = _source_pin(cell_id=UUID(int=1), association="supporting", scope=scope)
+
+    for pins in (
+        (source, target, duplicate_supporting, duplicate_supporting),
+        (source, target, conflicting_source),
+        (source, source),
+    ):
+        with pytest.raises(ValueError):
+            _subject_receipt(scope=scope, pins=pins)
+
+
+def test_celledge_subject_receipt_rejects_missing_or_out_of_order_endpoint_associations() -> None:
+    scope = SearchScope(mode="tenant")
+    source = _source_pin(cell_id=UUID(int=1), association="source_cell_id", scope=scope)
+    target = _source_pin(cell_id=UUID(int=2), association="target_cell_id", scope=scope)
+    supporting = _source_pin(cell_id=UUID(int=3), association="supporting", scope=scope)
+
+    for pins in (
+        (source, supporting),
+        (target, source),
+        (
+            source,
+            target,
+            supporting,
+            _source_pin(cell_id=UUID(int=0), association="supporting", scope=scope),
+        ),
+    ):
+        with pytest.raises(ValueError):
+            _subject_receipt(scope=scope, pins=pins)
+
+
 def test_dependency_identity_models_reject_impossible_field_combinations() -> None:
     with pytest.raises(ValueError, match="BrainCell"):
         EngramDependencyLookup(
@@ -189,7 +459,9 @@ def test_dependency_identity_models_reject_impossible_field_combinations() -> No
         )
 
 
-def test_provenance_hash_commits_to_closed_edge_identity_and_ref_order(tmp_path: Path) -> None:
+def test_provenance_hash_commits_to_closed_edge_identity_and_ref_order(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     source = _source_cell(store)
     target = _source_cell(store)
@@ -198,6 +470,7 @@ def test_provenance_hash_commits_to_closed_edge_identity_and_ref_order(tmp_path:
     with store.get_sqlite_connection() as db:
         left_only = sqlite_dependencies(
             db,
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             linked_cell_ids=(source,),
@@ -214,7 +487,7 @@ def test_provenance_hash_commits_to_closed_edge_identity_and_ref_order(tmp_path:
 
 @pytest.mark.asyncio
 async def test_curate_accepts_only_current_exact_tenant_edge_without_mutation(
-    tmp_path: Path,
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     source = _source_cell(store)
@@ -222,6 +495,7 @@ async def test_curate_accepts_only_current_exact_tenant_edge_without_mutation(
     edge = _edge(store, source_cell_id=source, target_cell_id=target)
 
     created = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -240,6 +514,7 @@ async def test_curate_accepts_only_current_exact_tenant_edge_without_mutation(
     for invalid_ref in invalid_refs:
         with pytest.raises(BrainValidationError, match="CellEdge evidence"):
             await store.curate_engram(
+                subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
                 tenant_id="tenant-a",
                 user_id="user-a",
                 project_id="project-a",
@@ -272,7 +547,9 @@ async def test_curate_accepts_only_current_exact_tenant_edge_without_mutation(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reference_kind", ("evidence", "review"))
 async def test_redacted_supporting_edge_reference_rejects_curate_propose_and_read(
-    tmp_path: Path, reference_kind: Literal["evidence", "review"]
+    tmp_path: Path,
+    reference_kind: Literal["evidence", "review"],
+    engram_subject_factory: EngramSubjectFactory,
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / f"redacted-edge-{reference_kind}.sqlite3"))
     source = _source_cell(store)
@@ -291,6 +568,7 @@ async def test_redacted_supporting_edge_reference_rejects_curate_propose_and_rea
         ),
     )
     created = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -313,6 +591,7 @@ async def test_redacted_supporting_edge_reference_rejects_curate_propose_and_rea
 
     with pytest.raises(BrainValidationError) as curate_error:
         await store.curate_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -328,6 +607,7 @@ async def test_redacted_supporting_edge_reference_rejects_curate_propose_and_rea
 
     with pytest.raises(BrainValidationError) as proposal_error:
         await store.propose_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -338,6 +618,7 @@ async def test_redacted_supporting_edge_reference_rejects_curate_propose_and_rea
 
     assert (
         await store.get_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -347,7 +628,11 @@ async def test_redacted_supporting_edge_reference_rejects_curate_propose_and_rea
     )
     assert (
         await store.query_engrams(
-            tenant_id="tenant-a", user_id="user-a", project_id="project-a", query=EngramQuery()
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+            tenant_id="tenant-a",
+            user_id="user-a",
+            project_id="project-a",
+            query=EngramQuery(),
         )
         == ()
     )
@@ -356,13 +641,14 @@ async def test_redacted_supporting_edge_reference_rejects_curate_propose_and_rea
 
 @pytest.mark.asyncio
 async def test_head_advance_or_endpoint_lifecycle_change_makes_edge_engram_unreadable(
-    tmp_path: Path,
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     source = _source_cell(store)
     target = _source_cell(store)
     edge = _edge(store, source_cell_id=source, target_cell_id=target)
     created = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -376,6 +662,7 @@ async def test_head_advance_or_endpoint_lifecycle_change_makes_edge_engram_unrea
 
     assert (
         await store.get_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -385,7 +672,11 @@ async def test_head_advance_or_endpoint_lifecycle_change_makes_edge_engram_unrea
     )
     assert (
         await store.query_engrams(
-            tenant_id="tenant-a", user_id="user-a", project_id="project-a", query=EngramQuery()
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+            tenant_id="tenant-a",
+            user_id="user-a",
+            project_id="project-a",
+            query=EngramQuery(),
         )
         == ()
     )
@@ -394,7 +685,7 @@ async def test_head_advance_or_endpoint_lifecycle_change_makes_edge_engram_unrea
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reference_kind", ("evidence", "review"))
 async def test_deleted_or_revised_supporting_edge_reference_makes_engram_unreadable(
-    tmp_path: Path, reference_kind: str
+    tmp_path: Path, reference_kind: str, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     """Currentness closes over immutable edge evidence and review references."""
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
@@ -412,6 +703,7 @@ async def test_deleted_or_revised_supporting_edge_reference_makes_engram_unreada
         else None,
     )
     created = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -426,6 +718,7 @@ async def test_deleted_or_revised_supporting_edge_reference_makes_engram_unreada
 
     assert (
         await store.get_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -435,7 +728,11 @@ async def test_deleted_or_revised_supporting_edge_reference_makes_engram_unreada
     )
     assert (
         await store.query_engrams(
-            tenant_id="tenant-a", user_id="user-a", project_id="project-a", query=EngramQuery()
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
+            tenant_id="tenant-a",
+            user_id="user-a",
+            project_id="project-a",
+            query=EngramQuery(),
         )
         == ()
     )
@@ -443,7 +740,7 @@ async def test_deleted_or_revised_supporting_edge_reference_makes_engram_unreada
 
 @pytest.mark.asyncio
 async def test_stale_edge_endpoint_source_head_rejects_curation_without_mutation(
-    tmp_path: Path,
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     source = _source_cell(store)
@@ -465,6 +762,7 @@ async def test_stale_edge_endpoint_source_head_rejects_curation_without_mutation
 
     with pytest.raises(BrainValidationError, match="current through its source manifest"):
         await store.curate_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",
@@ -475,12 +773,15 @@ async def test_stale_edge_endpoint_source_head_rejects_curation_without_mutation
 
 
 @pytest.mark.asyncio
-async def test_edge_head_advance_never_retargets_existing_engram(tmp_path: Path) -> None:
+async def test_edge_head_advance_never_retargets_existing_engram(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
     source = _source_cell(store)
     target = _source_cell(store)
     edge = _edge(store, source_cell_id=source, target_cell_id=target)
     created = await store.curate_engram(
+        subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
@@ -499,6 +800,7 @@ async def test_edge_head_advance_never_retargets_existing_engram(tmp_path: Path)
 
     assert (
         await store.get_engram(
+            subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
             tenant_id="tenant-a",
             user_id="user-a",
             project_id="project-a",

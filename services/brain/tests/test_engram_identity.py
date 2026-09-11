@@ -15,6 +15,7 @@ from contextunity.core.engrams import (
     ProposeEngramInput,
     RejectEngramInput,
 )
+from services.brain.tests.conftest import EngramSubjectFactory
 from tests.integration.brain.engram_test_support import (
     TENANT_ID,
     USER_ID,
@@ -69,19 +70,26 @@ def _counts(store: SqliteBrainStore) -> tuple[int, int, int]:
 
 
 @pytest.mark.asyncio
-async def test_active_content_hash_is_subject_scoped_not_evidence_scoped(tmp_path: Path) -> None:
+async def test_active_content_hash_is_subject_scoped_not_evidence_scoped(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "identity.sqlite3"))
     curator = _curator(store)
     first_source = await source_cell(store, user_id=None, visibility="tenant")
     second_source = await source_cell(store, user_id=None, visibility="tenant")
     first = _command(first_source.cell_id)
     created = await curator.curate_engram_candidate(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="project-a", command=first
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project-a"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="project-a",
+        command=first,
     )
     before = _counts(store)
 
     with pytest.raises(BrainValidationError, match="content hash"):
         await curator.curate_engram_candidate(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project-a"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project-a",
@@ -90,6 +98,7 @@ async def test_active_content_hash_is_subject_scoped_not_evidence_scoped(tmp_pat
     assert _counts(store) == before
     with pytest.raises(BrainValidationError, match="content hash"):
         await curator.curate_engram_candidate(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project-a"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project-a",
@@ -98,10 +107,15 @@ async def test_active_content_hash_is_subject_scoped_not_evidence_scoped(tmp_pat
     assert _counts(store) == before
 
     same_operation = await curator.curate_engram_candidate(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="project-a", command=first
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project-a"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="project-a",
+        command=first,
     )
     assert same_operation == created
     independent = await curator.curate_engram_candidate(
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project-b"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="project-b",
@@ -109,6 +123,7 @@ async def test_active_content_hash_is_subject_scoped_not_evidence_scoped(tmp_pat
     )
     assert independent.engram_id != created.engram_id
     cross_user = await curator.curate_engram_candidate(
+        subject=engram_subject_factory(TENANT_ID, "another-user", "project-a"),
         tenant_id=TENANT_ID,
         user_id="another-user",
         project_id="project-a",
@@ -119,13 +134,17 @@ async def test_active_content_hash_is_subject_scoped_not_evidence_scoped(tmp_pat
 
 @pytest.mark.asyncio
 async def test_archive_blocks_unchanged_canonical_evidence_but_allows_new_current_evidence(
-    tmp_path: Path,
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "archive-identity.sqlite3"))
     curator = _curator(store)
     source = await source_cell(store)
     created = await curator.curate_engram_candidate(
-        tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=_command(source.cell_id)
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        project_id="project",
+        command=_command(source.cell_id),
     )
     await curator.archive_engram(
         tenant_id=TENANT_ID,
@@ -138,6 +157,7 @@ async def test_archive_blocks_unchanged_canonical_evidence_but_allows_new_curren
     before = _counts(store)
     with pytest.raises(BrainValidationError, match="archived canonical evidence"):
         await curator.curate_engram_candidate(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",
@@ -146,6 +166,7 @@ async def test_archive_blocks_unchanged_canonical_evidence_but_allows_new_curren
     assert _counts(store) == before
     with pytest.raises(BrainValidationError, match="archived canonical evidence"):
         await curator.propose_engram(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",
@@ -155,6 +176,7 @@ async def test_archive_blocks_unchanged_canonical_evidence_but_allows_new_curren
 
     advanced = await advance_source_cell(store, source)
     recreated = await curator.curate_engram_candidate(
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="project",
@@ -166,7 +188,7 @@ async def test_archive_blocks_unchanged_canonical_evidence_but_allows_new_curren
 @pytest.mark.asyncio
 @pytest.mark.parametrize("proposal_first", (False, True))
 async def test_operation_id_cannot_cross_creation_and_proposal_kinds(
-    tmp_path: Path, proposal_first: bool
+    tmp_path: Path, proposal_first: bool, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / f"operation-{proposal_first}.sqlite3"))
     curator = _curator(store)
@@ -174,6 +196,7 @@ async def test_operation_id_cannot_cross_creation_and_proposal_kinds(
     command = _command(source.cell_id)
     if proposal_first:
         await curator.propose_engram(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",
@@ -181,17 +204,26 @@ async def test_operation_id_cannot_cross_creation_and_proposal_kinds(
         )
     else:
         await curator.curate_engram_candidate(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=command
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="project",
+            command=command,
         )
     before = _counts(store)
 
     with pytest.raises(BrainValidationError, match="different operation"):
         if proposal_first:
             await curator.curate_engram_candidate(
-                tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=command
+                subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+                tenant_id=TENANT_ID,
+                user_id=USER_ID,
+                project_id="project",
+                command=command,
             )
         else:
             await curator.propose_engram(
+                subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
                 tenant_id=TENANT_ID,
                 user_id=USER_ID,
                 project_id="project",
@@ -204,7 +236,10 @@ async def test_operation_id_cannot_cross_creation_and_proposal_kinds(
 @pytest.mark.parametrize("terminal_kind", ("archive", "reject"))
 @pytest.mark.parametrize("terminal_first", (False, True))
 async def test_operation_id_cannot_cross_creation_and_terminal_kinds(
-    tmp_path: Path, terminal_kind: str, terminal_first: bool
+    tmp_path: Path,
+    terminal_kind: str,
+    terminal_first: bool,
+    engram_subject_factory: EngramSubjectFactory,
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / f"terminal-{terminal_kind}-{terminal_first}.sqlite3"))
     curator = _curator(store)
@@ -212,6 +247,7 @@ async def test_operation_id_cannot_cross_creation_and_terminal_kinds(
     creation = _command(source.cell_id)
     if terminal_kind == "archive":
         created = await curator.curate_engram_candidate(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",
@@ -226,6 +262,7 @@ async def test_operation_id_cannot_cross_creation_and_terminal_kinds(
         )
     else:
         created = await curator.propose_engram(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",
@@ -245,21 +282,32 @@ async def test_operation_id_cannot_cross_creation_and_terminal_kinds(
         if terminal_kind == "archive":
             assert isinstance(terminal, ArchiveEngramInput)
             await curator.archive_engram(
-                tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=terminal
+                tenant_id=TENANT_ID,
+                user_id=USER_ID,
+                project_id="project",
+                command=terminal,
             )
         else:
             assert isinstance(terminal, RejectEngramInput)
             await curator.reject_engram(
-                tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=terminal
+                tenant_id=TENANT_ID,
+                user_id=USER_ID,
+                project_id="project",
+                command=terminal,
             )
     before = _counts(store)
     with pytest.raises(BrainValidationError, match="different operation"):
         if terminal_first and terminal_kind == "archive":
             await curator.curate_engram_candidate(
-                tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=creation
+                subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+                tenant_id=TENANT_ID,
+                user_id=USER_ID,
+                project_id="project",
+                command=creation,
             )
         elif terminal_first:
             await curator.propose_engram(
+                subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
                 tenant_id=TENANT_ID,
                 user_id=USER_ID,
                 project_id="project",
@@ -268,12 +316,18 @@ async def test_operation_id_cannot_cross_creation_and_terminal_kinds(
         elif terminal_kind == "archive":
             assert isinstance(terminal, ArchiveEngramInput)
             await curator.archive_engram(
-                tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=terminal
+                tenant_id=TENANT_ID,
+                user_id=USER_ID,
+                project_id="project",
+                command=terminal,
             )
         else:
             assert isinstance(terminal, RejectEngramInput)
             await curator.reject_engram(
-                tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=terminal
+                tenant_id=TENANT_ID,
+                user_id=USER_ID,
+                project_id="project",
+                command=terminal,
             )
     assert _counts(store) == before
 
@@ -281,13 +335,14 @@ async def test_operation_id_cannot_cross_creation_and_terminal_kinds(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("supersession_first", (False, True))
 async def test_operation_id_cannot_cross_curation_and_supersession(
-    tmp_path: Path, supersession_first: bool
+    tmp_path: Path, supersession_first: bool, engram_subject_factory: EngramSubjectFactory
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / f"supersession-{supersession_first}.sqlite3"))
     curator = _curator(store)
     source = await source_cell(store)
     shared = _command(source.cell_id)
     original = await curator.curate_engram_candidate(
+        subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
         tenant_id=TENANT_ID,
         user_id=USER_ID,
         project_id="project",
@@ -302,11 +357,16 @@ async def test_operation_id_cannot_cross_curation_and_supersession(
     )
     if supersession_first:
         await curator.curate_engram_candidate(
-            tenant_id=TENANT_ID, user_id=USER_ID, project_id="project", command=supersession
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="project",
+            command=supersession,
         )
     before = _counts(store)
     with pytest.raises(BrainValidationError, match="different operation"):
         await curator.curate_engram_candidate(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",
@@ -316,7 +376,9 @@ async def test_operation_id_cannot_cross_curation_and_supersession(
 
 
 @pytest.mark.asyncio
-async def test_late_operation_ledger_failure_rolls_back_the_entire_creation(tmp_path: Path) -> None:
+async def test_late_operation_ledger_failure_rolls_back_the_entire_creation(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
     store = SqliteBrainStore(str(tmp_path / "ledger-rollback.sqlite3"))
     source = await source_cell(store)
     with store.get_sqlite_connection() as db:
@@ -326,9 +388,31 @@ async def test_late_operation_ledger_failure_rolls_back_the_entire_creation(tmp_
         )
     with pytest.raises(sqlite3.IntegrityError, match="operation ledger failure"):
         await _curator(store).curate_engram_candidate(
+            subject=engram_subject_factory(TENANT_ID, USER_ID, "project"),
             tenant_id=TENANT_ID,
             user_id=USER_ID,
             project_id="project",
             command=_command(source.cell_id),
         )
     assert _counts(store) == (0, 0, 0)
+
+
+@pytest.mark.asyncio
+async def test_curator_rejects_mismatched_verified_subject_before_curation(
+    tmp_path: Path, engram_subject_factory: EngramSubjectFactory
+) -> None:
+    store = SqliteBrainStore(str(tmp_path / "subject-mismatch.sqlite3"))
+    curator = _curator(store)
+    source = await source_cell(store)
+    before = _counts(store)
+
+    with pytest.raises(BrainValidationError, match="verified subject"):
+        await curator.curate_engram_candidate(
+            subject=engram_subject_factory(TENANT_ID, "different-user", "project"),
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            project_id="project",
+            command=_command(source.cell_id),
+        )
+
+    assert _counts(store) == before

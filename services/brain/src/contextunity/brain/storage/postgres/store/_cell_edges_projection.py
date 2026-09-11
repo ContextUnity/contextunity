@@ -7,11 +7,13 @@ from uuid import UUID
 
 from contextunity.core.cell_edges import (
     CellEdgeProjection,
+    CellEdgeRevisionRef,
     CellGraphEdge,
     CellGraphNode,
     CreateCellEdgeMutation,
     ReviseCellEdgeMutation,
 )
+from contextunity.core.search_cells import SearchScope
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.core.exceptions import (
@@ -21,6 +23,7 @@ from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ._cell_edges_common import (
     lock_source_cell_lifecycle,
+    scope_allows,
     visible,
 )
 from .base import PostgresStoreBase
@@ -161,6 +164,45 @@ class PostgresCellEdgeProjectionLayer(PostgresStoreBase, ABC):
         )
         return rows[0] if rows else None
 
+    async def get_cell_edge_revision(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str,
+        reference: CellEdgeRevisionRef,
+        project_id: str | None = None,
+        scope: SearchScope | None = None,
+    ) -> CellEdgeProjection | None:
+        """Read one exact current, endpoint-visible CellEdge revision."""
+        if project_id == "":
+            return None
+        async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
+            row = await self._current(conn, tenant_id=tenant_id, edge_id=str(reference.edge_id))
+            if (
+                row is None
+                or row.get("revision_id") != str(reference.revision_id)
+                or row.get("content_hash") != reference.content_hash
+                or not await self._cell_visible(
+                    conn,
+                    tenant_id=tenant_id,
+                    cell_id=str(row["source_cell_id"]),
+                    user_id=user_id,
+                    scope=scope,
+                )
+                or not await self._cell_visible(
+                    conn,
+                    tenant_id=tenant_id,
+                    cell_id=str(row["target_cell_id"]),
+                    user_id=user_id,
+                    scope=scope,
+                )
+            ):
+                return None
+            try:
+                return self._projection(row)
+            except BrainCellDataContractError:
+                return None
+
     async def _cell_visible(
         self,
         conn: PgConnection,
@@ -168,6 +210,7 @@ class PostgresCellEdgeProjectionLayer(PostgresStoreBase, ABC):
         tenant_id: str,
         cell_id: str,
         user_id: str | None,
+        scope: SearchScope | None = None,
         lock: bool = False,
     ) -> bool:
         rows = await fetch_all(
@@ -177,7 +220,11 @@ class PostgresCellEdgeProjectionLayer(PostgresStoreBase, ABC):
             "WHERE tenant_id = %(tenant_id)s AND id = %(cell_id)s AND " + CELL_CURRENTNESS_SQL,
             {"tenant_id": tenant_id, "cell_id": cell_id},
         )
-        if not rows or not visible(rows[0], user_id):
+        if (
+            not rows
+            or not visible(rows[0], user_id)
+            or (scope is not None and not scope_allows(scope, rows[0].get("scope_path")))
+        ):
             return False
         if lock and not await lock_source_cell_lifecycle(
             conn,

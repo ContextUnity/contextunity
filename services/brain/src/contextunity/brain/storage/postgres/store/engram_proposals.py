@@ -16,7 +16,7 @@ from contextunity.core.engrams import (
 from psycopg.types.json import Jsonb
 
 from contextunity.brain.core.exceptions import BrainValidationError
-from contextunity.brain.engrams.edge_evidence import postgres_dependencies
+from contextunity.brain.engrams.edge_evidence import EngramVerifiedSubject, postgres_dependencies
 
 from ._cell_edges_common import acquire_engram_identity_lock, acquire_engram_operation_lock
 from .engrams import EngramsMixin
@@ -55,12 +55,14 @@ class EngramProposalsMixin(EngramsMixin, ABC):
     async def propose_engram(
         self,
         *,
+        subject: EngramVerifiedSubject,
         tenant_id: str,
         user_id: str,
         project_id: str,
         proposal: ProposeEngramInput,
     ) -> EngramRecord:
         """Persist or replay a current-evidence-backed review-required draft."""
+        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
         digest = proposal.canonical_digest()
         async with await self.tenant_connection(tenant_id, user_id) as conn:
             await acquire_engram_operation_lock(
@@ -89,7 +91,7 @@ class EngramProposalsMixin(EngramsMixin, ABC):
                     raise BrainValidationError("accepted Engram replay is unavailable")
                 record = await self._record(conn, row)
                 await self._validate_record(
-                    conn, tenant_id=tenant_id, user_id=user_id, record=record
+                    conn, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
                 )
                 return record
             await self._reject_redacted_source_content(
@@ -99,6 +101,7 @@ class EngramProposalsMixin(EngramsMixin, ABC):
                 conn,
                 tenant_id=tenant_id,
                 user_id=user_id,
+                subject=subject,
                 linked_cell_ids=proposal.linked_cell_ids,
                 evidence_refs=proposal.evidence_refs,
             )

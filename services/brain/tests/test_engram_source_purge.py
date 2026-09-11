@@ -26,6 +26,7 @@ from tests.integration.brain.engram_test_support import create_edge
 
 from contextunity.brain.core.exceptions import BrainValidationError, SourceLifecycleStateError
 from contextunity.brain.engrams import EngramCurator, EngramPolicySettings
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
@@ -63,13 +64,17 @@ def _engram_counts(
     ),
 )
 async def test_purge_rejects_corrupt_canonical_dependency_index_without_mutation(
-    sqlite_store: SqliteBrainStore, field: str, value: Callable[[], str]
+    sqlite_store: SqliteBrainStore,
+    field: str,
+    value: Callable[[], str],
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     tenant_id = f"engram-source-purge-reconcile-{field}-{uuid4().hex}"
     source, revision_id, cell_id = await _apply_source(
         sqlite_store, tenant_id=tenant_id, source_key=f"reconcile-{field}"
     )
     created = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -111,7 +116,6 @@ async def test_purge_rejects_corrupt_canonical_dependency_index_without_mutation
     snapshot = _purge_reconciliation_snapshot(
         sqlite_store, tenant_id=tenant_id, revision_id=revision_id
     )
-
     with pytest.raises(SourceLifecycleStateError, match="Engram purge dependency reconciliation"):
         await _purge(
             sqlite_store,
@@ -120,7 +124,6 @@ async def test_purge_rejects_corrupt_canonical_dependency_index_without_mutation
             revision_id=revision_id,
             max_dependency_rows=50_000,
         )
-
     assert (
         _purge_reconciliation_snapshot(sqlite_store, tenant_id=tenant_id, revision_id=revision_id)
         == snapshot
@@ -139,13 +142,16 @@ async def test_purge_rejects_corrupt_canonical_dependency_index_without_mutation
     ),
 )
 async def test_purge_reconciles_missing_extra_and_mismatched_canonical_receipts(
-    sqlite_store: SqliteBrainStore, mutation: str
+    sqlite_store: SqliteBrainStore,
+    mutation: str,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     tenant_id = f"engram-source-purge-reconcile-{mutation}-{uuid4().hex}"
     source, revision_id, cell_id = await _apply_source(
         sqlite_store, tenant_id=tenant_id, source_key=f"reconcile-{mutation}"
     )
     created = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -199,7 +205,6 @@ async def test_purge_reconciles_missing_extra_and_mismatched_canonical_receipts(
     snapshot = _purge_reconciliation_snapshot(
         sqlite_store, tenant_id=tenant_id, revision_id=revision_id
     )
-
     with pytest.raises(SourceLifecycleStateError, match="Engram purge dependency reconciliation"):
         await _purge(
             sqlite_store,
@@ -218,18 +223,23 @@ async def test_purge_reconciles_missing_extra_and_mismatched_canonical_receipts(
 @pytest.mark.asyncio
 async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     tenant_id = f"engram-source-purge-{uuid4().hex}"
     source, revision_id, cell_id = await _apply_source(
         sqlite_store, tenant_id=tenant_id, source_key="purge-bound-source"
     )
+    operator_subject = engram_subject_factory(tenant_id, "operator", "project")
+    evidence_subject = engram_subject_factory(tenant_id, "evidence-operator", "project")
     original = await sqlite_store.curate_engram(
+        subject=operator_subject,
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
         command=_command(cell_id=cell_id),
     )
     replacement = await sqlite_store.curate_engram(
+        subject=operator_subject,
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -242,6 +252,7 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
         scope_path="purge.engrams.purge_bound_source",
     )
     evidence_only = await sqlite_store.curate_engram(
+        subject=evidence_subject,
         tenant_id=tenant_id,
         user_id="evidence-operator",
         project_id="project",
@@ -259,12 +270,12 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
         sqlite_store, tenant_id=other_tenant, source_key="unaffected-source"
     )
     unaffected = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(other_tenant, "operator", "project"),
         tenant_id=other_tenant,
         user_id="operator",
         project_id="project",
         command=_command(cell_id=other_cell_id),
     )
-
     await _purge(
         sqlite_store,
         tenant_id=tenant_id,
@@ -272,10 +283,10 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
         revision_id=revision_id,
         max_dependency_rows=50_000,
     )
-
     assert _engram_counts(sqlite_store, tenant_id) == (0, 0, 0, 0, 0, 0, 0)
     assert (
         await sqlite_store.get_engram(
+            subject=operator_subject,
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -285,6 +296,7 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
     )
     assert (
         await sqlite_store.get_engram(
+            subject=evidence_subject,
             tenant_id=tenant_id,
             user_id="evidence-operator",
             project_id="project",
@@ -299,6 +311,7 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
     assert _engram_counts(sqlite_store, other_tenant) == (1, 1, 1, 1, 1, 1, 0)
     assert (
         await sqlite_store.get_engram(
+            subject=engram_subject_factory(other_tenant, "operator", "project"),
             tenant_id=other_tenant,
             user_id="operator",
             project_id="project",
@@ -311,6 +324,7 @@ async def test_purge_physically_removes_linked_evidence_and_superseded_engrams(
 @pytest.mark.asyncio
 async def test_purge_rejects_multihop_and_fanin_predecessor_closure_without_mutation(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     tenant_id = f"engram-source-purge-predecessor-{uuid4().hex}"
     _source_a, _, cell_a = await _apply_source(
@@ -322,13 +336,16 @@ async def test_purge_rejects_multihop_and_fanin_predecessor_closure_without_muta
         source_key="successor-source",
         scope_path="purge.engrams.predecessor_source",
     )
+    subject = engram_subject_factory(tenant_id, "operator", "project")
     predecessor = await sqlite_store.curate_engram(
+        subject=subject,
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
         command=_command(cell_id=cell_a),
     )
     middle = await sqlite_store.curate_engram(
+        subject=subject,
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -337,6 +354,7 @@ async def test_purge_rejects_multihop_and_fanin_predecessor_closure_without_muta
         ),
     )
     successor = await sqlite_store.curate_engram(
+        subject=subject,
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -353,6 +371,7 @@ async def test_purge_rejects_multihop_and_fanin_predecessor_closure_without_muta
         fan_in_predecessors.append(
             (
                 await sqlite_store.curate_engram(
+                    subject=subject,
                     tenant_id=tenant_id,
                     user_id="operator",
                     project_id="project",
@@ -380,7 +399,6 @@ async def test_purge_rejects_multihop_and_fanin_predecessor_closure_without_muta
     before = _purge_reconciliation_snapshot(
         sqlite_store, tenant_id=tenant_id, revision_id=revision_b
     )
-
     with pytest.raises(BrainValidationError, match="dependency bound"):
         await _purge(
             sqlite_store,
@@ -394,7 +412,6 @@ async def test_purge_rejects_multihop_and_fanin_predecessor_closure_without_muta
         _purge_reconciliation_snapshot(sqlite_store, tenant_id=tenant_id, revision_id=revision_b)
         == before
     )
-
     with pytest.raises(SourceLifecycleStateError, match="Engram purge dependency reconciliation"):
         await _purge(
             sqlite_store,
@@ -417,6 +434,7 @@ async def test_purge_rejects_multihop_and_fanin_predecessor_closure_without_muta
 @pytest.mark.asyncio
 async def test_purge_erases_engram_referencing_an_edge_with_a_purged_endpoint(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     tenant_id = f"engram-source-purge-edge-{uuid4().hex}"
     _, _, source_cell_id = await _apply_source(
@@ -434,7 +452,9 @@ async def test_purge_erases_engram_referencing_an_edge_with_a_purged_endpoint(
         source_cell_id=source_cell_id,
         target_cell_id=endpoint_cell_id,
     )
+    subject = engram_subject_factory(tenant_id, "operator", "project")
     created = await sqlite_store.curate_engram(
+        subject=subject,
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -454,7 +474,6 @@ async def test_purge_erases_engram_referencing_an_edge_with_a_purged_endpoint(
         revision_id=endpoint_revision_id,
         scope_path="purge.engrams.edge_surviving_source",
     )
-
     await _purge(
         sqlite_store,
         tenant_id=tenant_id,
@@ -463,10 +482,10 @@ async def test_purge_erases_engram_referencing_an_edge_with_a_purged_endpoint(
         max_dependency_rows=50_000,
         scope_path="purge.engrams.edge_surviving_source",
     )
-
     assert _engram_counts(sqlite_store, tenant_id) == (0, 0, 0, 0, 0, 0, 0)
     assert (
         await sqlite_store.get_engram(
+            subject=subject,
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -480,6 +499,7 @@ async def test_purge_erases_engram_referencing_an_edge_with_a_purged_endpoint(
 @pytest.mark.asyncio
 async def test_purge_erases_review_ref_edge_and_transitive_engram(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     tenant_id = f"engram-source-purge-review-ref-{uuid4().hex}"
     _, _, source_cell_id = await _apply_source(
@@ -504,7 +524,9 @@ async def test_purge_erases_review_ref_edge_and_transitive_engram(
         target_cell_id=edge_target_id,
         review_ref=EngramEvidenceUuidRef(kind="brain_cell", id=purged_cell_id),
     )
+    subject = engram_subject_factory(tenant_id, "operator", "project")
     created = await sqlite_store.curate_engram(
+        subject=subject,
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -531,7 +553,6 @@ async def test_purge_erases_review_ref_edge_and_transitive_engram(
             (str(edge.edge_id), str(edge.edge_id)),
         ).fetchone()
     assert edge_rows is not None and tuple(edge_rows) == (1, 1)
-
     await _purge(
         sqlite_store,
         tenant_id=tenant_id,
@@ -540,7 +561,6 @@ async def test_purge_erases_review_ref_edge_and_transitive_engram(
         max_dependency_rows=50_000,
         scope_path="purge.engrams.review_surviving_source",
     )
-
     with sqlite_store.get_sqlite_connection() as connection:
         edge_rows = connection.execute(
             "SELECT (SELECT COUNT(*) FROM cell_edges WHERE edge_id = ?), "
@@ -550,6 +570,7 @@ async def test_purge_erases_review_ref_edge_and_transitive_engram(
     assert edge_rows is not None and tuple(edge_rows) == (0, 0)
     assert (
         await sqlite_store.get_engram(
+            subject=subject,
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -567,6 +588,7 @@ async def test_purge_erases_review_ref_edge_and_transitive_engram(
 async def test_purge_rejects_malformed_engram_evidence_without_mutation(
     sqlite_store: SqliteBrainStore,
     reference_shape: str,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     tenant_id = f"engram-source-purge-unknown-{uuid4().hex}"
     _, _, surviving_cell_id = await _apply_source(
@@ -579,6 +601,7 @@ async def test_purge_rejects_malformed_engram_evidence_without_mutation(
         scope_path="purge.engrams.unknown_surviving_source",
     )
     created = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -599,7 +622,6 @@ async def test_purge_rejects_malformed_engram_evidence_without_mutation(
             ),
         )
     before = _engram_counts(sqlite_store, tenant_id)
-
     with pytest.raises(SourceLifecycleStateError, match="Engram purge dependency reconciliation"):
         await _purge(
             sqlite_store,
@@ -609,7 +631,6 @@ async def test_purge_rejects_malformed_engram_evidence_without_mutation(
             max_dependency_rows=50_000,
             scope_path="purge.engrams.unknown_surviving_source",
         )
-
     assert _engram_counts(sqlite_store, tenant_id) == before
     assert await sqlite_store.get_cell(tenant_id=tenant_id, cell_id=str(source_cell_id)) is not None
 
@@ -617,6 +638,7 @@ async def test_purge_rejects_malformed_engram_evidence_without_mutation(
 @pytest.mark.asyncio
 async def test_purge_rejects_engram_dependencies_over_bound_without_mutation(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     bound = 4  # One canonical one-member source: Cell + manifest + revision + embedding job.
     control_tenant = f"engram-source-purge-bound-control-{uuid4().hex}"
@@ -635,7 +657,9 @@ async def test_purge_rejects_engram_dependencies_over_bound_without_mutation(
     source, revision_id, cell_id = await _apply_source(
         sqlite_store, tenant_id=tenant_id, source_key="bounded-source"
     )
+    subject = engram_subject_factory(tenant_id, "operator", "project")
     created = await sqlite_store.curate_engram(
+        subject=subject,
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -655,6 +679,7 @@ async def test_purge_rejects_engram_dependencies_over_bound_without_mutation(
     assert _engram_counts(sqlite_store, tenant_id) == before
     assert (
         await sqlite_store.get_engram(
+            subject=subject,
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -667,6 +692,7 @@ async def test_purge_rejects_engram_dependencies_over_bound_without_mutation(
 @pytest.mark.asyncio
 async def test_purge_latest_revision_erases_evidence_only_engram_from_historical_source_member(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     tenant_id = f"engram-source-purge-history-{uuid4().hex}"
     source, revision_id, old_cell_id = await _apply_source(
@@ -679,6 +705,7 @@ async def test_purge_latest_revision_erases_evidence_only_engram_from_historical
         scope_path="purge.engrams.historical_source",
     )
     evidence_only = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -706,6 +733,7 @@ async def test_purge_latest_revision_erases_evidence_only_engram_from_historical
     assert _engram_counts(sqlite_store, tenant_id) == (0, 0, 0, 0, 0, 0, 0)
     assert (
         await sqlite_store.get_engram(
+            subject=engram_subject_factory(tenant_id, "operator", "project"),
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -722,12 +750,15 @@ async def test_purge_latest_revision_erases_evidence_only_engram_from_historical
 @pytest.mark.asyncio
 async def test_soft_delete_hides_an_engram_without_claiming_physical_erasure(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     tenant_id = f"engram-source-soft-delete-{uuid4().hex}"
     source, revision_id, cell_id = await _apply_source(
         sqlite_store, tenant_id=tenant_id, source_key="soft-delete-source"
     )
+    subject = engram_subject_factory(tenant_id, "operator", "project")
     created = await sqlite_store.curate_engram(
+        subject=subject,
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -748,6 +779,7 @@ async def test_soft_delete_hides_an_engram_without_claiming_physical_erasure(
     assert deleted.outcome == "deleted"
     assert (
         await sqlite_store.get_engram(
+            subject=subject,
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -761,12 +793,14 @@ async def test_soft_delete_hides_an_engram_without_claiming_physical_erasure(
 @pytest.mark.asyncio
 async def test_purge_physically_deletes_engram_transition_history(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     tenant_id = f"engram-source-purge-transition-{uuid4().hex}"
     source, revision_id, cell_id = await _apply_source(
         sqlite_store, tenant_id=tenant_id, source_key="transition-history"
     )
     created = await sqlite_store.curate_engram(
+        subject=engram_subject_factory(tenant_id, "operator", "project"),
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -803,13 +837,16 @@ async def test_purge_physically_deletes_engram_transition_history(
 @pytest.mark.asyncio
 async def test_purge_preserves_engram_operation_identity(
     sqlite_store: SqliteBrainStore,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     tenant_id = f"engram-source-purge-operation-{uuid4().hex}"
     source, revision_id, cell_id = await _apply_source(
         sqlite_store, tenant_id=tenant_id, source_key="operation-identity-source"
     )
     original_command = _command(cell_id=cell_id)
+    subject = engram_subject_factory(tenant_id, "operator", "project")
     await sqlite_store.curate_engram(
+        subject=subject,
         tenant_id=tenant_id,
         user_id="operator",
         project_id="project",
@@ -824,6 +861,7 @@ async def test_purge_preserves_engram_operation_identity(
     )
     with pytest.raises(BrainValidationError) as replay_error:
         await sqlite_store.curate_engram(
+            subject=subject,
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
@@ -834,6 +872,7 @@ async def test_purge_preserves_engram_operation_identity(
 
     with pytest.raises(BrainValidationError) as digest_error:
         await sqlite_store.curate_engram(
+            subject=subject,
             tenant_id=tenant_id,
             user_id="operator",
             project_id="project",
