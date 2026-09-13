@@ -17,6 +17,7 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache \
 
 - Prefer nodeid, then file, then owner directory.
 - Use `-q --tb=line`; do not start with `-v`, `-vv`, or `-s`.
+- Pytest ignores local `.env` files by default. A lane that intentionally uses operator configuration sets `CU_TEST_ALLOW_DOTENV=1`.
 - On failure, rerun the same target once with `--lf -q --tb=short`.
 - Use `--strict-markers` for owner and integration lanes.
 - A required lane that skips is not green.

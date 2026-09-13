@@ -10,9 +10,10 @@ from contextunity.core.exceptions import ConfigurationError
 from services.brain.tests.engram_sqlite_test_support import command as engram_command
 from services.brain.tests.engram_sqlite_test_support import source_managed_cell
 
+import contextunity.brain.core as brain_core
 from contextunity.brain.core.config.main import load_config
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
-from contextunity.brain.engrams.view import EngramViewPolicySettings, build_engram_view
+from contextunity.brain.service.brain_service import BrainService
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
@@ -134,12 +135,17 @@ def test_engram_view_policy_rejects_out_of_range_bounds(
 
 
 @pytest.mark.asyncio
-async def test_yaml_bounds_reach_generation_without_caller_overrides(
-    tmp_path: Path, engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject]
+async def test_yaml_bounds_reach_brain_composition_without_caller_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_store: SqliteBrainStore,
+    tmp_path: Path,
+    engram_subject_factory: Callable[[str, str, str], EngramVerifiedSubject],
 ) -> None:
     config_path = tmp_path / "brain.yaml"
     _config(
         config_path,
+        "engrams:\n"
+        "  enabled: true\n"
         "engram_view:\n"
         "  enabled: true\n"
         "  structured_codec_enabled: false\n"
@@ -149,21 +155,22 @@ async def test_yaml_bounds_reach_generation_without_caller_overrides(
         "  max_fidelity_delta: 0\n",
     )
     config = load_config(str(config_path))
-    store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
-    record = await store.curate_engram(
+    monkeypatch.setattr(brain_core, "get_core_config", lambda: config)
+    service = BrainService(storage=sqlite_store)
+    record = await service.engram_curator.curate_engram_candidate(
         subject=engram_subject_factory("tenant-a", "user-a", "project-a"),
         tenant_id="tenant-a",
         user_id="user-a",
         project_id="project-a",
-        command=engram_command(cell_id=source_managed_cell(store)),
+        command=engram_command(cell_id=source_managed_cell(sqlite_store)),
     )
-    record = record.model_copy(update={"markdown": "signal\n" * 16})
-
-    view = build_engram_view(
-        record,
-        EngramViewPolicySettings(**config.engram_view.model_dump()),
+    outcome = await sqlite_store.get_engram_view_generation_outcome(
+        tenant_id="tenant-a",
+        engram_id=str(record.engram_id),
+        expected_revision=record.revision,
+        expected_source_hash=record.source_hash,
+        expected_content_hash=record.content_hash,
     )
 
-    assert view is not None
-    assert view.codec_decision == "json_disabled"
-    assert view.token_reduction_percent == 0
+    assert outcome is not None
+    assert (outcome.status, outcome.pin_state) == ("generated", "pin_set")

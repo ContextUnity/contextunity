@@ -121,6 +121,7 @@ def _configure_test_boundaries() -> None:
                     CellGraphEdge(
                         edge_id=UUID("33333333-3333-3333-3333-333333333333"),
                         revision_id=UUID("44444444-4444-4444-4444-444444444444"),
+                        content_hash="a" * 64,
                         source_cell_id=entrypoint,
                         target_cell_id=neighbor,
                         relation=CellRelation.SUPPORTS,

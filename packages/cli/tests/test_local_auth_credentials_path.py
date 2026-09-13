@@ -72,6 +72,9 @@ def test_local_auth_status_reports_credentials_path_from_config_source(
     monkeypatch.setenv("CU_PLATFORM_SECRET", PROJECT_SECRET)
     command = ["local", "auth", "status", "--json"]
     if config_source == "dotenv":
+        # This branch intentionally exercises the fixture-local .env source.
+        monkeypatch.setenv("CU_TEST_ALLOW_DOTENV", "1")
+        monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
         (tmp_path / ".env").write_text(
             f"CU_CONFIG_DIR={config_dir}\nCU_PLATFORM_SECRET={PROJECT_SECRET}\n",
             encoding="utf-8",

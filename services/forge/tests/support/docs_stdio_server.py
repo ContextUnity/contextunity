@@ -16,6 +16,7 @@ from contextunity.core import BrainClient
 from contextunity.core.cell_source import CellSourceCommand, CellSourceResult
 from contextunity.core.search_cells import (
     CellKind,
+    RetrievalStrategy,
     SearchCell,
     SearchCellsMetadataFilter,
     SearchCellsResult,
@@ -151,6 +152,7 @@ class _DocsBrain(BrainClient):
         source_types: tuple[str, ...] = (),
         metadata_filter: SearchCellsMetadataFilter | None = None,
         limit: int = 10,
+        retrieval_strategy: RetrievalStrategy = "semantic",
     ) -> SearchCellsResult:
         assert tenant_id == DOC_TENANT_ID
         assert query_text == "canonical"
@@ -159,6 +161,7 @@ class _DocsBrain(BrainClient):
         assert source_types == ("documentation",)
         assert metadata_filter == SearchCellsMetadataFilter()
         assert limit == 10
+        assert retrieval_strategy == "semantic"
         current = SearchCell(
             id="cell-current",
             tenant_id=DOC_TENANT_ID,

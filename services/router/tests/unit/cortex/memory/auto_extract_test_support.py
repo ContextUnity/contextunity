@@ -36,6 +36,8 @@ from contextunity.router.cortex.types import GraphState
 from contextunity.router.cortex.types.project import ExecutionMetadata
 from contextunity.router.modules.models.types import ModelResponse, ProviderInfo
 
+from ..brain_executor_protocol_support import BrainSdkProtocolDefaults
+
 _MODEL_ID = "provider/extractor"
 
 __all__ = [
@@ -71,7 +73,7 @@ def _model_response(*, text: str) -> ModelResponse:
     )
 
 
-class RecordingBrainClient(BrainClientProtocol):
+class RecordingBrainClient(BrainSdkProtocolDefaults, BrainClientProtocol):
     def __init__(
         self,
         *,

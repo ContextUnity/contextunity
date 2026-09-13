@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from uuid import UUID, uuid4
 
@@ -10,7 +9,6 @@ import pytest
 from contextunity.brain.core.exceptions import (
     BrainValidationError,
     SourceLifecycleStateError,
-    StaleSourceRevisionError,
 )
 from contextunity.brain.engrams import EngramCurator, EngramPolicySettings
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
@@ -58,6 +56,9 @@ def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSub
     return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
+engram_subject = _subject
+
+
 async def _engram_counts(store: PostgresBrainStore, tenant_id: str) -> tuple[int, int, int, int, int, int, int]:
     async with await store.tenant_connection(tenant_id) as connection:
         rows = await fetch_all(
@@ -91,6 +92,9 @@ async def _engram_counts(store: PostgresBrainStore, tenant_id: str) -> tuple[int
     assert isinstance(replays, int)
     assert isinstance(transitions, int)
     return engrams, revisions, links, evidence, dependencies, replays, transitions
+
+
+engram_counts = _engram_counts
 
 
 @pytest.mark.asyncio
@@ -775,82 +779,3 @@ async def test_postgres_purge_preserves_engram_operation_identity(
             command=original_command.model_copy(update={"markdown": "# changed request\n"}),
         )
     assert str(digest_error.value) == "operation_id was already accepted with a different request"
-
-
-@pytest.mark.asyncio
-async def test_postgres_active_source_purge_survives_store_restart(
-    postgres_store: PostgresBrainStore,
-    brain_test_dsn: str,
-) -> None:
-    tenant_id = f"engram-source-purge-restart-{uuid4().hex}"
-    source, revision_id, cell_id = await _apply_source(postgres_store, tenant_id=tenant_id, source_key="restart-source")
-    await postgres_store.curate_engram(
-        subject=_subject(tenant_id, "operator", "project"),
-        tenant_id=tenant_id,
-        user_id="operator",
-        project_id="project",
-        command=_command(cell_id=cell_id),
-    )
-    await postgres_store.close()
-    restarted = PostgresBrainStore(
-        dsn=brain_test_dsn,
-        schema=postgres_store.schema,
-        pool_min_size=1,
-        pool_max_size=1,
-    )
-    try:
-        await _purge(
-            restarted,
-            tenant_id=tenant_id,
-            source=source,
-            revision_id=revision_id,
-            max_dependency_rows=50_000,
-        )
-        assert await _engram_counts(restarted, tenant_id) == (0, 0, 0, 0, 0, 0, 0)
-    finally:
-        await restarted.close()
-
-
-@pytest.mark.asyncio
-async def test_postgres_source_head_race_has_one_committed_revision(
-    concurrent_postgres_store: PostgresBrainStore,
-) -> None:
-    tenant_id = f"engram-source-purge-head-race-{uuid4().hex}"
-    source, revision_id, _ = await _apply_source(
-        concurrent_postgres_store, tenant_id=tenant_id, source_key="head-race-source"
-    )
-    outcomes = await asyncio.gather(
-        _advance_source(
-            concurrent_postgres_store,
-            tenant_id=tenant_id,
-            source=source,
-            revision_id=revision_id,
-        ),
-        _advance_source(
-            concurrent_postgres_store,
-            tenant_id=tenant_id,
-            source=source,
-            revision_id=revision_id,
-        ),
-        return_exceptions=True,
-    )
-    winner_revision_ids = [outcome for outcome in outcomes if isinstance(outcome, UUID)]
-    assert len(winner_revision_ids) == 1
-    assert sum(isinstance(outcome, StaleSourceRevisionError) for outcome in outcomes) == 1
-    async with await concurrent_postgres_store.tenant_connection(tenant_id) as connection:
-        head_rows = await fetch_all(
-            connection,
-            """
-            SELECT current_revision_id, revision_number,
-                   (SELECT COUNT(*)::integer FROM cell_source_revisions AS revisions
-                    WHERE revisions.tenant_id = cell_sources.tenant_id
-                      AND revisions.source_id = cell_sources.source_id) AS revision_count
-            FROM cell_sources
-            WHERE tenant_id = %(tenant_id)s AND source_key = %(source_key)s
-            """,
-            {"tenant_id": tenant_id, "source_key": source.source_key},
-        )
-    assert len(head_rows) == 1
-    assert str(head_rows[0]["current_revision_id"]) == str(winner_revision_ids[0])
-    assert head_rows[0]["revision_number"] == 2
-    assert head_rows[0]["revision_count"] == 2

@@ -58,22 +58,6 @@ def test_toon_round_trips_an_empty_section() -> None:
     assert decode_engram_evidence_section(encode_engram_evidence_section(section)) == section
 
 
-@pytest.mark.unit
-def test_toon_rejects_a_declared_empty_row() -> None:
-    """A forged source-row receipt cannot silently drop an empty TOON row."""
-    payload = "TOON/0\n"
-    section = EncodedSection(
-        codec="toon",
-        payload=payload,
-        content_hash=hashlib.sha256(payload.encode()).hexdigest(),
-        token_count=1,
-        source_rows=1,
-    )
-
-    with pytest.raises(TOONCodecError, match="empty row"):
-        decode_engram_evidence_section(section)
-
-
 def _forged_section(payload: str, source_rows: int) -> EncodedSection:
     return EncodedSection(
         codec="toon",

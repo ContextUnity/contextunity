@@ -13,17 +13,6 @@ from contextunity.core.authz.context import (
     reset_auth_context,
     set_auth_context,
 )
-from contextunity.core.engram_cache import engram_cache_key
-from contextunity.core.engrams import (
-    EngramDependencyReceipt,
-    EngramEligibilityDecision,
-    EngramEvidenceUuidRef,
-    EngramGovernanceState,
-    EngramKind,
-    EngramMaterializationState,
-    EngramProvenanceReceipt,
-    EngramRecord,
-)
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.tokens import ContextToken, ProjectBound
@@ -33,6 +22,7 @@ from contextunity.router.cortex.compiler.node_executors.platform import make_pla
 from contextunity.router.cortex.compiler.types import coerce_compiler_node_spec
 from contextunity.router.cortex.types import GraphState, NodeFunc, require_graph_state
 
+from .engram_view_executor_test_support import engram_record
 from .platform_tools_service_runtime_support import PlatformSdkBoundary
 
 
@@ -127,63 +117,6 @@ def assert_attenuated_service_token(token: ContextToken, tenant_id: str) -> None
     assert not token.has_permission("shield:scan")
 
 
-def _engram_record() -> EngramRecord:
-    linked_cell_id = uuid4()
-    evidence_id = uuid4()
-    content_hash = sha256(b"# Authorized runbook").hexdigest()
-    source_hash = "b" * 64
-    dependency = EngramDependencyReceipt(
-        cell_id=linked_cell_id,
-        content_hash="sha256:" + content_hash,
-        source_id=evidence_id,
-        source_revision_id=uuid4(),
-        manifest_hash="sha256:" + source_hash,
-        scope_path="system",
-        visibility="tenant",
-        owner_user_id="test-user",
-    )
-    provenance = EngramProvenanceReceipt(
-        source_hash=source_hash,
-        dependency_hash=source_hash,
-        dependency_ids=(str(linked_cell_id),),
-        dependencies=(dependency,),
-        scope=SearchScope(mode="exact", path="system"),
-        visibility="tenant",
-    )
-    return EngramRecord(
-        engram_id=uuid4(),
-        revision=1,
-        kind=EngramKind("runbook"),
-        markdown="# Authorized runbook",
-        content_hash=content_hash,
-        source_hash=source_hash,
-        materialization_state=EngramMaterializationState("active"),
-        governance_state=EngramGovernanceState("provisional"),
-        eligibility=EngramEligibilityDecision(
-            eligible=True, reason="approved", policy_version="test-policy"
-        ),
-        submitted_confidence=0.8,
-        effective_confidence=0.5,
-        cap_policy_version="test-cap-policy",
-        scope_path="system",
-        visibility="tenant",
-        cache_key=engram_cache_key(
-            content_hash=content_hash,
-            source_hash=source_hash,
-            scope=provenance.scope,
-            visibility="tenant",
-            source_visibility="tenant",
-            redaction_status="not_redacted",
-            source_type="manual",
-            reviewer_state="not_required",
-        ),
-        cache_scope=provenance.scope,
-        linked_cell_ids=(linked_cell_id,),
-        evidence_refs=(EngramEvidenceUuidRef(kind="brain_cell", id=evidence_id),),
-        provenance=provenance,
-    )
-
-
 @pytest.mark.asyncio
 async def test_registered_worker_start_preserves_request_response_and_token_tenant(
     public_platform_sdk: PlatformSdkBoundary,
@@ -217,7 +150,7 @@ async def test_registered_worker_start_preserves_request_response_and_token_tena
 async def test_registered_brain_get_engram_preserves_token_and_returns_ordinary_result(
     public_platform_sdk: PlatformSdkBoundary,
 ) -> None:
-    initial_record = _engram_record()
+    initial_record = engram_record()
     fresh_content_hash = sha256(b"# Fresh authorized runbook").hexdigest()
     fresh_record = initial_record.model_copy(
         update={

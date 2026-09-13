@@ -266,61 +266,39 @@ async def test_actionable_projection_fault_is_ledgered_and_reported_without_cano
     assert occurrence["fault_code"] == "brain.engram.projection.generation_failure"
 
 
+@pytest.mark.parametrize(
+    ("failed_reporters", "database_name"),
+    [
+        pytest.param(
+            ("report_engram_projection_failure", "report_engram_curation_failure"),
+            "reporter-fault",
+            id="both-reporters",
+        ),
+        pytest.param(
+            ("report_engram_projection_failure",),
+            "projection-reporter",
+            id="projection-reporter",
+        ),
+        pytest.param(
+            ("report_engram_curation_failure",),
+            "curation-reporter",
+            id="curation-reporter",
+        ),
+    ],
+)
 @pytest.mark.asyncio
-async def test_projection_fault_is_preserved_when_all_diagnostic_reporters_fail(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engram_subject: EngramVerifiedSubject
+async def test_projection_fault_is_preserved_when_diagnostic_reporters_fail(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    engram_subject: EngramVerifiedSubject,
+    failed_reporters: tuple[str, ...],
+    database_name: str,
 ) -> None:
-    store = SqliteBrainStore(str(tmp_path / "reporter-fault.sqlite3"))
+    store = SqliteBrainStore(str(tmp_path / f"{database_name}-fault.sqlite3"))
     reporter = BrainUdbReporter(application=UdbApplication(storage=store, enabled=True))
     monkeypatch.setattr(curator_module, "generate_engram_view", _raise_generation_fault)
-    monkeypatch.setattr(reporter, "report_engram_projection_failure", _raise_reporter_fault)
-    monkeypatch.setattr(reporter, "report_engram_curation_failure", _raise_reporter_fault)
-
-    with pytest.raises(RuntimeError, match="projection fault"):
-        await _curator(store, reporter=reporter).curate_engram_candidate(
-            subject=engram_subject,
-            tenant_id="tenant-a",
-            user_id="user-a",
-            project_id="project-a",
-            command=command(cell_id=source_managed_cell(store), operation_id=uuid4()),
-        )
-    with store.get_sqlite_connection() as db:
-        count = db.execute("SELECT COUNT(*) FROM engram_revisions").fetchone()
-
-    assert count is not None and count[0] == 1
-
-
-@pytest.mark.asyncio
-async def test_projection_fault_is_preserved_when_only_projection_reporter_fails(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engram_subject: EngramVerifiedSubject
-) -> None:
-    store = SqliteBrainStore(str(tmp_path / "projection-reporter-fault.sqlite3"))
-    reporter = BrainUdbReporter(application=UdbApplication(storage=store, enabled=True))
-    monkeypatch.setattr(curator_module, "generate_engram_view", _raise_generation_fault)
-    monkeypatch.setattr(reporter, "report_engram_projection_failure", _raise_reporter_fault)
-
-    with pytest.raises(RuntimeError, match="projection fault"):
-        await _curator(store, reporter=reporter).curate_engram_candidate(
-            subject=engram_subject,
-            tenant_id="tenant-a",
-            user_id="user-a",
-            project_id="project-a",
-            command=command(cell_id=source_managed_cell(store), operation_id=uuid4()),
-        )
-    with store.get_sqlite_connection() as db:
-        count = db.execute("SELECT COUNT(*) FROM engram_revisions").fetchone()
-
-    assert count is not None and count[0] == 1
-
-
-@pytest.mark.asyncio
-async def test_projection_fault_is_preserved_when_only_curation_reporter_fails(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engram_subject: EngramVerifiedSubject
-) -> None:
-    store = SqliteBrainStore(str(tmp_path / "curation-reporter-fault.sqlite3"))
-    reporter = BrainUdbReporter(application=UdbApplication(storage=store, enabled=True))
-    monkeypatch.setattr(curator_module, "generate_engram_view", _raise_generation_fault)
-    monkeypatch.setattr(reporter, "report_engram_curation_failure", _raise_reporter_fault)
+    for reporter_method in failed_reporters:
+        monkeypatch.setattr(reporter, reporter_method, _raise_reporter_fault)
 
     with pytest.raises(RuntimeError, match="projection fault"):
         await _curator(store, reporter=reporter).curate_engram_candidate(

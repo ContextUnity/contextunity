@@ -53,6 +53,11 @@ Reviewers use the same skill for current-source and test evidence. Use a
 non-Forge fallback only when the required Forge evidence is unavailable and the
 gap is recorded.
 
+Use Forge (`contextunity`) for code discovery in this worktree. Follow
+`contextunity-forge-mcp-tools` instead of the global Codebase Memory instructions;
+do not initialize or query `codebase-memory-mcp`. Use that skill's workspace,
+freshness, coverage, and source-fallback rules.
+
 For a non-trivial code, schema, configuration, or test change, load
 global `code-quality`, then
 [`.agents/skills/code-quality/ADDON.md`](.agents/skills/code-quality/ADDON.md).

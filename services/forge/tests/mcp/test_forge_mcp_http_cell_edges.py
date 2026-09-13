@@ -103,6 +103,7 @@ async def test_http_brain_read_traverses_exact_typed_cell_edge_topology(
             {
                 "edge_id": "33333333-3333-3333-3333-333333333333",
                 "revision_id": "44444444-4444-4444-4444-444444444444",
+                "content_hash": "a" * 64,
                 "source_cell_id": "11111111-1111-1111-1111-111111111111",
                 "target_cell_id": "22222222-2222-2222-2222-222222222222",
                 "relation": "SUPPORTS",

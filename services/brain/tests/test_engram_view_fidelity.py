@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from contextunity.core.engram_view import EngramViewLine
 from contextunity.core.engrams import EngramRecord
@@ -55,11 +53,10 @@ async def _record(
 @pytest.mark.asyncio
 async def test_independent_fidelity_canary_rejects_renderer_shaped_answer_mutations(
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    sqlite_store: SqliteBrainStore,
     engram_subject: EngramVerifiedSubject,
 ) -> None:
-    store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
-    record = await _record(store, subject=engram_subject, markdown=_markdown(512))
+    record = await _record(sqlite_store, subject=engram_subject, markdown=_markdown(512))
     view = generate_engram_view(record, _settings()).view
 
     assert view is not None
@@ -77,11 +74,13 @@ async def test_independent_fidelity_canary_rejects_renderer_shaped_answer_mutati
 
     monkeypatch.setattr(view_module, "_line_texts", renderer_shaped_mutation)
     curator = EngramCurator(
-        storage=store,
+        storage=sqlite_store,
         settings=EngramPolicySettings(enabled=True, policy_version="test/v1"),
         view_settings=_settings(),
     )
-    curate_command = command(cell_id=source_managed_cell(store), markdown="canary persistence")
+    curate_command = command(
+        cell_id=source_managed_cell(sqlite_store), markdown="canary persistence"
+    )
     persisted = await curator.curate_engram_candidate(
         subject=engram_subject,
         tenant_id="tenant-a",
@@ -89,7 +88,7 @@ async def test_independent_fidelity_canary_rejects_renderer_shaped_answer_mutati
         project_id="project-a",
         command=curate_command,
     )
-    outcome = await store.get_engram_view_generation_outcome(
+    outcome = await sqlite_store.get_engram_view_generation_outcome(
         tenant_id="tenant-a",
         engram_id=str(persisted.engram_id),
         expected_revision=persisted.revision,
@@ -117,13 +116,12 @@ async def test_independent_fidelity_canary_rejects_renderer_shaped_answer_mutati
     ),
 )
 async def test_reduction_target_gates_actual_eligible_generated_content(
-    tmp_path: Path,
+    sqlite_store: SqliteBrainStore,
     engram_subject: EngramVerifiedSubject,
     markdown: str,
     admitted: bool,
 ) -> None:
-    store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
-    record = await _record(store, subject=engram_subject, markdown=markdown)
+    record = await _record(sqlite_store, subject=engram_subject, markdown=markdown)
     assert EngramViewReductionEligibility.from_markdown(markdown).is_eligible is True
 
     generation = generate_engram_view(record, _settings())
@@ -136,11 +134,10 @@ async def test_reduction_target_gates_actual_eligible_generated_content(
 
 @pytest.mark.asyncio
 async def test_reduction_target_bypasses_small_content_without_rejecting_the_view(
-    tmp_path: Path,
+    sqlite_store: SqliteBrainStore,
     engram_subject: EngramVerifiedSubject,
 ) -> None:
-    store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
-    record = await _record(store, subject=engram_subject, markdown=_markdown(16))
+    record = await _record(sqlite_store, subject=engram_subject, markdown=_markdown(16))
 
     generation = generate_engram_view(record, _settings())
 

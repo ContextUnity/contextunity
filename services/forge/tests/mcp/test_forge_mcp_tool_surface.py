@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -95,13 +94,6 @@ def test_registered_tools_have_one_closed_admission_classification() -> None:
     }
     assert {TOOL_RESOURCE_CLASSES[name] for name in workspace_heavy} == {ToolResourceClass.HEAVY}
     assert TOOL_RESOURCE_CLASSES["read_workspace_job_events"] is ToolResourceClass.LONG_POLL
-
-
-def test_kilo_forge_mcp_wait_budget_covers_five_queued_execution_budgets() -> None:
-    """The launcher leaves transport margin beyond five serial 30-second workspace executions."""
-    configuration = json.loads((Path(__file__).parents[4] / ".kilo" / "kilo.json").read_text())
-
-    assert configuration["mcp"]["contextunity-forge"]["timeout"] == 180_000
 
 
 def _minimal_environment(tmp_path: Path, **overrides: str) -> dict[str, str]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 from pydantic import ValidationError
 from services.brain.tests._storage_parity_support import (
     OTHER_TENANT,
@@ -11,14 +12,32 @@ from services.brain.tests._storage_parity_support import (
     SqliteBrainStore,
     _redigest,
     _terminal_trace,
+    _v7_graph_first_terminal_trace,
 )
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.payloads.memory import LogTracePayload
 from contextunity.brain.payloads.trace_queries import GET_TRACES_MAX_LIMIT, GetTracesPayload
+from contextunity.brain.storage.sqlite.admin_ops import SqliteAdminOps
 
 OWNER = "user-a"
 OTHER_USER = "user-b"
+
+
+def _trace_id(trace: JsonDict) -> str:
+    """Return the required terminal trace identifier from a JSON trace fixture."""
+    trace_id = trace.get("trace_id")
+    assert isinstance(trace_id, str)
+    return trace_id
+
+
+def _brain_reads(trace: JsonDict) -> list[JsonValue]:
+    """Return the closed Brain-read list from terminal control evidence."""
+    control_evidence = trace.get("control_evidence")
+    assert is_json_dict(control_evidence)
+    brain_reads = control_evidence.get("brain_reads")
+    assert isinstance(brain_reads, list)
+    return brain_reads
 
 
 class TracesParityMixin:
@@ -87,6 +106,53 @@ class TracesParityMixin:
         assert rows[0]["id"] == terminal["trace_id"]
         assert rows[0]["trace_schema_version"] == "contextunity.execution-trace/v2"
         assert rows[0]["control_evidence"] == terminal["control_evidence"]
+
+    def test_v7_detail_readback_is_strict_and_detects_omitted_evidence(
+        self, sqlite_store: SqliteBrainStore, run: AsyncRunner
+    ) -> None:
+        """Admin detail returns only v7's closed graph-first evidence.
+
+        Mutation detected: removing the persisted control evidence turns the
+        required graph-first readback empty.
+        """
+        terminal = _v7_graph_first_terminal_trace()
+        _ = run(sqlite_store.finalize_execution_trace(terminal_trace=terminal))
+        admin_ops = SqliteAdminOps(sqlite_store)
+
+        trace_id = _trace_id(terminal)
+        detail = admin_ops.get_trace_details(trace_id, tenant_id=TENANT)
+        assert detail is not None
+        assert detail["control_evidence"] == {"brain_reads": _brain_reads(terminal)}
+        assert admin_ops.get_trace_details(trace_id, tenant_id=OTHER_TENANT) is None
+
+        listed, total = admin_ops.search_traces(
+            tenant_id=TENANT,
+            agent_id=None,
+            hours=None,
+            limit=10,
+            offset=0,
+        )
+        assert total == 1
+        assert "control_evidence" not in listed[0]
+        session_rows = admin_ops.get_session_traces(session_id="session-a", tenant_id=TENANT)
+        assert len(session_rows) == 1
+        assert "control_evidence" not in session_rows[0]
+
+        legacy = _terminal_trace()
+        _ = run(sqlite_store.finalize_execution_trace(terminal_trace=legacy))
+        legacy_detail = admin_ops.get_trace_details(_trace_id(legacy), tenant_id=TENANT)
+        assert legacy_detail is not None
+        assert "control_evidence" not in legacy_detail
+
+        with sqlite_store.get_sqlite_connection() as db:
+            _ = db.execute(
+                "UPDATE execution_traces SET control_evidence = '{}' WHERE id = ?",
+                (trace_id,),
+            )
+            db.commit()
+        omitted = admin_ops.get_trace_details(trace_id, tenant_id=TENANT)
+        assert omitted is not None
+        assert _brain_reads(omitted) == []
 
     def test_terminal_plan_lineage_is_preserved_in_durable_trace_metadata(
         self, sqlite_store: SqliteBrainStore, run: AsyncRunner

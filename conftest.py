@@ -13,6 +13,13 @@ from __future__ import annotations
 import os
 
 
+def _isolate_tests_from_operator_dotenv() -> None:
+    """Keep pytest hermetic unless a live lane explicitly opts into operator config."""
+    if os.environ.get("CU_TEST_ALLOW_DOTENV", "").strip().lower() in {"1", "true", "yes"}:
+        return
+    os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+
+
 def _isolate_unit_from_live_redis() -> None:
     """Keep unit/inproc free of mesh Redis unless the caller opts in.
 
@@ -29,9 +36,11 @@ def _isolate_unit_from_live_redis() -> None:
 
 
 # Import-time so child conftest modules see isolation before constants freeze.
+_isolate_tests_from_operator_dotenv()
 _isolate_unit_from_live_redis()
 
 
 def pytest_configure() -> None:
     """Re-apply after env hooks; keeps late overrides consistent."""
+    _isolate_tests_from_operator_dotenv()
     _isolate_unit_from_live_redis()

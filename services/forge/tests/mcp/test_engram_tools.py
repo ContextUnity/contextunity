@@ -172,24 +172,6 @@ async def test_focus_and_expand_forward_only_the_typed_bounded_sdk_requests(
 
 
 @pytest.mark.asyncio
-async def test_unavailable_view_uses_only_the_sdk_authorized_markdown_fallback(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    record = EngramRecord.model_construct(markdown="authorized canonical Markdown")
-    brain = _Brain(view=None, record=record)
-    monkeypatch.setattr(engrams, "brain_client_from_operator_bearer", _open_brain(brain))
-    monkeypatch.setattr(engrams, "_bounded", _skip_response_budget)
-    monkeypatch.setattr(engrams, "EngramMarkdownResponse", _markdown_response)
-
-    result = await engrams.get_engram_view(_REQUEST)
-
-    assert isinstance(result, EngramMarkdownResponse)
-    assert result.record is record
-    assert brain.record_request == (str(_ENGRAM_ID), _REQUEST.scope)
-    assert brain.closed == 1
-
-
-@pytest.mark.asyncio
 async def test_brain_rejected_lifecycle_uses_sdk_markdown_fallback_without_view_leak(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

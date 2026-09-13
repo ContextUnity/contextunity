@@ -30,10 +30,9 @@ from contextunity.core.toon import (
 )
 from contextunity.core.types import is_object_dict
 from services.brain.tests.engram_sqlite_test_support import command as engram_command
-from services.brain.tests.engram_sqlite_test_support import engram_counts, source_managed_cell
+from services.brain.tests.engram_sqlite_test_support import source_managed_cell
 from tests.integration.brain.engram_test_support import create_edge, source_cell
 
-import contextunity.brain.engrams.curator as curator_module
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.curator import EngramCurator, EngramPolicySettings
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
@@ -58,6 +57,9 @@ def _settings(
         minimum_savings_percent=minimum_savings_percent,
         max_fidelity_delta=max_fidelity_delta,
     )
+
+
+view_settings = _settings
 
 
 async def _record(
@@ -777,80 +779,3 @@ async def test_sqlite_view_rejects_every_valid_shaped_persisted_mutation(
         )
         is None
     )
-
-
-def _raise_projection_fault(
-    record: EngramRecord, settings: EngramViewPolicySettings, **_: object
-) -> EngramViewIndex:
-    raise RuntimeError("projection fault")
-
-
-@pytest.mark.asyncio
-async def test_projection_fault_preserves_committed_canonical_engram(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engram_subject: EngramVerifiedSubject
-) -> None:
-    store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
-    curator = EngramCurator(
-        storage=store,
-        settings=EngramPolicySettings(
-            enabled=True, policy_version="contextunity.engram-curation/v1"
-        ),
-        view_settings=_settings(),
-    )
-    before = engram_counts(store, tenant_id="tenant-a")
-    monkeypatch.setattr(curator_module, "generate_engram_view", _raise_projection_fault)
-
-    with pytest.raises(RuntimeError, match="projection fault"):
-        await curator.curate_engram_candidate(
-            subject=engram_subject,
-            tenant_id="tenant-a",
-            user_id="user-a",
-            project_id="project-a",
-            command=engram_command(cell_id=source_managed_cell(store)),
-        )
-
-    after = engram_counts(store, tenant_id="tenant-a")
-    assert after == tuple(count + 1 for count in before)
-
-
-@pytest.mark.asyncio
-async def test_idempotent_post_commit_regeneration_records_refreshed_pins(
-    tmp_path: Path, engram_subject: EngramVerifiedSubject
-) -> None:
-    """A second durable projection records regeneration without rolling back its parent."""
-    store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
-    curator = EngramCurator(
-        storage=store,
-        settings=EngramPolicySettings(
-            enabled=True, policy_version="contextunity.engram-curation/v1"
-        ),
-        view_settings=_settings(),
-    )
-    command = engram_command(cell_id=source_managed_cell(store))
-    first = await curator.curate_engram_candidate(
-        subject=engram_subject,
-        tenant_id="tenant-a",
-        user_id="user-a",
-        project_id="project-a",
-        command=command,
-    )
-    second = await curator.curate_engram_candidate(
-        subject=engram_subject,
-        tenant_id="tenant-a",
-        user_id="user-a",
-        project_id="project-a",
-        command=command,
-    )
-
-    view = await store.get_engram_view(
-        tenant_id="tenant-a",
-        parent=second,
-        engram_id=str(second.engram_id),
-        expected_revision=second.revision,
-        expected_source_hash=second.source_hash,
-        expected_content_hash=second.content_hash,
-    )
-    assert first == second
-    assert view is not None
-    assert view.status == "regenerated"
-    assert view.pin_state == "pin_refreshed"
