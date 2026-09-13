@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Generator
+from dataclasses import replace
 
 import pytest
 from contextunity.core import sdk as brain_sdk
-from contextunity.core.search_cells import SearchCellsGateOffError
+from contextunity.core.search_cells import SearchCellsGateOffError, SearchScope
 from contextunity.core.tokens import ContextToken
 
 from contextunity.router.core.config import reset_core_config, set_core_config
 from contextunity.router.core.config.main import RouterConfig
 from contextunity.router.cortex.brain_reads import (
+    BrainReadAuthority,
     BrainReadDeadlineExceededError,
     BrainReadQueueFullError,
+    MemoryRead,
+    request_identity,
 )
 from contextunity.router.cortex.compiler.platform_tools.brain import (
     executors,
@@ -111,7 +115,7 @@ async def test_negative_evidence_reporting_fails_typed_when_no_durable_ref(
     controlled_runtime: ControlledBrainReadClient,
 ) -> None:
     client = controlled_runtime
-    client.cell_error = ConnectionError("brain unavailable")
+    client.search_error = ConnectionError("brain unavailable")
     for tenant_id in ("acme", "globex"):
         with pytest.raises(ConnectionError, match="brain unavailable"):
             await executors.brain_memory_read_executor(
@@ -156,6 +160,66 @@ async def test_gate_off_is_traced_without_udb_fault(
 
 
 @pytest.mark.asyncio
+async def test_controlled_memory_gate_off_has_no_udb_occurrence(
+    controlled_runtime: ControlledBrainReadClient,
+) -> None:
+    client = controlled_runtime
+    client.gate_off = True
+
+    with pytest.raises(SearchCellsGateOffError):
+        await executors.brain_memory_read_executor(state(), BrainMemoryReadConfig())
+
+    assert client.occurrences == []
+
+
+def test_memory_read_request_identity_separates_scope_run_and_authority() -> None:
+    token = ContextToken(
+        token_id="token-acme",
+        user_id="user-a",
+        permissions=("brain:read",),
+        allowed_tenants=("acme",),
+    )
+    authority = BrainReadAuthority.from_token(
+        token=token, tenant_id="acme", visibility_scope="user:user-a"
+    )
+    request = MemoryRead(
+        authority=authority,
+        user_id="user-a",
+        query_text="same canonical query",
+        include_facts=True,
+        include_conversation_history=True,
+        facts_limit=20,
+        history_limit=5,
+        scope_path=None,
+        scope=SearchScope(mode="tenant"),
+        requested_depth="standard",
+        effective_depth="standard",
+        run_constraint="run:one",
+    )
+    globex_token = ContextToken(
+        token_id="token-globex",
+        user_id="user-a",
+        permissions=("brain:read",),
+        allowed_tenants=("globex",),
+    )
+    globex_authority = BrainReadAuthority.from_token(
+        token=globex_token, tenant_id="globex", visibility_scope="user:user-a"
+    )
+
+    identity = request_identity(request)
+    exact_scope_request = replace(
+        request,
+        scope_path="acme.session",
+        scope=SearchScope(mode="exact", path="acme.session"),
+    )
+    assert request_identity(exact_scope_request) != request_identity(
+        replace(exact_scope_request, scope=SearchScope(mode="tenant"))
+    )
+    assert identity != request_identity(replace(request, run_constraint="run:two"))
+    assert identity != request_identity(replace(request, authority=globex_authority))
+
+
+@pytest.mark.asyncio
 async def test_caller_pressure_cannot_degrade_claimed_executors(
     controlled_runtime: ControlledBrainReadClient,
 ) -> None:
@@ -170,8 +234,8 @@ async def test_caller_pressure_cannot_degrade_claimed_executors(
         BrainSynapseQueryConfig(limit=20),
     )
 
-    assert client.search_limits == [20]
-    assert client.fact_limits == [50]
+    assert client.search_limits == [20, 50]
+    assert client.fact_limits == []
     assert client.history_limits == [10]
     assert client.synapse_limits == [20]
     assert search["brain_read_effective_depth"] == "deep"

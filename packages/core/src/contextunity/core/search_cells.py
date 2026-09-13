@@ -12,6 +12,7 @@ from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, model
 SEARCH_SCOPE_MAX_DEPTH = 64
 _SCOPE_PATH_PATTERN = re.compile(r"^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$")
 type CellVisibility = Literal["private", "tenant", "public"]
+type RetrievalStrategy = Literal["keyword", "semantic"]
 _CELL_VISIBILITIES: dict[str, CellVisibility] = {
     "private": "private",
     "tenant": "tenant",
@@ -169,6 +170,7 @@ class SearchCellsRequest(StrictPayloadModel):
     source_types: tuple[SourceType, ...] = Field(default=(), max_length=32)
     metadata_filter: SearchCellsMetadataFilter = Field(default_factory=SearchCellsMetadataFilter)
     limit: int = Field(default=10, ge=1, le=100)
+    retrieval_strategy: Literal["keyword", "semantic"] = "semantic"
 
     @model_validator(mode="after")
     def validate_filters(self) -> Self:
@@ -264,6 +266,7 @@ __all__ = [
     "CellKind",
     "CellVisibility",
     "SEARCH_SCOPE_MAX_DEPTH",
+    "RetrievalStrategy",
     "ScopePath",
     "SearchCell",
     "SearchCellsCellItem",

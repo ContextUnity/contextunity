@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from multiprocessing.connection import Connection
 from multiprocessing.synchronize import Event
 from uuid import UUID, uuid4
@@ -14,7 +15,13 @@ from contextunity.core.cell_edges import (
     ReviseCellEdgesInput,
 )
 
-from contextunity.brain.storage.sqlite.store import SqliteBrainStore
+
+@dataclass(frozen=True)
+class ConcurrentReviseWorkerFailure:
+    """Diagnostic delivered when the spawned revise worker cannot proceed."""
+
+    phase: str
+    detail: str
 
 
 def run_concurrent_revise_worker(
@@ -27,10 +34,21 @@ def run_concurrent_revise_worker(
     release: Event,
     result_connection: Connection,
 ) -> None:
-    store = SqliteBrainStore(db_path=db_path, vector_dim=8)
     try:
         ready.set()
+        try:
+            from contextunity.brain.storage.sqlite.store import SqliteBrainStore
+
+            store = SqliteBrainStore(db_path=db_path, vector_dim=8)
+        except Exception as error:
+            result_connection.send(
+                ConcurrentReviseWorkerFailure("startup", f"{type(error).__name__}: {error}")
+            )
+            return
         if not release.wait(timeout=2):
+            result_connection.send(
+                ConcurrentReviseWorkerFailure("release", "parent did not release worker")
+            )
             return
         result = asyncio.run(
             store.revise_cell_edges(
@@ -53,5 +71,9 @@ def run_concurrent_revise_worker(
             )
         )
         result_connection.send(result)
+    except Exception as error:
+        result_connection.send(
+            ConcurrentReviseWorkerFailure("execution", f"{type(error).__name__}: {error}")
+        )
     finally:
         result_connection.close()

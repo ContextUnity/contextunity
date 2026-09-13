@@ -12,6 +12,8 @@ from contextunity.router.cortex.types import GraphState
 _MAX_FACTS_IN_PROMPT = 10
 _MAX_CONVERSATION_RECORDS_IN_PROMPT = 5
 _MAX_SYNAPSES_IN_PROMPT = 10
+_MAX_ENGRAMS_IN_PROMPT = 5
+_MAX_ENGRAM_MARKDOWN_CHARS = 4_096
 
 
 def _short_ref(value: object, *, max_len: int = 12) -> str | None:
@@ -76,6 +78,30 @@ def _format_synapses(synapses: object) -> str | None:
     return "Relevant past experience (BrainSynapse):\n" + "\n".join(lines)
 
 
+def _format_engram_markdown(engram_markdown: object) -> str | None:
+    """Project only already-authorized Engram Markdown under fixed prompt bounds."""
+    if not is_object_list(engram_markdown) or not engram_markdown:
+        return None
+    excerpts: list[str] = []
+    remaining = _MAX_ENGRAM_MARKDOWN_CHARS
+    for markdown in engram_markdown[:_MAX_ENGRAMS_IN_PROMPT]:
+        if not isinstance(markdown, str):
+            continue
+        excerpt = markdown.strip()
+        if not excerpt:
+            continue
+        excerpt = excerpt[:remaining].rstrip()
+        if not excerpt:
+            break
+        excerpts.append(excerpt)
+        remaining -= len(excerpt)
+        if remaining == 0:
+            break
+    if not excerpts:
+        return None
+    return "Relevant verified Engram context:\n" + "\n\n".join(excerpts)
+
+
 def format_memory_context_for_prompt(state: GraphState) -> str | None:
     """Build a bounded, labeled summary of injected memory for the system prompt.
 
@@ -100,6 +126,9 @@ def format_memory_context_for_prompt(state: GraphState) -> str | None:
         )
         if conversation_records_section:
             sections.append(conversation_records_section)
+        engram_section = _format_engram_markdown(memory.get("engram_markdown"))
+        if engram_section:
+            sections.append(engram_section)
 
     memory_synapses = state.get("memory_synapses")
     synapses: object = memory_synapses.get("synapses") if is_object_dict(memory_synapses) else None

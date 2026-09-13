@@ -25,7 +25,6 @@ _GUIDANCE_ARTIFACT_VERSION, _GUIDANCE_CONTENT_DIGEST = trusted_agentic_guidance_
     _GUIDANCE_RELEASE_ID
 )
 _EMPTY_RAW_METADATA: JsonDict = {}
-_V7_RAW_METADATA: JsonDict = {"user_query": "forbidden metadata prompt"}
 _EXECUTION_SCHEMA_SEMANTICS: list[tuple[str, int, float, JsonDict]] = [
     ("contextunity.execution-trace/v1", 17, 0.000321, _EMPTY_RAW_METADATA),
     ("contextunity.execution-trace/v2", 17, 0.000321, _EMPTY_RAW_METADATA),
@@ -33,7 +32,7 @@ _EXECUTION_SCHEMA_SEMANTICS: list[tuple[str, int, float, JsonDict]] = [
     ("contextunity.execution-trace/v4", 17, 0.000321, _EMPTY_RAW_METADATA),
     ("contextunity.execution-trace/v5", 17, 0.000321, _EMPTY_RAW_METADATA),
     ("contextunity.execution-trace/v6", 17, 0.000321, _EMPTY_RAW_METADATA),
-    ("contextunity.execution-trace/v7", 0, 0.0, _V7_RAW_METADATA),
+    ("contextunity.execution-trace/v7", 17, 0.000321, _EMPTY_RAW_METADATA),
 ]
 
 # ---------------------------------------------------------------------------

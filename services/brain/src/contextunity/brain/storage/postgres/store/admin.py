@@ -12,6 +12,7 @@ from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ...embedding_jobs import embedding_job_status_counts, first_row
+from ...trace_detail_projection import v7_control_evidence_for_detail
 from .helpers import fetch_all
 
 
@@ -39,10 +40,11 @@ if TYPE_CHECKING:
     from contextunity.brain.storage.postgres.store import PostgresBrainStore
 
 
-def _trace_payload(row: JsonDict) -> JsonDict:
+def _trace_payload(row: JsonDict, *, include_v7_control_evidence: bool = False) -> JsonDict:
     metadata_raw = row.get("metadata")
     metadata: JsonDict = metadata_raw if is_json_dict(metadata_raw) else {}
-    return {
+    trace_schema_version = str(row.get("trace_schema_version") or "v1")
+    payload: JsonDict = {
         "id": str(row.get("id") or ""),
         "tenant_id": str(row.get("tenant_id") or ""),
         "agent_id": str(row.get("agent_id") or ""),
@@ -61,11 +63,18 @@ def _trace_payload(row: JsonDict) -> JsonDict:
         "payload_digest": str(row.get("payload_digest") or ""),
         "terminal_status": str(row.get("terminal_status") or ""),
         "terminal_reason": str(row.get("terminal_reason") or ""),
-        "trace_schema_version": str(row.get("trace_schema_version") or "v1"),
+        "trace_schema_version": trace_schema_version,
         "prompt_evidence": row.get("prompt_evidence") or [],
         "steps": row.get("steps") or [],
         "created_at": str(row.get("created_at") or ""),
     }
+    if include_v7_control_evidence:
+        control_evidence = v7_control_evidence_for_detail(
+            trace_schema_version, row.get("control_evidence")
+        )
+        if control_evidence is not None:
+            payload["control_evidence"] = control_evidence
+    return payload
 
 
 def _empty_analytics_summary() -> JsonDict:
@@ -200,7 +209,7 @@ class PostgresAdminOps:
                        graph_name, tool_calls, token_usage, timing_ms,
                        security_flags, metadata, provenance, created_at::text,
                        graph_run_id::text, payload_digest, terminal_status, terminal_reason,
-                       trace_schema_version, prompt_evidence, steps
+                       trace_schema_version, prompt_evidence, steps, control_evidence
                 FROM execution_traces
                 WHERE {where}
                 LIMIT 1
@@ -210,7 +219,7 @@ class PostgresAdminOps:
         row = first_row(rows)
         if row is None:
             return None
-        return _trace_payload(row)
+        return _trace_payload(row, include_v7_control_evidence=True)
 
     async def get_filter_options(self, *, tenant_id: str | None) -> JsonDict:
         cols = [

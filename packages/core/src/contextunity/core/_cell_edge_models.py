@@ -203,10 +203,10 @@ class CellEdgeRevisionContent(StrictPayloadModel):
 class CellEdgeRevisionRef(StrictPayloadModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    kind: Literal["cell_edge_revision"] = "cell_edge_revision"
+    kind: Literal["cell_edge_revision"] = Field(default="cell_edge_revision", max_length=32)
     edge_id: UUID
     revision_id: UUID
-    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    content_hash: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
 
 
 class CellEdgeBatchItem(StrictPayloadModel):
@@ -251,6 +251,7 @@ class CellGraphEdge(StrictPayloadModel):
 
     edge_id: UUID
     revision_id: UUID
+    content_hash: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
     source_cell_id: UUID
     target_cell_id: UUID
     relation: CellRelation

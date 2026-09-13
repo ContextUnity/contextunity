@@ -2,17 +2,10 @@
 
 from __future__ import annotations
 
-from contextlib import AbstractAsyncContextManager
 from typing import Literal, Protocol
 
-from contextunity.core.auth_posture import (
-    AuthRuntimePosture,
-    resolve_auth_runtime_posture,
-)
-from contextunity.core.permissions import Permissions
-from contextunity.core.sdk.types import StrictPayloadModel
+from contextunity.core.auth_posture import resolve_auth_runtime_posture
 from contextunity.core.search_cells import (
-    SEARCH_SCOPE_MAX_DEPTH,
     CellKind,
     CellVisibility,
     SearchCell,
@@ -20,13 +13,11 @@ from contextunity.core.search_cells import (
     SearchCellsRequest,
     SearchCellsResult,
     SearchCellsSummary,
-    SearchScope,
     SourceType,
     validate_cell_kind,
     validate_cell_visibility,
     validate_source_type,
 )
-from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.brain.core.config.main import BrainConfig
 from contextunity.brain.core.exceptions import BrainCellDataContractError, EmbeddingError
@@ -34,146 +25,19 @@ from contextunity.brain.service.embeddings import Embedder
 from contextunity.brain.storage.contracts import BrainStorageProtocol
 from contextunity.brain.storage.postgres.models import ScopePath as StorageScopePath
 
-
-class SearchCellsAuthority(StrictPayloadModel):
-    """Verified identity and permissions bound to one selected tenant."""
-
-    tenant_id: str = Field(min_length=1, max_length=128)
-    principal_id: str = Field(min_length=1, max_length=256)
-    user_id: str | None = Field(default=None, min_length=1, max_length=256)
-    effective_permissions: tuple[str, ...]
-
-
-class AuthorizedSearchScope(StrictPayloadModel):
-    """Private storage capability produced only by the Brain authorizer."""
-
-    tenant_id: str
-    principal_id: str
-    user_id: str | None
-    effective_permissions: tuple[str, ...]
-    scope: SearchScope
-
-
-class SearchCellsPolicySettings(StrictPayloadModel):
-    """Immutable resolved policy inputs for one use-case instance."""
-
-    enabled: bool = True
-    max_descendant_depth: int = Field(
-        default=8,
-        ge=1,
-        le=SEARCH_SCOPE_MAX_DEPTH,
-    )
-    runtime_posture: AuthRuntimePosture
-
-
-class InvalidSearchRequest(Exception):
-    """Raised when a valid public shape exceeds Brain policy bounds."""
-
-
-class SearchPermissionDenied(Exception):
-    """Raised when verified authority does not cover the selected search."""
-
-
-class SearchCellsAuthorizer:
-    """Resolve public scope plus verified identity into one storage capability."""
-
-    def authorize_scope(
-        self,
-        *,
-        authority: SearchCellsAuthority,
-        tenant_id: str,
-        scope: SearchScope,
-        settings: SearchCellsPolicySettings,
-    ) -> AuthorizedSearchScope:
-        """Mint the sole private search-scope capability for a verified caller."""
-        if authority.tenant_id != tenant_id:
-            raise SearchPermissionDenied("selected_tenant_mismatch")
-        if Permissions.BRAIN_READ not in authority.effective_permissions:
-            raise SearchPermissionDenied("brain_read_required")
-        if authority.tenant_id == "_test" and not settings.runtime_posture.is_local:
-            raise SearchPermissionDenied("test_tenant_denied")
-        if (
-            authority.tenant_id == "_doc"
-            and Permissions.DOCS_READ not in authority.effective_permissions
-        ):
-            raise SearchPermissionDenied("docs_read_required")
-        if scope.mode == "descendants":
-            if scope.max_depth is None:
-                raise InvalidSearchRequest("descendant_depth_required")
-            if scope.max_depth > settings.max_descendant_depth:
-                raise InvalidSearchRequest("descendant_depth_exceeds_brain_cap")
-        return AuthorizedSearchScope(
-            tenant_id=authority.tenant_id,
-            principal_id=authority.principal_id,
-            user_id=authority.user_id,
-            effective_permissions=authority.effective_permissions,
-            scope=scope,
-        )
-
-    def authorize_request(
-        self,
-        *,
-        authority: SearchCellsAuthority,
-        request: SearchCellsRequest,
-        settings: SearchCellsPolicySettings,
-    ) -> AuthorizedSearchScope:
-        """Authorize tenant, docs/test policy, and descendant depth without clamping."""
-        if authority.tenant_id == "_doc":
-            if request.source_types != ("documentation",):
-                raise SearchPermissionDenied("documentation_source_required")
-            if request.cell_kinds != ("documentation",):
-                raise SearchPermissionDenied("documentation_kind_required")
-        return self.authorize_scope(
-            authority=authority,
-            tenant_id=request.tenant_id,
-            scope=request.scope,
-            settings=settings,
-        )
-
-
-class SearchCellsStorageQuery(StrictPayloadModel):
-    """Closed non-authority query values accepted by the storage port."""
-
-    query_text: str
-    query_vector: tuple[float, ...]
-    ranking_mode: Literal["semantic", "lexical"] = "semantic"
-    cell_kinds: tuple[CellKind, ...]
-    source_types: tuple[SourceType, ...]
-    metadata_filter: SearchCellsMetadataFilter
-    limit: int
-
-
-class SearchCellsStore(Protocol):
-    """Closed Brain storage port requiring an authorized scope capability."""
-
-    async def search_cells(
-        self,
-        *,
-        query: SearchCellsStorageQuery,
-        authorized_scope: AuthorizedSearchScope,
-    ) -> tuple[SearchCell, ...]: ...
-
-
-class SearchCellsEmbedder(Protocol):
-    """Minimal embedding port for canonical retrieval."""
-
-    async def embed(self, query_text: str) -> "SearchEmbeddingResult": ...
-
-
-class SearchEmbeddingResult(BaseModel):
-    """One query vector plus authoritative ranking degradation metadata."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    vector: tuple[float, ...]
-    ranking_mode: Literal["semantic", "lexical"]
-    degraded_reason: str | None = None
-
-
-class SearchCellsBulkhead(Protocol):
-    """Minimal tenant-scoped read bulkhead port."""
-
-    def acquire(self, tenant_id: str) -> AbstractAsyncContextManager[None]: ...
+from .search_cells_contracts import (
+    AuthorizedSearchScope,
+    InvalidSearchRequest,
+    SearchCellsAuthority,
+    SearchCellsAuthorizer,
+    SearchCellsBulkhead,
+    SearchCellsEmbedder,
+    SearchCellsPolicySettings,
+    SearchCellsStorageQuery,
+    SearchCellsStore,
+    SearchEmbeddingResult,
+    SearchPermissionDenied,
+)
 
 
 def project_cell_kind(value: object) -> CellKind:
@@ -231,9 +95,12 @@ class BrainSearchCellsStore:
             "exact" if scope.mode == "exact" else "descendants"
         )
         max_depth = 0 if scope.mode == "exact" else scope.max_depth
+        semantic_ranking = (
+            query.retrieval_strategy == "semantic" and query.ranking_mode == "semantic"
+        )
         results = await self.storage.hybrid_search(
             query_text=query.query_text,
-            query_vec=list(query.query_vector),
+            query_vec=list(query.query_vector) if semantic_ranking else [],
             tenant_id=authorized_scope.tenant_id,
             user_id=authorized_scope.user_id,
             candidate_k=100,
@@ -246,8 +113,8 @@ class BrainSearchCellsStore:
             metadata_filter=_metadata_filter_payload(query.metadata_filter),
             source_key_prefix=query.metadata_filter.source_key_prefix,
             current_only=True,
-            vector_weight=0.8 if query.ranking_mode == "semantic" else 0.0,
-            text_weight=0.2 if query.ranking_mode == "semantic" else 1.0,
+            vector_weight=0.8 if semantic_ranking else 0.0,
+            text_weight=0.2 if semantic_ranking else 1.0,
         )
         current_ids = await self.storage.current_cell_ids(
             tenant_id=authorized_scope.tenant_id,
@@ -398,7 +265,15 @@ class SearchCellsUseCase:
                 summary=SearchCellsSummary(decision="gate_off"),
             )
         async with self.bulkhead.acquire(authority.tenant_id):
-            embedding = await self.embedder.embed(request.query_text)
+            embedding = (
+                SearchEmbeddingResult(
+                    vector=(),
+                    ranking_mode="lexical",
+                    degraded_reason="keyword_strategy",
+                )
+                if request.retrieval_strategy == "keyword"
+                else await self.embedder.embed(request.query_text)
+            )
             cells = await self.store.search_cells(
                 query=SearchCellsStorageQuery(
                     query_text=request.query_text,
@@ -408,6 +283,7 @@ class SearchCellsUseCase:
                     source_types=request.source_types,
                     metadata_filter=request.metadata_filter,
                     limit=request.limit,
+                    retrieval_strategy=request.retrieval_strategy,
                 ),
                 authorized_scope=authorized_scope,
             )

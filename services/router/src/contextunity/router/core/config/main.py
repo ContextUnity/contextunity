@@ -241,6 +241,7 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "CU_ROUTER_PII_ENCRYPTION_TTL_SEC": "privacy.pii_encryption_ttl_seconds",
         "CU_ROUTER_ALLOW_PLAINTEXT_PII": "privacy.allow_plaintext_pii",
         "CU_ROUTER_MEMORY_SYNAPSE_LOOKUP_ENABLED": "memory.synapse_lookup.enabled",
+        "ROUTER_MEMORY_GRAPH_FIRST_RETRIEVAL_ENABLED": "memory.graph_first_retrieval.enabled",
         "CU_ROUTER_MEMORY_SYNAPSE_POST_NODE_RECORDING_ENABLED": (
             "memory.synapse_post_node_recording_enabled"
         ),

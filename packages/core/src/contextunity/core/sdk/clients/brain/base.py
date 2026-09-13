@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, Self, override
 
 from contextunity.core.brain_pb2_grpc import BrainServiceStub
 from contextunity.core.logging import get_contextunit_logger
 
 from .._base import BaseServiceClient
+from .transport import BrainGrpcTransport
 
 if TYPE_CHECKING:
     from typing import TypeAlias
@@ -49,6 +50,8 @@ class BrainClientBase(_BrainBase):
         token: ContextToken | TokenProviderFactory | None = None,
         tenant_id: str | None = None,
         auth_backend: AuthBackend | None = None,
+        *,
+        _transport: BrainGrpcTransport | None = None,
     ) -> None:
         """Initialize the BrainClient base instance.
 
@@ -57,16 +60,38 @@ class BrainClientBase(_BrainBase):
             token: Authentication token or token factory.
             tenant_id: Optional tenant identifier for identity scoping.
             auth_backend: Optional client-owned backend for autonomous service calls.
+            _transport: Optional transport borrowed from a Brain transport owner.
         """
+        if _transport is not None and host is not None and host != _transport.target:
+            raise ValueError("host must match the borrowed Brain transport target")
+
         super().__init__(
-            host=host,
+            host=host or (_transport.target if _transport is not None else None),
             token=token,
             tenant_id=tenant_id,
             auth_backend=auth_backend,
+            _channel_stub=((_transport.channel, _transport.stub) if _transport is not None else None),
         )
         # Expose token directly for backward compatibility —
         # some callers check ``client.token`` (legacy pattern).
         self.token = self._token
+
+    @classmethod
+    def _from_transport(
+        cls: type[Self],
+        transport: BrainGrpcTransport,
+        *,
+        token: ContextToken | TokenProviderFactory | None = None,
+        tenant_id: str | None = None,
+        auth_backend: AuthBackend | None = None,
+    ) -> Self:
+        """Build a token-bound client borrowing a shared Brain transport."""
+        return cls(
+            token=token,
+            tenant_id=tenant_id,
+            auth_backend=auth_backend,
+            _transport=transport,
+        )
 
     @override
     def _get_metadata(self) -> GrpcMetadata:

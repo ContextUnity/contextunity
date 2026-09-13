@@ -7,8 +7,11 @@ import asyncio
 from contextunity.core.exceptions import PlatformServiceError, SecurityError
 from contextunity.core.faults import classify_exception
 from contextunity.core.sdk.conversation import ConversationRecord, conversation_record_to_wire
+from contextunity.core.sdk.types import GraphFirstRetrievalExplanationWire
+from contextunity.core.search_cells import SearchCellsGateOffError, SearchScope
 from contextunity.core.types import JsonDict, is_object_dict
 
+from contextunity.router.core.config import get_core_config
 from contextunity.router.cortex.brain_reads import (
     BrainReadAuthority,
     BrainReadCoalescerFullError,
@@ -26,18 +29,27 @@ from contextunity.router.cortex.types import GraphState
 
 from ..helpers.base import resolve_tenant_and_token
 from ..helpers.contracts import PlatformResult
+from ..helpers.state import get_last_message_text
+from .client import BrainClientProtocol
 from .client import get_brain_client as _get_brain_client
+from .graph_first import retrieve_graph_first_memory
+from .graph_first_runtime import (
+    record_graph_first_execution,
+    record_graph_first_failure,
+    record_graph_first_gate_off,
+)
 from .read_common import (
     cells_to_fact_map,
     emit_memory_injection_failed,
     execution_fields,
-    memory_read_cache_key,
     record_brain_read,
     record_brain_read_failure,
+    record_graph_first_read,
     report_brain_read_outcome,
     run_constraint,
 )
 from .schemas import BrainMemoryReadConfig
+from .transport_pool import get_brain_transport_pool
 
 _DEFAULT_DEPTH: BrainReadDepth = "standard"
 
@@ -53,6 +65,27 @@ async def brain_memory_read_executor(
     if config.user_id is not None and config.user_id != user_id:
         raise SecurityError("brain_memory_read user_id override must match the access token user")
     requested_depth: BrainReadDepth = config.search_depth or _DEFAULT_DEPTH
+    query = ""
+    for query_value in (
+        read_state_input(state, "query"),
+        read_state_input(state, "search_query"),
+        get_last_message_text(state),
+    ):
+        if isinstance(query_value, str) and query_value.strip():
+            query = query_value.strip()
+            break
+    if not query:
+        raise PlatformServiceError(
+            message="Brain memory read requires a non-empty query",
+            service_name="brain",
+        )
+    scope = (
+        SearchScope(mode="tenant")
+        if config.scope_path is None
+        else SearchScope(mode="exact", path=config.scope_path)
+    )
+    graph_first_settings = get_core_config().memory.graph_first_retrieval
+    graph_first_enabled = graph_first_settings.enabled and config.include_facts
     request = MemoryRead(
         authority=BrainReadAuthority.from_token(
             token=access_token,
@@ -60,23 +93,26 @@ async def brain_memory_read_executor(
             visibility_scope=f"user:{user_id}",
         ),
         user_id=user_id,
+        query_text=query,
         include_facts=config.include_facts,
         include_conversation_history=config.include_conversation_history,
         facts_limit=config.facts_limit,
         history_limit=config.last_n,
         scope_path=config.scope_path,
+        scope=scope,
         requested_depth=requested_depth,
         effective_depth=requested_depth,
         run_constraint=run_constraint(state),
+        graph_first_cache_key=(
+            graph_first_settings.model_dump_json() if graph_first_enabled else "disabled"
+        ),
     )
     plane = get_brain_read_control_plane()
     controlled = plane.bulkhead.enabled or plane.coalescer.enabled or plane.policy.enabled
     cache_allowed = not controlled or (plane.coalescer.enabled and not plane.policy.enabled)
-    cache_key = (
-        request_identity(request)
-        if controlled
-        else memory_read_cache_key(tenant_id, user_id, config)
-    )
+    # State carries this cache per run; the key retains the full authority,
+    # run constraint, canonical query, and exact/tenant scope for isolation.
+    cache_key = request_identity(request)
     raw_cache = read_state_input(state, "_memory_read_cache", default={})
     if not is_object_dict(raw_cache) or not raw_cache:
         memory_state = state.get("memory")
@@ -85,7 +121,45 @@ async def brain_memory_read_executor(
             raw_cache = nested if is_object_dict(nested) else {}
     cache = raw_cache if is_object_dict(raw_cache) else {}
     cached = cache.get(cache_key) if cache_allowed else None
+    cached_explanation: GraphFirstRetrievalExplanationWire | None = None
+    if graph_first_enabled and is_object_dict(cached):
+        raw_explanation = cached.get("_graph_first_retrieval_explanation")
+        if is_object_dict(raw_explanation):
+            try:
+                cached_explanation = GraphFirstRetrievalExplanationWire.model_validate(
+                    raw_explanation
+                )
+            except ValueError:
+                cached = None
+        else:
+            cached = None
     if is_object_dict(cached):
+        if graph_first_enabled and cached_explanation is not None:
+            cache_execution = BrainReadExecution(
+                request=request,
+                outcome="cache_hit",
+                degraded=False,
+                queue_wait_ms=0.0,
+                duration_ms=0.0,
+                controlled=controlled,
+            )
+            record_graph_first_read(
+                request,
+                outcome="cache_hit",
+                degraded=False,
+                queue_wait_ms=0,
+                duration_ms=0,
+                retryable=False,
+                explanation=cached_explanation,
+            )
+            response: PlatformResult = {
+                **cached,
+                "cache_hit": True,
+                "_memory_read_cache": cache,
+            }
+            if controlled:
+                response.update(execution_fields(cache_execution))
+            return response
         if controlled:
             execution = BrainReadExecution(
                 request=request,
@@ -104,9 +178,14 @@ async def brain_memory_read_executor(
             }
         return {**cached, "cache_hit": True, "_memory_read_cache": cache}
 
-    client = _get_brain_client(tenant_id, access_token)
+    client: BrainClientProtocol | None = None
 
     async def _operation(concrete: object) -> MemoryResultSet:
+        if client is None:
+            raise PlatformServiceError(
+                message="Memory read started without a Brain client lease",
+                service_name="brain",
+            )
         if not isinstance(concrete, MemoryRead):
             raise PlatformServiceError(
                 message="Memory read received the wrong resolved request type",
@@ -123,13 +202,31 @@ async def brain_memory_read_executor(
                     limit=concrete.history_limit,
                 )
             if concrete.include_facts:
-                cells = await client.query_cells(
+                if graph_first_enabled:
+                    graph_first = await retrieve_graph_first_memory(
+                        client,
+                        tenant_id=tenant_id,
+                        query_text=concrete.query_text,
+                        scope=concrete.scope,
+                        settings=graph_first_settings,
+                        facts_limit=concrete.facts_limit,
+                    )
+                    return MemoryResultSet(
+                        conversation_records=tuple(conversation_records),
+                        facts=graph_first.raw_facts,
+                        engram_markdown=graph_first.markdown,
+                        graph_first_explanation=graph_first.explanation,
+                    )
+                search_result = await client.search_cells(
                     tenant_id=tenant_id,
-                    user_id=user_id,
+                    query_text=concrete.query_text,
+                    scope=concrete.scope,
                     limit=concrete.facts_limit,
-                    scope_path=concrete.scope_path,
                 )
-                facts = cells_to_fact_map(cells)
+                cells = search_result.require_applied()
+                facts = cells_to_fact_map([cell.model_dump(mode="json") for cell in cells])
+        except SearchCellsGateOffError:
+            raise
         except Exception as exc:
             await emit_memory_injection_failed(
                 exc,
@@ -143,9 +240,24 @@ async def brain_memory_read_executor(
         )
 
     try:
-        result, execution = await plane.execute(request, _operation)
+        pool = get_brain_transport_pool()
+        if pool is None:
+            client = _get_brain_client(tenant_id, access_token)
+            result, execution = await plane.execute(request, _operation)
+        else:
+            async with pool.acquire(tenant_id, access_token) as client:
+                result, execution = await plane.execute(request, _operation)
     except (BrainReadQueueFullError, BrainReadCoalescerFullError):
-        if controlled:
+        if graph_first_enabled:
+            await record_graph_first_failure(
+                request=request,
+                state=state,
+                tenant_id=tenant_id,
+                fault_code="brain.read.queue_full",
+                fault_class="infra_fault",
+                outcome="queue_full",
+            )
+        elif controlled:
             fault_ref = await report_brain_read_outcome(
                 tenant_id=tenant_id,
                 query_kind="memory_read",
@@ -161,7 +273,16 @@ async def brain_memory_read_executor(
             )
         raise
     except BrainReadDeadlineExceededError:
-        if controlled:
+        if graph_first_enabled:
+            await record_graph_first_failure(
+                request=request,
+                state=state,
+                tenant_id=tenant_id,
+                fault_code="brain.read.deadline_exceeded",
+                fault_class="infra_fault",
+                outcome="deadline_exceeded",
+            )
+        elif controlled:
             fault_ref = await report_brain_read_outcome(
                 tenant_id=tenant_id,
                 query_kind="memory_read",
@@ -176,10 +297,23 @@ async def brain_memory_read_executor(
                 retryable=True,
             )
         raise
+    except SearchCellsGateOffError:
+        if graph_first_enabled:
+            record_graph_first_gate_off(request)
+        raise
     except (SecurityError, asyncio.CancelledError):
         raise
     except Exception as exc:
-        if controlled:
+        if graph_first_enabled:
+            await record_graph_first_failure(
+                request=request,
+                state=state,
+                tenant_id=tenant_id,
+                fault_code="brain.read.unavailable",
+                fault_class=classify_exception(exc),
+                outcome="brain_unavailable",
+            )
+        elif controlled:
             fault_ref = await report_brain_read_outcome(
                 tenant_id=tenant_id,
                 query_kind="memory_read",
@@ -199,7 +333,21 @@ async def brain_memory_read_executor(
             message="Memory read returned the wrong result contract",
             service_name="brain",
         )
-    if execution.degraded:
+    if graph_first_enabled:
+        explanation = result.graph_first_explanation
+        if explanation is None:
+            raise PlatformServiceError(
+                message="Graph-first memory read omitted its retrieval explanation",
+                service_name="brain",
+            )
+        await record_graph_first_execution(
+            request=request,
+            execution=execution,
+            explanation=explanation,
+            state=state,
+            tenant_id=tenant_id,
+        )
+    elif execution.degraded:
         fault_ref = await report_brain_read_outcome(
             tenant_id=tenant_id,
             query_kind="memory_read",
@@ -220,6 +368,15 @@ async def brain_memory_read_executor(
         "scope_path": config.scope_path,
         "cache_hit": False,
     }
+    if result.engram_markdown:
+        payload["engram_markdown"] = list(result.engram_markdown)
+    if graph_first_enabled and result.graph_first_explanation is not None:
+        payload["_graph_first_retrieval_explanation"] = {
+            "outcome": result.graph_first_explanation.outcome,
+            "source": result.graph_first_explanation.source,
+            "fallback": result.graph_first_explanation.fallback,
+            "matched_ref_count": result.graph_first_explanation.matched_ref_count,
+        }
     if execution.controlled:
         payload.update(execution_fields(execution))
     next_cache = {**cache, cache_key: payload} if cache_allowed else cache

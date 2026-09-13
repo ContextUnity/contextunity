@@ -165,7 +165,7 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
             cursor_params = (after_edge_id,)
         return list(
             db.execute(
-                "SELECT e.edge_id, r.revision_id, r.source_cell_id, r.target_cell_id, "
+                "SELECT e.edge_id, r.revision_id, r.content_hash, r.source_cell_id, r.target_cell_id, "
                 "r.relation, r.weight, r.evidence_refs, r.review, r.origin, "
                 "source_node.id AS source_node_id, "
                 "source_node.cell_kind AS source_node_cell_kind, "
@@ -313,6 +313,7 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
                             {
                                 "edge_id": row["edge_id"],
                                 "revision_id": row["revision_id"],
+                                "content_hash": row["content_hash"],
                                 "source_cell_id": source_id,
                                 "target_cell_id": target_id,
                                 "relation": row["relation"],

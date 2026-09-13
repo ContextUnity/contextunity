@@ -40,6 +40,7 @@ def encode_search_cells_request(request: SearchCellsRequest) -> ContextUnitPaylo
         "source_types": list(request.source_types),
         "metadata_filter": metadata_filter,
         "limit": request.limit,
+        "retrieval_strategy": request.retrieval_strategy,
     }
 
 

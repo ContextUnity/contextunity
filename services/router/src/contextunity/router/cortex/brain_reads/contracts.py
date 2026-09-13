@@ -14,6 +14,7 @@ from contextunity.core.sdk.types import (
     BrainReadDepth,
     BrainReadExecutionOutcome,
     BrainReadKind,
+    GraphFirstRetrievalExplanationWire,
 )
 from contextunity.core.search_cells import SearchCellsResult, SearchScope
 from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBound
@@ -109,14 +110,17 @@ class CellSearchRead:
 class MemoryRead:
     authority: BrainReadAuthority
     user_id: str
+    query_text: str
     include_facts: bool
     include_conversation_history: bool
     facts_limit: int
     history_limit: int
     scope_path: str | None
+    scope: SearchScope
     requested_depth: BrainReadDepth
     effective_depth: BrainReadDepth
     run_constraint: str
+    graph_first_cache_key: str = "disabled"
     request_schema_version: str = "contextunity.brain-read.memory/v1"
 
 
@@ -143,6 +147,8 @@ BrainReadRequest: TypeAlias = CellSearchRead | MemoryRead | SynapseRead
 class MemoryResultSet:
     conversation_records: tuple[ConversationRecord, ...]
     facts: JsonDict
+    engram_markdown: tuple[str, ...] = ()
+    graph_first_explanation: GraphFirstRetrievalExplanationWire | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,11 +202,14 @@ def request_identity(request: BrainReadRequest) -> str:
     elif isinstance(request, MemoryRead):
         common.update(
             user_id=request.user_id,
+            query_text=request.query_text,
             include_facts=request.include_facts,
             include_conversation_history=request.include_conversation_history,
             facts_limit=request.facts_limit,
             history_limit=request.history_limit,
             scope_path=request.scope_path,
+            scope=request.scope.model_dump(mode="json"),
+            graph_first_cache_key=request.graph_first_cache_key,
         )
     else:
         common.update(

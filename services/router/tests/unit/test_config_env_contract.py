@@ -55,6 +55,34 @@ def test_router_synapse_lookup_rollout_flag_defaults_off_and_env_enables(
     assert get_core_config().memory.synapse_lookup.enabled is True
 
 
+def test_graph_first_retrieval_c0_gate_has_closed_defaults_and_one_env_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    defaults = get_core_config().memory.graph_first_retrieval
+    assert defaults.enabled is False
+    assert defaults.max_cells == 50
+    assert defaults.max_engrams == 5
+    assert defaults.max_graph_hops == 3
+    assert defaults.vector_fallback_limit == 20
+    assert defaults.rrf_enabled is False
+    assert defaults.rrf_k == 60
+
+    reset_core_config()
+    monkeypatch.setenv("ROUTER_MEMORY_GRAPH_FIRST_RETRIEVAL_ENABLED", "true")
+    monkeypatch.setenv("CU_ROUTER_MEMORY_GRAPH_FIRST_RETRIEVAL_ENABLED", "false")
+    monkeypatch.setenv("ROUTER_MEMORY_GRAPH_FIRST_RETRIEVAL_MAX_CELLS", "1")
+    enabled = get_core_config().memory.graph_first_retrieval
+    assert enabled.enabled is True
+    assert enabled.max_cells == 50
+
+    with pytest.raises(ValidationError, match="unexpected"):
+        _ = RouterConfig.model_validate({"memory": {"graph_first_retrieval": {"unexpected": True}}})
+    with pytest.raises(ValidationError):
+        _ = RouterConfig.model_validate(
+            {"memory": {"graph_first_retrieval": {"max_graph_hops": 6}}}
+        )
+
+
 def test_brain_read_controls_default_off_and_env_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
     controls = get_core_config().memory.brain_reads
     assert controls.bulkhead.enabled is False

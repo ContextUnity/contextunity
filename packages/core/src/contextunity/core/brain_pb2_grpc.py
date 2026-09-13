@@ -92,6 +92,12 @@ class BrainServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
+        self.RetrieveContext = channel.unary_unary(
+            "/contextunity.brain.BrainService/RetrieveContext",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
         self.GetCell = channel.unary_unary(
             "/contextunity.brain.BrainService/GetCell",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
@@ -124,6 +130,12 @@ class BrainServiceStub(object):
         )
         self.QueryEngrams = channel.unary_stream(
             "/contextunity.brain.BrainService/QueryEngrams",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
+        self.ResolveEngramsByEvidenceRefs = channel.unary_unary(
+            "/contextunity.brain.BrainService/ResolveEngramsByEvidenceRefs",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
@@ -498,6 +510,12 @@ class BrainServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def RetrieveContext(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
     def GetCell(self, request, context):
         """Get one BrainCell by id.
         Request payload: {tenant_id?, cell_id}
@@ -540,6 +558,14 @@ class BrainServiceServicer(object):
 
     def QueryEngrams(self, request, context):
         """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
+    def ResolveEngramsByEvidenceRefs(self, request, context):
+        """Bounded exact evidence-reference reverse resolution. Tenant authority is
+        derived exclusively from verified ContextToken metadata.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
@@ -1004,6 +1030,11 @@ def add_BrainServiceServicer_to_server(servicer, server):
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
+        "RetrieveContext": grpc.unary_unary_rpc_method_handler(
+            servicer.RetrieveContext,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
         "GetCell": grpc.unary_unary_rpc_method_handler(
             servicer.GetCell,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
@@ -1031,6 +1062,11 @@ def add_BrainServiceServicer_to_server(servicer, server):
         ),
         "QueryEngrams": grpc.unary_stream_rpc_method_handler(
             servicer.QueryEngrams,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "ResolveEngramsByEvidenceRefs": grpc.unary_unary_rpc_method_handler(
+            servicer.ResolveEngramsByEvidenceRefs,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -1510,6 +1546,36 @@ class BrainService(object):
         )
 
     @staticmethod
+    def RetrieveContext(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.brain.BrainService/RetrieveContext",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
     def GetCell(
         request,
         target,
@@ -1676,6 +1742,36 @@ class BrainService(object):
             request,
             target,
             "/contextunity.brain.BrainService/QueryEngrams",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def ResolveEngramsByEvidenceRefs(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.brain.BrainService/ResolveEngramsByEvidenceRefs",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,

@@ -85,7 +85,7 @@ class PostgresCellEdgeTraversalLayer(PostgresCellEdgeReviseLayer):
                     rows = await fetch_all(
                         conn,
                         f"""
-                        SELECT e.edge_id, r.revision_id, r.source_cell_id, r.target_cell_id,
+                        SELECT e.edge_id, r.revision_id, r.content_hash, r.source_cell_id, r.target_cell_id,
                                r.relation, r.weight, r.evidence_refs, r.review, r.origin
                         FROM cell_edges e
                         JOIN cell_edge_revisions r

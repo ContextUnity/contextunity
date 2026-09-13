@@ -12,8 +12,9 @@ from contextunity.core.sdk.execution_trace_artifacts import (
     ExecutionTraceArtifactRef,
 )
 from contextunity.core.sdk.responses import TraceFinalizationReceipt
-from contextunity.core.sdk.types import TerminalTraceWire
+from contextunity.core.sdk.types import GraphFirstRetrievalExplanationWire, TerminalTraceWire
 
+from contextunity.router.cortex.brain_reads.graph_first_evidence import GraphFirstBrainReadEvidence
 from contextunity.router.modules.models.agentic_guidance import (
     AgenticGuidancePolicy,
     default_agentic_guidance_release,
@@ -283,6 +284,54 @@ def test_terminal_wire_contains_bounded_brain_read_evidence() -> None:
             "duration_ms": 9,
             "retryable": True,
             "fault_ref": str(fault_id),
+        }
+    ]
+
+
+def test_terminal_wire_maps_closed_graph_first_evidence_to_v7() -> None:
+    evidence = GraphFirstBrainReadEvidence(
+        query_kind="graph_first",
+        requested_depth="standard",
+        effective_depth="standard",
+        outcome="no_evidence",
+        degraded=False,
+        queue_wait_ms=0,
+        duration_ms=3,
+        retryable=False,
+        retrieval_explanation=GraphFirstRetrievalExplanationWire(
+            outcome="no_evidence",
+            source="graph_then_vector",
+            fallback="vector_once",
+            matched_ref_count=0,
+        ),
+    )
+    snapshot = replace(
+        _terminal(),
+        control_evidence=replace(_control_snapshot(), brain_reads=(evidence,)),
+    )
+
+    wire = terminal_trace_wire(snapshot, agent_id="agent-1", session_id=None, user_id="user-1")
+
+    assert wire["schema_version"] == "contextunity.execution-trace/v7"
+    control_evidence = wire.get("control_evidence")
+    assert control_evidence is not None
+    assert control_evidence["brain_reads"] == [
+        {
+            "query_kind": "graph_first",
+            "requested_depth": "standard",
+            "effective_depth": "standard",
+            "outcome": "no_evidence",
+            "degraded": False,
+            "queue_wait_ms": 0,
+            "duration_ms": 3,
+            "retryable": False,
+            "fault_ref": None,
+            "retrieval_explanation": {
+                "outcome": "no_evidence",
+                "source": "graph_then_vector",
+                "fallback": "vector_once",
+                "matched_ref_count": 0,
+            },
         }
     ]
 

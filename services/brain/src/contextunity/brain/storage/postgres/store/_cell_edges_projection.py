@@ -131,6 +131,7 @@ class PostgresCellEdgeProjectionLayer(PostgresStoreBase, ABC):
                 {
                     "edge_id": row["edge_id"],
                     "revision_id": row["revision_id"],
+                    "content_hash": row["content_hash"],
                     "source_cell_id": str(row["source_cell_id"]),
                     "target_cell_id": str(row["target_cell_id"]),
                     "relation": row["relation"],

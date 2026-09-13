@@ -87,6 +87,11 @@ def scope_allows_provenance(scope: SearchScope, provenance: EngramProvenanceRece
     return _scope_allows(scope, provenance.scope.path)
 
 
+def scope_allows_scope_path(scope: SearchScope, scope_path: str | None) -> bool:
+    """Apply the canonical read scope to one already-authoritative effective path."""
+    return _scope_allows(scope, scope_path)
+
+
 def replacement_is_nonexpanding(
     previous: EngramProvenanceReceipt, candidate: EngramProvenanceReceipt
 ) -> bool:
@@ -157,5 +162,6 @@ __all__ = (
     "provenance_from_dependencies",
     "replacement_is_nonexpanding",
     "scope_allows_dependencies",
+    "scope_allows_scope_path",
     "scope_allows_provenance",
 )

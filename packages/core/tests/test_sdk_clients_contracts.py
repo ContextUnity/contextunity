@@ -459,6 +459,7 @@ async def test_brain_client_search_cells_encodes_provenance_and_decodes_stream(
         "source_types": ["docs"],
         "metadata_filter": {},
         "limit": 1.0,
+        "retrieval_strategy": "semantic",
     }
     assert trace.provenance_by_rpc["SearchCells"] == ["sdk:brain_client:search_cells"]
     assert tuple(cell.id for cell in result.require_applied()) == ("cell-1",)

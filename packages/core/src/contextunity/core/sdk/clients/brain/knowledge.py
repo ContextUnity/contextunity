@@ -32,6 +32,12 @@ from contextunity.core.cell_source import (
     encode_cell_source_command,
     encode_delete_cell_source_command,
 )
+from contextunity.core.context_retrieval import (
+    RetrieveContextRequest,
+    RetrieveContextResult,
+    decode_retrieve_context_result,
+    encode_retrieve_context_request,
+)
 from contextunity.core.grpc_client_errors import wrap_client_error
 from contextunity.core.parsing import json_dumps
 from contextunity.core.sdk.clients.brain.search_cells import (
@@ -42,6 +48,7 @@ from contextunity.core.sdk.payload import copy_wire_payload
 from contextunity.core.search_cells import (
     CellKind,
     CellVisibility,
+    RetrievalStrategy,
     SearchCellsMetadataFilter,
     SearchCellsRequest,
     SearchCellsResult,
@@ -60,6 +67,16 @@ else:
 class KnowledgeMixin(_MixinBase):
     """Mixin with core knowledge operations via gRPC."""
 
+    async def retrieve_context(self, request: RetrieveContextRequest) -> RetrieveContextResult:
+        """Retrieve bounded graph-first context through Brain's unary contract."""
+        unit = ContextUnit(
+            payload=encode_retrieve_context_request(request),
+            provenance=["sdk:brain_client:retrieve_context"],
+        )
+        with wrap_client_error("Brain", "RetrieveContext"):
+            response = await self._stub.RetrieveContext(unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata())
+        return decode_retrieve_context_result(ContextUnit.from_protobuf(response).payload)
+
     async def search_cells(
         self,
         *,
@@ -70,6 +87,7 @@ class KnowledgeMixin(_MixinBase):
         source_types: tuple[str, ...] = (),
         metadata_filter: SearchCellsMetadataFilter | None = None,
         limit: int = 10,
+        retrieval_strategy: RetrievalStrategy = "semantic",
     ) -> SearchCellsResult:
         """Run the sole canonical SearchCells RPC and validate its full stream."""
         request = SearchCellsRequest(
@@ -80,6 +98,7 @@ class KnowledgeMixin(_MixinBase):
             source_types=source_types,
             metadata_filter=metadata_filter or SearchCellsMetadataFilter(),
             limit=limit,
+            retrieval_strategy=retrieval_strategy,
         )
         unit = ContextUnit(
             payload=encode_search_cells_request(request),

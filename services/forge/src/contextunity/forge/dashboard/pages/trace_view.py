@@ -5,7 +5,6 @@ No Django, no Redis, no settings — pure dict transforms.
 
 from __future__ import annotations
 
-import ast
 import json
 from collections.abc import Mapping
 
@@ -28,6 +27,20 @@ from contextunity.forge.dashboard.filters import json_script_payload
 from contextunity.forge.data.prompt_owner_client import PromptLookupResult
 
 from .cost import estimate_trace_cost
+from .trace_execution import (
+    enrich_steps,
+    format_step_json_fields,
+    graph_flow_for_steps,
+    is_execution_trace_schema,
+    project_v7_graph_first_reads,
+    provenance_has_pii,
+    step_token_total,
+    walk_flow,
+)
+
+_format_step_json_fields = format_step_json_fields
+_prov_pii = provenance_has_pii
+_step_token_total = step_token_total
 
 __all__ = [
     "_prov_pii",
@@ -39,178 +52,6 @@ __all__ = [
 ]
 
 logger = get_contextunit_logger(__name__)
-
-
-# ---------------------------------------------------------------------------
-# Pure helpers (ported verbatim)
-# ---------------------------------------------------------------------------
-
-
-def _prov_pii(prov_entry: str) -> bool:
-    return (
-        prov_entry.startswith("pii:")
-        or prov_entry == "privacy:pii_applied"
-        or prov_entry.startswith("privacy:pii")
-    )
-
-
-def _format_step_json_fields(step: JsonDict) -> None:
-    for key in ("args_json", "result_json"):
-        val_str = as_str(step.get(key))
-        if not val_str:
-            continue
-        try:
-            val = json.loads(val_str)
-            step[key] = json.dumps(val, indent=2, ensure_ascii=False)
-        except Exception:
-            try:
-                val = ast.literal_eval(val_str)
-                step[key] = json.dumps(val, indent=2, ensure_ascii=False)
-            except Exception:
-                pass
-
-
-def _step_token_total(step: JsonDict) -> int:
-    in_tok = as_int(step.get("tokens_in"))
-    out_tok = as_int(step.get("tokens_out"))
-    tok_val = step.get("tokens")
-    if in_tok or out_tok:
-        return in_tok + out_tok
-    if isinstance(tok_val, dict):
-        tok_dict = as_json_dict(tok_val)
-        return sum(as_int(v) for v in tok_dict.values())
-    return as_int(tok_val)
-
-
-def enrich_steps(
-    steps: list[JsonDict],
-    trace: JsonDict,
-    prompt_versions: dict[str, list[str]],
-    *,
-    estimate_missing_cost: bool = True,
-) -> tuple[int, int, float]:
-    """Calculate totals and inject visual helper properties into steps."""
-    total_steps = 0
-    agg_tokens = 0
-    agg_usd = 0.0
-    model_key = as_str(trace.get("model_key"))
-    for step in steps:
-        step.setdefault("tool", as_str(step.get("node")) or as_str(step.get("name")))
-        step["display_name"] = (
-            as_str(step.get("tool"))
-            or as_str(step.get("node"))
-            or as_str(step.get("name"))
-            or as_str(step.get("type"))
-            or "Unknown"
-        )
-        if as_str(step.get("type")) == "assistant":
-            step_tool = as_str(step.get("tool"))
-            tool_versions = prompt_versions.get(step_tool)
-            if step_tool and tool_versions:
-                step["prompt_version"] = tool_versions.pop(0)
-        _format_step_json_fields(step)
-        tot_tok = _step_token_total(step)
-        step["tokens"] = tot_tok
-        step_usd = as_float(step.get("cost_usd"))
-        if estimate_missing_cost and step_usd == 0.0 and tot_tok > 0 and not step.get("is_group"):
-            step_usd = estimate_trace_cost(
-                {
-                    "token_usage": {
-                        "input_tokens": as_int(step.get("tokens_in")),
-                        "output_tokens": as_int(step.get("tokens_out")),
-                    },
-                    "metadata": {"model_key": as_str(step.get("tool")) or model_key},
-                }
-            )
-            step["cost_usd"] = step_usd
-        step_agg_tokens = tot_tok
-        step_agg_usd = step_usd
-        step_count = 0 if step.get("ignore") else 1
-        preset_cum = as_int(step.get("cumulative_tokens")) if step.get("is_group") else 0
-        children = as_json_dict_list(step.get("children"))
-        if children:
-            child_count, child_tokens, child_usd = enrich_steps(
-                children,
-                trace,
-                prompt_versions,
-                estimate_missing_cost=estimate_missing_cost,
-            )
-            if step.get("is_group"):
-                step_count += child_count - 1
-            else:
-                step_count += child_count
-            step_agg_tokens = max(step_agg_tokens, child_tokens, preset_cum)
-            step_agg_usd = max(step_agg_usd, child_usd)
-        elif preset_cum:
-            step_agg_tokens = max(step_agg_tokens, preset_cum)
-        if step.get("is_group"):
-            step["cumulative_tokens"] = max(step_agg_tokens, preset_cum)
-            step["cumulative_usd"] = max(
-                as_float(step.get("cumulative_usd")),
-                step_agg_usd,
-            )
-        total_steps += step_count
-        agg_tokens += step_agg_tokens
-        agg_usd += step_agg_usd
-    return total_steps, agg_tokens, agg_usd
-
-
-def walk_flow(steps: list[JsonDict], messages_flow: list[JsonDict]) -> None:
-    """Recursively walk the exec tree to reconstruct conversation messages."""
-    for step in steps:
-        if step.get("is_group"):
-            children = as_json_dict_list(step.get("children"))
-            if children:
-                walk_flow(children, messages_flow)
-            continue
-        step_type = as_str(step.get("type"))
-        if step_type == "system":
-            messages_flow.append(
-                {
-                    "role": "system",
-                    "label": "System Context",
-                    "content": as_str(step.get("args_json")),
-                    "icon": "🔧",
-                }
-            )
-        elif step_type == "user":
-            messages_flow.append(
-                {
-                    "role": "user",
-                    "label": "User msg / Task",
-                    "content": as_str(step.get("args_json")),
-                }
-            )
-        elif step_type == "tool_call":
-            tool_name = as_str(step.get("tool"), default="tool")
-            messages_flow.append(
-                {
-                    "role": "assistant",
-                    "label": f"Tool Call: {tool_name}",
-                    "content": as_str(step.get("args_json")),
-                }
-            )
-            if step.get("has_result"):
-                res = as_str(step.get("result_json"))
-                messages_flow.append(
-                    {
-                        "label": f"Tool Result: {tool_name}",
-                        "content": res if len(res) < 10000 else res[:10000] + "...",
-                    }
-                )
-        elif step_type == "assistant":
-            messages_flow.append(
-                {
-                    "role": "assistant",
-                    "label": "Assistant Response",
-                    "content": as_str(step.get("args_json")),
-                }
-            )
-
-
-# ---------------------------------------------------------------------------
-# Main context builder (replaces Django's trace_detail() body)
-# ---------------------------------------------------------------------------
 
 
 def build_trace_detail_context(
@@ -260,14 +101,9 @@ def build_trace_detail_context(
         tu = as_json_dict(trace.get("token_usage"))
 
         trace_schema_version = as_str(trace.get("trace_schema_version"), default="legacy_v0")
-        is_execution_trace = trace_schema_version in {
-            "contextunity.execution-trace/v1",
-            "contextunity.execution-trace/v2",
-            "contextunity.execution-trace/v3",
-            "contextunity.execution-trace/v4",
-            "contextunity.execution-trace/v5",
-            "contextunity.execution-trace/v6",
-        }
+        is_execution_trace = is_execution_trace_schema(trace_schema_version)
+        if trace_schema_version == "contextunity.execution-trace/v7":
+            project_v7_graph_first_reads(trace)
         if is_execution_trace:
             cost_usd = as_int(tu.get("cost_micros")) / 1_000_000
         else:
@@ -435,6 +271,8 @@ def build_trace_detail_context(
         trace["raw_metadata"] = (
             {} if is_execution_trace else {k: v for k, v in meta.items() if k not in shown_keys}
         )
+        if trace_schema_version == "contextunity.execution-trace/v7":
+            trace["metadata"] = {}
 
         # messages_flow
         messages_flow: list[JsonDict] = []
@@ -509,22 +347,8 @@ def build_trace_detail_context(
         messages_flow_json = json_script_payload(messages_flow)
 
         # graph_info — derive tool flow from nested steps when journey_steps empty
-        graph_flow: list[str] = []
-        seen_tools: set[str] = set()
-
-        def _collect_graph_flow(steps: list[JsonDict]) -> None:
-            for step in steps:
-                tool = as_str(step.get("tool"))
-                stype = as_str(step.get("type"))
-                if tool and stype in ("tool", "tool_call", "assistant") and tool not in seen_tools:
-                    seen_tools.add(tool)
-                    graph_flow.append(tool)
-                children = as_json_dict_list(step.get("children"))
-                if children:
-                    _collect_graph_flow(children)
-
         flow_source = journey_steps or as_json_dict_list(trace.get("nested_steps"))
-        _collect_graph_flow(flow_source)
+        graph_flow = graph_flow_for_steps(flow_source)
 
         graph_info: dict[str, object] = {
             "name": as_str(trace.get("graph_name"), default="—"),

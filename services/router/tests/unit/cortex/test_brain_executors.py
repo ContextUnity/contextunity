@@ -36,30 +36,23 @@ from contextunity.core.search_cells import (
 )
 from contextunity.core.tokens import ContextToken
 from contextunity.core.types import ContextUnitPayload, JsonDict
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 
 from contextunity.router.cortex.compiler.platform_tools.brain.client import BrainClientProtocol
 from contextunity.router.cortex.compiler.platform_tools.brain.executors import (
     brain_get_engram_executor,
     brain_memory_read_executor,
-    brain_memory_write_executor,
     brain_search_executor,
-    brain_traverse_cell_graph_executor,
-    brain_upsert_executor,
 )
 from contextunity.router.cortex.compiler.platform_tools.brain.schemas import (
     BrainGetEngramConfig,
     BrainMemoryReadConfig,
-    BrainMemoryWriteConfig,
     BrainSearchConfig,
-    BrainTraverseCellGraphConfig,
-    BrainUpsertConfig,
 )
 from contextunity.router.cortex.types import GraphState
 
 from .brain_executor_protocol_support import BrainSdkProtocolDefaults
 from .engram_view_executor_test_support import engram_record
-from .memory.auto_extract_runtime_test_support import RecordingAutoExtractRuntime
 
 
 @dataclass(frozen=True)
@@ -133,6 +126,7 @@ class BrainSdkBoundaryDouble(BrainSdkProtocolDefaults, BrainClientProtocol):
         self.conversation_records: list[ConversationRecord] = []
         self.fact_cells: list[ContextUnitPayload] = []
         self.search_error: ConnectionError | None = None
+        self.search_gate_off = False
 
     async def search_cells(
         self,
@@ -148,6 +142,11 @@ class BrainSdkBoundaryDouble(BrainSdkProtocolDefaults, BrainClientProtocol):
         self.search_calls.append(SearchCall(tenant_id, query_text, scope, source_types, limit))
         if self.search_error is not None:
             raise self.search_error
+        if self.search_gate_off:
+            return SearchCellsResult(
+                cells=(),
+                summary=SearchCellsSummary(decision="gate_off"),
+            )
         return SearchCellsResult(
             cells=tuple(self.documents[:limit]),
             summary=SearchCellsSummary(decision="applied", effective_scope=scope),
@@ -269,6 +268,18 @@ def _conversation_record() -> ConversationRecord:
     )
 
 
+def _fact_cell(*, key: str, value: str) -> SearchCell:
+    return SearchCell(
+        id=f"fact-{key}",
+        tenant_id="acme",
+        cell_kind="fact",
+        content="unprojected BrainCell content",
+        score=1.0,
+        source_type="memory",
+        metadata={"fact_key": key, "fact_value": value},
+    )
+
+
 # ── Fixtures ──────────────────────────────────────────────────────────────
 
 
@@ -325,6 +336,26 @@ def _state_with_token(
         "_raw_output": "",
         "dynamic": dynamic or {},
     }
+
+
+def state_with_token(
+    *,
+    user_id: str | None = "user-1",
+    tenant_id: str = "acme",
+    dynamic: dict[str, object] | None = None,
+    messages: list[BaseMessage] | None = None,
+    final_output: dict[str, object] | None = None,
+    session_id: str = "",
+) -> GraphState:
+    """Build the shared public state fixture for executor behavior modules."""
+    return _state_with_token(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        dynamic=dynamic,
+        messages=messages,
+        final_output=final_output,
+        session_id=session_id,
+    )
 
 
 # ── Tests: brain_get_engram ──────────────────────────────────────────────
@@ -453,12 +484,8 @@ class TestBrainMemoryReadExecutor:
     @pytest.mark.asyncio
     async def test_reads_conversation_records_and_facts(self, fake_brain: BrainSdkBoundaryDouble):
         fake_brain.conversation_records = [_conversation_record()]
-        fake_brain.fact_cells = [
-            {
-                "metadata": {"fact_key": "name", "fact_value": "Alice"},
-            }
-        ]
-        state = _state_with_token()
+        fake_brain.documents = [_fact_cell(key="name", value="Alice")]
+        state = _state_with_token(dynamic={"query": "What is the user's name?"})
         result = await brain_memory_read_executor(state, BrainMemoryReadConfig())
         assert result["conversation_records"] == [
             conversation_record_to_wire(_conversation_record())
@@ -468,27 +495,17 @@ class TestBrainMemoryReadExecutor:
 
     @pytest.mark.asyncio
     async def test_reads_auto_extract_fact_cells(self, fake_brain: BrainSdkBoundaryDouble):
-        fake_brain.fact_cells = [
-            {
-                "id": "cell-1",
-                "cell_kind": "fact",
-                "content": "User prefers concise answers",
-                "metadata": {
-                    "fact_key": "sha256:abc",
-                    "fact_value": "User prefers concise answers",
-                },
-            }
-        ]
-        state = _state_with_token()
+        fake_brain.documents = [_fact_cell(key="sha256:abc", value="User prefers concise answers")]
+        state = _state_with_token(dynamic={"query": "How should I answer?"})
         result = await brain_memory_read_executor(state, BrainMemoryReadConfig())
         assert result["facts"] == {"sha256:abc": "User prefers concise answers"}
 
     @pytest.mark.asyncio
     async def test_facts_limit_propagated(self, fake_brain: BrainSdkBoundaryDouble):
-        state = _state_with_token()
+        state = _state_with_token(dynamic={"query": "limit facts"})
         await brain_memory_read_executor(state, BrainMemoryReadConfig(facts_limit=12))
-        assert fake_brain.query_cells_calls[0].limit == 12
-        assert fake_brain.query_cells_calls[0].cell_kind is None
+        assert fake_brain.search_calls[0].limit == 12
+        assert fake_brain.query_cells_calls == []
 
     @pytest.mark.asyncio
     async def test_rejects_token_without_user_id(self, fake_brain: BrainSdkBoundaryDouble):
@@ -504,24 +521,88 @@ class TestBrainMemoryReadExecutor:
 
     @pytest.mark.asyncio
     async def test_limit_propagated(self, fake_brain: BrainSdkBoundaryDouble):
-        state = _state_with_token()
+        state = _state_with_token(dynamic={"query": "recent history"})
         await brain_memory_read_executor(state, BrainMemoryReadConfig(last_n=3))
         assert fake_brain.query_conversation_history_calls[0].limit == 3
 
     @pytest.mark.asyncio
-    async def test_scope_path_propagated_to_query_cells(self, fake_brain: BrainSdkBoundaryDouble):
-        state = _state_with_token()
+    async def test_scope_path_propagated_to_search_cells_without_query_cells(
+        self, fake_brain: BrainSdkBoundaryDouble
+    ):
+        state = _state_with_token(dynamic={"query": "scoped facts"})
         await brain_memory_read_executor(
             state, BrainMemoryReadConfig(scope_path="acme.session", search_depth="standard")
         )
-        assert fake_brain.query_cells_calls[0].scope_path == "acme.session"
+        assert fake_brain.search_calls[0].scope == SearchScope(mode="exact", path="acme.session")
+        assert fake_brain.query_cells_calls == []
+
+    @pytest.mark.parametrize(
+        ("dynamic", "messages", "expected_query"),
+        [
+            pytest.param(
+                {"query": "primary query", "search_query": "secondary query"},
+                [],
+                "primary query",
+                id="query",
+            ),
+            pytest.param(
+                {"search_query": "secondary query"},
+                [],
+                "secondary query",
+                id="search-query",
+            ),
+            pytest.param(
+                {}, [HumanMessage(content="message query")], "message query", id="message"
+            ),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_resolves_canonical_memory_query_before_searching_cells(
+        self,
+        fake_brain: BrainSdkBoundaryDouble,
+        dynamic: dict[str, object],
+        messages: list[BaseMessage],
+        expected_query: str,
+    ) -> None:
+        await brain_memory_read_executor(
+            _state_with_token(dynamic=dynamic, messages=messages), BrainMemoryReadConfig()
+        )
+        assert fake_brain.search_calls[0].query_text == expected_query
+        assert fake_brain.search_calls[0].scope == SearchScope(mode="tenant")
+        assert fake_brain.query_cells_calls == []
+
+    @pytest.mark.asyncio
+    async def test_rejects_blank_memory_query_before_brain_io(
+        self, fake_brain: BrainSdkBoundaryDouble
+    ) -> None:
+        with pytest.raises(PlatformServiceError, match="non-empty query"):
+            await brain_memory_read_executor(
+                _state_with_token(dynamic={"query": "   ", "search_query": "\t"}),
+                BrainMemoryReadConfig(),
+            )
+        assert fake_brain.search_calls == []
+        assert fake_brain.query_cells_calls == []
+
+    @pytest.mark.asyncio
+    async def test_gate_off_memory_search_raises_without_legacy_cell_read(
+        self, fake_brain: BrainSdkBoundaryDouble
+    ) -> None:
+        from contextunity.core.search_cells import SearchCellsGateOffError
+
+        fake_brain.search_gate_off = True
+        with pytest.raises(SearchCellsGateOffError):
+            await brain_memory_read_executor(
+                _state_with_token(dynamic={"query": "gate off"}), BrainMemoryReadConfig()
+            )
+        assert len(fake_brain.search_calls) == 1
+        assert fake_brain.query_cells_calls == []
 
     @pytest.mark.asyncio
     async def test_identical_read_hits_per_run_cache(self, fake_brain: BrainSdkBoundaryDouble):
         """Phase 3 M04: second identical brain_memory_read in a run is cache-hit."""
         fake_brain.conversation_records = [_conversation_record()]
-        fake_brain.fact_cells = [{"metadata": {"fact_key": "name", "fact_value": "Alice"}}]
-        state = _state_with_token()
+        fake_brain.documents = [_fact_cell(key="name", value="Alice")]
+        state = _state_with_token(dynamic={"query": "cached facts"})
         cfg = BrainMemoryReadConfig(search_depth="standard")
         first = await brain_memory_read_executor(state, cfg)
         # _memory_load uses state_output_key="memory", so the next read sees
@@ -532,7 +613,39 @@ class TestBrainMemoryReadExecutor:
         assert second["cache_hit"] is True
         assert second["facts"] == first["facts"]
         assert len(fake_brain.query_conversation_history_calls) == 1
-        assert len(fake_brain.query_cells_calls) == 1
+        assert len(fake_brain.search_calls) == 1
+        assert fake_brain.query_cells_calls == []
+
+    @pytest.mark.asyncio
+    async def test_memory_cache_identity_includes_canonical_query_and_scope(
+        self, fake_brain: BrainSdkBoundaryDouble
+    ) -> None:
+        state = _state_with_token(dynamic={"query": "first facts"})
+        config = BrainMemoryReadConfig()
+        first = await brain_memory_read_executor(state, config)
+        state["memory"] = first
+        state["dynamic"] = {"query": "second facts"}
+
+        second = await brain_memory_read_executor(state, config)
+        state["memory"] = second
+        state["dynamic"] = {"query": "first facts"}
+        third = await brain_memory_read_executor(
+            state, BrainMemoryReadConfig(scope_path="acme.session")
+        )
+
+        assert first["cache_hit"] is False
+        assert second["cache_hit"] is False
+        assert third["cache_hit"] is False
+        assert [call.query_text for call in fake_brain.search_calls] == [
+            "first facts",
+            "second facts",
+            "first facts",
+        ]
+        assert [call.scope for call in fake_brain.search_calls] == [
+            SearchScope(mode="tenant"),
+            SearchScope(mode="tenant"),
+            SearchScope(mode="exact", path="acme.session"),
+        ]
 
     def test_memory_read_cache_key_is_separator_safe(self):
         """Cache keys must not collide when values contain '|' or stringify oddly."""
@@ -560,178 +673,6 @@ class TestBrainMemoryReadExecutor:
         parsed = json.loads(key_a)
         assert isinstance(parsed, list)
         assert "acme|session" in parsed
-
-
-# ── Tests: brain_memory_write ────────────────────────────────────────────
-
-
-@pytest.mark.usefixtures("public_brain_sdk")
-class TestBrainMemoryWriteExecutor:
-    @pytest.mark.asyncio
-    async def test_writes_conversation_record_from_final_output(
-        self, fake_brain: BrainSdkBoundaryDouble
-    ):
-        state = _state_with_token(final_output={"content": "important discovery"})
-        result = await brain_memory_write_executor(state, BrainMemoryWriteConfig())
-        assert result["success"] is True
-        assert result["conversation_record_id"] == str(
-            fake_brain.append_conversation_record_calls[0].record_id
-        )
-        assert "important discovery" in fake_brain.append_conversation_record_calls[0].content
-
-    @pytest.mark.asyncio
-    async def test_writes_conversation_record_from_messages_fallback(
-        self, fake_brain: BrainSdkBoundaryDouble
-    ):
-        state = _state_with_token(
-            messages=[AIMessage(content="response text")],
-        )
-        await brain_memory_write_executor(state, BrainMemoryWriteConfig())
-        assert "response text" in fake_brain.append_conversation_record_calls[0].content
-
-    @pytest.mark.asyncio
-    async def test_rejects_token_without_user_id(self, fake_brain: BrainSdkBoundaryDouble):
-        state = _state_with_token(user_id=None)
-        with pytest.raises(SecurityError, match="user-bound"):
-            await brain_memory_write_executor(state, BrainMemoryWriteConfig())
-
-    @pytest.mark.asyncio
-    async def test_rejects_cross_user_config_override(self, fake_brain: BrainSdkBoundaryDouble):
-        state = _state_with_token(user_id="user-1")
-        with pytest.raises(SecurityError, match="must match"):
-            await brain_memory_write_executor(state, BrainMemoryWriteConfig(user_id="user-2"))
-
-    @pytest.mark.asyncio
-    async def test_session_id_propagated(self, fake_brain: BrainSdkBoundaryDouble):
-        state = _state_with_token(session_id="sess-42")
-        await brain_memory_write_executor(state, BrainMemoryWriteConfig())
-        assert fake_brain.append_conversation_record_calls[0].session_id == "sess-42"
-
-    @pytest.mark.asyncio
-    async def test_composes_auto_extract_runtime_ports_after_memory_write(
-        self, fake_brain: BrainSdkBoundaryDouble
-    ):
-        from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
-
-        config = RouterConfig()
-        config.local_mode = True
-        config.memory.auto_extract.enabled = True
-        config.memory.auto_extract.graph_completion.enabled = True
-        config.memory.auto_extract.min_messages = 3
-        set_core_config(config)
-        try:
-            runtime = RecordingAutoExtractRuntime()
-
-            state = _state_with_token(
-                tenant_id="acme_backend",
-                session_id="sess-42",
-                messages=[
-                    HumanMessage(content="one"),
-                    AIMessage(content="two"),
-                    HumanMessage(content="three"),
-                ],
-            )
-            result = await brain_memory_write_executor(
-                state, BrainMemoryWriteConfig(), auto_extract_ports=runtime.ports()
-            )
-            expected_id = str(fake_brain.append_conversation_record_calls[0].record_id)
-            assert result["conversation_record_id"] == expected_id
-            await runtime.drain()
-
-            assert len(runtime.run_jobs) == 1
-            assert runtime.run_jobs[0].conversation_record_id == expected_id
-            assert [event_type for event_type, _ in runtime.terminal_events] == [
-                "router.memory.auto_extract.scheduled"
-            ]
-        finally:
-            reset_core_config()
-
-
-# ── Tests: brain_upsert ─────────────────────────────────────────────────
-
-
-@pytest.mark.usefixtures("public_brain_sdk")
-class TestBrainUpsertExecutor:
-    @pytest.mark.asyncio
-    async def test_upserts_string_content(self, fake_brain: BrainSdkBoundaryDouble):
-        state = _state_with_token(final_output={"content": "new document text"})
-        result = await brain_upsert_executor(state, BrainUpsertConfig())
-        assert result["success"] is True
-        assert "new document text" in fake_brain.upsert_calls[0].content
-
-    @pytest.mark.asyncio
-    async def test_upserts_dict_content_as_string(self, fake_brain: BrainSdkBoundaryDouble):
-        state = _state_with_token(final_output={"key": "value"})
-        await brain_upsert_executor(state, BrainUpsertConfig())
-        assert "key" in fake_brain.upsert_calls[0].content
-
-    @pytest.mark.asyncio
-    async def test_public_caller_uses_standalone_manual_cell(
-        self, fake_brain: BrainSdkBoundaryDouble
-    ):
-        state = _state_with_token(final_output={"content": "doc"})
-        await brain_upsert_executor(state, BrainUpsertConfig(collection="my_collection"))
-        assert fake_brain.upsert_calls[0].source_type == "manual"
-        assert fake_brain.upsert_calls[0].cell_kind == "document"
-
-
-# ── Tests: brain_traverse_cell_graph ─────────────────────────────────────
-
-
-@pytest.mark.usefixtures("public_brain_sdk")
-class TestBrainTraverseCellGraphExecutor:
-    @pytest.mark.asyncio
-    async def test_rejects_oversized_entrypoint_sequence_before_uuid_work_or_client_io(
-        self, fake_brain: BrainSdkBoundaryDouble
-    ):
-        state = _state_with_token(dynamic={"cell_edge_entrypoint_ids": ["not-a-uuid"] * 1001})
-        with pytest.raises(PlatformServiceError, match="canonical bound"):
-            await brain_traverse_cell_graph_executor(state, BrainTraverseCellGraphConfig())
-        assert fake_brain.traverse_calls == []
-
-    @pytest.mark.asyncio
-    async def test_rejects_non_uuid_entrypoint_before_client_io(
-        self, fake_brain: BrainSdkBoundaryDouble
-    ):
-        state = _state_with_token(dynamic={"cell_edge_entrypoint_ids": ["not-a-uuid"]})
-        with pytest.raises(PlatformServiceError, match="valid UUIDs"):
-            await brain_traverse_cell_graph_executor(state, BrainTraverseCellGraphConfig())
-        assert fake_brain.traverse_calls == []
-
-    @pytest.mark.asyncio
-    async def test_entrypoint_and_result_limits_are_independent(
-        self, fake_brain: BrainSdkBoundaryDouble
-    ):
-        state = _state_with_token(
-            dynamic={
-                "cell_edge_entrypoint_ids": [
-                    "11111111-1111-4111-8111-111111111111",
-                    "22222222-2222-4222-8222-222222222222",
-                ]
-            }
-        )
-        await brain_traverse_cell_graph_executor(state, BrainTraverseCellGraphConfig(limit=1))
-        request = fake_brain.traverse_calls[0]
-        assert len(request.entrypoint_ids) == 2
-        assert request.limit == 1
-
-    @pytest.mark.asyncio
-    async def test_calls_canonical_sdk_with_topology_only_request(
-        self, fake_brain: BrainSdkBoundaryDouble
-    ):
-        state = _state_with_token(
-            dynamic={"cell_edge_entrypoint_ids": ["11111111-1111-4111-8111-111111111111"]}
-        )
-        result = await brain_traverse_cell_graph_executor(
-            state,
-            BrainTraverseCellGraphConfig(scope_path="acme", max_hops=2, limit=12),
-        )
-        request = fake_brain.traverse_calls[0]
-        assert request.tenant_id == "acme"
-        assert request.scope.path == "acme"
-        assert request.max_hops == 2
-        assert request.limit == 12
-        assert result == {"nodes": [], "edges": [], "truncated": False}
 
 
 pytestmark = pytest.mark.ordinary

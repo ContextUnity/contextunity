@@ -213,7 +213,7 @@ async def test_router_fails_closed_when_fresh_reauthorization_is_denied(
         user_id="user-a",
         ttl_s=60,
     )
-    reads = 0
+    denied_engram_ids: set[str] = set()
     original_get_engram = store.get_engram
 
     async def deny_fresh_read(
@@ -225,9 +225,7 @@ async def test_router_fails_closed_when_fresh_reauthorization_is_denied(
         engram_id: str,
         scope: SearchScope,
     ) -> EngramRecord | None:
-        nonlocal reads
-        reads += 1
-        if reads == 3:
+        if engram_id in denied_engram_ids:
             return None
         return await original_get_engram(
             subject=subject,
@@ -268,6 +266,7 @@ async def test_router_fails_closed_when_fresh_reauthorization_is_denied(
                         pin_state="pin_set",
                     ),
                 )
+                denied_engram_ids.add(str(curated.engram_id))
                 monkeypatch.setattr(get_core_config(), "brain_url", host)
                 result = await brain_get_engram_executor(
                     _router_state(token), BrainGetEngramConfig(engram_id=curated.engram_id)
@@ -275,5 +274,4 @@ async def test_router_fails_closed_when_fresh_reauthorization_is_denied(
     finally:
         reset_core_config()
 
-    assert reads == 3
     assert result == {"eligible": False, "reason": "not_authorized_or_not_found"}

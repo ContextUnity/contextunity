@@ -78,6 +78,7 @@ def resolve_trace_token_totals(trace: JsonDict) -> tuple[int, int, int]:
         "contextunity.execution-trace/v4",
         "contextunity.execution-trace/v5",
         "contextunity.execution-trace/v6",
+        "contextunity.execution-trace/v7",
     }:
         return inp, out, total
 

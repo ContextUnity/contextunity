@@ -9,6 +9,10 @@ from uuid import UUID
 import grpc
 from contextunity.core import contextunit_pb2
 from contextunity.core.authz import get_auth_context
+from contextunity.core.engram_resolution import (
+    decode_resolve_engrams_by_evidence_refs_request,
+    encode_resolve_engrams_by_evidence_refs_result,
+)
 from contextunity.core.engram_view import (
     EngramViewCellsResponse,
     EngramViewExpandResponse,
@@ -163,6 +167,35 @@ class EngramHandlersMixin(BrainHandlerBase):
         if record is None:
             raise BrainCellNotFoundError(message="Engram not found")
         return make_response(payload=encode_engram_record(record), parent_unit=unit)
+
+    @grpc_error_handler
+    async def ResolveEngramsByEvidenceRefs(
+        self, request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext
+    ) -> contextunit_pb2.ContextUnit:
+        """Resolve exact evidence only after binding all authority to the verified token."""
+        unit = parse_unit(request)
+        try:
+            payload = decode_resolve_engrams_by_evidence_refs_request(unit.payload or {})
+        except ValueError as exc:
+            raise BrainValidationError(
+                "ResolveEngramsByEvidenceRefs payload violates the canonical contract"
+            ) from exc
+        token = extract_token_from_context(context)
+        validate_token_for_read(unit, token, context, required_permission=Permissions.BRAIN_READ)
+        tenant_id = resolve_tenant_id(token)
+        validate_tenant_access(token, tenant_id, context)
+        subject = EngramVerifiedSubject.from_auth_context(get_auth_context(), tenant_id=tenant_id)
+        tenant_id, user_id, project_id = subject.row_keys()
+        result = await self.engram_curator.resolve_engrams_by_evidence_refs(
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            project_id=project_id,
+            request=payload,
+        )
+        return make_response(
+            payload=encode_resolve_engrams_by_evidence_refs_result(result), parent_unit=unit
+        )
 
     @grpc_error_handler
     async def GetEngramView(

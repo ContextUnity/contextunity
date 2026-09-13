@@ -10,6 +10,11 @@ import pytest
 from contextunity.brain.core.config import BrainConfig, reset_core_config, set_core_config
 from contextunity.brain.core.config.main import EngramsConfig
 from contextunity.brain.storage.sqlite import SqliteBrainStore
+from contextunity.core.engram_resolution import (
+    BrainCellResolutionRef,
+    ResolveEngramsByEvidenceRefsRequest,
+    ResolveEngramsByEvidenceRefsResult,
+)
 from contextunity.core.engrams import (
     EngramEvidenceUuidRef,
     EngramKind,
@@ -18,6 +23,7 @@ from contextunity.core.engrams import (
 )
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.permissions import Permissions
+from contextunity.core.search_cells import SearchScope
 
 from tests.integration.brain.engram_test_support import (
     TENANT_ID,
@@ -31,7 +37,9 @@ from tests.integration.brain.engram_test_support import (
     source_cell,
     source_cell_id,
 )
-from tests.integration.brain.engram_test_support import engram_config as make_engram_config
+from tests.integration.brain.engram_test_support import (
+    engram_config as make_engram_config,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
@@ -144,6 +152,28 @@ async def test_propose_sdk_gate_and_admin_denials_do_not_write(tmp_path: Path, e
         )
         == ()
     )
+
+
+@pytest.mark.asyncio
+async def test_resolve_engrams_requires_brain_read_at_real_grpc_boundary(
+    tmp_path: Path, engram_config: BrainConfig
+) -> None:
+    """Admit only the signed, tenant-bound Brain read authority to the resolver."""
+    store = SqliteBrainStore(db_path=str(tmp_path / "resolution-permission.sqlite3"), vector_dim=8)
+    request = ResolveEngramsByEvidenceRefsRequest(
+        evidence_refs=(BrainCellResolutionRef(id=uuid4()),),
+        scope=SearchScope(mode="tenant"),
+        limit=1,
+    )
+
+    async with brain_server(brain_service(store), engram_config) as host:
+        async with brain_client(host, Permissions.ROUTER_EXECUTE) as missing_read_client:
+            with pytest.raises(PlatformServiceError, match="PERMISSION_DENIED"):
+                await missing_read_client.resolve_engrams_by_evidence_refs(request)
+        async with brain_client(host, Permissions.BRAIN_READ) as reader_client:
+            resolved = await reader_client.resolve_engrams_by_evidence_refs(request)
+
+    assert resolved == ResolveEngramsByEvidenceRefsResult()
 
 
 @pytest.mark.asyncio

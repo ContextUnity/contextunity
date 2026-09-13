@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
+from contextunity.core.engram_resolution import (
+    ResolveEngramsByEvidenceRefsMatch,
+    ResolveEngramsByEvidenceRefsRequest,
+    ResolveEngramsByEvidenceRefsResult,
+)
 from contextunity.core.engram_view import EngramViewIndex
 from contextunity.core.engrams import (
     ArchiveEngramInput,
@@ -70,6 +77,16 @@ class EngramStorageProtocol(Protocol):
         query: EngramQuery,
     ) -> tuple[EngramRecord, ...]: ...
 
+    async def resolve_engrams_by_evidence_refs(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        user_id: str,
+        project_id: str,
+        request: ResolveEngramsByEvidenceRefsRequest,
+    ) -> ResolveEngramsByEvidenceRefsResult: ...
+
     async def get_engram_history(
         self,
         *,
@@ -80,6 +97,15 @@ class EngramStorageProtocol(Protocol):
         engram_id: str,
         query: EngramHistoryQuery,
     ) -> tuple[EngramHistoryEntry, ...]: ...
+
+
+@dataclass(frozen=True)
+class EngramViewBatchItem:
+    """One resolved candidate and its same-parent fallback/projection read."""
+
+    match: ResolveEngramsByEvidenceRefsMatch
+    record: EngramRecord | None
+    view: EngramViewIndex | None
 
 
 @runtime_checkable
@@ -114,6 +140,17 @@ class EngramViewStorageProtocol(Protocol):
         expected_source_hash: str,
         expected_content_hash: str,
     ) -> EngramViewIndex | None: ...
+
+    async def get_engram_view_batch(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        user_id: str,
+        project_id: str,
+        scope: SearchScope,
+        matches: Sequence[ResolveEngramsByEvidenceRefsMatch],
+    ) -> tuple[EngramViewBatchItem, ...]: ...
 
     async def materialize_engram_view_edge_rows(
         self,

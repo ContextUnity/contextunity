@@ -6,6 +6,12 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 import grpc
+from contextunity.core.engram_resolution import (
+    ResolveEngramsByEvidenceRefsRequest,
+    ResolveEngramsByEvidenceRefsResult,
+    decode_resolve_engrams_by_evidence_refs_result,
+    encode_resolve_engrams_by_evidence_refs_request,
+)
 from contextunity.core.engram_view import (
     EngramViewCellsResponse,
     EngramViewExpandResponse,
@@ -130,6 +136,21 @@ class EngramMixin(_MixinBase):
         except grpc.RpcError:
             with wrap_client_error("Brain", "QueryEngrams"):
                 raise
+
+    async def resolve_engrams_by_evidence_refs(
+        self,
+        request: ResolveEngramsByEvidenceRefsRequest,
+    ) -> ResolveEngramsByEvidenceRefsResult:
+        """Resolve active authorized Engrams from bounded exact evidence references."""
+        unit = ContextUnit(
+            payload=encode_resolve_engrams_by_evidence_refs_request(request),
+            provenance=["sdk:brain_client:resolve_engrams_by_evidence_refs"],
+        )
+        with wrap_client_error("Brain", "ResolveEngramsByEvidenceRefs"):
+            response = await self._stub.ResolveEngramsByEvidenceRefs(
+                unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata()
+            )
+        return decode_resolve_engrams_by_evidence_refs_result(ContextUnit.from_protobuf(response).payload)
 
 
 __all__ = ("EngramMixin",)

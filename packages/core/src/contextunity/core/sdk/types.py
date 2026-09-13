@@ -31,7 +31,7 @@ from contextunity.core.types import (
     is_object_set,
     is_object_tuple,
 )
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 if TYPE_CHECKING:
     import grpc.aio
@@ -52,13 +52,24 @@ else:
         contextunit_pb2.ContextUnit,
     ]
 
-type BrainReadKind = Literal["cell_search", "memory_read", "synapse_query"]
+
+class StrictPayloadModel(BaseModel):
+    """Base model for closed gRPC payload contracts."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        extra="forbid",
+        hide_input_in_errors=True,
+    )
+
+
+type BrainReadKind = Literal["cell_search", "memory_read", "synapse_query", "graph_first"]
 type BrainReadDepth = Literal["shallow", "standard", "deep", "research"]
 type BrainReadExecutionOutcome = Literal["executed", "coalesced", "cache_hit"]
 type BrainReadEvidenceOutcome = Literal[
     "executed",
     "coalesced",
     "cache_hit",
+    "no_evidence",
     "queue_full",
     "deadline_exceeded",
     "brain_unavailable",
@@ -68,6 +79,7 @@ BRAIN_READ_KINDS: tuple[BrainReadKind, ...] = (
     "cell_search",
     "memory_read",
     "synapse_query",
+    "graph_first",
 )
 BRAIN_READ_DEPTHS: tuple[BrainReadDepth, ...] = (
     "shallow",
@@ -82,6 +94,7 @@ BRAIN_READ_EXECUTION_OUTCOMES: tuple[BrainReadExecutionOutcome, ...] = (
 )
 BRAIN_READ_EVIDENCE_OUTCOMES: tuple[BrainReadEvidenceOutcome, ...] = (
     *BRAIN_READ_EXECUTION_OUTCOMES,
+    "no_evidence",
     "queue_full",
     "deadline_exceeded",
     "brain_unavailable",
@@ -259,8 +272,51 @@ class ChronosDecisionWire(TypedDict):
     deadline_ms: int
 
 
-class BrainReadEvidenceWire(TypedDict):
-    """Raw-content-free Brain-read control outcome."""
+class GraphFirstRetrievalExplanationWire(StrictPayloadModel):
+    """Closed graph-first decision summary; it deliberately carries no content or refs."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    outcome: Literal["no_evidence", "context_applied", "degraded"]
+    source: Literal["graph", "graph_then_vector"]
+    fallback: Literal["none", "vector_once"]
+    matched_ref_count: int = Field(ge=0, le=100)
+
+
+class GraphFirstRetrievalExplanationWirePayload(TypedDict):
+    """JSON-serializable form of the closed graph-first explanation."""
+
+    outcome: Literal["no_evidence", "context_applied", "degraded"]
+    source: Literal["graph", "graph_then_vector"]
+    fallback: Literal["none", "vector_once"]
+    matched_ref_count: int
+
+
+class BrainReadEvidenceWire(StrictPayloadModel):
+    """Closed raw-content-free Brain-read control outcome."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    query_kind: BrainReadKind
+    requested_depth: BrainReadDepth
+    effective_depth: BrainReadDepth
+    outcome: BrainReadEvidenceOutcome
+    degraded: bool
+    queue_wait_ms: int = Field(ge=0)
+    duration_ms: int = Field(ge=0)
+    retryable: bool
+    fault_ref: str | None
+    retrieval_explanation: GraphFirstRetrievalExplanationWire | None = None
+
+    @model_validator(mode="after")
+    def _graph_first_shape(self) -> "BrainReadEvidenceWire":
+        if (self.query_kind == "graph_first") != (self.retrieval_explanation is not None):
+            raise ValueError("graph-first reads require exactly one retrieval explanation")
+        return self
+
+
+class BrainReadEvidenceWirePayload(TypedDict):
+    """JSON-serializable Brain-read control evidence carried on the trace wire."""
 
     query_kind: BrainReadKind
     requested_depth: BrainReadDepth
@@ -271,6 +327,7 @@ class BrainReadEvidenceWire(TypedDict):
     duration_ms: int
     retryable: bool
     fault_ref: str | None
+    retrieval_explanation: NotRequired[GraphFirstRetrievalExplanationWirePayload | None]
 
 
 class TraceControlEvidenceWire(TypedDict):
@@ -291,7 +348,7 @@ class TraceControlEvidenceWire(TypedDict):
     fan_in_refs: list[str]
     graph_cycle_refs: list[GraphCycleWire]
     chronos_decisions: list[ChronosDecisionWire]
-    brain_reads: list[BrainReadEvidenceWire]
+    brain_reads: list[BrainReadEvidenceWirePayload]
 
 
 class FinalVerdictWire(TypedDict):
@@ -321,6 +378,7 @@ class TerminalTraceContentWire(TypedDict):
         "contextunity.execution-trace/v4",
         "contextunity.execution-trace/v5",
         "contextunity.execution-trace/v6",
+        "contextunity.execution-trace/v7",
     ]
     trace_id: str
     graph_run_id: str
@@ -475,22 +533,6 @@ def coerce_struct_data(value: object) -> JsonValue:
     return str(value)
 
 
-# ---- Payload base model -------------------------------------------------------
-
-
-class StrictPayloadModel(BaseModel):
-    """Base model for gRPC payload contracts.
-
-    ``extra='forbid'`` prevents payload injection attacks.
-    All service payload models should inherit from this class.
-    """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(
-        extra="forbid",
-        hide_input_in_errors=True,
-    )
-
-
 # ---- gRPC metadata typing ----------------------------------------------------
 
 GrpcMetadataEntry: TypeAlias = tuple[str, str | bytes]
@@ -521,6 +563,9 @@ __all__ = [
     "AgenticGuidanceDescriptorWire",
     "AgenticGuidanceEvidenceWire",
     "BrainReadEvidenceWire",
+    "BrainReadEvidenceWirePayload",
+    "GraphFirstRetrievalExplanationWire",
+    "GraphFirstRetrievalExplanationWirePayload",
     "ExecutionTraceArtifactIdentityWire",
     "ExecutionTraceArtifactRefWire",
     "TraceControlAction",

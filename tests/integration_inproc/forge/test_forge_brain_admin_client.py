@@ -143,6 +143,8 @@ class _RecordingBrainAdminServicer(brain_pb2_grpc.BrainServiceServicer):
     ReportOutcomeObservation = unsupported
     ReportRecoveryEvidence = unsupported
     ReserveExecutionTraceArtifact = unsupported
+    RetrieveContext = unsupported
+    ResolveEngramsByEvidenceRefs = unsupported
     ResolveDebugCase = unsupported
     RestoreExecutionTraceArtifact = unsupported
     ReviseCellEdges = unsupported

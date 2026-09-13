@@ -9,6 +9,7 @@ from contextunity.core.sdk.types import (
     BrainReadDepth,
     BrainReadEvidenceOutcome,
     BrainReadKind,
+    GraphFirstRetrievalExplanationWire,
     StrictPayloadModel,
 )
 from pydantic import Field, model_validator
@@ -78,6 +79,7 @@ class BrainReadEvidencePayload(StrictPayloadModel):
     duration_ms: int = Field(ge=0)
     retryable: bool
     fault_ref: UUID | None = None
+    retrieval_explanation: GraphFirstRetrievalExplanationWire | None = None
 
     @model_validator(mode="after")
     def _validate_fault_reference(self) -> "BrainReadEvidencePayload":
@@ -88,6 +90,8 @@ class BrainReadEvidencePayload(StrictPayloadModel):
         )
         if negative != (self.fault_ref is not None):
             raise ValueError("negative Brain-read outcomes require exactly one fault_ref")
+        if (self.query_kind == "graph_first") != (self.retrieval_explanation is not None):
+            raise ValueError("graph-first reads require exactly one retrieval explanation")
         return self
 
 

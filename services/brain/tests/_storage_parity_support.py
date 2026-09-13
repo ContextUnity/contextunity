@@ -27,6 +27,7 @@ __all__ = [
     "USER",
     "_redigest",
     "_terminal_trace",
+    "_v7_graph_first_terminal_trace",
     "run",
     "sqlite_store",
 ]
@@ -121,6 +122,37 @@ def _terminal_trace(*, tenant_id: str = TENANT, graph_run_id: str | None = None)
     trace["digest"] = sha256(
         canonical_dumps(trace, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+    return trace
+
+
+def _v7_graph_first_terminal_trace(
+    *, tenant_id: str = TENANT, graph_run_id: str | None = None
+) -> JsonDict:
+    """Build one terminal v7 trace with the closed graph-first read evidence."""
+    trace = _terminal_trace(tenant_id=tenant_id, graph_run_id=graph_run_id)
+    trace["schema_version"] = "contextunity.execution-trace/v7"
+    control = trace["control_evidence"]
+    assert isinstance(control, dict)
+    control["brain_reads"] = [
+        {
+            "query_kind": "graph_first",
+            "requested_depth": "standard",
+            "effective_depth": "standard",
+            "outcome": "no_evidence",
+            "degraded": False,
+            "queue_wait_ms": 0,
+            "duration_ms": 0,
+            "retryable": False,
+            "fault_ref": None,
+            "retrieval_explanation": {
+                "outcome": "no_evidence",
+                "source": "graph",
+                "fallback": "none",
+                "matched_ref_count": 0,
+            },
+        }
+    ]
+    _redigest(trace)
     return trace
 
 

@@ -7,12 +7,14 @@ from uuid import uuid4
 from contextunity.core.cell_edges import (
     CellEdgeFaultCode,
     CellEdgeReviewInput,
+    CellEdgeRevisionContent,
     CellRelation,
     CreateCellEdgeMutation,
     CreateCellEdgesInput,
     ReviseCellEdgeMutation,
     ReviseCellEdgesInput,
     TraverseCellGraphInput,
+    cell_edge_revision_content_hash,
 )
 from contextunity.core.search_cells import SearchScope
 from services.brain.tests._storage_parity_support import OTHER_TENANT, TENANT, AsyncRunner
@@ -156,6 +158,17 @@ async def assert_public_storage_matrix(
         current_edge.evidence_refs,
         current_edge.review,
         current_edge.origin,
+    )
+    assert current_traversal_edge.content_hash == cell_edge_revision_content_hash(
+        CellEdgeRevisionContent(
+            source_cell_id=current_traversal_edge.source_cell_id,
+            target_cell_id=current_traversal_edge.target_cell_id,
+            relation=current_traversal_edge.relation,
+            weight=current_traversal_edge.weight,
+            evidence_refs=current_traversal_edge.evidence_refs,
+            review=current_traversal_edge.review,
+            origin=current_traversal_edge.origin,
+        )
     )
     assert current_traversal_edge.weight == 0.75
     assert current_traversal_edge.weight != 0.25

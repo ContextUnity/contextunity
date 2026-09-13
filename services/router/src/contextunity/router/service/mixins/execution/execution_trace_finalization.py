@@ -10,6 +10,7 @@ from contextunity.core.sdk.types import (
     AgenticGuidanceDescriptorWire,
     AgenticGuidanceEvidenceWire,
     BrainReadEvidenceWire,
+    BrainReadEvidenceWirePayload,
     ChronosDecisionWire,
     ExecutionTraceArtifactIdentityWire,
     ExecutionTraceArtifactRefWire,
@@ -26,6 +27,7 @@ from contextunity.core.sdk.types import (
     TraceUsageWire,
 )
 
+from contextunity.router.cortex.brain_reads.graph_first_evidence import GraphFirstBrainReadEvidence
 from contextunity.router.modules.observability.run_evidence import (
     NormalizedUsage,
     TerminalTraceSnapshot,
@@ -63,6 +65,35 @@ def _usage_wire(usage: NormalizedUsage) -> TraceUsageWire:
         }
         wire["provider_details"] = provider_wire
     return wire
+
+
+def _brain_read_payload(wire: BrainReadEvidenceWire) -> BrainReadEvidenceWirePayload:
+    """Encode a validated closed Brain-read model as its L3 JSON payload."""
+    retrieval_explanation = wire.retrieval_explanation
+    payload: BrainReadEvidenceWirePayload = {
+        "query_kind": wire.query_kind,
+        "requested_depth": wire.requested_depth,
+        "effective_depth": wire.effective_depth,
+        "outcome": wire.outcome,
+        "degraded": wire.degraded,
+        "queue_wait_ms": wire.queue_wait_ms,
+        "duration_ms": wire.duration_ms,
+        "retryable": wire.retryable,
+        "fault_ref": wire.fault_ref,
+    }
+    if retrieval_explanation is not None:
+        payload["retrieval_explanation"] = {
+            "outcome": retrieval_explanation.outcome,
+            "source": retrieval_explanation.source,
+            "fallback": retrieval_explanation.fallback,
+            "matched_ref_count": retrieval_explanation.matched_ref_count,
+        }
+    serialized = wire.model_dump(mode="json")
+    if retrieval_explanation is None:
+        serialized.pop("retrieval_explanation", None)
+    if serialized != payload:
+        raise ValueError("Brain-read trace model did not serialize to its closed payload")
+    return payload
 
 
 def terminal_trace_wire(
@@ -192,7 +223,9 @@ def terminal_trace_wire(
             item["prompt_version"] = prompt_version
         prompts.append(item)
     schema_version = (
-        "contextunity.execution-trace/v6"
+        "contextunity.execution-trace/v7"
+        if any(read.query_kind == "graph_first" for read in snapshot.control_evidence.brain_reads)
+        else "contextunity.execution-trace/v6"
         if snapshot.final_verdict is not None
         else "contextunity.execution-trace/v5"
         if any(step.kind == "control" for step in snapshot.steps)
@@ -248,20 +281,26 @@ def terminal_trace_wire(
         }
         for decision in control.chronos_decisions
     ]
-    brain_reads: list[BrainReadEvidenceWire] = [
-        {
-            "query_kind": evidence.query_kind,
-            "requested_depth": evidence.requested_depth,
-            "effective_depth": evidence.effective_depth,
-            "outcome": evidence.outcome,
-            "degraded": evidence.degraded,
-            "queue_wait_ms": evidence.queue_wait_ms,
-            "duration_ms": evidence.duration_ms,
-            "retryable": evidence.retryable,
-            "fault_ref": str(evidence.fault_ref.ref_id) if evidence.fault_ref is not None else None,
-        }
-        for evidence in control.brain_reads
-    ]
+    brain_reads: list[BrainReadEvidenceWirePayload] = []
+    for evidence in control.brain_reads:
+        explanation = (
+            evidence.retrieval_explanation
+            if isinstance(evidence, GraphFirstBrainReadEvidence)
+            else None
+        )
+        brain_read_wire = BrainReadEvidenceWire(
+            query_kind=evidence.query_kind,
+            requested_depth=evidence.requested_depth,
+            effective_depth=evidence.effective_depth,
+            outcome=evidence.outcome,
+            degraded=evidence.degraded,
+            queue_wait_ms=evidence.queue_wait_ms,
+            duration_ms=evidence.duration_ms,
+            retryable=evidence.retryable,
+            fault_ref=str(evidence.fault_ref.ref_id) if evidence.fault_ref is not None else None,
+            retrieval_explanation=explanation,
+        )
+        brain_reads.append(_brain_read_payload(brain_read_wire))
     control_evidence: TraceControlEvidenceWire = {
         "node_attempts": control.node_attempts,
         "failed_node_attempts": control.failed_node_attempts,

@@ -1,12 +1,19 @@
 """BrainClient Protocol and factory -- typed interface for RAG pipeline / Brain gRPC calls."""
 
-from typing import Protocol
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
 from contextunity.core import ContextToken
 from contextunity.core.cell_edges import CellGraphTraversal, TraverseCellGraphInput
+from contextunity.core.engram_resolution import (
+    ResolveEngramsByEvidenceRefsRequest,
+    ResolveEngramsByEvidenceRefsResult,
+)
 from contextunity.core.engram_view import EngramViewIndex, EngramViewRequest
-from contextunity.core.engrams import EngramRecord
+from contextunity.core.engrams import EngramQuery, EngramRecord
 from contextunity.core.sdk.conversation import (
     ConversationAppendReceipt,
     ConversationKind,
@@ -30,6 +37,9 @@ from contextunity.core.udb import (
     RecoveryEvidence,
 )
 
+if TYPE_CHECKING:
+    from contextunity.core.sdk.clients.brain.transport import BrainGrpcTransport
+
 
 class BrainClientProtocol(Protocol):
     """Structural type matching BrainClient SDK surface used by platform tools."""
@@ -50,6 +60,16 @@ class BrainClientProtocol(Protocol):
 
     async def traverse_cell_graph(self, request: TraverseCellGraphInput) -> CellGraphTraversal:
         """Traverse authorized CellEdge topology without Cell content."""
+        ...
+
+    def query_engrams(self, query: EngramQuery | None = None) -> AsyncIterator[EngramRecord]:
+        """Stream bounded active authorized Engrams through the public SDK."""
+        ...
+
+    async def resolve_engrams_by_evidence_refs(
+        self, request: ResolveEngramsByEvidenceRefsRequest
+    ) -> ResolveEngramsByEvidenceRefsResult:
+        """Resolve one bounded exact evidence set through the public SDK."""
         ...
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
@@ -290,6 +310,21 @@ def get_brain_client(tenant_id: str, access_token: ContextToken) -> BrainClientP
     return BrainClient(
         tenant_id=tenant_id,
         token=access_token,
+    )
+
+
+def get_brain_client_from_transport(
+    tenant_id: str,
+    access_token: ContextToken,
+    transport: BrainGrpcTransport,
+) -> BrainClientProtocol:
+    """Construct a fresh tenant/token-bound client borrowing a pooled transport."""
+    from contextunity.core.sdk import BrainClient
+
+    return BrainClient(
+        token=access_token,
+        tenant_id=tenant_id,
+        _transport=transport,
     )
 
 

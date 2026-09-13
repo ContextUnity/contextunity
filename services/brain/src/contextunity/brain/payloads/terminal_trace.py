@@ -8,8 +8,8 @@ from collections.abc import Sequence
 from typing import Literal
 from uuid import UUID
 
-from contextunity.core.sdk.types import StrictPayloadModel
-from contextunity.core.types import JsonDict
+from contextunity.core.sdk.types import BrainReadEvidenceWire, StrictPayloadModel
+from contextunity.core.types import JsonDict, is_object_dict, is_object_list
 from pydantic import Field, model_validator
 
 from .terminal_trace_control import FinalVerdictPayload, TraceControlEvidencePayload
@@ -57,6 +57,7 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
         "contextunity.execution-trace/v4",
         "contextunity.execution-trace/v5",
         "contextunity.execution-trace/v6",
+        "contextunity.execution-trace/v7",
     ]
     trace_id: UUID
     graph_run_id: UUID
@@ -95,6 +96,34 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
     final_verdict: FinalVerdictPayload | None = None
     digest: str = Field(pattern=r"[0-9a-f]{64}")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_v7_brain_reads(cls, value: object) -> object:
+        """Validate the v7 JSON wire before reconstructing Brain payload models."""
+        if (
+            not is_object_dict(value)
+            or value.get("schema_version") != "contextunity.execution-trace/v7"
+        ):
+            return value
+        control_evidence = value.get("control_evidence")
+        if not is_object_dict(control_evidence):
+            return value
+        raw_reads = control_evidence.get("brain_reads")
+        if raw_reads is None or not is_object_list(raw_reads):
+            return value
+        normalized_reads: list[object] = []
+        for raw_read in raw_reads:
+            if not is_object_dict(raw_read):
+                return value
+            normalized_reads.append(
+                BrainReadEvidenceWire.model_validate(raw_read).model_dump(mode="json")
+            )
+        normalized_control = dict(control_evidence)
+        normalized_control["brain_reads"] = normalized_reads
+        normalized_trace = dict(value)
+        normalized_trace["control_evidence"] = normalized_control
+        return normalized_trace
+
     @model_validator(mode="after")
     def _validate_terminal_shape(self) -> "TerminalExecutionTracePayload":
         if self.usage.provider_details is not None:
@@ -130,6 +159,7 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
             "contextunity.execution-trace/v4",
             "contextunity.execution-trace/v5",
             "contextunity.execution-trace/v6",
+            "contextunity.execution-trace/v7",
         }
         if self.schema_version not in guidance_schemas and any(
             step.guidance_evidence is not None for step in self.steps
@@ -137,11 +167,7 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
             raise ValueError("guidance evidence requires execution trace v3 or newer")
         if self.schema_version in guidance_schemas:
             validate_guidance_step_placement(self.steps)
-        artifact_schemas = {
-            "contextunity.execution-trace/v4",
-            "contextunity.execution-trace/v5",
-            "contextunity.execution-trace/v6",
-        }
+        artifact_schemas = guidance_schemas - {"contextunity.execution-trace/v3"}
         if self.schema_version not in artifact_schemas and any(
             step.artifact_ref is not None for step in self.steps
         ):
@@ -150,14 +176,31 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
         is_control_schema = self.schema_version in {
             "contextunity.execution-trace/v5",
             "contextunity.execution-trace/v6",
+            "contextunity.execution-trace/v7",
         }
-        if has_control != is_control_schema:
-            raise ValueError("control steps require exactly execution trace v5 or v6")
+        if (
+            has_control != is_control_schema
+            and self.schema_version != "contextunity.execution-trace/v7"
+        ):
+            raise ValueError("control steps require exactly execution trace v5, v6, or v7")
         if is_control_schema and self.control_evidence is None:
-            raise ValueError("execution trace v5/v6 requires root control evidence")
-        is_v6 = self.schema_version == "contextunity.execution-trace/v6"
-        if is_v6 != (self.final_verdict is not None):
-            raise ValueError("FinalVerdict requires exactly execution trace v6")
+            raise ValueError("execution trace v5/v6/v7 requires root control evidence")
+        if (
+            self.schema_version != "contextunity.execution-trace/v7"
+            and self.control_evidence is not None
+            and any(
+                read.query_kind == "graph_first" or read.retrieval_explanation is not None
+                for read in self.control_evidence.brain_reads
+            )
+        ):
+            raise ValueError("graph-first retrieval evidence requires execution trace v7")
+        if self.schema_version == "contextunity.execution-trace/v6" and self.final_verdict is None:
+            raise ValueError("execution trace v6 requires FinalVerdict")
+        if self.final_verdict is not None and self.schema_version not in (
+            "contextunity.execution-trace/v6",
+            "contextunity.execution-trace/v7",
+        ):
+            raise ValueError("FinalVerdict requires exactly execution trace v6 or v7")
         if self.final_verdict is not None:
             self.validate_final_verdict(self.final_verdict)
         replan_steps = [
@@ -353,8 +396,4 @@ class LogTracePayload(StrictPayloadModel):
         return self
 
 
-__all__ = [
-    "LogTracePayload",
-    "TerminalExecutionTracePayload",
-    "validate_terminal_artifact_binding",
-]
+__all__ = ["LogTracePayload", "TerminalExecutionTracePayload", "validate_terminal_artifact_binding"]

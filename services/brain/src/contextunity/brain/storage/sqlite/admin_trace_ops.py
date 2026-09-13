@@ -7,6 +7,7 @@ import sqlite3
 from contextunity.core.narrowing import as_int, as_str, as_str_list
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict, is_object_list
 
+from ..trace_detail_projection import v7_control_evidence_for_detail
 from .codecs import json_loads
 from .store import SqliteBrainStore
 from .traces import sqlite_row_to_json_dict
@@ -21,6 +22,7 @@ def _parse_trace_row(row: sqlite3.Row) -> JsonDict:
         "metadata",
         "prompt_evidence",
         "steps",
+        "control_evidence",
     ):
         raw_val = entry.get(key)
         parsed = json_loads(raw_val if isinstance(raw_val, str) else None)
@@ -37,10 +39,11 @@ def _parse_trace_row(row: sqlite3.Row) -> JsonDict:
     return entry
 
 
-def _trace_payload(row: JsonDict) -> JsonDict:
+def _trace_payload(row: JsonDict, *, include_v7_control_evidence: bool = False) -> JsonDict:
     metadata_raw = row.get("metadata")
     metadata: JsonDict = metadata_raw if is_json_dict(metadata_raw) else {}
-    return {
+    trace_schema_version = str(row.get("trace_schema_version") or "v1")
+    payload: JsonDict = {
         "id": str(row.get("id") or ""),
         "tenant_id": str(row.get("tenant_id") or ""),
         "agent_id": str(row.get("agent_id") or ""),
@@ -59,11 +62,18 @@ def _trace_payload(row: JsonDict) -> JsonDict:
         "payload_digest": str(row.get("payload_digest") or ""),
         "terminal_status": str(row.get("terminal_status") or ""),
         "terminal_reason": str(row.get("terminal_reason") or ""),
-        "trace_schema_version": str(row.get("trace_schema_version") or "v1"),
+        "trace_schema_version": trace_schema_version,
         "prompt_evidence": row.get("prompt_evidence") or [],
         "steps": row.get("steps") or [],
         "created_at": str(row.get("created_at") or ""),
     }
+    if include_v7_control_evidence:
+        control_evidence = v7_control_evidence_for_detail(
+            trace_schema_version, row.get("control_evidence")
+        )
+        if control_evidence is not None:
+            payload["control_evidence"] = control_evidence
+    return payload
 
 
 class _SqliteTraceAdminOpsMixin:
@@ -168,7 +178,7 @@ class _SqliteTraceAdminOpsMixin:
                        graph_name, tool_calls, token_usage, timing_ms,
                        security_flags, metadata, provenance, created_at,
                        graph_run_id, payload_digest, terminal_status, terminal_reason,
-                       trace_schema_version, prompt_evidence, steps
+                       trace_schema_version, prompt_evidence, steps, control_evidence
                 FROM execution_traces
                 WHERE {where}
                 LIMIT 1
@@ -177,7 +187,7 @@ class _SqliteTraceAdminOpsMixin:
             ).fetchone()
         if row is None:
             return None
-        return _trace_payload(_parse_trace_row(row))
+        return _trace_payload(_parse_trace_row(row), include_v7_control_evidence=True)
 
     def get_filter_options(self, *, tenant_id: str | None) -> JsonDict:
         cols = [

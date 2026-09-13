@@ -62,6 +62,8 @@ class BaseServiceClient(Generic[StubT]):
         token: ContextToken | TokenProviderFactory | None = None,
         tenant_id: str | None = None,
         auth_backend: AuthBackend | None = None,
+        *,
+        _channel_stub: tuple[grpc.aio.Channel, StubT] | None = None,
     ) -> None:
         """Initialize a new instance of BaseServiceClient.
 
@@ -71,6 +73,7 @@ class BaseServiceClient(Generic[StubT]):
             tenant_id (str | None): The tenant id parameter.
             auth_backend: Optional client-owned signing backend. Autonomous
                 services should pass this explicitly in shared-process runtimes.
+            _channel_stub: Optional borrowed channel and generated stub pair.
         """
         from contextunity.core import contextunit_pb2
         from contextunity.core.config import get_core_config
@@ -115,8 +118,13 @@ class BaseServiceClient(Generic[StubT]):
             tenant_id=discovery_tenant,
         )
 
-        self.channel = create_channel(self.host)
-        self._stub = self._stub_class(self.channel)
+        if _channel_stub is None:
+            self.channel = create_channel(self.host)
+            self._stub = self._stub_class(self.channel)
+            self._owns_channel = True
+        else:
+            self.channel, self._stub = _channel_stub
+            self._owns_channel = False
 
     def _get_metadata(self) -> GrpcMetadata:
         """Build gRPC metadata with signed token for requests.
@@ -166,7 +174,7 @@ class BaseServiceClient(Generic[StubT]):
 
     async def close(self) -> None:
         """Close the underlying gRPC channel."""
-        if self.channel:
+        if self._owns_channel and self.channel:
             await self.channel.close()
 
     async def __aenter__(self) -> Self:

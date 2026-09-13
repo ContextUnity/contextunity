@@ -20,6 +20,7 @@ _CANONICAL_REQUEST_KEYS = frozenset(
         "source_types",
         "metadata_filter",
         "limit",
+        "retrieval_strategy",
     }
 )
 _PROHIBITED_LEGACY_FIELDS = (
@@ -91,6 +92,7 @@ def test_request_encoder_emits_only_the_canonical_wire_shape() -> None:
         "source_types": [],
         "metadata_filter": {},
         "limit": 10,
+        "retrieval_strategy": "semantic",
     }
     for field in _PROHIBITED_LEGACY_FIELDS:
         assert field not in default_wire
@@ -124,6 +126,7 @@ def test_request_encoder_emits_only_the_canonical_wire_shape() -> None:
         "source_types": ["docs"],
         "metadata_filter": {"service": "brain"},
         "limit": 5,
+        "retrieval_strategy": "semantic",
     }
     for field in _PROHIBITED_LEGACY_FIELDS:
         assert field not in wire

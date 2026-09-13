@@ -119,11 +119,31 @@ from .sdk.prompt_integrity import (
     sign_prompt,
     verify_prompt,
 )
+from .sdk.types import BrainReadEvidenceWire, GraphFirstRetrievalExplanationWire
+
+# Keep this after ``.sdk``: CellEdge evidence references transitively import it.
+from .engram_resolution import (  # isort: skip
+    BrainCellResolutionRef,
+    ResolveEngramsByEvidenceRefsMatch,
+    ResolveEngramsByEvidenceRefsRequest,
+    ResolveEngramsByEvidenceRefsResult,
+)
+from .context_retrieval import (
+    FactProjection,
+    MarkdownContextItem,
+    RetrieveContextBudget,
+    RetrieveContextExplanation,
+    RetrieveContextItem,
+    RetrieveContextRequest,
+    RetrieveContextResult,
+    ViewContextItem,
+)
 from .search_cells import (
     CELL_KINDS,
     SOURCE_TYPES,
     CellKind,
     CellVisibility,
+    RetrievalStrategy,
     SearchCell,
     SearchCellsCellItem,
     SearchCellsGateOffError,
@@ -199,6 +219,7 @@ __all__ = [
     "SOURCE_TYPES",
     "CellKind",
     "CellVisibility",
+    "RetrievalStrategy",
     "SourceType",
     "SearchCell",
     "SearchCellsCellItem",
@@ -211,6 +232,20 @@ __all__ = [
     "SearchCellsSummary",
     "SearchCellsSummaryItem",
     "SearchScope",
+    "BrainCellResolutionRef",
+    "ResolveEngramsByEvidenceRefsMatch",
+    "ResolveEngramsByEvidenceRefsRequest",
+    "ResolveEngramsByEvidenceRefsResult",
+    "BrainReadEvidenceWire",
+    "GraphFirstRetrievalExplanationWire",
+    "FactProjection",
+    "MarkdownContextItem",
+    "RetrieveContextBudget",
+    "RetrieveContextExplanation",
+    "RetrieveContextItem",
+    "RetrieveContextRequest",
+    "RetrieveContextResult",
+    "ViewContextItem",
     "CotStep",
     "UnitMetrics",
     "FederatedToolCallContext",

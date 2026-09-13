@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from contextunity.core.engram_resolution import (
+    ResolveEngramsByEvidenceRefsRequest,
+    ResolveEngramsByEvidenceRefsResult,
+)
 from contextunity.core.engram_view import EngramViewIndex, EngramViewRequest
 from contextunity.core.engrams import (
     ArchiveEngramInput,
@@ -366,4 +370,25 @@ class EngramCurator:
             user_id=user_id,
             project_id=project_id,
             query=query,
+        )
+
+    async def resolve_engrams_by_evidence_refs(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        user_id: str,
+        project_id: str,
+        request: ResolveEngramsByEvidenceRefsRequest,
+    ) -> ResolveEngramsByEvidenceRefsResult:
+        """Resolve only active, current, scope-authorized Engrams in one bounded backend call."""
+        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
+        if not self._settings.enabled:
+            raise BrainValidationError("Engram curation is disabled by operator policy")
+        return await self._storage.resolve_engrams_by_evidence_refs(
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            project_id=project_id,
+            request=request,
         )

@@ -32,6 +32,39 @@ class EngramRecordRowsMixin:
                 (engram_id, revision),
             ).fetchall()
         )
+        return self._record_from_parts(row, linked_cell_ids=links, evidence_refs=evidence)
+
+    def _record_from_batch_row(self, row: sqlite3.Row) -> EngramRecord:
+        """Hydrate a parent row with child collections aggregated by the batch query."""
+        linked = self._decode_json(
+            self._required_text(row, "batch_linked_cell_ids_json"), field="links"
+        )
+        evidence = self._decode_json(
+            self._required_text(row, "batch_evidence_refs_json"), field="evidence"
+        )
+        if not is_object_list(linked):
+            raise BrainValidationError("persisted Engram links are invalid")
+        if not is_object_list(evidence):
+            raise BrainValidationError("persisted Engram evidence is invalid")
+        linked_cell_ids: list[str] = []
+        for item in linked:
+            if not isinstance(item, str):
+                raise BrainValidationError("persisted Engram links are invalid")
+            linked_cell_ids.append(item)
+        return self._record_from_parts(
+            row, linked_cell_ids=tuple(linked_cell_ids), evidence_refs=tuple(evidence)
+        )
+
+    def _record_from_parts(
+        self,
+        row: sqlite3.Row,
+        *,
+        linked_cell_ids: tuple[object, ...],
+        evidence_refs: tuple[object, ...],
+    ) -> EngramRecord:
+        """Decode one revision after its relation rows have been read in bulk."""
+        engram_id = self._required_text(row, "engram_id")
+        revision = self._required_revision(row, "revision")
         try:
             return EngramRecord.model_validate(
                 {
@@ -65,8 +98,8 @@ class EngramRecordRowsMixin:
                         "max_depth": None,
                     },
                     "cache_stability": self._required_text(row, "cache_stability"),
-                    "linked_cell_ids": links,
-                    "evidence_refs": evidence,
+                    "linked_cell_ids": linked_cell_ids,
+                    "evidence_refs": evidence_refs,
                     "provenance": self._decode_provenance(self._required_text(row, "provenance")),
                 }
             )

@@ -81,6 +81,7 @@ class BrainServiceStub:
       metadata_filter?, limit?, user_id?}
     Response payload stream: {id, tenant_id, cell_kind, content, metadata, score?, source_type, source_ref, scope_path, content_hash, confidence, visibility}
     """
+    RetrieveContext: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     GetCell: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Get one BrainCell by id.
     Request payload: {tenant_id?, cell_id}
@@ -100,6 +101,12 @@ class BrainServiceStub:
     CurateEngram: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     GetEngram: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     QueryEngrams: _grpc.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    ResolveEngramsByEvidenceRefs: _grpc.UnaryUnaryMultiCallable[
+        _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
+    ]
+    """Bounded exact evidence-reference reverse resolution. Tenant authority is
+    derived exclusively from verified ContextToken metadata.
+    """
     GetEngramView: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     FocusEngramView: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     ExpandEngramView: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
@@ -382,6 +389,7 @@ class BrainServiceAsyncStub(BrainServiceStub):
       metadata_filter?, limit?, user_id?}
     Response payload stream: {id, tenant_id, cell_kind, content, metadata, score?, source_type, source_ref, scope_path, content_hash, confidence, visibility}
     """
+    RetrieveContext: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     GetCell: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Get one BrainCell by id.
     Request payload: {tenant_id?, cell_id}
@@ -401,6 +409,12 @@ class BrainServiceAsyncStub(BrainServiceStub):
     CurateEngram: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     GetEngram: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     QueryEngrams: _aio.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    ResolveEngramsByEvidenceRefs: _aio.UnaryUnaryMultiCallable[
+        _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
+    ]  # type: ignore[assignment]
+    """Bounded exact evidence-reference reverse resolution. Tenant authority is
+    derived exclusively from verified ContextToken metadata.
+    """
     GetEngramView: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     FocusEngramView: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     ExpandEngramView: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
@@ -720,6 +734,12 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         """
 
     @_abc_1.abstractmethod
+    def RetrieveContext(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
     def GetCell(
         self,
         request: _contextunit_pb2.ContextUnit,
@@ -773,6 +793,16 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
     ) -> _typing.Union[
         _abc.Iterator[_contextunit_pb2.ContextUnit], _abc.AsyncIterator[_contextunit_pb2.ContextUnit]
     ]: ...
+    @_abc_1.abstractmethod
+    def ResolveEngramsByEvidenceRefs(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Bounded exact evidence-reference reverse resolution. Tenant authority is
+        derived exclusively from verified ContextToken metadata.
+        """
+
     @_abc_1.abstractmethod
     def GetEngramView(
         self,

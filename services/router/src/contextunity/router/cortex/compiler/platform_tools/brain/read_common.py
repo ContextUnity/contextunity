@@ -6,6 +6,7 @@ import json
 from typing import Literal
 
 from contextunity.core.faults import FaultClass
+from contextunity.core.sdk.types import GraphFirstRetrievalExplanationWire
 from contextunity.core.types import ContextUnitPayload, JsonDict, JsonPrimitive, is_json_dict
 from langchain_core.callbacks import dispatch_custom_event
 
@@ -16,6 +17,7 @@ from contextunity.router.cortex.brain_reads import (
     CellSearchRead,
     MemoryRead,
 )
+from contextunity.router.cortex.brain_reads.graph_first_evidence import GraphFirstBrainReadEvidence
 from contextunity.router.cortex.types import GraphState
 from contextunity.router.cortex.udb_reporter import report_brain_read_fault_evidence
 from contextunity.router.modules.observability.run_evidence import BrainReadEvidence, FaultRef
@@ -92,6 +94,49 @@ def record_brain_read(
             duration_ms=max(0, int(execution.duration_ms)),
             retryable=retryable,
             fault_ref=fault_ref,
+        )
+    )
+
+
+def record_graph_first_read(
+    request: MemoryRead,
+    *,
+    outcome: Literal[
+        "executed",
+        "coalesced",
+        "cache_hit",
+        "no_evidence",
+        "queue_full",
+        "deadline_exceeded",
+        "brain_unavailable",
+        "policy_fault",
+    ],
+    degraded: bool,
+    queue_wait_ms: int,
+    duration_ms: int,
+    retryable: bool,
+    explanation: GraphFirstRetrievalExplanationWire,
+    fault_ref: FaultRef | None = None,
+) -> None:
+    """Record the one closed v7 graph-first decision for a Router read."""
+    recorder = get_active_run_recorder()
+    if recorder is None:
+        return
+    if fault_ref is not None:
+        fault_ref = _attempt_scoped_fault_ref(fault_ref)
+        recorder.record_fault(fault_ref=fault_ref)
+    recorder.record_brain_read(
+        GraphFirstBrainReadEvidence(
+            query_kind="graph_first",
+            requested_depth=request.requested_depth,
+            effective_depth=request.effective_depth,
+            outcome=outcome,
+            degraded=degraded,
+            queue_wait_ms=max(0, queue_wait_ms),
+            duration_ms=max(0, duration_ms),
+            retryable=retryable,
+            fault_ref=fault_ref,
+            retrieval_explanation=explanation,
         )
     )
 

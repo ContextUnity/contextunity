@@ -4,18 +4,160 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Sequence
 
+from contextunity.core.engram_resolution import ResolveEngramsByEvidenceRefsMatch
 from contextunity.core.engram_view import EngramViewIndex
 from contextunity.core.engrams import EngramRecord
+from contextunity.core.search_cells import SearchScope
 from contextunity.core.toon import EncodedSection
 
-from contextunity.brain.engrams.view import EngramViewGeneration
+from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.provenance import scope_allows_provenance
+from contextunity.brain.engrams.view import EngramViewGeneration, is_servable_engram_view
+from contextunity.brain.storage.protocols.engrams import EngramViewBatchItem
 
+from ..engram_view_batch_sql import ENGRAM_VIEW_BATCH_DEPENDENCIES_CURRENT_SQL
 from .engrams import EngramsMixin
 
 
 class EngramViewsMixin(EngramsMixin):
     """Persist only derived views; canonical Engram rows remain immutable here."""
+
+    async def get_engram_view_batch(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        user_id: str,
+        project_id: str,
+        scope: SearchScope,
+        matches: Sequence[ResolveEngramsByEvidenceRefsMatch],
+    ) -> tuple[EngramViewBatchItem, ...]:
+        """Read authorized current parents and valid views in two set-based selects."""
+        if len(matches) > 50 or len({str(match.engram_id) for match in matches}) != len(matches):
+            raise BrainValidationError(
+                "Engram View batch is outside its bounded unique-parent contract"
+            )
+        if not matches:
+            return ()
+        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
+        eligible = tuple(
+            match for match in matches if match.lifecycle == "active" and match.eligibility.eligible
+        )
+        parents: dict[str, EngramRecord] = {}
+        views: dict[str, EngramViewIndex | None] = {}
+        with self._get_connection() as db:
+            db.execute("BEGIN")
+            if eligible:
+                predicates = " OR ".join(
+                    "(engram.engram_id = ? AND revision.revision = ? AND revision.source_hash = ? AND revision.visibility = ?)"
+                    for _ in eligible
+                )
+                parameters: list[object] = [tenant_id, user_id, project_id]
+                for match in eligible:
+                    parameters.extend(
+                        (str(match.engram_id), match.revision, match.source_hash, match.visibility)
+                    )
+                rows = db.execute(
+                    f"""SELECT revision.*,
+                              (SELECT json_group_array(cell_id) FROM (
+                                  SELECT cell_id FROM engram_links AS link
+                                  WHERE link.engram_id = engram.engram_id
+                                    AND link.revision = revision.revision ORDER BY cell_id
+                              )) AS batch_linked_cell_ids_json,
+                              (SELECT json_group_array(json(reference_json)) FROM (
+                                  SELECT reference_json FROM engram_evidence AS evidence
+                                  WHERE evidence.engram_id = engram.engram_id
+                                    AND evidence.revision = revision.revision ORDER BY ordinal
+                              )) AS batch_evidence_refs_json
+                           FROM engrams AS engram
+                           JOIN engram_revisions AS revision
+                             ON revision.engram_id = engram.engram_id
+                            AND revision.revision = engram.current_revision
+                           WHERE engram.tenant_id = ? AND engram.owner_user_id = ?
+                             AND engram.project_id = ? AND engram.lifecycle = 'active'
+                             AND engram.eligibility = 'provisional'
+                             AND revision.lifecycle = 'active' AND revision.eligibility = 'provisional'
+                             AND {ENGRAM_VIEW_BATCH_DEPENDENCIES_CURRENT_SQL}
+                             AND ({predicates})""",
+                    parameters,
+                ).fetchall()
+                by_id = {str(row["engram_id"]): row for row in rows}
+                for match in eligible:
+                    row = by_id.get(str(match.engram_id))
+                    if row is None:
+                        continue
+                    try:
+                        record = self._record_from_batch_row(row)
+                    except BrainValidationError:
+                        continue
+                    if (
+                        record.revision == match.revision
+                        and record.source_hash == match.source_hash
+                        and record.visibility == match.visibility
+                        and any(
+                            ref.model_dump(mode="json") == match.matched_ref.model_dump(mode="json")
+                            for ref in record.evidence_refs
+                        )
+                        and scope_allows_provenance(scope, record.provenance)
+                    ):
+                        parents[str(match.engram_id)] = record
+            if parents:
+                parent_predicates = " OR ".join(
+                    "(view_index.engram_id = ? AND view_index.revision = ? AND view_index.source_hash = ? AND view_index.parent_content_hash = ?)"
+                    for _ in parents
+                )
+                view_parameters: list[object] = [tenant_id]
+                for record in parents.values():
+                    view_parameters.extend(
+                        (
+                            str(record.engram_id),
+                            record.revision,
+                            record.source_hash,
+                            record.content_hash,
+                        )
+                    )
+                view_rows = db.execute(
+                    f"""SELECT view_index.*, section.ordinal AS section_ordinal,
+                              section.codec AS section_codec, section.payload AS section_payload,
+                              section.content_hash AS section_content_hash,
+                              section.token_count AS section_token_count,
+                              section.source_rows AS section_source_rows
+                           FROM engram_view_indexes AS view_index
+                           LEFT JOIN engram_view_sections AS section
+                             ON section.tenant_id = view_index.tenant_id
+                            AND section.engram_id = view_index.engram_id
+                            AND section.revision = view_index.revision
+                           WHERE view_index.tenant_id = ? AND ({parent_predicates})
+                           ORDER BY view_index.engram_id, section.ordinal""",
+                    view_parameters,
+                ).fetchall()
+                grouped: dict[str, list[sqlite3.Row]] = {}
+                for row in view_rows:
+                    grouped.setdefault(str(row["engram_id"]), []).append(row)
+                for parent_id, record in parents.items():
+                    view = self.hydrate_engram_view_rows(
+                        parent=record, rows=tuple(grouped.get(parent_id, ()))
+                    )
+                    if (
+                        view is not None
+                        and view.references == record.evidence_refs
+                        and is_servable_engram_view(view, record)
+                    ):
+                        views[parent_id] = view
+                    else:
+                        views[parent_id] = None
+            db.commit()
+        return tuple(
+            EngramViewBatchItem(
+                match=match,
+                record=parents.get(str(match.engram_id)),
+                view=views.get(str(match.engram_id)),
+            )
+            for match in matches
+        )
 
     async def put_engram_view(
         self, *, tenant_id: str, parent: EngramRecord, view: EngramViewIndex

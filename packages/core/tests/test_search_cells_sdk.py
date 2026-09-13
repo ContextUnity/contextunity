@@ -151,6 +151,7 @@ async def test_brain_client_search_cells_uses_generated_stub_and_terminal_summar
         cell_kinds=("documentation",),
         source_types=("docs",),
         limit=1,
+        retrieval_strategy="keyword",
     )
 
     assert result.summary.decision == "applied"
@@ -163,6 +164,7 @@ async def test_brain_client_search_cells_uses_generated_stub_and_terminal_summar
         "source_types": ["docs"],
         "metadata_filter": {},
         "limit": 1.0,
+        "retrieval_strategy": "keyword",
     }
     assert trace.provenance_by_rpc["SearchCells"] == ["sdk:brain_client:search_cells"]
     for prohibited in ("capability", "cells_only", "scope_policy"):

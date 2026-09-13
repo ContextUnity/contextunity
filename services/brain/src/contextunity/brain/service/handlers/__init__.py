@@ -10,6 +10,7 @@ from .embedding import EmbeddingHandlersMixin
 from .engrams import EngramHandlersMixin
 from .memory import MemoryHandlersMixin
 from .outcomes import OutcomeObservationHandlersMixin
+from .retrieve_context import RetrieveContextHandlersMixin
 from .synapses import SynapseHandlersMixin
 from .traces import TraceHandlersMixin
 from .udb import UdbHandlersMixin
@@ -21,6 +22,7 @@ __all__ = [
     "CellSearchHandlersMixin",
     "CellWriteHandlersMixin",
     "MemoryHandlersMixin",
+    "RetrieveContextHandlersMixin",
     "OutcomeObservationHandlersMixin",
     "SynapseHandlersMixin",
     "TraceHandlersMixin",

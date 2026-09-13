@@ -8,6 +8,7 @@ import grpc
 import pytest
 from contextunity.core import ContextToken, contextunit_pb2
 from contextunity.core.sdk.clients import BrainClient
+from contextunity.core.sdk.clients.brain.transport import BrainGrpcTransport
 from contextunity.core.sdk.contextunit import ContextUnit
 from contextunity.core.sdk.types import GrpcMetadata
 from contextunity.core.search_cells import (
@@ -40,6 +41,7 @@ class _FakeChannel:
         self.search_items = search_items
         self.search_requests: list[JsonDict] = []
         self.last_metadata: GrpcMetadata | None = None
+        self.call_metadata: list[GrpcMetadata | None] = []
         self.close_calls = 0
 
     async def close(self) -> None:
@@ -71,6 +73,7 @@ class _FakeChannel:
     ) -> contextunit_pb2.ContextUnit:
         _ = request
         self.last_metadata = metadata
+        self.call_metadata.append(metadata)
         if self.get_cell_not_found:
             raise _NotFound()
         raise AssertionError("unexpected Brain unary RPC")
@@ -304,6 +307,56 @@ async def test_brain_client_close_closes_external_channel_once(
 
 
 @pytest.mark.asyncio
+async def test_borrowed_brain_clients_share_transport_without_sharing_auth(
+    monkeypatch: pytest.MonkeyPatch,
+    reset_core_config: None,
+) -> None:
+    _ = reset_core_config
+    backend_a = HmacBackend("worker-a", "secret-a")
+    backend_b = HmacBackend("worker-b", "secret-b")
+    token_a = ContextToken(
+        token_id="worker-a",
+        permissions=("brain:read",),
+        allowed_tenants=("tenant-a",),
+    )
+    token_b = ContextToken(
+        token_id="worker-b",
+        permissions=("brain:read",),
+        allowed_tenants=("tenant-a",),
+    )
+    channel = _FakeChannel(get_cell_not_found=True)
+    _install_channel(monkeypatch, channel)
+    transport = BrainGrpcTransport("brain:50051")
+    client_a = BrainClient(
+        token=token_a,
+        tenant_id="tenant-a",
+        auth_backend=backend_a,
+        _transport=transport,
+    )
+    client_b = BrainClient(
+        token=token_b,
+        tenant_id="tenant-a",
+        auth_backend=backend_b,
+        _transport=transport,
+    )
+
+    assert await client_a.get_cell(cell_id="missing", tenant_id="tenant-a") is None
+    assert await client_b.get_cell(cell_id="missing", tenant_id="tenant-a") is None
+
+    authorization_a = _authorization_value(channel.call_metadata[0])
+    authorization_b = _authorization_value(channel.call_metadata[1])
+    assert authorization_a.startswith(_signed_header_prefix(backend_a))
+    assert authorization_b.startswith(_signed_header_prefix(backend_b))
+    assert authorization_a != authorization_b
+
+    await client_a.close()
+    assert channel.close_calls == 0
+    await transport.close()
+    await transport.close()
+    assert channel.close_calls == 1
+
+
+@pytest.mark.asyncio
 async def test_search_cells_forwards_only_canonical_request_and_decodes_summary(
     monkeypatch: pytest.MonkeyPatch,
     reset_core_config: None,
@@ -316,7 +369,7 @@ async def test_search_cells_forwards_only_canonical_request_and_decodes_summary(
             "effective_scope": {
                 "mode": "descendants",
                 "path": "system.blueprints",
-                "max_depth": 3,
+                "max_depth": 3.0,
             },
         },
     }
@@ -367,6 +420,7 @@ async def test_search_cells_forwards_only_canonical_request_and_decodes_summary(
             "cell_kinds": ["documentation"],
             "source_types": [],
             "metadata_filter": {"service": "contextunity.docs"},
-            "limit": 10,
+            "limit": 10.0,
+            "retrieval_strategy": "semantic",
         }
     ]

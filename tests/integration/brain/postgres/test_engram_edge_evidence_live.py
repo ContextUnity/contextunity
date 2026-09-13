@@ -39,8 +39,10 @@ from contextunity.core.cell_source import (
     KnowledgeSourceRef,
     NormalizationProfile,
 )
+from contextunity.core.engram_resolution import ResolveEngramsByEvidenceRefsRequest
 from contextunity.core.engrams import EngramCommand, EngramKind, EngramQuery
 from contextunity.core.permissions import Permissions
+from contextunity.core.search_cells import SearchScope
 from contextunity.core.tokens import ProjectBound, TokenBuilder
 from contextunity.core.toon import StructuredCellEdgeRow
 
@@ -236,6 +238,43 @@ async def test_live_postgres_rechecks_exact_edge_hash_head_and_endpoints(
     assert await postgres_store.find_engram_dependents(tenant_id=tenant_id, lookup=lookup) == (
         EngramDependencyTarget(engram_id=created.engram_id, revision=created.revision),
     )
+    request = ResolveEngramsByEvidenceRefsRequest(evidence_refs=(edge,), scope=SearchScope(mode="tenant"), limit=1)
+    resolved = await postgres_store.resolve_engrams_by_evidence_refs(
+        subject=subject,
+        tenant_id=tenant_id,
+        user_id="operator",
+        project_id="project",
+        request=request,
+    )
+    assert len(resolved.matches) == 1
+    match = resolved.matches[0]
+    assert (match.engram_id, match.revision, match.matched_ref) == (
+        created.engram_id,
+        created.revision,
+        edge,
+    )
+    for mismatch in (
+        edge.model_copy(update={"revision_id": uuid4()}),
+        edge.model_copy(update={"content_hash": "0" * 64}),
+    ):
+        assert (
+            await postgres_store.resolve_engrams_by_evidence_refs(
+                subject=subject,
+                tenant_id=tenant_id,
+                user_id="operator",
+                project_id="project",
+                request=request.model_copy(update={"evidence_refs": (mismatch,)}),
+            )
+        ).matches == ()
+    foreign_tenant_id = f"{tenant_id}-foreign"
+    foreign = await postgres_store.resolve_engrams_by_evidence_refs(
+        subject=_subject(foreign_tenant_id, "operator", "project"),
+        tenant_id=foreign_tenant_id,
+        user_id="operator",
+        project_id="project",
+        request=request,
+    )
+    assert foreign.matches == ()
     for mismatch in (
         replace(lookup, edge_revision_id=uuid4()),
         replace(lookup, content_hash="0" * 64),
@@ -271,6 +310,15 @@ async def test_live_postgres_rechecks_exact_edge_hash_head_and_endpoints(
         ),
     )
     assert revised.decision == "applied"
+    assert (
+        await postgres_store.resolve_engrams_by_evidence_refs(
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id="operator",
+            project_id="project",
+            request=request,
+        )
+    ).matches == ()
     assert (
         await postgres_store.get_engram(
             subject=subject,

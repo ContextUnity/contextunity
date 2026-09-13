@@ -31,6 +31,7 @@ from .handlers import (
     EngramHandlersMixin,
     MemoryHandlersMixin,
     OutcomeObservationHandlersMixin,
+    RetrieveContextHandlersMixin,
     SynapseHandlersMixin,
     TraceHandlersMixin,
     UdbHandlersMixin,
@@ -46,6 +47,7 @@ logger = get_contextunit_logger(__name__)
 
 
 class BrainService(
+    RetrieveContextHandlersMixin,
     CellSearchHandlersMixin,
     CellWriteHandlersMixin,
     CellEdgeHandlersMixin,

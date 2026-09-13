@@ -95,6 +95,20 @@ class SynapseLookupSettings(BaseModel):
     enabled: bool = False
 
 
+class GraphFirstRetrievalSettings(BaseModel):
+    """C0 hard bounds for the default-off graph-first retrieval cascade."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    max_cells: int = Field(default=50, ge=1, le=100)
+    max_engrams: int = Field(default=5, ge=1, le=50)
+    max_graph_hops: int = Field(default=3, ge=1, le=5)
+    vector_fallback_limit: int = Field(default=20, ge=0, le=100)
+    rrf_enabled: bool = False
+    rrf_k: int = Field(default=60, ge=1, le=1_000)
+
+
 class BrainReadBulkheadSettings(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
 
@@ -212,6 +226,9 @@ class MemoryConfig(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", populate_by_name=True)
 
     synapse_lookup: SynapseLookupSettings = Field(default_factory=SynapseLookupSettings)
+    graph_first_retrieval: GraphFirstRetrievalSettings = Field(
+        default_factory=GraphFirstRetrievalSettings
+    )
     synapse_post_node_recording_enabled: bool = False
     dlq0_path: str = ".contextunity/router-dlq0.jsonl"
     udb: UdbProducerSettings = Field(default_factory=UdbProducerSettings)

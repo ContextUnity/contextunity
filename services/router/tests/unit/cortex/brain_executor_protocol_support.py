@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
+from contextunity.core.engram_resolution import (
+    ResolveEngramsByEvidenceRefsRequest,
+    ResolveEngramsByEvidenceRefsResult,
+)
 from contextunity.core.engram_view import EngramViewIndex, EngramViewRequest
-from contextunity.core.engrams import EngramRecord
+from contextunity.core.engrams import EngramQuery, EngramRecord
 from contextunity.core.sdk.responses import SynapseRecord
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from contextunity.core.udb import DebugCase, DebugCaseQuery, FaultOccurrence, RecoveryEvidence
+
+
+async def _empty_engrams() -> AsyncIterator[EngramRecord]:
+    records: tuple[EngramRecord, ...] = ()
+    for record in records:
+        yield record
 
 
 class BrainSdkProtocolDefaults:
@@ -20,6 +32,18 @@ class BrainSdkProtocolDefaults:
     async def get_engram_view(self, request: EngramViewRequest) -> EngramViewIndex | None:
         del request
         return None
+
+    def query_engrams(self, query: EngramQuery | None = None) -> AsyncIterator[EngramRecord]:
+        """Return an empty public Engram page unless a test overrides it."""
+        del query
+        return _empty_engrams()
+
+    async def resolve_engrams_by_evidence_refs(
+        self, request: ResolveEngramsByEvidenceRefsRequest
+    ) -> ResolveEngramsByEvidenceRefsResult:
+        """Resolve no Engrams unless a test supplies an explicit reverse index."""
+        del request
+        return ResolveEngramsByEvidenceRefsResult()
 
     async def report_fault_occurrence(self, occurrence: FaultOccurrence) -> DebugCase:
         del occurrence

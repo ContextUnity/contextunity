@@ -71,6 +71,7 @@ service BrainService {
     //   metadata_filter?, limit?, user_id?}
     // Response payload stream: {id, tenant_id, cell_kind, content, metadata, score?, source_type, source_ref, scope_path, content_hash, confidence, visibility}
     rpc QueryCells(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
+    rpc RetrieveContext(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 
     // Get one BrainCell by id.
     // Request payload: {tenant_id?, cell_id}
@@ -90,6 +91,9 @@ service BrainService {
     rpc CurateEngram(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc GetEngram(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc QueryEngrams(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
+    // Bounded exact evidence-reference reverse resolution. Tenant authority is
+    // derived exclusively from verified ContextToken metadata.
+    rpc ResolveEngramsByEvidenceRefs(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc GetEngramView(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc FocusEngramView(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc ExpandEngramView(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);

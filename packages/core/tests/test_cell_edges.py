@@ -311,6 +311,7 @@ def test_traversal_v1_round_trip_preserves_exact_provenance() -> None:
             CellGraphEdge(
                 edge_id=uuid4(),
                 revision_id=uuid4(),
+                content_hash="a" * 64,
                 source_cell_id=source_id,
                 target_cell_id=target_id,
                 relation=CellRelation.SUPPORTS,
@@ -348,6 +349,7 @@ def test_traversal_result_is_deterministically_truncated_to_wire_budget() -> Non
         CellGraphEdge(
             edge_id=uuid4(),
             revision_id=uuid4(),
+            content_hash="a" * 64,
             source_cell_id=cell_ids[index],
             target_cell_id=cell_ids[index + 1],
             relation=CellRelation.SUPPORTS,

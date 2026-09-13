@@ -8,6 +8,10 @@ from typing import NoReturn
 from uuid import uuid4
 
 import pytest
+from contextunity.core.engram_resolution import (
+    ResolveEngramsByEvidenceRefsRequest,
+    ResolveEngramsByEvidenceRefsResult,
+)
 from contextunity.core.engrams import (
     EngramCommand,
     EngramHistoryEntry,
@@ -79,6 +83,17 @@ class _FailingCurationStorage:
         query: EngramQuery,
     ) -> NoReturn:
         raise AssertionError("read path is outside this test")
+
+    async def resolve_engrams_by_evidence_refs(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        user_id: str,
+        project_id: str,
+        request: ResolveEngramsByEvidenceRefsRequest,
+    ) -> ResolveEngramsByEvidenceRefsResult:
+        raise AssertionError("evidence resolution path is outside this test")
 
     async def get_engram_history(
         self,

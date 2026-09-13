@@ -222,5 +222,73 @@ class TestMemoryPromptFormatting:
         assert "memory10" not in synapses
         assert "dynamic-must-not-win" not in result
 
+    def test_graph_first_prompt_projection_allowlists_safe_state_and_enforces_engram_bound(
+        self,
+    ) -> None:
+        """F5: graph-first control/raw/cache state must never enter the prompt.
+
+        This is supplemental ``local-projection`` evidence. The paired
+        ``tests/integration_inproc/test_graph_first_retrieval_contract.py``
+        contract seam proves the compiled Router C0-on read; this test makes
+        the explicit prompt whitelist and its fixed Engram bound observable.
+
+        Mutation detected: widening the prompt projection to consume a
+        graph-first control/cache/raw key, or raising the 4,096-character
+        Engram bound, breaks this assertion.
+        """
+        first_engram = "# Authorized Engram"
+        engram_tail = "m" * 5_000
+        poisoned_values = (
+            "raw-cell-content-must-not-project",
+            "raw-query-must-not-project",
+            "graph-control-must-not-project",
+            "evidence-ref-must-not-project",
+            "cache-must-not-project",
+        )
+        result = format_memory_context_for_prompt(
+            _state(
+                memory={
+                    "facts": {f"safe-fact-{index}": f"safe-value-{index}" for index in range(11)},
+                    "conversation_records": [
+                        {"content": f"safe-conversation-{index}"} for index in range(6)
+                    ],
+                    "engram_markdown": [first_engram, engram_tail, "sixth-engram-must-not-project"],
+                    "_graph_first_retrieval_explanation": {
+                        "query": poisoned_values[1],
+                        "control": poisoned_values[2],
+                    },
+                    "_memory_read_cache": {"raw": poisoned_values[4]},
+                    "evidence_refs": [poisoned_values[3]],
+                    "raw_content": poisoned_values[0],
+                    "query": poisoned_values[1],
+                    "control": poisoned_values[2],
+                },
+                dynamic={
+                    "raw_content": poisoned_values[0],
+                    "query": poisoned_values[1],
+                    "control": poisoned_values[2],
+                    "evidence_refs": [poisoned_values[3]],
+                },
+            )
+        )
+
+        assert result is not None
+        assert "safe-fact-0: safe-value-0" in result
+        assert "safe-fact-9: safe-value-9" in result
+        assert "safe-fact-10" not in result
+        assert "safe-conversation-0" in result
+        assert "safe-conversation-4" in result
+        assert "safe-conversation-5" not in result
+        expected_engram_section = (
+            "Relevant verified Engram context:\n"
+            f"{first_engram}\n\n{engram_tail[: 4_096 - len(first_engram)]}"
+        )
+        engram_section = result[result.index("Relevant verified Engram context:") :]
+        assert engram_section == expected_engram_section
+        assert len(engram_section) == 4_132
+        assert "sixth-engram-must-not-project" not in result
+        for value in poisoned_values:
+            assert value not in result
+
 
 pytestmark = pytest.mark.ordinary

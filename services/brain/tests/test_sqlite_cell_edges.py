@@ -19,7 +19,10 @@ from contextunity.core.cell_edges import (
     UuidCellEdgeEvidenceRef,
 )
 from contextunity.core.search_cells import SearchScope
-from services.brain.tests.sqlite_cell_edge_test_support import run_concurrent_revise_worker
+from services.brain.tests.sqlite_cell_edge_test_support import (
+    ConcurrentReviseWorkerFailure,
+    run_concurrent_revise_worker,
+)
 
 from contextunity.brain.search_cells import AuthorizedSearchScope
 from contextunity.brain.storage.sqlite.store import SqliteBrainStore
@@ -243,7 +246,13 @@ async def test_cross_process_sqlite_stale_revise_is_rejected_with_typed_conflict
         process.start()
         process_started = True
         send.close()
-        assert ready.wait(timeout=2)
+        if not ready.wait(timeout=2):
+            process.join(timeout=2)
+            if receive.poll():
+                startup = receive.recv()
+                if isinstance(startup, ConcurrentReviseWorkerFailure):
+                    pytest.fail(f"child {startup.phase} failure: {startup.detail}")
+            pytest.fail(f"child did not signal readiness (exitcode={process.exitcode})")
         first = await first_store.revise_cell_edges(
             tenant_id="tenant-a",
             user_id=None,
@@ -266,6 +275,8 @@ async def test_cross_process_sqlite_stale_revise_is_rejected_with_typed_conflict
         release.set()
         assert receive.poll(timeout=2)
         second = receive.recv()
+        if isinstance(second, ConcurrentReviseWorkerFailure):
+            pytest.fail(f"child {second.phase} failure: {second.detail}")
         assert second.decision == "rejected"
         assert second.items[0].fault is not None
         assert second.items[0].fault.code is CellEdgeFaultCode.REVISION_CONFLICT

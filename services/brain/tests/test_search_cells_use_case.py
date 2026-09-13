@@ -240,6 +240,45 @@ async def test_applied_result_uses_one_authorized_storage_call() -> None:
 
 
 @pytest.mark.asyncio
+async def test_keyword_strategy_bypasses_embedding_and_vector_query() -> None:
+    """Keyword retrieval keeps the authorized storage call but has no vector input."""
+    from contextunity.brain.search_cells import (
+        SearchCellsAuthority,
+        SearchCellsPolicySettings,
+        SearchCellsStorageQuery,
+        SearchCellsUseCase,
+    )
+
+    store, embedder, bulkhead = _Store(), _Embedder(), _Bulkhead()
+    use_case = SearchCellsUseCase(
+        store=store,
+        embedder=embedder,
+        bulkhead=bulkhead,
+        settings=SearchCellsPolicySettings(
+            enabled=True,
+            runtime_posture=AuthRuntimePosture.LOCAL_NO_SHIELD,
+        ),
+    )
+
+    result = await use_case.execute(
+        SearchCellsAuthority(
+            tenant_id="tenant-a",
+            principal_id="principal",
+            user_id=None,
+            effective_permissions=("brain:read",),
+        ),
+        _request().model_copy(update={"retrieval_strategy": "keyword"}),
+    )
+
+    assert result.summary.ranking_mode == "lexical"
+    assert result.summary.degraded_reason == "keyword_strategy"
+    assert (store.calls, embedder.calls, bulkhead.calls) == (1, 0, 1)
+    assert isinstance(store.queries[0], SearchCellsStorageQuery)
+    assert store.queries[0].retrieval_strategy == "keyword"
+    assert store.queries[0].query_vector == ()
+
+
+@pytest.mark.asyncio
 async def test_cross_tenant_storage_result_fails_closed() -> None:
     from contextunity.brain.search_cells import (
         SearchCellsAuthority,

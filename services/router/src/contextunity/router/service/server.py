@@ -24,8 +24,20 @@ async def serve():
 
     # Pure config load, then one mesh resolution at process start (not on every
     # get_core_config() in tests or helpers).
-    cfg = resolve_runtime_endpoints(get_core_config())
+    startup_config = get_core_config()
+    cfg = resolve_runtime_endpoints(startup_config)
     set_core_config(cfg)
+    from contextunity.router.cortex.compiler.platform_tools.brain.transport_pool import (
+        BrainTransportPool,
+        install_brain_transport_pool,
+    )
+
+    brain_transport_pool = BrainTransportPool(
+        channel_config=cfg,
+        configured_brain_host=startup_config.brain_url,
+        resolved_brain_host=cfg.brain_url,
+    )
+    install_brain_transport_pool(brain_transport_pool)
 
     setup_logging(config=cfg, service_name="contextunity.router")
 
@@ -114,7 +126,9 @@ async def serve():
                 fault_spool_task.cancel()
                 with suppress(asyncio.CancelledError):
                     await fault_spool_task
+        await brain_transport_pool.begin_shutdown()
         await get_stream_executor_manager().drain_all()
+        await brain_transport_pool.close()
         from contextunity.router.modules.observability.external_telemetry_runtime import (
             shutdown_external_telemetry,
         )
