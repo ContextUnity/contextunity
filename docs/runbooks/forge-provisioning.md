@@ -264,31 +264,37 @@ requires a separately deployed host-owned coordinator; do not infer it from
 
 ## Reset disposable MCP state
 
-Configure an absolute launcher-managed `forge.mcp_brain_sqlite_path`; the command refuses
-the canonical `~/.contextunity/brain_local.sqlite3` path. Stop the dedicated MCP
-launcher first, then inspect the exact targets without deleting anything:
+Stop the MCP launcher and jobs worker, then inspect the admission-state target:
 
 ```bash
 contextunity local mcp-reset
 ```
 
-After verifying the printed launcher-managed Brain and workspace `forge-jobs.sqlite3`
-paths, confirm deletion explicitly:
+After verifying the printed `mcp-admission` directory, confirm deletion:
 
 ```bash
 contextunity local mcp-reset --yes
 ```
 
-Reset validates the endpoint manifest plus PID/start-time identities for the
-managed Brain, borrowers, Forge MCP, and jobs worker. Live, unreadable,
-unidentifiable, symlinked, wrong-owner, ambiguous, or path-escaped state refuses
-before deletion. Only the launcher-managed Brain DB, jobs DB, and their exact `-wal` and
-`-shm` sidecars are disposable; missing targets are reported as no-ops.
-`code-map.sqlite` is always preserved and reported as current or rebuild-required.
-When rebuilding is required, restart `contextunity local mcp`, call
-`code_map_build(force=true)`, and poll `get_workspace_job_status(job_id)` to
-terminal success before documentation refreshes and queries. Never inspect or
-delete Brain SQLite manually.
+Reset validates runtime identities and acquires the worker and job-store fences.
+Live processes or unsafe admission entries refuse deletion. The command removes
+only recognized files inside the stopped runtime's `mcp-admission` directory.
+Brain cells, canonical `_doc` records, jobs, receipts, and Code Map remain intact.
+Missing admission state is a no-op.
+
+Normal job-repository startup separately rebuilds a readable, structurally
+incompatible `forge-jobs.sqlite3` cache into the current `forge-jobs/v1` schema.
+Only the jobs cache and its exact SQLite sidecars are replaced; cached jobs,
+events, subscriptions, and local lifecycle receipts are discarded. Brain's
+canonical cells and document records remain intact. Current compatible job
+caches retain their contents. Read-only admission (`create=False`), corrupt
+SQLite, and unsafe filesystem identities fail closed without rebuilding.
+
+Canonical Brain startup upgrades the exact admitted source-lifecycle catalog to
+the current catalog in one transaction. Source and revision records gain the
+explicit `not_redacted` status; cells, document manifests, and embeddings retain
+their contents. Unsupported catalogs or invalid persisted records refuse
+startup and roll back schema changes. Brain storage is never a disposable cache.
 
 The CLI install includes the local ONNX and SQLite-vector embedding providers by
 default. Brain configuration remains authoritative: when embedding enrichment is

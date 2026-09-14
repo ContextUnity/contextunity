@@ -17,7 +17,7 @@ from .repository_storage import RepositoryStorageMixin
 
 
 class RepositorySchemaMixin(RepositoryStorageMixin):
-    """Create pristine state or fail closed unless canonical state is exact."""
+    """Admit current cache state or rebuild an incompatible disposable schema."""
 
     def _initialize(self) -> None:
         with self._bound_store_directory() as lock_descriptor:
@@ -54,6 +54,9 @@ class RepositorySchemaMixin(RepositoryStorageMixin):
                         self._validate_sidecars(lock_descriptor, expected_sidecars)
                         connection.row_factory = sqlite3.Row
                         connection.execute("PRAGMA foreign_keys=ON")
+                        integrity = connection.execute("PRAGMA integrity_check(1)").fetchone()
+                        if integrity is None or str(integrity[0]).lower() != "ok":
+                            raise ForgeJobStorageError("Forge job database integrity check failed")
                         version = int(connection.execute("PRAGMA user_version").fetchone()[0])
                         objects = {
                             (str(row[0]), str(row[1]))
@@ -61,21 +64,30 @@ class RepositorySchemaMixin(RepositoryStorageMixin):
                                 "SELECT type,name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
                             ).fetchall()
                         }
-                        if not objects:
-                            if version != 0:
-                                raise ForgeJobStorageError("Unsupported Forge job schema version")
+                        if not objects and version == 0:
+                            if not self._create:
+                                raise ForgeJobStorageError("Forge job cache schema is missing")
                             connection.executescript(_SCHEMA)
-                        elif version != _SCHEMA_VERSION:
-                            raise ForgeJobStorageError("Unsupported Forge job schema version")
+                        elif not self._schema_is_current(connection, version):
+                            self._validate_store_files(
+                                lock_descriptor, expected_database=self._database_identity
+                            )
+                            self._validate_sidecars(lock_descriptor, expected_sidecars)
+                            connection.close()
+                            self._recreate_cache(lock_descriptor)
+                            connection = sqlite3.connect(database, timeout=10.0)
+                            self._validate_store_files(
+                                lock_descriptor, expected_database=self._database_identity
+                            )
+                            connection.row_factory = sqlite3.Row
+                            connection.execute("PRAGMA foreign_keys=ON")
+                            connection.executescript(_SCHEMA)
                         if (
                             int(connection.execute("PRAGMA user_version").fetchone()[0])
                             != _SCHEMA_VERSION
                         ):
                             raise ForgeJobStorageError("Unsupported Forge job schema version")
                         _validate_schema(connection)
-                        integrity = connection.execute("PRAGMA integrity_check(1)").fetchone()
-                        if integrity is None or str(integrity[0]).lower() != "ok":
-                            raise ForgeJobStorageError("Forge job database integrity check failed")
                         connection.commit()
                         connection.execute("PRAGMA journal_mode=WAL")
                         connection.execute("PRAGMA synchronous=FULL")
@@ -86,6 +98,40 @@ class RepositorySchemaMixin(RepositoryStorageMixin):
                 self._validate_store_files(
                     lock_descriptor, expected_database=self._database_identity
                 )
+
+    def _schema_is_current(self, connection: sqlite3.Connection, version: int) -> bool:
+        try:
+            if version != _SCHEMA_VERSION:
+                raise ForgeJobStorageError("Unsupported Forge job schema version")
+            _validate_schema(connection)
+        except ForgeJobStorageError:
+            if not self._create:
+                raise
+            return False
+        return True
+
+    def _recreate_cache(self, directory: int) -> None:
+        """Replace only safe cache files while holding the exclusive store fence."""
+        self._validate_store_files(directory, expected_database=self._database_identity)
+        database = self._database_path(directory)
+        targets = (*self._store_sidecars(database), database)
+        identities = [
+            self._store_file_identity(path, required=path == database) for path in targets
+        ]
+        for path, identity in zip(targets, identities):
+            if identity is not None:
+                if self._store_file_identity(path, required=True) != identity:
+                    raise ForgeJobStorageError("Forge job storage file was replaced")
+                os.unlink(path.name, dir_fd=directory)
+        descriptor = os.open(
+            self._database_name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=directory,
+        )
+        os.close(descriptor)
+        os.fsync(directory)
+        self._database_identity = self._validate_store_files(directory)
 
 
 __all__ = ["RepositorySchemaMixin"]

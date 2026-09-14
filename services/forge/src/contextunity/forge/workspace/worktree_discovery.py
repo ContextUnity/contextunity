@@ -158,12 +158,12 @@ def discover_workspaces(
                             "Forge workspace cache directory was replaced during manifest read"
                         )
                     cache_dir = cache_parent / name
-                    if manifest.workspace_id != name or manifest.root in manifests_by_root:
+                    if manifest.workspace_id != name:
                         raise ConfigurationError("Forge workspace manifest identity is ambiguous")
                     if manifest.common_dir_identity != current.common_dir_identity:
-                        raise ConfigurationError(
-                            "Forge workspace manifest belongs to a foreign repository"
-                        )
+                        continue
+                    if manifest.root in manifests_by_root:
+                        raise ConfigurationError("Forge workspace manifest identity is ambiguous")
                     manifests_by_root[manifest.root] = (manifest, cache_dir)
                 finally:
                     os.close(descriptor)

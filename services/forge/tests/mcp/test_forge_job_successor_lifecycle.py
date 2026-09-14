@@ -401,7 +401,7 @@ def test_same_documentation_plan_does_not_mutate_or_admit_successor(tmp_path: Pa
         assert connection.execute("SELECT count(*) FROM forge_jobs").fetchone()[0] == 1
 
 
-def test_noncanonical_schema_rejects_without_losing_jobs(tmp_path: Path) -> None:
+def test_read_only_noncanonical_schema_rejects_without_losing_jobs(tmp_path: Path) -> None:
     database = tmp_path / "jobs.sqlite3"
     repository = ForgeJobRepository(database)
     job_id = enqueue(repository, "revision-1")
@@ -415,7 +415,7 @@ def test_noncanonical_schema_rejects_without_losing_jobs(tmp_path: Path) -> None
 
     before = database.read_bytes()
     with pytest.raises(ForgeJobStorageError, match="Unsupported"):
-        ForgeJobRepository(database)
+        ForgeJobRepository(database, create=False)
     assert database.read_bytes() == before
     with sqlite_connection(database) as connection:
         assert connection.execute(

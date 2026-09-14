@@ -23,6 +23,7 @@ from ._schema_consolidation import (
     ensure_consolidation_dispatch_claim_columns,
 )
 from ._schema_source_lifecycle import validate_existing_v1_source_lifecycle_cells
+from ._schema_upgrade import upgrade_canonical_source_catalog
 from .blackboard import BlackboardMixin
 from .cell_edges import CellEdgesMixin
 from .cells import CellsMixin
@@ -115,7 +116,8 @@ class SqliteBrainStore(
             )
 
         with self._get_connection() as db:
-            _ = db.execute("PRAGMA journal_mode=WAL;").fetchone()
+            _ = db.execute("PRAGMA foreign_keys=OFF")
+            _ = db.execute("BEGIN IMMEDIATE")
             tables = {
                 str(row[0])
                 for row in db.execute(
@@ -123,6 +125,7 @@ class SqliteBrainStore(
                 )
             }
             if tables:
+                upgrade_canonical_source_catalog(db, vector_dim=self.vector_dim)
                 if sqlite_v1_pre_consolidation_catalog_is_canonical(
                     db,
                     vector_dim=self.vector_dim,
@@ -166,6 +169,9 @@ class SqliteBrainStore(
                     "content_hash FROM cells"
                 ).fetchall()
                 validate_persisted_braincell_hash_rows(rows)
+                db.commit()
+                _ = db.execute("PRAGMA foreign_keys=ON")
+                _ = db.execute("PRAGMA journal_mode=WAL").fetchone()
                 return
 
             for stmt in build_core_ddl():
@@ -207,6 +213,8 @@ class SqliteBrainStore(
                 ("brain_schema_baseline", "v1"),
             )
             db.commit()
+            _ = db.execute("PRAGMA foreign_keys=ON")
+            _ = db.execute("PRAGMA journal_mode=WAL").fetchone()
 
         logger.info(
             "SQLite backend ready: %s (schema_v%d, vec=%s)",
