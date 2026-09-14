@@ -17,7 +17,6 @@ from contextunity.core.sdk.execution_trace_artifacts import (
 )
 from contextunity.core.sdk.payload import (
     get_dict_list,
-    get_object_list,
     get_optional_str,
     get_required_str,
 )
@@ -30,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .config import get_config
 from .engines.base import BaseTaskEngine
 from .trace_artifact_archive import S3TraceArtifactArchive
+from .workflow_rpcs import WorkerWorkflowRpcMixin
 
 logger = get_contextunit_logger(__name__)
 
@@ -171,7 +171,7 @@ def _authorize_artifact_project(token: ContextToken, project_id: str) -> None:
     raise SecurityError("trace artifact archive project binding denied")
 
 
-class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
+class WorkerService(WorkerWorkflowRpcMixin, worker_pb2_grpc.WorkerServiceServicer):
     """gRPC service for contextunity.worker.
 
     Handles workflow triggers, status queries, schedule registration, and code
@@ -185,6 +185,11 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
     brain_endpoint: str
     engine: BaseTaskEngine
     temporal_host: str | None
+
+    get_verified_token = staticmethod(_get_verified_token)
+    resolve_tenant_id = staticmethod(_resolve_tenant_id)
+    authorize_worker = staticmethod(_authorize_worker)
+    workflow_resource_prefix = staticmethod(_workflow_resource_prefix)
 
     def __init__(
         self,
@@ -218,93 +223,6 @@ class WorkerService(worker_pb2_grpc.WorkerServiceServicer):
             self.temporal_host = temporal_host or cfg.temporal_host
             self.engine = TemporalEngine(self.temporal_host)
             logger.info("Worker is using TemporalEngine (Production Mode)")
-
-    @grpc_error_handler
-    async def StartWorkflow(
-        self,
-        request: ContextUnitProto,
-        context: ServicerContext[ContextUnitProto, ContextUnitProto],
-    ) -> ContextUnitProto:
-        """Start a durable workflow via Temporal or Huey."""
-        unit = parse_unit(request)
-        token = _get_verified_token(context)
-
-        tenant_id = _resolve_tenant_id(
-            context,
-            token,
-            get_optional_str(unit.payload, "tenant_id"),
-        )
-        _authorize_worker(
-            context,
-            token,
-            permission="worker:execute",
-            rpc_name="StartWorkflow",
-            tenant_id=tenant_id,
-        )
-
-        if unit.security and not token.can_write(unit.security):
-            raise SecurityError(
-                f"Token cannot write to SecurityScopes: {unit.security.write}",
-            )
-
-        workflow_type = get_required_str(unit.payload, "workflow_type")
-        task_queue_raw = unit.payload.get("task_queue")
-        task_queue = task_queue_raw if isinstance(task_queue_raw, str) else f"{tenant_id}-tasks"
-        workflow_args = get_object_list(unit.payload, "args")
-
-        response_payload = await self.engine.start_workflow(
-            unit=unit,
-            workflow_type=workflow_type,
-            tenant_id=tenant_id,
-            task_queue=task_queue,
-            workflow_args=workflow_args,
-            resource_prefix=_workflow_resource_prefix(token, tenant_id),
-        )
-
-        return make_response(
-            payload=response_payload,
-            parent_unit=unit,
-        )
-
-    @grpc_error_handler
-    async def GetTaskStatus(
-        self,
-        request: ContextUnitProto,
-        context: ServicerContext[ContextUnitProto, ContextUnitProto],
-    ) -> ContextUnitProto:
-        """Get status of a running workflow/task."""
-        unit = parse_unit(request)
-        token = _get_verified_token(context)
-        tenant_id = _resolve_tenant_id(
-            context,
-            token,
-            get_optional_str(unit.payload, "tenant_id"),
-        )
-
-        _authorize_worker(
-            context,
-            token,
-            permission="worker:read",
-            rpc_name="GetTaskStatus",
-            tenant_id=tenant_id,
-        )
-
-        if unit.security and not token.can_read(unit.security):
-            raise SecurityError(
-                f"Token cannot read from SecurityScopes: {unit.security.read}",
-            )
-
-        workflow_id = get_required_str(unit.payload, "workflow_id")
-        binding = token.project_binding
-        expected_prefix = f"{tenant_id}:{binding.project_id}:" if isinstance(binding, ProjectBound) else f"{tenant_id}:"
-        if not workflow_id.startswith(expected_prefix):
-            raise SecurityError("Workflow does not belong to the authorized tenant/project")
-        payload = await self.engine.get_task_status(workflow_id)
-
-        return make_response(
-            payload=payload,
-            parent_unit=unit,
-        )
 
     @grpc_error_handler
     async def RegisterSchedules(

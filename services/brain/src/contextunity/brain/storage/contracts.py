@@ -26,6 +26,10 @@ from contextunity.core.search_cells import SearchScope
 from contextunity.brain.storage.protocols.admin import AdminQueryProtocol
 from contextunity.brain.storage.protocols.cells import BrainCellStorageProtocol
 from contextunity.brain.storage.protocols.connection import TenantConnection
+from contextunity.brain.storage.protocols.consolidation import (
+    ConsolidationAdmissionStorageProtocol,
+    ConsolidationRunStorageProtocol,
+)
 from contextunity.brain.storage.protocols.engrams import EngramStorageProtocol
 from contextunity.brain.storage.protocols.knowledge import KnowledgeStorageProtocol
 from contextunity.brain.storage.protocols.lifecycle import LifecycleStorageProtocol
@@ -43,6 +47,8 @@ if TYPE_CHECKING:
 class BrainStorageProtocol(
     BrainCellStorageProtocol,
     EngramStorageProtocol,
+    ConsolidationAdmissionStorageProtocol,
+    ConsolidationRunStorageProtocol,
     CellSourceStorageProtocol,
     LifecycleStorageProtocol,
     KnowledgeStorageProtocol,

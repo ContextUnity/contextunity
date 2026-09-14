@@ -14,12 +14,22 @@ from contextunity.brain.embedding_space import DEFAULT_EMBEDDING_DIMENSION
 from contextunity.brain.storage._braincell_hash_rows import validate_persisted_braincell_hash_rows
 from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
-from ._schema_catalog_validation import sqlite_v1_catalog_is_canonical
+from ._schema_catalog_validation import (
+    sqlite_v1_catalog_is_canonical,
+    sqlite_v1_pre_consolidation_catalog_is_canonical,
+)
+from ._schema_consolidation import (
+    consolidation_catalog_statements,
+    ensure_consolidation_dispatch_claim_columns,
+)
 from ._schema_source_lifecycle import validate_existing_v1_source_lifecycle_cells
 from .blackboard import BlackboardMixin
 from .cell_edges import CellEdgesMixin
 from .cells import CellsMixin
 from .connection import SqliteConnectionMixin
+from .consolidation import ConsolidationRunsMixin
+from .consolidation_claims import ConsolidationDispatchClaimsMixin
+from .consolidation_selection import SqliteConsolidationSelectionMixin
 from .conversation_history import ConversationHistoryMixin
 from .embedding_jobs import EmbeddingJobsMixin
 from .engram_proposals import EngramProposalsMixin
@@ -47,6 +57,9 @@ logger = get_contextunit_logger(__name__)
 
 
 class SqliteBrainStore(
+    ConsolidationDispatchClaimsMixin,
+    SqliteConsolidationSelectionMixin,
+    ConsolidationRunsMixin,
     EngramResolutionMixin,
     EngramViewsMixin,
     EngramTransitionsMixin,
@@ -110,6 +123,21 @@ class SqliteBrainStore(
                 )
             }
             if tables:
+                if sqlite_v1_pre_consolidation_catalog_is_canonical(
+                    db,
+                    vector_dim=self.vector_dim,
+                ):
+                    baseline = db.execute(
+                        "SELECT value FROM schema_meta WHERE key = ?",
+                        ("brain_schema_baseline",),
+                    ).fetchone()
+                    if baseline is None or baseline[0] != "v1":
+                        raise sqlite3.IntegrityError("SQLite Brain schema requires the v1 baseline")
+                    for statement in consolidation_catalog_statements():
+                        _ = db.execute(statement)
+                    tables.add("consolidation_runs")
+                if "consolidation_runs" in tables:
+                    ensure_consolidation_dispatch_claim_columns(db)
                 if not sqlite_v1_catalog_is_canonical(db, vector_dim=self.vector_dim):
                     db.execute("SAVEPOINT cell_edge_traversal_indexes")
                     ensure_cell_edge_traversal_indexes(db)

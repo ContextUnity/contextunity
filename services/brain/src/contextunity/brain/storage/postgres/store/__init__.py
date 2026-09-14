@@ -9,6 +9,9 @@ from .base import PostgresStoreBase
 from .blackboard import BlackboardStoreMixin
 from .cell_edges import CellEdgesMixin
 from .cells import CellsMixin
+from .consolidation import ConsolidationRunsMixin
+from .consolidation_claims import ConsolidationDispatchClaimsMixin
+from .consolidation_selection import PostgresConsolidationSelectionMixin
 from .conversation_history import ConversationHistoryMixin
 from .embedding_jobs import EmbeddingJobsMixin
 from .engram_proposals import EngramProposalsMixin
@@ -26,6 +29,9 @@ from .udb import UdbMixin
 
 
 class PostgresBrainStore(
+    ConsolidationDispatchClaimsMixin,
+    PostgresConsolidationSelectionMixin,
+    ConsolidationRunsMixin,
     EngramResolutionMixin,
     EngramViewsMixin,
     EngramTransitionsMixin,

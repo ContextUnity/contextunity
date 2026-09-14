@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from enum import Enum
-from typing import Annotated, ClassVar, Literal, Self
+from typing import ClassVar, Self
 from uuid import UUID
 
 from pydantic import ConfigDict, Field, StrictBool, StrictFloat, StrictInt, field_validator, model_validator
@@ -23,6 +23,16 @@ from .engram_cache import (
     engram_cache_key,
 )
 from .engram_history import EngramHistoryEntry
+from .engram_provenance import (
+    EngramDebugCaseEvidenceRef,
+    EngramDependencyReceipt,
+    EngramEvidenceOwnerReceipt,
+    EngramEvidenceRef,
+    EngramEvidenceUuidRef,
+    EngramProvenanceReceipt,
+    engram_evidence_identity,
+    requires_engram_owner_receipt,
+)
 from .engram_states import EngramGovernanceState, EngramMaterializationState
 from .parsing import json_dumps
 from .sdk.types import ContextUnitPayload, StrictPayloadModel
@@ -44,22 +54,13 @@ class EngramKind(str, Enum):
     RETRIEVAL_INDEX = "retrieval_index"
 
 
-class EngramEvidenceUuidRef(UuidCellEdgeEvidenceRef):
-    """Existing tenant-local owner references accepted by Engram curation."""
+class EngramEvidenceSnapshotPin(StrictPayloadModel):
+    """One immutable evidence source hash captured before a deferred curation write."""
 
-    kind: Literal[
-        "brain_cell",
-        "brain_synapse",
-        "final_verdict",
-        "execution_trace",
-        "debug_case",
-    ]
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
-
-type EngramEvidenceRef = Annotated[
-    EngramEvidenceUuidRef | CellEdgeRevisionRef | ExecutionTraceArtifactCellEdgeEvidenceRef,
-    Field(discriminator="kind"),
-]
+    evidence_ref: EngramEvidenceRef
+    source_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class EngramCommand(StrictPayloadModel):
@@ -72,7 +73,11 @@ class EngramCommand(StrictPayloadModel):
     kind: EngramKind
     linked_cell_ids: tuple[UUID, ...] = Field(min_length=1, max_length=ENGRAM_MAX_LINKED_CELLS)
     evidence_refs: tuple[EngramEvidenceRef, ...] = Field(min_length=1, max_length=ENGRAM_MAX_EVIDENCE_REFS)
+    expected_evidence_pins: tuple[EngramEvidenceSnapshotPin, ...] = Field(
+        default=(), max_length=ENGRAM_MAX_EVIDENCE_REFS
+    )
     submitted_confidence: StrictFloat = Field(ge=0.0, le=1.0)
+    target_scope: SearchScope = Field(default_factory=lambda: SearchScope(mode="tenant"))
     previous_engram_id: UUID | None = None
     expected_revision: StrictInt | None = Field(default=None, ge=1)
 
@@ -82,8 +87,15 @@ class EngramCommand(StrictPayloadModel):
             raise ValueError("markdown exceeds the 256 KiB UTF-8 limit")
         if len(set(self.linked_cell_ids)) != len(self.linked_cell_ids):
             raise ValueError("linked_cell_ids must be unique")
-        if len({_evidence_identity(reference) for reference in self.evidence_refs}) != len(self.evidence_refs):
+        if len({engram_evidence_identity(reference) for reference in self.evidence_refs}) != len(self.evidence_refs):
             raise ValueError("evidence_refs must be unique")
+        if self.expected_evidence_pins:
+            pin_identities = tuple(engram_evidence_identity(pin.evidence_ref) for pin in self.expected_evidence_pins)
+            evidence_identities = tuple(engram_evidence_identity(reference) for reference in self.evidence_refs)
+            if len(set(pin_identities)) != len(pin_identities):
+                raise ValueError("expected_evidence_pins must be unique")
+            if pin_identities != evidence_identities:
+                raise ValueError("expected_evidence_pins must exactly match evidence_refs in evidence order")
         if (self.previous_engram_id is None) != (self.expected_revision is None):
             raise ValueError("previous_engram_id and expected_revision must be paired")
         return self
@@ -113,7 +125,7 @@ class ProposeEngramInput(StrictPayloadModel):
             raise ValueError("markdown exceeds the 256 KiB UTF-8 limit")
         if len(set(self.linked_cell_ids)) != len(self.linked_cell_ids):
             raise ValueError("linked_cell_ids must be unique")
-        if len({_evidence_identity(reference) for reference in self.evidence_refs}) != len(self.evidence_refs):
+        if len({engram_evidence_identity(reference) for reference in self.evidence_refs}) != len(self.evidence_refs):
             raise ValueError("evidence_refs must be unique")
         return self
 
@@ -164,48 +176,6 @@ class EngramEligibilityDecision(StrictPayloadModel):
     eligible: StrictBool
     reason: str
     policy_version: str
-
-
-class EngramProvenanceReceipt(StrictPayloadModel):
-    """Immutable owner-derived dependency receipt, never caller supplied."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    source_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    dependency_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    dependency_ids: tuple[str, ...]
-    dependencies: tuple["EngramDependencyReceipt", ...] = Field(min_length=1)
-    scope: SearchScope
-    visibility: CellVisibility
-    source_visibility: CellSourceVisibility = "tenant"
-    redaction_status: EngramRedactionStatus = "not_redacted"
-    source_type: EngramSourceType = "manual"
-
-    @model_validator(mode="after")
-    def validate_dependencies(self) -> Self:
-        """Bind the public receipt to one canonical dependency projection."""
-        dependency_ids = tuple(str(receipt.cell_id) for receipt in self.dependencies)
-        if self.dependency_ids != dependency_ids or dependency_ids != tuple(sorted(set(dependency_ids))):
-            raise ValueError("Engram provenance dependency ids must be canonical")
-        return self
-
-
-class EngramDependencyReceipt(StrictPayloadModel):
-    """One current immutable Cell-manifest dependency accepted by Brain."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    cell_id: UUID
-    content_hash: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    source_id: UUID
-    source_revision_id: UUID
-    manifest_hash: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    scope_path: ScopePath | None
-    visibility: CellVisibility
-    owner_user_id: str | None
-    source_visibility: CellSourceVisibility = "tenant"
-    redaction_status: EngramRedactionStatus = "not_redacted"
-    source_type: EngramSourceType = "manual"
 
 
 class EngramRecord(StrictPayloadModel):
@@ -308,6 +278,18 @@ class EngramRecord(StrictPayloadModel):
         manual_cap = 0.5 if self.source_type == "manual" else 1.0
         if self.effective_confidence > min(self.submitted_confidence, manual_cap):
             raise ValueError("Engram effective confidence exceeds its admitted cap")
+        expected_owner_receipt_ids = tuple(
+            sorted(
+                engram_evidence_identity(reference)
+                for reference in self.evidence_refs
+                if requires_engram_owner_receipt(reference)
+            )
+        )
+        actual_owner_receipt_ids = tuple(
+            engram_evidence_identity(receipt.evidence_ref) for receipt in self.provenance.owner_receipts
+        )
+        if expected_owner_receipt_ids != actual_owner_receipt_ids:
+            raise ValueError("Engram non-Cell evidence references do not match owner receipts")
         return self
 
 
@@ -326,14 +308,6 @@ class EngramHistoryQuery(StrictPayloadModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     limit: StrictInt = Field(default=100, ge=1, le=100)
-
-
-def _evidence_identity(reference: EngramEvidenceRef) -> tuple[str, ...]:
-    if reference.kind == "cell_edge_revision":
-        return (reference.kind, str(reference.edge_id), str(reference.revision_id), reference.content_hash)
-    if isinstance(reference, EngramEvidenceUuidRef):
-        return (reference.kind, str(reference.id))
-    return (reference.kind, str(reference.artifact_ref))
 
 
 def encode_engram_command(command: EngramCommand) -> ContextUnitPayload:
@@ -368,11 +342,15 @@ def decode_engram_record(payload: ContextUnitPayload) -> EngramRecord:
 
 __all__ = (
     "ArchiveEngramInput",
+    "CellEdgeRevisionRef",
     "ENGRAM_MAX_EVIDENCE_REFS",
     "ENGRAM_MAX_LINKED_CELLS",
     "ENGRAM_MAX_MARKDOWN_BYTES",
     "EngramCommand",
     "EngramDependencyReceipt",
+    "EngramDebugCaseEvidenceRef",
+    "EngramEvidenceOwnerReceipt",
+    "EngramEvidenceSnapshotPin",
     "EngramEligibilityDecision",
     "EngramEvidenceRef",
     "EngramEvidenceUuidRef",
@@ -384,8 +362,10 @@ __all__ = (
     "EngramProvenanceReceipt",
     "EngramQuery",
     "EngramRecord",
+    "ExecutionTraceArtifactCellEdgeEvidenceRef",
     "ProposeEngramInput",
     "RejectEngramInput",
+    "UuidCellEdgeEvidenceRef",
     "decode_engram_command",
     "decode_propose_engram_input",
     "decode_engram_record",

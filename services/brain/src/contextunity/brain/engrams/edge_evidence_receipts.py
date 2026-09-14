@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_edges import CellEdgeRevisionRef, CellRelation
 from contextunity.core.engrams import (
     EngramDependencyReceipt,
+    EngramEvidenceOwnerReceipt,
     EngramEvidenceRef,
     EngramProvenanceReceipt,
     EngramRecord,
+    requires_engram_owner_receipt,
 )
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.search_cells import CellVisibility, SearchScope
@@ -26,6 +29,9 @@ from contextunity.brain.engrams.dependency_index import (
     EngramEdgeDependencyReceipt,
 )
 from contextunity.brain.engrams.provenance import provenance_from_dependencies
+
+if TYPE_CHECKING:
+    from contextunity.brain.storage.postgres.store.helpers import PgConnection
 
 
 @dataclass(frozen=True)
@@ -117,13 +123,77 @@ def dependency_receipt(
 
 
 def provenance_receipt(
-    dependencies: tuple[EngramDependencyReceipt, ...], evidence_refs: tuple[EngramEvidenceRef, ...]
+    dependencies: tuple[EngramDependencyReceipt, ...],
+    evidence_refs: tuple[EngramEvidenceRef, ...],
+    owner_receipts: tuple[EngramEvidenceOwnerReceipt, ...] = (),
 ) -> EngramProvenanceReceipt:
     """Build one immutable Engram provenance receipt from validated dependencies."""
     try:
-        return provenance_from_dependencies(dependencies, evidence_refs)
+        return provenance_from_dependencies(dependencies, evidence_refs, owner_receipts)
     except ValueError as exc:
         raise BrainValidationError("Engram dependency receipt is invalid") from exc
+
+
+def sqlite_owner_receipts(
+    db: sqlite3.Connection,
+    *,
+    subject: EngramVerifiedSubject,
+    tenant_id: str,
+    user_id: str,
+    target_scope: SearchScope,
+    evidence_refs: tuple[EngramEvidenceRef, ...],
+) -> tuple[EngramEvidenceOwnerReceipt, ...]:
+    """Re-resolve every non-Cell evidence owner inside the current SQLite transaction."""
+    from contextunity.brain.engrams.owner_evidence import resolve_sqlite_owner_evidence
+
+    subject.assert_tenant_owner(tenant_id=tenant_id, user_id=user_id)
+    project_id = subject.project.project_id
+    return tuple(
+        resolve_sqlite_owner_evidence(
+            db,
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            project_id=project_id,
+            requested_scope=target_scope,
+            reference=reference,
+        ).receipt
+        for reference in evidence_refs
+        if requires_engram_owner_receipt(reference)
+    )
+
+
+async def postgres_owner_receipts(
+    conn: PgConnection,
+    *,
+    subject: EngramVerifiedSubject,
+    tenant_id: str,
+    user_id: str,
+    target_scope: SearchScope,
+    evidence_refs: tuple[EngramEvidenceRef, ...],
+) -> tuple[EngramEvidenceOwnerReceipt, ...]:
+    """Re-resolve non-Cell owners under PostgreSQL's existing RLS transaction."""
+    from contextunity.brain.engrams.owner_evidence import resolve_postgres_owner_evidence
+
+    subject.assert_tenant_owner(tenant_id=tenant_id, user_id=user_id)
+    project_id = subject.project.project_id
+    receipts: list[EngramEvidenceOwnerReceipt] = []
+    for reference in evidence_refs:
+        if requires_engram_owner_receipt(reference):
+            receipts.append(
+                (
+                    await resolve_postgres_owner_evidence(
+                        conn,
+                        subject=subject,
+                        tenant_id=tenant_id,
+                        user_id=user_id,
+                        project_id=project_id,
+                        requested_scope=target_scope,
+                        reference=reference,
+                    )
+                ).receipt
+            )
+    return tuple(receipts)
 
 
 def subject_receipt(
@@ -278,7 +348,9 @@ __all__ = (
     "EngramVerifiedSubject",
     "dependency_receipt",
     "materialize_view_edge_rows",
+    "postgres_owner_receipts",
     "provenance_receipt",
     "resolved_subject_receipts",
+    "sqlite_owner_receipts",
     "subject_receipt",
 )

@@ -105,6 +105,7 @@ class WorkerClient(_WorkerBase):
         args: JsonValue | None = None,
         task_queue: str | None = None,
         timeout_seconds: int | None = None,
+        workflow_identity: UUID | None = None,
         wire: ContextUnitPayload | None = None,
         provenance: list[str] | None = None,
         trace_id: UUID | None = None,
@@ -117,6 +118,7 @@ class WorkerClient(_WorkerBase):
             args: Workflow arguments (server expects a JSON array).
             task_queue: Target queue; server defaults to ``{tenant}-tasks``.
             timeout_seconds: Optional execution timeout hint for the engine.
+            workflow_identity: Stable owner-generated UUID for retry-safe dispatch.
             wire: Open payload extension for evolving Worker RPC fields.
             provenance: Caller lineage labels appended before SDK transport tag.
             trace_id: Optional distributed trace id for the envelope.
@@ -133,6 +135,8 @@ class WorkerClient(_WorkerBase):
             payload["task_queue"] = task_queue
         if timeout_seconds is not None:
             payload["timeout_seconds"] = timeout_seconds
+        if workflow_identity is not None:
+            payload["workflow_identity"] = str(workflow_identity)
 
         return await self._dispatch_unary(
             self._stub.StartWorkflow,
@@ -141,6 +145,21 @@ class WorkerClient(_WorkerBase):
             provenance=provenance,
             trace_id=trace_id,
             parent_unit_id=parent_unit_id,
+        )
+
+    async def get_workflow_capability(self, *, workflow_type: str) -> ContextUnitPayload:
+        """Read one Worker-owned workflow admission decision without dispatching.
+
+        Args:
+            workflow_type: Registered workflow type requested by a trusted service.
+
+        Returns:
+            ContextUnitPayload: The closed workflow type and its current enabled flag.
+        """
+        return await self._dispatch_unary(
+            self._stub.GetWorkflowCapability,
+            {"workflow_type": workflow_type},
+            rpc_name="GetWorkflowCapability",
         )
 
     async def register_schedules(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from base64 import b32encode
 from typing import Annotated, Literal, Self
 
 from contextunity.core.sdk.types import StrictPayloadModel
@@ -91,6 +92,29 @@ def validate_ltree_scope_path(value: str) -> str:
     if _SCOPE_PATH_PATTERN.fullmatch(value) is None:
         raise ValueError("scope path must contain ltree-compatible labels")
     return value
+
+
+def terminal_project_scope_path(*, tenant_id: str, project_id: str) -> ScopePath:
+    """Derive the immutable ltree project root for a terminal execution trace.
+
+    The encoded labels preserve the separate tenant and project identities even
+    when either canonical identifier contains characters that ltree forbids.
+    This scope intentionally carries no graph, node, manifest, or caller
+    retrieval authority.
+    """
+    if not tenant_id or len(tenant_id) > 128:
+        raise ValueError("terminal scope tenant_id must be 1..128 characters")
+    if not project_id or len(project_id) > 128:
+        raise ValueError("terminal scope project_id must be 1..128 characters")
+
+    def _label(prefix: str, value: str) -> str:
+        encoded = b32encode(value.encode("utf-8")).decode("ascii").rstrip("=")
+        return f"{prefix}_{encoded}"
+
+    path = f"{_label('tenant', tenant_id)}.{_label('project', project_id)}"
+    if len(path) > 512:
+        raise ValueError("terminal scope path exceeds 512 characters")
+    return validate_ltree_scope_path(path)
 
 
 type ScopePath = Annotated[
@@ -280,6 +304,7 @@ __all__ = [
     "SearchCellsSummaryItem",
     "SearchScope",
     "SourceType",
+    "terminal_project_scope_path",
     "validate_ltree_scope_path",
     "validate_cell_kind",
     "validate_cell_visibility",

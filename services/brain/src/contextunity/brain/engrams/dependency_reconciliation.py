@@ -10,9 +10,10 @@ from contextunity.core.engrams import (
     EngramEvidenceRef,
     EngramEvidenceUuidRef,
     EngramProvenanceReceipt,
+    engram_evidence_identity,
 )
 from contextunity.core.types import is_json_dict, is_object_list
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from contextunity.brain.engrams.dependency_index import (
     EngramDependencyKind,
@@ -22,6 +23,8 @@ from contextunity.brain.engrams.provenance import provenance_from_dependencies
 
 type EdgeReceiptKey = tuple[str, str, str]
 type EdgeEndpoints = tuple[str, str]
+
+_EVIDENCE_REF_ADAPTER: TypeAdapter[EngramEvidenceRef] = TypeAdapter(EngramEvidenceRef)
 
 
 @dataclass(frozen=True)
@@ -55,7 +58,14 @@ def parse_canonical_dependencies(
             if isinstance(reference, EngramEvidenceUuidRef)
         ):
             raise ValueError("BrainCell evidence is absent from provenance")
-        if provenance_from_dependencies(provenance.dependencies, evidence) != provenance:
+        if (
+            provenance_from_dependencies(
+                provenance.dependencies,
+                evidence,
+                provenance.owner_receipts,
+            )
+            != provenance
+        ):
             raise ValueError("provenance digest mismatch")
     except (TypeError, ValidationError, ValueError) as exc:
         raise ValueError("stored Engram canonical dependency receipt is invalid") from exc
@@ -174,20 +184,11 @@ def _provenance(value: object) -> EngramProvenanceReceipt:
 def _evidence(value: object) -> EngramEvidenceRef:
     if not is_json_dict(value):
         raise ValueError("evidence shape")
-    kind = value.get("kind")
-    if kind == "brain_cell":
-        return EngramEvidenceUuidRef.model_validate(value)
-    if kind == "cell_edge_revision":
-        return CellEdgeRevisionRef.model_validate(value)
-    raise ValueError("unsupported evidence")
+    return _EVIDENCE_REF_ADAPTER.validate_python(value)
 
 
 def _evidence_key(reference: EngramEvidenceRef) -> tuple[str, ...]:
-    if isinstance(reference, CellEdgeRevisionRef):
-        return "cell_edge_revision", *edge_receipt_key(reference)
-    if isinstance(reference, EngramEvidenceUuidRef):
-        return reference.kind, str(reference.id)
-    raise ValueError("unsupported evidence")
+    return engram_evidence_identity(reference)
 
 
 def _text(row: Mapping[str, object], field: str) -> str:

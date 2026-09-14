@@ -20,6 +20,9 @@ from contextunity.brain.core.config import get_env  # noqa: E402
 
 config = context.config
 BASELINE_REVISION = "0001_brain_v1_baseline"
+RUN_LEDGER_REVISION = "0002_consolidation_run_ledger"
+SNAPSHOT_REVISION = "0003_consolidation_evidence_snapshots"
+CURRENT_REVISION = "0004_consolidation_dispatch_claims"
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -128,16 +131,23 @@ def _prepare_version_table(connection: Connection) -> None:
         raise RuntimeError("public Alembic ledger must have the exact canonical shape")
 
 
-def _reject_nonbaseline_ledger(connection: Connection) -> None:
-    """Allow only a clean ledger or the single unreleased v1 baseline."""
+def _reject_unsupported_ledger(connection: Connection) -> None:
+    """Allow an empty ledger or exactly one revision in the current migration chain."""
     revisions = tuple(
         str(value)
         for value in connection.execute(text("SELECT version_num FROM public.alembic_version"))
         .scalars()
         .all()
     )
-    if revisions and revisions != (BASELINE_REVISION,):
-        raise RuntimeError("Brain migrations require an empty ledger or the v1 baseline revision")
+    if revisions and revisions not in {
+        (BASELINE_REVISION,),
+        (RUN_LEDGER_REVISION,),
+        (SNAPSHOT_REVISION,),
+        (CURRENT_REVISION,),
+    }:
+        raise RuntimeError(
+            "Brain migrations require an empty ledger or one supported Brain revision"
+        )
 
 
 def run_migrations_offline() -> None:
@@ -160,7 +170,7 @@ def run_migrations_online() -> None:
     with connectable.connect() as connection:
         with connection.begin():
             _prepare_version_table(connection)
-            _reject_nonbaseline_ledger(connection)
+            _reject_unsupported_ledger(connection)
             _prepare_schema(connection, schema)
         context.configure(connection=connection, version_table_schema="public")
 

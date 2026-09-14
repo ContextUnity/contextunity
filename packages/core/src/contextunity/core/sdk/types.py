@@ -379,6 +379,7 @@ class TerminalTraceContentWire(TypedDict):
         "contextunity.execution-trace/v5",
         "contextunity.execution-trace/v6",
         "contextunity.execution-trace/v7",
+        "contextunity.execution-trace/v8",
     ]
     trace_id: str
     graph_run_id: str
@@ -388,6 +389,7 @@ class TerminalTraceContentWire(TypedDict):
     user_id: str | None
     project_id: str
     graph_name: str
+    source_scope_path: NotRequired[str]
     registration_hash: NotRequired[str]
     plan_id: NotRequired[str]
     plan_revision: NotRequired[int]

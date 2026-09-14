@@ -87,6 +87,20 @@ def test_execution_trace_graph_run_unique_index_matches_finalization_conflict_ta
     ) in schema
 
 
+def test_consolidation_run_schema_retains_a_private_expiring_dispatch_claim() -> None:
+    """Concurrent Brain starts lease the durable ledger without exposing a new run status."""
+    schema = "\n".join(build_schema_sql(vector_dim=768))
+    run_table = next(
+        statement
+        for statement in build_schema_sql(vector_dim=768)
+        if "CREATE TABLE IF NOT EXISTS consolidation_runs" in statement
+    )
+
+    assert "dispatch_claim_id UUID" in run_table
+    assert "dispatch_claim_expires_at TIMESTAMPTZ" in run_table
+    assert "idx_consolidation_runs_dispatch_claim" in schema
+
+
 def test_engram_dependency_schema_binds_project_and_exact_immutable_identities() -> None:
     schema = "\n".join(build_schema_sql(vector_dim=768))
     dependency_table = next(
@@ -166,7 +180,9 @@ _TENANT_TABLES = (
     "engram_view_indexes",
     "engram_view_generation_outcomes",
     "engram_view_sections",
+    "consolidation_runs",
 )
+_APPEND_ONLY_TENANT_TABLES = ("consolidation_evidence_snapshots",)
 _GRAPH_BATCH_TABLES = (
     "graph_enrichment_batches",
     "graph_enrichment_batch_cells",
@@ -233,6 +249,14 @@ def _rls_authority() -> schema_ddl_support.RlsAuthorityProjection:
         *(
             _policy(table, f"{table}_tenant_isolation", "ALL", _TENANT_FENCE, _TENANT_FENCE)
             for table in _TENANT_TABLES
+        ),
+        *(
+            _policy(table, f"{table}_tenant_read", "SELECT", _TENANT_FENCE)
+            for table in _APPEND_ONLY_TENANT_TABLES
+        ),
+        *(
+            _policy(table, f"{table}_tenant_insert", "INSERT", with_check=_TENANT_FENCE)
+            for table in _APPEND_ONLY_TENANT_TABLES
         ),
         *(
             _policy(
@@ -333,6 +357,11 @@ def _rls_authority() -> schema_ddl_support.RlsAuthorityProjection:
             _grant(table, "brain_admin", frozenset({"ALL"}))
             for table in _TENANT_TABLES + ("graph_enrichment_jobs",)
         ),
+        *(
+            _grant(table, "brain_app", frozenset({"SELECT", "INSERT"}))
+            for table in _APPEND_ONLY_TENANT_TABLES
+        ),
+        *(_grant(table, "brain_admin", frozenset({"ALL"})) for table in _APPEND_ONLY_TENANT_TABLES),
         *(
             _grant(table, "brain_app", frozenset({"SELECT", "INSERT", "DELETE"}))
             for table in _GRAPH_BATCH_TABLES

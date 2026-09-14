@@ -5,6 +5,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
+from contextunity.core.search_cells import terminal_project_scope_path
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 from services.brain.tests._storage_parity_support import (
     _redigest,
@@ -126,6 +127,36 @@ class ExecutionTracePostgresParityMixin:
         omitted = await admin_ops.get_trace_details(trace_id, tenant_id=tenant)
         assert omitted is not None
         assert _brain_reads(omitted) == []
+
+    @pytest.mark.asyncio
+    async def test_v8_scope_is_recomputed_and_persisted(
+        self, postgres_store: PostgresBrainStore
+    ) -> None:
+        """Live Postgres keeps only the identity-derived terminal project root."""
+        tenant = f"trace-v8-scope-{uuid4().hex}"
+        terminal = _terminal_trace(tenant_id=tenant)
+        terminal["schema_version"] = "contextunity.execution-trace/v8"
+        terminal["source_scope_path"] = terminal_project_scope_path(
+            tenant_id=tenant,
+            project_id="project-a",
+        )
+        _redigest(terminal)
+
+        _ = await postgres_store.finalize_execution_trace(terminal_trace=terminal)
+        rows = await postgres_store.get_traces(tenant_id=tenant, user_id="user-a")
+
+        metadata = rows[0].get("metadata")
+        source_scope_path = terminal.get("source_scope_path")
+        assert is_json_dict(metadata)
+        assert isinstance(source_scope_path, str)
+        assert metadata.get("source_scope_path") == source_scope_path
+
+        tampered = dict(terminal)
+        tampered["graph_run_id"] = str(uuid4())
+        tampered["source_scope_path"] = "tenant_X.project_Y"
+        _redigest(tampered)
+        with pytest.raises(BrainValidationError, match="source scope mismatch"):
+            await postgres_store.finalize_execution_trace(terminal_trace=tampered)
 
     @pytest.mark.asyncio
     async def test_retention_preserves_recent_and_other_tenant_rows(

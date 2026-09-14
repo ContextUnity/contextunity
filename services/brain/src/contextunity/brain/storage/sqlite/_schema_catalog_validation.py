@@ -6,7 +6,11 @@ import re
 import sqlite3
 from functools import lru_cache
 
+from ._schema_core_catalog import core_catalog_statements
 from ._schema_ddl import build_core_ddl
+from ._schema_engrams import engram_catalog_statements
+from ._schema_graph_enrichment import graph_enrichment_statements
+from ._schema_runtime_catalog import runtime_catalog_statements
 from ._schema_vector import build_vector_ddl
 
 _VEC_SHADOW_CATALOG = (
@@ -44,6 +48,19 @@ def sqlite_v1_catalog_is_canonical(
     )
 
 
+def sqlite_v1_pre_consolidation_catalog_is_canonical(
+    db: sqlite3.Connection,
+    *,
+    vector_dim: int | None = None,
+) -> bool:
+    """Return whether a database is the exact released v1 catalog before CU-384."""
+    return _durable_catalog(
+        db
+    ) == _pre_consolidation_sqlite_catalog() and _vector_catalog_is_canonical(
+        db, vector_dim=vector_dim
+    )
+
+
 def _durable_catalog(db: sqlite3.Connection) -> tuple[tuple[str, str, str], ...]:
     return tuple(
         (str(kind), str(name), _normalize_sql(str(definition)))
@@ -63,6 +80,23 @@ def _canonical_sqlite_catalog() -> tuple[tuple[str, str, str], ...]:
     try:
         reference.execute("PRAGMA foreign_keys = ON")
         for statement in build_core_ddl():
+            reference.execute(statement)
+        return _durable_catalog(reference)
+    finally:
+        reference.close()
+
+
+@lru_cache(maxsize=1)
+def _pre_consolidation_sqlite_catalog() -> tuple[tuple[str, str, str], ...]:
+    reference = sqlite3.connect(":memory:")
+    try:
+        reference.execute("PRAGMA foreign_keys = ON")
+        for statement in (
+            core_catalog_statements()
+            + graph_enrichment_statements()
+            + runtime_catalog_statements()
+            + engram_catalog_statements()
+        ):
             reference.execute(statement)
         return _durable_catalog(reference)
     finally:
@@ -160,4 +194,7 @@ def _normalize_sql(definition: str) -> str:
     return "".join(normalized)
 
 
-__all__ = ("sqlite_v1_catalog_is_canonical",)
+__all__ = (
+    "sqlite_v1_catalog_is_canonical",
+    "sqlite_v1_pre_consolidation_catalog_is_canonical",
+)

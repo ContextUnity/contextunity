@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import logging
-import uuid
 from typing import TYPE_CHECKING, override
+from uuid import UUID
 
 from contextunity.core import ContextUnit
 from contextunity.core.config import get_core_config
@@ -81,18 +81,31 @@ class HueyEngine(BaseTaskEngine):
         resource_prefix = kwargs.get("resource_prefix")
         if not isinstance(resource_prefix, str) or not resource_prefix:
             resource_prefix = f"{tenant_id}:platform:"
+        workflow_identity_raw = kwargs.get("workflow_identity")
+        if workflow_identity_raw is None:
+            workflow_identity = str(unit.unit_id)
+        elif not isinstance(workflow_identity_raw, str):
+            raise WorkerValidationError("workflow_identity must be a UUID string")
+        else:
+            try:
+                workflow_identity = str(UUID(workflow_identity_raw))
+            except ValueError as exc:
+                raise WorkerValidationError("workflow_identity must be a UUID string") from exc
         from contextunity.worker.jobs.workflow_dispatch import (
             prepare_registered_workflow,
             run_prepared_workflow,
         )
 
-        workflow_id = f"{resource_prefix}{workflow_type}-{unit.unit_id}-{uuid.uuid4().hex[:8]}"
-        run_id = f"local-run-{uuid.uuid4().hex[:8]}"
+        workflow_id = f"{resource_prefix}{workflow_type}-{workflow_identity}"
+        run_id = f"local-run-{workflow_identity}"
         invocation = prepare_registered_workflow(
             workflow_type,
             workflow_args,
             tenant_id=tenant_id,
         )
+        existing = self._tasks.get(workflow_id)
+        if existing is not None:
+            return {**existing, "reattached": True}
         logger.info(
             "[PATH L/Huey] dispatch workflow=%s id=%s queue=%s tenant=%s",
             workflow_type,

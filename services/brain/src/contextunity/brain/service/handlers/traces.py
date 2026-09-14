@@ -12,6 +12,7 @@ from contextunity.core.tokens import ContextToken, PlatformBound, ProjectBound
 
 from ...core.exceptions import BrainValidationError
 from ...payloads import GetTracesPayload, LogTracePayload
+from ...payloads.terminal_trace_identity import validate_terminal_source_scope
 from ..handler_base import BrainHandlerBase
 from ..helpers import (
     extract_token_from_context,
@@ -66,6 +67,15 @@ class TraceHandlersMixin(
             )
             _validate_project_binding(token, terminal.project_id)
             validate_user_access(token, terminal.user_id, context)
+            try:
+                _ = validate_terminal_source_scope(
+                    schema_version=terminal.schema_version,
+                    tenant_id=terminal.tenant_id,
+                    project_id=terminal.project_id,
+                    source_scope_path=terminal.source_scope_path,
+                )
+            except ValueError as exc:
+                raise BrainValidationError("terminal trace source scope mismatch") from exc
             terminal_wire = terminal.model_dump(mode="json", exclude_unset=True)
             receipt = await self.storage.finalize_execution_trace(
                 terminal_trace=terminal_wire,

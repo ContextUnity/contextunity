@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 from contextunity.core import contextunit_pb2
+from contextunity.core.consolidation import ConsolidationRequest
 from contextunity.core.sdk.clients import BrainClient
 from contextunity.core.sdk.clients import router as router_module
 from contextunity.core.sdk.clients.shield import ShieldClient as ShieldClientImpl
@@ -602,6 +603,78 @@ async def test_router_stream_agent_yields_brain_events(monkeypatch: pytest.Monke
     assert event_data["event_type"] == "brain_event"
     assert event_data["event"] == {"type": "node_start"}
     assert metrics is not None
+
+
+@pytest.mark.asyncio
+async def test_consolidation_sdk_uses_only_the_two_public_brain_rpcs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The public client serializes the closed request and performs no hidden action."""
+    operation_id = UUID("33333333-3333-4333-8333-333333333333")
+    run_id = UUID("44444444-4444-4444-8444-444444444444")
+    request = ConsolidationRequest.model_validate(
+        {
+            "operation_id": operation_id,
+            "scope": {"mode": "tenant"},
+        }
+    )
+    run: ContextUnitPayload = {
+        "run_id": str(run_id),
+        "operation_id": str(operation_id),
+        "request_digest": request.canonical_digest(),
+        "status": "gate_off",
+        "scope": {"mode": "tenant"},
+        "reason": "brain_gate_off",
+    }
+    client, trace = _connect(
+        monkeypatch,
+        BrainClient,
+        unary={
+            "StartConsolidation": run,
+            "GetConsolidationRun": {"run": run, "next_action": "none"},
+        },
+    )
+    assert isinstance(client, BrainClient)
+
+    started = await client.start_consolidation(request)
+    explanation = await client.get_consolidation_run(run_id)
+
+    assert started.run_id == run_id
+    assert explanation is not None
+    assert explanation.run == started
+    assert trace.by_rpc["StartConsolidation"] == request.model_dump(mode="json")
+    assert trace.provenance_by_rpc["StartConsolidation"] == ["sdk:brain_client:start_consolidation"]
+    assert trace.by_rpc["GetConsolidationRun"] == {"run_id": str(run_id)}
+    assert trace.provenance_by_rpc["GetConsolidationRun"] == ["sdk:brain_client:get_consolidation_run"]
+    assert set(trace.by_rpc) == {"StartConsolidation", "GetConsolidationRun"}
+
+
+@pytest.mark.asyncio
+async def test_worker_client_serializes_a_typed_stable_workflow_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The SDK emits the owner UUID as a ContextUnit payload string."""
+    identity = UUID("55555555-5555-4555-8555-555555555555")
+    client, trace = _connect(
+        monkeypatch,
+        WorkerClient,
+        unary={"StartWorkflow": {"status": "started"}},
+    )
+    assert isinstance(client, WorkerClient)
+
+    result = await client.start_workflow(
+        workflow_type="ConsolidationWorkflow",
+        args=[],
+        workflow_identity=identity,
+    )
+
+    assert result == {"status": "started"}
+    assert trace.by_rpc["StartWorkflow"] == {
+        "workflow_type": "ConsolidationWorkflow",
+        "args": [],
+        "workflow_identity": str(identity),
+    }
+    assert trace.provenance_by_rpc["StartWorkflow"] == ["sdk:worker_client:StartWorkflow"]
 
 
 def test_stream_guards_narrow_open_result_payload() -> None:

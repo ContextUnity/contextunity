@@ -6,18 +6,23 @@ Revises: None
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from runpy import run_path
+from typing import cast
+
 from alembic import op
-from sqlalchemy import text
 
 from contextunity.brain.core.config import get_env
-from contextunity.brain.storage.postgres._schema_catalog_snapshot import VECTOR_DIMENSION
-from contextunity.brain.storage.postgres.schema import (
-    build_extension_sql,
-    build_rls_sql,
-    build_schema_sql,
-    catalog_validation_query,
-    validate_catalog_snapshot,
+
+_FROZEN_BASELINE = run_path(Path(__file__).parents[1] / "_v1_baseline_sql.py")
+_BASELINE_VECTOR_DIMENSION = cast(int, _FROZEN_BASELINE["BASELINE_VECTOR_DIMENSION"])
+_baseline_extension_sql = cast(
+    Callable[[], Sequence[str]], _FROZEN_BASELINE["baseline_extension_sql"]
 )
+_baseline_schema_sql = cast(Callable[[], Sequence[str]], _FROZEN_BASELINE["baseline_schema_sql"])
+_baseline_rls_sql = cast(Callable[[], Sequence[str]], _FROZEN_BASELINE["baseline_rls_sql"])
+_validate_frozen_baseline = cast(Callable[[], None], _FROZEN_BASELINE["validate_frozen_baseline"])
 
 revision = "0001_brain_v1_baseline"
 down_revision = None
@@ -26,21 +31,16 @@ depends_on = None
 
 
 def upgrade() -> None:
-    """Create exactly the current schema; historical data is unsupported."""
+    """Install the immutable pre-consolidation Brain v1 schema."""
     vector_dim = int(get_env("PGVECTOR_DIM") or 768)
-    if vector_dim != VECTOR_DIMENSION:
-        raise RuntimeError(f"PostgreSQL v1 baseline requires PGVECTOR_DIM={VECTOR_DIMENSION}")
-    for statement in build_extension_sql():
+    if vector_dim != _BASELINE_VECTOR_DIMENSION:
+        raise RuntimeError(
+            f"PostgreSQL v1 baseline requires PGVECTOR_DIM={_BASELINE_VECTOR_DIMENSION}"
+        )
+    _validate_frozen_baseline()
+    for statement in _baseline_extension_sql():
         op.execute(statement)
-    for statement in build_schema_sql(vector_dim=vector_dim):
+    for statement in _baseline_schema_sql():
         op.execute(statement)
-    for statement in build_rls_sql():
+    for statement in _baseline_rls_sql():
         op.execute(statement)
-    snapshot = (
-        op.get_bind()
-        .execute(text(catalog_validation_query(vector_dimension=vector_dim)))
-        .scalar_one()
-    )
-    if not isinstance(snapshot, str):
-        raise RuntimeError("PostgreSQL v1 catalog query returned no snapshot")
-    validate_catalog_snapshot(snapshot, vector_dimension=vector_dim)

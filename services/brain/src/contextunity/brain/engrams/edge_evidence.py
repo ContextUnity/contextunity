@@ -11,6 +11,7 @@ from contextunity.core.engrams import (
     EngramDependencyReceipt,
     EngramEvidenceRef,
 )
+from contextunity.core.search_cells import SearchScope
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import (
@@ -21,7 +22,9 @@ from contextunity.brain.engrams.edge_evidence_postgres import postgres_edge_depe
 from contextunity.brain.engrams.edge_evidence_receipts import (
     EngramVerifiedSubject,
     dependency_receipt,
+    postgres_owner_receipts,
     provenance_receipt,
+    sqlite_owner_receipts,
 )
 from contextunity.brain.engrams.edge_evidence_support import supporting_cell_ids
 
@@ -37,6 +40,7 @@ def sqlite_dependencies(
     user_id: str,
     linked_cell_ids: tuple[UUID, ...],
     evidence_refs: tuple[EngramEvidenceRef, ...],
+    target_scope: SearchScope = SearchScope(mode="tenant"),
 ) -> EngramResolvedDependencies:
     subject.assert_tenant_owner(tenant_id=tenant_id, user_id=user_id)
     provenance_cell_ids = set(linked_cell_ids)
@@ -57,10 +61,6 @@ def sqlite_dependencies(
             currentness_cell_ids.update(
                 (edge_dependency.source_cell_id, edge_dependency.target_cell_id, *supporting_ids)
             )
-        else:
-            raise BrainValidationError(
-                f"Engram evidence owner currentness is unavailable for {reference.kind!r}"
-            )
     dependencies = {
         cell_id: _sqlite_dependency(db, tenant_id=tenant_id, subject=subject, cell_id=cell_id)
         for cell_id in currentness_cell_ids
@@ -69,6 +69,14 @@ def sqlite_dependencies(
         provenance=provenance_receipt(
             tuple(dependencies[cell_id] for cell_id in sorted(provenance_cell_ids, key=str)),
             evidence_refs,
+            sqlite_owner_receipts(
+                db,
+                subject=subject,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                target_scope=target_scope,
+                evidence_refs=evidence_refs,
+            ),
         ),
         edge_dependencies=tuple(
             sorted(edge_dependencies, key=lambda item: (str(item.edge_id), str(item.revision_id)))
@@ -176,6 +184,7 @@ async def postgres_dependencies(
     user_id: str,
     linked_cell_ids: tuple[UUID, ...],
     evidence_refs: tuple[EngramEvidenceRef, ...],
+    target_scope: SearchScope = SearchScope(mode="tenant"),
 ) -> EngramResolvedDependencies:
     subject.assert_tenant_owner(tenant_id=tenant_id, user_id=user_id)
     provenance_cell_ids = set(linked_cell_ids)
@@ -188,10 +197,6 @@ async def postgres_dependencies(
         elif reference.kind == "cell_edge_revision":
             edge_refs[(reference.edge_id, reference.revision_id, reference.content_hash)] = (
                 reference
-            )
-        else:
-            raise BrainValidationError(
-                f"Engram evidence owner currentness is unavailable for {reference.kind!r}"
             )
     resolved_edges = [
         (
@@ -237,6 +242,14 @@ async def postgres_dependencies(
         provenance=provenance_receipt(
             tuple(item for item in dependencies if item.cell_id in provenance_cell_ids),
             evidence_refs,
+            await postgres_owner_receipts(
+                conn,
+                subject=subject,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                target_scope=target_scope,
+                evidence_refs=evidence_refs,
+            ),
         ),
         edge_dependencies=tuple(edge_dependency for _, edge_dependency, _ in resolved_edges),
         current_dependencies=tuple(dependencies),

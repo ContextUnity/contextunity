@@ -18,6 +18,15 @@ from contextunity.brain.storage.postgres._schema_v1_catalog_artifact import CATA
 
 _VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
 _V1_BASELINE = "0001_brain_v1_baseline"
+_RUN_LEDGER_REVISION = "0002_consolidation_run_ledger"
+_SNAPSHOT_REVISION = "0003_consolidation_evidence_snapshots"
+_CURRENT_BRAIN_REVISION = "0004_consolidation_dispatch_claims"
+_MIGRATION_FILENAMES = (
+    "0001_brain_v1_baseline.py",
+    "0002_consolidation_run_ledger.py",
+    "0003_consolidation_evidence_snapshots.py",
+    "0004_consolidation_dispatch_claims.py",
+)
 _PUBLIC_ALEMBIC_LEDGER_LOCK = 489_000_001
 _SOURCE_MANIFEST_TABLE = "cell_source_revision_cells"
 
@@ -51,7 +60,7 @@ class _RecordingAlembicModule(ModuleType):
         self.op = _RecordingAlembicOperations(statements)
 
 
-def _migration_sql(filename: str) -> tuple[str, ...]:
+def migration_sql_for_test(filename: str) -> tuple[str, ...]:
     statements: list[str] = []
     fake_alembic = _RecordingAlembicModule(statements)
     real_alembic = sys.modules.get("alembic")
@@ -155,12 +164,17 @@ async def _prepare_public_alembic_ledger(connection: AsyncConnection) -> None:
             (_V1_BASELINE,),
         )
         revisions = await _public_ledger_revisions(connection)
-    if len(revisions) != 1 or revisions[0] != _V1_BASELINE:
-        raise RuntimeError("public Alembic ledger must contain only the v1 baseline")
+    if len(revisions) != 1 or revisions[0] not in {
+        _V1_BASELINE,
+        _RUN_LEDGER_REVISION,
+        _SNAPSHOT_REVISION,
+        _CURRENT_BRAIN_REVISION,
+    }:
+        raise RuntimeError("public Alembic ledger must contain one supported Brain revision")
 
 
 async def apply_v1_baseline(dsn: str, schema: str) -> None:
-    """Create an isolated database from the sole v1 baseline migration."""
+    """Create an isolated schema by replaying the current Brain migration chain."""
     connection = await AsyncConnection.connect(dsn, autocommit=True)
     lock_acquired = False
     primary_error: BaseException | None = None
@@ -188,8 +202,13 @@ async def apply_v1_baseline(dsn: str, schema: str) -> None:
             await connection.execute(
                 sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema))
             )
-            for statement in _migration_sql("0001_brain_v1_baseline.py"):
-                await connection.execute(statement.encode())
+            for filename in _MIGRATION_FILENAMES:
+                for statement in migration_sql_for_test(filename):
+                    await connection.execute(statement.encode())
+            await connection.execute(
+                "UPDATE public.alembic_version SET version_num = %s WHERE version_num IN (%s, %s, %s)",
+                (_CURRENT_BRAIN_REVISION, _V1_BASELINE, _RUN_LEDGER_REVISION, _SNAPSHOT_REVISION),
+            )
     except BaseException as error:
         primary_error = error
     finally:
@@ -200,14 +219,16 @@ async def apply_v1_baseline(dsn: str, schema: str) -> None:
     if primary_error is not None:
         if cleanup_errors:
             raise BaseExceptionGroup(
-                "applying v1 baseline and cleaning up its connection failed",
+                "applying Brain migrations and cleaning up its connection failed",
                 [primary_error, *cleanup_errors],
             )
         raise primary_error
     if cleanup_errors:
         if len(cleanup_errors) == 1:
             raise cleanup_errors[0]
-        raise BaseExceptionGroup("cleaning up v1 baseline connection failed", cleanup_errors)
+            raise BaseExceptionGroup(
+                "cleaning up Brain migration connection failed", cleanup_errors
+            )
 
 
 def _restricted_schema_owner_role(schema: str) -> str:
@@ -450,7 +471,7 @@ async def migrated_postgres_store(
     pool_min_size: int = 1,
     pool_max_size: int = 1,
 ) -> AsyncGenerator[PostgresBrainStore]:
-    """Yield an isolated store provisioned from the sole v1 baseline."""
+    """Yield an isolated store provisioned from the current Brain migration chain."""
     store = PostgresBrainStore(
         dsn=dsn,
         schema=schema,

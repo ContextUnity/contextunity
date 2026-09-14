@@ -11,6 +11,7 @@ from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.payloads.terminal_trace_identity import validate_terminal_source_scope
 
 from .base import PostgresStoreBase
 from .helpers import Json, execute, fetch_all
@@ -93,6 +94,26 @@ class TracesMixin(PostgresStoreBase, ABC):
         tenant_id = str(terminal_trace["tenant_id"])
         user_value = terminal_trace.get("user_id")
         user_id = user_value if isinstance(user_value, str) else None
+        try:
+            source_scope_path = validate_terminal_source_scope(
+                schema_version=terminal_trace.get("schema_version"),
+                tenant_id=terminal_trace.get("tenant_id"),
+                project_id=terminal_trace.get("project_id"),
+                source_scope_path=terminal_trace.get("source_scope_path"),
+            )
+        except ValueError as exc:
+            raise BrainValidationError("terminal trace source scope mismatch") from exc
+        metadata: JsonDict = {
+            "project_id": terminal_trace["project_id"],
+            "registration_hash": terminal_trace.get("registration_hash"),
+            "plan_id": terminal_trace.get("plan_id"),
+            "plan_revision": terminal_trace.get("plan_revision"),
+            "parent_plan_id": terminal_trace.get("parent_plan_id"),
+            "parent_plan_revision": terminal_trace.get("parent_plan_revision"),
+            "replan_ref": terminal_trace.get("replan_ref"),
+        }
+        if source_scope_path is not None:
+            metadata["source_scope_path"] = source_scope_path
         async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
             inserted = await fetch_all(
                 conn,
@@ -122,17 +143,7 @@ class TracesMixin(PostgresStoreBase, ABC):
                     "token_usage": Json(terminal_trace["usage"]),
                     "timing_ms": terminal_trace["duration_ms"],
                     "security_flags": Json({"codes": terminal_trace.get("security_flags", [])}),
-                    "metadata": Json(
-                        {
-                            "project_id": terminal_trace["project_id"],
-                            "registration_hash": terminal_trace.get("registration_hash"),
-                            "plan_id": terminal_trace.get("plan_id"),
-                            "plan_revision": terminal_trace.get("plan_revision"),
-                            "parent_plan_id": terminal_trace.get("parent_plan_id"),
-                            "parent_plan_revision": terminal_trace.get("parent_plan_revision"),
-                            "replan_ref": terminal_trace.get("replan_ref"),
-                        }
-                    ),
+                    "metadata": Json(metadata),
                     "provenance": terminal_trace.get("provenance", []),
                     "graph_run_id": graph_run_id,
                     "payload_digest": computed_digest,

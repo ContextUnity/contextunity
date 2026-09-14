@@ -41,7 +41,13 @@ from contextunity.core.cell_source import (
 )
 from contextunity.core.config import SharedSecurityConfig
 from contextunity.core.config.models import RedisConfig
-from contextunity.core.engrams import EngramCommand, EngramEvidenceRef, EngramEvidenceUuidRef, EngramKind
+from contextunity.core.engrams import (
+    EngramCommand,
+    EngramDebugCaseEvidenceRef,
+    EngramEvidenceRef,
+    EngramEvidenceUuidRef,
+    EngramKind,
+)
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.clients.brain import BrainClient
 from contextunity.core.sdk.execution_trace_artifacts import (
@@ -72,9 +78,11 @@ UNAVAILABLE_EVIDENCE_KINDS: tuple[UnavailableEvidenceKind, ...] = (
 
 
 def unavailable_evidence(kind: UnavailableEvidenceKind) -> EngramEvidenceRef:
-    """Build one valid, content-free reference whose owner is not yet supported."""
-    if kind in ("brain_synapse", "final_verdict", "execution_trace", "debug_case"):
+    """Build one valid, content-free reference whose owner does not exist."""
+    if kind in ("brain_synapse", "final_verdict", "execution_trace"):
         return EngramEvidenceUuidRef(kind=kind, id=uuid4())
+    if kind == "debug_case":
+        return EngramDebugCaseEvidenceRef(kind=kind, id=uuid4(), occurrence_id=uuid4())
     return ExecutionTraceArtifactCellEdgeEvidenceRef(
         kind="execution_trace_artifact",
         artifact_ref=ExecutionTraceArtifactRef(
@@ -170,7 +178,7 @@ async def brain_server(service: BrainService, config: BrainConfig) -> AsyncGener
         await server.stop(0)
 
 
-def test_token(*permissions: str, user_id: str = USER_ID) -> ContextToken:
+def build_test_token(*permissions: str, user_id: str = USER_ID) -> ContextToken:
     """Mint a bounded user-, project-, and tenant-bound local test bearer."""
     return TokenBuilder().mint_root(
         user_ctx={},
@@ -185,7 +193,7 @@ def test_token(*permissions: str, user_id: str = USER_ID) -> ContextToken:
 
 def engram_verified_subject(*, user_id: str = USER_ID) -> EngramVerifiedSubject:
     """Derive a curation subject from the same verified local test authority."""
-    token = test_token(Permissions.BRAIN_WRITE, user_id=user_id)
+    token = build_test_token(Permissions.BRAIN_WRITE, user_id=user_id)
     auth_context = VerifiedAuthContext.from_token(
         token,
         "engram-inproc-subject",
@@ -197,14 +205,14 @@ def engram_verified_subject(*, user_id: str = USER_ID) -> EngramVerifiedSubject:
 
 def serialized_test_token(*permissions: str) -> str:
     """Return the CLI bearer form of the same bounded test token."""
-    return serialize_token(test_token(*permissions), backend=HmacBackend("platform", PLATFORM_SECRET))
+    return serialize_token(build_test_token(*permissions), backend=HmacBackend("platform", PLATFORM_SECRET))
 
 
 def brain_client(host: str, *permissions: str, user_id: str = USER_ID) -> BrainClient:
     """Build the generated public SDK client with the bounded test bearer."""
     return BrainClient(
         host=host,
-        token=test_token(*permissions, user_id=user_id),
+        token=build_test_token(*permissions, user_id=user_id),
         tenant_id=TENANT_ID,
         auth_backend=HmacBackend("platform", project_secret=PLATFORM_SECRET),
     )
@@ -428,6 +436,7 @@ __all__ = (
     "PLATFORM_SECRET",
     "TENANT_ID",
     "USER_ID",
+    "build_test_token",
     "brain_client",
     "brain_server",
     "brain_service",

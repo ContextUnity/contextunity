@@ -14,7 +14,7 @@ from services.brain.tests.engram_sqlite_test_support import (
 )
 from services.brain.tests.test_engram_view import view_settings
 
-import contextunity.brain.engrams.curator as curator_module
+import contextunity.brain.engrams.curation_commit as curation_commit_module
 from contextunity.brain.engrams.curator import EngramCurator, EngramPolicySettings
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.sqlite import SqliteBrainStore
@@ -37,7 +37,7 @@ async def test_projection_fault_preserves_committed_canonical_engram(
         view_settings=view_settings(),
     )
     before = engram_counts(store, tenant_id="tenant-a")
-    monkeypatch.setattr(curator_module, "generate_engram_view", _raise_projection_fault)
+    monkeypatch.setattr(curation_commit_module, "generate_engram_view", _raise_projection_fault)
     with pytest.raises(RuntimeError, match="projection fault"):
         await curator.curate_engram_candidate(
             subject=engram_subject,

@@ -101,6 +101,11 @@ class BrainServiceStub:
     CurateEngram: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     GetEngram: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     QueryEngrams: _grpc.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    StartConsolidation: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """Brain-owned consolidation. Start may only resume an identical operation
+    under fresh write/admin authority; Get is side-effect free.
+    """
+    GetConsolidationRun: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     ResolveEngramsByEvidenceRefs: _grpc.UnaryUnaryMultiCallable[
         _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
     ]
@@ -409,6 +414,11 @@ class BrainServiceAsyncStub(BrainServiceStub):
     CurateEngram: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     GetEngram: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     QueryEngrams: _aio.UnaryStreamMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    StartConsolidation: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """Brain-owned consolidation. Start may only resume an identical operation
+    under fresh write/admin authority; Get is side-effect free.
+    """
+    GetConsolidationRun: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     ResolveEngramsByEvidenceRefs: _aio.UnaryUnaryMultiCallable[
         _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
     ]  # type: ignore[assignment]
@@ -793,6 +803,22 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
     ) -> _typing.Union[
         _abc.Iterator[_contextunit_pb2.ContextUnit], _abc.AsyncIterator[_contextunit_pb2.ContextUnit]
     ]: ...
+    @_abc_1.abstractmethod
+    def StartConsolidation(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Brain-owned consolidation. Start may only resume an identical operation
+        under fresh write/admin authority; Get is side-effect free.
+        """
+
+    @_abc_1.abstractmethod
+    def GetConsolidationRun(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
     @_abc_1.abstractmethod
     def ResolveEngramsByEvidenceRefs(
         self,

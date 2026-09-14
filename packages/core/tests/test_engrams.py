@@ -20,6 +20,9 @@ from contextunity.core.engrams import (
     EngramCommand,
     EngramDependencyReceipt,
     EngramEligibilityDecision,
+    EngramEvidenceOwnerReceipt,
+    EngramEvidenceRef,
+    EngramEvidenceSnapshotPin,
     EngramEvidenceUuidRef,
     EngramGovernanceState,
     EngramKind,
@@ -34,7 +37,7 @@ from contextunity.core.engrams import (
     encode_engram_record,
 )
 from contextunity.core.search_cells import CellVisibility, SearchScope
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 _ALLOWED_LIFECYCLE_GOVERNANCE_PAIRS: tuple[tuple[EngramMaterializationState, EngramGovernanceState], ...] = (
     (EngramMaterializationState.DRAFT, EngramGovernanceState.REVIEW_REQUIRED),
@@ -53,6 +56,49 @@ _FORBIDDEN_LIFECYCLE_GOVERNANCE_PAIRS = tuple(
     for pair in product(EngramMaterializationState, EngramGovernanceState)
     if pair not in _ALLOWED_LIFECYCLE_GOVERNANCE_PAIRS
 )
+
+_EVIDENCE_REF_ADAPTER: TypeAdapter[EngramEvidenceRef] = TypeAdapter(EngramEvidenceRef)
+
+
+def _owner_evidence_payloads() -> tuple[dict[str, object], ...]:
+    return (
+        {"kind": "brain_synapse", "id": str(uuid4())},
+        {"kind": "final_verdict", "id": str(uuid4())},
+        {"kind": "execution_trace", "id": str(uuid4())},
+        {"kind": "debug_case", "id": str(uuid4()), "occurrence_id": str(uuid4())},
+        {
+            "kind": "execution_trace_artifact",
+            "artifact_ref": {
+                "artifact_id": str(uuid4()),
+                "identity": {
+                    "tenant_id": "tenant",
+                    "project_id": "project",
+                    "user_id": "user",
+                    "trace_id": str(uuid4()),
+                    "graph_run_id": str(uuid4()),
+                    "invocation_id": str(uuid4()),
+                    "provider_attempt_id": str(uuid4()),
+                    "artifact_kind": "model_io",
+                },
+                "capture_state": "captured",
+                "storage_state": "hot",
+                "content_digest": "hmac-sha256:" + "c" * 64,
+                "request_bytes": 0,
+                "response_bytes": 0,
+            },
+        },
+    )
+
+
+def _owner_receipt(evidence_ref: EngramEvidenceRef, *, source_hash: str = "e" * 64) -> EngramEvidenceOwnerReceipt:
+    return EngramEvidenceOwnerReceipt.from_owner_resolution(
+        evidence_ref=evidence_ref,
+        source_hash=source_hash,
+        source_scope=SearchScope(mode="exact", path="planner.engram"),
+        visibility="tenant",
+        owner_user_id="user",
+        source_visibility="user",
+    )
 
 
 @dataclass(frozen=True)
@@ -124,6 +170,7 @@ def _record(
         scope=SearchScope(mode="exact", path="planner.engram"),
         visibility="tenant",
     )
+
     return EngramRecord(
         engram_id=uuid4(),
         revision=1,
@@ -169,6 +216,19 @@ def _record(
     )
 
 
+def _record_with_owner_receipts(
+    evidence_payloads: tuple[dict[str, object], ...],
+    receipts: tuple[EngramEvidenceOwnerReceipt, ...],
+) -> EngramRecord:
+    record = _record(EngramMaterializationState.ACTIVE, EngramGovernanceState.PROVISIONAL)
+    values = record.model_dump(mode="json")
+    provenance = record.provenance.model_dump(mode="json")
+    values["evidence_refs"] = evidence_payloads
+    provenance["owner_receipts"] = receipts
+    values["provenance"] = provenance
+    return EngramRecord.model_validate(values)
+
+
 @pytest.mark.unit
 def test_command_round_trip_is_strict_and_digest_stable() -> None:
     command = _command()
@@ -185,6 +245,46 @@ def test_command_digest_ignores_retry_operation_id_and_preserves_unicode_content
 
     assert replay.canonical_digest() == command.canonical_digest()
     assert changed_request.canonical_digest() != command.canonical_digest()
+
+
+@pytest.mark.unit
+def test_command_target_scope_defaults_validates_and_binds_the_retry_digest() -> None:
+    command = _command()
+    child_scope = SearchScope(mode="descendants", path="planner", max_depth=1)
+    bounded = EngramCommand.model_validate(command.model_dump(mode="json") | {"target_scope": child_scope})
+
+    assert command.target_scope == SearchScope(mode="tenant")
+    assert bounded.target_scope == child_scope
+    assert bounded.canonical_digest() != command.canonical_digest()
+    with pytest.raises(ValidationError):
+        EngramCommand.model_validate(command.model_dump(mode="json") | {"target_scope": {"mode": "exact"}})
+
+
+@pytest.mark.unit
+def test_command_snapshot_pins_must_cover_exactly_the_ordered_evidence_set() -> None:
+    first, second = uuid4(), uuid4()
+    values = _command(
+        evidence_refs=(
+            {"kind": "brain_cell", "id": str(first)},
+            {"kind": "execution_trace", "id": str(second)},
+        )
+    ).model_dump(mode="json")
+    pins = (
+        EngramEvidenceSnapshotPin(
+            evidence_ref=EngramEvidenceUuidRef(kind="brain_cell", id=first), source_hash="a" * 64
+        ),
+        EngramEvidenceSnapshotPin(
+            evidence_ref=EngramEvidenceUuidRef(kind="execution_trace", id=second), source_hash="b" * 64
+        ),
+    )
+    pinned = EngramCommand.model_validate(values | {"expected_evidence_pins": pins})
+
+    assert pinned.expected_evidence_pins == pins
+    assert pinned.canonical_digest() != EngramCommand.model_validate(values).canonical_digest()
+    with pytest.raises(ValidationError, match="exactly match"):
+        EngramCommand.model_validate(values | {"expected_evidence_pins": pins[:1]})
+    with pytest.raises(ValidationError, match="exactly match"):
+        EngramCommand.model_validate(values | {"expected_evidence_pins": tuple(reversed(pins))})
 
 
 @pytest.mark.unit
@@ -263,6 +363,103 @@ def test_record_round_trip_preserves_canonical_provenance_and_cache_contract() -
     assert record.cache_scope == record.provenance.scope
     assert len(record.cache_key) == 64
     assert decode_engram_record(encode_engram_record(record)) == record
+
+
+@pytest.mark.unit
+def test_record_accepts_full_non_cell_edge_union_only_with_canonical_owner_receipts() -> None:
+    evidence_payloads = _owner_evidence_payloads()
+    receipts = tuple(
+        sorted(
+            (_owner_receipt(_EVIDENCE_REF_ADAPTER.validate_python(payload)) for payload in evidence_payloads),
+            key=lambda receipt: receipt.evidence_ref.kind,
+        )
+    )
+
+    record = _record_with_owner_receipts(evidence_payloads, receipts)
+
+    assert tuple(receipt.evidence_ref.kind for receipt in record.provenance.owner_receipts) == tuple(
+        sorted(str(payload["kind"]) for payload in evidence_payloads)
+    )
+    assert all(receipt.owner_receipt_hash == receipt.canonical_owner_receipt_hash() for receipt in receipts)
+
+
+@pytest.mark.unit
+def test_record_keeps_cell_and_cell_edge_only_engram_receipt_free() -> None:
+    record = _record(EngramMaterializationState.ACTIVE, EngramGovernanceState.PROVISIONAL)
+    values = record.model_dump(mode="json")
+    values["evidence_refs"] = (
+        {
+            "kind": "cell_edge_revision",
+            "edge_id": str(uuid4()),
+            "revision_id": str(uuid4()),
+            "content_hash": "a" * 64,
+        },
+    )
+
+    cell_edge_record = EngramRecord.model_validate(values)
+
+    assert record.provenance.owner_receipts == ()
+    assert cell_edge_record.provenance.owner_receipts == ()
+
+
+@pytest.mark.unit
+def test_provenance_rejects_duplicate_or_noncanonical_owner_receipt_identities() -> None:
+    evidence_payloads = _owner_evidence_payloads()[:2]
+    receipts = tuple(
+        sorted(
+            (_owner_receipt(_EVIDENCE_REF_ADAPTER.validate_python(payload)) for payload in evidence_payloads),
+            key=lambda receipt: receipt.evidence_ref.kind,
+        )
+    )
+    provenance = _record_with_owner_receipts(evidence_payloads, receipts).provenance.model_dump(mode="json")
+
+    for invalid_receipts in (receipts + (receipts[0],), tuple(reversed(receipts))):
+        with pytest.raises(ValueError, match="owner receipt identities must be canonical"):
+            EngramProvenanceReceipt.model_validate({**provenance, "owner_receipts": invalid_receipts})
+
+
+@pytest.mark.unit
+def test_record_rejects_mismatched_or_tampered_non_cell_owner_receipts() -> None:
+    evidence_payloads = _owner_evidence_payloads()[:2]
+    receipts = tuple(
+        sorted(
+            (_owner_receipt(_EVIDENCE_REF_ADAPTER.validate_python(payload)) for payload in evidence_payloads),
+            key=lambda receipt: receipt.evidence_ref.kind,
+        )
+    )
+
+    with pytest.raises(ValueError, match="do not match owner receipts"):
+        _record_with_owner_receipts(evidence_payloads[:1], receipts[1:])
+
+    tampered = receipts[0].model_dump(mode="json")
+    tampered["source_hash"] = "f" * 64
+    with pytest.raises(ValueError, match="owner receipt hash is not canonical"):
+        EngramEvidenceOwnerReceipt.model_validate(tampered)
+
+    cell_reference = receipts[0].model_dump(mode="json")
+    cell_reference["evidence_ref"] = {"kind": "brain_cell", "id": str(uuid4())}
+    cell_reference["owner_receipt_hash"] = "a" * 64
+    with pytest.raises(ValueError, match="does not require an owner receipt"):
+        EngramEvidenceOwnerReceipt.model_validate(cell_reference)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("input_type", (EngramCommand, ProposeEngramInput))
+def test_caller_commands_reject_brain_derived_owner_receipts(
+    input_type: type[EngramCommand] | type[ProposeEngramInput],
+) -> None:
+    with pytest.raises(ValueError, match="owner_receipts"):
+        input_type.model_validate(
+            {
+                "operation_id": uuid4(),
+                "markdown": "# topology\n",
+                "kind": EngramKind.TOPOLOGY,
+                "linked_cell_ids": (uuid4(),),
+                "evidence_refs": ({"kind": "brain_cell", "id": str(uuid4())},),
+                "submitted_confidence": 0.9,
+                "owner_receipts": (),
+            }
+        )
 
 
 @pytest.mark.unit

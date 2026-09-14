@@ -14,9 +14,7 @@ from psycopg.types.json import Jsonb
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import EngramResolvedDependencies
 from contextunity.brain.engrams.edge_evidence import EngramVerifiedSubject, postgres_dependencies
-from contextunity.brain.engrams.provenance import (
-    replacement_is_nonexpanding,
-)
+from contextunity.brain.engrams.provenance import replacement_is_nonexpanding
 
 from ._cell_edges_common import (
     acquire_engram_identity_lock,
@@ -26,6 +24,7 @@ from ._cell_edges_common import (
 from .engram_dependencies import EngramDependenciesMixin
 from .engram_operation_ledger import EngramOperationLedgerMixin
 from .engram_record_rows import EngramRecordRowsMixin
+from .engram_snapshot_pins import resolve_postgres_command_dependencies
 from .helpers import PgConnection, fetch_all_normalized
 
 
@@ -144,13 +143,13 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
             await self._reject_redacted_source_content(
                 conn, tenant_id=tenant_id, linked_cell_ids=command.linked_cell_ids
             )
-            resolved = await postgres_dependencies(
+            resolved = await resolve_postgres_command_dependencies(
                 conn,
+                subject=subject,
                 tenant_id=tenant_id,
                 user_id=user_id,
-                subject=subject,
-                linked_cell_ids=command.linked_cell_ids,
-                evidence_refs=command.evidence_refs,
+                project_id=project_id,
+                command=command,
             )
             provenance = resolved.provenance
             content_hash = self._content_hash(command)

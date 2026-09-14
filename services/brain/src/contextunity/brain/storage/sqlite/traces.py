@@ -15,6 +15,7 @@ from contextunity.core.narrowing import as_int, as_str_list
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict, is_object_list
 
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.payloads.terminal_trace_identity import validate_terminal_source_scope
 
 from .codecs import json_dumps, json_loads, sqlite_cell
 from .connection import SqliteConnectionMixin
@@ -100,6 +101,26 @@ class TracesMixin(SqliteConnectionMixin):
         trace_id = str(terminal_trace["trace_id"])
         graph_run_id = str(terminal_trace["graph_run_id"])
         tenant_id = str(terminal_trace["tenant_id"])
+        try:
+            source_scope_path = validate_terminal_source_scope(
+                schema_version=terminal_trace.get("schema_version"),
+                tenant_id=terminal_trace.get("tenant_id"),
+                project_id=terminal_trace.get("project_id"),
+                source_scope_path=terminal_trace.get("source_scope_path"),
+            )
+        except ValueError as exc:
+            raise BrainValidationError("terminal trace source scope mismatch") from exc
+        metadata: JsonDict = {
+            "project_id": terminal_trace["project_id"],
+            "registration_hash": terminal_trace.get("registration_hash"),
+            "plan_id": terminal_trace.get("plan_id"),
+            "plan_revision": terminal_trace.get("plan_revision"),
+            "parent_plan_id": terminal_trace.get("parent_plan_id"),
+            "parent_plan_revision": terminal_trace.get("parent_plan_revision"),
+            "replan_ref": terminal_trace.get("replan_ref"),
+        }
+        if source_scope_path is not None:
+            metadata["source_scope_path"] = source_scope_path
         with self._get_connection() as db:
             existing = db.execute(
                 """
@@ -141,17 +162,7 @@ class TracesMixin(SqliteConnectionMixin):
                     json_dumps(usage),
                     as_int(terminal_trace["duration_ms"]),
                     json_dumps({"codes": terminal_trace.get("security_flags", [])}),
-                    json_dumps(
-                        {
-                            "project_id": terminal_trace["project_id"],
-                            "registration_hash": terminal_trace.get("registration_hash"),
-                            "plan_id": terminal_trace.get("plan_id"),
-                            "plan_revision": terminal_trace.get("plan_revision"),
-                            "parent_plan_id": terminal_trace.get("parent_plan_id"),
-                            "parent_plan_revision": terminal_trace.get("parent_plan_revision"),
-                            "replan_ref": terminal_trace.get("replan_ref"),
-                        }
-                    ),
+                    json_dumps(metadata),
                     json_dumps(terminal_trace.get("provenance", [])),
                     graph_run_id,
                     computed_digest,

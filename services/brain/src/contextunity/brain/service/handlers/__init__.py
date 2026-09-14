@@ -6,6 +6,7 @@ from .cell_edges import CellEdgeHandlersMixin
 from .cell_search import CellSearchHandlersMixin
 from .cell_write import CellWriteHandlersMixin
 from .commerce import CommerceHandlersMixin
+from .consolidation import ConsolidationHandlersMixin
 from .embedding import EmbeddingHandlersMixin
 from .engrams import EngramHandlersMixin
 from .memory import MemoryHandlersMixin
@@ -28,6 +29,7 @@ __all__ = [
     "TraceHandlersMixin",
     "UdbHandlersMixin",
     "CommerceHandlersMixin",
+    "ConsolidationHandlersMixin",
     "EmbeddingHandlersMixin",
     "EngramHandlersMixin",
 ]

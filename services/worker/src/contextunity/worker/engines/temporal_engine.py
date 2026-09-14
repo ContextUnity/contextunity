@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, override
+from uuid import UUID
 
 from contextunity.core import ContextUnit, get_contextunit_logger
+from contextunity.core.consolidation import ConsolidationJob
 from contextunity.core.types import ContextUnitPayload, is_object_dict
 from contextunity.worker.core.exceptions import WorkerValidationError
 from pydantic import BaseModel
+from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from .base import BaseTaskEngine
 
@@ -61,6 +64,16 @@ class TemporalEngine(BaseTaskEngine):
         resource_prefix = kwargs.get("resource_prefix")
         if not isinstance(resource_prefix, str) or not resource_prefix:
             resource_prefix = f"{tenant_id}:platform:"
+        workflow_identity_raw = kwargs.get("workflow_identity")
+        if workflow_identity_raw is None:
+            workflow_identity = str(unit.unit_id)
+        elif not isinstance(workflow_identity_raw, str):
+            raise WorkerValidationError("workflow_identity must be a UUID string")
+        else:
+            try:
+                workflow_identity = str(UUID(workflow_identity_raw))
+            except ValueError as exc:
+                raise WorkerValidationError("workflow_identity must be a UUID string") from exc
         from contextunity.worker.jobs.workflow_dispatch import prepare_registered_workflow
 
         invocation = prepare_registered_workflow(
@@ -71,15 +84,32 @@ class TemporalEngine(BaseTaskEngine):
         workflow_type = invocation.workflow_type
         task_queue = invocation.task_queue
         workflow_args = [invocation.request]
+        if isinstance(invocation.request, ConsolidationJob):
+            from contextunity.worker.jobs.consolidation import consolidation_temporal_input
+
+            workflow_args = [consolidation_temporal_input(invocation.request)]
         client = await self._get_client()
 
         logger.info("Starting workflow '%s' on queue '%s' via Temporal", workflow_type, task_queue)
-        handle = await client.start_workflow(
-            workflow_type,
-            args=workflow_args,
-            id=f"{resource_prefix}{workflow_type}-{unit.unit_id}",
-            task_queue=task_queue,
-        )
+        workflow_id = f"{resource_prefix}{workflow_type}-{workflow_identity}"
+        try:
+            handle = await client.start_workflow(
+                workflow_type,
+                args=workflow_args,
+                id=workflow_id,
+                task_queue=task_queue,
+            )
+        except WorkflowAlreadyStartedError as exc:
+            # A stable Brain run identity makes dispatch retry safe: Temporal
+            # owns the existing execution, so do not start a second one.
+            handle = client.get_workflow_handle(workflow_id)
+            return {
+                "workflow_id": handle.id,
+                "run_id": exc.run_id or handle.result_run_id,
+                "status": "started",
+                "engine": "temporal",
+                "reattached": True,
+            }
 
         return {
             "workflow_id": handle.id,
@@ -99,8 +129,8 @@ class TemporalEngine(BaseTaskEngine):
             "RUNNING": "running",
             "COMPLETED": "completed",
             "FAILED": "failed",
-            "CANCELLED": "cancelled",
-            "TERMINATED": "terminated",
+            "CANCELED": "failed",
+            "TERMINATED": "failed",
             "CONTINUED_AS_NEW": "running",
             "TIMED_OUT": "failed",
         }
@@ -149,6 +179,8 @@ class TemporalEngine(BaseTaskEngine):
         for sched_data in schedules:
             try:
                 config = schedule_config_from_wire(sched_data)
+                if config.workflow_name == "ConsolidationWorkflow":
+                    raise WorkerValidationError("ConsolidationWorkflow must be started through Brain, not a schedule")
                 invocation = prepare_registered_workflow(
                     config.workflow_name,
                     list(config.args or []),

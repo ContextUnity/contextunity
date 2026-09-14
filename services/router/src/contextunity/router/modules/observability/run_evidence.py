@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
 from uuid import UUID
@@ -20,6 +20,7 @@ from contextunity.core.sdk.types import (
     TraceControlAction,
     TraceControlReason,
 )
+from contextunity.core.search_cells import ScopePath, terminal_project_scope_path
 
 from contextunity.router.modules.observability.evidence_validation import (
     MAX_EVIDENCE_REFS,
@@ -328,6 +329,7 @@ class ExecutionIdentity:
     trace_id: UUID
     registration_hash: EvidenceHash | None = None
     plan_correlation: PlanCorrelation | None = None
+    source_scope_path: ScopePath = field(init=False)
 
     def __post_init__(self) -> None:
         """Reject malformed identity fields and correlation ids."""
@@ -339,6 +341,14 @@ class ExecutionIdentity:
         validate_uuid(self.trace_id, field_name="trace_id")
         _validate_registration_hash(self.registration_hash)
         _validate_plan_correlation(self.plan_correlation)
+        object.__setattr__(
+            self,
+            "source_scope_path",
+            terminal_project_scope_path(
+                tenant_id=self.tenant_id,
+                project_id=self.project_id,
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)

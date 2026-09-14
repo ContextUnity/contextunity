@@ -14,6 +14,8 @@ from contextunity.core.grpc_errors import (
 )
 from contextunity.core.types import GrpcServicerContext
 
+pytestmark = pytest.mark.unit
+
 
 class _AioShapedContext:
     """Minimal context matching ``grpc.aio.ServicerContext`` surface used by core."""
@@ -68,6 +70,7 @@ def test_grpc_servicer_context_protocol_matches_aio_shape() -> None:
         ("BRAIN_OPERATION_CONFLICT", grpc.StatusCode.ABORTED),
         ("BRAIN_STALE_SOURCE_REVISION", grpc.StatusCode.ABORTED),
         ("BRAIN_SOURCE_LIFECYCLE_STATE_ERROR", grpc.StatusCode.FAILED_PRECONDITION),
+        ("WORKER_VALIDATION_ERROR", grpc.StatusCode.INVALID_ARGUMENT),
     ],
 )
 def test_cell_source_lifecycle_faults_have_expected_grpc_statuses(

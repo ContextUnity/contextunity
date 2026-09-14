@@ -149,10 +149,12 @@ class _RecordingBrainAdminServicer(brain_pb2_grpc.BrainServiceServicer):
     RestoreExecutionTraceArtifact = unsupported
     ReviseCellEdges = unsupported
     SearchCells = unsupported_stream
+    StartConsolidation = unsupported
     TraverseCellGraph = unsupported
     UpdateSynapseQ = unsupported
     UpsertCell = unsupported
     WriteBlackboard = unsupported
+    GetConsolidationRun = unsupported
 
     async def ProposeEngram(
         self,

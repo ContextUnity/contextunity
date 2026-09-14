@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from uuid import UUID
 
 import pytest
@@ -117,6 +117,36 @@ def _terminal(*, graph_id: str = "project:project-1:graph-1") -> TerminalTraceSn
     )
 
 
+@dataclass
+class _RecordingBrainTraceClient:
+    """Record the external Brain trace port's typed wire payloads."""
+
+    forwarded: list[TerminalTraceWire] = field(default_factory=list)
+
+    async def finalize_execution_trace(
+        self, *, terminal_trace: TerminalTraceWire
+    ) -> TraceFinalizationReceipt:
+        self.forwarded.append(terminal_trace)
+        return {
+            "trace_id": str(TRACE_ID),
+            "graph_run_id": str(RUN_ID),
+            "digest": terminal_trace["digest"],
+            "outcome": "created",
+        }
+
+
+def _install_recording_brain_trace_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> _RecordingBrainTraceClient:
+    client = _RecordingBrainTraceClient()
+
+    def get_brain_client(_: str) -> _RecordingBrainTraceClient:
+        return client
+
+    monkeypatch.setattr(brain_trace_tools, "get_brain_trace_client", get_brain_client)
+    return client
+
+
 def test_terminal_wire_carries_guidance_metadata_without_instruction_content() -> None:
     policy = AgenticGuidancePolicy(default_agentic_guidance_release())
     evidence = policy.resolve(InvocationOrigin.GRAPH_LLM_NODE)
@@ -180,7 +210,7 @@ def test_terminal_wire_carries_guidance_metadata_without_instruction_content() -
     assert forbidden["descriptor"] is None
 
 
-def test_terminal_wire_v6_carries_closed_final_verdict_without_q_instruction() -> None:
+def test_terminal_wire_v8_carries_closed_final_verdict_without_q_instruction() -> None:
     candidate = UUID("60000000-0000-4000-8000-000000000006")
     snapshot = replace(
         _terminal(),
@@ -204,7 +234,8 @@ def test_terminal_wire_v6_carries_closed_final_verdict_without_q_instruction() -
 
     wire = terminal_trace_wire(snapshot, agent_id="agent-1", session_id=None, user_id=None)
 
-    assert wire["schema_version"] == "contextunity.execution-trace/v6"
+    assert wire["schema_version"] == "contextunity.execution-trace/v8"
+    assert wire.get("source_scope_path") == _terminal().identity.source_scope_path
     final_verdict = wire.get("final_verdict")
     assert final_verdict is not None
     assert final_verdict["attribution_candidates"] == [str(candidate)]
@@ -288,7 +319,7 @@ def test_terminal_wire_contains_bounded_brain_read_evidence() -> None:
     ]
 
 
-def test_terminal_wire_maps_closed_graph_first_evidence_to_v7() -> None:
+def test_terminal_wire_maps_closed_graph_first_evidence_to_v8() -> None:
     evidence = GraphFirstBrainReadEvidence(
         query_kind="graph_first",
         requested_depth="standard",
@@ -312,7 +343,7 @@ def test_terminal_wire_maps_closed_graph_first_evidence_to_v7() -> None:
 
     wire = terminal_trace_wire(snapshot, agent_id="agent-1", session_id=None, user_id="user-1")
 
-    assert wire["schema_version"] == "contextunity.execution-trace/v7"
+    assert wire["schema_version"] == "contextunity.execution-trace/v8"
     control_evidence = wire.get("control_evidence")
     assert control_evidence is not None
     assert control_evidence["brain_reads"] == [
@@ -355,39 +386,24 @@ async def _persist(snapshot: TerminalTraceSnapshot) -> None:
 async def test_terminal_snapshot_uses_typed_finalization_wire(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    forwarded: dict[str, object] = {}
-
-    class FakeBrain:
-        async def finalize_execution_trace(
-            self, *, terminal_trace: TerminalTraceWire
-        ) -> TraceFinalizationReceipt:
-            forwarded.update(terminal_trace)
-            return {
-                "trace_id": str(TRACE_ID),
-                "graph_run_id": str(RUN_ID),
-                "digest": terminal_trace["digest"],
-                "outcome": "created",
-            }
-
-    def get_brain_client(tenant_id: str) -> FakeBrain:
-        _ = tenant_id
-        return FakeBrain()
-
-    monkeypatch.setattr(brain_trace_tools, "get_brain_trace_client", get_brain_client)
+    client = _install_recording_brain_trace_client(monkeypatch)
 
     await _persist(_terminal())
+    assert len(client.forwarded) == 1
+    forwarded = client.forwarded[0]
 
-    assert forwarded["schema_version"] == "contextunity.execution-trace/v3"
+    assert forwarded["schema_version"] == "contextunity.execution-trace/v8"
     assert forwarded["project_id"] == "project-1"
+    assert forwarded.get("source_scope_path") == _terminal().identity.source_scope_path
     assert forwarded["graph_name"] == "project:project-1:graph-1"
     assert forwarded["graph_run_id"] == str(RUN_ID)
     assert forwarded["trace_id"] == str(TRACE_ID)
-    assert forwarded["registration_hash"] == "a" * 64
-    assert forwarded["plan_id"] == "plan-2"
-    assert forwarded["plan_revision"] == 2
-    assert forwarded["parent_plan_id"] == "plan-1"
-    assert forwarded["parent_plan_revision"] == 1
-    assert forwarded["replan_ref"] == "30000000-0000-4000-8000-000000000004"
+    assert forwarded.get("registration_hash") == "a" * 64
+    assert forwarded.get("plan_id") == "plan-2"
+    assert forwarded.get("plan_revision") == 2
+    assert forwarded.get("parent_plan_id") == "plan-1"
+    assert forwarded.get("parent_plan_revision") == 1
+    assert forwarded.get("replan_ref") == "30000000-0000-4000-8000-000000000004"
     assert forwarded["terminal_status"] == "succeeded"
     assert forwarded["terminal_reason"] == "verified_success"
     assert forwarded["steps"] == []
@@ -396,7 +412,7 @@ async def test_terminal_snapshot_uses_typed_finalization_wire(
         "output_tokens": 0,
         "cost_micros": 0,
     }
-    assert forwarded["control_evidence"] == {
+    assert forwarded.get("control_evidence") == {
         "node_attempts": 1,
         "failed_node_attempts": 0,
         "model_attempts": 0,
@@ -436,7 +452,6 @@ async def test_terminal_snapshot_uses_typed_finalization_wire(
 async def test_terminal_artifact_wire_preserves_bound_user_identity(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    forwarded: TerminalTraceWire | None = None
     invocation_id = UUID("40000000-0000-4000-8000-000000000004")
     attempt_id = UUID("50000000-0000-4000-8000-000000000005")
     artifact_identity = ExecutionTraceArtifactIdentity(
@@ -459,24 +474,7 @@ async def test_terminal_artifact_wire_preserves_bound_user_identity(
         response_bytes=1,
     )
 
-    class FakeBrain:
-        async def finalize_execution_trace(
-            self, *, terminal_trace: TerminalTraceWire
-        ) -> TraceFinalizationReceipt:
-            nonlocal forwarded
-            forwarded = terminal_trace
-            return {
-                "trace_id": str(TRACE_ID),
-                "graph_run_id": str(RUN_ID),
-                "digest": terminal_trace["digest"],
-                "outcome": "created",
-            }
-
-    def get_brain_client(tenant_id: str) -> FakeBrain:
-        _ = tenant_id
-        return FakeBrain()
-
-    monkeypatch.setattr(brain_trace_tools, "get_brain_trace_client", get_brain_client)
+    client = _install_recording_brain_trace_client(monkeypatch)
     snapshot = replace(
         _terminal(),
         steps=(
@@ -495,7 +493,8 @@ async def test_terminal_artifact_wire_preserves_bound_user_identity(
 
     await _persist(snapshot)
 
-    assert forwarded is not None
+    assert len(client.forwarded) == 1
+    forwarded = client.forwarded[0]
     step_wire = forwarded["steps"][0]
     assert "artifact_ref" in step_wire
     artifact_wire = step_wire["artifact_ref"]

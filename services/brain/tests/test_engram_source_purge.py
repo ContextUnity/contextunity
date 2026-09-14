@@ -7,6 +7,7 @@ from collections.abc import Callable
 from uuid import UUID, uuid4
 
 import pytest
+from contextunity.core.cell_edges import UuidCellEdgeEvidenceRef
 from contextunity.core.engrams import (
     EngramCommand,
     EngramEvidenceUuidRef,
@@ -522,7 +523,7 @@ async def test_purge_erases_review_ref_edge_and_transitive_engram(
         tenant_id=tenant_id,
         source_cell_id=source_cell_id,
         target_cell_id=edge_target_id,
-        review_ref=EngramEvidenceUuidRef(kind="brain_cell", id=purged_cell_id),
+        review_ref=UuidCellEdgeEvidenceRef(kind="brain_cell", id=purged_cell_id),
     )
     subject = engram_subject_factory(tenant_id, "operator", "project")
     created = await sqlite_store.curate_engram(

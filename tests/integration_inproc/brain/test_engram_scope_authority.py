@@ -27,10 +27,10 @@ from tests.integration.brain.engram_test_support import (
     source_cell,
 )
 from tests.integration.brain.engram_test_support import (
-    engram_config as make_engram_config,
+    build_test_token as make_test_token,
 )
 from tests.integration.brain.engram_test_support import (
-    test_token as make_test_token,
+    engram_config as make_engram_config,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]

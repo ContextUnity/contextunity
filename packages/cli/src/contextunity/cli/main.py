@@ -14,6 +14,7 @@ import typer
 from contextunity.cli.command_contracts import list_command_contracts, render_contracts_markdown
 from contextunity.cli.commands.agent import agent_app
 from contextunity.cli.commands.auth import auth_app
+from contextunity.cli.commands.brain import brain_app
 from contextunity.cli.commands.config import config_app
 from contextunity.cli.commands.debug import debug_app
 from contextunity.cli.commands.docs import docs_app
@@ -375,6 +376,7 @@ app.add_typer(router_app, name="router")
 
 app.add_typer(tenant_app, name="tenant")
 app.add_typer(agent_app, name="agent")
+app.add_typer(brain_app, name="brain")
 app.add_typer(memory_app, name="memory")
 
 if __name__ == "__main__":

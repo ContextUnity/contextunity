@@ -141,7 +141,7 @@ def test_v7_without_control_step_still_requires_root_evidence() -> None:
     del wire["control_evidence"]
 
     with pytest.raises(
-        ValidationError, match="execution trace v5/v6/v7 requires root control evidence"
+        ValidationError, match="execution trace v5 or newer requires root control evidence"
     ):
         LogTracePayload.model_validate({"terminal_trace": wire})
 
@@ -158,7 +158,7 @@ def test_v5_v6_still_require_a_control_step(version: str) -> None:
     if version == "v5":
         del wire["final_verdict"]
 
-    with pytest.raises(ValidationError, match="control steps require exactly"):
+    with pytest.raises(ValidationError, match="control steps require execution trace"):
         LogTracePayload.model_validate({"terminal_trace": wire})
 
 
@@ -245,16 +245,14 @@ def test_v1_to_v5_still_reject_final_verdict(version: int) -> None:
         assert isinstance(control, dict)
         control["brain_reads"] = []
 
-    with pytest.raises(
-        ValidationError, match="FinalVerdict requires exactly execution trace v6 or v7"
-    ):
+    with pytest.raises(ValidationError, match="FinalVerdict requires execution trace v6 or newer"):
         LogTracePayload.model_validate({"terminal_trace": wire})
 
 
 def test_unknown_trace_schema_remains_rejected() -> None:
-    """Optional v7 verdicts do not admit a future, unvalidated schema version."""
+    """The v8 scope contract does not admit a future, unvalidated schema."""
     wire = _v7_graph_first_trace()
-    wire["schema_version"] = "contextunity.execution-trace/v8"
+    wire["schema_version"] = "contextunity.execution-trace/v9"
     del wire["final_verdict"]
 
     with pytest.raises(ValidationError):

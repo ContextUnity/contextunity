@@ -35,7 +35,9 @@ from contextunity.core.engrams import (
     EngramRecord,
     ProposeEngramInput,
 )
+from contextunity.core.narrowing import as_int
 from contextunity.core.permissions import Permissions
+from contextunity.core.search_cells import SearchScope
 from contextunity.core.tokens import ProjectBound, TokenBuilder
 
 from .support import migrated_postgres_store
@@ -75,14 +77,16 @@ async def postgres_store(brain_test_dsn: str) -> AsyncGenerator[PostgresBrainSto
         yield store
 
 
-async def _source_fixture(store: PostgresBrainStore, *, tenant_id: str) -> _SourceFixture:
+async def _source_fixture(
+    store: PostgresBrainStore, *, tenant_id: str, scope_path: str = "project.engram"
+) -> _SourceFixture:
     source = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
             subject=CellSourceSubject(tenant_id=tenant_id),
             expected_revision_id=None,
             source=KnowledgeSourceRef(source_key=f"engram-lookup-{uuid4().hex}"),
-            scope_path="project.engram",
+            scope_path=scope_path,
             visibility="tenant",
             normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
             records=(
@@ -128,7 +132,7 @@ async def _source_fixture(store: PostgresBrainStore, *, tenant_id: str) -> _Sour
     )
 
 
-def _command(cell_id: UUID, *, markdown: str) -> EngramCommand:
+def _command(cell_id: UUID, *, markdown: str, target_scope: SearchScope | None = None) -> EngramCommand:
     return EngramCommand(
         operation_id=uuid4(),
         markdown=markdown,
@@ -136,6 +140,7 @@ def _command(cell_id: UUID, *, markdown: str) -> EngramCommand:
         linked_cell_ids=(cell_id,),
         evidence_refs=(EngramEvidenceUuidRef(kind="brain_cell", id=cell_id),),
         submitted_confidence=0.5,
+        target_scope=target_scope or SearchScope(mode="tenant"),
     )
 
 
@@ -160,6 +165,13 @@ def _lookup(fixture: _SourceFixture, *, project_id: str = "project-a") -> Engram
         source_content_hash=fixture.content_hash,
         source_manifest_hash=fixture.manifest_hash,
     )
+
+
+async def _engram_count(store: PostgresBrainStore, *, tenant_id: str) -> int:
+    async with await store.tenant_connection(tenant_id) as connection:
+        rows = await fetch_all(connection, "SELECT COUNT(*) AS count FROM engrams", {})
+    assert len(rows) == 1
+    return as_int(rows[0].get("count"))
 
 
 @pytest.mark.asyncio
@@ -205,6 +217,44 @@ async def test_live_postgres_reverse_lookup_requires_exact_source_identity(
         replace(lookup, source_manifest_hash="sha256:" + "1" * 64),
     ):
         assert await postgres_store.find_engram_dependents(tenant_id=tenant_id, lookup=mismatch) == ()
+
+
+@pytest.mark.asyncio
+async def test_live_postgres_curator_applies_target_scope_before_writing(
+    postgres_store: PostgresBrainStore,
+) -> None:
+    tenant_id = f"engram-scope-{uuid4().hex}"
+    outside = await _source_fixture(postgres_store, tenant_id=tenant_id, scope_path="project.outside")
+
+    with pytest.raises(BrainValidationError, match="target scope"):
+        await postgres_store.curate_engram(
+            subject=_subject(tenant_id, "operator", "project-a"),
+            tenant_id=tenant_id,
+            user_id="operator",
+            project_id="project-a",
+            command=_command(
+                outside.cell_id,
+                markdown="# Out of scope",
+                target_scope=SearchScope(mode="exact", path="project.allowed"),
+            ),
+        )
+
+    assert await _engram_count(postgres_store, tenant_id=tenant_id) == 0
+    child = await _source_fixture(postgres_store, tenant_id=tenant_id, scope_path="project.allowed.child")
+    accepted = await postgres_store.curate_engram(
+        subject=_subject(tenant_id, "operator", "project-a"),
+        tenant_id=tenant_id,
+        user_id="operator",
+        project_id="project-a",
+        command=_command(
+            child.cell_id,
+            markdown="# Narrow child",
+            target_scope=SearchScope(mode="descendants", path="project.allowed", max_depth=1),
+        ),
+    )
+
+    assert accepted.provenance.scope == SearchScope(mode="exact", path="project.allowed.child")
+    assert await _engram_count(postgres_store, tenant_id=tenant_id) == 1
 
 
 @pytest.mark.asyncio

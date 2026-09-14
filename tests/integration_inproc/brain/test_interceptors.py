@@ -47,6 +47,8 @@ _EXPECTED_DESCRIPTOR_PERMISSIONS: dict[str, str] = {
     "DeleteDocument": Permissions.BRAIN_WRITE,
     "ProposeEngram": Permissions.BRAIN_WRITE,
     "CurateEngram": Permissions.BRAIN_WRITE,
+    "StartConsolidation": Permissions.BRAIN_WRITE,
+    "GetConsolidationRun": Permissions.BRAIN_READ,
     "GetEngram": Permissions.BRAIN_READ,
     "ResolveEngramsByEvidenceRefs": Permissions.BRAIN_READ,
     "GetEngramView": Permissions.BRAIN_READ,

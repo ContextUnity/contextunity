@@ -9,10 +9,16 @@ from typing import Literal
 from uuid import UUID
 
 from contextunity.core.sdk.types import BrainReadEvidenceWire, StrictPayloadModel
+from contextunity.core.search_cells import ScopePath
 from contextunity.core.types import JsonDict, is_object_dict, is_object_list
 from pydantic import Field, model_validator
 
 from .terminal_trace_control import FinalVerdictPayload, TraceControlEvidencePayload
+from .terminal_trace_identity import (
+    TERMINAL_TRACE_V8,
+    validate_terminal_artifact_binding,
+    validate_terminal_source_scope,
+)
 from .terminal_trace_steps import (
     PromptEvidencePayload,
     TraceReplanRequestPayload,
@@ -20,31 +26,6 @@ from .terminal_trace_steps import (
     TraceUsagePayload,
     validate_guidance_step_placement,
 )
-
-
-def validate_terminal_artifact_binding(
-    steps: Sequence[TraceStepPayload],
-    *,
-    tenant_id: str,
-    project_id: str,
-    user_id: str | None,
-    trace_id: UUID,
-    graph_run_id: UUID,
-) -> None:
-    """Fail closed when a protected model artifact is not bound to this terminal trace."""
-    for step in steps:
-        ref = step.artifact_ref
-        if ref is None:
-            continue
-        identity = ref.identity
-        if (
-            identity.tenant_id != tenant_id
-            or identity.project_id != project_id
-            or identity.user_id != user_id
-            or identity.trace_id != trace_id
-            or identity.graph_run_id != graph_run_id
-        ):
-            raise ValueError("protected artifact ref does not match terminal trace identity")
 
 
 class TerminalExecutionTracePayload(StrictPayloadModel):
@@ -58,6 +39,7 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
         "contextunity.execution-trace/v5",
         "contextunity.execution-trace/v6",
         "contextunity.execution-trace/v7",
+        "contextunity.execution-trace/v8",
     ]
     trace_id: UUID
     graph_run_id: UUID
@@ -67,6 +49,7 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
     user_id: str | None = None
     project_id: str = Field(min_length=1, max_length=128)
     graph_name: str = Field(min_length=1, max_length=128)
+    source_scope_path: ScopePath | None = None
     registration_hash: str | None = Field(default=None, pattern=r"[0-9a-f]{64}")
     plan_id: str | None = Field(default=None, min_length=1, max_length=128)
     plan_revision: int | None = Field(default=None, ge=0)
@@ -98,12 +81,12 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _normalize_v7_brain_reads(cls, value: object) -> object:
-        """Validate the v7 JSON wire before reconstructing Brain payload models."""
-        if (
-            not is_object_dict(value)
-            or value.get("schema_version") != "contextunity.execution-trace/v7"
-        ):
+    def _normalize_v7_or_v8_brain_reads(cls, value: object) -> object:
+        """Validate v7/v8 graph-first JSON before reconstructing Brain models."""
+        if not is_object_dict(value) or value.get("schema_version") not in {
+            "contextunity.execution-trace/v7",
+            TERMINAL_TRACE_V8,
+        }:
             return value
         control_evidence = value.get("control_evidence")
         if not is_object_dict(control_evidence):
@@ -126,6 +109,12 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
 
     @model_validator(mode="after")
     def _validate_terminal_shape(self) -> "TerminalExecutionTracePayload":
+        _ = validate_terminal_source_scope(
+            schema_version=self.schema_version,
+            tenant_id=self.tenant_id,
+            project_id=self.project_id,
+            source_scope_path=self.source_scope_path,
+        )
         if self.usage.provider_details is not None:
             raise ValueError("terminal aggregate usage cannot carry one provider schema")
         if [step.sequence for step in self.steps] != list(range(len(self.steps))):
@@ -160,6 +149,7 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
             "contextunity.execution-trace/v5",
             "contextunity.execution-trace/v6",
             "contextunity.execution-trace/v7",
+            TERMINAL_TRACE_V8,
         }
         if self.schema_version not in guidance_schemas and any(
             step.guidance_evidence is not None for step in self.steps
@@ -177,30 +167,32 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
             "contextunity.execution-trace/v5",
             "contextunity.execution-trace/v6",
             "contextunity.execution-trace/v7",
+            TERMINAL_TRACE_V8,
         }
-        if (
-            has_control != is_control_schema
-            and self.schema_version != "contextunity.execution-trace/v7"
-        ):
-            raise ValueError("control steps require exactly execution trace v5, v6, or v7")
+        if has_control != is_control_schema and self.schema_version not in {
+            "contextunity.execution-trace/v7",
+            TERMINAL_TRACE_V8,
+        }:
+            raise ValueError("control steps require execution trace v5 or newer")
         if is_control_schema and self.control_evidence is None:
-            raise ValueError("execution trace v5/v6/v7 requires root control evidence")
+            raise ValueError("execution trace v5 or newer requires root control evidence")
         if (
-            self.schema_version != "contextunity.execution-trace/v7"
+            self.schema_version not in {"contextunity.execution-trace/v7", TERMINAL_TRACE_V8}
             and self.control_evidence is not None
             and any(
                 read.query_kind == "graph_first" or read.retrieval_explanation is not None
                 for read in self.control_evidence.brain_reads
             )
         ):
-            raise ValueError("graph-first retrieval evidence requires execution trace v7")
+            raise ValueError("graph-first retrieval evidence requires execution trace v7 or v8")
         if self.schema_version == "contextunity.execution-trace/v6" and self.final_verdict is None:
             raise ValueError("execution trace v6 requires FinalVerdict")
         if self.final_verdict is not None and self.schema_version not in (
             "contextunity.execution-trace/v6",
             "contextunity.execution-trace/v7",
+            TERMINAL_TRACE_V8,
         ):
-            raise ValueError("FinalVerdict requires exactly execution trace v6 or v7")
+            raise ValueError("FinalVerdict requires execution trace v6 or newer")
         if self.final_verdict is not None:
             self.validate_final_verdict(self.final_verdict)
         replan_steps = [
@@ -396,4 +388,9 @@ class LogTracePayload(StrictPayloadModel):
         return self
 
 
-__all__ = ["LogTracePayload", "TerminalExecutionTracePayload", "validate_terminal_artifact_binding"]
+__all__ = [
+    "LogTracePayload",
+    "TerminalExecutionTracePayload",
+    "validate_terminal_artifact_binding",
+    "validate_terminal_source_scope",
+]

@@ -50,7 +50,7 @@ from tests.integration.brain.engram_test_support import (
     source_cell,
 )
 from tests.integration.brain.engram_test_support import (
-    test_token as make_test_token,
+    build_test_token as make_test_token,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]

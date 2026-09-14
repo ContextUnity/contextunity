@@ -2,9 +2,15 @@
 
 import pytest
 from contextunity.core.sdk.clients.brain.search_cells import encode_search_cells_request
-from contextunity.core.search_cells import SearchCellsRequest, SearchScope
+from contextunity.core.search_cells import (
+    SearchCellsRequest,
+    SearchScope,
+    terminal_project_scope_path,
+)
 from contextunity.core.types import JsonDict
 from pydantic import ValidationError
+
+pytestmark = pytest.mark.unit
 
 _BASE_REQUEST: JsonDict = {
     "tenant_id": "tenant-1",
@@ -61,6 +67,17 @@ def test_contract_shape_matrix() -> None:
     for payload in invalid:
         with pytest.raises(ValidationError):
             SearchScope.model_validate(payload)
+
+
+def test_terminal_project_scope_is_injective_ltree_safe_and_searchable() -> None:
+    """Terminal identity scope remains an exact project root, not a raw identifier."""
+    scope = terminal_project_scope_path(tenant_id="tenant-a", project_id="project-a")
+
+    assert scope == terminal_project_scope_path(tenant_id="tenant-a", project_id="project-a")
+    assert scope != terminal_project_scope_path(tenant_id="tenant-b", project_id="project-a")
+    assert scope != terminal_project_scope_path(tenant_id="tenant-a", project_id="project-b")
+    assert SearchScope(mode="exact", path=scope).path == scope
+    assert SearchScope(mode="descendants", path=scope, max_depth=1).path == scope
 
 
 @pytest.mark.parametrize(

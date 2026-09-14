@@ -24,6 +24,9 @@ from psycopg import Connection, connect, errors, pq, sql
 
 _BRAIN_ROOT = Path(__file__).resolve().parents[4] / "services" / "brain"
 _BASELINE_REVISION = "0001_brain_v1_baseline"
+_RUN_LEDGER_REVISION = "0002_consolidation_run_ledger"
+_SNAPSHOT_REVISION = "0003_consolidation_evidence_snapshots"
+_CURRENT_REVISION = "0004_consolidation_dispatch_claims"
 
 _LEDGER_SHAPE_MUTATIONS = (
     ("version_num type", "ALTER TABLE public.alembic_version ALTER COLUMN version_num TYPE text"),
@@ -269,9 +272,20 @@ def _assert_canonical_revision_tree() -> None:
     config.set_main_option("script_location", str(_BRAIN_ROOT / "migrations"))
     revisions = ScriptDirectory.from_config(config)
     baseline = revisions.get_revision(_BASELINE_REVISION)
-    assert revisions.get_current_head() == _BASELINE_REVISION
-    assert tuple(revision.revision for revision in revisions.walk_revisions()) == (_BASELINE_REVISION,)
+    consolidation = revisions.get_revision(_RUN_LEDGER_REVISION)
+    snapshots = revisions.get_revision(_SNAPSHOT_REVISION)
+    dispatch_claims = revisions.get_revision(_CURRENT_REVISION)
+    assert revisions.get_current_head() == _CURRENT_REVISION
+    assert tuple(revision.revision for revision in revisions.walk_revisions()) == (
+        _CURRENT_REVISION,
+        _SNAPSHOT_REVISION,
+        _RUN_LEDGER_REVISION,
+        _BASELINE_REVISION,
+    )
     assert baseline is not None and baseline.down_revision is None
+    assert consolidation is not None and consolidation.down_revision == baseline.revision
+    assert snapshots is not None and snapshots.down_revision == consolidation.revision
+    assert dispatch_claims is not None and dispatch_claims.down_revision == snapshots.revision
 
 
 def _assert_execute_failure_without_partial_effect(
@@ -429,7 +443,7 @@ def test_alembic_clean_install_startup_and_catalog_mutation_matrix(brain_test_ds
             connection.execute("SET search_path TO brain, public")
             _assert_canonical_revision_tree()
             assert connection.execute("SELECT version_num FROM public.alembic_version").fetchone() == (
-                _BASELINE_REVISION,
+                _CURRENT_REVISION,
             )
             indexes = {
                 row[0]
@@ -514,7 +528,7 @@ def test_noncanonical_ledger_to_head_is_rejected_without_state_change(
                 connection.execute("INSERT INTO public.alembic_version (version_num) VALUES (%s)", (revision,))
             result = _run_alembic_upgrade(database_dsn)
             assert result.returncode != 0
-            assert "empty ledger or the v1 baseline revision" in result.stderr
+            assert "empty ledger or one supported Brain revision" in result.stderr
             assert connection.execute("SELECT value FROM brain.prior_schema_marker").fetchone() == ("preserve",)
             assert connection.execute(
                 "SELECT version_num FROM public.alembic_version ORDER BY version_num"
@@ -528,8 +542,8 @@ def test_noncanonical_ledger_to_head_is_rejected_without_state_change(
 
 @pytest.mark.integration_live
 @pytest.mark.integration
-def test_canonical_empty_ledger_installs_the_v1_baseline(brain_test_dsn: str) -> None:
-    """A present exact empty ledger is the only supported install state."""
+def test_canonical_empty_ledger_installs_the_current_brain_head(brain_test_dsn: str) -> None:
+    """A present exact empty ledger installs the current Brain migration head."""
     database = f"brain_v1_empty_ledger_{uuid4().hex}"
     admin_dsn = _database_dsn(brain_test_dsn, "postgres")
     database_dsn = _database_dsn(brain_test_dsn, database)
@@ -542,10 +556,62 @@ def test_canonical_empty_ledger_installs_the_v1_baseline(brain_test_dsn: str) ->
             result = _run_alembic_upgrade(database_dsn)
             assert result.returncode == 0, result.stderr
             assert connection.execute("SELECT version_num FROM public.alembic_version").fetchall() == [
-                (_BASELINE_REVISION,)
+                (_CURRENT_REVISION,)
             ]
             assert _ledger_catalog_state(connection) == before_ledger
             assert connection.execute("SELECT to_regclass('brain.execution_traces')").fetchone() != (None,)
+    finally:
+        with connect(admin_dsn, autocommit=True) as admin:
+            _assert_no_disposable_database_sessions(admin, database)
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(database)))
+
+
+@pytest.mark.integration_live
+@pytest.mark.integration
+def test_snapshot_predecessor_upgrades_to_dispatch_claim_head_without_rewriting_prior_shape(
+    brain_test_dsn: str,
+) -> None:
+    """The actual 0003 database gains only 0004's durable dispatch-claim delta."""
+    database = f"brain_v1_snapshot_predecessor_{uuid4().hex}"
+    admin_dsn = _database_dsn(brain_test_dsn, "postgres")
+    database_dsn = _database_dsn(brain_test_dsn, database)
+    with connect(admin_dsn, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
+    try:
+        with connect(database_dsn, autocommit=True) as connection:
+            predecessor = _run_alembic_upgrade(database_dsn, revision=_SNAPSHOT_REVISION)
+            assert predecessor.returncode == 0, predecessor.stderr
+            assert connection.execute("SELECT version_num FROM public.alembic_version").fetchall() == [
+                (_SNAPSHOT_REVISION,)
+            ]
+            prior_columns = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'brain' AND table_name = 'consolidation_runs'"
+                ).fetchall()
+            }
+            assert {"dispatch_claim_id", "dispatch_claim_expires_at"}.isdisjoint(prior_columns)
+            assert connection.execute("SELECT to_regclass('brain.consolidation_evidence_snapshots')").fetchone() != (
+                None,
+            )
+
+            upgraded = _run_alembic_upgrade(database_dsn)
+            assert upgraded.returncode == 0, upgraded.stderr
+            assert connection.execute("SELECT version_num FROM public.alembic_version").fetchall() == [
+                (_CURRENT_REVISION,)
+            ]
+            current_columns = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'brain' AND table_name = 'consolidation_runs'"
+                ).fetchall()
+            }
+            assert current_columns == prior_columns | {"dispatch_claim_id", "dispatch_claim_expires_at"}
+            assert connection.execute(
+                "SELECT to_regclass('brain.idx_consolidation_runs_dispatch_claim')"
+            ).fetchone() != (None,)
     finally:
         with connect(admin_dsn, autocommit=True) as admin:
             _assert_no_disposable_database_sessions(admin, database)

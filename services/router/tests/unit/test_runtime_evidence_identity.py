@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 from contextunity.core import ContextToken, PlatformBound, ProjectBound
 from contextunity.core.exceptions import SecurityError
+from contextunity.core.search_cells import terminal_project_scope_path
 
 from contextunity.router.modules.observability.run_evidence import EvidenceHash
 from contextunity.router.service.mixins.execution.runtime_evidence_identity import (
@@ -47,6 +48,10 @@ def test_resolves_immutable_identity_and_matching_correlation() -> None:
     assert identity.graph_id == "graph-1"
     assert identity.trace_id is TRACE_ID
     assert identity.registration_hash is REGISTRATION_HASH
+    assert identity.source_scope_path == terminal_project_scope_path(
+        tenant_id="tenant-1",
+        project_id="project-1",
+    )
     assert correlation.run_id == identity.run_id
     assert correlation.trace_id is TRACE_ID
     assert identity.run_id != TRACE_ID

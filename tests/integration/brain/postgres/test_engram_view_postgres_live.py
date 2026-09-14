@@ -117,7 +117,7 @@ async def _read_outcome(
 async def test_postgres_view_durability_pins_sections_rls_and_atomic_replacement(
     brain_test_dsn: str,
 ) -> None:
-    """A unique PostgreSQL 16 database with only baseline 0001 preserves valid Views."""
+    """A unique PostgreSQL 16 database at the current Brain head preserves valid Views."""
     database = f"engram_view_{uuid4().hex}"
     admin_dsn = f"{brain_test_dsn.rsplit('/', 1)[0]}/postgres"
     async with disposable_postgres_database(admin_dsn, database) as database_dsn:
@@ -128,7 +128,7 @@ async def test_postgres_view_durability_pins_sections_rls_and_atomic_replacement
                 assert version_row is not None
                 assert 160000 <= int(version_row[0]) < 170000
                 ledger = await connection.execute("SELECT version_num FROM public.alembic_version")
-                assert await ledger.fetchall() == [("0001_brain_v1_baseline",)]
+                assert await ledger.fetchall() == [("0004_consolidation_dispatch_claims",)]
             await _exercise_view_persistence(store, database_dsn)
 
 

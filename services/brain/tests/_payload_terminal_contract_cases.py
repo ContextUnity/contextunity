@@ -232,7 +232,7 @@ class TerminalContractCases:
         assert terminal.steps[0].control_action == "continue"
 
         wire["schema_version"] = "contextunity.execution-trace/v4"
-        with pytest.raises(ValidationError, match="control steps require exactly"):
+        with pytest.raises(ValidationError, match="control steps require execution trace v5"):
             LogTracePayload.model_validate({"terminal_trace": wire})
         wire["schema_version"] = "contextunity.execution-trace/v5"
         step = as_json_dict_list(wire["steps"])[0]

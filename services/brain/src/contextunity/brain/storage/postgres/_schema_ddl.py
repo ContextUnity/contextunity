@@ -8,6 +8,7 @@ from contextunity.brain.core.exceptions import BrainValidationError
 
 from ._schema_blackboard import _blackboard_schema
 from ._schema_cells_catalog import cells_catalog_statements
+from ._schema_consolidation import consolidation_schema
 from ._schema_engrams import engrams_schema
 from ._schema_extensions import build_extension_sql
 from ._schema_graph_catalog import graph_catalog_statements
@@ -28,6 +29,7 @@ def build_schema_sql(*, vector_dim: int) -> Sequence[str]:
         + tuple(synapses_schema(vector_dim))
         + tuple(udb_schema())
         + engrams_schema()
+        + consolidation_schema()
     )
 
 

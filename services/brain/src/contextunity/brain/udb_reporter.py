@@ -6,11 +6,11 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from json import dumps as canonical_dumps
 from typing import Literal
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.cell_edges import CellEdgeFaultCode
-from contextunity.core.udb import FaultOccurrence, UdbComparisonKey, udb_fingerprint
+from contextunity.core.udb import DebugCase, FaultOccurrence, UdbComparisonKey, udb_fingerprint
 
 from contextunity.brain.core.exceptions import UdbFeatureDisabledError
 from contextunity.brain.udb_application import UdbApplication
@@ -21,6 +21,8 @@ EngramCurationFaultCode = Literal[
     "brain.engram.curation.storage_failure",
     "brain.engram.projection.generation_failure",
 ]
+ConsolidationFaultCode = Literal["brain.consolidation.projection_failure"]
+ConsolidationFaultClass = Literal["infra_fault"]
 
 
 class BrainUdbReporter:
@@ -126,6 +128,53 @@ class BrainUdbReporter:
             occurred_at=datetime.now(UTC),
         )
         await self._report(occurrence)
+
+    async def report_consolidation_fault(self, *, tenant_id: str, run_id: UUID) -> UUID | None:
+        """Record one run-bound projection fault without Worker content or reason text."""
+        fault_code: ConsolidationFaultCode = "brain.consolidation.projection_failure"
+        fault_class: ConsolidationFaultClass = "infra_fault"
+        try:
+            identity = uuid5(
+                NAMESPACE_URL,
+                canonical_dumps(
+                    {
+                        "fault_class": fault_class,
+                        "fault_code": fault_code,
+                        "run_id": str(run_id),
+                        "tenant_id": tenant_id,
+                    },
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
+            )
+            comparison_key = UdbComparisonKey(
+                tenant_id=tenant_id,
+                operation_kind="memory_synthesis",
+                subject_ref=f"consolidation-run:{sha256(str(run_id).encode('utf-8')).hexdigest()}",
+                capability_class="brain:consolidation",
+            )
+            occurrence = FaultOccurrence(
+                occurrence_id=identity,
+                tenant_id=tenant_id,
+                producer_id="brain:consolidation",
+                idempotency_key=str(identity),
+                fingerprint_version="contextunity.udb-fingerprint/v1",
+                fingerprint=udb_fingerprint(fault_code=fault_code, comparison_key=comparison_key),
+                fault_class=fault_class,
+                operation_kind="memory_synthesis",
+                fault_code=fault_code,
+                comparison_key=comparison_key,
+                occurred_at=datetime.now(UTC),
+            )
+            reported = await self._report(occurrence)
+            return None if reported is None else reported.case_id
+        except Exception:
+            logger.warning(
+                "Brain UDB local occurrence construction failed: producer=%s fault_code=%s",
+                "brain:consolidation",
+                fault_code,
+            )
+            return None
 
     async def report_engram_curation_failure(
         self,
@@ -233,12 +282,12 @@ class BrainUdbReporter:
                 fault_code,
             )
 
-    async def _report(self, occurrence: FaultOccurrence) -> None:
+    async def _report(self, occurrence: FaultOccurrence) -> DebugCase | None:
         """Deliver a fully sanitized occurrence without recursive fault handling."""
         try:
-            await self._application.report_fault_occurrence(occurrence)
+            return await self._application.report_fault_occurrence(occurrence)
         except UdbFeatureDisabledError:
-            return
+            return None
         except Exception:
             # UDB is the failed backend; do not feed this failure back into it.
             logger.warning(
@@ -246,6 +295,7 @@ class BrainUdbReporter:
                 occurrence.producer_id,
                 occurrence.fault_code,
             )
+            return None
 
 
 __all__ = ["BrainUdbReporter"]

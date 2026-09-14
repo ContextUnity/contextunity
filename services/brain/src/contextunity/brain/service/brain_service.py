@@ -9,6 +9,11 @@ from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSettings
 
 from ..cell_edges import CellEdgePolicySettings, CellEdgeUseCase
+from ..consolidation import (
+    ConsolidationCoordinator,
+    ConsolidationWorkerPort,
+    WorkerConsolidationDispatcher,
+)
 from ..engrams import EngramCurator, EngramPolicySettings
 from ..engrams.view import EngramViewPolicySettings
 from ..search_cells import build_search_cells_use_case
@@ -27,6 +32,7 @@ from .handlers import (
     CellSearchHandlersMixin,
     CellWriteHandlersMixin,
     CommerceHandlersMixin,
+    ConsolidationHandlersMixin,
     EmbeddingHandlersMixin,
     EngramHandlersMixin,
     MemoryHandlersMixin,
@@ -52,6 +58,7 @@ class BrainService(
     CellWriteHandlersMixin,
     CellEdgeHandlersMixin,
     EngramHandlersMixin,
+    ConsolidationHandlersMixin,
     EmbeddingHandlersMixin,
     MemoryHandlersMixin,
     TraceHandlersMixin,
@@ -88,6 +95,7 @@ class BrainService(
         trace_artifact_protector: SensitivePayloadProtector | None = None,
         trace_artifact_archive: TraceArtifactArchive | None = None,
         trace_artifact_settings: ProtectedModelIOSettings | None = None,
+        consolidation_worker: ConsolidationWorkerPort | None = None,
     ) -> None:
         """Initialize BrainService with one resolved SearchCells use case."""
         from contextunity.brain.core import get_core_config
@@ -130,6 +138,23 @@ class BrainService(
         udb_reporter = BrainUdbReporter(
             application=UdbApplication(storage=resolved_storage, enabled=config.udb.enabled)
         )
+        engram_curator = EngramCurator(
+            storage=resolved_storage,
+            settings=EngramPolicySettings(
+                enabled=config.engrams.enabled,
+                policy_version=config.engrams.policy_version,
+            ),
+            view_settings=EngramViewPolicySettings(
+                enabled=config.engram_view.enabled,
+                structured_codec_enabled=config.engram_view.structured_codec_enabled,
+                codec=config.engram_view.codec,
+                max_index_bytes=config.engram_view.max_index_bytes,
+                max_sections=config.engram_view.max_sections,
+                minimum_savings_percent=config.engram_view.minimum_savings_percent,
+                max_fidelity_delta=config.engram_view.max_fidelity_delta,
+            ),
+            reporter=udb_reporter,
+        )
         super().__init__(
             storage=resolved_storage,
             duckdb=duckdb or DuckDBStore(),
@@ -144,21 +169,13 @@ class BrainService(
             ),
             cell_edge_use_case=cell_edge_use_case,
             source_lifecycle_use_case=compose_source_lifecycle_use_case(resolved_storage),
-            engram_curator=EngramCurator(
+            engram_curator=engram_curator,
+            consolidation_coordinator=ConsolidationCoordinator(
                 storage=resolved_storage,
-                settings=EngramPolicySettings(
-                    enabled=config.engrams.enabled,
-                    policy_version=config.engrams.policy_version,
-                ),
-                view_settings=EngramViewPolicySettings(
-                    enabled=config.engram_view.enabled,
-                    structured_codec_enabled=config.engram_view.structured_codec_enabled,
-                    codec=config.engram_view.codec,
-                    max_index_bytes=config.engram_view.max_index_bytes,
-                    max_sections=config.engram_view.max_sections,
-                    minimum_savings_percent=config.engram_view.minimum_savings_percent,
-                    max_fidelity_delta=config.engram_view.max_fidelity_delta,
-                ),
+                settings=config.consolidation,
+                worker=consolidation_worker
+                or WorkerConsolidationDispatcher(host=config.worker_url or None),
+                curator=engram_curator,
                 reporter=udb_reporter,
             ),
             trace_artifact_protector=resolved_protector,

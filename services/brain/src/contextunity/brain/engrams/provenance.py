@@ -9,8 +9,11 @@ from contextunity.core.cell_source import CellSourceVisibility
 from contextunity.core.engram_cache import EngramRedactionStatus, EngramSourceType
 from contextunity.core.engrams import (
     EngramDependencyReceipt,
+    EngramEvidenceOwnerReceipt,
     EngramEvidenceRef,
     EngramProvenanceReceipt,
+    engram_evidence_identity,
+    requires_engram_owner_receipt,
 )
 from contextunity.core.search_cells import CellVisibility, SearchScope
 
@@ -18,6 +21,7 @@ from contextunity.core.search_cells import CellVisibility, SearchScope
 def provenance_from_dependencies(
     dependencies: tuple[EngramDependencyReceipt, ...],
     evidence_refs: tuple[EngramEvidenceRef, ...] = (),
+    owner_receipts: tuple[EngramEvidenceOwnerReceipt, ...] = (),
 ) -> EngramProvenanceReceipt:
     """Return the sole canonical receipt and derived read policy for dependencies."""
     canonical = tuple(
@@ -34,9 +38,14 @@ def provenance_from_dependencies(
         separators=(",", ":"),
     ).encode()
     dependency_hash = hashlib.sha256(dependency_encoded).hexdigest()
-    canonical_refs = tuple(sorted({_canonical_ref(reference) for reference in evidence_refs}))
+    canonical_refs = _canonical_refs(evidence_refs)
+    canonical_owner_receipts = _canonical_owner_receipts(owner_receipts)
+    _require_exact_owner_receipts(evidence_refs, canonical_owner_receipts)
     source_visibility: CellSourceVisibility = (
-        "user" if any(item.source_visibility == "user" for item in canonical) else "tenant"
+        "user"
+        if any(item.source_visibility == "user" for item in canonical)
+        or any(item.source_visibility == "user" for item in canonical_owner_receipts)
+        else "tenant"
     )
     if any(item.redaction_status != "not_redacted" for item in canonical):
         raise ValueError("Engram dependencies must have one supported redaction status")
@@ -46,7 +55,13 @@ def provenance_from_dependencies(
     source_type: EngramSourceType = "manual"
     source_hash = hashlib.sha256(
         json.dumps(
-            {"dependencies": json.loads(dependency_encoded), "evidence_refs": canonical_refs},
+            {
+                "dependencies": json.loads(dependency_encoded),
+                "evidence_refs": canonical_refs,
+                "owner_receipts": [
+                    receipt.model_dump(mode="json") for receipt in canonical_owner_receipts
+                ],
+            },
             sort_keys=True,
             separators=(",", ":"),
         ).encode()
@@ -56,25 +71,48 @@ def provenance_from_dependencies(
         dependency_hash=dependency_hash,
         dependency_ids=tuple(str(receipt.cell_id) for receipt in canonical),
         dependencies=canonical,
-        scope=_scope_from_dependencies(canonical),
-        visibility=_visibility_from_dependencies(canonical),
+        owner_receipts=canonical_owner_receipts,
+        scope=_scope_from_dependencies(canonical, canonical_owner_receipts),
+        visibility=_visibility_from_dependencies(canonical, canonical_owner_receipts),
         source_visibility=source_visibility,
         redaction_status=redaction_status,
         source_type=source_type,
     )
 
 
-def _canonical_ref(reference: EngramEvidenceRef) -> tuple[str, ...]:
-    if reference.kind == "brain_cell":
-        return (reference.kind, str(reference.id))
-    if reference.kind == "cell_edge_revision":
-        return (
-            reference.kind,
-            str(reference.edge_id),
-            str(reference.revision_id),
-            reference.content_hash,
+def _canonical_refs(evidence_refs: tuple[EngramEvidenceRef, ...]) -> tuple[tuple[str, ...], ...]:
+    identities = tuple(engram_evidence_identity(reference) for reference in evidence_refs)
+    if len(set(identities)) != len(identities):
+        raise ValueError("Engram evidence references must not contain duplicate identities")
+    return tuple(sorted(identities))
+
+
+def _canonical_owner_receipts(
+    owner_receipts: tuple[EngramEvidenceOwnerReceipt, ...],
+) -> tuple[EngramEvidenceOwnerReceipt, ...]:
+    ordered = tuple(
+        sorted(owner_receipts, key=lambda receipt: engram_evidence_identity(receipt.evidence_ref))
+    )
+    identities = tuple(engram_evidence_identity(receipt.evidence_ref) for receipt in ordered)
+    if len(set(identities)) != len(identities):
+        raise ValueError("Engram owner receipts must not contain duplicate identities")
+    return ordered
+
+
+def _require_exact_owner_receipts(
+    evidence_refs: tuple[EngramEvidenceRef, ...],
+    owner_receipts: tuple[EngramEvidenceOwnerReceipt, ...],
+) -> None:
+    expected = tuple(
+        sorted(
+            engram_evidence_identity(reference)
+            for reference in evidence_refs
+            if requires_engram_owner_receipt(reference)
         )
-    raise ValueError("Engram evidence reference is not a closed canonical type")
+    )
+    actual = tuple(engram_evidence_identity(receipt.evidence_ref) for receipt in owner_receipts)
+    if actual != expected:
+        raise ValueError("Engram owner receipts must exactly match non-Cell evidence")
 
 
 def scope_allows_dependencies(scope: SearchScope, provenance: EngramProvenanceReceipt) -> bool:
@@ -106,8 +144,16 @@ def replacement_is_nonexpanding(
 
 def _scope_from_dependencies(
     dependencies: tuple[EngramDependencyReceipt, ...],
+    owner_receipts: tuple[EngramEvidenceOwnerReceipt, ...] = (),
 ) -> SearchScope:
-    paths = tuple(path for receipt in dependencies if (path := receipt.scope_path) is not None)
+    paths = [receipt.scope_path for receipt in dependencies if receipt.scope_path is not None]
+    for receipt in owner_receipts:
+        scope = receipt.source_scope
+        if scope.mode == "tenant":
+            continue
+        if scope.mode != "exact" or scope.path is None or scope.max_depth is not None:
+            raise ValueError("Engram owner receipts must have tenant or exact source scope")
+        paths.append(scope.path)
     if not paths:
         return SearchScope(mode="tenant")
     narrowest = max(paths, key=lambda path: len(path.split(".")))
@@ -118,11 +164,16 @@ def _scope_from_dependencies(
 
 def _visibility_from_dependencies(
     dependencies: tuple[EngramDependencyReceipt, ...],
+    owner_receipts: tuple[EngramEvidenceOwnerReceipt, ...] = (),
 ) -> CellVisibility:
     ranks: dict[CellVisibility, int] = {"private": 0, "tenant": 1, "public": 2}
     values: list[CellVisibility] = [receipt.visibility for receipt in dependencies]
+    values.extend(receipt.visibility for receipt in owner_receipts)
     values.extend(
         "private" if receipt.source_visibility == "user" else "tenant" for receipt in dependencies
+    )
+    values.extend(
+        "private" if receipt.source_visibility == "user" else "tenant" for receipt in owner_receipts
     )
     return min(values, key=ranks.__getitem__)
 

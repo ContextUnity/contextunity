@@ -7,7 +7,7 @@ from contextunity.core.permissions import Permissions
 from contextunity.worker.interceptors import RPC_PERMISSION_MAP
 
 _EXECUTE = frozenset({"StartWorkflow", "ExecuteCode", "RegisterSchedules"})
-_READ = frozenset({"GetTaskStatus"})
+_READ = frozenset({"GetWorkflowCapability", "GetTaskStatus"})
 _ARCHIVE = frozenset(
     {
         "ArchiveExecutionTraceArtifact",

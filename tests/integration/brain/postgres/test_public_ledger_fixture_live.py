@@ -167,7 +167,7 @@ async def _assert_public_ledger_production_shape(connection: AsyncConnection, sc
     constraint_metadata = json.loads(constraint)
     assert constraint_metadata["type"] == "p"
     assert constraint_metadata["conkey"] == [1]
-    assert row == '{"version_num": "0001_brain_v1_baseline"}'
+    assert row == '{"version_num": "0004_consolidation_dispatch_claims"}'
     column_metadata = json.loads(column)
     assert column_metadata["name"] == "version_num"
     assert json.loads(column_metadata["collation"]) == "default"
@@ -223,7 +223,7 @@ async def test_postgres_exact_empty_public_ledger_is_initialized_with_production
             await _exact_empty_ledger(connection)
             async with migrated_postgres_store(database_dsn, schema, pool_min_size=1, pool_max_size=1):
                 revisions = await connection.execute("SELECT version_num FROM public.alembic_version")
-                assert await revisions.fetchall() == [("0001_brain_v1_baseline",)]
+                assert await revisions.fetchall() == [("0004_consolidation_dispatch_claims",)]
                 schema_exists = await connection.execute(
                     "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = %s)", (schema,)
                 )
@@ -317,7 +317,7 @@ async def test_postgres_rewritten_public_ledger_fails_closed_without_mutation(
             await connection.close()
 
 
-async def test_postgres_non_v1_public_ledger_fails_closed_without_mutation(
+async def test_postgres_unsupported_public_ledger_revision_fails_closed_without_mutation(
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
@@ -326,7 +326,12 @@ async def test_postgres_non_v1_public_ledger_fails_closed_without_mutation(
         try:
             await _exact_empty_ledger(connection)
             await connection.execute("INSERT INTO public.alembic_version (version_num) VALUES ('not_v1')")
-            await _assert_ledger_rejected_without_mutation(connection, database_dsn, schema, "only the v1 baseline")
+            await _assert_ledger_rejected_without_mutation(
+                connection,
+                database_dsn,
+                schema,
+                "one supported Brain revision",
+            )
         finally:
             await connection.close()
 

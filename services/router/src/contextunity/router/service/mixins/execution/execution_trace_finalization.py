@@ -222,19 +222,8 @@ def terminal_trace_wire(
                 raise ValueError("prompt evidence version is missing")
             item["prompt_version"] = prompt_version
         prompts.append(item)
-    schema_version = (
-        "contextunity.execution-trace/v7"
-        if any(read.query_kind == "graph_first" for read in snapshot.control_evidence.brain_reads)
-        else "contextunity.execution-trace/v6"
-        if snapshot.final_verdict is not None
-        else "contextunity.execution-trace/v5"
-        if any(step.kind == "control" for step in snapshot.steps)
-        else "contextunity.execution-trace/v4"
-        if any(step.artifact_ref is not None for step in snapshot.steps)
-        else "contextunity.execution-trace/v3"
-    )
     content: TerminalTraceContentWire = {
-        "schema_version": schema_version,
+        "schema_version": "contextunity.execution-trace/v8",
         "trace_id": str(identity.trace_id),
         "graph_run_id": str(identity.run_id),
         "tenant_id": identity.tenant_id,
@@ -243,6 +232,7 @@ def terminal_trace_wire(
         "user_id": user_id,
         "project_id": identity.project_id,
         "graph_name": identity.graph_id,
+        "source_scope_path": identity.source_scope_path,
         "terminal_status": snapshot.terminal_status,
         "terminal_reason": snapshot.terminal_reason.value,
         "duration_ms": snapshot.duration_ms,

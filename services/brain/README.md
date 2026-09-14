@@ -76,6 +76,7 @@ All modules follow the 400-Line Code Scale standard. The `BrainService` uses a m
 | `REDIS_URL` | — | Embedding cache (optional, falls back to in-memory LRU) |
 | `BRAIN_ENGRAM_VIEW_ENABLED` | `false` | Enable disposable, parent-pinned Engram Views |
 | `BRAIN_ENGRAM_VIEW_STRUCTURED_CODEC_ENABLED` | `false` | Permit the structured TOON evidence codec for eligible Views |
+| `CU_BRAIN_CONSOLIDATION_ENABLED` | `false` | Admit Brain-owned consolidation run planning |
 
 ---
 
@@ -160,10 +161,47 @@ fallback. A missing or rejected View never permits stale Markdown fallback.
 View generation is best effort after canonical persistence, so its derived
 status is disposable and does not change the canonical Engram lifecycle.
 
-The only schema-install procedure is the fresh-schema Alembic baseline
-`0001_brain_v1_baseline`. Historical in-place data upgrade is unsupported.
-Operators must run the baseline procedure for a fresh schema and must not
-hand-create Engram View tables.
+## Consolidation Runs
+
+`CU_BRAIN_CONSOLIDATION_ENABLED` and `consolidation.enabled` default to
+`false`. `StartConsolidation` requires both `brain:write` and `admin:write`,
+binds the durable run to the verified tenant, user, and project, and supports
+only an exact operation-and-request replay. `GetConsolidationRun` requires
+`brain:read` and is a read-only owner-scoped status query; it never dispatches,
+polls, or curates.
+
+With the Brain gate off, Brain records `gate_off`. A request with the Brain
+gate on first performs a separate Worker capability read; a Worker gate-off
+result also records `gate_off` without a Worker job, including for an empty
+evidence set. Only when both gates are on does an empty closed evidence set
+record `no_change` and avoid manufacturing an Engram. A non-empty request then
+records `dispatch_pending` before starting `ConsolidationWorkflow` with the
+stable run identity. The Brain gate does not enable the Worker gate or grant
+Worker Curator access. If Brain cannot confirm the Worker start response, it
+keeps that run `dispatch_pending` for the identical authenticated Start retry
+to reattach the same Worker identity.
+
+Operators use the Brain CLI surface only:
+
+```bash
+contextunity brain consolidate trigger --input REQUEST.json --url HOST --token "$CU_TOKEN"
+contextunity brain consolidate status --run-id UUID --url HOST --token "$CU_TOKEN"
+contextunity brain consolidate explain --run-id UUID --url HOST --token "$CU_TOKEN"
+```
+
+`trigger` validates a `ConsolidationRequest` and is the sole start or resume
+operation. `status` and `explain` call only the read-only run query. The CLI
+does not schedule consolidation or give Worker planning or Curator authority.
+
+```yaml
+# brain.yml
+consolidation:
+  enabled: true
+```
+
+Brain schema is installed through the Alembic revision chain. Operators run
+`uv run alembic upgrade head` and do not hand-create Engram View or
+consolidation-ledger tables.
 
 ---
 
