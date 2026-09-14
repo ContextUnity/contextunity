@@ -17,6 +17,9 @@ _SPEC.loader.exec_module(sync)
 
 
 class ChangedSetTests(unittest.TestCase):
+    def test_derives_planner_from_contextunity_parent(self) -> None:
+        self.assertEqual(sync.canonical_planner_root(), _SCRIPT.parents[5] / "planner")
+
     def test_parses_changed_deleted_untracked_and_rename(self) -> None:
         status = b" M src/a.py\0D  src/old.py\0?? docs/new.md\0R  src/new.py\0src/renamed.py\0"
         result = sync.parse_porcelain(status)

@@ -89,6 +89,11 @@ def require_canonical_planner(project: Path, canonical_planner: Path) -> Path:
     return resolved
 
 
+def canonical_planner_root() -> Path:
+    """Return the Planner checkout beside this ContextUnity checkout."""
+    return Path(__file__).resolve().parents[5] / "planner"
+
+
 def build_mcp_arguments(
     *,
     project: Path,
@@ -110,7 +115,7 @@ def build_mcp_arguments(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    canonical_planner = Path(__file__).resolve().parents[4].parent.parent / "planner"
+    canonical_planner = canonical_planner_root()
     parser.add_argument("--project", type=Path, default=canonical_planner)
     parser.add_argument("--wing", default="planner", choices=("planner",))
     parser.add_argument("--agent", default="contextunity")

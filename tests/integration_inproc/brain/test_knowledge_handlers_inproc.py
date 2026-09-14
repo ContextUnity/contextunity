@@ -629,6 +629,26 @@ async def test_search_emits_cells_followed_by_exactly_one_summary(tmp_path: Path
 
 
 @pytest.mark.asyncio
+async def test_search_empty_result_is_applied_in_submitted_tenant_scope(
+    tmp_path: Path, config: BrainConfig
+) -> None:
+    store = SqliteBrainStore(db_path=str(tmp_path / "search-empty.sqlite3"), vector_dim=8)
+    scope = SearchScope(mode="tenant")
+
+    async with _server(_service(store), config) as host:
+        async with _client(host, Permissions.BRAIN_READ) as client:
+            result = await client.search_cells(
+                tenant_id="tenant-a",
+                query_text="no matching cells",
+                scope=scope,
+            )
+
+    assert result.cells == ()
+    assert result.summary.decision == "applied"
+    assert result.summary.effective_scope == scope
+
+
+@pytest.mark.asyncio
 async def test_search_rejects_tenant_spoof_before_storage(tmp_path: Path, config: BrainConfig) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "search-denied.sqlite3"), vector_dim=8)
     await store.upsert_cell(tenant_id="tenant-a", cell_kind="fact", content="not visible")
