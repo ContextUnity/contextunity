@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 from io import StringIO
 from pathlib import Path
+from types import FrameType
 
 import pytest
 
@@ -416,6 +418,162 @@ def test_isolated_postgres_owns_one_project_and_always_cleans_up(
     assert any("up" in call for call in calls)
     assert any("down" in call for call in calls)
     assert any(environment["CU_ISOLATED_POSTGRES_USER"] == "contextunity" for environment in docker_environments)
+
+
+def test_isolated_postgres_cleanup_failure_is_visible(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def fake_docker(
+        *arguments: str,
+        capture: bool = False,
+        environment: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        del capture, environment
+        calls.append(arguments)
+        if "down" in arguments:
+            return subprocess.CompletedProcess(arguments, 1)
+        if "ps" in arguments:
+            return subprocess.CompletedProcess(arguments, 0, stdout="container-id\n")
+        if arguments[:2] == ("inspect", "--format"):
+            return subprocess.CompletedProcess(arguments, 0, stdout="healthy\n")
+        if "port" in arguments:
+            return subprocess.CompletedProcess(arguments, 0, stdout="127.0.0.1:35432\n")
+        return subprocess.CompletedProcess(arguments, 0)
+
+    monkeypatch.setattr(test_gate, "_docker", fake_docker)
+
+    with pytest.raises(RuntimeError, match="isolated PostgreSQL cleanup failed"):
+        with test_gate.isolated_postgres():
+            pass
+
+    assert any("down" in call for call in calls)
+
+
+def test_isolated_postgres_cleanup_failure_preserves_primary_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_docker(
+        *arguments: str,
+        capture: bool = False,
+        environment: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        del capture, environment
+        if "down" in arguments:
+            return subprocess.CompletedProcess(arguments, 1)
+        if "ps" in arguments:
+            return subprocess.CompletedProcess(arguments, 0, stdout="container-id\n")
+        if arguments[:2] == ("inspect", "--format"):
+            return subprocess.CompletedProcess(arguments, 0, stdout="healthy\n")
+        if "port" in arguments:
+            return subprocess.CompletedProcess(arguments, 0, stdout="127.0.0.1:35432\n")
+        return subprocess.CompletedProcess(arguments, 0)
+
+    monkeypatch.setattr(test_gate, "_docker", fake_docker)
+
+    with pytest.raises(ValueError, match="primary failure") as primary_error:
+        with test_gate.isolated_postgres():
+            raise ValueError("primary failure")
+
+    assert isinstance(primary_error.value.__cause__, RuntimeError)
+
+
+def test_isolated_postgres_cleans_up_and_restores_sigterm_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, ...]] = []
+    original_handler = signal.getsignal(signal.SIGTERM)
+    original_sigint_handler = signal.getsignal(signal.SIGINT)
+
+    def previous_handler(signum: int, frame: FrameType | None) -> None:
+        del frame
+        raise SystemExit(128 + signum)
+
+    def fake_docker(
+        *arguments: str,
+        capture: bool = False,
+        environment: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        del capture, environment
+        calls.append(arguments)
+        if "up" in arguments:
+            signal.raise_signal(signal.SIGTERM)
+        return subprocess.CompletedProcess(arguments, 0)
+
+    signal.signal(signal.SIGTERM, previous_handler)
+    monkeypatch.setattr(test_gate, "_docker", fake_docker)
+    try:
+        with pytest.raises(SystemExit) as terminated:
+            with test_gate.isolated_postgres():
+                pass
+
+        assert terminated.value.code == 128 + signal.SIGTERM
+        assert [call for call in calls if "down" in call] == [
+            (
+                "compose",
+                "--project-name",
+                f"contextunity_test_{os.getpid()}",
+                "--file",
+                str(test_gate.ROOT / "infrastructure/docker/compose.isolated-live-postgres.yml"),
+                "down",
+                "--volumes",
+                "--remove-orphans",
+            )
+        ]
+        assert signal.getsignal(signal.SIGTERM) is previous_handler
+        assert signal.getsignal(signal.SIGINT) is original_sigint_handler
+    finally:
+        signal.signal(signal.SIGTERM, original_handler)
+
+
+@pytest.mark.parametrize("termination_signal", (signal.SIGINT, signal.SIGTERM))
+def test_isolated_postgres_cleans_up_after_start_on_signal(
+    termination_signal: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, ...]] = []
+    original_handler = signal.getsignal(termination_signal)
+
+    def previous_handler(signum: int, frame: FrameType | None) -> None:
+        del frame
+        raise SystemExit(128 + signum)
+
+    def fake_docker(
+        *arguments: str,
+        capture: bool = False,
+        environment: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        del capture, environment
+        calls.append(arguments)
+        if "ps" in arguments:
+            signal.raise_signal(termination_signal)
+        return subprocess.CompletedProcess(arguments, 0)
+
+    signal.signal(termination_signal, previous_handler)
+    monkeypatch.setattr(test_gate, "_docker", fake_docker)
+    try:
+        with pytest.raises(SystemExit) as terminated:
+            with test_gate.isolated_postgres():
+                pass
+
+        assert terminated.value.code == 128 + termination_signal
+        assert [call for call in calls if "down" in call] == [
+            (
+                "compose",
+                "--project-name",
+                f"contextunity_test_{os.getpid()}",
+                "--file",
+                str(test_gate.ROOT / "infrastructure/docker/compose.isolated-live-postgres.yml"),
+                "down",
+                "--volumes",
+                "--remove-orphans",
+            )
+        ]
+        assert signal.getsignal(termination_signal) is previous_handler
+    finally:
+        signal.signal(termination_signal, original_handler)
+
+
+def test_isolated_postgres_uses_host_bridge_without_project_network() -> None:
+    compose = (test_gate.ROOT / "infrastructure/docker/compose.isolated-live-postgres.yml").read_text(encoding="utf-8")
+
+    assert "network_mode: bridge" in compose
+    assert "\nnetworks:" not in compose
 
 
 def test_worker_live_mode_fails_closed_without_secret(monkeypatch: pytest.MonkeyPatch) -> None:

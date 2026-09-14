@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,7 @@ import time
 from collections.abc import Callable, Generator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
+from types import FrameType
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,6 +68,53 @@ def postgres_context(
         or docker_command(*compose, "config", "--quiet", environment=docker_environment).returncode
     ):
         raise RuntimeError("Docker or isolated PostgreSQL Compose is unavailable")
+    cleanup_attempted = False
+    previous_handlers: dict[int, signal.Handlers | Callable[[int, FrameType | None], object] | int | None] = {}
+
+    def cleanup() -> None:
+        nonlocal cleanup_attempted
+        if cleanup_attempted:
+            return
+        cleanup_attempted = True
+        if docker_command(
+            *compose,
+            "down",
+            "--volumes",
+            "--remove-orphans",
+            environment=docker_environment,
+        ).returncode:
+            raise RuntimeError("isolated PostgreSQL cleanup failed")
+
+    def restore_signal_handlers() -> None:
+        for signum, handler in previous_handlers.items():
+            if handler is None:
+                raise RuntimeError("isolated PostgreSQL signal handler is unavailable")
+            signal.signal(signum, handler)
+
+    def handle_signal(signum: int, frame: FrameType | None) -> None:
+        try:
+            cleanup()
+        except Exception as cleanup_error:
+            restore_signal_handlers()
+            raise SystemExit(128 + signum) from cleanup_error
+        restore_signal_handlers()
+        previous = previous_handlers[signum]
+        if previous is None:
+            raise RuntimeError("isolated PostgreSQL signal handler is unavailable")
+        if callable(previous):
+            previous(signum, frame)
+            return
+        if previous == signal.SIG_IGN:
+            return
+        raise SystemExit(128 + signum)
+
+    try:
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            previous_handlers[signum] = signal.getsignal(signum)
+            signal.signal(signum, handle_signal)
+    except ValueError as error:
+        restore_signal_handlers()
+        raise RuntimeError("isolated PostgreSQL requires the main thread") from error
     try:
         if docker_command(
             *compose,
@@ -94,14 +143,16 @@ def postgres_context(
         if match is None:
             raise RuntimeError("isolated PostgreSQL loopback port is unavailable")
         yield f"postgresql://{user}:{password}@127.0.0.1:{match.group(1)}/{database}"
+    except BaseException as primary_error:
+        try:
+            cleanup()
+        except Exception as cleanup_error:
+            raise primary_error from cleanup_error
+        raise
+    else:
+        cleanup()
     finally:
-        docker_command(
-            *compose,
-            "down",
-            "--volumes",
-            "--remove-orphans",
-            environment=docker_environment,
-        )
+        restore_signal_handlers()
 
 
 def run_required_pytest(
