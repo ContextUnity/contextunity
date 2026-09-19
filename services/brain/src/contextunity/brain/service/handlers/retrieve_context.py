@@ -23,11 +23,11 @@ from contextunity.core.engram_resolution import (
     BrainCellResolutionRef,
     ResolveEngramsByEvidenceRefsRequest,
 )
-from contextunity.core.engrams import EngramRecord
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.grpc_errors import grpc_error_handler
 from contextunity.core.permissions import Permissions
 from contextunity.core.search_cells import SearchCell, SearchCellsRequest
+from pydantic import ValidationError
 
 from contextunity.brain.cell_edges import CellEdgeAuthority
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
@@ -265,11 +265,9 @@ class RetrieveContextHandlersMixin(BrainHandlerBase):
                         lines=entry.view.lines,
                     )
                 )
-            elif entry.record is not None and _markdown_can_fit(
-                entry.record, params.budget.max_context_bytes
-            ):
-                projected.append(
-                    MarkdownContextItem(
+            elif entry.record is not None:
+                try:
+                    candidate = MarkdownContextItem(
                         kind="markdown",
                         engram_id=entry.record.engram_id,
                         revision=entry.record.revision,
@@ -277,9 +275,13 @@ class RetrieveContextHandlersMixin(BrainHandlerBase):
                         parent_content_hash=entry.record.content_hash,
                         text=entry.record.markdown,
                     )
-                )
-            elif entry.record is not None:
-                omitted = True
+                except ValidationError:
+                    omitted = True
+                    continue
+                if _markdown_can_fit(candidate, params.budget.max_context_bytes):
+                    projected.append(candidate)
+                else:
+                    omitted = True
         return (
             projected[:remaining_engrams],
             omitted or len(projected) > remaining_engrams,
@@ -350,19 +352,10 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
-def _markdown_can_fit(record: EngramRecord, max_context_bytes: int) -> bool:
+def _markdown_can_fit(candidate: MarkdownContextItem, max_context_bytes: int) -> bool:
     """Reject a canonical Markdown candidate that cannot fit even in an empty result."""
     payload = {
-        "items": [
-            {
-                "kind": "markdown",
-                "engram_id": str(record.engram_id),
-                "revision": record.revision,
-                "source_hash": record.source_hash,
-                "parent_content_hash": record.content_hash,
-                "text": record.markdown,
-            }
-        ],
+        "items": [candidate.model_dump(mode="json")],
         "facts": [],
     }
     return (

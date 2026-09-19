@@ -18,6 +18,7 @@ import pytest
 from contextunity.brain.core.config import BrainConfig, reset_core_config, set_core_config
 from contextunity.brain.core.config.main import CellEdgesConfig, EngramsConfig
 from contextunity.brain.engrams.view import EngramViewPolicySettings, build_engram_view
+from contextunity.brain.search_cells import SearchCellsAuthority, SearchCellsUseCase
 from contextunity.brain.service.brain_service import BrainService
 from contextunity.brain.service.interceptors import RPC_PERMISSION_MAP, BrainPermissionInterceptor
 from contextunity.brain.storage.sqlite import SqliteBrainStore
@@ -26,6 +27,7 @@ from contextunity.core.context_retrieval import RetrieveContextBudget, RetrieveC
 from contextunity.core.engrams import EngramCommand, EngramEvidenceUuidRef, EngramKind, EngramRecord
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk import BrainClient
+from contextunity.core.search_cells import SearchCellsRequest, SearchCellsResult
 from contextunity.core.signing import HmacBackend
 from contextunity.core.token_utils import serialize_token
 from contextunity.core.tokens import ProjectBound, TokenBuilder
@@ -150,6 +152,53 @@ async def test_retrieve_context_prefers_valid_view_and_falls_back_only_for_valid
     assert {item.kind for item in result.items} == {"view", "markdown"}
     assert any(item.kind == "view" and item.engram_id == viewed.engram_id for item in result.items)
     assert any(item.kind == "markdown" and item.engram_id == fallback.engram_id for item in result.items)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repeat_fallback", [False, True], ids=["one-fallback", "sensitivity-second-fallback"])
+async def test_retrieve_context_executes_at_most_one_fallback(
+    tmp_path: Path, retrieve_config: BrainConfig, monkeypatch: pytest.MonkeyPatch, repeat_fallback: bool
+) -> None:
+    """Observe real searches and reject a deliberate second semantic fallback."""
+    execute = SearchCellsUseCase.execute
+    searches: list[str] = []
+
+    async def observe_search(
+        use_case: SearchCellsUseCase, authority: SearchCellsAuthority, request: SearchCellsRequest
+    ) -> SearchCellsResult:
+        searches.append(request.retrieval_strategy)
+        result = await execute(use_case, authority, request)
+        if repeat_fallback and request.retrieval_strategy == "semantic":
+            searches.append(request.retrieval_strategy)
+            await execute(use_case, authority, request)
+        return result
+
+    monkeypatch.setattr(SearchCellsUseCase, "execute", observe_search)
+    store = SqliteBrainStore(str(tmp_path / "fallback.sqlite3"), vector_dim=8)
+    request = RetrieveContextRequest(
+        query_text="unmatched fallback query", scope=SearchScope(mode="tenant"), budget=RetrieveContextBudget()
+    )
+    async with _server(store, retrieve_config) as host:
+        async with BrainClient(
+            host=host,
+            token=_token(Permissions.BRAIN_READ),
+            tenant_id=TENANT_ID,
+            auth_backend=HmacBackend("platform", PLATFORM_SECRET),
+        ) as reader:
+            result = await reader.retrieve_context(request)
+    assert result.items == () and result.facts == ()
+    assert result.decision == "applied"
+    assert result.explanation.model_dump(mode="json") == {
+        "outcome": "no_evidence",
+        "source": "graph_then_vector",
+        "fallback": "vector_once",
+        "matched_ref_count": 0,
+    }
+    if repeat_fallback:
+        with pytest.raises(AssertionError, match="one semantic fallback is the hard maximum"):
+            assert searches == ["keyword", "semantic"], "one semantic fallback is the hard maximum"
+    else:
+        assert searches == ["keyword", "semantic"], "one semantic fallback is the hard maximum"
 
 
 @pytest.mark.asyncio
@@ -340,7 +389,25 @@ async def test_retrieve_context_packs_utf8_canonical_exact_and_over_cap(
     store = SqliteBrainStore(str(tmp_path / "bytes.sqlite3"), vector_dim=8)
     markdown = '# café \\\\ quoted "value"\n' * 120
     async with _server(store, retrieve_config) as host:
-        await _seed_parent(store, host, markdown=markdown)
+        parent = await _seed_parent(store, host, markdown=markdown)
+        revision_query = """
+            SELECT markdown, content_hash, source_hash FROM engram_revisions
+            WHERE tenant_id = ? AND engram_id = ? AND revision = ?
+        """
+        revision_key = (TENANT_ID, str(parent.engram_id), parent.revision)
+        with store.get_sqlite_connection() as db:
+            before = db.execute(revision_query, revision_key).fetchone()
+        assert before is not None
+        assert tuple(before) == (markdown, parent.content_hash, parent.source_hash)
+
+        def assert_revision_unchanged() -> None:
+            with store.get_sqlite_connection() as db:
+                after = db.execute(revision_query, revision_key).fetchone()
+            assert after is not None
+            assert tuple(after) == tuple(before)
+            assert after["markdown"] == markdown
+            assert (after["content_hash"], after["source_hash"]) == (parent.content_hash, parent.source_hash)
+
         async with BrainClient(
             host=host,
             token=_token(Permissions.BRAIN_READ),
@@ -348,6 +415,7 @@ async def test_retrieve_context_packs_utf8_canonical_exact_and_over_cap(
             auth_backend=HmacBackend("platform", PLATFORM_SECRET),
         ) as reader:
             full = await reader.retrieve_context(_request())
+            assert_revision_unchanged()
             payload = {
                 "items": [item.model_dump(mode="json") for item in full.items],
                 "facts": [fact.model_dump(mode="json") for fact in full.facts],
@@ -355,7 +423,9 @@ async def test_retrieve_context_packs_utf8_canonical_exact_and_over_cap(
             exact = len(json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode())
             assert exact >= 1024
             exact_result = await reader.retrieve_context(_request(byte_cap=exact))
+            assert_revision_unchanged()
             over_result = await reader.retrieve_context(_request(byte_cap=exact - 1))
+            assert_revision_unchanged()
 
     assert exact_result.items == full.items
     assert over_result.items == ()

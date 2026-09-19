@@ -30,10 +30,17 @@ from contextunity.core.config.models import RedisConfig
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.clients.brain import BrainClient
-from contextunity.core.search_cells import CellKind, CellVisibility, SearchScope
+from contextunity.core.sdk.clients.brain import knowledge as knowledge_sdk
+from contextunity.core.search_cells import (
+    CellKind,
+    CellVisibility,
+    SearchCellsMetadataFilter,
+    SearchCellsRequest,
+    SearchScope,
+)
 from contextunity.core.signing import HmacBackend
 from contextunity.core.tokens import ProjectBound, TokenBuilder
-from contextunity.core.types import JsonDict
+from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
 
 from services.brain.tests.integration.knowledge_handlers_lifecycle_support import (
     SourceRevision,
@@ -629,9 +636,77 @@ async def test_search_emits_cells_followed_by_exactly_one_summary(tmp_path: Path
 
 
 @pytest.mark.asyncio
-async def test_search_empty_result_is_applied_in_submitted_tenant_scope(
-    tmp_path: Path, config: BrainConfig
+@pytest.mark.parametrize("drop_prefix", [False, True], ids=["canonical-prefix", "sensitivity-drop-prefix"])
+async def test_search_sdk_filters_source_prefix_before_limit(
+    tmp_path: Path, config: BrainConfig, monkeypatch: pytest.MonkeyPatch, drop_prefix: bool
 ) -> None:
+    """Preserve service and literal source prefix through the SDK before limiting."""
+    store = SqliteBrainStore(db_path=str(tmp_path / "search-prefix.sqlite3"), vector_dim=8)
+    for ordinal, (service_name, source_key) in enumerate(
+        (("brain", "other/first"), ("forge", "owned_%/other-service"), ("brain", "owned_%/target"))
+    ):
+        await store.upsert_cell(
+            tenant_id="tenant-a",
+            cell_id=f"00000000-0000-4000-8000-00000000000{ordinal}",
+            cell_kind="fact",
+            content="prefix needle",
+            scope_path="project.docs",
+            metadata={"service": service_name, "source_key": source_key},
+        )
+    if drop_prefix:
+        encode = knowledge_sdk.encode_search_cells_request
+
+        def omit_source_prefix(request: SearchCellsRequest) -> ContextUnitPayload:
+            payload = encode(request)
+            metadata = payload["metadata_filter"]
+            assert is_json_dict(metadata)
+            metadata.pop("source_key_prefix", None)
+            return payload
+
+        monkeypatch.setattr(knowledge_sdk, "encode_search_cells_request", omit_source_prefix)
+    async with _server(_service(store), config) as host:
+        async with _client(host, Permissions.BRAIN_READ) as client:
+            result = await client.search_cells(
+                tenant_id="tenant-a",
+                query_text="prefix needle",
+                scope=SearchScope(mode="exact", path="project.docs"),
+                metadata_filter=SearchCellsMetadataFilter(service="brain", source_key_prefix="owned_%/"),
+                limit=1,
+                retrieval_strategy="keyword",
+            )
+    assert result.summary.decision == "applied"
+    assert len(result.cells) == 1
+    if drop_prefix:
+        with pytest.raises(AssertionError, match="source prefix must select before limit"):
+            assert result.cells[0].metadata["source_key"] == "owned_%/target", "source prefix must select before limit"
+    else:
+        assert result.cells[0].metadata["source_key"] == "owned_%/target", "source prefix must select before limit"
+    assert len(await store.query_cells(tenant_id="tenant-a")) == 3
+
+
+@pytest.mark.asyncio
+async def test_search_gate_off_and_read_denial_return_no_cells(tmp_path: Path, config: BrainConfig) -> None:
+    """A disabled search stays distinct from no matches and cannot bypass read authority."""
+    config.search_cells = config.search_cells.model_copy(update={"enabled": False})
+    store = SqliteBrainStore(db_path=str(tmp_path / "search-gate.sqlite3"), vector_dim=8)
+    await store.upsert_cell(tenant_id="tenant-a", cell_kind="fact", content="stored gate sentinel")
+    async with _server(_service(store), config) as host:
+        async with _client(host, Permissions.BRAIN_READ) as reader:
+            result = await reader.search_cells(
+                tenant_id="tenant-a", query_text="stored gate sentinel", scope=SearchScope(mode="tenant")
+            )
+        async with _client(host, Permissions.ADMIN_READ) as writer:
+            with pytest.raises(PlatformServiceError, match="PERMISSION_DENIED"):
+                await writer.search_cells(
+                    tenant_id="tenant-a", query_text="stored gate sentinel", scope=SearchScope(mode="tenant")
+                )
+    assert result.cells == ()
+    assert result.summary.decision == "gate_off"
+    assert len(await store.query_cells(tenant_id="tenant-a")) == 1
+
+
+@pytest.mark.asyncio
+async def test_search_empty_result_is_applied_in_submitted_tenant_scope(tmp_path: Path, config: BrainConfig) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "search-empty.sqlite3"), vector_dim=8)
     scope = SearchScope(mode="tenant")
 
@@ -662,24 +737,33 @@ async def test_search_rejects_tenant_spoof_before_storage(tmp_path: Path, config
 
 
 @pytest.mark.asyncio
-async def test_search_rejects_malformed_payload_before_storage(tmp_path: Path, config: BrainConfig) -> None:
+@pytest.mark.parametrize("limit", [None, 0, 101])
+async def test_search_rejects_malformed_payload_before_storage(
+    tmp_path: Path, config: BrainConfig, limit: int | None
+) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "search-malformed.sqlite3"), vector_dim=8)
+    await store.upsert_cell(tenant_id="tenant-a", cell_kind="fact", content="bounded sentinel")
+    payload: ContextUnitPayload = {"tenant_id": "tenant-a"}
+    if limit is not None:
+        payload.update(query_text="bounded sentinel", scope={"mode": "tenant"}, limit=limit)
+    received: list[contextunit_pb2.ContextUnit] = []
     async with _server(_service(store), config) as host:
         channel = grpc.aio.insecure_channel(host)
         stub = brain_pb2_grpc.BrainServiceStub(channel)
         try:
             with pytest.raises(grpc.aio.AioRpcError) as error:
-                async for _ in stub.SearchCells(
-                    ContextUnit(payload={"tenant_id": "tenant-a"}).to_protobuf(contextunit_pb2),
+                async for response in stub.SearchCells(
+                    ContextUnit(payload=payload).to_protobuf(contextunit_pb2),
                     metadata=HmacBackend("platform", _PLATFORM_SECRET).create_grpc_metadata(
                         _token(Permissions.BRAIN_READ)
                     ),
                 ):
-                    pass
+                    received.append(response)
         finally:
             await channel.close()
     assert error.value.code() is grpc.StatusCode.INVALID_ARGUMENT
-    assert await store.query_cells(tenant_id="tenant-a") == []
+    assert received == []
+    assert len(await store.query_cells(tenant_id="tenant-a")) == 1
 
 
 @pytest.mark.asyncio

@@ -6,6 +6,33 @@ from .command_contract_types import CommandContract
 
 MEMORY_CONTRACTS: tuple[CommandContract, ...] = (
     CommandContract(
+        command="contextunity memory cells search",
+        capability=("brain:read",),
+        service_owner="brain",
+        api_path="sdk:contextunity.core.sdk.BrainClient.search_cells",
+        tenant_behavior=(
+            "The required --tenant selector and canonical SearchScope are forwarded; Brain verifies the selector "
+            "against the bearer-bound tenant before use-case I/O."
+        ),
+        output_modes=("rich", "json"),
+        event_behavior="No CLI event emission; rich and JSON render canonical Cells in order followed by one terminal summary.",
+        local_parity=True,
+        failure_behavior="Invalid input, missing brain:read permission, or Brain RPC rejection exits non-zero without success data.",
+        phase="P5",
+    ),
+    CommandContract(
+        command="contextunity memory retrieve --explain",
+        capability=("brain:read",),
+        service_owner="brain",
+        api_path="sdk:contextunity.core.sdk.BrainClient.retrieve_context",
+        tenant_behavior="No --tenant selector; Brain derives tenancy and authorization from the bearer-bound token.",
+        output_modes=("rich", "json"),
+        event_behavior="No CLI event emission; renders only the canonical redacted retrieval explanation.",
+        local_parity=True,
+        failure_behavior="Invalid request, unavailable retrieval, missing brain:read permission, or Brain RPC rejection exits non-zero without context data.",
+        phase="P5",
+    ),
+    CommandContract(
         command="contextunity memory synapses query",
         capability="memory:read",
         service_owner="brain",

@@ -48,6 +48,7 @@ def test_command_contract_public_exports_preserve_registry_order() -> None:
         "contextunity memory engrams view",
         "contextunity memory engrams focus",
     ]
+    assert "contextunity memory cells search" in [contract.command for contract in contracts]
 
 
 def test_contracts_json_is_structurally_valid_and_bounded() -> None:
@@ -71,6 +72,7 @@ def test_contracts_export_includes_engram_commands() -> None:
         assert isinstance(command, str)
         commands.add(command)
     assert {
+        "contextunity memory cells search",
         "contextunity memory engrams propose",
         "contextunity memory engrams curate",
         "contextunity memory engrams list",
@@ -78,6 +80,27 @@ def test_contracts_export_includes_engram_commands() -> None:
         "contextunity memory engrams view",
         "contextunity memory engrams focus",
     } <= commands
+
+
+def test_contracts_export_declares_canonical_cell_search() -> None:
+    result = _invoke(["contracts", "--json"])
+
+    assert result.exit_code == 0, result.output
+    contracts = as_json_dict_list(json.loads(result.output))
+    cells = next(contract for contract in contracts if contract.get("command") == "contextunity memory cells search")
+    assert cells["capability"] == ["brain:read"]
+    assert cells["service_owner"] == "brain"
+    assert cells["api_path"] == "sdk:contextunity.core.sdk.BrainClient.search_cells"
+    assert cells["output_modes"] == ["rich", "json"]
+    tenant_behavior = cells["tenant_behavior"]
+    event_behavior = cells["event_behavior"]
+    failure_behavior = cells["failure_behavior"]
+    assert isinstance(tenant_behavior, str)
+    assert isinstance(event_behavior, str)
+    assert isinstance(failure_behavior, str)
+    assert "bearer-bound tenant" in tenant_behavior
+    assert "one terminal summary" in event_behavior
+    assert "non-zero without success data" in failure_behavior
 
 
 def test_contracts_export_declares_exact_engram_permissions_and_sdk_paths() -> None:

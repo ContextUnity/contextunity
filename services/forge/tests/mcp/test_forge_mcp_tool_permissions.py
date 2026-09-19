@@ -12,6 +12,8 @@ READ_TOOLS = frozenset({"get_doc_job_status"})
 WRITE_TOOLS = frozenset({"enqueue_doc_delete", "enqueue_doc_refresh", "enqueue_doc_rename"})
 EDGE_READ_TOOLS = frozenset({"traverse_cell_graph"})
 ENGRAM_READ_TOOLS = frozenset({"get_engram_view", "focus_engram_view", "expand_engram_view"})
+MEMORY_READ_TOOLS = frozenset({"search_cells", "retrieve_context_explanation"})
+CONSOLIDATION_READ_TOOLS = frozenset({"get_consolidation_run", "explain_consolidation_run"})
 
 
 def _tok(*permissions: str) -> ContextToken:
@@ -36,6 +38,11 @@ def test_http_permission_registry_exactly_matches_active_remote_tools() -> None:
         "enqueue_doc_delete": Permissions.ADMIN_WRITE,
         "enqueue_doc_refresh": Permissions.ADMIN_WRITE,
         "enqueue_doc_rename": Permissions.ADMIN_WRITE,
+        "search_cells": Permissions.BRAIN_READ,
+        "retrieve_context_explanation": Permissions.BRAIN_READ,
+        "start_consolidation": Permissions.BRAIN_WRITE,
+        "get_consolidation_run": Permissions.BRAIN_READ,
+        "explain_consolidation_run": Permissions.BRAIN_READ,
         "traverse_cell_graph": Permissions.BRAIN_READ,
         "get_engram_view": Permissions.BRAIN_READ,
         "focus_engram_view": Permissions.BRAIN_READ,
@@ -50,7 +57,14 @@ def test_read_token_is_limited_to_declared_read_tools(
     monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", _read_token)
 
     assert mcp_auth.check_mcp_tool_access("token", tool_name) == (True, "")
-    for denied_tool in WRITE_TOOLS | EDGE_READ_TOOLS | ENGRAM_READ_TOOLS:
+    for denied_tool in (
+        WRITE_TOOLS
+        | EDGE_READ_TOOLS
+        | ENGRAM_READ_TOOLS
+        | MEMORY_READ_TOOLS
+        | CONSOLIDATION_READ_TOOLS
+        | {"start_consolidation"}
+    ):
         assert not mcp_auth.check_mcp_tool_access("token", denied_tool)[0]
 
 
@@ -67,17 +81,22 @@ def test_write_token_allows_declared_write_tools(
     assert mcp_auth.check_mcp_tool_access("token", tool_name) == (True, "")
 
 
-def test_cell_edge_traversal_requires_brain_read_permission(
+@pytest.mark.parametrize(
+    "tool_name",
+    EDGE_READ_TOOLS | MEMORY_READ_TOOLS | ENGRAM_READ_TOOLS | CONSOLIDATION_READ_TOOLS,
+)
+def test_memory_read_requires_brain_read_permission(
     monkeypatch: pytest.MonkeyPatch,
+    tool_name: str,
 ) -> None:
     monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", _read_token)
 
-    allowed, reason = mcp_auth.check_mcp_tool_access("token", "traverse_cell_graph")
+    allowed, reason = mcp_auth.check_mcp_tool_access("token", tool_name)
 
     assert not allowed
     assert Permissions.BRAIN_READ in reason
     monkeypatch.setattr(mcp_auth, "verify_mcp_bearer", _brain_token)
-    assert mcp_auth.check_mcp_tool_access("token", "traverse_cell_graph") == (True, "")
+    assert mcp_auth.check_mcp_tool_access("token", tool_name) == (True, "")
 
 
 def test_engram_resource_requires_brain_read_permission(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -3,7 +3,8 @@
 When the MCP server runs in ``streamable-http`` or ``sse`` mode, every inbound
 tool call and resource read MUST carry a valid ContextToken. The closed registry assigns
 ``admin:read`` or ``admin:write`` to job tools and ``brain:read`` to
-CellEdge traversal.
+memory reads, CellEdge traversal, and Engram Views. Consolidation triggers require
+``brain:write`` here and Brain independently requires ``admin:write`` as well.
 
 stdio transport trusts the OS user and does NOT call this gate.
 """
@@ -39,6 +40,11 @@ HTTP_TOOL_PERMISSIONS = MappingProxyType(
         "enqueue_doc_delete": Permissions.ADMIN_WRITE,
         "enqueue_doc_refresh": Permissions.ADMIN_WRITE,
         "enqueue_doc_rename": Permissions.ADMIN_WRITE,
+        "search_cells": Permissions.BRAIN_READ,
+        "retrieve_context_explanation": Permissions.BRAIN_READ,
+        "start_consolidation": Permissions.BRAIN_WRITE,
+        "get_consolidation_run": Permissions.BRAIN_READ,
+        "explain_consolidation_run": Permissions.BRAIN_READ,
         "traverse_cell_graph": Permissions.BRAIN_READ,
         "get_engram_view": Permissions.BRAIN_READ,
         "focus_engram_view": Permissions.BRAIN_READ,

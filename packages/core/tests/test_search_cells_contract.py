@@ -3,6 +3,7 @@
 import pytest
 from contextunity.core.sdk.clients.brain.search_cells import encode_search_cells_request
 from contextunity.core.search_cells import (
+    SearchCellsMetadataFilter,
     SearchCellsRequest,
     SearchScope,
     terminal_project_scope_path,
@@ -93,6 +94,37 @@ def test_request_rejects_invalid_filters(override: JsonDict) -> None:
     payload: JsonDict = {**_BASE_REQUEST, **override}
     with pytest.raises(ValidationError):
         SearchCellsRequest.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("metadata_filter", "expected"),
+    (
+        (SearchCellsMetadataFilter(), {}),
+        (SearchCellsMetadataFilter(service="brain"), {"service": "brain"}),
+        (
+            SearchCellsMetadataFilter(source_key_prefix="guide/Part_A%20/"),
+            {"source_key_prefix": "guide/Part_A%20/"},
+        ),
+        (
+            SearchCellsMetadataFilter(service="brain", source_key_prefix="guide/"),
+            {"service": "brain", "source_key_prefix": "guide/"},
+        ),
+    ),
+    ids=("empty", "service-only", "prefix-only", "both"),
+)
+def test_request_encoder_preserves_exact_metadata_filter(
+    metadata_filter: SearchCellsMetadataFilter, expected: JsonDict
+) -> None:
+    request = SearchCellsRequest(
+        tenant_id="tenant-1",
+        query_text="bounded query",
+        scope=SearchScope(mode="tenant"),
+        metadata_filter=metadata_filter,
+    )
+
+    wire = encode_search_cells_request(request)
+
+    assert wire["metadata_filter"] == expected
 
 
 def test_request_encoder_emits_only_the_canonical_wire_shape() -> None:

@@ -480,6 +480,51 @@ async def test_dual_gate_starts_real_worker_rpc_with_stable_brain_run_identity(
 
 
 @pytest.mark.asyncio
+async def test_consolidation_requires_both_writes_and_run_reads_need_only_read(
+    tmp_path: Path, worker_grpc_addr: str, worker_engine: _ConsolidationRecordingWorkerEngine
+) -> None:
+    """Reject partial write authority before dispatch and leave run reads without effects."""
+    config = make_engram_config()
+    config.consolidation = ConsolidationConfig(enabled=True)
+    config.worker_url = worker_grpc_addr
+    set_core_config(config)
+    set_signing_backend(HmacBackend("platform", "engram-curation-inproc-secret"))
+    try:
+        store = SqliteBrainStore(db_path=str(tmp_path / "consolidation-authority.sqlite3"), vector_dim=8)
+        trace_id = _seed_owner_terminal_trace(store)
+        request = ConsolidationRequest(
+            operation_id=uuid4(),
+            scope=SearchScope(mode="tenant"),
+            evidence_refs=(EngramEvidenceUuidRef(kind="execution_trace", id=trace_id),),
+        )
+        async with brain_server(brain_service(store), config) as host:
+            for permission in (Permissions.BRAIN_WRITE, Permissions.ADMIN_WRITE, Permissions.BRAIN_READ):
+                async with brain_client(host, permission) as denied:
+                    with pytest.raises(PlatformServiceError):
+                        await denied.start_consolidation(request)
+            assert worker_engine.started == []
+            with store.get_sqlite_connection() as db:
+                assert db.execute("SELECT COUNT(*) FROM consolidation_runs").fetchone()[0] == 0
+            async with brain_client(host, Permissions.BRAIN_WRITE, Permissions.ADMIN_WRITE) as writer:
+                started = await writer.start_consolidation(request)
+            async with brain_client(host, Permissions.ADMIN_READ) as denied_reader:
+                with pytest.raises(PlatformServiceError):
+                    await denied_reader.get_consolidation_run(started.run_id)
+            async with brain_client(host, Permissions.BRAIN_READ) as reader:
+                first = await reader.get_consolidation_run(started.run_id)
+                second = await reader.get_consolidation_run(started.run_id)
+        assert first is not None
+        assert first == second
+        assert first.run == started
+        assert len(worker_engine.started) == 1
+        with store.get_sqlite_connection() as db:
+            assert db.execute("SELECT COUNT(*) FROM consolidation_runs").fetchone()[0] == 1
+    finally:
+        reset_signing_backend()
+        reset_core_config()
+
+
+@pytest.mark.asyncio
 async def test_immediate_huey_draft_curates_one_active_engram_through_public_brain_transport(
     tmp_path: Path,
 ) -> None:
