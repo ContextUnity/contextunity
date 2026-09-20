@@ -11,13 +11,12 @@ from typing import ClassVar, Literal
 from contextunity.core.exceptions import ContextUnityError, register_error
 from contextunity.core.sdk.provider_usage import ProviderUsageDetails
 from contextunity.core.types import JsonDict, WireValue
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
 from contextunity.router.core.types import StructDataValue
 
+
 # ---- Model Type Discriminator ----
-
-
 class ModelType(str, Enum):
     """Discriminator for model registry variants."""
 
@@ -27,8 +26,6 @@ class ModelType(str, Enum):
 
 
 # ---- Response Format ----
-
-
 class ResponseFormat(str, Enum):
     """Strict output contract for LLM nodes.
 
@@ -44,8 +41,6 @@ class ResponseFormat(str, Enum):
 
 
 # ---- Part Types (Discriminated Union) ----
-
-
 class ModelPart(BaseModel):
     """Base class for model input parts (text, image, audio)."""
 
@@ -91,8 +86,6 @@ class VideoPart(ModelPart):
 
 
 # ---- Request/Response Types ----
-
-
 class ModelCapabilities(BaseModel):
     """Model capabilities declaration."""
 
@@ -172,12 +165,15 @@ class UsageStats(BaseModel):
     # Last verified: 2026-02-23
     # Only models actually configured in our providers (see modules/models/llm/).
     _PRICE_TABLE: dict[str, tuple[float, float]] = {
-        # OpenAI  (openai.py default: gpt-5.1)
+        # OpenAI  (openai.py default: gpt-5.6-luna)
         "gpt-5.1": (1.25, 10.0),
         "gpt-5.1-mini": (0.25, 2.0),
         "gpt-5.1-nano": (0.05, 0.40),
-        "gpt-5-mini": (0.25, 2.0),  # RLM default
+        "gpt-5-mini": (0.25, 2.0),
         "gpt-5-nano": (0.05, 0.40),
+        "gpt-5.4-mini": (0.75, 4.50),
+        "gpt-5.4-mini-2026-03-17": (0.75, 4.50),
+        "gpt-5.6-luna": (0.20, 1.20),
         # Anthropic  (anthropic.py default: claude-sonnet-4.5)
         "claude-sonnet-4-20250514": (3.0, 15.0),
         "claude-sonnet-4.5": (3.0, 15.0),
@@ -227,6 +223,7 @@ class ProviderInfo(BaseModel):
     provider: str
     model_name: str
     model_key: str
+    response_model: StrictStr | None = Field(default=None, min_length=1, max_length=256)
 
 
 class VisibleToolCall(BaseModel):
@@ -251,8 +248,6 @@ class ModelResponse(BaseModel):
 
 
 # ---- Stream Event Types (Discriminated Union) ----
-
-
 class ModelStreamEvent(BaseModel):
     """Base class for streaming events."""
 
@@ -291,8 +286,6 @@ class ErrorEvent(ModelStreamEvent):
 
 
 # ---- Error Types ----
-
-
 @register_error("ROUTER_MODEL_ERROR")
 class ModelError(ContextUnityError):
     """Base exception for model-related errors."""
@@ -376,7 +369,6 @@ class ModelBudgetExceededError(ModelError):
 
 
 # ---- Type Exports ----
-
 __all__ = [
     "ModelType",
     "ResponseFormat",

@@ -17,12 +17,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.parsing import json_dumps, json_loads
+from contextunity.core.parsing import json_loads
 from contextunity.core.sdk.payload import get_json_dict_list, get_str
 from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.router.core import RouterConfig
 from contextunity.router.core.exceptions import RouterLLMError
+
+from .openai_batch_payload import DEFAULT_OPENAI_BATCH_MODEL, build_batch_request_jsonl_line
 
 if TYPE_CHECKING:
     from openai import AsyncOpenAI
@@ -36,7 +38,7 @@ class BatchRequest:
 
     custom_id: str
     messages: list[JsonDict]
-    model: str = "gpt-4o-mini"
+    model: str = DEFAULT_OPENAI_BATCH_MODEL
     temperature: float | None = None
     max_tokens: int | None = None
     response_format: dict[str, str] | None = None
@@ -67,26 +69,7 @@ class BatchJob:
 
 
 class OpenAIBatchClient:
-    """Client for OpenAI Batch API.
-
-    Usage:
-        client = OpenAIBatchClient(config)
-
-        # Create batch
-        requests = [
-            BatchRequest(custom_id="item-1", messages=[...]),
-            BatchRequest(custom_id="item-2", messages=[...]),
-        ]
-        job = await client.create_batch(requests)
-
-        # Poll for completion (or use webhook)
-        while job.status not in ("completed", "failed"):
-            job = await client.get_batch(job.id)
-            await asyncio.sleep(60)
-
-        # Get results
-        results = await client.get_batch_results(job)
-    """
+    """Client for the OpenAI Batch API."""
 
     def __init__(self, config: RouterConfig) -> None:
         """Create an ``AsyncOpenAI`` client configured for the batch file-upload API."""
@@ -121,24 +104,16 @@ class OpenAIBatchClient:
         # Create JSONL content
         jsonl_lines: list[str] = []
         for req in requests:
-            body: dict[str, object] = {
-                "model": req.model,
-                "messages": req.messages,
-            }
-            if req.temperature is not None:
-                body["temperature"] = req.temperature
-            if req.max_tokens is not None:
-                body["max_tokens"] = req.max_tokens
-            if req.response_format is not None:
-                body["response_format"] = req.response_format
-
-            line: dict[str, object] = {
-                "custom_id": req.custom_id,
-                "method": "POST",
-                "url": "/v1/chat/completions",
-                "body": body,
-            }
-            jsonl_lines.append(json_dumps(line))
+            jsonl_lines.append(
+                build_batch_request_jsonl_line(
+                    custom_id=req.custom_id,
+                    messages=req.messages,
+                    model=req.model,
+                    temperature=req.temperature,
+                    max_tokens=req.max_tokens,
+                    response_format=req.response_format,
+                )
+            )
 
         jsonl_content = "\n".join(jsonl_lines)
 
@@ -351,7 +326,7 @@ async def run_batch_completions(
     config: RouterConfig,
     requests: list[JsonDict],
     *,
-    model: str = "gpt-4o-mini",
+    model: str = DEFAULT_OPENAI_BATCH_MODEL,
     description: str | None = None,
     wait: bool = True,
 ) -> list[BatchResult]:
@@ -367,15 +342,6 @@ async def run_batch_completions(
     Returns:
         List of BatchResult if wait=True, else empty list
 
-    Example:
-        results = await run_batch_completions(
-            config,
-            [
-                {"id": "prod-1", "messages": [{"role": "user", "content": "Describe..."}]},
-                {"id": "prod-2", "messages": [{"role": "user", "content": "Categorize..."}]},
-            ],
-            model="gpt-4o-mini",
-        )
     """
     client = OpenAIBatchClient(config)
 

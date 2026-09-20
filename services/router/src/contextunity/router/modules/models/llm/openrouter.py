@@ -40,6 +40,7 @@ from .openai_compat import build_native_openai_messages
 from .types import OpenRouterProviderConfig
 
 logger = get_contextunit_logger(__name__)
+DEFAULT_OPENROUTER_MODEL_NAME = "openai/gpt-5.6-luna"
 
 
 @model_registry.register_llm("openrouter", "*")
@@ -60,7 +61,7 @@ class OpenRouterLLM(BaseModel):
                 "OpenRouterLLM requires `openai` package. Install with `pip install openai`."
             ) from e
 
-        resolved_name = (model_name or "").strip() or "openai/gpt-5.1"
+        resolved_name = (model_name or "").strip() or DEFAULT_OPENROUTER_MODEL_NAME
         super().__init__(provider="openrouter", model_name=resolved_name)
         self._cfg: RouterConfig = config
         self._base_url: str = (

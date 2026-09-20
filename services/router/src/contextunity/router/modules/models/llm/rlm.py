@@ -43,6 +43,7 @@ from .rlm_boundary import (
 )
 
 logger = get_contextunit_logger(__name__)
+DEFAULT_RLM_MODEL_NAME = "gpt-5.6-luna"
 
 
 @model_registry.register_llm("rlm", "*")
@@ -53,13 +54,13 @@ class RLMLLM(BaseModel):
     large context sizes (50k+ items) that would cause context degradation.
 
     Key benefits:
-    - GPT-5-mini with RLM outperforms GPT-5 on long-context tasks
+    - Luna with RLM supports long-context tasks
     - Context stored as Python variable, not in prompt
     - Model can grep, filter, iterate, and recursively analyze
 
     Usage:
         model = model_registry.create_llm(
-            "rlm/gpt-5-mini",
+            "rlm/gpt-5.6-luna",
             config=config,
             environment="docker",  # or "local", "modal", "prime"
         )
@@ -81,7 +82,7 @@ class RLMLLM(BaseModel):
 
         Args:
             config: contextunity.router configuration
-            model_name: Base model to use (e.g., "gpt-5-mini", "claude-sonnet")
+            model_name: Base model to use (e.g., "gpt-5.6-luna", "claude-sonnet")
             environment: REPL environment type:
                 - "local": Uses Python exec in the Router process (explicit opt-in only)
                 - "docker": Isolated Docker container (default)
@@ -98,7 +99,7 @@ class RLMLLM(BaseModel):
                 "RLMLLM requires the 'rlm' package. Install with: pip install rlm or uv add rlm"
             ) from e
 
-        resolved_name = (model_name or "gpt-5-mini").strip()
+        resolved_name = (model_name or DEFAULT_RLM_MODEL_NAME).strip()
         super().__init__(provider="rlm", model_name=resolved_name)
         self._cfg: RouterConfig = config
         self._environment: str = environment

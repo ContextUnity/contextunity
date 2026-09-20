@@ -39,7 +39,7 @@ class ModelsConfig(BaseModel):
     # Accept both `default_llm` and canonical `default` from TOML/env.
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", populate_by_name=True)
 
-    default_llm: str = Field(default="openai/gpt-5-mini", alias="default")
+    default_llm: str = Field(default="openai/gpt-5.6-luna", alias="default")
     default_embeddings: str = "hf/sentence-transformers"
 
     # Fallback LLM chain - used when default_llm fails (e.g., quota exceeded)

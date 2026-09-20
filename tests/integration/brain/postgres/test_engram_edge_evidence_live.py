@@ -40,11 +40,11 @@ from contextunity.core.cell_source import (
     NormalizationProfile,
 )
 from contextunity.core.engram_resolution import ResolveEngramsByEvidenceRefsRequest
+from contextunity.core.engram_view import EngramViewEvidenceCellEdge
 from contextunity.core.engrams import EngramCommand, EngramKind, EngramQuery
 from contextunity.core.permissions import Permissions
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.tokens import ProjectBound, TokenBuilder
-from contextunity.core.toon import StructuredCellEdgeRow
 
 from .support import migrated_postgres_store
 
@@ -444,7 +444,7 @@ async def test_live_postgres_persists_and_revalidates_celledge_subject_receipts(
     assert await postgres_store.materialize_engram_view_edge_rows(
         subject=subject, tenant_id=tenant_id, record=created
     ) == (
-        StructuredCellEdgeRow(
+        EngramViewEvidenceCellEdge(
             edge_id=edge.edge_id,
             revision_id=edge.revision_id,
             content_hash=edge.content_hash,

@@ -10,24 +10,19 @@ from uuid import UUID
 
 from contextunity.core.engram_view import (
     ENGRAM_VIEW_MAX_LINES,
+    EngramViewEvidenceCell,
+    EngramViewEvidenceCellEdge,
+    EngramViewEvidenceRow,
+    EngramViewEvidenceSection,
     EngramViewIndex,
     EngramViewLine,
     EngramViewPinState,
     EngramViewPromptCacheMetadata,
+    EngramViewSection,
     EngramViewStatus,
 )
 from contextunity.core.engrams import EngramRecord
 from contextunity.core.parsing import json_dumps
-from contextunity.core.toon import (
-    EncodedSection,
-    StructuredBrainCellRow,
-    StructuredCellEdgeRow,
-    StructuredSection,
-    TOONCodecDecision,
-    TOONCodecError,
-    decode_engram_evidence_section,
-    encode_engram_evidence_section,
-)
 
 from contextunity.brain.engrams.view_fidelity import EngramViewReductionEligibility
 from contextunity.brain.engrams.view_fidelity import fidelity_canary as markdown_fidelity_canary
@@ -40,19 +35,13 @@ class EngramViewPolicySettings:
         self,
         *,
         enabled: bool,
-        structured_codec_enabled: bool,
-        codec: str | None = None,
         max_index_bytes: int,
         max_sections: int,
-        minimum_savings_percent: int,
         max_fidelity_delta: int,
     ) -> None:
         self.enabled = enabled
-        self.structured_codec_enabled = structured_codec_enabled
-        self.codec = codec
         self.max_index_bytes = max_index_bytes
         self.max_sections = max_sections
-        self.minimum_savings_percent = minimum_savings_percent
         self.max_fidelity_delta = max_fidelity_delta
 
 
@@ -232,15 +221,15 @@ def _within_reduction_target(reduction_percent: int) -> bool:
     return _MINIMUM_REDUCTION_PERCENT <= reduction_percent <= _MAXIMUM_REDUCTION_PERCENT
 
 
-def _structured_rows(
-    record: EngramRecord, edge_rows: tuple[StructuredCellEdgeRow, ...]
-) -> tuple[StructuredBrainCellRow | StructuredCellEdgeRow, ...]:
-    rows: list[StructuredBrainCellRow | StructuredCellEdgeRow] = []
+def _evidence_rows(
+    record: EngramRecord, edge_rows: tuple[EngramViewEvidenceCellEdge, ...]
+) -> tuple[EngramViewEvidenceRow, ...]:
+    rows: list[EngramViewEvidenceRow] = []
     for receipt in record.provenance.dependencies:
         if len(rows) == 128:
             break
         rows.append(
-            StructuredBrainCellRow(
+            EngramViewEvidenceCell(
                 cell_id=receipt.cell_id,
                 content_hash=receipt.content_hash.removeprefix("sha256:"),
             )
@@ -248,10 +237,10 @@ def _structured_rows(
     return tuple((*rows, *edge_rows))[:128]
 
 
-def _json_section(section: StructuredSection, decision: TOONCodecDecision) -> EncodedSection:
+def _json_section(section: EngramViewEvidenceSection) -> EngramViewSection:
     payload = json_dumps(section.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
-    return EncodedSection(
-        codec=decision,
+    return EngramViewSection(
+        codec="json",
         payload=payload,
         content_hash=hashlib.sha256(payload.encode("utf-8")).hexdigest(),
         token_count=len(payload.split()),
@@ -261,34 +250,19 @@ def _json_section(section: StructuredSection, decision: TOONCodecDecision) -> En
 
 def _encoded_sections(
     record: EngramRecord,
-    settings: EngramViewPolicySettings,
-    edge_rows: tuple[StructuredCellEdgeRow, ...],
-) -> tuple[EncodedSection, ...]:
-    rows = _structured_rows(record, edge_rows)
+    edge_rows: tuple[EngramViewEvidenceCellEdge, ...],
+) -> tuple[EngramViewSection, ...]:
+    rows = _evidence_rows(record, edge_rows)
     if not rows:
         return ()
-    section = StructuredSection(rows=rows)
-    if not settings.structured_codec_enabled:
-        return (_json_section(section, "json_disabled"),)
-    try:
-        encoded = encode_engram_evidence_section(section)
-        if decode_engram_evidence_section(encoded) != section:
-            return (_json_section(section, "json_round_trip_failed"),)
-    except (ValueError, TOONCodecError):
-        return (_json_section(section, "json_encode_error"),)
-    fallback = _json_section(section, "json_insufficient_savings")
-    if len(encoded.payload) * 100 > len(fallback.payload) * (
-        100 - settings.minimum_savings_percent
-    ):
-        return (fallback,)
-    return (encoded,)
+    return (_json_section(EngramViewEvidenceSection(rows=rows)),)
 
 
 def generate_engram_view(
     record: EngramRecord,
     settings: EngramViewPolicySettings,
     *,
-    edge_rows: tuple[StructuredCellEdgeRow, ...] = (),
+    edge_rows: tuple[EngramViewEvidenceCellEdge, ...] = (),
 ) -> EngramViewGeneration:
     """Generate a typed result after canonical persistence, never before it."""
     if (
@@ -298,7 +272,7 @@ def generate_engram_view(
         or len(record.provenance.dependencies) > 128
     ):
         return EngramViewGeneration.unavailable(record)
-    sections = _encoded_sections(record, settings, edge_rows)[: settings.max_sections]
+    sections = _encoded_sections(record, edge_rows)[: settings.max_sections]
     eligibility = EngramViewReductionEligibility.from_markdown(record.markdown)
     source_tokens = eligibility.source_tokens
     lines = _view_lines(record.markdown, token_budget=_line_token_budget(eligibility))
@@ -322,10 +296,6 @@ def generate_engram_view(
     )
     if eligibility.is_eligible and not _within_reduction_target(token_reduction_percent):
         return EngramViewGeneration.unavailable(record)
-    codec_decision: TOONCodecDecision = "json_disabled"
-    for section in sections:
-        codec_decision = section.codec
-        break
     view = EngramViewIndex(
         engram_id=record.engram_id,
         revision=record.revision,
@@ -338,12 +308,8 @@ def generate_engram_view(
         references=record.evidence_refs,
         token_estimate=len(payload.split()),
         token_reduction_percent=token_reduction_percent,
-        codec_decision=codec_decision,
-        status=(
-            "fallback_used"
-            if settings.structured_codec_enabled and sections and codec_decision != "toon"
-            else "generated"
-        ),
+        codec_decision="json",
+        status="generated",
         pin_state="pin_set",
     )
     if not markdown_fidelity_canary(
@@ -358,7 +324,7 @@ def build_engram_view(
     record: EngramRecord,
     settings: EngramViewPolicySettings,
     *,
-    edge_rows: tuple[StructuredCellEdgeRow, ...] = (),
+    edge_rows: tuple[EngramViewEvidenceCellEdge, ...] = (),
 ) -> EngramViewIndex | None:
     """Build a View for legacy local callers from the typed generation result."""
     return generate_engram_view(record, settings, edge_rows=edge_rows).view

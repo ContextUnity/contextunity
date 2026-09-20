@@ -43,7 +43,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 @pytest.fixture
 def engram_view_config() -> Generator[BrainConfig, None, None]:
     config = make_engram_config()
-    config.engram_view = EngramViewConfig(enabled=True, structured_codec_enabled=True, codec="toon")
+    config.engram_view = EngramViewConfig(enabled=True)
     set_core_config(config)
     try:
         yield config

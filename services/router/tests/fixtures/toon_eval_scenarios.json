@@ -1,0 +1,18 @@
+{
+  "version": "contextunity.toon-evaluation-scenarios/v1",
+  "source": "authorized Router Brain tool results through the in-process gRPC seam",
+  "scenarios": [
+    {"id":"engram-01","tool":"brain_get_engram","shape":"engram","path":"view.prompt_cache_metadata.parent_revision","expected":1},
+    {"id":"engram-02","tool":"brain_get_engram","shape":"engram","path":"view.lines.0.text","expected":"# TOON evaluation runbook"},
+    {"id":"engram-03","tool":"brain_get_engram","shape":"engram","path":"view_line_texts","expected":["# TOON evaluation runbook","Ordered second line"]},
+    {"id":"engram-04","tool":"brain_get_engram","shape":"engram","path":"view.references.0.id","expected_fixture":"source_cell_id"},
+    {"id":"search-01","tool":"brain_search","shape":"search","path":"results.0.id","expected":"40000000-0000-4000-8000-000000000001"},
+    {"id":"search-02","tool":"brain_search","shape":"search","path":"results.0.content","expected":"toon evaluation search marker two"},
+    {"id":"search-03","tool":"brain_search","shape":"search","path":"results_ids","expected":["40000000-0000-4000-8000-000000000003","40000000-0000-4000-8000-000000000004"]},
+    {"id":"search-04","tool":"brain_search","shape":"search","path":"search_summary.effective_scope.path","expected":"system.toon_eval"},
+    {"id":"graph-01","tool":"brain_traverse_cell_graph","shape":"graph","path":"nodes.0.cell_id","expected":"10000000-0000-4000-8000-000000000001"},
+    {"id":"graph-02","tool":"brain_traverse_cell_graph","shape":"graph","path":"neighbor_ids","expected":["20000000-0000-4000-8000-000000000002","30000000-0000-4000-8000-000000000003"]},
+    {"id":"graph-03","tool":"brain_traverse_cell_graph","shape":"graph","path":"edges.0.relation","expected":"SUPPORTS"},
+    {"id":"graph-04","tool":"brain_traverse_cell_graph","shape":"graph","path":"edges.0.depth","expected":1}
+  ]
+}

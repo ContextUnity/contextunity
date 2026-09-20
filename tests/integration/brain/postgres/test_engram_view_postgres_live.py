@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from uuid import uuid4
 
 import pytest
@@ -10,12 +11,20 @@ from contextunity.brain.engrams.view import EngramViewGeneration
 from contextunity.brain.storage.postgres import PostgresBrainStore
 from contextunity.core import ContextToken
 from contextunity.core.authz.context import VerifiedAuthContext
-from contextunity.core.engram_view import EngramViewIndex, EngramViewLine, EngramViewPromptCacheMetadata
+from contextunity.core.engram_view import (
+    EngramViewEvidenceCell,
+    EngramViewEvidenceSection,
+    EngramViewIndex,
+    EngramViewLine,
+    EngramViewPromptCacheMetadata,
+    EngramViewSection,
+)
 from contextunity.core.engrams import EngramRecord
+from contextunity.core.narrowing import as_json_dict, as_json_dict_list, json_dict_list_as_json
+from contextunity.core.parsing import json_dumps
 from contextunity.core.permissions import Permissions
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.tokens import ProjectBound, TokenBuilder
-from contextunity.core.toon import StructuredBrainCellRow, StructuredSection, encode_engram_evidence_section
 from psycopg import AsyncConnection, errors, sql
 from psycopg.types.json import Jsonb
 
@@ -43,15 +52,37 @@ def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSub
     return EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
 
 
-def _view(record: EngramRecord, *, titles: tuple[str, ...]) -> EngramViewIndex:
-    sections = tuple(
-        encode_engram_evidence_section(
-            StructuredSection(
-                rows=(StructuredBrainCellRow(cell_id=uuid4(), content_hash=f"{index:064x}", title=title),)
-            )
-        )
-        for index, title in enumerate(titles, start=1)
+def _section(index: int, title: str) -> EngramViewSection:
+    payload = json_dumps(
+        EngramViewEvidenceSection(
+            rows=(EngramViewEvidenceCell(cell_id=uuid4(), content_hash=f"{index:064x}", title=title),)
+        ).model_dump(mode="json"),
+        sort_keys=True,
+        ensure_ascii=False,
     )
+    return EngramViewSection(
+        payload=payload,
+        content_hash=sha256(payload.encode()).hexdigest(),
+        token_count=len(payload.split()),
+        source_rows=1,
+    )
+
+
+def _obsolete_section_digest(view: EngramViewIndex) -> str:
+    """Return the legacy aggregate receipt with only one persisted codec changed."""
+    payload = as_json_dict(view.model_dump(mode="json", exclude={"content_hash"}))
+    sections = as_json_dict_list(payload.get("sections"))
+    if not sections:
+        raise AssertionError("View fixture must contain one JSON section")
+    obsolete = dict(sections[0])
+    obsolete["codec"] = "toon"
+    payload["sections"] = json_dict_list_as_json([obsolete, *sections[1:]])
+    serialized = json_dumps(payload, sort_keys=True, ensure_ascii=False)
+    return sha256(serialized.encode()).hexdigest()
+
+
+def _view(record: EngramRecord, *, titles: tuple[str, ...]) -> EngramViewIndex:
+    sections = tuple(_section(index, title) for index, title in enumerate(titles, start=1))
     view = EngramViewIndex.model_validate(
         {
             "engram_id": record.engram_id,
@@ -65,7 +96,7 @@ def _view(record: EngramRecord, *, titles: tuple[str, ...]) -> EngramViewIndex:
             "references": (),
             "token_estimate": 2,
             "token_reduction_percent": 0,
-            "codec_decision": "toon",
+            "codec_decision": "json",
             "status": "generated",
             "pin_state": "pin_set",
         }
@@ -352,3 +383,35 @@ async def _exercise_view_persistence(postgres_store: PostgresBrainStore, databas
     assert tuple(section.payload for section in restored.sections) == tuple(
         section.payload for section in replacement.sections
     )
+    async with await AsyncConnection.connect(database_dsn) as connection:
+        await connection.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(postgres_store.schema)))
+        canonical_before = await connection.execute(
+            "SELECT source_hash, content_hash FROM engram_revisions WHERE tenant_id = %s AND engram_id = %s AND revision = %s",
+            (tenant_a, record.engram_id, record.revision),
+        )
+        canonical_before_row = await canonical_before.fetchone()
+        await connection.execute(
+            "UPDATE engram_view_indexes SET content_hash = %s WHERE tenant_id = %s AND engram_id = %s",
+            (_obsolete_section_digest(replacement), tenant_a, record.engram_id),
+        )
+        await connection.execute(
+            "UPDATE engram_view_sections SET codec = 'toon' WHERE tenant_id = %s AND engram_id = %s",
+            (tenant_a, record.engram_id),
+        )
+        await connection.commit()
+    assert await _read(postgres_store, tenant_a, record, replacement) is None
+    async with await AsyncConnection.connect(database_dsn) as connection:
+        await connection.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(postgres_store.schema)))
+        canonical_after = await connection.execute(
+            "SELECT source_hash, content_hash FROM engram_revisions WHERE tenant_id = %s AND engram_id = %s AND revision = %s",
+            (tenant_a, record.engram_id, record.revision),
+        )
+        canonical_after_row = await canonical_after.fetchone()
+        stale_codec = await connection.execute(
+            "SELECT codec FROM engram_view_sections WHERE tenant_id = %s AND engram_id = %s",
+            (tenant_a, record.engram_id),
+        )
+    assert canonical_before_row == canonical_after_row
+    stale_codec_row = await stale_codec.fetchone()
+    assert stale_codec_row is not None
+    assert stale_codec_row[0] == "toon"

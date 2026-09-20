@@ -46,17 +46,17 @@ with the complete Brain catalog.
 
 ## Engram View diagnostics
 
-Check `engram_view.enabled` and `engram_view.structured_codec_enabled` together
-with `BRAIN_ENGRAM_VIEW_ENABLED` and
-`BRAIN_ENGRAM_VIEW_STRUCTURED_CODEC_ENABLED`. Both gates default to `false`. If
-YAML and environment set the same gate, their boolean values must agree; a
-conflict fails Brain startup rather than selecting a precedence winner.
+Check `engram_view.enabled` with `BRAIN_ENGRAM_VIEW_ENABLED`. The gate defaults
+to `false`. If YAML and environment both set it, their boolean values must
+agree; a conflict fails Brain startup rather than selecting a precedence winner.
 
 A valid View has exact parent revision, source-hash, and content-hash pins.
-Unavailable means Brain has no current valid projection; it does not mean a
-stale or partial View is usable. Diagnose View reads through authenticated Brain
-RPCs. Router separately authorizes a fresh canonical Markdown read before its
-fallback and must not use stale content after a View rejection.
+Unavailable means Brain has no current valid JSON projection; it does not mean
+a stale or partial View is usable. A read never repairs a rejected derived row;
+later permitted curation may replace it. Diagnose View reads through
+authenticated Brain RPCs. Router separately authorizes a fresh canonical
+Markdown read before its fallback and must not use stale content after a View
+rejection.
 
 ## Bounded Trace and DebugCase inspection
 

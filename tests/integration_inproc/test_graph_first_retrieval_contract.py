@@ -255,10 +255,8 @@ async def test_compiled_router_uses_the_public_graph_first_reader_for_terminal_n
             curated,
             EngramViewPolicySettings(
                 enabled=True,
-                structured_codec_enabled=False,
                 max_index_bytes=65_536,
                 max_sections=16,
-                minimum_savings_percent=0,
                 max_fidelity_delta=100,
             ),
         )

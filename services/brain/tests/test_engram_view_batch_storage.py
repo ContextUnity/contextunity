@@ -46,10 +46,8 @@ def _scope() -> SearchScope:
 def _view_settings() -> EngramViewPolicySettings:
     return EngramViewPolicySettings(
         enabled=True,
-        structured_codec_enabled=False,
         max_index_bytes=65_536,
         max_sections=16,
-        minimum_savings_percent=18,
         max_fidelity_delta=0,
     )
 

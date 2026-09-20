@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,8 @@ from contextunity.core.engram_view import (
     EngramViewRequest,
 )
 from contextunity.core.engrams import EngramRecord
+from contextunity.core.narrowing import as_json_dict, as_json_dict_list, json_dict_list_as_json
+from contextunity.core.parsing import json_dumps
 from contextunity.core.permissions import Permissions
 from contextunity.core.search_cells import SearchScope
 from contextunity.core.signing import HmacBackend
@@ -62,12 +65,25 @@ def _router_state(token: ContextToken) -> GraphState:
     }
 
 
+def _obsolete_section_digest(view: EngramViewIndex) -> str:
+    """Return the legacy aggregate receipt with only one persisted codec changed."""
+    payload = as_json_dict(view.model_dump(mode="json", exclude={"content_hash"}))
+    sections = as_json_dict_list(payload.get("sections"))
+    if not sections:
+        raise AssertionError("View fixture must contain one JSON section")
+    obsolete = dict(sections[0])
+    obsolete["codec"] = "toon"
+    payload["sections"] = json_dict_list_as_json([obsolete, *sections[1:]])
+    serialized = json_dumps(payload, sort_keys=True, ensure_ascii=False)
+    return sha256(serialized.encode()).hexdigest()
+
+
 @pytest.mark.asyncio
 async def test_router_reauthorizes_fresh_markdown_after_a_persisted_invalid_view(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = make_engram_config()
-    config.engram_view = EngramViewConfig(enabled=True, structured_codec_enabled=False)
+    config.engram_view = EngramViewConfig(enabled=True)
     config.security.platform_secret = "test-secret-1234"
     set_core_config(config)
     store = SqliteBrainStore(str(tmp_path / "router-view.sqlite3"), vector_dim=8)
@@ -88,28 +104,28 @@ async def test_router_reauthorizes_fresh_markdown_after_a_persisted_invalid_view
                 auth_backend=HmacBackend("test-project", project_secret="test-secret-1234"),
             ) as client:
                 curated = await client.curate_engram(engram_command(await source_cell_id(store)))
-                current_view = EngramViewIndex(
-                    engram_id=curated.engram_id,
-                    revision=curated.revision,
-                    source_hash=curated.source_hash,
-                    parent_content_hash=curated.content_hash,
-                    content_hash="0" * 64,
-                    prompt_cache_metadata=EngramViewPromptCacheMetadata.from_parent(curated),
-                    lines=(EngramViewLine(line_id="summary", text="Current derived View"),),
-                    sections=(),
-                    references=curated.evidence_refs,
-                    token_estimate=1,
-                    token_reduction_percent=0,
-                    codec_decision="toon",
-                    status="fidelity_failed",
-                    pin_state="pin_set",
+                current_view = await store.get_engram_view(
+                    tenant_id="tenant-a",
+                    parent=curated,
+                    engram_id=str(curated.engram_id),
+                    expected_revision=curated.revision,
+                    expected_source_hash=curated.source_hash,
+                    expected_content_hash=curated.content_hash,
                 )
-                current_view = current_view.model_copy(update={"content_hash": current_view.canonical_digest()})
-
-                async def read_invalid_view(**_: object) -> EngramViewIndex:
-                    return current_view
-
-                monkeypatch.setattr(store, "get_engram_view", read_invalid_view)
+                assert current_view is not None
+                with store.get_sqlite_connection() as db:
+                    canonical_before = db.execute(
+                        "SELECT source_hash, content_hash FROM engram_revisions WHERE tenant_id = ? AND engram_id = ? AND revision = ?",
+                        ("tenant-a", str(curated.engram_id), curated.revision),
+                    ).fetchone()
+                    db.execute(
+                        "UPDATE engram_view_indexes SET content_hash = ? WHERE tenant_id = ? AND engram_id = ?",
+                        (_obsolete_section_digest(current_view), "tenant-a", str(curated.engram_id)),
+                    )
+                    db.execute(
+                        "UPDATE engram_view_sections SET codec = 'toon' WHERE tenant_id = ? AND engram_id = ?",
+                        ("tenant-a", str(curated.engram_id)),
+                    )
                 assert (
                     await client.get_engram_view(
                         EngramViewRequest(
@@ -126,6 +142,21 @@ async def test_router_reauthorizes_fresh_markdown_after_a_persisted_invalid_view
                 result = await brain_get_engram_executor(
                     _router_state(token), BrainGetEngramConfig(engram_id=curated.engram_id)
                 )
+                with store.get_sqlite_connection() as db:
+                    assert (
+                        db.execute(
+                            "SELECT source_hash, content_hash FROM engram_revisions WHERE tenant_id = ? AND engram_id = ? AND revision = ?",
+                            ("tenant-a", str(curated.engram_id), curated.revision),
+                        ).fetchone()
+                        == canonical_before
+                    )
+                    assert (
+                        db.execute(
+                            "SELECT codec FROM engram_view_sections WHERE tenant_id = ? AND engram_id = ?",
+                            ("tenant-a", str(curated.engram_id)),
+                        ).fetchone()["codec"]
+                        == "toon"
+                    )
     finally:
         reset_core_config()
 
@@ -201,7 +232,7 @@ async def test_router_fails_closed_when_fresh_reauthorization_is_denied(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = make_engram_config()
-    config.engram_view = EngramViewConfig(enabled=True, structured_codec_enabled=False)
+    config.engram_view = EngramViewConfig(enabled=True)
     config.security.platform_secret = "test-secret-1234"
     set_core_config(config)
     store = SqliteBrainStore(str(tmp_path / "router-view-denial.sqlite3"), vector_dim=8)
@@ -261,7 +292,7 @@ async def test_router_fails_closed_when_fresh_reauthorization_is_denied(
                         references=(),
                         token_estimate=1,
                         token_reduction_percent=0,
-                        codec_decision="toon",
+                        codec_decision="json",
                         status="fidelity_failed",
                         pin_state="pin_set",
                     ),

@@ -1,0 +1,12 @@
+{
+  "name": "contextunity-toon-reference-runner",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12.0 <25"
+  },
+  "dependencies": {
+    "@toon-format/spec": "4.1.1",
+    "@toon-format/toon": "4.1.1"
+  }
+}

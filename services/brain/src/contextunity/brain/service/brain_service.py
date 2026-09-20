@@ -146,11 +146,8 @@ class BrainService(
             ),
             view_settings=EngramViewPolicySettings(
                 enabled=config.engram_view.enabled,
-                structured_codec_enabled=config.engram_view.structured_codec_enabled,
-                codec=config.engram_view.codec,
                 max_index_bytes=config.engram_view.max_index_bytes,
                 max_sections=config.engram_view.max_sections,
-                minimum_savings_percent=config.engram_view.minimum_savings_percent,
                 max_fidelity_delta=config.engram_view.max_fidelity_delta,
             ),
             reporter=udb_reporter,

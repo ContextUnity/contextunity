@@ -59,7 +59,7 @@ class ExecuteDispatcherPayload(StrictPayloadModel):
     )
     model_key: str | None = Field(
         default=None,
-        description="LLM model key (e.g. 'openai/gpt-5-mini'). Uses Router default if not set.",
+        description="LLM model key (e.g. 'openai/gpt-5.6-luna'). Uses Router default if not set.",
     )
 
 

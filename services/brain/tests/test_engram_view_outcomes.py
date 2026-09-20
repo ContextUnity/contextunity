@@ -6,9 +6,12 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from contextunity.core.engram_view import EngramViewIndex, EngramViewRequest
+from contextunity.core.engram_view import (
+    EngramViewEvidenceCellEdge,
+    EngramViewIndex,
+    EngramViewRequest,
+)
 from contextunity.core.engrams import EngramRecord
-from contextunity.core.toon import StructuredCellEdgeRow
 from services.brain.tests.engram_sqlite_test_support import command, source_managed_cell
 
 import contextunity.brain.engrams.curation_commit as curation_commit_module
@@ -24,15 +27,11 @@ from contextunity.brain.udb_reporter import BrainUdbReporter
 def _settings(
     *,
     max_index_bytes: int = 65_536,
-    structured_codec_enabled: bool = False,
-    minimum_savings_percent: int = 18,
 ) -> EngramViewPolicySettings:
     return EngramViewPolicySettings(
         enabled=True,
-        structured_codec_enabled=structured_codec_enabled,
         max_index_bytes=max_index_bytes,
         max_sections=16,
-        minimum_savings_percent=minimum_savings_percent,
         max_fidelity_delta=0,
     )
 
@@ -41,8 +40,6 @@ def _curator(
     store: SqliteBrainStore,
     *,
     max_index_bytes: int = 65_536,
-    structured_codec_enabled: bool = False,
-    minimum_savings_percent: int = 18,
     reporter: BrainUdbReporter | None = None,
 ) -> EngramCurator:
     return EngramCurator(
@@ -50,8 +47,6 @@ def _curator(
         settings=EngramPolicySettings(enabled=True, policy_version="test/v1"),
         view_settings=_settings(
             max_index_bytes=max_index_bytes,
-            structured_codec_enabled=structured_codec_enabled,
-            minimum_savings_percent=minimum_savings_percent,
         ),
         reporter=reporter,
     )
@@ -115,9 +110,7 @@ async def test_curator_persists_parent_pinned_generated_fidelity_and_regenerated
     assert (refreshed.status, refreshed.pin_state) == ("regenerated", "pin_refreshed")
 
     fallback_store = SqliteBrainStore(str(tmp_path / "fallback.sqlite3"))
-    fallback_record = await _curator(
-        fallback_store, structured_codec_enabled=True, minimum_savings_percent=90
-    ).curate_engram_candidate(
+    fallback_record = await _curator(fallback_store).curate_engram_candidate(
         subject=engram_subject,
         tenant_id="tenant-a",
         user_id="user-a",
@@ -133,7 +126,7 @@ async def test_curator_persists_parent_pinned_generated_fidelity_and_regenerated
     )
 
     assert fallback is not None
-    assert (fallback.status, fallback.pin_state) == ("fallback_used", "pin_set")
+    assert (fallback.status, fallback.pin_state) == ("generated", "pin_set")
 
     fidelity_store = SqliteBrainStore(str(tmp_path / "fidelity.sqlite3"))
     fidelity_reporter = BrainUdbReporter(
@@ -233,7 +226,7 @@ async def _raise_reporter_fault(*_: object, **__: object) -> None:
 
 async def _raise_edge_materialization_fault(
     **_: object,
-) -> tuple[StructuredCellEdgeRow, ...]:
+) -> tuple[EngramViewEvidenceCellEdge, ...]:
     raise BrainValidationError("view edge materialization fault")
 
 

@@ -12,16 +12,8 @@ from pydantic import TypeAdapter
 
 _BOOL = TypeAdapter(bool)
 _INT = TypeAdapter(int)
-_STR = TypeAdapter(str)
 _GATES = (
     ("enabled", "brain_engram_view_enabled", "BRAIN_ENGRAM_VIEW_ENABLED", _BOOL),
-    (
-        "structured_codec_enabled",
-        "brain_engram_view_structured_codec_enabled",
-        "BRAIN_ENGRAM_VIEW_STRUCTURED_CODEC_ENABLED",
-        _BOOL,
-    ),
-    ("codec", "brain_engram_view_codec", "BRAIN_ENGRAM_VIEW_CODEC", _STR),
     (
         "max_index_bytes",
         "brain_engram_view_max_index_bytes",
@@ -29,12 +21,6 @@ _GATES = (
         _INT,
     ),
     ("max_sections", "brain_engram_view_max_sections", "BRAIN_ENGRAM_VIEW_MAX_SECTIONS", _INT),
-    (
-        "minimum_savings_percent",
-        "brain_engram_view_minimum_savings_percent",
-        "BRAIN_ENGRAM_VIEW_MINIMUM_SAVINGS_PERCENT",
-        _INT,
-    ),
     (
         "max_fidelity_delta",
         "brain_engram_view_max_fidelity_delta",

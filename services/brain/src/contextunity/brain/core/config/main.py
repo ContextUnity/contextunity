@@ -163,20 +163,9 @@ class EngramViewConfig(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
-    structured_codec_enabled: bool = False
-    codec: Literal["toon"] | None = None
     max_index_bytes: int = Field(default=65_536, ge=1, le=65_536)
     max_sections: int = Field(default=16, ge=1, le=16)
-    minimum_savings_percent: int = Field(default=18, ge=1, le=90)
     max_fidelity_delta: int = Field(default=0, ge=0, le=0)
-
-    @model_validator(mode="after")
-    def require_codec_authority(self) -> "EngramViewConfig":
-        if self.structured_codec_enabled and self.codec != "toon":
-            raise ValueError("engram_view.codec must be toon when the structured codec is enabled")
-        if not self.structured_codec_enabled and self.codec is not None:
-            raise ValueError("engram_view.codec requires the structured codec gate")
-        return self
 
 
 class ConsolidationConfig(BaseModel):
@@ -364,11 +353,8 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "BRAIN_CELL_EDGES_ENABLED": "cell_edges.enabled",
         "BRAIN_ENGRAMS_ENABLED": "engrams.enabled",
         "BRAIN_ENGRAM_VIEW_ENABLED": "engram_view.enabled",
-        "BRAIN_ENGRAM_VIEW_STRUCTURED_CODEC_ENABLED": "engram_view.structured_codec_enabled",
-        "BRAIN_ENGRAM_VIEW_CODEC": "engram_view.codec",
         "BRAIN_ENGRAM_VIEW_MAX_INDEX_BYTES": "engram_view.max_index_bytes",
         "BRAIN_ENGRAM_VIEW_MAX_SECTIONS": "engram_view.max_sections",
-        "BRAIN_ENGRAM_VIEW_MINIMUM_SAVINGS_PERCENT": "engram_view.minimum_savings_percent",
         "BRAIN_ENGRAM_VIEW_MAX_FIDELITY_DELTA": "engram_view.max_fidelity_delta",
         "CU_BRAIN_CONSOLIDATION_ENABLED": "consolidation.enabled",
         "CU_BRAIN_CELL_EDGES_MAX_ENTRYPOINTS": "cell_edges.max_entrypoints",
@@ -384,7 +370,6 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         for field in (
             "max_index_bytes",
             "max_sections",
-            "minimum_savings_percent",
             "max_fidelity_delta",
         ):
             if read_credential(f"brain_engram_view_{field}") and field in raw_view:

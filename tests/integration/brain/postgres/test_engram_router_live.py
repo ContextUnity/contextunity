@@ -76,7 +76,7 @@ def _subject(tenant_id: str, user_id: str, project_id: str) -> EngramVerifiedSub
 @pytest.fixture
 def live_engram_config() -> Generator[BrainConfig, None, None]:
     config = engram_config()
-    config.engram_view = EngramViewConfig(enabled=True, structured_codec_enabled=True, codec="toon")
+    config.engram_view = EngramViewConfig(enabled=True)
     set_core_config(config)
     try:
         yield config

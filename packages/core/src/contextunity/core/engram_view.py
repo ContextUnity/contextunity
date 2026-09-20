@@ -9,20 +9,19 @@ from uuid import UUID
 from pydantic import ConfigDict, Field, StrictInt, model_validator
 
 from .cell_edges import CellEdgeProjection
+from .engram_view_sections import (
+    ENGRAM_VIEW_MAX_SECTION_BYTES,
+    EngramViewEvidenceCell,
+    EngramViewEvidenceCellEdge,
+    EngramViewEvidenceRow,
+    EngramViewEvidenceSection,
+    EngramViewSection,
+)
 from .engrams import CellEdgeRevisionRef, EngramEvidenceRef, EngramEvidenceUuidRef, EngramRecord
 from .narrowing import as_json_dict_list
-from .parsing import json_dumps, json_loads
+from .parsing import json_dumps
 from .sdk.types import StrictPayloadModel
 from .search_cells import CellKind, CellVisibility, ScopePath, SearchScope, SourceType
-from .toon import (
-    EncodedSection,
-    StructuredBrainCellRow,
-    StructuredCellEdgeRow,
-    StructuredSection,
-    TOONCodecDecision,
-    TOONCodecError,
-    decode_engram_evidence_section,
-)
 from .types import ContextUnitPayload, JsonDict, is_object_dict
 
 ENGRAM_VIEW_MAX_LINES = 256
@@ -31,6 +30,7 @@ ENGRAM_VIEW_MAX_REFERENCES = 128
 ENGRAM_VIEW_MAX_CELLS = 128
 EngramViewStatus: TypeAlias = Literal["generated", "fidelity_failed", "fallback_used", "regenerated"]
 EngramViewPinState: TypeAlias = Literal["pin_set", "pin_degraded", "pin_stale", "pin_refreshed"]
+EngramViewCodecDecision: TypeAlias = Literal["json"]
 
 
 class EngramViewLine(StrictPayloadModel):
@@ -140,11 +140,11 @@ class EngramViewIndex(StrictPayloadModel):
     content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     prompt_cache_metadata: EngramViewPromptCacheMetadata
     lines: tuple[EngramViewLine, ...] = Field(min_length=1, max_length=ENGRAM_VIEW_MAX_LINES)
-    sections: tuple[EncodedSection, ...] = Field(max_length=ENGRAM_VIEW_MAX_SECTIONS)
+    sections: tuple[EngramViewSection, ...] = Field(max_length=ENGRAM_VIEW_MAX_SECTIONS)
     references: tuple[EngramEvidenceRef, ...] = Field(max_length=ENGRAM_VIEW_MAX_REFERENCES)
     token_estimate: StrictInt = Field(ge=0, le=100_000)
     token_reduction_percent: StrictInt = Field(ge=0, le=100)
-    codec_decision: TOONCodecDecision
+    codec_decision: EngramViewCodecDecision
     status: EngramViewStatus
     pin_state: EngramViewPinState
 
@@ -177,19 +177,14 @@ class EngramViewIndex(StrictPayloadModel):
         )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
-    def decoded_sections(self) -> tuple[StructuredSection, ...]:
-        """Decode every persisted section before it is served or bound."""
+    def decoded_sections(self) -> tuple[EngramViewEvidenceSection, ...]:
+        """Validate every persisted JSON section before it is served or bound."""
         try:
-            return tuple(
-                decode_engram_evidence_section(section)
-                if section.codec == "toon"
-                else StructuredSection.model_validate(json_loads(section.payload))
-                for section in self.sections
-            )
-        except (TOONCodecError, TypeError, ValueError) as exc:
+            return tuple(section.decoded() for section in self.sections)
+        except (TypeError, ValueError) as exc:
             raise ValueError("Engram View section is invalid") from exc
 
-    def bound_section(self, reference: EngramEvidenceRef) -> StructuredSection | None:
+    def bound_section(self, reference: EngramEvidenceRef) -> EngramViewEvidenceSection | None:
         """Return only the exact closed section authorized by one declared reference."""
         if reference not in self.references:
             return None
@@ -199,19 +194,19 @@ class EngramViewIndex(StrictPayloadModel):
                 return None
             for section in sections:
                 for row in section.rows:
-                    if isinstance(row, StructuredBrainCellRow) and row.cell_id == reference.id:
-                        return StructuredSection(rows=(row,))
+                    if isinstance(row, EngramViewEvidenceCell) and row.cell_id == reference.id:
+                        return EngramViewEvidenceSection(rows=(row,))
             return None
         if isinstance(reference, CellEdgeRevisionRef):
             for section in sections:
                 for row in section.rows:
                     if (
-                        isinstance(row, StructuredCellEdgeRow)
+                        isinstance(row, EngramViewEvidenceCellEdge)
                         and row.edge_id == reference.edge_id
                         and row.revision_id == reference.revision_id
                         and row.content_hash == reference.content_hash
                     ):
-                        return StructuredSection(rows=(row,))
+                        return EngramViewEvidenceSection(rows=(row,))
         return None
 
 
@@ -368,12 +363,18 @@ __all__ = (
     "ENGRAM_VIEW_MAX_LINES",
     "ENGRAM_VIEW_MAX_REFERENCES",
     "ENGRAM_VIEW_MAX_SECTIONS",
+    "ENGRAM_VIEW_MAX_SECTION_BYTES",
     "EngramGetResponse",
     "EngramMarkdownResponse",
     "EngramViewCellsResponse",
     "EngramViewBrainCellSource",
     "EngramViewCell",
     "EngramViewCellEdgeSource",
+    "EngramViewCodecDecision",
+    "EngramViewEvidenceCell",
+    "EngramViewEvidenceCellEdge",
+    "EngramViewEvidenceRow",
+    "EngramViewEvidenceSection",
     "EngramViewExpandResponse",
     "EngramViewFocusResponse",
     "EngramViewIndex",
@@ -382,6 +383,7 @@ __all__ = (
     "EngramViewPinState",
     "EngramViewRequest",
     "EngramViewResponse",
+    "EngramViewSection",
     "EngramViewStatus",
     "EngramViewSource",
     "ExpandEngramViewRequest",

@@ -501,7 +501,7 @@ class ModelsPolicy(RouterManifestModel):
             max_attempts: 2
             backoff: exponential
           llm:
-            default: openai/gpt-5-mini
+            default: openai/gpt-5.6-luna
             fallback: [vertex/gemini-2.5-flash]
             retry:                # Per-type override (extends global)
               retry_on: [rate_limit, timeout, network, response_format]

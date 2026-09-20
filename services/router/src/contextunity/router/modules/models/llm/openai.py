@@ -36,30 +36,25 @@ from ..types import (
     ModelStreamEvent,
     ProviderInfo,
     TextDeltaEvent,
-    TextPart,
     UsageEvent,
     UsageStats,
 )
 from .openai_boundary import (
-    await_call,
     choice_finish_reason,
     invoke_openai_chat_create,
     load_async_openai_client,
-    responses_output_text,
 )
 from .openai_compat import build_native_openai_messages, generate_asr_openai_compat
+from .openai_evidence import gpt54_allows_temperature, response_model, usage_counter
+from .openai_web_search import generate_openai_web_search
 from .types import OpenAIProviderConfig, ReasoningEffort, parse_reasoning_effort
 
 logger = get_contextunit_logger(__name__)
+DEFAULT_OPENAI_MODEL_NAME = "gpt-5.6-luna"
 
 
 def _raise_typed_openai_error(exc: Exception, provider_info: ProviderInfo) -> None:
-    """Re-raise OpenAI SDK exceptions as typed model errors.
-
-    Raises:
-        ModelQuotaExhaustedError: On authentication/billing failures.
-        ModelRateLimitError: On rate-limit responses.
-    """
+    """Re-raise OpenAI SDK exceptions as typed model errors."""
     from ..types import ModelQuotaExhaustedError, ModelRateLimitError
 
     try:
@@ -98,7 +93,9 @@ class OpenAILLM(BaseModel):
         **kwargs: object,
     ) -> None:
         """Create an ``AsyncOpenAI`` client using the direct OpenAI API key and org settings."""
-        resolved_name = (model_name or "gpt-5.1").strip() or "gpt-5.1"
+        resolved_name = (
+            model_name or DEFAULT_OPENAI_MODEL_NAME
+        ).strip() or DEFAULT_OPENAI_MODEL_NAME
         super().__init__(provider="openai", model_name=resolved_name)
         self._cfg: RouterConfig = config
         self._enable_web_search: bool = enable_web_search
@@ -120,82 +117,19 @@ class OpenAILLM(BaseModel):
     async def _generate(self, request: ModelRequest) -> ModelResponse:
         """Call the openai SDK and return a complete response."""
         if self._enable_web_search:
-            return await self._generate_with_web_search(request)
+            return await generate_openai_web_search(
+                request,
+                client=self._openai_client,
+                model_name=self._model_name,
+                provider_info=ProviderInfo(
+                    provider="openai",
+                    model_name=self._model_name,
+                    model_key=f"openai/{self._model_name}",
+                ),
+                raise_typed_error=_raise_typed_openai_error,
+            )
         else:
             return await self._generate_chat_completions(request)
-
-    async def _generate_with_web_search(
-        self,
-        request: ModelRequest,
-    ) -> ModelResponse:
-        """Use the OpenAI Responses API with the ``web_search_preview`` tool."""
-
-        provider_info = ProviderInfo(
-            provider="openai",
-            model_name=self._model_name,
-            model_key=f"openai/{self._model_name}",
-        )
-
-        # Build input from request
-        input_text = request.system or ""
-        for part in request.parts:
-            if isinstance(part, TextPart):
-                input_text += "\n" + part.text
-
-        logger.debug("OpenAI Responses API request with web_search (model=%s)", self._model_name)
-
-        try:
-            if self._openai_client is None:
-                raise ConfigurationError("OpenAI client is not initialized")
-            responses_api: object = getattr(self._openai_client, "responses", None)
-            if responses_api is None:
-                raise ConfigurationError(
-                    "OpenAI client does not expose responses API",
-                    provider="openai",
-                )
-            create_responses = getattr(responses_api, "create", None)
-            if not callable(create_responses):
-                raise ConfigurationError(
-                    "OpenAI responses API is unavailable",
-                    provider="openai",
-                )
-            response = await await_call(
-                create_responses,
-                model=self._model_name,
-                tools=[{"type": "web_search_preview"}],
-                input=input_text,
-            )
-        except Exception as e:
-            _raise_typed_openai_error(e, provider_info)
-            raise
-
-        # Extract text from response
-        text = responses_output_text(response)
-
-        logger.debug("OpenAI Responses API returned %s chars", len(text))
-
-        # Extract usage if available
-        usage = None
-        usage_obj: object = getattr(response, "usage", None)
-        if usage_obj is not None:
-            input_tokens = getattr(usage_obj, "input_tokens", 0)
-            output_tokens = getattr(usage_obj, "output_tokens", 0)
-            usage = UsageStats(
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                total_tokens=getattr(usage_obj, "total_tokens", 0),
-                provider_details=openai_provider_usage_details(
-                    usage=usage_obj,
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                ),
-            )
-
-        return ModelResponse(
-            text=text,
-            usage=usage,
-            raw_provider=provider_info,
-        )
 
     def _init_openai_client(self, **kwargs: object) -> None:
         """Initialize native OpenAI client."""
@@ -256,17 +190,19 @@ class OpenAILLM(BaseModel):
         )
         max_tokens = _max_tok if not uses_completion_tokens else None
         max_completion_tokens = _max_tok if uses_completion_tokens else None
-        temperature = resolve_temperature(
-            request_temperature=request.temperature,
-            provider_temperature=pc.temperature,
-        )
-        if uses_completion_tokens:
-            temperature = None
         reasoning_effort: ReasoningEffort | None = None
         if uses_completion_tokens:
             # Use per-request reasoning_effort if provided, else config, else omit (API defaults to medium)
             raw_re_value = pc.reasoning_effort or self._cfg.openai.reasoning_effort
             reasoning_effort = parse_reasoning_effort(raw_re_value)
+        temperature = resolve_temperature(
+            request_temperature=request.temperature,
+            provider_temperature=pc.temperature,
+        )
+        if uses_completion_tokens and not gpt54_allows_temperature(
+            model_name=self._model_name, reasoning_effort=reasoning_effort
+        ):
+            temperature = None
 
         wants_json_object = resolve_json_object_mode(
             request_response_format=request.response_format,
@@ -329,21 +265,32 @@ class OpenAILLM(BaseModel):
                 len(text),
             )
 
+        provider_info = provider_info.model_copy(
+            update={"response_model": response_model(response_obj)}
+        )
         usage_val = None
         usage_obj: object = getattr(response_obj, "usage", None)
         if usage_obj is not None:
-            input_tokens = getattr(usage_obj, "prompt_tokens", 0)
-            output_tokens = getattr(usage_obj, "completion_tokens", 0)
-            usage_val = UsageStats(
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                total_tokens=getattr(usage_obj, "total_tokens", 0),
-                provider_details=openai_provider_usage_details(
+            input_tokens = usage_counter(usage_obj, "prompt_tokens")
+            output_tokens = usage_counter(usage_obj, "completion_tokens")
+            total_tokens = usage_counter(usage_obj, "total_tokens")
+            details = (
+                openai_provider_usage_details(
                     usage=usage_obj,
                     input_tokens=input_tokens,
                     output_tokens=output_tokens,
-                ),
-            ).estimate_cost(self._model_name)
+                )
+                if input_tokens is not None and output_tokens is not None
+                else None
+            )
+            usage_val = UsageStats(
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                total_tokens=total_tokens,
+                provider_details=details,
+            )
+            if input_tokens is not None and output_tokens is not None:
+                usage_val = usage_val.estimate_cost(self._model_name)
 
         return ModelResponse(
             text=text,
@@ -378,16 +325,18 @@ class OpenAILLM(BaseModel):
         )
         max_tokens = _max_tok if not uses_completion_tokens else None
         max_completion_tokens = _max_tok if uses_completion_tokens else None
+        reasoning_effort: ReasoningEffort | None = None
+        if uses_completion_tokens:
+            raw_re_value = pc.reasoning_effort or self._cfg.openai.reasoning_effort
+            reasoning_effort = parse_reasoning_effort(raw_re_value)
         temperature = resolve_temperature(
             request_temperature=request.temperature,
             provider_temperature=pc.temperature,
         )
-        if uses_completion_tokens:
+        if uses_completion_tokens and not gpt54_allows_temperature(
+            model_name=self._model_name, reasoning_effort=reasoning_effort
+        ):
             temperature = None
-        reasoning_effort: ReasoningEffort | None = None
-        if uses_completion_tokens:
-            raw_re_value = pc.reasoning_effort or self._cfg.openai.reasoning_effort
-            reasoning_effort = parse_reasoning_effort(raw_re_value) or "minimal"
         wants_json_object = resolve_json_object_mode(
             request_response_format=request.response_format,
             provider_response_format=pc.response_format,
@@ -419,19 +368,24 @@ class OpenAILLM(BaseModel):
                 if usage_obj is not None:
                     final_usage = usage_obj
             if final_usage is not None:
-                input_tokens = getattr(final_usage, "prompt_tokens", 0)
-                output_tokens = getattr(final_usage, "completion_tokens", 0)
+                input_tokens = usage_counter(final_usage, "prompt_tokens")
+                output_tokens = usage_counter(final_usage, "completion_tokens")
+                total_tokens = usage_counter(final_usage, "total_tokens")
                 yield UsageEvent(
                     usage=UsageStats(
                         input_tokens=input_tokens,
                         output_tokens=output_tokens,
-                        total_tokens=getattr(final_usage, "total_tokens", 0),
-                        provider_details=openai_provider_usage_details(
-                            usage=final_usage,
-                            input_tokens=input_tokens,
-                            output_tokens=output_tokens,
+                        total_tokens=total_tokens,
+                        provider_details=(
+                            openai_provider_usage_details(
+                                usage=final_usage,
+                                input_tokens=input_tokens,
+                                output_tokens=output_tokens,
+                            )
+                            if input_tokens is not None and output_tokens is not None
+                            else None
                         ),
-                    ).estimate_cost(self._model_name)
+                    )
                 )
             yield FinalTextEvent(text=full)
 

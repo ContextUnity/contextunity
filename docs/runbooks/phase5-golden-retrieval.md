@@ -78,9 +78,9 @@ write credential.
 
 Read the Brain-owned run and the committed Engram through the canonical API or
 CLI. A successful run has a committed Engram and, when the Engram View gate is
-enabled, a projection tied to the same parent identity. A JSON `fallback_used`
-projection is an accepted typed codec outcome when TOON cannot meet its savings
-gate; it preserves the parent Engram and View identity. Router reads the one
+enabled, a typed JSON projection tied to the same parent identity. An obsolete
+or invalid derived row is unavailable until later permitted curation replaces
+it. Router reads the one
 composite Brain retrieval surface; it does not reconstruct a primitive
 SearchCells, CellEdge, or Engram sequence locally.
 
@@ -104,6 +104,6 @@ denied for that token.
 | `review_required` | Resolve the stale, widened, or incompatible evidence reference and start a new bounded request. |
 | Worker `failed` | Inspect the redacted Brain run and linked Worker fault evidence. Repair the owning dependency before retrying. |
 | documentation write denied | Use a `_doc`-scoped `docs:write` token. A denied write leaves the source lifecycle unchanged. |
-| JSON `fallback_used` | Treat insufficient TOON savings as an accepted typed JSON View outcome; retain the current parent Engram and View identity. |
+| unavailable View | Read the separately authorized canonical Markdown fallback; do not repair the derived cache from a read. |
 
 Phase 7 owns WorkerTestMan and `TestRunRecord`. This runbook creates neither.

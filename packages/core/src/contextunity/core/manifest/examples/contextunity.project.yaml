@@ -17,7 +17,7 @@ router:
       nodes:
       - name: planner
         type: llm
-        model: openai/gpt-5-mini
+        model: openai/gpt-5.6-luna
         model_secret_ref: MY_PLANNER_API_KEY
         prompt_ref: src/app/prompts.py::PLANNER_PROMPT
         pii_masking: true
@@ -26,7 +26,7 @@ router:
         tool_binding: federated:my_sql_tool
       - name: research_agent
         type: agent
-        model: openai/gpt-5-mini
+        model: openai/gpt-5.6-luna
         model_secret_ref: MY_AGENT_API_KEY
         prompt_ref: src/app/prompts.py::AGENT_PROMPT
         tools:
@@ -36,13 +36,13 @@ router:
           max_tool_calls: 5
       - name: verifier
         type: llm
-        model: openai/gpt-5-mini
+        model: openai/gpt-5.6-luna
         model_secret_ref: MY_VERIFIER_API_KEY
         prompt_ref: src/app/prompts.py::VERIFIER_PROMPT
         pii_masking: true
       - name: visualizer
         type: llm
-        model: openai/gpt-5-mini
+        model: openai/gpt-5.6-luna
         model_secret_ref: MY_VISUALIZER_API_KEY
         prompt_ref: src/app/prompts.py::VISUALIZER_PROMPT
         pii_masking: true
@@ -64,7 +64,7 @@ router:
     policy:
       models:
         llm:
-          default: openai/gpt-5-mini
+          default: openai/gpt-5.6-luna
           secret_ref: MY_DEFAULT_MODEL_KEY
 observability:
   health_probe: true

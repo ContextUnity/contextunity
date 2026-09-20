@@ -33,9 +33,9 @@ Models are selected by a **registry key** of the form: `"<provider>/<name>"`
 
 Examples:
 - `vertex/gemini-2.5-flash` (multimodal, Google)
-- `openai/gpt-5.1` (multimodal, OpenAI)
+- `openai/gpt-5.6-luna` (multimodal, OpenAI)
 - `anthropic/claude-opus-4.5` (text-only, Anthropic)
-- `openrouter/openai/gpt-5.1` (OpenRouter, OpenAI-compatible)
+- `openrouter/openai/gpt-5.6-luna` (OpenRouter, OpenAI-compatible)
 - `local/llama3.1` (Ollama, OpenAI-compatible)
 - `local-vllm/meta-llama/Llama-3.1-8B-Instruct` (vLLM, OpenAI-compatible)
 
@@ -49,7 +49,7 @@ from contextunity.router.modules.models.registry import model_registry
 # Get model with fallback
 model = model_registry.get_llm_with_fallback(
     key="vertex/gemini-2.5-flash",
-    fallback_keys=["openai/gpt-5.1", "anthropic/claude-sonnet-4.5"],
+    fallback_keys=["openai/gpt-5.6-luna", "anthropic/claude-sonnet-4.5"],
     strategy="fallback",  # sequential
 )
 ```
@@ -124,7 +124,7 @@ policy:
   models:
     budget_usd: 0.50
     llm:
-      default: openai/gpt-5-mini
+      default: openai/gpt-5.6-luna
       fallback: [vertex/gemini-2.5-flash]
 ```
 
@@ -190,7 +190,7 @@ from contextunity.router.modules.models import model_registry
 
 # Create RLM-wrapped model
 model = model_registry.create_llm(
-    "rlm/gpt-5-mini",  # Uses GPT-5-mini as base
+    "rlm/gpt-5.6-luna",  # Uses Luna as base
     config=config,
     environment="docker",  # Isolated execution (recommended for production)
 )
@@ -277,7 +277,7 @@ strategy = "fallback"
 
 [models.rag.generation]
 model = "vertex/gemini-2.5-flash"
-fallback = ["openai/gpt-5.1", "anthropic/claude-sonnet-4.5"]
+fallback = ["openai/gpt-5.6-luna", "anthropic/claude-sonnet-4.5"]
 strategy = "fallback"
 
 [models.rag.no_results]

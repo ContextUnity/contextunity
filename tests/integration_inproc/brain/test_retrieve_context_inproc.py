@@ -131,10 +131,8 @@ async def test_retrieve_context_prefers_valid_view_and_falls_back_only_for_valid
             viewed,
             EngramViewPolicySettings(
                 enabled=True,
-                structured_codec_enabled=False,
                 max_index_bytes=65_536,
                 max_sections=16,
-                minimum_savings_percent=0,
                 max_fidelity_delta=100,
             ),
         )
@@ -448,10 +446,8 @@ async def test_retrieve_context_uses_markdown_for_an_unservable_persisted_view(
             parent,
             EngramViewPolicySettings(
                 enabled=True,
-                structured_codec_enabled=False,
                 max_index_bytes=65_536,
                 max_sections=16,
-                minimum_savings_percent=0,
                 max_fidelity_delta=100,
             ),
         )
@@ -518,10 +514,8 @@ async def test_retrieve_context_falls_back_when_persisted_view_digest_is_corrupt
             parent,
             EngramViewPolicySettings(
                 enabled=True,
-                structured_codec_enabled=False,
                 max_index_bytes=65_536,
                 max_sections=16,
-                minimum_savings_percent=0,
                 max_fidelity_delta=100,
             ),
         )

@@ -6,10 +6,9 @@ from abc import ABC
 from collections.abc import Sequence
 
 from contextunity.core.engram_resolution import ResolveEngramsByEvidenceRefsMatch
-from contextunity.core.engram_view import EngramViewIndex
+from contextunity.core.engram_view import EngramViewIndex, EngramViewSection
 from contextunity.core.engrams import EngramRecord
 from contextunity.core.search_cells import SearchScope
-from contextunity.core.toon import EncodedSection
 from psycopg.types.json import Jsonb
 
 from contextunity.brain.core.exceptions import BrainValidationError
@@ -177,7 +176,7 @@ class EngramViewsMixin(EngramsMixin, ABC):
         row = rows[0]
         try:
             sections = tuple(
-                EncodedSection.model_validate(
+                EngramViewSection.model_validate(
                     {
                         "codec": section["section_codec"],
                         "payload": section["section_payload"],
@@ -372,7 +371,7 @@ class EngramViewsMixin(EngramsMixin, ABC):
                     "content_hash": row["content_hash"],
                     "prompt_cache_metadata": row["prompt_cache_metadata_json"],
                     "lines": row["lines_json"],
-                    "sections": [EncodedSection.model_validate(section) for section in sections],
+                    "sections": [EngramViewSection.model_validate(section) for section in sections],
                     "references": row["references_json"],
                     "token_estimate": row["token_estimate"],
                     "token_reduction_percent": row["token_reduction_percent"],

@@ -9,9 +9,13 @@ from uuid import UUID, uuid4
 import pytest
 from contextunity.core.cell_edges import CellRelation
 from contextunity.core.engram_view import (
+    EngramViewEvidenceCell,
+    EngramViewEvidenceCellEdge,
+    EngramViewEvidenceSection,
     EngramViewIndex,
     EngramViewLine,
     EngramViewPromptCacheMetadata,
+    EngramViewSection,
 )
 from contextunity.core.engrams import (
     CellEdgeRevisionRef,
@@ -22,12 +26,6 @@ from contextunity.core.engrams import (
 )
 from contextunity.core.parsing import json_dumps, json_loads
 from contextunity.core.search_cells import SearchScope
-from contextunity.core.toon import (
-    EncodedSection,
-    StructuredBrainCellRow,
-    StructuredCellEdgeRow,
-    StructuredSection,
-)
 from contextunity.core.types import is_object_dict
 from services.brain.tests.engram_sqlite_test_support import command as engram_command
 from services.brain.tests.engram_sqlite_test_support import source_managed_cell
@@ -43,18 +41,14 @@ from contextunity.brain.storage.sqlite import SqliteBrainStore
 def _settings(
     *,
     enabled: bool = True,
-    structured_codec_enabled: bool = False,
     max_index_bytes: int = 65_536,
     max_sections: int = 16,
-    minimum_savings_percent: int = 18,
     max_fidelity_delta: int = 0,
 ) -> EngramViewPolicySettings:
     return EngramViewPolicySettings(
         enabled=enabled,
-        structured_codec_enabled=structured_codec_enabled,
         max_index_bytes=max_index_bytes,
         max_sections=max_sections,
-        minimum_savings_percent=minimum_savings_percent,
         max_fidelity_delta=max_fidelity_delta,
     )
 
@@ -76,7 +70,7 @@ async def _record(
 
 
 def _stored_view(
-    record: EngramRecord, *, sections: tuple[EncodedSection, ...] = ()
+    record: EngramRecord, *, sections: tuple[EngramViewSection, ...] = ()
 ) -> EngramViewIndex:
     view = EngramViewIndex(
         engram_id=record.engram_id,
@@ -90,7 +84,7 @@ def _stored_view(
         references=(),
         token_estimate=2,
         token_reduction_percent=80,
-        codec_decision="json_disabled",
+        codec_decision="json",
         status="generated",
         pin_state="pin_set",
     )
@@ -112,10 +106,10 @@ def _tampered_view(view: EngramViewIndex, field: str) -> EngramViewIndex:
     return tampered.model_copy(update={"content_hash": tampered.canonical_digest()})
 
 
-def _section(payload: str) -> EncodedSection:
-    structured = StructuredSection(
+def _section(payload: str) -> EngramViewSection:
+    structured = EngramViewEvidenceSection(
         rows=(
-            StructuredBrainCellRow(
+            EngramViewEvidenceCell(
                 cell_id=UUID(int=0),
                 content_hash=sha256(payload.encode()).hexdigest(),
                 title=payload,
@@ -123,8 +117,8 @@ def _section(payload: str) -> EncodedSection:
         )
     )
     encoded = json_dumps(structured.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
-    return EncodedSection(
-        codec="json_disabled",
+    return EngramViewSection(
+        codec="json",
         payload=encoded,
         content_hash=sha256(encoded.encode()).hexdigest(),
         token_count=len(encoded.split()),
@@ -146,23 +140,23 @@ async def test_generation_emits_parent_pinned_json_view_without_a_global_savings
     assert view.parent_content_hash == record.content_hash
     assert view.prompt_cache_metadata.matches_parent(record)
     assert record.markdown not in json_dumps(view.prompt_cache_metadata.model_dump(mode="json"))
-    assert view.codec_decision == "json_disabled"
+    assert view.codec_decision == "json"
     assert view.token_reduction_percent == 0
     assert record.markdown == "signal\n" * 16
 
 
 @pytest.mark.asyncio
-async def test_generation_uses_toon_when_the_structured_codec_meets_its_savings_gate(
+async def test_generation_uses_json_evidence_sections(
     tmp_path: Path, engram_subject: EngramVerifiedSubject
 ) -> None:
     record = await _record(
         SqliteBrainStore(str(tmp_path / "brain.sqlite3")), subject=engram_subject
     )
 
-    view = build_engram_view(record, _settings(structured_codec_enabled=True))
+    view = build_engram_view(record, _settings())
 
     assert view is not None
-    assert view.codec_decision == "toon"
+    assert view.codec_decision == "json"
 
 
 @pytest.mark.asyncio
@@ -186,7 +180,7 @@ async def test_generation_addresses_logical_reflow_independent_items(
 
 
 @pytest.mark.asyncio
-async def test_generation_falls_back_to_json_when_toon_cannot_meet_the_savings_gate(
+async def test_generation_preserves_canonical_data_in_json_evidence_sections(
     tmp_path: Path, engram_subject: EngramVerifiedSubject
 ) -> None:
     store = SqliteBrainStore(str(tmp_path / "brain.sqlite3"))
@@ -199,13 +193,10 @@ async def test_generation_falls_back_to_json_when_toon_cannot_meet_the_savings_g
     )
     canonical_before = record.model_copy(deep=True)
 
-    view = build_engram_view(
-        record,
-        _settings(structured_codec_enabled=True, minimum_savings_percent=90),
-    )
+    view = build_engram_view(record, _settings())
 
     assert view is not None
-    assert view.codec_decision == "json_insufficient_savings"
+    assert view.codec_decision == "json"
     assert view.engram_id == record.engram_id
     assert view.revision == record.revision
     assert view.source_hash == record.source_hash
@@ -213,9 +204,9 @@ async def test_generation_falls_back_to_json_when_toon_cannot_meet_the_savings_g
     assert record == canonical_before
     assert len(view.sections) == 1
     fallback = view.sections[0]
-    expected_section = StructuredSection(
+    expected_section = EngramViewEvidenceSection(
         rows=tuple(
-            StructuredBrainCellRow(
+            EngramViewEvidenceCell(
                 cell_id=receipt.cell_id,
                 content_hash=receipt.content_hash.removeprefix("sha256:"),
             )
@@ -227,10 +218,12 @@ async def test_generation_falls_back_to_json_when_toon_cannot_meet_the_savings_g
         sort_keys=True,
         ensure_ascii=False,
     )
-    assert fallback.codec == "json_insufficient_savings"
-    assert view.status == "fallback_used"
+    assert fallback.codec == "json"
+    assert view.status == "generated"
     assert fallback.payload == expected_payload
-    assert StructuredSection.model_validate(json_loads(fallback.payload)) == expected_section
+    assert (
+        EngramViewEvidenceSection.model_validate(json_loads(fallback.payload)) == expected_section
+    )
     assert fallback.source_rows == len(expected_section.rows)
     assert fallback.content_hash == sha256(expected_payload.encode("utf-8")).hexdigest()
 
@@ -283,7 +276,7 @@ async def test_generation_materializes_exact_authorized_current_cell_edge_refere
         SqliteBrainStore(str(tmp_path / "brain.sqlite3")), subject=engram_subject
     )
     reference = CellEdgeRevisionRef(edge_id=uuid4(), revision_id=uuid4(), content_hash="d" * 64)
-    edge = StructuredCellEdgeRow(
+    edge = EngramViewEvidenceCellEdge(
         edge_id=reference.edge_id,
         revision_id=reference.revision_id,
         content_hash=reference.content_hash,
@@ -346,9 +339,9 @@ async def test_curator_generation_materializes_only_the_persisted_replay_validat
     )
 
     assert view is not None
-    assert view.bound_section(edge.evidence_ref()) == StructuredSection(
+    assert view.bound_section(edge.evidence_ref()) == EngramViewEvidenceSection(
         rows=(
-            StructuredCellEdgeRow(
+            EngramViewEvidenceCellEdge(
                 edge_id=edge.edge_id,
                 revision_id=edge.revision_id,
                 content_hash=edge.content_hash,
@@ -496,7 +489,6 @@ async def test_generation_enforces_fidelity_byte_section_and_savings_bounds(
     assert bounded is not None
     assert len(bounded.sections) <= 1
     assert build_engram_view(record, _settings(max_index_bytes=1)) is None
-    assert build_engram_view(record, _settings(minimum_savings_percent=90)) is not None
     assert build_engram_view(record, _settings(max_fidelity_delta=0)) is not None
 
 

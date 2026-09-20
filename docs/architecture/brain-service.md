@@ -146,11 +146,11 @@ embedding provider/model/dimension settings, `BRAIN_SCHEMA`,
 `CU_BRAIN_SQLITE_PATH` is a local-store setting, not a production substitute for
 Postgres.
 
-`engram_view.enabled` / `BRAIN_ENGRAM_VIEW_ENABLED` and
-`engram_view.structured_codec_enabled` /
-`BRAIN_ENGRAM_VIEW_STRUCTURED_CODEC_ENABLED` default to `false`. If a YAML gate
-and its environment counterpart are both set, they must be equal; Brain rejects
-startup on a conflict before normal configuration precedence applies.
+`engram_view.enabled` / `BRAIN_ENGRAM_VIEW_ENABLED` defaults to `false`. If
+YAML and its environment counterpart are both set, they must be equal; Brain
+rejects startup on a conflict before normal configuration precedence applies.
+Engram View evidence is typed JSON; obsolete derived rows fail closed and later
+permitted curation may replace them.
 
 Configuration parsing performs no Redis or mesh I/O. Runtime startup resolves
 endpoints once and installs the resolved singleton.

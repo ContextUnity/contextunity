@@ -25,7 +25,7 @@ ContextRouter is the **AI Gateway and Agent Orchestration** layer of the [Contex
 ```bash
 # Start gRPC server
 export REDIS_URL="redis://localhost:6379/0"
-export CU_ROUTER_DEFAULT_LLM="openai/gpt-5-mini"
+export CU_ROUTER_DEFAULT_LLM="openai/gpt-5.6-luna"
 export OPENAI_API_KEY="sk-..."
 uv run python -m contextunity.router
 
@@ -213,14 +213,14 @@ graph:
     template: "yaml:rlm_bulk_matcher"
     overrides:
       defaults:
-        model: rlm/gpt-5-mini                 # RLM wraps gpt-5-mini with REPL
+        model: rlm/gpt-5.6-luna               # RLM wraps Luna with REPL
 ```
 
 ### RLM (Recursive Language Models)
 
 RLM is a **task-agnostic** inference paradigm that wraps any base LLM with a Python REPL environment. Instead of cramming 50k items into a context window, RLM stores data as Python variables and lets the model programmatically examine, filter, and recursively call itself.
 
-The `rlm/` model prefix activates the wrapper: `rlm/gpt-5-mini`, `rlm/claude-sonnet`, `rlm/gemini-2.5-flash`.
+The `rlm/` model prefix activates the wrapper: `rlm/gpt-5.6-luna`, `rlm/claude-sonnet`, `rlm/gemini-2.5-flash`.
 
 **How Commerce uses RLM for product matching:**
 
@@ -231,7 +231,7 @@ from contextunity.router.modules.models.runtime_gateway import (
 )
 
 model = model_registry.create_llm(
-    "rlm/gpt-5-mini",
+    "rlm/gpt-5.6-luna",
     config=config,
     environment="docker",
     custom_tools={
@@ -261,13 +261,13 @@ The same capability is available as a platform tool (`router_rlm_process`) in YA
 | Provider | Key | Use Case |
 |----------|-----|----------|
 | **Vertex AI** | `vertex/gemini-2.5-flash` | Production, multimodal |
-| **OpenAI** | `openai/gpt-5-mini` | General purpose |
+| **OpenAI** | `openai/gpt-5.6-luna` | General purpose |
 | **Anthropic** | `anthropic/claude-sonnet-4` | Reasoning, analysis |
 | **Perplexity** | `perplexity/sonar` | Web-grounded search |
 | **Groq** | `groq/llama-3.3-70b-versatile` | Ultra-fast inference |
 | **OpenRouter** | `openrouter/deepseek/deepseek-r1` | 100+ models |
 | **Local** | `local/llama3.2` | Privacy, development |
-| **RLM** | `rlm/gpt-5-mini` | Massive context (50k+ items) |
+| **RLM** | `rlm/gpt-5.6-luna` | Massive context (50k+ items) |
 
 ---
 
@@ -277,7 +277,7 @@ The same capability is available as a platform tool (`router_rlm_process`) in YA
 |----------|---------|-------------|
 | `ROUTER_PORT` | `50050` | gRPC server port |
 | `REDIS_URL` | — | Service discovery and persistence |
-| `CU_ROUTER_DEFAULT_LLM` | `openai/gpt-5-mini` | Baseline LLM |
+| `CU_ROUTER_DEFAULT_LLM` | `openai/gpt-5.6-luna` | Baseline LLM |
 | `CU_ROUTER_FALLBACK_LLMS` | — | Comma-separated global fallback chain |
 | `CU_BRAIN_GRPC_URL` | — | Override for Brain host |
 | `CU_SHIELD_GRPC_URL` | — | Override for Shield host |

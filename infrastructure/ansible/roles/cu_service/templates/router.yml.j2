@@ -29,7 +29,7 @@ tls_client_key: "{{ svc_install_dir }}/certs/client.key"
 router:
   allow_global_fallback: {{ contextrouter_allow_global_fallback | default('false') }}
   fallback_llms:
-{% for llm in (contextrouter_fallback_llms | default('openai/gpt-5-mini,openai/gpt-4o-mini')).split(',') %}
+{% for llm in (contextrouter_fallback_llms | default('openai/gpt-5.6-luna,openai/gpt-4o-mini')).split(',') %}
     - "{{ llm | trim }}"
 {% endfor %}
 

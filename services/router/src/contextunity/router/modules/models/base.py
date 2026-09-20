@@ -59,11 +59,11 @@ class BaseModel(ABC):
 
     Construction contract::
 
-        super().__init__(provider="openai", model_name="gpt-5-mini")
+        super().__init__(provider="openai", model_name="gpt-5.6-luna")
 
     After ``__init__``:
-    - ``self._model_key`` = ``"openai/gpt-5-mini"``
-    - ``self._model_name`` = ``"gpt-5-mini"``
+    - ``self._model_key`` = ``"openai/gpt-5.6-luna"``
+    - ``self._model_name`` = ``"gpt-5.6-luna"``
     - ``self._provider_info`` = ``ProviderInfo(...)``
     """
 
@@ -81,7 +81,7 @@ class BaseModel(ABC):
 
     @property
     def model_key(self) -> str:
-        """Provider-qualified model identifier (e.g. ``"openai/gpt-5.1"``)."""
+        """Provider-qualified model identifier (e.g. ``"openai/gpt-5.6-luna"``)."""
         return getattr(self, "_model_key", type(self).__name__)
 
     @property

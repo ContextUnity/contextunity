@@ -5,9 +5,9 @@ from __future__ import annotations
 import sqlite3
 from uuid import UUID
 
+from contextunity.core.engram_view import EngramViewEvidenceCellEdge
 from contextunity.core.engrams import EngramRecord
 from contextunity.core.parsing import json_loads
-from contextunity.core.toon import StructuredCellEdgeRow
 from contextunity.core.types import is_object_dict
 
 from contextunity.brain.core.exceptions import BrainValidationError
@@ -182,7 +182,7 @@ class EngramDependenciesMixin(SqliteConnectionMixin):
         subject: EngramVerifiedSubject,
         tenant_id: str,
         record: EngramRecord,
-    ) -> tuple[StructuredCellEdgeRow, ...]:
+    ) -> tuple[EngramViewEvidenceCellEdge, ...]:
         """Materialize exact View rows from persisted replay-validated receipts only."""
         subject_tenant_id, _, _ = subject.row_keys()
         if tenant_id != subject_tenant_id:

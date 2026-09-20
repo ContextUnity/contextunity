@@ -59,9 +59,9 @@ class OpenAIConfig(BaseModel):
     api_key: str = ""
     organization: str | None = None
     # Reasoning effort for reasoning models (gpt-5, o1, o3)
-    # Options: "minimal", "low", "medium", "high"
-    # "minimal" saves tokens, "high" uses more reasoning
-    reasoning_effort: str = "minimal"
+    # Options: "none", "low", "medium", "high", "xhigh", "max".
+    # Empty omits the parameter and lets the provider apply its medium default.
+    reasoning_effort: str = ""
 
 
 class AnthropicConfig(BaseModel):

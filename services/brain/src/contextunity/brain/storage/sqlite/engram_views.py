@@ -7,10 +7,9 @@ import sqlite3
 from collections.abc import Sequence
 
 from contextunity.core.engram_resolution import ResolveEngramsByEvidenceRefsMatch
-from contextunity.core.engram_view import EngramViewIndex
+from contextunity.core.engram_view import EngramViewIndex, EngramViewSection
 from contextunity.core.engrams import EngramRecord
 from contextunity.core.search_cells import SearchScope
-from contextunity.core.toon import EncodedSection
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
@@ -317,7 +316,7 @@ class EngramViewsMixin(EngramsMixin):
         row = rows[0]
         try:
             sections = tuple(
-                EncodedSection.model_validate(
+                EngramViewSection.model_validate(
                     {
                         "codec": section["section_codec"],
                         "payload": section["section_payload"],

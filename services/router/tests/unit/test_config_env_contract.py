@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from contextunity.router.core.config import get_core_config, reset_core_config
 from contextunity.router.core.config.main import RouterConfig
+from contextunity.router.core.config.models import ModelsConfig
 
 
 @pytest.fixture(autouse=True)
@@ -34,6 +35,11 @@ def test_router_nested_env_overrides_do_not_wipe_siblings(monkeypatch: pytest.Mo
     assert cfg.models.default_llm == "openai/my-model"
     # fallback_llms is YAML-only; env var no longer parsed
     assert cfg.models.fallback_llms == []
+
+
+def test_router_default_llm_is_luna_without_an_explicit_override() -> None:
+    """The C0 baseline resolves to Luna while explicit env remains authoritative."""
+    assert ModelsConfig().default_llm == "openai/gpt-5.6-luna"
 
 
 def test_router_brain_grpc_url_is_canonical(monkeypatch: pytest.MonkeyPatch) -> None:

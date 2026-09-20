@@ -89,10 +89,8 @@ async def _stored_view(store: SqliteBrainStore, *, subject: EngramVerifiedSubjec
     record = record.model_copy(update={"markdown": " ".join("answer" for _ in range(512))})
     settings = EngramViewPolicySettings(
         enabled=True,
-        structured_codec_enabled=False,
         max_index_bytes=65_536,
         max_sections=16,
-        minimum_savings_percent=18,
         max_fidelity_delta=0,
     )
     view = generate_engram_view(record, settings).view

@@ -147,7 +147,7 @@ def _view(record: EngramRecord) -> EngramViewIndex:
         references=(),
         token_estimate=4,
         token_reduction_percent=50,
-        codec_decision="json_disabled",
+        codec_decision="json",
         status="generated",
         pin_state="pin_set",
     )

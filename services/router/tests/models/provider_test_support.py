@@ -19,9 +19,25 @@ class OpenAIChoice:
 
 
 @dataclass(frozen=True)
+class OpenAIUsage:
+    prompt_tokens: object | None = None
+    completion_tokens: object | None = None
+    total_tokens: object | None = None
+
+
+@dataclass(frozen=True)
+class OpenAIUsageWithoutPromptTokens:
+    """Provider usage shape intentionally lacking the prompt-token attribute."""
+
+    completion_tokens: object | None = None
+    total_tokens: object | None = None
+
+
+@dataclass(frozen=True)
 class OpenAIChatCompletion:
     choices: list[OpenAIChoice]
     usage: object | None = None
+    model: object | None = None
 
 
 @dataclass(frozen=True)

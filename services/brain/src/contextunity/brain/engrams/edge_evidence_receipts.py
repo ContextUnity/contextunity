@@ -9,6 +9,7 @@ from uuid import UUID
 
 from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_edges import CellEdgeRevisionRef, CellRelation
+from contextunity.core.engram_view import EngramViewEvidenceCellEdge
 from contextunity.core.engrams import (
     EngramDependencyReceipt,
     EngramEvidenceOwnerReceipt,
@@ -20,7 +21,6 @@ from contextunity.core.engrams import (
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.search_cells import CellVisibility, SearchScope
 from contextunity.core.tokens import ProjectBound
-from contextunity.core.toon import StructuredCellEdgeRow
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import (
@@ -261,7 +261,7 @@ def materialize_view_edge_rows(
     subject: EngramVerifiedSubject,
     record: EngramRecord,
     receipts: tuple[EngramCellEdgeSubjectReceipt, ...],
-) -> tuple[StructuredCellEdgeRow, ...]:
+) -> tuple[EngramViewEvidenceCellEdge, ...]:
     """Build rows only from exact persisted receipts validated during Curator replay."""
     expected = tuple(
         reference
@@ -280,7 +280,7 @@ def materialize_view_edge_rows(
         raise BrainValidationError(
             "persisted Engram CellEdge subject receipt does not match evidence"
         )
-    rows: list[StructuredCellEdgeRow] = []
+    rows: list[EngramViewEvidenceCellEdge] = []
     for reference in expected:
         receipt = by_identity[(reference.edge_id, reference.revision_id, reference.content_hash)]
         if (
@@ -292,7 +292,7 @@ def materialize_view_edge_rows(
         ):
             raise BrainValidationError("persisted Engram CellEdge subject receipt is invalid")
         rows.append(
-            StructuredCellEdgeRow(
+            EngramViewEvidenceCellEdge(
                 edge_id=receipt.edge_id,
                 revision_id=receipt.edge_revision_id,
                 content_hash=receipt.edge_content_hash,

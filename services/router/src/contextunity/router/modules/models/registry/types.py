@@ -30,7 +30,7 @@ BUILTIN_LLMS: dict[str, str] = {
     "perplexity/*": "contextunity.router.modules.models.llm.perplexity.PerplexityLLM",
     # Recursive Language Models: wraps any LLM with REPL-based recursive context processing
     # for handling massive contexts (50k+ items). Uses `rlm/<base_model>` format.
-    # Example: "rlm/gpt-5-mini" for GPT-5-mini with recursive capabilities.
+    # Example: "rlm/gpt-5.6-luna" for Luna with recursive capabilities.
     "rlm/*": "contextunity.router.modules.models.llm.rlm.RLMLLM",
 }
 

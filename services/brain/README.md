@@ -75,7 +75,6 @@ All modules follow the 400-Line Code Scale standard. The `BrainService` uses a m
 | `OPENAI_API_KEY` | — | Required for OpenAI embeddings |
 | `REDIS_URL` | — | Embedding cache (optional, falls back to in-memory LRU) |
 | `BRAIN_ENGRAM_VIEW_ENABLED` | `false` | Enable disposable, parent-pinned Engram Views |
-| `BRAIN_ENGRAM_VIEW_STRUCTURED_CODEC_ENABLED` | `false` | Permit the structured TOON evidence codec for eligible Views |
 | `CU_BRAIN_CONSOLIDATION_ENABLED` | `false` | Admit Brain-owned consolidation run planning |
 
 ---
@@ -141,11 +140,11 @@ operation.
 
 An Engram View is a derived, disposable projection of one canonical Engram
 revision. It never replaces canonical Markdown or authorizes access on its own.
-`BRAIN_ENGRAM_VIEW_ENABLED` and
-`BRAIN_ENGRAM_VIEW_STRUCTURED_CODEC_ENABLED` both default to `false`; their
-YAML paths are `engram_view.enabled` and
-`engram_view.structured_codec_enabled`. If either YAML value and its matching
-environment value are both set, they must agree or Brain fails startup.
+`BRAIN_ENGRAM_VIEW_ENABLED` defaults to `false`; its YAML path is
+`engram_view.enabled`. When both YAML and the matching environment value are
+set, they must agree or Brain fails startup. View evidence sections are typed
+JSON and invalid derived rows are unavailable until a later curation rebuilds
+the projection.
 
 Brain exposes typed `GetEngramView`, `FocusEngramView`, `ExpandEngramView`, and
 `GetEngramViewCells` RPCs and matching SDK methods. Every request pins the

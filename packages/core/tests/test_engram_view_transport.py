@@ -116,7 +116,7 @@ def test_view_content_digest_changes_when_a_served_field_changes() -> None:
         references=(),
         token_estimate=1,
         token_reduction_percent=0,
-        codec_decision="json_disabled",
+        codec_decision="json",
         status="generated",
         pin_state="pin_set",
     )
@@ -142,7 +142,7 @@ def test_view_rejects_prompt_cache_metadata_for_a_different_parent_source() -> N
             references=(),
             token_estimate=1,
             token_reduction_percent=0,
-            codec_decision="json_disabled",
+            codec_decision="json",
             status="generated",
             pin_state="pin_set",
         )

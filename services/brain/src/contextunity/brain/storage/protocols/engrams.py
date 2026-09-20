@@ -11,7 +11,7 @@ from contextunity.core.engram_resolution import (
     ResolveEngramsByEvidenceRefsRequest,
     ResolveEngramsByEvidenceRefsResult,
 )
-from contextunity.core.engram_view import EngramViewIndex
+from contextunity.core.engram_view import EngramViewEvidenceCellEdge, EngramViewIndex
 from contextunity.core.engrams import (
     ArchiveEngramInput,
     EngramCommand,
@@ -23,7 +23,6 @@ from contextunity.core.engrams import (
     RejectEngramInput,
 )
 from contextunity.core.search_cells import SearchScope
-from contextunity.core.toon import StructuredCellEdgeRow
 
 from contextunity.brain.engrams.dependency_index import (
     EngramDependencyLookup,
@@ -158,7 +157,7 @@ class EngramViewStorageProtocol(Protocol):
         subject: EngramVerifiedSubject,
         tenant_id: str,
         record: EngramRecord,
-    ) -> tuple[StructuredCellEdgeRow, ...]: ...
+    ) -> tuple[EngramViewEvidenceCellEdge, ...]: ...
 
 
 @runtime_checkable

@@ -17,7 +17,7 @@ from typing import ClassVar, Literal, get_args, override
 from pydantic import BaseModel, ConfigDict
 
 #: Valid reasoning effort levels for o-series and GPT-5 models.
-ReasoningEffort = Literal["none", "minimal", "low", "medium", "high"]
+ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 _REASONING_EFFORTS: frozenset[str] = frozenset(get_args(ReasoningEffort))
 _REASONING_EFFORT_BY_KEY: dict[str, ReasoningEffort] = {
     "none": "none",
@@ -25,6 +25,8 @@ _REASONING_EFFORT_BY_KEY: dict[str, ReasoningEffort] = {
     "low": "low",
     "medium": "medium",
     "high": "high",
+    "xhigh": "xhigh",
+    "max": "max",
 }
 
 

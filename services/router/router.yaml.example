@@ -38,7 +38,7 @@ log_level: INFO
 
 # -- Models ------------------------------------------------------------------
 models:
-  default_llm: vertex/gemini-2.5-flash
+  default_llm: openai/gpt-5.6-luna
   # allow_global_fallback: false
   # fallback_llms:
   #   - openai/gpt-4o
@@ -90,7 +90,7 @@ router: {}
 #   models_catalog_path: null
 #   quality_threshold: 0.7
 #   max_cost_usd: null
-#   default_safe_model: openai/gpt-5-mini
+#   default_safe_model: openai/gpt-5.6-luna
 #   input_tokens_estimate: 500
 #   output_tokens_estimate: 200
 #
@@ -100,7 +100,7 @@ router: {}
 #     memory:
 #       auto_extract:
 #         enabled: true
-#         extraction_model: openai/gpt-5-mini
+#         extraction_model: openai/gpt-5.6-luna
 #   graph:
 #     chat:
 #       config:
