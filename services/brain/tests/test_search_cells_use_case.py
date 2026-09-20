@@ -3,9 +3,20 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+from uuid import uuid4
 
 import pytest
 from contextunity.core.auth_posture import AuthRuntimePosture
+from contextunity.core.cell_source import (
+    CellSourceCommand,
+    CellSourceRecord,
+    CellSourceSubject,
+    KnowledgePresentation,
+    KnowledgeSourceRef,
+    NormalizationProfile,
+)
 from contextunity.core.search_cells import SearchCell, SearchCellsRequest
 
 
@@ -311,3 +322,146 @@ async def test_cross_tenant_storage_result_fails_closed() -> None:
         )
 
     assert (store.calls, embedder.calls, bulkhead.calls) == (1, 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_use_case_retains_current_replacement_after_saturated_candidate_window(
+    tmp_path: Path,
+) -> None:
+    from contextunity.brain.search_cells import (
+        BrainSearchCellsStore,
+        SearchCellsAuthority,
+        SearchCellsPolicySettings,
+        SearchCellsUseCase,
+    )
+    from contextunity.brain.storage.sqlite import SqliteBrainStore
+
+    query_text = "scope currentness marker"
+    store = SqliteBrainStore(db_path=str(tmp_path / "currentness.sqlite3"), vector_dim=8)
+    subject = CellSourceSubject(tenant_id="tenant-a")
+    profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
+    source = KnowledgeSourceRef(source_key="candidate-window-currentness")
+    created = await store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            expected_revision_id=None,
+            source=source,
+            scope_path="system.currentness",
+            visibility="tenant",
+            normalization_profile=profile,
+            records=tuple(
+                CellSourceRecord(
+                    record_key=f"stale-{index:03d}",
+                    search_text=f"{query_text} stale {index}",
+                    presentation=KnowledgePresentation(filename=query_text),
+                )
+                for index in range(101)
+            ),
+        ),
+        producer_source_type="manual",
+    )
+    replaced = await store.apply_cell_source_command(
+        command=CellSourceCommand(
+            operation_id=uuid4(),
+            subject=subject,
+            expected_revision_id=created.revision_id,
+            source=source,
+            scope_path="system.currentness",
+            visibility="tenant",
+            normalization_profile=profile,
+            records=(
+                CellSourceRecord(
+                    record_key="current",
+                    search_text=f"{query_text} current",
+                    presentation=KnowledgePresentation(filename="currentness.txt"),
+                ),
+            ),
+        ),
+        producer_source_type="manual",
+    )
+    use_case = SearchCellsUseCase(
+        store=BrainSearchCellsStore(store),
+        embedder=_Embedder(),
+        bulkhead=_Bulkhead(),
+        settings=SearchCellsPolicySettings(
+            enabled=True,
+            max_descendant_depth=8,
+            runtime_posture=AuthRuntimePosture.LOCAL_NO_SHIELD,
+        ),
+    )
+
+    result = await use_case.execute(
+        SearchCellsAuthority(
+            tenant_id="tenant-a",
+            principal_id="reader",
+            user_id=None,
+            effective_permissions=("brain:read",),
+        ),
+        _request().model_copy(
+            update={"query_text": query_text, "limit": 1, "retrieval_strategy": "keyword"}
+        ),
+    )
+
+    assert replaced.outcome == "replaced"
+    assert [cell.content for cell in result.require_applied()] == [f"{query_text} current"]
+    await store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("retrieval_strategy", "ranking_mode", "limit", "expected_window"),
+    (
+        ("keyword", "lexical", 1, 1),
+        ("keyword", "lexical", 100, 100),
+        ("semantic", "semantic", 1, 100),
+        ("semantic", "lexical", 1, 100),
+    ),
+)
+async def test_storage_window_is_bounded_only_for_keyword_ranking(
+    retrieval_strategy: Literal["keyword", "semantic"],
+    ranking_mode: Literal["lexical", "semantic"],
+    limit: int,
+    expected_window: int,
+) -> None:
+
+    from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
+
+    from contextunity.brain.search_cells import BrainSearchCellsStore
+    from contextunity.brain.search_cells_contracts import (
+        AuthorizedSearchScope,
+        SearchCellsStorageQuery,
+    )
+    from contextunity.brain.storage.postgres.models import CellSearchResult
+
+    class _Storage:
+        def __init__(self) -> None:
+            self.kwargs: dict[str, object] = {}
+
+        async def hybrid_search(self, **kwargs: object) -> list[CellSearchResult]:
+            self.kwargs = kwargs
+            return []
+
+    storage = _Storage()
+    await BrainSearchCellsStore(storage).search_cells(
+        query=SearchCellsStorageQuery(
+            query_text="window marker",
+            query_vector=(0.1,),
+            ranking_mode=ranking_mode,
+            cell_kinds=(),
+            source_types=(),
+            metadata_filter=SearchCellsMetadataFilter(),
+            limit=limit,
+            retrieval_strategy=retrieval_strategy,
+        ),
+        authorized_scope=AuthorizedSearchScope(
+            tenant_id="tenant-a",
+            principal_id="reader",
+            user_id=None,
+            effective_permissions=("brain:read",),
+            scope=SearchScope(mode="tenant"),
+        ),
+    )
+
+    assert storage.kwargs["candidate_k"] == expected_window
+    assert storage.kwargs["limit"] == expected_window

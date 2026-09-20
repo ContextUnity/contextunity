@@ -90,6 +90,83 @@ async def test_traversal_does_not_disclose_private_evidence_refs(tmp_path: Path)
 
 
 @pytest.mark.asyncio
+async def test_limit_probe_keeps_evidence_rejection_after_sql_hit(tmp_path: Path) -> None:
+    store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
+    root_id, frontier_id, target_id, evidence_id = (uuid4() for _ in range(4))
+    for cell_id in (root_id, frontier_id, target_id):
+        await store.upsert_cell(
+            tenant_id="tenant-a",
+            cell_id=str(cell_id),
+            cell_kind="concept",
+            content="safe",
+            source_type="test",
+            scope_path="project.edges",
+        )
+    await store.upsert_cell(
+        tenant_id="tenant-a",
+        cell_id=str(evidence_id),
+        cell_kind="concept",
+        content="private evidence",
+        source_type="test",
+        scope_path="project.edges",
+        visibility="private",
+        user_id="owner",
+    )
+    created = await store.create_cell_edges(
+        tenant_id="tenant-a",
+        user_id="owner",
+        request=CreateCellEdgesInput(
+            tenant_id="tenant-a",
+            mutations=(
+                CreateCellEdgeMutation(
+                    command_id=uuid4(),
+                    source_cell_id=root_id,
+                    target_cell_id=frontier_id,
+                    relation=CellRelation.SUPPORTS,
+                    weight=0.5,
+                    evidence_refs=(),
+                    review=CellEdgeReviewInput(review_state="not_required"),
+                ),
+                CreateCellEdgeMutation(
+                    command_id=uuid4(),
+                    source_cell_id=frontier_id,
+                    target_cell_id=target_id,
+                    relation=CellRelation.SUPPORTS,
+                    weight=0.5,
+                    evidence_refs=(UuidCellEdgeEvidenceRef(kind="brain_cell", id=evidence_id),),
+                    review=CellEdgeReviewInput(review_state="not_required"),
+                ),
+            ),
+        ),
+    )
+    assert created.decision == "applied"
+    traversal = await store.traverse_cell_graph(
+        project_id=None,
+        authorized_scope=AuthorizedSearchScope(
+            tenant_id="tenant-a",
+            principal_id="reader",
+            user_id=None,
+            effective_permissions=("brain:read",),
+            scope=SearchScope(mode="tenant"),
+        ),
+        request=TraverseCellGraphInput(
+            tenant_id="tenant-a",
+            entrypoint_ids=(root_id,),
+            relations=(CellRelation.SUPPORTS,),
+            scope=SearchScope(mode="tenant"),
+            max_hops=2,
+            limit=1,
+        ),
+        allowed_relations=(CellRelation.SUPPORTS,),
+    )
+    assert [(edge.source_cell_id, edge.target_cell_id) for edge in traversal.edges] == [
+        (root_id, frontier_id)
+    ]
+    assert {node.cell_id for node in traversal.nodes} == {root_id, frontier_id}
+    assert traversal.truncated is False
+
+
+@pytest.mark.asyncio
 async def test_traversal_translates_corrupt_projection_to_data_contract_error(
     tmp_path: Path,
 ) -> None:

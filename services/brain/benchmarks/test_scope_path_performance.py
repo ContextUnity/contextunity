@@ -1,22 +1,74 @@
-"""CP-5A indexed scope-path predicate baseline."""
+"""CP-5A authenticated indexed scope-path SearchCells baseline."""
 
 from __future__ import annotations
 
 import time
 from pathlib import Path
 
+import grpc
 import pytest
+from contextunity.core import ContextToken, brain_pb2_grpc
+from contextunity.core.config import SharedSecurityConfig
+from contextunity.core.config.models import RedisConfig
+from contextunity.core.sdk import BrainClient
+from contextunity.core.search_cells import SearchScope
+from contextunity.core.signing import HmacBackend
+from contextunity.core.tokens import ProjectBound, TokenBuilder
 
-from contextunity.brain.storage.postgres import ScopePath
+from contextunity.brain.core.config import (
+    BrainConfig,
+    EmbeddingProviderConfig,
+    PostgresConfig,
+    reset_core_config,
+    set_core_config,
+)
+from contextunity.brain.service.brain_service import BrainService
+from contextunity.brain.service.interceptors import BrainPermissionInterceptor
 from contextunity.brain.storage.protocols.cells import CellUpsertInput
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
+_PLATFORM_SECRET = "scope-path-benchmark-secret"
+_SAMPLE_COUNT = 20
+_P95_INDEX = 18
+
+
+def _config() -> BrainConfig:
+    return BrainConfig(
+        debug=True,
+        local_mode=True,
+        redis=RedisConfig(enabled=False),
+        shield_url="",
+        security=SharedSecurityConfig(platform_secret=_PLATFORM_SECRET),
+        postgres=PostgresConfig(vector_dim=8),
+        embeddings=EmbeddingProviderConfig(
+            provider="deterministic",
+            dimension=8,
+            space_id="scope-path-benchmark-v1",
+        ),
+    )
+
+
+def _reader_token() -> ContextToken:
+    return TokenBuilder().mint_root(
+        user_ctx={},
+        permissions=("brain:read",),
+        ttl_s=60,
+        project_binding=ProjectBound("scope-path-benchmark"),
+        allowed_tenants=("tenant-a",),
+        user_id="benchmark",
+        agent_id="scope-path-benchmark",
+    )
+
 
 @pytest.mark.asyncio
-async def test_exact_scope_path_hybrid_search_p95_under_10ms_for_50k_cells(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.slow
+async def test_exact_scope_path_search_cells_p95_under_10ms_for_50k_cells(tmp_path: Path) -> None:
+    config = _config()
+    set_core_config(config)
     store = SqliteBrainStore(db_path=str(tmp_path / "scope-benchmark.sqlite3"), vector_dim=8)
+    server = grpc.aio.server(
+        interceptors=[BrainPermissionInterceptor(shield_url="", config=config)]
+    )
     try:
         persisted = await store.upsert_cells(
             tenant_id="tenant-a",
@@ -32,36 +84,42 @@ async def test_exact_scope_path_hybrid_search_p95_under_10ms_for_50k_cells(
             ),
         )
         assert len(persisted) == 50_000
-
-        _ = await store.hybrid_search(
-            query_text="scope benchmark marker 42",
-            query_vec=[],
+        brain_pb2_grpc.add_BrainServiceServicer_to_server(BrainService(storage=store), server)
+        port = server.add_insecure_port("127.0.0.1:0")
+        await server.start()
+        async with BrainClient(
+            host=f"127.0.0.1:{port}",
+            token=_reader_token(),
             tenant_id="tenant-a",
-            candidate_k=100,
-            limit=100,
-            scope=ScopePath(path="system.blueprints.s42"),
-            scope_match="exact",
-            max_depth=0,
-        )
-
-        samples_ms: list[float] = []
-        for _ in range(20):
-            started = time.perf_counter()
-            rows = await store.hybrid_search(
-                query_text="scope benchmark marker 42",
-                query_vec=[],
+            auth_backend=HmacBackend("scope-path-benchmark", project_secret=_PLATFORM_SECRET),
+        ) as client:
+            warmup = await client.search_cells(
                 tenant_id="tenant-a",
-                candidate_k=100,
-                limit=100,
-                scope=ScopePath(path="system.blueprints.s42"),
-                scope_match="exact",
-                max_depth=0,
+                query_text="scope benchmark marker 42",
+                scope=SearchScope(mode="exact", path="system.blueprints.s42"),
+                limit=1,
+                retrieval_strategy="keyword",
             )
-            samples_ms.append((time.perf_counter() - started) * 1000.0)
-            assert len(rows) == 100
+            assert warmup.summary.decision == "applied"
+            assert len(warmup.require_applied()) == 1
 
-        samples_ms.sort()
-        p95_ms = samples_ms[int(len(samples_ms) * 0.95) - 1]
+            samples_ms: list[float] = []
+            for _ in range(_SAMPLE_COUNT):
+                started = time.perf_counter()
+                result = await client.search_cells(
+                    tenant_id="tenant-a",
+                    query_text="scope benchmark marker 42",
+                    scope=SearchScope(mode="exact", path="system.blueprints.s42"),
+                    limit=1,
+                    retrieval_strategy="keyword",
+                )
+                samples_ms.append((time.perf_counter() - started) * 1_000)
+                assert result.summary.decision == "applied"
+                assert len(result.require_applied()) == 1
+
+        p95_ms = sorted(samples_ms)[_P95_INDEX]
         assert p95_ms <= 10.0, {"p95_ms": p95_ms, "samples_ms": samples_ms}
     finally:
+        await server.stop(0)
         await store.close()
+        reset_core_config()

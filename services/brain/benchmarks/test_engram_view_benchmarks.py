@@ -78,6 +78,15 @@ def _command(cell_id: str) -> EngramCommand:
     )
 
 
+def _view_settings() -> EngramViewPolicySettings:
+    return EngramViewPolicySettings(
+        enabled=True,
+        max_index_bytes=65_536,
+        max_sections=16,
+        max_fidelity_delta=0,
+    )
+
+
 async def _stored_view(store: SqliteBrainStore, *, subject: EngramVerifiedSubject) -> EngramRecord:
     record = await store.curate_engram(
         subject=subject,
@@ -87,13 +96,7 @@ async def _stored_view(store: SqliteBrainStore, *, subject: EngramVerifiedSubjec
         command=_command(_source_managed_cell(store)),
     )
     record = record.model_copy(update={"markdown": " ".join("answer" for _ in range(512))})
-    settings = EngramViewPolicySettings(
-        enabled=True,
-        max_index_bytes=65_536,
-        max_sections=16,
-        max_fidelity_delta=0,
-    )
-    view = generate_engram_view(record, settings).view
+    view = generate_engram_view(record, _view_settings()).view
     assert view is not None
     await store.put_engram_view(tenant_id="tenant-a", parent=record, view=view)
     return record
@@ -138,3 +141,31 @@ async def test_authorized_post_fetch_engram_view_p95_under_5ms_after_warmup(
         }
     )
     assert p95_ms <= target_ms, {"p95_ms": p95_ms, "samples_ms": samples_ms}
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+async def test_engram_view_generation_p95_baseline_after_warmup(tmp_path: Path) -> None:
+    store = SqliteBrainStore(str(tmp_path / "engram-view-generation.sqlite3"))
+    record = await _stored_view(store, subject=_subject())
+
+    warmup = generate_engram_view(record, _view_settings())
+    assert warmup.status == "generated"
+    assert warmup.view is not None
+
+    samples_ms: list[float] = []
+    for _ in range(20):
+        started = time.perf_counter()
+        generated = generate_engram_view(record, _view_settings())
+        samples_ms.append((time.perf_counter() - started) * 1_000)
+        assert generated.status == "generated"
+        assert generated.view is not None
+
+    p95_ms = sorted(samples_ms)[18]
+    print(
+        {
+            "p95_ms": p95_ms,
+            "samples_ms": samples_ms,
+            "operation": "engram_view_generation",
+        }
+    )

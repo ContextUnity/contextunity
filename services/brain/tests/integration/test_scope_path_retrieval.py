@@ -60,12 +60,13 @@ async def _replace_source_record(store: SqliteBrainStore) -> None:
             scope_path="system.currentness",
             visibility="tenant",
             normalization_profile=profile,
-            records=(
+            records=tuple(
                 CellSourceRecord(
-                    record_key="stale",
-                    search_text="scope currentness marker stale",
-                    presentation=KnowledgePresentation(filename="scope.txt"),
-                ),
+                    record_key=f"stale-{index:03d}",
+                    search_text=f"scope currentness marker stale {index}",
+                    presentation=KnowledgePresentation(filename="scope currentness marker"),
+                )
+                for index in range(101)
             ),
         ),
         producer_source_type="manual",
@@ -101,7 +102,9 @@ async def _current_scope_search(
         scope=ScopePath(path="system.currentness"),
         scope_match="exact",
         max_depth=0,
-        limit=10,
+        candidate_k=100,
+        limit=100,
+        current_only=True,
         user_id=user_id,
     )
 

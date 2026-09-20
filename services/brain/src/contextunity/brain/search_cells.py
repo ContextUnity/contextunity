@@ -23,7 +23,12 @@ from contextunity.brain.core.config.main import BrainConfig
 from contextunity.brain.core.exceptions import BrainCellDataContractError, EmbeddingError
 from contextunity.brain.service.embeddings import Embedder
 from contextunity.brain.storage.contracts import BrainStorageProtocol
-from contextunity.brain.storage.postgres.models import ScopePath as StorageScopePath
+from contextunity.brain.storage.postgres.models import (
+    CellSearchResult,
+)
+from contextunity.brain.storage.postgres.models import (
+    ScopePath as StorageScopePath,
+)
 
 from .search_cells_contracts import (
     AuthorizedSearchScope,
@@ -77,10 +82,35 @@ def _metadata_filter_payload(value: SearchCellsMetadataFilter) -> dict[str, str]
     return payload
 
 
+class HybridSearchStorage(Protocol):
+    """Minimal storage capability consumed by the SearchCells store adapter."""
+
+    async def hybrid_search(
+        self,
+        *,
+        query_text: str,
+        query_vec: list[float],
+        tenant_id: str,
+        user_id: str | None,
+        candidate_k: int,
+        limit: int,
+        scope: StorageScopePath | None,
+        scope_match: Literal["exact", "descendants"],
+        max_depth: int | None,
+        cell_kinds: list[str] | None,
+        source_types: list[str] | None,
+        metadata_filter: dict[str, str],
+        source_key_prefix: str | None,
+        current_only: bool,
+        vector_weight: float,
+        text_weight: float,
+    ) -> list[CellSearchResult]: ...
+
+
 class BrainSearchCellsStore:
     """Adapt the existing backend implementations to the closed storage port."""
 
-    def __init__(self, storage: BrainStorageProtocol) -> None:
+    def __init__(self, storage: HybridSearchStorage) -> None:
         self.storage = storage
 
     async def search_cells(
@@ -98,13 +128,14 @@ class BrainSearchCellsStore:
         semantic_ranking = (
             query.retrieval_strategy == "semantic" and query.ranking_mode == "semantic"
         )
+        candidate_limit = query.limit if query.retrieval_strategy == "keyword" else 100
         results = await self.storage.hybrid_search(
             query_text=query.query_text,
             query_vec=list(query.query_vector) if semantic_ranking else [],
             tenant_id=authorized_scope.tenant_id,
             user_id=authorized_scope.user_id,
-            candidate_k=100,
-            limit=100,
+            candidate_k=candidate_limit,
+            limit=candidate_limit,
             scope=storage_scope,
             scope_match=scope_match,
             max_depth=max_depth,
@@ -116,15 +147,9 @@ class BrainSearchCellsStore:
             vector_weight=0.8 if semantic_ranking else 0.0,
             text_weight=0.2 if semantic_ranking else 1.0,
         )
-        current_ids = await self.storage.current_cell_ids(
-            tenant_id=authorized_scope.tenant_id,
-            cell_ids=tuple(result.node.id for result in results),
-        )
         cells: list[SearchCell] = []
         for result in results:
             node = result.node
-            if node.id not in current_ids:
-                continue
             cells.append(
                 SearchCell(
                     id=node.id,

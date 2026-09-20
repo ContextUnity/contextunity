@@ -7,12 +7,23 @@ import sqlite3
 CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_cell_edges_source_relation_edge ON cell_edges "
     "(tenant_id, source_cell_id, relation, edge_id)",
+    "CREATE INDEX IF NOT EXISTS idx_cell_edges_tenant_relation_edge_source ON cell_edges "
+    "(tenant_id, relation, edge_id, source_cell_id)",
+    "CREATE INDEX IF NOT EXISTS idx_graph_enrichment_batch_cells_cell ON "
+    "graph_enrichment_batch_cells (tenant_id, cell_id)",
+)
+
+_PRE_CONSOLIDATION_CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS: tuple[str, ...] = (
+    "CREATE INDEX IF NOT EXISTS idx_cell_edges_source_relation_edge ON cell_edges "
+    "(tenant_id, source_cell_id, relation, edge_id)",
     "CREATE INDEX IF NOT EXISTS idx_graph_enrichment_batch_cells_cell ON "
     "graph_enrichment_batch_cells (tenant_id, cell_id)",
 )
 
 
-def graph_enrichment_statements() -> tuple[str, ...]:
+def graph_enrichment_statements(
+    traversal_index_statements: tuple[str, ...] = CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS,
+) -> tuple[str, ...]:
     return (
         "CREATE INDEX IF NOT EXISTS idx_embedding_jobs_claim ON cell_embedding_jobs (tenant_id, status, lease_until)",
         """
@@ -189,7 +200,7 @@ def graph_enrichment_statements() -> tuple[str, ...]:
         """,
         "CREATE INDEX IF NOT EXISTS idx_cell_edges_source ON cell_edges (tenant_id, source_cell_id)",
         "CREATE INDEX IF NOT EXISTS idx_cell_edges_target ON cell_edges (tenant_id, target_cell_id)",
-        *CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS,
+        *traversal_index_statements,
         """
         CREATE TABLE IF NOT EXISTS cell_edge_commands (
             tenant_id               TEXT NOT NULL,
@@ -280,6 +291,7 @@ def graph_enrichment_statements() -> tuple[str, ...]:
             canonical_digest TEXT NOT NULL,
             policy_version TEXT NOT NULL,
             resolution_receipt TEXT NOT NULL,
+
             created_at TEXT NOT NULL DEFAULT (datetime('now')),
             CONSTRAINT outcome_observations_trace_scope_fk
                 FOREIGN KEY (tenant_id, trace_id)
@@ -288,6 +300,11 @@ def graph_enrichment_statements() -> tuple[str, ...]:
         )
         """,
     )
+
+
+def pre_consolidation_graph_enrichment_statements() -> tuple[str, ...]:
+    """Return the released v1 graph-enrichment catalog without later indexes."""
+    return graph_enrichment_statements(_PRE_CONSOLIDATION_CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS)
 
 
 def ensure_cell_edge_traversal_indexes(db: sqlite3.Connection) -> None:

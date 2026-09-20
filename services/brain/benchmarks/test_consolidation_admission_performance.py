@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import statistics
 import time
 from collections.abc import Awaitable
 from hashlib import sha256
@@ -19,7 +18,9 @@ from contextunity.brain.consolidation.admission import select_consolidation_requ
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
+_CANDIDATE_COUNT = 32
 _SAMPLE_COUNT = 50
+_P95_INDEX = 47
 _P95_TARGET_MS = 200.0
 
 
@@ -184,8 +185,8 @@ def _seed_full_union_owners(
 
 
 def _p95(samples_ms: list[float]) -> float:
-    """Return the nearest-rank p95 for the fixed selector sample set."""
-    return statistics.quantiles(samples_ms, n=100)[94]
+    """Return the fixed nearest-rank p95 for fifty selector samples."""
+    return sorted(samples_ms)[_P95_INDEX]
 
 
 async def _time_ms(operation: Awaitable[ConsolidationRequest]) -> float:
@@ -200,15 +201,14 @@ async def _time_ms(operation: Awaitable[ConsolidationRequest]) -> float:
 async def test_select_consolidation_request_sqlite_p95(tmp_path: Path) -> None:
     """Keep p95 selection below the admitted local planning budget on frozen data."""
     store = SqliteBrainStore(str(tmp_path / "consolidation-selection.sqlite3"))
-    cell_ids = [
-        _source_managed_cell(store, index=index)
-        for index in range(ConsolidationEvidenceWindow().max_candidates - 6)
-    ]
+    evidence_window = ConsolidationEvidenceWindow()
+    assert evidence_window.max_candidates == _CANDIDATE_COUNT
+    cell_ids = [_source_managed_cell(store, index=index) for index in range(_CANDIDATE_COUNT - 6)]
     _seed_full_union_owners(store, source_cell_id=cell_ids[0], target_cell_id=cell_ids[1])
     request = ConsolidationRequest(
         operation_id=uuid4(),
         scope=SearchScope(mode="exact", path="project.memory"),
-        evidence_window=ConsolidationEvidenceWindow(),
+        evidence_window=evidence_window,
     )
     subject = EngramVerifiedSubject(
         tenant_id="tenant-a",
@@ -221,7 +221,7 @@ async def test_select_consolidation_request_sqlite_p95(tmp_path: Path) -> None:
         storage=store,
         request=request,
     )
-    assert len(warmup.evidence_refs) == request.evidence_window.max_candidates
+    assert len(warmup.evidence_refs) == _CANDIDATE_COUNT
     assert {reference.kind for reference in warmup.evidence_refs} == {
         "brain_cell",
         "cell_edge_revision",

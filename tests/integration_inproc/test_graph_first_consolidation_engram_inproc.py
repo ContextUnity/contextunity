@@ -44,6 +44,7 @@ from contextunity.core.consolidation import (
     ConsolidationRequest,
     ConsolidationWorkerResult,
 )
+from contextunity.core.engram_view import EngramViewRequest
 from contextunity.core.engrams import EngramEvidenceUuidRef
 from contextunity.core.sdk import BrainClient
 from contextunity.core.search_cells import SearchScope
@@ -61,6 +62,7 @@ from contextunity.worker.config import set_config as set_worker_config
 from contextunity.worker.engines.huey_engine import HueyEngine
 
 from tests.integration.brain.engram_test_support import DeterministicEmbedder
+from tests.integration_inproc.trace_terminal_harness import terminal_trace
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
@@ -458,6 +460,8 @@ async def test_real_huey_consolidation_lifecycle_commits_and_injects_through_gra
             "memory:read",
             "memory:write",
             "router:execute",
+            "trace:read",
+            "trace:write",
         ),
         project_binding=ProjectBound(_PROJECT_ID),
         allowed_tenants=(_TENANT_ID,),
@@ -551,6 +555,16 @@ async def test_real_huey_consolidation_lifecycle_commits_and_injects_through_gra
                     engram_id=str(run.engram.engram_id) if run.engram is not None else "",
                     scope=request.scope,
                 )
+                assert run.engram is not None
+                view = await client.get_engram_view(
+                    EngramViewRequest(
+                        engram_id=run.engram.engram_id,
+                        scope=request.scope,
+                        expected_revision=run.engram.revision,
+                        expected_source_hash=run.engram.source_hash,
+                        expected_content_hash=run.engram.content_hash,
+                    )
+                )
                 explained = await client.get_consolidation_run(run.run_id)
 
             assert (run.status, run.reason) == ("committed", None)
@@ -563,6 +577,8 @@ async def test_real_huey_consolidation_lifecycle_commits_and_injects_through_gra
             assert all(activity.state == "completed" for activity in run.lifecycle.activities)
             assert durable is not None
             assert durable.markdown != ""
+            assert view is not None
+            assert view.codec_decision == "json"
             assert explained is not None
             assert explained.run == run
 
@@ -595,6 +611,24 @@ async def test_real_huey_consolidation_lifecycle_commits_and_injects_through_gra
                 }
             )
             assert retrieval_family == ("/contextunity.brain.BrainService/RetrieveContext",)
+
+            terminal = terminal_trace(
+                tenant_id=_TENANT_ID,
+                user_id=_USER_ID,
+                status="succeeded",
+            )
+            async with BrainClient(host=f"127.0.0.1:{port}", token=token, tenant_id=_TENANT_ID) as trace_client:
+                receipt = await trace_client.finalize_execution_trace(terminal_trace=terminal)
+                traces = await trace_client.get_traces(
+                    tenant_id=_TENANT_ID,
+                    user_id=_USER_ID,
+                    agent_id="inproc-trace-agent",
+                )
+            assert receipt["outcome"] == "created"
+            assert receipt["trace_id"] == terminal["trace_id"]
+            assert len(traces) == 1
+            assert traces[0].get("id") == terminal["trace_id"]
+            assert traces[0].get("terminal_status") == "succeeded"
 
             monkeypatch.setenv("ROUTER_MEMORY_GRAPH_FIRST_RETRIEVAL_ENABLED", "false")
             reset_router_config()

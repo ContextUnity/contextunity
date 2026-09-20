@@ -1,5 +1,3 @@
-"""Canonical CellEdge binary codec and replay validation."""
-
 from __future__ import annotations
 
 import math
@@ -7,7 +5,7 @@ import struct
 from base64 import b64decode, b64encode
 from binascii import Error as Base64Error
 from hashlib import sha256
-from typing import TypeVar
+from typing import Callable, TypeVar
 
 from contextunity.core._cell_edge_models import (
     CELL_EDGE_BASE64_TAG,
@@ -39,89 +37,85 @@ class CellEdgeCodecError(ValueError):
     """One external-safe failure class for malformed CellEdge wire bytes."""
 
 
-def _pack_length(length: int) -> bytes:
-    if length > MAX_WIRE_BYTES:
-        raise CellEdgeCodecError("wire value exceeds maximum size")
-    return struct.pack(">I", length)
-
-
-def _encode_value(value: object, depth: int = 0) -> bytes:
+def _encode_value(value: object, output: bytearray, depth: int = 0) -> None:
     if depth > MAX_WIRE_DEPTH:
         raise CellEdgeCodecError("wire value exceeds maximum depth")
-    if value is None:
-        return b"N"
-    if value is False:
-        return b"F"
-    if value is True:
-        return b"T"
-    if isinstance(value, int):
+    if value is None or isinstance(value, bool):
+        output.append(78 if value is None else 84 if value else 70)
+    elif isinstance(value, int):
         if not -(2**63) <= value < 2**63:
             raise CellEdgeCodecError("integer is outside canonical range")
-        return b"I" + struct.pack(">q", value)
-    if isinstance(value, float):
+        output.extend(struct.pack(">cq", b"I", value))
+    elif isinstance(value, float):
         if not math.isfinite(value):
             raise CellEdgeCodecError("float must be finite")
-        return b"D" + struct.pack(">d", value)
-    if isinstance(value, str):
-        encoded = value.encode("utf-8")
-        return b"S" + _pack_length(len(encoded)) + encoded
-    if isinstance(value, bytes):
-        return b"B" + _pack_length(len(value)) + value
-    if is_object_sequence(value):
+        output.extend(struct.pack(">cd", b"D", value))
+    elif isinstance(value, (str, bytes)):
+        encoded = value.encode("utf-8") if isinstance(value, str) else value
+        if len(encoded) > MAX_WIRE_BYTES:
+            raise CellEdgeCodecError("wire value exceeds maximum size")
+        output.append(83 if isinstance(value, str) else 66)
+        output.extend(len(encoded).to_bytes(4, "big"))
+        output.extend(encoded)
+    elif is_object_sequence(value):
         if len(value) > MAX_WIRE_ITEMS:
             raise CellEdgeCodecError("wire array exceeds maximum size")
-        return b"A" + _pack_length(len(value)) + b"".join(_encode_value(item, depth + 1) for item in value)
-    if is_object_dict(value):
+        output.append(65)
+        output.extend(len(value).to_bytes(4, "big"))
+        for item in value:
+            _encode_value(item, output, depth + 1)
+    elif is_object_dict(value):
         if len(value) > MAX_WIRE_ITEMS:
             raise CellEdgeCodecError("wire map exceeds maximum size")
-        items = sorted(((key.encode("utf-8"), item) for key, item in value.items()), key=lambda row: row[0])
-        encoded_items = b"".join(_pack_length(len(key)) + key + _encode_value(item, depth + 1) for key, item in items)
-        return b"M" + _pack_length(len(items)) + encoded_items
-    raise CellEdgeCodecError("wire value has unsupported type")
-
-
-def _read_length(data: bytes, offset: int) -> tuple[int, int]:
-    if offset + 4 > len(data):
-        raise CellEdgeCodecError("truncated wire length")
-    return struct.unpack(">I", data[offset : offset + 4])[0], offset + 4
+        items = [(text_key.encode("utf-8"), item) for text_key, item in value.items()]
+        items.sort()
+        output.append(77)
+        output.extend(len(items).to_bytes(4, "big"))
+        for key, item in items:
+            if len(key) > MAX_WIRE_BYTES:
+                raise CellEdgeCodecError("wire value exceeds maximum size")
+            output.extend(len(key).to_bytes(4, "big"))
+            output.extend(key)
+            _encode_value(item, output, depth + 1)
+    else:
+        raise CellEdgeCodecError("wire value has unsupported type")
 
 
 def _decode_value(data: bytes, offset: int = 0, depth: int = 0) -> tuple[object, int]:
     if depth > MAX_WIRE_DEPTH or offset >= len(data):
         raise CellEdgeCodecError("truncated or deeply nested wire value")
-    tag = data[offset : offset + 1]
-    offset += 1
-    if tag == b"N":
-        return None, offset
-    if tag == b"F":
-        return False, offset
-    if tag == b"T":
-        return True, offset
-    if tag == b"I":
+    tag, offset = data[offset], offset + 1
+    if tag in {78, 70, 84}:
+        return {78: None, 70: False, 84: True}[tag], offset
+    if tag == 73:
         if offset + 8 > len(data):
             raise CellEdgeCodecError("truncated integer")
-        return struct.unpack(">q", data[offset : offset + 8])[0], offset + 8
-    if tag == b"D":
+        return struct.unpack_from(">q", data, offset)[0], offset + 8
+    if tag == 68:
         if offset + 8 > len(data):
             raise CellEdgeCodecError("truncated float")
-        value = struct.unpack(">d", data[offset : offset + 8])[0]
+        value = struct.unpack_from(">d", data, offset)[0]
         if not math.isfinite(value):
             raise CellEdgeCodecError("float must be finite")
         return value, offset + 8
-    if tag in {b"S", b"B"}:
-        length, offset = _read_length(data, offset)
+    if tag in {83, 66}:
+        if offset + 4 > len(data):
+            raise CellEdgeCodecError("truncated wire length")
+        length, offset = struct.unpack_from(">I", data, offset)[0], offset + 4
         end = offset + length
         if end > len(data):
             raise CellEdgeCodecError("truncated byte value")
         raw = data[offset:end]
-        if tag == b"B":
+        if tag == 66:
             return raw, end
         try:
             return raw.decode("utf-8"), end
         except UnicodeDecodeError as error:
             raise CellEdgeCodecError("invalid utf-8 string") from error
-    if tag == b"A":
-        count, offset = _read_length(data, offset)
+    if tag == 65:
+        if offset + 4 > len(data):
+            raise CellEdgeCodecError("truncated wire length")
+        count, offset = struct.unpack_from(">I", data, offset)[0], offset + 4
         if count > MAX_WIRE_ITEMS:
             raise CellEdgeCodecError("wire array exceeds maximum size")
         values: list[object] = []
@@ -129,14 +123,18 @@ def _decode_value(data: bytes, offset: int = 0, depth: int = 0) -> tuple[object,
             value, offset = _decode_value(data, offset, depth + 1)
             values.append(value)
         return values, offset
-    if tag == b"M":
-        count, offset = _read_length(data, offset)
+    if tag == 77:
+        if offset + 4 > len(data):
+            raise CellEdgeCodecError("truncated wire length")
+        count, offset = struct.unpack_from(">I", data, offset)[0], offset + 4
         if count > MAX_WIRE_ITEMS:
             raise CellEdgeCodecError("wire map exceeds maximum size")
         result: dict[str, object] = {}
         previous_key: bytes | None = None
         for _ in range(count):
-            key_length, offset = _read_length(data, offset)
+            if offset + 4 > len(data):
+                raise CellEdgeCodecError("truncated wire length")
+            key_length, offset = struct.unpack_from(">I", data, offset)[0], offset + 4
             end = offset + key_length
             if end > len(data):
                 raise CellEdgeCodecError("truncated map key")
@@ -154,8 +152,25 @@ def _decode_value(data: bytes, offset: int = 0, depth: int = 0) -> tuple[object,
     raise CellEdgeCodecError("unknown wire tag")
 
 
+def _matches_canonical_structure(decoded: object, normalized: object) -> bool:
+    if type(decoded) is not type(normalized):
+        return False
+    if isinstance(decoded, float):
+        return struct.pack(">d", decoded) == struct.pack(">d", normalized)
+    if is_object_sequence(decoded) and is_object_sequence(normalized):
+        return len(decoded) == len(normalized) and all(
+            _matches_canonical_structure(item, expected) for item, expected in zip(decoded, normalized, strict=True)
+        )
+    if is_object_dict(decoded) and is_object_dict(normalized):
+        return decoded.keys() == normalized.keys() and all(
+            _matches_canonical_structure(item, normalized[key]) for key, item in decoded.items()
+        )
+    return decoded == normalized
+
+
 def _encode_payload(kind: str, payload: StrictPayloadModel) -> ContextUnitPayload:
-    encoded = WIRE_MAGIC + _encode_value({"kind": kind, "payload": payload.model_dump(mode="json")})
+    encoded = bytearray(WIRE_MAGIC)
+    _encode_value({"kind": kind, "payload": payload.model_dump(mode="json")}, encoded)
     if len(encoded) > MAX_WIRE_BYTES:
         raise CellEdgeCodecError("CellEdge payload exceeds maximum wire size")
     return CellEdgeWirePayload(
@@ -193,11 +208,7 @@ def decode_tagged_cell_edge_bytes(value: object) -> bytes:
     return raw
 
 
-def _decode_payload(
-    payload: object,
-    expected_kind: str,
-    model: type[_PayloadModel],
-) -> _PayloadModel:
+def _decode_payload(payload: object, expected_kind: str, model: type[_PayloadModel]) -> _PayloadModel:
     try:
         wire_payload = CellEdgeWirePayload.model_validate(payload)
     except ValidationError as error:
@@ -214,8 +225,7 @@ def _decode_payload(
         decoded = model.model_validate(value["payload"])
     except ValidationError as error:
         raise CellEdgeCodecError("invalid CellEdge payload") from error
-    canonical = _encode_payload(expected_kind, decoded)["canonical_payload_bytes"]
-    if not isinstance(canonical, str) or b64decode(canonical.removeprefix(CELL_EDGE_BASE64_TAG), validate=True) != raw:
+    if not _matches_canonical_structure(value, {"kind": expected_kind, "payload": decoded.model_dump(mode="json")}):
         raise CellEdgeCodecError("non-canonical CellEdge payload")
     return decoded
 
@@ -234,14 +244,18 @@ def decode_traverse_cell_graph(payload: object) -> TraverseCellGraphInput:
 
 def cell_edge_revision_content_hash(content: CellEdgeRevisionContent) -> str:
     """Return the stable digest of one complete immutable revision state."""
-    return sha256(_encode_value(content.model_dump(mode="json"))).hexdigest()
+    encoded = bytearray()
+    _encode_value(content.model_dump(mode="json"), encoded)
+    return sha256(encoded).hexdigest()
 
 
 def cell_edge_command_bytes(
     command: CreateCellEdgeMutation | ReviseCellEdgeMutation,
 ) -> bytes:
     """Return the canonical bytes retained by the tenant-scoped command ledger."""
-    return WIRE_MAGIC + _encode_value(command.model_dump(mode="json"))
+    encoded = bytearray(WIRE_MAGIC)
+    _encode_value(command.model_dump(mode="json"), encoded)
+    return bytes(encoded)
 
 
 def cell_edge_command_digest(
@@ -275,7 +289,7 @@ def decode_cell_edge_command(
         decoded = model.model_validate(value)
     except ValidationError as error:
         raise CellEdgeCodecError("invalid CellEdge command") from error
-    if cell_edge_command_bytes(decoded) != raw:
+    if not _matches_canonical_structure(value, decoded.model_dump(mode="json")):
         raise CellEdgeCodecError("non-canonical CellEdge command")
     return decoded
 
@@ -322,8 +336,16 @@ def encode_create_cell_edges_result(payload: CellEdgeBatchResult) -> ContextUnit
     return _encode_payload("create_result", payload)
 
 
+def decode_create_cell_edges_result(payload: object) -> CellEdgeBatchResult:
+    return _decode_payload(payload, "create_result", CellEdgeBatchResult)
+
+
 def encode_revise_cell_edges_result(payload: CellEdgeBatchResult) -> ContextUnitPayload:
     return _encode_payload("revise_result", payload)
+
+
+def decode_revise_cell_edges_result(payload: object) -> CellEdgeBatchResult:
+    return _decode_payload(payload, "revise_result", CellEdgeBatchResult)
 
 
 def encode_traverse_cell_graph_result(payload: CellGraphTraversal) -> ContextUnitPayload:
@@ -344,49 +366,27 @@ def encode_traverse_cell_graph_result(payload: CellGraphTraversal) -> ContextUni
             truncated=True,
         )
 
-    low = 0
-    high = len(payload.edges)
-    while low < high:
-        midpoint = (low + high + 1) // 2
-        try:
-            _encode_payload("traverse_result", candidate(midpoint))
-        except CellEdgeCodecError:
-            high = midpoint - 1
-        else:
-            low = midpoint
+    def largest_fitting(high: int, make: Callable[[int], CellGraphTraversal]) -> int:
+        low = 0
+        while low < high:
+            midpoint = (low + high + 1) // 2
+            try:
+                _encode_payload("traverse_result", make(midpoint))
+            except CellEdgeCodecError:
+                high = midpoint - 1
+            else:
+                low = midpoint
+        return low
 
-    retained_edge_count = low
+    retained_edge_count = largest_fitting(len(payload.edges), candidate)
     retained_ids = {
         cell_id
         for edge in payload.edges[:retained_edge_count]
         for cell_id in (edge.source_cell_id, edge.target_cell_id)
     }
     extra_node_total = sum(node.cell_id not in retained_ids for node in payload.nodes)
-    low = 0
-    high = extra_node_total
-    while low < high:
-        midpoint = (low + high + 1) // 2
-        try:
-            _encode_payload(
-                "traverse_result",
-                candidate(retained_edge_count, midpoint),
-            )
-        except CellEdgeCodecError:
-            high = midpoint - 1
-        else:
-            low = midpoint
-    return _encode_payload(
-        "traverse_result",
-        candidate(retained_edge_count, low),
-    )
-
-
-def decode_create_cell_edges_result(payload: object) -> CellEdgeBatchResult:
-    return _decode_payload(payload, "create_result", CellEdgeBatchResult)
-
-
-def decode_revise_cell_edges_result(payload: object) -> CellEdgeBatchResult:
-    return _decode_payload(payload, "revise_result", CellEdgeBatchResult)
+    retained_node_count = largest_fitting(extra_node_total, lambda count: candidate(retained_edge_count, count))
+    return _encode_payload("traverse_result", candidate(retained_edge_count, retained_node_count))
 
 
 def decode_traverse_cell_graph_result(payload: object) -> CellGraphTraversal:

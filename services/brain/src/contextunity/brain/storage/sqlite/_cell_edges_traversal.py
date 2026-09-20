@@ -22,15 +22,28 @@ from contextunity.brain.core.exceptions import (
 from contextunity.brain.search_cells import AuthorizedSearchScope
 from contextunity.brain.storage.currentness import cell_currentness_sql
 
-from ._cell_edges_common import (
-    cell_visible,
-    scope_allows,
-)
+from ._cell_edges_common import cell_visible, scope_allows
 from ._cell_edges_mutations import SqliteCellEdgeMutationLayer
 from .codecs import json_loads
 
 _CELL_GRAPH_EDGE_BATCH = TypeAdapter(tuple[CellGraphEdge, ...])
 _CELL_GRAPH_NODE_BATCH = TypeAdapter(tuple[CellGraphNode, ...])
+_EDGE_PROJECTION_COLUMNS = (
+    "SELECT e.edge_id, r.revision_id, r.content_hash, r.source_cell_id, r.target_cell_id, "
+    "r.relation, r.weight, r.evidence_refs, r.review, r.origin, "
+    "source_node.id AS source_node_id, source_node.cell_kind AS source_node_cell_kind, "
+    "source_node.source_type AS source_node_source_type, source_node.scope_path AS source_node_scope_path, "
+    "source_node.visibility AS source_node_visibility, source_node.title AS source_node_title, "
+    "target_node.id AS target_node_id, target_node.cell_kind AS target_node_cell_kind, "
+    "target_node.source_type AS target_node_source_type, target_node.scope_path AS target_node_scope_path, "
+    "target_node.visibility AS target_node_visibility, target_node.title AS target_node_title "
+)
+_EDGE_AUTHORIZATION_JOINS = (
+    "JOIN cell_edge_revisions r ON r.tenant_id = e.tenant_id "
+    "AND r.edge_id = e.edge_id AND r.revision_id = e.current_revision_id "
+    "JOIN cells source_node ON source_node.tenant_id = e.tenant_id AND source_node.id = e.source_cell_id "
+    "JOIN cells target_node ON target_node.tenant_id = e.tenant_id AND target_node.id = e.target_cell_id "
+)
 
 
 class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
@@ -126,6 +139,7 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
         relation_values: tuple[str, ...],
         after_edge_id: str | None,
         limit: int,
+        use_fast_probe: bool = False,
     ) -> list[sqlite3.Row]:
         if not source_ids or not relation_values or limit < 1:
             return []
@@ -163,31 +177,41 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
         else:
             cursor_sql = "AND e.edge_id > ? "
             cursor_params = (after_edge_id,)
+        if use_fast_probe:
+            raw_rows = db.execute(
+                "WITH raw_edge AS MATERIALIZED ("
+                "SELECT e.tenant_id, e.edge_id FROM cell_edges AS e "
+                "INDEXED BY idx_cell_edges_tenant_relation_edge_source "
+                f"WHERE e.tenant_id = ? AND e.source_cell_id IN ({sources}) "
+                f"AND e.relation IN ({relations}) {cursor_sql}"
+                "ORDER BY e.edge_id LIMIT 1"
+                ") " + _EDGE_PROJECTION_COLUMNS + "FROM raw_edge JOIN cell_edges AS e "
+                "ON e.tenant_id = raw_edge.tenant_id AND e.edge_id = raw_edge.edge_id "
+                + _EDGE_AUTHORIZATION_JOINS
+                + f"WHERE {visibility_sql.format(alias='source_node')} AND ({source_scope_sql}) "
+                f"AND {visibility_sql.format(alias='target_node')} AND ({target_scope_sql}) "
+                f"AND {source_currentness} AND {target_currentness}",
+                (
+                    tenant_id,
+                    *sorted(source_ids),
+                    *relation_values,
+                    *cursor_params,
+                    user_id,
+                    user_id,
+                    *source_scope_params,
+                    user_id,
+                    user_id,
+                    *target_scope_params,
+                ),
+            ).fetchall()
+            if raw_rows:
+                return list(raw_rows)
         return list(
             db.execute(
-                "SELECT e.edge_id, r.revision_id, r.content_hash, r.source_cell_id, r.target_cell_id, "
-                "r.relation, r.weight, r.evidence_refs, r.review, r.origin, "
-                "source_node.id AS source_node_id, "
-                "source_node.cell_kind AS source_node_cell_kind, "
-                "source_node.source_type AS source_node_source_type, "
-                "source_node.scope_path AS source_node_scope_path, "
-                "source_node.visibility AS source_node_visibility, "
-                "source_node.title AS source_node_title, "
-                "target_node.id AS target_node_id, "
-                "target_node.cell_kind AS target_node_cell_kind, "
-                "target_node.source_type AS target_node_source_type, "
-                "target_node.scope_path AS target_node_scope_path, "
-                "target_node.visibility AS target_node_visibility, "
-                "target_node.title AS target_node_title "
-                "FROM cell_edges AS e INDEXED BY idx_cell_edges_source_relation_edge "
-                "JOIN cell_edge_revisions r "
-                "ON r.tenant_id = e.tenant_id AND r.edge_id = e.edge_id "
-                "AND r.revision_id = e.current_revision_id "
-                "JOIN cells source_node ON source_node.tenant_id = e.tenant_id "
-                "AND source_node.id = e.source_cell_id "
-                "JOIN cells target_node ON target_node.tenant_id = e.tenant_id "
-                "AND target_node.id = e.target_cell_id "
-                f"WHERE e.tenant_id = ? AND e.source_cell_id IN ({sources}) "
+                _EDGE_PROJECTION_COLUMNS
+                + "FROM cell_edges AS e INDEXED BY idx_cell_edges_source_relation_edge "
+                + _EDGE_AUTHORIZATION_JOINS
+                + f"WHERE e.tenant_id = ? AND e.source_cell_id IN ({sources}) "
                 f"AND e.relation IN ({relations}) "
                 f"{cursor_sql}"
                 f"AND {visibility_sql.format(alias='source_node')} AND ({source_scope_sql}) "
@@ -281,6 +305,7 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
                         relation_values=relation_values,
                         after_edge_id=after_edge_id,
                         limit=page_limit,
+                        use_fast_probe=len(edges) == request.limit,
                     )
                     if not rows:
                         break
@@ -299,15 +324,11 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
                         target_id = str(row["target_cell_id"])
                         if source_id not in node_cache and source_id not in node_payloads:
                             node_payloads[source_id] = self._authorized_edge_node_payload(
-                                row,
-                                endpoint="source",
-                                expected_cell_id=source_id,
+                                row, endpoint="source", expected_cell_id=source_id
                             )
                         if target_id not in node_cache and target_id not in node_payloads:
                             node_payloads[target_id] = self._authorized_edge_node_payload(
-                                row,
-                                endpoint="target",
-                                expected_cell_id=target_id,
+                                row, endpoint="target", expected_cell_id=target_id
                             )
                         edge_payloads.append(
                             {

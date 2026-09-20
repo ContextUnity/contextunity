@@ -22,7 +22,9 @@ from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.brain.storage.sqlite._schema_constants import SCHEMA_VERSION
 from contextunity.brain.storage.sqlite._schema_core_catalog import core_catalog_statements
 from contextunity.brain.storage.sqlite._schema_engrams import engram_catalog_statements
-from contextunity.brain.storage.sqlite._schema_graph_enrichment import graph_enrichment_statements
+from contextunity.brain.storage.sqlite._schema_graph_enrichment import (
+    pre_consolidation_graph_enrichment_statements,
+)
 from contextunity.brain.storage.sqlite._schema_runtime_catalog import runtime_catalog_statements
 
 
@@ -91,7 +93,7 @@ def _create_pre_consolidation_v1_database(path: Path) -> None:
         db.execute("PRAGMA foreign_keys = ON")
         for statement in (
             core_catalog_statements()
-            + graph_enrichment_statements()
+            + pre_consolidation_graph_enrichment_statements()
             + runtime_catalog_statements()
             + engram_catalog_statements()
         ):
@@ -117,6 +119,13 @@ async def test_sqlite_store_upgrades_exact_pre_consolidation_v1_before_validatin
         assert (
             db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'consolidation_runs'"
+            ).fetchone()
+            is None
+        )
+        assert (
+            db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'index' "
+                "AND name = 'idx_cell_edges_tenant_relation_edge_source'"
             ).fetchone()
             is None
         )

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from math import ceil
 from operator import methodcaller
 from pathlib import Path
 from time import perf_counter
@@ -14,6 +13,13 @@ import grpc
 import pytest
 from contextunity.brain.core.config import BrainConfig
 from contextunity.core import ContextToken, SearchScope, TokenBuilder
+from contextunity.core.cell_edges import (
+    CellEdgeReviewInput,
+    CellRelation,
+    CreateCellEdgeMutation,
+    CreateCellEdgesInput,
+)
+from contextunity.core.engrams import EngramRecord
 from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import is_object_dict
 from contextunity.router.cortex.compiler.types import CompilerEdgeSpec, CompilerNodeSpec, ProjectManifest
@@ -70,7 +76,7 @@ def _state(token: ContextToken, trace_id: str) -> GraphState:
     }
 
 
-async def _seed_engram(host: str, token: ContextToken) -> None:
+async def _seed_engram(host: str, token: ContextToken) -> EngramRecord:
     from contextunity.core.cell_source import (
         CellSourceCommand,
         CellSourceRecord,
@@ -90,7 +96,7 @@ async def _seed_engram(host: str, token: ContextToken) -> None:
                 expected_revision_id=None,
                 reactivate_deleted=False,
                 source=DocumentSourceRef(source_path="docs/composite-p95.md"),
-                scope_path=None,
+                scope_path="project.composite",
                 visibility="user",
                 normalization_profile=NormalizationProfile(profile_id="documentation-symbols", profile_version="1.0.0"),
                 records=(
@@ -101,29 +107,67 @@ async def _seed_engram(host: str, token: ContextToken) -> None:
                             source_path="docs/composite-p95.md", symbol="p95-anchor", doc_type="markdown"
                         ),
                     ),
+                    CellSourceRecord(
+                        record_key="composite-p95-edge",
+                        search_text="composite p95 edge",
+                        presentation=DocumentationPresentation(
+                            source_path="docs/composite-p95.md", symbol="p95-edge", doc_type="markdown"
+                        ),
+                    ),
                 ),
             )
         )
-        assert created.outcome == "created"
-        matches = await client.search_cells(
-            tenant_id="tenant-a", query_text="composite p95 anchor", scope=SearchScope(mode="tenant"), limit=1
+        assert (created.outcome, created.record_count) == ("created", 2)
+        primary = await client.search_cells(
+            tenant_id="tenant-a",
+            query_text="composite p95 anchor",
+            scope=SearchScope(mode="exact", path="project.composite"),
+            limit=1,
+            retrieval_strategy="keyword",
         )
-        cells = matches.require_applied()
-        assert len(cells) == 1
+        supporting = await client.search_cells(
+            tenant_id="tenant-a",
+            query_text="composite p95 edge",
+            scope=SearchScope(mode="exact", path="project.composite"),
+            limit=1,
+            retrieval_strategy="keyword",
+        )
+        [primary_cell] = primary.require_applied()
+        [supporting_cell] = supporting.require_applied()
+        edges = await client.create_cell_edges(
+            CreateCellEdgesInput(
+                tenant_id="tenant-a",
+                mutations=(
+                    CreateCellEdgeMutation(
+                        command_id=uuid4(),
+                        source_cell_id=UUID(primary_cell.id),
+                        target_cell_id=UUID(supporting_cell.id),
+                        relation=CellRelation.SUPPORTS,
+                        weight=0.8,
+                        evidence_refs=(),
+                        review=CellEdgeReviewInput(review_state="not_required"),
+                    ),
+                ),
+            )
+        )
+        assert edges.decision == "applied"
+        assert len(edges.items) == 1
         curated = await client.curate_engram(
             EngramCommand(
                 operation_id=uuid4(),
-                markdown="# Composite P95 Engram",
+                markdown="# Composite P95 Engram\n" * 80,
                 kind=EngramKind.RUNBOOK,
-                linked_cell_ids=(UUID(cells[0].id),),
-                evidence_refs=(EngramEvidenceUuidRef(kind="brain_cell", id=UUID(cells[0].id)),),
+                linked_cell_ids=(UUID(primary_cell.id),),
+                evidence_refs=(EngramEvidenceUuidRef(kind="brain_cell", id=UUID(primary_cell.id)),),
                 submitted_confidence=0.8,
             )
         )
         assert curated.eligibility.eligible is True
+        return curated
 
 
 @pytest.mark.asyncio
+@pytest.mark.slow
 async def test_router_composite_retrieval_p95_is_bounded_and_returns_engram_each_run(
     tmp_path: Path,
     brain_permission_config: BrainConfig,
@@ -133,6 +177,7 @@ async def test_router_composite_retrieval_p95_is_bounded_and_returns_engram_each
     """G3: twenty uncached real Router→Brain reads return data and meet p95 <=80 ms."""
     from contextunity.brain.core.config import reset_core_config as reset_brain_config
     from contextunity.brain.core.config import set_core_config as set_brain_config
+    from contextunity.brain.engrams.view import EngramViewPolicySettings, build_engram_view
     from contextunity.brain.service.brain_service import BrainService
     from contextunity.brain.service.interceptors import BrainPermissionInterceptor
     from contextunity.brain.storage.sqlite import SqliteBrainStore
@@ -166,6 +211,7 @@ async def test_router_composite_retrieval_p95_is_bounded_and_returns_engram_each
     config = brain_permission_config
     config.embeddings.provider, config.embeddings.dimension = "deterministic", 8
     config.engrams = config.engrams.model_copy(update={"enabled": True})
+    config.engram_view = config.engram_view.model_copy(update={"enabled": True})
     config.cell_edges = config.cell_edges.model_copy(update={"enabled": True})
     set_brain_config(config)
     storage = SqliteBrainStore(db_path=str(tmp_path / "composite-p95.sqlite3"), vector_dim=8)
@@ -245,12 +291,35 @@ async def test_router_composite_retrieval_p95_is_bounded_and_returns_engram_each
     monkeypatch.setenv("ROUTER_MEMORY_GRAPH_FIRST_RETRIEVAL_ENABLED", "true")
     try:
         await server.start()
-        await _seed_engram(f"127.0.0.1:{port}", writer_token)
+        curated = await _seed_engram(f"127.0.0.1:{port}", writer_token)
+        generated_view = build_engram_view(
+            curated,
+            EngramViewPolicySettings(
+                enabled=True,
+                max_index_bytes=65_536,
+                max_sections=16,
+                max_fidelity_delta=100,
+            ),
+        )
+        assert generated_view is not None
+        await storage.put_engram_view(tenant_id="tenant-a", parent=curated, view=generated_view)
+        view = await storage.get_engram_view(
+            tenant_id="tenant-a",
+            parent=curated,
+            engram_id=str(curated.engram_id),
+            expected_revision=curated.revision,
+            expected_source_hash=curated.source_hash,
+            expected_content_hash=curated.content_hash,
+        )
+        assert view is not None
+        assert view.codec_decision == "json"
         warmup, _, warmup_calls = await invoke(str(uuid4()), measure=False)
         assert is_object_dict(warmup)
         warmup_memory = warmup.get("memory")
         assert is_object_dict(warmup_memory)
-        assert warmup_memory.get("engram_markdown") == ["# Composite P95 Engram"]
+        warmup_markdown = warmup_memory.get("engram_markdown")
+        assert isinstance(warmup_markdown, list)
+        assert warmup_markdown and "# Composite P95 Engram" in warmup_markdown[0]
         _assert_composite_read_only(warmup_calls)
 
         samples_ms: list[float] = []
@@ -261,10 +330,12 @@ async def test_router_composite_retrieval_p95_is_bounded_and_returns_engram_each
             assert is_object_dict(update)
             memory = update.get("memory")
             assert is_object_dict(memory)
-            assert memory.get("engram_markdown") == ["# Composite P95 Engram"]
+            markdown = memory.get("engram_markdown")
+            assert isinstance(markdown, list)
+            assert markdown and "# Composite P95 Engram" in markdown[0]
             _assert_composite_read_only(calls)
 
-        p95_ms = sorted(samples_ms)[ceil(0.95 * len(samples_ms)) - 1]
+        p95_ms = sorted(samples_ms)[18]
         print(f"RAW_COMPOSITE_P95_MS samples={samples_ms!r} p95={p95_ms:.3f}")
         assert p95_ms <= 80.0
     finally:

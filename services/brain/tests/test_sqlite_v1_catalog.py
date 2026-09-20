@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import sqlite3
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
+from contextunity.brain.storage.sqlite._schema_graph_enrichment import (
+    graph_enrichment_statements,
+    pre_consolidation_graph_enrichment_statements,
+)
 from contextunity.brain.storage.sqlite.store import SqliteBrainStore
+
+# Freezes the released current catalog before the new traversal index.
+_PRE_CP5_CURRENT_CATALOG_SHA256 = "429608677c1c06e4502705153e16d88acd8de3deebce5e3d3e2b9fc7664b183e"
 
 
 def _database_snapshot(store: SqliteBrainStore) -> str:
@@ -22,6 +30,65 @@ def _database_bytes(path: Path) -> bytes:
 def _database_dump(path: Path) -> str:
     with sqlite3.connect(path) as db:
         return "\n".join(db.iterdump())
+
+
+def _durable_catalog(path: Path) -> tuple[tuple[str, str, str], ...]:
+    with sqlite3.connect(path) as db:
+        return tuple(
+            (str(kind), str(name), str(sql))
+            for kind, name, sql in db.execute(
+                "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL "
+                "AND type IN ('table', 'index', 'trigger', 'view') ORDER BY type, name"
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_dropping_current_traversal_index_restores_previous_catalog(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "current.sqlite3"
+    store = SqliteBrainStore(db_path=str(path), vector_dim=8)
+    await store.upsert_cell(
+        tenant_id="tenant-a",
+        cell_id="cell-a",
+        cell_kind="concept",
+        content="content",
+        source_type="test",
+        scope_path="tenant",
+    )
+    with store.get_sqlite_connection() as db:
+        metadata = tuple(
+            tuple(row) for row in db.execute("SELECT key, value FROM schema_meta ORDER BY key")
+        )
+        rows = tuple(tuple(row) for row in db.execute("SELECT * FROM cells ORDER BY tenant_id, id"))
+    current = _durable_catalog(path)
+    with sqlite3.connect(path) as db:
+        db.execute("DROP INDEX idx_cell_edges_tenant_relation_edge_source")
+    previous = _durable_catalog(path)
+    assert sha256(repr(previous).encode()).hexdigest() == _PRE_CP5_CURRENT_CATALOG_SHA256
+    assert previous == tuple(
+        row for row in current if row[1] != "idx_cell_edges_tenant_relation_edge_source"
+    )
+    with sqlite3.connect(path) as db:
+        assert (
+            tuple(
+                tuple(row) for row in db.execute("SELECT key, value FROM schema_meta ORDER BY key")
+            )
+            == metadata
+        )
+        assert (
+            tuple(tuple(row) for row in db.execute("SELECT * FROM cells ORDER BY tenant_id, id"))
+            == rows
+        )
+    assert all(
+        "idx_cell_edges_tenant_relation_edge_source" not in statement
+        for statement in pre_consolidation_graph_enrichment_statements()
+    )
+    assert any(
+        "idx_cell_edges_tenant_relation_edge_source" in statement
+        for statement in graph_enrichment_statements()
+    )
 
 
 @pytest.mark.parametrize(

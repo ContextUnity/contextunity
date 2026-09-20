@@ -12,6 +12,7 @@ from contextunity.core.cell_edges import (
     CreateCellEdgeMutation,
     CreateCellEdgesInput,
     TraverseCellGraphInput,
+    UuidCellEdgeEvidenceRef,
 )
 from contextunity.core.cell_source import (
     CellSourceCommand,
@@ -21,12 +22,16 @@ from contextunity.core.cell_source import (
     KnowledgeSourceRef,
     NormalizationProfile,
 )
-from contextunity.core.search_cells import SearchScope
+from contextunity.core.search_cells import CellVisibility, SearchScope
 
+import contextunity.brain.storage.sqlite._cell_edges_mutations as sqlite_cell_edges_mutations
 import contextunity.brain.storage.sqlite._cell_edges_traversal as sqlite_cell_edges_module
 from contextunity.brain.core.exceptions import BrainStorageError
 from contextunity.brain.search_cells import AuthorizedSearchScope
 from contextunity.brain.storage.sqlite.store import SqliteBrainStore
+
+_TENANT_VISIBILITY: CellVisibility = "tenant"
+_PRIVATE_VISIBILITY: CellVisibility = "private"
 
 
 @pytest.mark.asyncio
@@ -103,6 +108,86 @@ async def test_outgoing_limit_is_applied_after_sql_authorization_filters(tmp_pat
     assert len(traversal.edges) == 1
     assert traversal.edges[0].target_cell_id == allowed_target_id
     assert traversal.truncated is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("visibility", "user_id", "truncated"),
+    (
+        (_TENANT_VISIBILITY, None, True),
+        (_PRIVATE_VISIBILITY, "user-a", False),
+    ),
+)
+async def test_limit_probe_preserves_target_endpoint_policy(
+    tmp_path: Path,
+    visibility: CellVisibility,
+    user_id: str | None,
+    truncated: bool,
+) -> None:
+    store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
+    root_id, frontier_id, target_id = (uuid4() for _ in range(3))
+    for cell_id in (root_id, frontier_id):
+        await store.upsert_cell(
+            tenant_id="tenant-a",
+            cell_id=str(cell_id),
+            cell_kind="concept",
+            content="cell",
+            source_type="test",
+            scope_path="project.edges",
+        )
+    await store.upsert_cell(
+        tenant_id="tenant-a",
+        cell_id=str(target_id),
+        cell_kind="concept",
+        content="target",
+        source_type="test",
+        scope_path="project.edges",
+        visibility=visibility,
+        user_id=user_id,
+    )
+    created = await store.create_cell_edges(
+        tenant_id="tenant-a",
+        user_id="user-a",
+        request=CreateCellEdgesInput(
+            tenant_id="tenant-a",
+            mutations=tuple(
+                CreateCellEdgeMutation(
+                    command_id=uuid4(),
+                    source_cell_id=source_id,
+                    target_cell_id=target_id_,
+                    relation=CellRelation.SUPPORTS,
+                    weight=0.5,
+                    evidence_refs=(),
+                    review=CellEdgeReviewInput(review_state="not_required"),
+                )
+                for source_id, target_id_ in ((root_id, frontier_id), (frontier_id, target_id))
+            ),
+        ),
+    )
+    assert created.decision == "applied"
+    traversal = await store.traverse_cell_graph(
+        project_id=None,
+        authorized_scope=AuthorizedSearchScope(
+            tenant_id="tenant-a",
+            principal_id="reader",
+            user_id=None,
+            effective_permissions=("brain:read",),
+            scope=SearchScope(mode="tenant"),
+        ),
+        request=TraverseCellGraphInput(
+            tenant_id="tenant-a",
+            entrypoint_ids=(root_id,),
+            relations=(CellRelation.SUPPORTS,),
+            scope=SearchScope(mode="tenant"),
+            max_hops=2,
+            limit=1,
+        ),
+        allowed_relations=(CellRelation.SUPPORTS,),
+    )
+    assert [edge.source_cell_id for edge in traversal.edges] == [root_id]
+    assert [edge.target_cell_id for edge in traversal.edges] == [frontier_id]
+    assert {node.cell_id for node in traversal.nodes} == {root_id, frontier_id}
+    assert traversal.truncated is truncated
 
 
 @pytest.mark.asyncio
@@ -287,12 +372,30 @@ async def test_traversal_excludes_replaced_source_managed_target(tmp_path: Path)
         ).fetchone()
     assert source_cell is not None
     assert target_cell is not None
+    root_id = uuid4()
+    await store.upsert_cell(
+        tenant_id=tenant_id,
+        cell_id=str(root_id),
+        cell_kind="concept",
+        content="root",
+        source_type="manual",
+        scope_path="graph.currentness",
+    )
     created = await store.create_cell_edges(
         tenant_id=tenant_id,
         user_id=None,
         request=CreateCellEdgesInput(
             tenant_id=tenant_id,
             mutations=(
+                CreateCellEdgeMutation(
+                    command_id=uuid4(),
+                    source_cell_id=root_id,
+                    target_cell_id=UUID(str(source_cell["id"])),
+                    relation=CellRelation.SUPPORTS,
+                    weight=0.5,
+                    evidence_refs=(),
+                    review=CellEdgeReviewInput(review_state="not_required"),
+                ),
                 CreateCellEdgeMutation(
                     command_id=uuid4(),
                     source_cell_id=UUID(str(source_cell["id"])),
@@ -325,17 +428,24 @@ async def test_traversal_excludes_replaced_source_managed_target(tmp_path: Path)
         ),
         request=TraverseCellGraphInput(
             tenant_id=tenant_id,
-            entrypoint_ids=(UUID(str(source_cell["id"])),),
+            entrypoint_ids=(root_id,),
             relations=(CellRelation.SUPPORTS,),
             scope=SearchScope(mode="tenant"),
-            max_hops=1,
+            max_hops=2,
             limit=1,
         ),
         allowed_relations=(CellRelation.SUPPORTS,),
     )
 
     assert replaced.outcome == "replaced"
-    assert traversal.edges == ()
+    assert [(edge.source_cell_id, edge.target_cell_id) for edge in traversal.edges] == [
+        (root_id, UUID(str(source_cell["id"])))
+    ]
+    assert {node.cell_id for node in traversal.nodes} == {
+        root_id,
+        UUID(str(source_cell["id"])),
+    }
+    assert traversal.truncated is False
 
 
 @pytest.mark.asyncio
@@ -402,6 +512,7 @@ def test_existing_v1_file_gains_missing_traversal_indexes(tmp_path: Path) -> Non
     store = SqliteBrainStore(db_path=str(path), vector_dim=8)
     with store.get_sqlite_connection() as db:
         db.execute("DROP INDEX idx_cell_edges_source_relation_edge")
+        db.execute("DROP INDEX idx_cell_edges_tenant_relation_edge_source")
         db.execute("DROP INDEX idx_graph_enrichment_batch_cells_cell")
     reopened = SqliteBrainStore(db_path=str(path), vector_dim=8)
     with reopened.get_sqlite_connection() as db:
@@ -409,4 +520,118 @@ def test_existing_v1_file_gains_missing_traversal_indexes(tmp_path: Path) -> Non
             str(row[0]) for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'index'")
         }
     assert "idx_cell_edges_source_relation_edge" in names
+    assert "idx_cell_edges_tenant_relation_edge_source" in names
     assert "idx_graph_enrichment_batch_cells_cell" in names
+
+
+@pytest.mark.asyncio
+async def test_limit_probe_honors_non_null_cursor_and_candidate_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
+    source_id, evidence_id, *target_ids = (uuid4() for _ in range(6))
+    for cell_id in (source_id, target_ids[0], target_ids[1], target_ids[3]):
+        await store.upsert_cell(
+            tenant_id="tenant-a",
+            cell_id=str(cell_id),
+            cell_kind="concept",
+            content="visible",
+            source_type="test",
+            scope_path="project.edges",
+        )
+    await store.upsert_cell(
+        tenant_id="tenant-a",
+        cell_id=str(target_ids[2]),
+        cell_kind="concept",
+        content="private target",
+        source_type="test",
+        scope_path="project.edges",
+        visibility="private",
+        user_id="owner",
+    )
+    await store.upsert_cell(
+        tenant_id="tenant-a",
+        cell_id=str(evidence_id),
+        cell_kind="concept",
+        content="private",
+        source_type="test",
+        scope_path="project.edges",
+        visibility="private",
+        user_id="owner",
+    )
+    identifiers = iter(
+        (
+            UUID(int=1),
+            UUID(int=101),
+            UUID(int=2),
+            UUID(int=102),
+            UUID(int=3),
+            UUID(int=103),
+            UUID(int=4),
+            UUID(int=104),
+        )
+    )
+    monkeypatch.setattr(sqlite_cell_edges_mutations, "uuid4", lambda: next(identifiers))
+    created = await store.create_cell_edges(
+        tenant_id="tenant-a",
+        user_id="owner",
+        request=CreateCellEdgesInput(
+            tenant_id="tenant-a",
+            mutations=(
+                CreateCellEdgeMutation(
+                    command_id=uuid4(),
+                    source_cell_id=source_id,
+                    target_cell_id=target_ids[0],
+                    relation=CellRelation.SUPPORTS,
+                    weight=0.5,
+                    evidence_refs=(UuidCellEdgeEvidenceRef(kind="brain_cell", id=evidence_id),),
+                    review=CellEdgeReviewInput(review_state="not_required"),
+                ),
+                *tuple(
+                    CreateCellEdgeMutation(
+                        command_id=uuid4(),
+                        source_cell_id=source_id,
+                        target_cell_id=target_id,
+                        relation=CellRelation.SUPPORTS,
+                        weight=0.5,
+                        evidence_refs=(),
+                        review=CellEdgeReviewInput(review_state="not_required"),
+                    )
+                    for target_id in target_ids[1:]
+                ),
+            ),
+        ),
+    )
+    assert created.decision == "applied"
+    request = TraverseCellGraphInput(
+        tenant_id="tenant-a",
+        entrypoint_ids=(source_id,),
+        relations=(CellRelation.SUPPORTS,),
+        scope=SearchScope(mode="tenant"),
+        max_hops=1,
+        limit=1,
+    )
+    reader = AuthorizedSearchScope(
+        tenant_id="tenant-a",
+        principal_id="reader",
+        user_id=None,
+        effective_permissions=("brain:read",),
+        scope=SearchScope(mode="tenant"),
+    )
+    traversal = await store.traverse_cell_graph(
+        project_id=None,
+        authorized_scope=reader,
+        request=request,
+        allowed_relations=(CellRelation.SUPPORTS,),
+    )
+    assert [edge.edge_id for edge in traversal.edges] == [UUID(int=2)]
+    assert {node.cell_id for node in traversal.nodes} == {source_id, target_ids[1]}
+    assert traversal.truncated is True
+    monkeypatch.setattr(sqlite_cell_edges_module, "CELL_EDGE_MAX_TRAVERSAL_RESULTS", 2)
+    with pytest.raises(BrainStorageError, match="candidate budget"):
+        await store.traverse_cell_graph(
+            project_id=None,
+            authorized_scope=reader,
+            request=request,
+            allowed_relations=(CellRelation.SUPPORTS,),
+        )

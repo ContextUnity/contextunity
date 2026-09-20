@@ -9,7 +9,7 @@ from functools import lru_cache
 from ._schema_core_catalog import core_catalog_statements
 from ._schema_ddl import build_core_ddl
 from ._schema_engrams import engram_catalog_statements
-from ._schema_graph_enrichment import graph_enrichment_statements
+from ._schema_graph_enrichment import pre_consolidation_graph_enrichment_statements
 from ._schema_runtime_catalog import runtime_catalog_statements
 from ._schema_vector import build_vector_ddl
 
@@ -93,7 +93,7 @@ def _pre_consolidation_sqlite_catalog() -> tuple[tuple[str, str, str], ...]:
         reference.execute("PRAGMA foreign_keys = ON")
         for statement in (
             core_catalog_statements()
-            + graph_enrichment_statements()
+            + pre_consolidation_graph_enrichment_statements()
             + runtime_catalog_statements()
             + engram_catalog_statements()
         ):
