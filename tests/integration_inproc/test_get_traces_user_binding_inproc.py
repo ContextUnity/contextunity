@@ -15,9 +15,12 @@ from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import JsonDict
 
 if TYPE_CHECKING:
-    from integration_inproc.trace_terminal_harness import terminal_trace_with_artifact_user
+    from integration_inproc.trace_terminal_harness import (
+        terminal_trace,
+        terminal_trace_with_artifact_user,
+    )
 else:
-    from .trace_terminal_harness import terminal_trace_with_artifact_user
+    from .trace_terminal_harness import terminal_trace, terminal_trace_with_artifact_user
 
 pytestmark = pytest.mark.inproc
 
@@ -26,6 +29,7 @@ def _token(token_builder: TokenBuilder, tenant_id: str, user_id: str) -> Context
     return token_builder.mint_root(
         user_ctx={},
         permissions=("brain:read", "trace:read", "trace:write"),
+        project_binding=ProjectBound("test-project"),
         allowed_tenants=(tenant_id,),
         user_id=user_id,
         ttl_s=3600.0,
@@ -52,20 +56,25 @@ async def test_get_traces_owner_works_and_cross_user_denied(
     owner = BrainClient(host=brain_grpc_addr, token=_token(token_builder, tenant_id, "user-a"))
     foreign = BrainClient(host=brain_grpc_addr, token=_token(token_builder, tenant_id, "user-b"))
     try:
-        bound = await owner.log_trace(
+        bound_trace = terminal_trace(
             tenant_id=tenant_id,
+            user_id="user-a",
+            status="succeeded",
             agent_id="owner-agent",
             session_id="sess-1",
-            user_id="user-a",
             graph_name="owner-graph",
         )
-        await foreign.log_trace(
+        bound = get_str(await owner.finalize_execution_trace(terminal_trace=bound_trace), "trace_id")
+        assert bound
+        foreign_trace = terminal_trace(
             tenant_id=tenant_id,
+            user_id="user-b",
+            status="succeeded",
             agent_id="other-agent",
             session_id="sess-1",
-            user_id="user-b",
             graph_name="other-graph",
         )
+        await foreign.finalize_execution_trace(terminal_trace=foreign_trace)
 
         owned = await owner.get_traces(tenant_id=tenant_id, user_id="user-a", session_id="sess-1", limit=20)
         assert [get_str(row, "id") for row in owned] == [bound]

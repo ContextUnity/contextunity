@@ -10,11 +10,13 @@ import pytest
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.core.config import reset_core_config
 from contextunity.core.config.models import SharedSecurityConfig
+from contextunity.core.narrowing import as_str
 from contextunity.core.operator_auth import mint_local_operator_token
 from contextunity.core.sdk.types import USER_PROMPT_REDACTED_PREVIEW
 from contextunity.core.signing import reset_signing_backend
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from starlette.testclient import TestClient
+from support.trace_fixtures import canonical_terminal_trace, redigest_terminal_trace
 
 from contextunity.forge.app import app
 from contextunity.forge.auth.session_store import reset_forge_session_store
@@ -102,30 +104,30 @@ async def test_trace_detail(
     from support.sqlite_admin_client import SqliteAdminStorageClient
 
     storage = SqliteBrainStore(db_path=str(tmp_path / "trace-detail.sqlite3"), vector_dim=8)
-    trace_id = await storage.log_trace(
+    terminal = canonical_terminal_trace(
         tenant_id="dashboard",
         agent_id="router:dispatcher",
         graph_name="dashboard-trace",
-        timing_ms=42_000,
-        token_usage={"input_tokens": 1_000, "output_tokens": 500},
-        metadata={
-            "model_key": "anthropic/claude-4.5-sonnet",
-            "steps": [
-                {
-                    "is_group": True,
-                    "node": "dispatcher <primary>",
-                    "children": [
-                        {
-                            "type": "assistant",
-                            "tool": "anthropic/claude-4.5-sonnet",
-                            "tokens_in": 1_000,
-                            "tokens_out": 500,
-                        }
-                    ],
-                }
-            ],
-        },
+        user_id="dashboard-user",
     )
+    terminal["duration_ms"] = 42_000
+    terminal["usage"] = {"input_tokens": 1_000, "output_tokens": 500, "cost_micros": 0}
+    terminal["steps"] = [
+        {
+            "sequence": 0,
+            "attempt_id": "11111111-1111-4111-8111-111111111111",
+            "kind": "node",
+            "name": "dispatcher-primary",
+            "status": "succeeded",
+            "duration_ms": 1,
+            "usage": {"input_tokens": 1_000, "output_tokens": 500, "cost_micros": 0},
+        }
+    ]
+    control = terminal["control_evidence"]
+    assert isinstance(control, dict)
+    control["node_attempts"] = 1
+    redigest_terminal_trace(terminal)
+    trace_id = (await storage.finalize_execution_trace(terminal_trace=terminal))["trace_id"]
     admin_client = SqliteAdminStorageClient(storage)
     monkeypatch.setattr(
         "contextunity.forge.data.brain_admin_client.BrainAdminClient",
@@ -137,9 +139,7 @@ async def test_trace_detail(
     assert f"trace_id:{trace_id}" in resp.text
     assert "Graph Journey" in resp.text
     assert "1 steps" in resp.text
-    assert "dispatcher &lt;primary&gt;" in resp.text
-    assert 'data-step-tool="anthropic/claude-4.5-sonnet"' in resp.text
-    assert "No tool calls recorded" not in resp.text
+    assert "dispatcher-primary" in resp.text
     assert 'href="http://testserver/traces/"' in resp.text
     assert "Related DebugCases" in resp.text
     assert f"tenant_id=dashboard&trace_id={trace_id}" in unescape(resp.text)
@@ -187,14 +187,18 @@ async def test_trace_search_paginates_brain_total_with_scoped_navigation(
                     {
                         "id": f"trace-{offset}-a",
                         "tenant_id": "acme",
+                        "trace_schema_version": "contextunity.execution-trace/v1",
                         "agent_id": "router:dispatcher",
                         "graph_name": "pagination",
+                        "token_usage": {"input_tokens": 0, "output_tokens": 0, "cost_micros": 0},
                     },
                     {
                         "id": f"trace-{offset}-b",
                         "tenant_id": "acme",
+                        "trace_schema_version": "contextunity.execution-trace/v1",
                         "agent_id": "worker:dispatcher",
                         "graph_name": "pagination",
+                        "token_usage": {"input_tokens": 0, "output_tokens": 0, "cost_micros": 0},
                     },
                 ],
                 "total": 401,
@@ -241,29 +245,52 @@ async def test_trace_search_asgi_renders_tenant_scoped_canonical_sqlite_row(
     from support.sqlite_admin_client import SqliteAdminStorageClient
 
     storage = SqliteBrainStore(db_path=str(tmp_path / "trace-list.sqlite3"), vector_dim=8)
-    matched_trace_id = await storage.log_trace(
+    matched = canonical_terminal_trace(
         tenant_id="acme",
         agent_id="router:dispatcher",
         graph_name="rag",
         user_id="operator-1",
         session_id="session-1",
-        timing_ms=4_200,
-        token_usage={"input_tokens": 11, "output_tokens": 7},
     )
-    other_tenant_trace_id = await storage.log_trace(
+    matched["usage"] = {"input_tokens": 11, "output_tokens": 7, "cost_micros": 0}
+    matched["steps"] = [
+        {
+            "sequence": 0,
+            "attempt_id": "11111111-1111-4111-8111-111111111111",
+            "kind": "node",
+            "name": "rag",
+            "status": "succeeded",
+            "duration_ms": 0,
+            "usage": {"input_tokens": 11, "output_tokens": 7, "cost_micros": 0},
+        }
+    ]
+    redigest_terminal_trace(matched)
+    matched_trace_id = as_str(
+        (await storage.finalize_execution_trace(terminal_trace=matched))["trace_id"]
+    )
+    assert matched_trace_id
+    other_tenant = canonical_terminal_trace(
         tenant_id="other",
         agent_id="router:dispatcher",
         graph_name="rag",
         user_id="operator-1",
         session_id="session-1",
     )
-    other_filter_trace_id = await storage.log_trace(
+    other_tenant_trace_id = as_str(
+        (await storage.finalize_execution_trace(terminal_trace=other_tenant))["trace_id"]
+    )
+    assert other_tenant_trace_id
+    other_filter = canonical_terminal_trace(
         tenant_id="acme",
         agent_id="worker:dispatcher",
         graph_name="other",
         user_id="operator-2",
         session_id="session-2",
     )
+    other_filter_trace_id = as_str(
+        (await storage.finalize_execution_trace(terminal_trace=other_filter))["trace_id"]
+    )
+    assert other_filter_trace_id
     admin_client = SqliteAdminStorageClient(storage)
     monkeypatch.setattr(
         "contextunity.forge.data.brain_admin_client.BrainAdminClient",
@@ -325,7 +352,7 @@ async def test_execution_trace_detail_html_redacts_untrusted_prompt_content(
         "id": "trace-v6",
         "tenant_id": "dashboard",
         "project_id": "project-1",
-        "trace_schema_version": "contextunity.execution-trace/v6",
+        "trace_schema_version": "contextunity.execution-trace/v1",
         "agent_id": "router:planner",
         "graph_name": "project:project-1:planner",
         "timing_ms": 40,
@@ -441,7 +468,7 @@ async def test_trace_detail_asgi_shows_only_router_authorized_system_prompt(
         "id": f"trace-router-owner-{scenario}",
         "tenant_id": tenant_id,
         "project_id": project_id,
-        "trace_schema_version": "contextunity.execution-trace/v6",
+        "trace_schema_version": "contextunity.execution-trace/v1",
         "agent_id": "router:planner",
         "graph_name": "project:project-1:planner",
         "timing_ms": 40,

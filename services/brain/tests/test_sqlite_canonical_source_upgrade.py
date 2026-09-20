@@ -6,10 +6,15 @@ import hashlib
 import sqlite3
 import struct
 from pathlib import Path
+from uuid import UUID
 
 import pytest
+from contextunity.core.narrowing import as_json_dict
+from contextunity.core.sdk.execution_trace import terminal_trace_digest
+from services.brain.tests._payload_terminal_fixtures import terminal_trace_wire
 
 from contextunity.brain.core.exceptions import BrainCellDataContractError
+from contextunity.brain.storage.execution_trace_v1_migration import convert_historic_execution_trace
 from contextunity.brain.storage.sqlite._schema_catalog_validation import (
     sqlite_v1_catalog_is_canonical,
 )
@@ -29,7 +34,7 @@ def _create_source_catalog(path: Path) -> None:
         db.executemany(
             "INSERT INTO schema_meta(key,value) VALUES (?,?)",
             [
-                ("schema_version", "19"),
+                ("schema_version", "20"),
                 ("brain_schema_baseline", "v1"),
                 ("canonical_document_clean_start", "v1"),
             ],
@@ -173,3 +178,48 @@ def test_failed_cell_validation_rolls_back_entire_source_catalog_upgrade(tmp_pat
         SqliteBrainStore(db_path=str(path), vector_dim=8)
 
     assert path.read_bytes() == before
+
+
+def test_postgres_uuid_historic_trace_conversion_preserves_canonical_identity_and_digest() -> None:
+    """PostgreSQL UUID mappings convert before any migration table mutation."""
+    terminal = terminal_trace_wire()
+    trace_id = UUID(str(terminal["trace_id"]))
+    graph_run_id = UUID(str(terminal["graph_run_id"]))
+    row: dict[str, object] = {
+        "id": trace_id,
+        "tenant_id": terminal["tenant_id"],
+        "agent_id": terminal["agent_id"],
+        "session_id": terminal.get("session_id"),
+        "user_id": terminal.get("user_id"),
+        "graph_name": terminal["graph_name"],
+        "trace_schema_version": "contextunity.execution-trace/v8",
+        "graph_run_id": graph_run_id,
+        "terminal_status": terminal["terminal_status"],
+        "terminal_reason": "completed",
+        "timing_ms": terminal["duration_ms"],
+        "token_usage": terminal["usage"],
+        "security_flags": {"codes": terminal.get("security_flags", [])},
+        "metadata": {"project_id": terminal["project_id"]},
+        "provenance": terminal.get("provenance", []),
+        "prompt_evidence": terminal.get("prompt_evidence", []),
+        "steps": terminal["steps"],
+        "control_evidence": terminal["control_evidence"],
+        "final_verdict": {},
+    }
+
+    converted = convert_historic_execution_trace(row)
+
+    assert converted["trace_id"] == str(trace_id)
+    assert converted["tenant_id"] == terminal["tenant_id"]
+    assert converted["graph_run_id"] == str(graph_run_id)
+    assert converted["terminal_reason"] == "verified_success"
+    control = as_json_dict(converted["control_evidence"])
+    terminal_control = as_json_dict(terminal["control_evidence"])
+    assert control["node_attempts"] == terminal_control["node_attempts"]
+    assert control["contribution_refs"] == []
+    assert control["brain_reads"] == []
+    assert converted["digest"] == terminal_trace_digest(converted)
+
+    row["graph_run_id"] = object()
+    with pytest.raises(ValueError, match="graph_run_id"):
+        convert_historic_execution_trace(row)

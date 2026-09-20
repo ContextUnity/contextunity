@@ -44,66 +44,6 @@ else:
 class TraceMixin(_MixinBase):
     """Mixin with agent trace operations via gRPC."""
 
-    async def log_trace(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        session_id: str | None = None,
-        user_id: str | None = None,
-        graph_name: str | None = None,
-        tool_calls: list[ContextUnitPayload] | None = None,
-        token_usage: JsonDict | None = None,
-        timing_ms: int | None = None,
-        security_flags: JsonDict | None = None,
-        metadata: JsonDict | None = None,
-        provenance: list[str] | None = None,
-    ) -> str:
-        """Log an agent execution trace.
-
-        Args:
-            tenant_id: Tenant identifier for isolation.
-            agent_id: Agent that produced the trace.
-            session_id: Optional session identifier.
-            user_id: Optional user identifier.
-            graph_name: Which graph was executed.
-            tool_calls: List of tool call records.
-            token_usage: LLM token usage breakdown.
-            timing_ms: Total wall-clock time in ms.
-            security_flags: Shield/security audit flags.
-            metadata: Additional metadata.
-            provenance: Data-journey labels (e.g. ["contextmed:chat", "tool:execute_sql"]).
-
-        Returns:
-            The ID of the stored trace.
-        """
-        # Provenance: use caller-provided chain as-is (don't add SDK transport labels)
-        full_provenance = list(provenance or [])
-
-        unit = ContextUnit(
-            payload={
-                "tenant_id": tenant_id,
-                "agent_id": agent_id,
-                "session_id": session_id or "",
-                "user_id": user_id,
-                "graph_name": graph_name or "",
-                "tool_calls": tool_calls or [],
-                "token_usage": token_usage or {},
-                "timing_ms": timing_ms or 0,
-                "security_flags": security_flags or {},
-                "metadata": metadata or {},
-                "provenance": full_provenance,
-            },
-            provenance=full_provenance,
-        )
-
-        req = unit.to_protobuf(self._cu_pb2)
-        grpc_metadata = self._get_metadata()
-        with wrap_client_error("Brain", "LogTrace"):
-            response_pb = await self._stub.LogTrace(req, metadata=grpc_metadata)
-        result = ContextUnit.from_protobuf(response_pb)
-        return get_str(result.payload, "id", str(result.unit_id))
-
     async def finalize_execution_trace(
         self,
         *,

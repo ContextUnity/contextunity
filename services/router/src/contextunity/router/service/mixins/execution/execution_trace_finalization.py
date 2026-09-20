@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from contextunity.core.sdk.execution_trace import terminal_trace_with_digest
+from contextunity.core.sdk.execution_trace import (
+    TERMINAL_TRACE_SCHEMA_V1,
+    terminal_trace_with_digest,
+    validate_terminal_trace_content,
+)
 from contextunity.core.sdk.responses import TraceFinalizationReceipt
 from contextunity.core.sdk.types import (
     AgenticGuidanceDescriptorWire,
@@ -222,26 +226,6 @@ def terminal_trace_wire(
                 raise ValueError("prompt evidence version is missing")
             item["prompt_version"] = prompt_version
         prompts.append(item)
-    content: TerminalTraceContentWire = {
-        "schema_version": "contextunity.execution-trace/v8",
-        "trace_id": str(identity.trace_id),
-        "graph_run_id": str(identity.run_id),
-        "tenant_id": identity.tenant_id,
-        "agent_id": agent_id,
-        "session_id": session_id,
-        "user_id": user_id,
-        "project_id": identity.project_id,
-        "graph_name": identity.graph_id,
-        "source_scope_path": identity.source_scope_path,
-        "terminal_status": snapshot.terminal_status,
-        "terminal_reason": snapshot.terminal_reason.value,
-        "duration_ms": snapshot.duration_ms,
-        "steps": steps,
-        "usage": _usage_wire(snapshot.usage),
-        "prompt_evidence": prompts,
-        "provenance": list(snapshot.provenance),
-        "security_flags": list(snapshot.security_flags),
-    }
     control = snapshot.control_evidence
     effect_receipts: list[ToolEffectReceiptWire] = []
     for receipt in control.effect_receipts:
@@ -309,7 +293,27 @@ def terminal_trace_wire(
         "chronos_decisions": chronos_decisions,
         "brain_reads": brain_reads,
     }
-    content["control_evidence"] = control_evidence
+    content: TerminalTraceContentWire = {
+        "schema_version": TERMINAL_TRACE_SCHEMA_V1,
+        "trace_id": str(identity.trace_id),
+        "graph_run_id": str(identity.run_id),
+        "tenant_id": identity.tenant_id,
+        "agent_id": agent_id,
+        "session_id": session_id,
+        "user_id": user_id,
+        "project_id": identity.project_id,
+        "graph_name": identity.graph_id,
+        "source_scope_path": identity.source_scope_path,
+        "terminal_status": snapshot.terminal_status,
+        "terminal_reason": snapshot.terminal_reason.value,
+        "duration_ms": snapshot.duration_ms,
+        "steps": steps,
+        "usage": _usage_wire(snapshot.usage),
+        "prompt_evidence": prompts,
+        "provenance": list(snapshot.provenance),
+        "security_flags": list(snapshot.security_flags),
+        "control_evidence": control_evidence,
+    }
     verdict = snapshot.final_verdict
     if verdict is not None:
         final_wire: FinalVerdictWire = {
@@ -367,6 +371,7 @@ class BrainExecutionTraceFinalizer:
             session_id=session_id,
             user_id=user_id,
         )
+        _ = validate_terminal_trace_content(wire)
         brain = get_brain_trace_client(snapshot.identity.tenant_id)
         return await brain.finalize_execution_trace(terminal_trace=wire)
 

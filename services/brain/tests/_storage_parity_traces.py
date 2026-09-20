@@ -12,7 +12,7 @@ from services.brain.tests._storage_parity_support import (
     SqliteBrainStore,
     _redigest,
     _terminal_trace,
-    _v7_graph_first_terminal_trace,
+    _v1_graph_first_terminal_trace,
 )
 
 from contextunity.brain.core.exceptions import BrainValidationError
@@ -41,51 +41,51 @@ def _brain_reads(trace: JsonDict) -> list[JsonValue]:
 
 
 class TracesParityMixin:
-    """Traces: log → get with filters."""
+    """Terminal v1 finalization and tenant-bound read parity cases."""
 
-    def test_log_and_get(self, sqlite_store: SqliteBrainStore, run: AsyncRunner) -> None:
-        trace_id = run(
-            sqlite_store.log_trace(
-                tenant_id=TENANT,
-                agent_id="gardener",
-                session_id="sess-1",
-                user_id=OWNER,
-                graph_name="product_writer",
-                tool_calls=[{"name": "search", "args": {}}],
-                token_usage={"prompt": 100, "completion": 50},
-                timing_ms=1200,
-                metadata={"model": "gpt-4"},
-            )
+    def test_finalize_and_get(self, sqlite_store: SqliteBrainStore, run: AsyncRunner) -> None:
+        terminal = _terminal_trace(
+            agent_id="gardener",
+            session_id="sess-1",
+            user_id=OWNER,
+            graph_name="product_writer",
         )
+        receipt = run(sqlite_store.finalize_execution_trace(terminal_trace=terminal))
 
-        assert isinstance(trace_id, str)
-        assert len(trace_id) == 36  # UUID
-
+        assert receipt["trace_id"] == terminal["trace_id"]
         traces = run(sqlite_store.get_traces(tenant_id=TENANT, user_id=OWNER))
-        assert len(traces) >= 1
-        t = traces[0]
-        assert t["agent_id"] == "gardener"
-        assert t["graph_name"] == "product_writer"
-        assert t["tool_calls"] == [{"name": "search", "args": {}}]
+        assert len(traces) == 1
+        assert traces[0]["agent_id"] == "gardener"
+        assert traces[0]["graph_name"] == "product_writer"
+        assert traces[0]["tool_calls"] == []
 
     def test_filter_by_agent(self, sqlite_store: SqliteBrainStore, run: AsyncRunner) -> None:
-        run(sqlite_store.log_trace(tenant_id=TENANT, agent_id="agent-a", user_id=OWNER))
-        run(sqlite_store.log_trace(tenant_id=TENANT, agent_id="agent-b", user_id=OWNER))
-
+        for agent_id in ("agent-a", "agent-b"):
+            _ = run(
+                sqlite_store.finalize_execution_trace(
+                    terminal_trace=_terminal_trace(agent_id=agent_id, user_id=OWNER)
+                )
+            )
         traces = run(sqlite_store.get_traces(tenant_id=TENANT, user_id=OWNER, agent_id="agent-a"))
-        assert all(t["agent_id"] == "agent-a" for t in traces)
+        assert [trace["agent_id"] for trace in traces] == ["agent-a"]
 
     def test_filter_by_session(self, sqlite_store: SqliteBrainStore, run: AsyncRunner) -> None:
-        run(sqlite_store.log_trace(tenant_id=TENANT, agent_id="x", session_id="s1", user_id=OWNER))
-        run(sqlite_store.log_trace(tenant_id=TENANT, agent_id="x", session_id="s2", user_id=OWNER))
-
+        for session_id in ("s1", "s2"):
+            _ = run(
+                sqlite_store.finalize_execution_trace(
+                    terminal_trace=_terminal_trace(session_id=session_id, user_id=OWNER)
+                )
+            )
         traces = run(sqlite_store.get_traces(tenant_id=TENANT, user_id=OWNER, session_id="s1"))
-        assert all(t["session_id"] == "s1" for t in traces)
+        assert [trace["session_id"] for trace in traces] == ["s1"]
 
     def test_tenant_isolation(self, sqlite_store: SqliteBrainStore, run: AsyncRunner) -> None:
-        run(sqlite_store.log_trace(tenant_id=TENANT, agent_id="secret", user_id=OWNER))
-        traces = run(sqlite_store.get_traces(tenant_id=OTHER_TENANT, user_id=OWNER))
-        assert traces == []
+        _ = run(
+            sqlite_store.finalize_execution_trace(
+                terminal_trace=_terminal_trace(tenant_id=TENANT, agent_id="secret", user_id=OWNER)
+            )
+        )
+        assert run(sqlite_store.get_traces(tenant_id=OTHER_TENANT, user_id=OWNER)) == []
 
     def test_terminal_finalization_receipt_is_durable_and_idempotent(
         self, sqlite_store: SqliteBrainStore, run: AsyncRunner
@@ -104,18 +104,14 @@ class TracesParityMixin:
         rows = run(sqlite_store.get_traces(tenant_id=TENANT, user_id=OWNER))
         assert len(rows) == 1
         assert rows[0]["id"] == terminal["trace_id"]
-        assert rows[0]["trace_schema_version"] == "contextunity.execution-trace/v2"
+        assert rows[0]["trace_schema_version"] == "contextunity.execution-trace/v1"
         assert rows[0]["control_evidence"] == terminal["control_evidence"]
 
-    def test_v7_detail_readback_is_strict_and_detects_omitted_evidence(
+    def test_v1_detail_readback_is_strict_and_detects_omitted_evidence(
         self, sqlite_store: SqliteBrainStore, run: AsyncRunner
     ) -> None:
-        """Admin detail returns only v7's closed graph-first evidence.
-
-        Mutation detected: removing the persisted control evidence turns the
-        required graph-first readback empty.
-        """
-        terminal = _v7_graph_first_terminal_trace()
+        """Admin detail returns only v1's closed graph-first evidence."""
+        terminal = _v1_graph_first_terminal_trace()
         _ = run(sqlite_store.finalize_execution_trace(terminal_trace=terminal))
         admin_ops = SqliteAdminOps(sqlite_store)
 
@@ -138,11 +134,11 @@ class TracesParityMixin:
         assert len(session_rows) == 1
         assert "control_evidence" not in session_rows[0]
 
-        legacy = _terminal_trace()
-        _ = run(sqlite_store.finalize_execution_trace(terminal_trace=legacy))
-        legacy_detail = admin_ops.get_trace_details(_trace_id(legacy), tenant_id=TENANT)
-        assert legacy_detail is not None
-        assert "control_evidence" not in legacy_detail
+        empty = _terminal_trace()
+        _ = run(sqlite_store.finalize_execution_trace(terminal_trace=empty))
+        empty_detail = admin_ops.get_trace_details(_trace_id(empty), tenant_id=TENANT)
+        assert empty_detail is not None
+        assert empty_detail["control_evidence"] == {"brain_reads": []}
 
         with sqlite_store.get_sqlite_connection() as db:
             _ = db.execute(
@@ -174,6 +170,7 @@ class TracesParityMixin:
         row = run(sqlite_store.get_traces(tenant_id=TENANT, user_id=OWNER))[0]
         assert row["metadata"] == {
             "project_id": "project-a",
+            "source_scope_path": terminal["source_scope_path"],
             "registration_hash": None,
             "plan_id": "plan-2",
             "plan_revision": 2,
@@ -252,17 +249,11 @@ class TracesParityMixin:
     def test_get_traces_blank_mismatched_and_unbound_fail_closed(
         self, sqlite_store: SqliteBrainStore, run: AsyncRunner
     ) -> None:
-        bound = run(
-            sqlite_store.log_trace(
-                tenant_id=TENANT, agent_id="bound", session_id="s1", user_id=OWNER
-            )
-        )
-        unbound = run(sqlite_store.log_trace(tenant_id=TENANT, agent_id="unbound", session_id="s1"))
-        other = run(
-            sqlite_store.log_trace(
-                tenant_id=TENANT, agent_id="other", session_id="s1", user_id=OTHER_USER
-            )
-        )
+        bound = _terminal_trace(agent_id="bound", session_id="s1", user_id=OWNER)
+        unbound = _terminal_trace(agent_id="unbound", session_id="s1", user_id=None)
+        other = _terminal_trace(agent_id="other", session_id="s1", user_id=OTHER_USER)
+        for terminal in (bound, unbound, other):
+            _ = run(sqlite_store.finalize_execution_trace(terminal_trace=terminal))
 
         with pytest.raises(BrainValidationError, match="user binding denied"):
             run(sqlite_store.get_traces(tenant_id=TENANT, user_id=""))
@@ -271,9 +262,9 @@ class TracesParityMixin:
 
         owner_rows = run(sqlite_store.get_traces(tenant_id=TENANT, user_id=OWNER, session_id="s1"))
         other_rows = run(sqlite_store.get_traces(tenant_id=TENANT, user_id=OTHER_USER, limit=20))
-        assert [row["id"] for row in owner_rows] == [bound]
-        assert [row["id"] for row in other_rows] == [other]
-        assert unbound not in {str(row["id"]) for row in owner_rows + other_rows}
+        assert [row["id"] for row in owner_rows] == [bound["trace_id"]]
+        assert [row["id"] for row in other_rows] == [other["trace_id"]]
+        assert unbound["trace_id"] not in {str(row["id"]) for row in owner_rows + other_rows}
 
     def test_get_traces_payload_rejects_unbounded_limits(
         self, sqlite_store: SqliteBrainStore, run: AsyncRunner

@@ -96,43 +96,6 @@ class LifecycleStorageProtocol(Protocol):
     # ── Traces ────────────────────────────────────────────────────
     # Handler: TraceHandlersMixin
 
-    async def log_trace(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        session_id: str | None = None,
-        user_id: str | None = None,
-        graph_name: str | None = None,
-        tool_calls: list[JsonDict] | None = None,
-        token_usage: JsonDict | None = None,
-        timing_ms: int | None = None,
-        security_flags: JsonDict | None = None,
-        metadata: JsonDict | None = None,
-        provenance: list[str] | None = None,
-    ) -> str:
-        """Log an execution trace for observability, audit, or billing.
-
-        Captures execution path details, tool usage, model latency, and token metrics.
-
-        Args:
-            tenant_id: The tenant partition ID.
-            agent_id: Identifier of the invoking agent.
-            session_id: Optional session run ID linking multiple traces.
-            user_id: Optional ID of the end-user triggering the request.
-            graph_name: Name of the active LangGraph/state machine.
-            tool_calls: List of structured tool calls performed.
-            token_usage: Model-specific token usage dictionary.
-            timing_ms: Total operation execution time in milliseconds.
-            security_flags: Shield compliance flags or sanitization markers.
-            metadata: General execution context metadata.
-            provenance: Data source lineage or document references.
-
-        Returns:
-            The generated unique trace identifier.
-        """
-        ...
-
     async def finalize_execution_trace(self, *, terminal_trace: JsonDict) -> JsonDict:
         """Create or deduplicate one canonical terminal execution trace."""
         ...

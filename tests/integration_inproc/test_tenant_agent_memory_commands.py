@@ -21,6 +21,7 @@ from uuid import UUID, uuid4
 
 import grpc
 import pytest
+from contextunity.core.sdk.payload import get_str
 from typer.testing import CliRunner
 
 runner = CliRunner()
@@ -385,26 +386,29 @@ class TestDebugCommands:
         bearer = _scoped_bearer(
             permissions=("trace:read", "trace:write", "admin:read"),
             allowed_tenants=("cli-platform",),
+            project_id="test-project",
         )
 
         async def _seed() -> tuple[str, str]:
+            from tests.integration_inproc.trace_terminal_harness import terminal_trace
+
             client = CLIClient(
                 tenant="cli-platform",
                 url=brain_grpc_addr,
                 token=bearer,
             ).brain()
             try:
-                stored_trace_id = await client.log_trace(
-                    tenant_id="cli-platform",
-                    agent_id="debug-cli",
-                    session_id="debug-cli-session",
-                    graph_name="debug-cli-graph",
-                    tool_calls=[{"arguments": "must-not-render"}],
-                    security_flags={"private": "must-not-render"},
-                    metadata={"secret": "must-not-render"},
-                    timing_ms=7,
+                stored = await client.finalize_execution_trace(
+                    terminal_trace=terminal_trace(
+                        tenant_id="cli-platform",
+                        user_id="debug-user",
+                        status="succeeded",
+                        agent_id="debug-cli",
+                        session_id="debug-cli-session",
+                        graph_name="debug-cli-graph",
+                    )
                 )
-                trace_id = UUID(stored_trace_id)
+                trace_id = UUID(get_str(stored, "trace_id"))
                 case = await client.report_fault_occurrence(
                     FaultOccurrence(
                         occurrence_id=uuid4(),

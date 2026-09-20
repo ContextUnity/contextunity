@@ -1,12 +1,11 @@
-"""Authoritative v8 terminal project-root scope coverage."""
+"""Authoritative v1 terminal project-root scope coverage."""
 
 from __future__ import annotations
 
-import hashlib
-import json
 from pathlib import Path
 
 import pytest
+from contextunity.core.sdk.execution_trace import terminal_trace_digest
 from contextunity.core.search_cells import terminal_project_scope_path
 from contextunity.core.types import JsonDict, is_json_dict
 from pydantic import ValidationError
@@ -20,10 +19,10 @@ from contextunity.brain.payloads import LogTracePayload
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
 
-def _v8_trace() -> JsonDict:
-    """Build the smallest v8 terminal wire with server-derivable scope."""
+def _v1_trace() -> JsonDict:
+    """Build the smallest v1 terminal wire with server-derivable scope."""
     trace = terminal_trace_wire()
-    trace["schema_version"] = "contextunity.execution-trace/v8"
+    trace["schema_version"] = "contextunity.execution-trace/v1"
     trace["source_scope_path"] = terminal_project_scope_path(
         tenant_id="tenant-a",
         project_id="project-a",
@@ -33,18 +32,12 @@ def _v8_trace() -> JsonDict:
 
 
 def _redigest(trace: JsonDict) -> None:
-    material = dict(trace)
-    del material["digest"]
-    trace["digest"] = hashlib.sha256(
-        json.dumps(material, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
-            "utf-8"
-        )
-    ).hexdigest()
+    trace["digest"] = terminal_trace_digest(trace)
 
 
-def test_v8_requires_exact_server_derivable_project_root() -> None:
-    """A terminal v8 scope cannot be omitted, widened, or caller-selected."""
-    trace = _v8_trace()
+def test_v1_requires_exact_server_derivable_project_root() -> None:
+    """A terminal v1 scope cannot be omitted, widened, or caller-selected."""
+    trace = _v1_trace()
 
     terminal = LogTracePayload.model_validate({"terminal_trace": trace}).terminal_trace
 
@@ -56,16 +49,16 @@ def test_v8_requires_exact_server_derivable_project_root() -> None:
             del invalid["source_scope_path"]
         else:
             invalid["source_scope_path"] = invalid_scope
-        with pytest.raises(ValidationError, match="terminal source scope"):
+        with pytest.raises(ValidationError, match="source_scope_path|terminal source scope"):
             LogTracePayload.model_validate({"terminal_trace": invalid})
 
 
 @pytest.mark.asyncio
-async def test_v8_storage_recomputes_and_persists_authoritative_scope(tmp_path: Path) -> None:
-    """SQLite direct storage keeps only the recomputed v8 project root."""
-    trace = _v8_trace()
+async def test_v1_storage_recomputes_and_persists_authoritative_scope(tmp_path: Path) -> None:
+    """SQLite direct storage keeps only the recomputed v1 project root."""
+    trace = _v1_trace()
     _redigest(trace)
-    store = SqliteBrainStore(db_path=str(tmp_path / "terminal-v8.sqlite3"), vector_dim=8)
+    store = SqliteBrainStore(db_path=str(tmp_path / "terminal-v1.sqlite3"), vector_dim=8)
 
     receipt = await store.finalize_execution_trace(terminal_trace=trace)
     rows = await store.get_traces(tenant_id="tenant-a", user_id="user-a")
@@ -79,5 +72,5 @@ async def test_v8_storage_recomputes_and_persists_authoritative_scope(tmp_path: 
     tampered["graph_run_id"] = "33333333-3333-4333-8333-333333333333"
     tampered["source_scope_path"] = "tenant_X.project_Y"
     _redigest(tampered)
-    with pytest.raises(BrainValidationError, match="source scope mismatch"):
+    with pytest.raises(BrainValidationError, match="terminal trace is invalid"):
         await store.finalize_execution_trace(terminal_trace=tampered)

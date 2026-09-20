@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from contextunity.core.narrowing import as_json_dict, as_str_list
+from contextunity.core.narrowing import as_json_dict, as_str, as_str_list
+from services.brain.tests._storage_parity_support import _redigest, _terminal_trace
 
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.brain.storage.sqlite.admin_ops import SqliteAdminOps
@@ -20,14 +21,28 @@ def sqlite_store(tmp_path: Path) -> SqliteBrainStore:
 async def test_sqlite_admin_search_traces_and_analytics(
     sqlite_store: SqliteBrainStore,
 ) -> None:
-    trace_id = await sqlite_store.log_trace(
+    terminal = _terminal_trace(
         tenant_id="default",
         agent_id="agent-a",
         session_id="sess-1",
         user_id="user-1",
-        tool_calls=[{"tool": "search_docs", "status": "ok"}],
-        token_usage={"input_tokens": 10, "output_tokens": 5, "total_cost": 0.01},
-        timing_ms=120,
+    )
+    terminal["duration_ms"] = 120
+    terminal["usage"] = {"input_tokens": 10, "output_tokens": 5, "cost_micros": 10_000}
+    terminal["steps"] = [
+        {
+            "sequence": 0,
+            "attempt_id": "11111111-1111-4111-8111-111111111111",
+            "kind": "node",
+            "name": "agent-a",
+            "status": "succeeded",
+            "duration_ms": 120,
+            "usage": {"input_tokens": 10, "output_tokens": 5, "cost_micros": 10_000},
+        }
+    ]
+    _redigest(terminal)
+    trace_id = as_str(
+        (await sqlite_store.finalize_execution_trace(terminal_trace=terminal))["trace_id"]
     )
     assert trace_id
 
@@ -59,7 +74,7 @@ async def test_sqlite_admin_search_traces_and_analytics(
     analytics = ops.get_analytics_summary(tenant_id=None, hours=None)
     assert analytics["total_traces"] == 1
     assert analytics["total_input_tokens"] == 10
-    assert as_json_dict(analytics.get("tool_usage")).get("search_docs") == 1
+    assert as_json_dict(analytics.get("tool_usage")) == {}
 
     filters = ops.get_filter_options(tenant_id=None)
     assert "agent-a" in as_str_list(filters.get("agent_ids"))
@@ -89,13 +104,14 @@ async def test_admin_trace_search_applies_identity_filters_to_total_and_page(
         ("other-user", "support", "operator-2", "session-1"),
         ("other-session", "support", "operator-1", "session-2"),
     ):
-        await sqlite_store.log_trace(
+        terminal = _terminal_trace(
             tenant_id="default",
             agent_id=f"agent-{suffix}",
             graph_name=graph_name,
             user_id=user_id,
             session_id=session_id,
         )
+        await sqlite_store.finalize_execution_trace(terminal_trace=terminal)
 
     traces, total = SqliteAdminOps(sqlite_store).search_traces(
         tenant_id="default",

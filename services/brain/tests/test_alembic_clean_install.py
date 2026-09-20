@@ -1,4 +1,4 @@
-"""The Brain schema has the canonical four-revision Alembic chain."""
+"""The Brain schema has the canonical five-revision Alembic chain."""
 
 from __future__ import annotations
 
@@ -21,11 +21,12 @@ def test_canonical_migration_chain_is_discoverable() -> None:
         "0002_consolidation_run_ledger.py",
         "0003_consolidation_evidence_snapshots.py",
         "0004_consolidation_dispatch_claims.py",
+        "0005_canonical_execution_trace_v1.py",
     ]
 
 
 def test_migration_chain_has_a_root_baseline_and_current_head() -> None:
-    """The root has no parent, while dispatch leases are the current head."""
+    """The root has no parent, while canonical trace v1 is the current head."""
     config = Config(str(_BRAIN_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(_BRAIN_ROOT / "migrations"))
     revisions = ScriptDirectory.from_config(config)
@@ -34,6 +35,7 @@ def test_migration_chain_has_a_root_baseline_and_current_head() -> None:
     consolidation = revisions.get_revision("0002_consolidation_run_ledger")
     snapshots = revisions.get_revision("0003_consolidation_evidence_snapshots")
     dispatch_claims = revisions.get_revision("0004_consolidation_dispatch_claims")
+    trace_v1 = revisions.get_revision("0005_canonical_execution_trace_v1")
 
     assert baseline is not None
     assert baseline.down_revision is None
@@ -43,10 +45,18 @@ def test_migration_chain_has_a_root_baseline_and_current_head() -> None:
     assert snapshots.down_revision == consolidation.revision
     assert dispatch_claims is not None
     assert dispatch_claims.down_revision == snapshots.revision
-    assert revisions.get_current_head() == dispatch_claims.revision
+    assert trace_v1 is not None
+    assert trace_v1.down_revision == dispatch_claims.revision
+    assert revisions.get_current_head() == trace_v1.revision
     assert tuple(
         revision.revision for revision in revisions.iterate_revisions("heads", "base")
-    ) == (dispatch_claims.revision, snapshots.revision, consolidation.revision, baseline.revision)
+    ) == (
+        trace_v1.revision,
+        dispatch_claims.revision,
+        snapshots.revision,
+        consolidation.revision,
+        baseline.revision,
+    )
     assert not hasattr(baseline.module, "downgrade")
 
 
@@ -98,6 +108,7 @@ def test_historic_migrations_emit_only_their_owned_schema_deltas() -> None:
         migration_sql_for_test("0003_consolidation_evidence_snapshots.py")
     ).lower()
     claims = "\n".join(migration_sql_for_test("0004_consolidation_dispatch_claims.py")).lower()
+    trace_v1 = "\n".join(migration_sql_for_test("0005_canonical_execution_trace_v1.py")).lower()
 
     assert "consolidation_runs" not in baseline
     assert "consolidation_evidence_snapshots" not in baseline
@@ -108,4 +119,5 @@ def test_historic_migrations_emit_only_their_owned_schema_deltas() -> None:
     assert "consolidation_evidence_snapshots" in snapshots
     assert "dispatch_claim" not in snapshots
     assert claims.count("dispatch_claim_id") == 2
+    assert "execution_traces_schema_v1_check" in trace_v1
     assert claims.count("dispatch_claim_expires_at") == 2

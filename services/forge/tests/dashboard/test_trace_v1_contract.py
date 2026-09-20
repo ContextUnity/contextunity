@@ -1,9 +1,10 @@
-"""CU-383 v7 execution-trace read compatibility contract."""
+"""Canonical v1 execution-trace dashboard contract."""
 
 from __future__ import annotations
 
 import pytest
-from contextunity.core.types import JsonDict
+from contextunity.core.narrowing import as_json_dict, as_json_dict_list
+from contextunity.core.types import JsonDict, JsonValue
 
 from contextunity.forge.dashboard.pages.tokens import resolve_trace_token_totals
 from contextunity.forge.dashboard.pages.trace_view import build_trace_detail_context
@@ -15,7 +16,7 @@ def _trace(
     metadata: JsonDict,
 ) -> JsonDict:
     trace: JsonDict = {
-        "id": "trace-v7-contract",
+        "id": "trace-v1-contract",
         "tenant_id": "tenant-a",
         "project_id": "project-a",
         "agent_id": "router:graph-first",
@@ -31,10 +32,10 @@ def _trace(
     return trace
 
 
-def test_forge_v7_reader_projects_only_closed_graph_first_evidence() -> None:
-    """C8: v7 is a safe closed execution trace, not a legacy metadata trace.
+def test_forge_v1_reader_projects_only_closed_graph_first_evidence() -> None:
+    """C8: v1 is a safe closed execution trace, not a legacy metadata trace.
 
-    Mutation detected: omitting v7 from either reader allowlist, accepting a
+    Mutation detected: accepting a non-v1 schema, a
     raw/ref/unbounded explanation field, or displaying raw metadata fails.
     """
     from contextunity.core import BrainReadEvidenceWire, GraphFirstRetrievalExplanationWire
@@ -80,7 +81,7 @@ def test_forge_v7_reader_projects_only_closed_graph_first_evidence() -> None:
     )
 
     trace = _trace(
-        "contextunity.execution-trace/v7",
+        "contextunity.execution-trace/v1",
         metadata={
             "user_query": "never render this raw prompt",
             "raw_content": "never render this raw content",
@@ -91,7 +92,7 @@ def test_forge_v7_reader_projects_only_closed_graph_first_evidence() -> None:
     )
     trace["control_evidence"] = {"brain_reads": [evidence.model_dump(mode="json")]}
 
-    detail = build_trace_detail_context(trace, "trace-v7-contract")
+    detail = build_trace_detail_context(trace, "trace-v1-contract")
     rendered = detail["trace"]
     assert rendered is not None
     assert rendered["raw_metadata"] == {}
@@ -121,24 +122,80 @@ def test_forge_v7_reader_projects_only_closed_graph_first_evidence() -> None:
     assert projected == explanation_payload
     assert "raw_content" not in str(projected)
     assert "reference" not in str(projected)
-    # Root zero usage is authoritative; v7 must not reconstruct metadata steps.
+    # Root zero usage is authoritative; v1 must not reconstruct metadata steps.
     assert resolve_trace_token_totals(trace) == (0, 0, 0)
 
 
-@pytest.mark.parametrize("version", range(1, 7))
-def test_forge_preserves_v1_to_v6_execution_trace_token_semantics(version: int) -> None:
-    """C8: adding v7 cannot reclassify the existing closed trace schemas.
-
-    Mutation detected: changing an existing v1-v6 reader classification or
-    replacing root usage with display-step token reconstruction is rejected.
-    """
+def test_forge_v1_uses_root_usage_without_display_step_reconstruction() -> None:
+    """C8: v1 root usage is authoritative over dashboard display data."""
     trace = _trace(
-        f"contextunity.execution-trace/v{version}",
+        "contextunity.execution-trace/v1",
         metadata={"steps": [{"tokens": 999}]},
     )
     trace["token_usage"] = {"input_tokens": 4, "output_tokens": 3, "cost_micros": 1}
     assert resolve_trace_token_totals(trace) == (4, 3, 7)
-    detail = build_trace_detail_context(trace, f"trace-v{version}")
+    detail = build_trace_detail_context(trace, "trace-v1")
     assert detail["trace"] is not None
     assert detail["trace"]["raw_metadata"] == {}
-    assert detail["trace"]["metadata"] == {"steps": [{"tokens": 999}]}
+    assert detail["trace"]["metadata"] == {}
+
+
+@pytest.mark.parametrize("version", range(2, 10))
+def test_forge_rejects_every_non_v1_trace_schema(version: int) -> None:
+    """Dashboard projection has no legacy or future schema adapter."""
+    trace = _trace(f"contextunity.execution-trace/v{version}", metadata={})
+
+    with pytest.raises(ValueError, match="canonical execution-trace/v1"):
+        build_trace_detail_context(trace, f"trace-v{version}")
+    with pytest.raises(ValueError, match="canonical execution-trace/v1"):
+        resolve_trace_token_totals(trace)
+
+
+@pytest.mark.parametrize(
+    "schema", [None, "", 1, {}, "legacy_v0", "contextunity.execution-trace/v10"]
+)
+def test_forge_rejects_missing_malformed_or_non_v1_schema(schema: JsonValue) -> None:
+    """Schema discrimination fails closed before any dashboard projection."""
+    trace = _trace("contextunity.execution-trace/v1", metadata={})
+    trace["trace_schema_version"] = schema
+
+    with pytest.raises(ValueError, match="canonical execution-trace/v1"):
+        build_trace_detail_context(trace, "trace-invalid-schema")
+
+
+def test_forge_rejects_legacy_only_step_fields_without_projection() -> None:
+    """A v1 row cannot surface token or content fields outside the canonical step shape."""
+    trace = _trace("contextunity.execution-trace/v1", metadata={})
+    trace["steps"] = [{"tokens": 999, "args_json": "secret", "result_json": "secret"}]
+
+    with pytest.raises(ValueError, match="malformed canonical v1 trace steps"):
+        build_trace_detail_context(trace, "trace-legacy-step")
+
+
+def test_forge_ignores_legacy_step_extras_on_anotherwise_canonical_v1_step() -> None:
+    """Untrusted legacy fields cannot reach the rendered canonical journey."""
+    trace = _trace("contextunity.execution-trace/v1", metadata={})
+    trace["steps"] = [
+        {
+            "sequence": 0,
+            "attempt_id": "10000000-0000-4000-8000-000000000001",
+            "kind": "model",
+            "name": "planner",
+            "status": "succeeded",
+            "duration_ms": 1,
+            "usage": {"input_tokens": 1, "output_tokens": 1, "cost_micros": 0},
+            "tokens": 999,
+            "tokens_in": 999,
+            "tokens_out": 999,
+            "args_json": "secret",
+            "result_json": "secret",
+        }
+    ]
+
+    rendered = build_trace_detail_context(trace, "trace-canonical-extra")["trace"]
+
+    assert rendered is not None
+    step = as_json_dict_list(as_json_dict(rendered)["nested_steps"])[0]
+    assert "tokens" not in step
+    assert "args_json" not in step
+    assert step["input_tokens"] == 1 and step["output_tokens"] == 1

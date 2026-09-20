@@ -64,7 +64,7 @@ def terminal_trace_fixture(
         "payload_digest": "c" * 64,
         "terminal_status": terminal_status,
         "terminal_reason": terminal_reason,
-        "trace_schema_version": "contextunity.execution-trace/v6",
+        "trace_schema_version": "contextunity.execution-trace/v1",
         "final_verdict": {
             "verdict_digest": verdict_digest,
             "attribution_candidates": candidate_json,

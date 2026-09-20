@@ -26,7 +26,8 @@ _BRAIN_ROOT = Path(__file__).resolve().parents[4] / "services" / "brain"
 _BASELINE_REVISION = "0001_brain_v1_baseline"
 _RUN_LEDGER_REVISION = "0002_consolidation_run_ledger"
 _SNAPSHOT_REVISION = "0003_consolidation_evidence_snapshots"
-_CURRENT_REVISION = "0004_consolidation_dispatch_claims"
+_DISPATCH_CLAIMS_REVISION = "0004_consolidation_dispatch_claims"
+_CURRENT_REVISION = "0005_canonical_execution_trace_v1"
 
 _LEDGER_SHAPE_MUTATIONS = (
     ("version_num type", "ALTER TABLE public.alembic_version ALTER COLUMN version_num TYPE text"),
@@ -274,10 +275,12 @@ def _assert_canonical_revision_tree() -> None:
     baseline = revisions.get_revision(_BASELINE_REVISION)
     consolidation = revisions.get_revision(_RUN_LEDGER_REVISION)
     snapshots = revisions.get_revision(_SNAPSHOT_REVISION)
-    dispatch_claims = revisions.get_revision(_CURRENT_REVISION)
+    dispatch_claims = revisions.get_revision(_DISPATCH_CLAIMS_REVISION)
+    cutover = revisions.get_revision(_CURRENT_REVISION)
     assert revisions.get_current_head() == _CURRENT_REVISION
     assert tuple(revision.revision for revision in revisions.walk_revisions()) == (
         _CURRENT_REVISION,
+        _DISPATCH_CLAIMS_REVISION,
         _SNAPSHOT_REVISION,
         _RUN_LEDGER_REVISION,
         _BASELINE_REVISION,
@@ -286,6 +289,7 @@ def _assert_canonical_revision_tree() -> None:
     assert consolidation is not None and consolidation.down_revision == baseline.revision
     assert snapshots is not None and snapshots.down_revision == consolidation.revision
     assert dispatch_claims is not None and dispatch_claims.down_revision == snapshots.revision
+    assert cutover is not None and cutover.down_revision == dispatch_claims.revision
 
 
 def _assert_execute_failure_without_partial_effect(

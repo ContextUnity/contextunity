@@ -20,12 +20,14 @@ _VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
 _V1_BASELINE = "0001_brain_v1_baseline"
 _RUN_LEDGER_REVISION = "0002_consolidation_run_ledger"
 _SNAPSHOT_REVISION = "0003_consolidation_evidence_snapshots"
-_CURRENT_BRAIN_REVISION = "0004_consolidation_dispatch_claims"
+_DISPATCH_CLAIMS_REVISION = "0004_consolidation_dispatch_claims"
+_CURRENT_BRAIN_REVISION = "0005_canonical_execution_trace_v1"
 _MIGRATION_FILENAMES = (
     "0001_brain_v1_baseline.py",
     "0002_consolidation_run_ledger.py",
     "0003_consolidation_evidence_snapshots.py",
     "0004_consolidation_dispatch_claims.py",
+    "0005_canonical_execution_trace_v1.py",
 )
 _PUBLIC_ALEMBIC_LEDGER_LOCK = 489_000_001
 _SOURCE_MANIFEST_TABLE = "cell_source_revision_cells"
@@ -35,9 +37,15 @@ class _CatalogResult:
     def scalar_one(self) -> str:
         return json.dumps(CATALOG_ARTIFACT.catalog)
 
+    def mappings(self) -> "_CatalogResult":
+        return self
+
+    def all(self) -> list[dict[str, object]]:
+        return []
+
 
 class _CatalogBind:
-    def execute(self, _statement: object) -> _CatalogResult:
+    def execute(self, _statement: object, _params: object | None = None) -> _CatalogResult:
         return _CatalogResult()
 
 
@@ -168,6 +176,7 @@ async def _prepare_public_alembic_ledger(connection: AsyncConnection) -> None:
         _V1_BASELINE,
         _RUN_LEDGER_REVISION,
         _SNAPSHOT_REVISION,
+        _DISPATCH_CLAIMS_REVISION,
         _CURRENT_BRAIN_REVISION,
     }:
         raise RuntimeError("public Alembic ledger must contain one supported Brain revision")
@@ -206,8 +215,15 @@ async def apply_v1_baseline(dsn: str, schema: str) -> None:
                 for statement in migration_sql_for_test(filename):
                     await connection.execute(statement.encode())
             await connection.execute(
-                "UPDATE public.alembic_version SET version_num = %s WHERE version_num IN (%s, %s, %s)",
-                (_CURRENT_BRAIN_REVISION, _V1_BASELINE, _RUN_LEDGER_REVISION, _SNAPSHOT_REVISION),
+                "UPDATE public.alembic_version SET version_num = %s "
+                "WHERE version_num IN (%s, %s, %s, %s)",
+                (
+                    _CURRENT_BRAIN_REVISION,
+                    _V1_BASELINE,
+                    _RUN_LEDGER_REVISION,
+                    _SNAPSHOT_REVISION,
+                    _DISPATCH_CLAIMS_REVISION,
+                ),
             )
     except BaseException as error:
         primary_error = error

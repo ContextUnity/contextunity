@@ -27,12 +27,6 @@ _GUIDANCE_ARTIFACT_VERSION, _GUIDANCE_CONTENT_DIGEST = trusted_agentic_guidance_
 _EMPTY_RAW_METADATA: JsonDict = {}
 _EXECUTION_SCHEMA_SEMANTICS: list[tuple[str, int, float, JsonDict]] = [
     ("contextunity.execution-trace/v1", 17, 0.000321, _EMPTY_RAW_METADATA),
-    ("contextunity.execution-trace/v2", 17, 0.000321, _EMPTY_RAW_METADATA),
-    ("contextunity.execution-trace/v3", 17, 0.000321, _EMPTY_RAW_METADATA),
-    ("contextunity.execution-trace/v4", 17, 0.000321, _EMPTY_RAW_METADATA),
-    ("contextunity.execution-trace/v5", 17, 0.000321, _EMPTY_RAW_METADATA),
-    ("contextunity.execution-trace/v6", 17, 0.000321, _EMPTY_RAW_METADATA),
-    ("contextunity.execution-trace/v7", 17, 0.000321, _EMPTY_RAW_METADATA),
 ]
 
 # ---------------------------------------------------------------------------
@@ -42,7 +36,7 @@ _EXECUTION_SCHEMA_SEMANTICS: list[tuple[str, int, float, JsonDict]] = [
 
 def _make_trace() -> JsonDict:
     """Build a realistic trace dict mimicking admin_get_trace_details output."""
-    return {
+    trace: JsonDict = {
         "id": "trace-abc-123",
         "agent_id": "router:dispatcher",
         "graph_name": "g:main",
@@ -67,32 +61,30 @@ def _make_trace() -> JsonDict:
             "model_key": "anthropic/claude-4.5-sonnet",
             "iterations": 2,
             "message_count": 4,
-            "steps": [
-                {
-                    "is_group": True,
-                    "node": "invoke_llm",
-                    "children": [
-                        {
-                            "type": "tool_call",
-                            "tool": "sql_query",
-                            "args_json": '{"query": "SELECT 1"}',
-                            "result_json": '{"rows": []}',
-                            "has_result": True,
-                            "tokens_in": 300,
-                            "tokens_out": 100,
-                        },
-                        {
-                            "type": "assistant",
-                            "tool": "llm_x",
-                            "args_json": '"Done."',
-                            "tokens_in": 700,
-                            "tokens_out": 400,
-                        },
-                    ],
-                }
-            ],
         },
     }
+    trace["trace_schema_version"] = "contextunity.execution-trace/v1"
+    trace["steps"] = [
+        {
+            "sequence": 0,
+            "attempt_id": "10000000-0000-4000-8000-000000000001",
+            "kind": "node",
+            "name": "invoke_llm",
+            "status": "succeeded",
+            "duration_ms": 1,
+            "usage": {"input_tokens": 700, "output_tokens": 400, "cost_micros": 0},
+        },
+        {
+            "sequence": 1,
+            "attempt_id": "20000000-0000-4000-8000-000000000002",
+            "kind": "tool",
+            "name": "sql_query",
+            "status": "succeeded",
+            "duration_ms": 1,
+            "usage": {"input_tokens": 300, "output_tokens": 100, "cost_micros": 0},
+        },
+    ]
+    return trace
 
 
 def _make_execution_trace() -> JsonDict:
@@ -100,7 +92,7 @@ def _make_execution_trace() -> JsonDict:
         "id": "trace-v1",
         "tenant_id": "tenant-a",
         "project_id": "project-1",
-        "trace_schema_version": "contextunity.execution-trace/v3",
+        "trace_schema_version": "contextunity.execution-trace/v1",
         "agent_id": "router:planner",
         "graph_name": "project:project-1:planner",
         "timing_ms": 40,
@@ -245,8 +237,8 @@ def test_session_traces_enriched_with_short_id_and_current() -> None:
     assert rows[0]["short_id"] == "trace-abc-12…"
     assert rows[0]["is_current"] is True
     assert rows[1]["is_current"] is False
-    assert view["tokens_display"] == "500"
-    assert as_json_dict(view["token_usage"]) == {"total_tokens": 500}
+    assert view["tokens_display"] == ""
+    assert as_json_dict(view["token_usage"]) == {}
 
 
 def test_trace_detail_template_renders_trace_derived_journey_and_links() -> None:
@@ -255,8 +247,8 @@ def test_trace_detail_template_renders_trace_derived_journey_and_links() -> None
 
     trace = _make_trace()
     trace["tenant_id"] = "tenant&one"
-    steps = as_json_dict_list(as_json_dict(trace["metadata"])["steps"])
-    steps[0]["node"] = "planner <primary>"
+    steps = as_json_dict_list(trace["steps"])
+    steps[0]["name"] = "planner <primary>"
     ctx = build_trace_detail_context(trace, "trace-abc-123")
     template_ctx = to_json_object({k: v for k, v in ctx.items() if k not in {"active_nav"}})
 
@@ -277,7 +269,6 @@ def test_trace_detail_template_renders_trace_derived_journey_and_links() -> None
     assert "Graph Journey" in html
     assert "2 steps" in html
     assert "planner &lt;primary&gt;" in html
-    assert 'data-step-tool="sql_query"' in html
     assert "No tool calls recorded" not in html
     assert 'href="/traces/"' in html
     assert "trace_id:trace-abc-123" in html
@@ -307,13 +298,6 @@ def test_none_trace_returns_empty_shell() -> None:
     assert ctx["cost_usd"] == 0.0
     assert ctx["trace"] is None
 
-    empty_ctx = build_trace_detail_context({"token_usage": {}, "metadata": {}}, "empty")
-    empty_view = _trace_view(empty_ctx)
-    assert empty_view["token_usage"] == {}
-    assert empty_view["tokens_display"] == ""
-    assert empty_view["tokens_detail"] == ""
-    assert empty_view["total_tokens"] == 0
-
 
 def test_conversation_records_remain_canonical() -> None:
     trace = _make_trace()
@@ -338,10 +322,7 @@ def test_raw_metadata_keeps_view_detail_contract() -> None:
     ctx = build_trace_detail_context(trace, "trace-abc-123")
     raw = as_json_dict(_trace_view(ctx)["raw_metadata"])
 
-    assert raw["project_config"] == {"graph": {"planner": {"nodes": ["planner"]}}}
-    assert raw["tenant_id"] == "sample_project"
-    assert "steps" not in raw
-    assert "model_key" not in raw
+    assert raw == {}
 
 
 def test_execution_trace_uses_authoritative_usage_without_estimation() -> None:
@@ -365,8 +346,8 @@ def test_execution_trace_uses_authoritative_usage_without_estimation() -> None:
     assert view["total_tokens"] == 17
     assert view["total_usd"] == 0.000321
     rendered_steps = as_json_dict_list(view["nested_steps"])
-    assert rendered_steps[0]["tokens_in"] == 99
-    assert rendered_steps[0]["tokens_out"] == 88
+    assert rendered_steps[0]["input_tokens"] == 99
+    assert rendered_steps[0]["output_tokens"] == 88
     assert rendered_steps[0]["cost_usd"] == 0.999999
     assert rendered_steps[0]["provider_usage_details"] == {
         "schema_id": "openai.responses.usage/v1",
@@ -377,10 +358,9 @@ def test_execution_trace_uses_authoritative_usage_without_estimation() -> None:
     assert "content" not in guidance
 
 
-async def test_trace_detail_v6_uses_execution_privacy_and_authoritative_root_usage() -> None:
+async def test_trace_detail_v1_uses_execution_privacy_and_authoritative_root_usage() -> None:
     trace = _make_execution_trace()
-    trace["id"] = "trace-v6"
-    trace["trace_schema_version"] = "contextunity.execution-trace/v6"
+    trace["id"] = "trace-v1"
     trace["metadata"] = {
         "user_query": "forbidden metadata prompt",
         "steps": [{"tool_args": {"prompt": "forbidden raw prompt"}}],
@@ -393,7 +373,7 @@ async def test_trace_detail_v6_uses_execution_privacy_and_authoritative_root_usa
     }
 
     context = await trace_detail_context(
-        "trace-v6",
+        "trace-v1",
         client=TraceBrainAdminClient(trace),
         prompt_owner=TracePromptOwner(
             PromptLookupResult("unavailable", "prompts/planner.yaml", "sha256:abc")
@@ -406,8 +386,8 @@ async def test_trace_detail_v6_uses_execution_privacy_and_authoritative_root_usa
     assert view["total_tokens"] == 17
     assert view["total_usd"] == 0.000321
     rendered_step = as_json_dict_list(view["nested_steps"])[0]
-    assert rendered_step["tokens_in"] == 99
-    assert rendered_step["tokens_out"] == 88
+    assert rendered_step["input_tokens"] == 99
+    assert rendered_step["output_tokens"] == 88
     assert rendered_step["cost_usd"] == 0.999999
     assert view["raw_metadata"] == {}
     assert view["user_prompt"] == USER_PROMPT_REDACTED_PREVIEW
@@ -452,9 +432,8 @@ async def test_trace_detail_execution_version_boundary_uses_known_schema_semanti
     assert view["raw_metadata"] == expected_raw_metadata
 
 
-def test_trace_v5_renders_router_censor_control_step_without_payload_content() -> None:
+def test_trace_v1_renders_router_censor_control_step_without_payload_content() -> None:
     trace = _make_execution_trace()
-    trace["trace_schema_version"] = "contextunity.execution-trace/v5"
     trace["token_usage"] = {"input_tokens": 0, "output_tokens": 0, "cost_micros": 0}
     trace["steps"] = [
         {
@@ -480,7 +459,7 @@ def test_trace_v5_renders_router_censor_control_step_without_payload_content() -
         }
     ]
 
-    ctx = build_trace_detail_context(trace, "trace-v5")
+    ctx = build_trace_detail_context(trace, "trace-v1")
 
     step = as_json_dict_list(_trace_view(ctx)["nested_steps"])[0]
     assert step["type"] == "control"
@@ -607,9 +586,8 @@ async def test_system_prompt_version_mismatch_keeps_bounded_preview() -> None:
     assert "forbidden raw prompt" not in json.dumps(flow)
 
 
-def test_trace_v4_projects_authorized_model_io_detail_without_storage_metadata() -> None:
+def test_trace_v1_projects_authorized_model_io_detail_without_storage_metadata() -> None:
     trace = _make_execution_trace()
-    trace["trace_schema_version"] = "contextunity.execution-trace/v4"
     artifact_id = "77777777-7777-4777-8777-777777777777"
     steps = as_json_dict_list(trace["steps"])
     steps[0]["artifact_ref"] = {

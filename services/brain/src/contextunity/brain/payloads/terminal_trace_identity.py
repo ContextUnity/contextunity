@@ -1,15 +1,14 @@
-"""Identity-bound invariants for terminal execution trace payloads."""
+"""Identity-bound invariants for terminal v1 execution traces."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from uuid import UUID
 
+from contextunity.core.sdk.execution_trace import TERMINAL_TRACE_SCHEMA_V1
 from contextunity.core.search_cells import ScopePath, terminal_project_scope_path
 
 from .terminal_trace_steps import TraceStepPayload
-
-TERMINAL_TRACE_V8 = "contextunity.execution-trace/v8"
 
 
 def validate_terminal_source_scope(
@@ -18,12 +17,10 @@ def validate_terminal_source_scope(
     tenant_id: object,
     project_id: object,
     source_scope_path: object,
-) -> ScopePath | None:
-    """Accept only the v8 project root recomputed from terminal identity."""
-    if schema_version != TERMINAL_TRACE_V8:
-        if source_scope_path is not None:
-            raise ValueError("terminal source scope requires execution trace v8")
-        return None
+) -> ScopePath:
+    """Require the v1 project root recomputed from terminal identity."""
+    if schema_version != TERMINAL_TRACE_SCHEMA_V1:
+        raise ValueError("terminal trace schema is not canonical v1")
     if not isinstance(tenant_id, str) or not isinstance(project_id, str):
         raise ValueError("terminal source scope requires string tenant and project identities")
     expected = terminal_project_scope_path(tenant_id=tenant_id, project_id=project_id)
@@ -57,8 +54,4 @@ def validate_terminal_artifact_binding(
             raise ValueError("protected artifact ref does not match terminal trace identity")
 
 
-__all__ = [
-    "TERMINAL_TRACE_V8",
-    "validate_terminal_artifact_binding",
-    "validate_terminal_source_scope",
-]
+__all__ = ["validate_terminal_artifact_binding", "validate_terminal_source_scope"]

@@ -364,7 +364,7 @@ async def test_outcome_effect_requires_same_tenant_observation_and_synapse(tmp_p
     foreign_trace_id = str(uuid4())
     with _sqlite_connection(db_path) as db:
         db.execute(
-            """INSERT INTO execution_traces (id, tenant_id, agent_id, graph_name, graph_run_id, payload_digest, terminal_status, terminal_reason, trace_schema_version, final_verdict) VALUES (?, ?, 'agent-b', 'project:p:g', ?, ?, 'succeeded', 'verified_success', 'contextunity.execution-trace/v6', '{}')""",
+            """INSERT INTO execution_traces (id, tenant_id, agent_id, graph_name, graph_run_id, payload_digest, terminal_status, terminal_reason, trace_schema_version, final_verdict) VALUES (?, ?, 'agent-b', 'project:p:g', ?, ?, 'succeeded', 'verified_success', 'contextunity.execution-trace/v1', '{}')""",
             (foreign_trace_id, tenant_b, str(uuid4()), "d" * 64),
         )
         with pytest.raises(sqlite3.IntegrityError):
@@ -376,7 +376,7 @@ async def test_outcome_effect_requires_same_tenant_observation_and_synapse(tmp_p
     trace_id, observation_id = str(uuid4()), str(uuid4())
     with _sqlite_connection(db_path) as db:
         db.execute(
-            """INSERT INTO execution_traces (id, tenant_id, agent_id, graph_name, graph_run_id, payload_digest, terminal_status, terminal_reason, trace_schema_version, final_verdict) VALUES (?, ?, 'agent-a', 'project:p:g', ?, ?, 'succeeded', 'verified_success', 'contextunity.execution-trace/v6', '{}')""",
+            """INSERT INTO execution_traces (id, tenant_id, agent_id, graph_name, graph_run_id, payload_digest, terminal_status, terminal_reason, trace_schema_version, final_verdict) VALUES (?, ?, 'agent-a', 'project:p:g', ?, ?, 'succeeded', 'verified_success', 'contextunity.execution-trace/v1', '{}')""",
             (trace_id, tenant_a, str(uuid4()), "a" * 64),
         )
         db.execute(

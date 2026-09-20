@@ -10,7 +10,6 @@ from collections.abc import Mapping
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.narrowing import (
-    as_float,
     as_int,
     as_json_dict,
     as_json_dict_list,
@@ -20,34 +19,22 @@ from contextunity.core.narrowing import (
     str_list_as_json,
 )
 from contextunity.core.sdk.types import USER_PROMPT_REDACTED_PREVIEW
-from contextunity.core.types import JsonDict
+from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.forge.dashboard.context_types import TraceDetailContext
 from contextunity.forge.dashboard.filters import json_script_payload
 from contextunity.forge.data.prompt_owner_client import PromptLookupResult
 
-from .cost import estimate_trace_cost
 from .trace_execution import (
-    enrich_steps,
-    format_step_json_fields,
     graph_flow_for_steps,
-    is_execution_trace_schema,
-    project_v7_graph_first_reads,
+    project_graph_first_reads,
     provenance_has_pii,
-    step_token_total,
-    walk_flow,
 )
 
-_format_step_json_fields = format_step_json_fields
 _prov_pii = provenance_has_pii
-_step_token_total = step_token_total
 
 __all__ = [
     "_prov_pii",
-    "_format_step_json_fields",
-    "_step_token_total",
-    "enrich_steps",
-    "walk_flow",
     "build_trace_detail_context",
 ]
 
@@ -85,6 +72,10 @@ def build_trace_detail_context(
     graph_info_json = "{}"
 
     if trace is not None:
+        from contextunity.core.sdk.execution_trace import TERMINAL_TRACE_SCHEMA_V1
+
+        if as_str(trace.get("trace_schema_version")) != TERMINAL_TRACE_SCHEMA_V1:
+            raise ValueError("Forge accepts only canonical execution-trace/v1 rows")
         ms = as_int(trace.get("timing_ms"))
         if ms > 30000:
             trace["duration_class"] = "cu-badge-rose"
@@ -100,14 +91,8 @@ def build_trace_detail_context(
         apply_resolved_tokens_to_trace(trace)
         tu = as_json_dict(trace.get("token_usage"))
 
-        trace_schema_version = as_str(trace.get("trace_schema_version"), default="legacy_v0")
-        is_execution_trace = is_execution_trace_schema(trace_schema_version)
-        if trace_schema_version == "contextunity.execution-trace/v7":
-            project_v7_graph_first_reads(trace)
-        if is_execution_trace:
-            cost_usd = as_int(tu.get("cost_micros")) / 1_000_000
-        else:
-            cost_usd = as_float(tu.get("total_cost")) or estimate_trace_cost(trace)
+        project_graph_first_reads(trace)
+        cost_usd = as_int(tu.get("cost_micros")) / 1_000_000
 
         meta = as_json_dict(trace.get("metadata"))
         trace["model_key"] = as_str(meta.get("model_key"))
@@ -118,9 +103,7 @@ def build_trace_detail_context(
         trace["denied_tools_list"] = str_list_as_json(as_str_list(meta.get("denied_tools")))
 
         sf = as_json_dict(trace.get("security_flags"))
-        provenance_raw = (
-            meta.get("provenance") or meta.get("_inner_provenance") or trace.get("provenance")
-        )
+        provenance_raw = trace.get("provenance")
         provenance = as_str_list(provenance_raw)
         trace["provenance"] = str_list_as_json(provenance) if provenance else None
 
@@ -144,84 +127,53 @@ def build_trace_detail_context(
         trace["graph_display"] = graph_name.split(":")[-1] if ":" in graph_name else graph_name
 
         nested_steps = as_json_dict_list(trace.get("steps"))
-        if is_execution_trace:
-            for step in nested_steps:
-                usage = as_json_dict(step.get("usage"))
-                step["id"] = as_str(step.get("attempt_id"))
-                step["type"] = as_str(step.get("kind"))
-                step["tool"] = as_str(step.get("name"))
-                step["tokens_in"] = as_int(usage.get("input_tokens"))
-                step["tokens_out"] = as_int(usage.get("output_tokens"))
-                step["cost_usd"] = as_int(usage.get("cost_micros")) / 1_000_000
-                provider_details = as_json_dict(usage.get("provider_details"))
-                if provider_details:
-                    step["provider_usage_details"] = provider_details
-                artifact_ref = as_json_dict(step.get("artifact_ref"))
-                if artifact_ref:
-                    artifact_id = as_str(artifact_ref.get("artifact_id"))
-                    step["artifact_id"] = artifact_id
-                    step["artifact_capture_state"] = as_str(artifact_ref.get("capture_state"))
-                    step["artifact_storage_state"] = as_str(artifact_ref.get("storage_state"))
-                    detail = (
-                        artifact_details.get(artifact_id)
-                        if artifact_details is not None and artifact_id
-                        else None
-                    )
-                    if detail is not None:
-                        content = as_json_dict(detail.get("content"))
-                        if content:
-                            step["model_io_detail"] = content
-                            step["model_io_request_json"] = json.dumps(
-                                as_json_dict_list(content.get("request_parts")),
-                                ensure_ascii=False,
-                                indent=2,
-                            )
-                            step["model_io_response_json"] = json.dumps(
-                                as_json_dict_list(content.get("response_parts")),
-                                ensure_ascii=False,
-                                indent=2,
-                            )
-        elif not nested_steps:
-            nested_steps = as_json_dict_list(meta.get("steps"))
-        prompt_versions: dict[str, list[str]] = {}
-        for prov_entry in prov_list:
-            if prov_entry.startswith("prompt:"):
-                parts = prov_entry.split(":", 2)
-                if len(parts) >= 3:
-                    llm_name = parts[1]
-                    pv = parts[2]
-                    prompt_versions.setdefault(llm_name, []).append(pv)
-
-        if nested_steps:
-            seen: set[str] = set()
-            iters = 1
-            for step in nested_steps:
-                s_name = (
-                    as_str(step.get("node")) or as_str(step.get("name")) or as_str(step.get("tool"))
+        for step in nested_steps:
+            if not all(
+                isinstance(step.get(field), str) and step[field]
+                for field in ("attempt_id", "kind", "name")
+            ) or not is_json_dict(step.get("usage")):
+                raise ValueError("Forge rejects malformed canonical v1 trace steps")
+            for legacy_key in ("tokens", "tokens_in", "tokens_out", "args_json", "result_json"):
+                step.pop(legacy_key, None)
+            usage = as_json_dict(step.get("usage"))
+            step["id"] = as_str(step.get("attempt_id"))
+            step["type"] = as_str(step.get("kind"))
+            step["tool"] = as_str(step.get("name"))
+            step["input_tokens"] = as_int(usage.get("input_tokens"))
+            step["output_tokens"] = as_int(usage.get("output_tokens"))
+            step["cost_usd"] = as_int(usage.get("cost_micros")) / 1_000_000
+            provider_details = as_json_dict(usage.get("provider_details"))
+            if provider_details:
+                step["provider_usage_details"] = provider_details
+            artifact_ref = as_json_dict(step.get("artifact_ref"))
+            if artifact_ref:
+                artifact_id = as_str(artifact_ref.get("artifact_id"))
+                step["artifact_id"] = artifact_id
+                step["artifact_capture_state"] = as_str(artifact_ref.get("capture_state"))
+                step["artifact_storage_state"] = as_str(artifact_ref.get("storage_state"))
+                detail = (
+                    artifact_details.get(artifact_id)
+                    if artifact_details is not None and artifact_id
+                    else None
                 )
-                if s_name:
-                    if s_name in seen:
-                        iters += 1
-                        seen = {s_name}
-                    else:
-                        seen.add(s_name)
-            trace["iterations"] = max(as_int(trace.get("iterations")), iters)
-            total_count, total_tok, total_usd = enrich_steps(
-                nested_steps,
-                trace,
-                prompt_versions,
-                estimate_missing_cost=not is_execution_trace,
-            )
-            trace["total_steps"] = total_count
-            if is_execution_trace:
-                # Brain's terminal root usage is the sole total authority. Step
-                # values remain a Graph Journey presentation, never a fallback
-                # or reconciliation input for a v1 trace.
-                trace["total_tokens"] = as_int(tu.get("total_tokens"))
-                trace["total_usd"] = cost_usd
-            else:
-                trace["total_tokens"] = total_tok
-                trace["total_usd"] = max(cost_usd, total_usd)
+                if detail is not None:
+                    content = as_json_dict(detail.get("content"))
+                    if content:
+                        step["model_io_detail"] = content
+                        step["model_io_request_json"] = json.dumps(
+                            as_json_dict_list(content.get("request_parts")),
+                            ensure_ascii=False,
+                            indent=2,
+                        )
+                        step["model_io_response_json"] = json.dumps(
+                            as_json_dict_list(content.get("response_parts")),
+                            ensure_ascii=False,
+                            indent=2,
+                        )
+        if nested_steps:
+            trace["total_steps"] = len(nested_steps)
+            trace["total_tokens"] = as_int(tu.get("total_tokens"))
+            trace["total_usd"] = cost_usd
             trace["nested_steps"] = json_dict_list_as_json(nested_steps)
             if not trace.get("provenance"):
                 graph_path = [
@@ -232,14 +184,6 @@ def build_trace_detail_context(
                 graph_path = [name for name in graph_path if name]
                 if graph_path:
                     trace["provenance"] = str_list_as_json(graph_path)
-            if not is_execution_trace:
-                trace_tu = as_json_dict(trace.get("token_usage"))
-                if as_int(trace_tu.get("total_tokens")) == 0 and total_tok > 0:
-                    trace_tu["total_tokens"] = total_tok
-                    trace["token_usage"] = trace_tu
-                trace["total_tokens"] = as_int(trace.get("total_tokens")) or total_tok
-                if total_usd > cost_usd:
-                    cost_usd = total_usd
             trace["cost_usd"] = cost_usd
         else:
             trace["total_steps"] = 0
@@ -256,28 +200,12 @@ def build_trace_detail_context(
                 break
         trace["prompt_evidence"] = json_dict_list_as_json(prompt_evidence)
 
-        shown_keys = frozenset(
-            {
-                "model_key",
-                "iterations",
-                "message_count",
-                "platform",
-                "allowed_tools",
-                "denied_tools",
-                "security_flags",
-                "steps",
-            }
-        )
-        trace["raw_metadata"] = (
-            {} if is_execution_trace else {k: v for k, v in meta.items() if k not in shown_keys}
-        )
-        if trace_schema_version == "contextunity.execution-trace/v7":
-            trace["metadata"] = {}
+        trace["raw_metadata"] = {}
+        trace["metadata"] = {}
 
         # messages_flow
         messages_flow: list[JsonDict] = []
         msg_count = as_int(trace.get("message_count"))
-        nested_for_flow = as_json_dict_list(trace.get("nested_steps"))
         if prompt_evidence:
             for evidence in prompt_evidence:
                 role = as_str(evidence.get("role"), default="user")
@@ -313,8 +241,6 @@ def build_trace_detail_context(
                         "lookup_status": lookup_status,
                     }
                 )
-        elif nested_for_flow and not is_execution_trace:
-            walk_flow(nested_for_flow, messages_flow)
         else:
             messages_flow.append(
                 {

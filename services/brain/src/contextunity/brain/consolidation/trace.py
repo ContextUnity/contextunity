@@ -8,13 +8,17 @@ from uuid import NAMESPACE_URL, uuid5
 
 from contextunity.core.consolidation import ConsolidationRun, ConsolidationRunStatus
 from contextunity.core.sdk.consolidation_trace import consolidation_lifecycle_trace_steps
-from contextunity.core.sdk.execution_trace import terminal_trace_with_digest
+from contextunity.core.sdk.execution_trace import (
+    TERMINAL_TRACE_SCHEMA_V1,
+    terminal_trace_with_digest,
+)
 from contextunity.core.sdk.types import TerminalTraceContentWire
-from contextunity.core.types import JsonDict, is_json_dict
+from contextunity.core.search_cells import terminal_project_scope_path
+from contextunity.core.types import JsonDict
 
 from contextunity.brain.consolidation.models import StoredConsolidationRun
 from contextunity.brain.core.exceptions import BrainValidationError
-from contextunity.brain.payloads.terminal_trace import TerminalExecutionTracePayload
+from contextunity.brain.payloads.terminal_trace import validate_terminal_trace
 from contextunity.brain.storage.protocols.lifecycle import LifecycleStorageProtocol
 
 logger = logging.getLogger(__name__)
@@ -60,7 +64,7 @@ def consolidation_terminal_trace(
         f"contextunity:consolidation:{record.tenant_id}:{run.run_id}:terminal-trace",
     )
     content: TerminalTraceContentWire = {
-        "schema_version": "contextunity.execution-trace/v3",
+        "schema_version": TERMINAL_TRACE_SCHEMA_V1,
         "trace_id": str(trace_id),
         "graph_run_id": str(run.run_id),
         "tenant_id": record.tenant_id,
@@ -68,6 +72,10 @@ def consolidation_terminal_trace(
         "session_id": None,
         "user_id": record.user_id,
         "project_id": record.project_id,
+        "source_scope_path": terminal_project_scope_path(
+            tenant_id=record.tenant_id,
+            project_id=record.project_id,
+        ),
         "graph_name": "consolidation-cycle",
         "terminal_status": terminal_status,
         "terminal_reason": terminal_reason,
@@ -77,12 +85,26 @@ def consolidation_terminal_trace(
         "prompt_evidence": [],
         "provenance": ["brain.consolidation"],
         "security_flags": [],
+        "control_evidence": {
+            "node_attempts": 0,
+            "failed_node_attempts": 0,
+            "model_attempts": 0,
+            "failed_model_attempts": 0,
+            "tool_attempts": 0,
+            "failed_tool_attempts": 0,
+            "graph_cycles": 0,
+            "contribution_refs": [],
+            "invalid_contribution_refs": [],
+            "fault_refs": [],
+            "effect_receipt_refs": [],
+            "effect_receipts": [],
+            "fan_in_refs": [],
+            "graph_cycle_refs": [],
+            "chronos_decisions": [],
+            "brain_reads": [],
+        },
     }
-    terminal = TerminalExecutionTracePayload.model_validate(terminal_trace_with_digest(content))
-    wire = terminal.model_dump(mode="json", exclude_unset=True)
-    if not is_json_dict(wire):
-        raise BrainValidationError("consolidation terminal trace is malformed")
-    return wire
+    return validate_terminal_trace(terminal_trace_with_digest(content))
 
 
 class ConsolidationTraceRecorder:

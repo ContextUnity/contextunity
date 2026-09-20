@@ -4,6 +4,60 @@ from __future__ import annotations
 
 import sqlite3
 
+_EXECUTION_TRACES_PRE_V1_STATEMENT = """
+CREATE TABLE IF NOT EXISTS execution_traces (
+    id              TEXT PRIMARY KEY,
+    tenant_id       TEXT NOT NULL,
+    agent_id        TEXT NOT NULL,
+    session_id      TEXT,
+    user_id         TEXT,
+    graph_name      TEXT,
+    tool_calls      TEXT NOT NULL DEFAULT '[]',
+    token_usage     TEXT NOT NULL DEFAULT '{}',
+    timing_ms       INTEGER,
+    security_flags  TEXT NOT NULL DEFAULT '{}',
+    metadata        TEXT NOT NULL DEFAULT '{}',
+    provenance      TEXT,
+    created_at      TEXT DEFAULT (datetime('now')),
+    graph_run_id    TEXT,
+    payload_digest  TEXT,
+    terminal_status TEXT CHECK (terminal_status IN ('succeeded','failed','cancelled')),
+    terminal_reason TEXT,
+    trace_schema_version TEXT NOT NULL DEFAULT 'v1',
+    prompt_evidence TEXT NOT NULL DEFAULT '[]',
+    steps           TEXT NOT NULL DEFAULT '[]',
+    control_evidence TEXT NOT NULL DEFAULT '{}',
+    final_verdict TEXT NOT NULL DEFAULT '{}'
+)
+"""
+EXECUTION_TRACES_V1_STATEMENT = """
+CREATE TABLE IF NOT EXISTS execution_traces (
+    id              TEXT PRIMARY KEY,
+    tenant_id       TEXT NOT NULL,
+    agent_id        TEXT NOT NULL,
+    session_id      TEXT,
+    user_id         TEXT,
+    graph_name      TEXT,
+    tool_calls      TEXT NOT NULL DEFAULT '[]',
+    token_usage     TEXT NOT NULL DEFAULT '{}',
+    timing_ms       INTEGER,
+    security_flags  TEXT NOT NULL DEFAULT '{}',
+    metadata        TEXT NOT NULL DEFAULT '{}',
+    provenance      TEXT,
+    created_at      TEXT DEFAULT (datetime('now')),
+    graph_run_id    TEXT,
+    payload_digest  TEXT,
+    terminal_status TEXT CHECK (terminal_status IN ('succeeded','failed','cancelled')),
+    terminal_reason TEXT,
+    trace_schema_version TEXT NOT NULL DEFAULT 'contextunity.execution-trace/v1'
+        CHECK (trace_schema_version = 'contextunity.execution-trace/v1'),
+    prompt_evidence TEXT NOT NULL DEFAULT '[]',
+    steps           TEXT NOT NULL DEFAULT '[]',
+    control_evidence TEXT NOT NULL DEFAULT '{}',
+    final_verdict TEXT NOT NULL DEFAULT '{}'
+)
+"""
+
 CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_cell_edges_source_relation_edge ON cell_edges "
     "(tenant_id, source_cell_id, relation, edge_id)",
@@ -238,32 +292,7 @@ def graph_enrichment_statements(
             PRIMARY KEY (tenant_id, ingestion_id)
         )
         """,
-        """
-        CREATE TABLE IF NOT EXISTS execution_traces (
-            id              TEXT PRIMARY KEY,
-            tenant_id       TEXT NOT NULL,
-            agent_id        TEXT NOT NULL,
-            session_id      TEXT,
-            user_id         TEXT,
-            graph_name      TEXT,
-            tool_calls      TEXT NOT NULL DEFAULT '[]',
-            token_usage     TEXT NOT NULL DEFAULT '{}',
-            timing_ms       INTEGER,
-            security_flags  TEXT NOT NULL DEFAULT '{}',
-            metadata        TEXT NOT NULL DEFAULT '{}',
-            provenance      TEXT,
-            created_at      TEXT DEFAULT (datetime('now')),
-            graph_run_id    TEXT,
-            payload_digest  TEXT,
-            terminal_status TEXT CHECK (terminal_status IN ('succeeded','failed','cancelled')),
-            terminal_reason TEXT,
-            trace_schema_version TEXT NOT NULL DEFAULT 'v1',
-            prompt_evidence TEXT NOT NULL DEFAULT '[]',
-            steps           TEXT NOT NULL DEFAULT '[]',
-            control_evidence TEXT NOT NULL DEFAULT '{}',
-            final_verdict TEXT NOT NULL DEFAULT '{}'
-        )
-        """,
+        EXECUTION_TRACES_V1_STATEMENT,
         "CREATE INDEX IF NOT EXISTS idx_execution_traces_tenant ON execution_traces (tenant_id)",
         "CREATE INDEX IF NOT EXISTS idx_execution_traces_session ON execution_traces (session_id)",
         "CREATE INDEX IF NOT EXISTS idx_execution_traces_tenant_graph_created ON execution_traces \
@@ -307,6 +336,21 @@ def pre_consolidation_graph_enrichment_statements() -> tuple[str, ...]:
     return graph_enrichment_statements(_PRE_CONSOLIDATION_CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS)
 
 
+def pre_trace_v1_graph_enrichment_statements() -> tuple[str, ...]:
+    """Return the exact predecessor catalog before canonical trace migration."""
+    return _with_pre_v1_execution_traces(graph_enrichment_statements())
+
+
+def _with_pre_v1_execution_traces(statements: tuple[str, ...]) -> tuple[str, ...]:
+    """Replace only the trace DDL in an otherwise frozen predecessor catalog."""
+    return tuple(
+        _EXECUTION_TRACES_PRE_V1_STATEMENT
+        if statement == EXECUTION_TRACES_V1_STATEMENT
+        else statement
+        for statement in statements
+    )
+
+
 def ensure_cell_edge_traversal_indexes(db: sqlite3.Connection) -> None:
     """Create the bounded CellEdge traversal indexes when the owner tables exist."""
     tables = {
@@ -321,6 +365,8 @@ def ensure_cell_edge_traversal_indexes(db: sqlite3.Connection) -> None:
 
 __all__ = (
     "CELL_EDGE_TRAVERSAL_INDEX_STATEMENTS",
+    "EXECUTION_TRACES_V1_STATEMENT",
     "ensure_cell_edge_traversal_indexes",
     "graph_enrichment_statements",
+    "pre_trace_v1_graph_enrichment_statements",
 )

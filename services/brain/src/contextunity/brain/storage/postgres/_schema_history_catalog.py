@@ -88,7 +88,9 @@ graph_run_id);",
             payload_digest  TEXT NULL,
             terminal_status TEXT NULL CHECK (terminal_status IN ('succeeded','failed','cancelled')),
             terminal_reason TEXT NULL,
-            trace_schema_version TEXT NOT NULL DEFAULT 'v1',
+            trace_schema_version TEXT NOT NULL DEFAULT 'contextunity.execution-trace/v1'
+                CONSTRAINT execution_traces_schema_v1_check
+                CHECK (trace_schema_version = 'contextunity.execution-trace/v1'),
             prompt_evidence JSONB NOT NULL DEFAULT '[]'::jsonb,
             steps           JSONB NOT NULL DEFAULT '[]'::jsonb,
             control_evidence JSONB NOT NULL DEFAULT '{}'::jsonb

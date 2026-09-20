@@ -22,7 +22,7 @@ config = context.config
 BASELINE_REVISION = "0001_brain_v1_baseline"
 RUN_LEDGER_REVISION = "0002_consolidation_run_ledger"
 SNAPSHOT_REVISION = "0003_consolidation_evidence_snapshots"
-CURRENT_REVISION = "0004_consolidation_dispatch_claims"
+CURRENT_REVISION = "0005_canonical_execution_trace_v1"
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

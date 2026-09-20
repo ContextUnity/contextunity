@@ -7,8 +7,14 @@ import hashlib
 import json
 import sqlite3
 
-from ._schema_catalog_validation import _durable_catalog, _vector_catalog_is_canonical
+from ..execution_trace_v1_migration import convert_historic_execution_trace, converted_trace_columns
+from ._schema_catalog_validation import (
+    _durable_catalog,
+    _vector_catalog_is_canonical,
+    sqlite_v1_pre_trace_catalog_is_canonical,
+)
 from ._schema_ddl import build_core_ddl
+from ._schema_graph_enrichment import EXECUTION_TRACES_V1_STATEMENT, graph_enrichment_statements
 
 _PRE_ENGRAM_CATALOG_SHA256 = "babc8a20d46bd2e5be3dc87511c8a018417449c2a3a5ae7bce7394b8a562c7d6"
 _SOURCE_TABLES = ("cell_sources", "cell_source_revisions")
@@ -51,4 +57,47 @@ def upgrade_canonical_source_catalog(db: sqlite3.Connection, *, vector_dim: int)
         db.execute(f"DROP TABLE saved_{table}")
 
 
-__all__ = ["upgrade_canonical_source_catalog"]
+_TRACE_COLUMNS = (
+    "id, tenant_id, agent_id, session_id, user_id, graph_name, tool_calls, token_usage, "
+    "timing_ms, security_flags, metadata, provenance, created_at, graph_run_id, payload_digest, "
+    "terminal_status, terminal_reason, trace_schema_version, prompt_evidence, steps, "
+    "control_evidence, final_verdict"
+)
+
+
+def upgrade_execution_trace_v1_catalog(db: sqlite3.Connection, *, vector_dim: int) -> None:
+    """Replace the exact predecessor trace table inside its schema transaction."""
+    if not sqlite_v1_pre_trace_catalog_is_canonical(db, vector_dim=vector_dim):
+        return
+    if not db.in_transaction or db.execute("PRAGMA foreign_keys").fetchone()[0] != 0:
+        raise sqlite3.IntegrityError("execution trace upgrade requires the schema transaction")
+    rows = db.execute(f"SELECT {_TRACE_COLUMNS} FROM execution_traces").fetchall()
+    column_names = tuple(column.strip() for column in _TRACE_COLUMNS.split(","))
+    converted = [
+        (
+            converted_trace_columns(
+                convert_historic_execution_trace(dict(zip(column_names, row, strict=True))),
+                created_at=row[12],
+            )
+        )
+        for row in rows
+    ]
+    db.execute("PRAGMA legacy_alter_table=ON")
+    db.execute("ALTER TABLE execution_traces RENAME TO execution_traces_historic")
+    db.execute(EXECUTION_TRACES_V1_STATEMENT)
+    placeholders = ",".join("?" for _ in column_names)
+    db.executemany(
+        f"INSERT INTO execution_traces ({_TRACE_COLUMNS}) VALUES ({placeholders})",
+        converted,
+    )
+    db.execute("DROP TABLE execution_traces_historic")
+    db.execute("PRAGMA legacy_alter_table=OFF")
+    for statement in graph_enrichment_statements():
+        if (
+            statement.startswith(("CREATE INDEX", "CREATE UNIQUE INDEX"))
+            and "execution_traces" in statement
+        ):
+            db.execute(statement)
+
+
+__all__ = ("upgrade_canonical_source_catalog", "upgrade_execution_trace_v1_catalog")

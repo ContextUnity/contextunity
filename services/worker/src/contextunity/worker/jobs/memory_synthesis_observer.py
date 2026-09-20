@@ -12,7 +12,11 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from contextunity.core import get_contextunit_logger
 from contextunity.core.dlq import DlqWriter
 from contextunity.core.faults import UPSTREAM_FAULT
-from contextunity.core.sdk.execution_trace import terminal_trace_with_digest
+from contextunity.core.sdk.execution_trace import (
+    TERMINAL_TRACE_SCHEMA_V1,
+    terminal_trace_with_digest,
+    validate_terminal_trace_content,
+)
 from contextunity.core.sdk.types import (
     TerminalTraceContentWire,
     TerminalTraceWire,
@@ -20,6 +24,7 @@ from contextunity.core.sdk.types import (
     TraceStepWire,
     TraceUsageWire,
 )
+from contextunity.core.search_cells import terminal_project_scope_path
 from contextunity.core.udb import FaultOccurrence, UdbComparisonKey, udb_fingerprint
 
 from .memory_synthesis_contracts import (
@@ -33,7 +38,6 @@ from .memory_synthesis_contracts import (
 )
 from .memory_synthesis_support import write_synthesis_dlq
 
-_TRACE_SCHEMA = "contextunity.execution-trace/v3"
 _TRACE_AGENT = "contextworker"
 _TRACE_GRAPH = "memory-synthesis"
 _TRACE_PROVENANCE = "worker.memory-synthesis"
@@ -217,6 +221,7 @@ class MemorySynthesisObserver:
         writer: DlqWriter,
     ) -> tuple[SynthesisTraceOutcome, int]:
         wire = self._trace_wire(result, fault_occurrence_id=fault_occurrence_id)
+        _ = validate_terminal_trace_content(wire)
         last_error: Exception | None = None
         for _attempt in range(self._max_attempts):
             try:
@@ -305,7 +310,7 @@ class MemorySynthesisObserver:
             "brain_reads": [],
         }
         content: TerminalTraceContentWire = {
-            "schema_version": _TRACE_SCHEMA,
+            "schema_version": TERMINAL_TRACE_SCHEMA_V1,
             "trace_id": str(self._run.trace_id),
             "graph_run_id": str(self._run.run_id),
             "tenant_id": self._run.tenant_id,
@@ -314,6 +319,10 @@ class MemorySynthesisObserver:
             "user_id": None,
             "project_id": self._project_id,
             "graph_name": _TRACE_GRAPH,
+            "source_scope_path": terminal_project_scope_path(
+                tenant_id=self._run.tenant_id,
+                project_id=self._project_id,
+            ),
             "terminal_status": "failed" if negative else "succeeded",
             "terminal_reason": "failed" if negative else "verified_success",
             "duration_ms": max(0, (monotonic_ns() - self._started_ns) // 1_000_000),

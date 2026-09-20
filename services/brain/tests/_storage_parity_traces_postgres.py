@@ -5,12 +5,11 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-from contextunity.core.search_cells import terminal_project_scope_path
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 from services.brain.tests._storage_parity_support import (
     _redigest,
     _terminal_trace,
-    _v7_graph_first_terminal_trace,
+    _v1_graph_first_terminal_trace,
 )
 
 from contextunity.brain.core.exceptions import BrainValidationError
@@ -57,7 +56,7 @@ class ExecutionTracePostgresParityMixin:
         rows = await postgres_store.get_traces(tenant_id=tenant, user_id="user-a")
         assert len(rows) == 1
         assert rows[0]["id"] == terminal["trace_id"]
-        assert rows[0]["trace_schema_version"] == "contextunity.execution-trace/v2"
+        assert rows[0]["trace_schema_version"] == "contextunity.execution-trace/v1"
         assert rows[0]["control_evidence"] == terminal["control_evidence"]
         assert await postgres_store.get_traces(tenant_id=f"other-{tenant}", user_id="user-a") == []
         assert await postgres_store.get_traces(tenant_id=tenant, user_id="user-b") == []
@@ -80,16 +79,12 @@ class ExecutionTracePostgresParityMixin:
         assert unchanged[0]["agent_id"] == "router-agent"
 
     @pytest.mark.asyncio
-    async def test_v7_detail_readback_matches_sqlite_and_detects_omitted_evidence(
+    async def test_v1_detail_readback_matches_sqlite_and_detects_omitted_evidence(
         self, postgres_store: PostgresBrainStore
     ) -> None:
-        """Live Postgres detail preserves the v7-only safe readback contract.
-
-        Mutation detected: removing durable control evidence turns the required
-        graph-first readback empty.
-        """
-        tenant = f"trace-v7-detail-{uuid4().hex}"
-        terminal = _v7_graph_first_terminal_trace(tenant_id=tenant)
+        """Live Postgres preserves the v1-only safe readback contract."""
+        tenant = f"trace-v1-detail-{uuid4().hex}"
+        terminal = _v1_graph_first_terminal_trace(tenant_id=tenant)
         _ = await postgres_store.finalize_execution_trace(terminal_trace=terminal)
         admin_ops = PostgresAdminOps(postgres_store)
 
@@ -112,11 +107,11 @@ class ExecutionTracePostgresParityMixin:
         assert len(session_rows) == 1
         assert "control_evidence" not in session_rows[0]
 
-        legacy = _terminal_trace(tenant_id=tenant)
-        _ = await postgres_store.finalize_execution_trace(terminal_trace=legacy)
-        legacy_detail = await admin_ops.get_trace_details(_trace_id(legacy), tenant_id=tenant)
-        assert legacy_detail is not None
-        assert "control_evidence" not in legacy_detail
+        empty = _terminal_trace(tenant_id=tenant)
+        _ = await postgres_store.finalize_execution_trace(terminal_trace=empty)
+        empty_detail = await admin_ops.get_trace_details(_trace_id(empty), tenant_id=tenant)
+        assert empty_detail is not None
+        assert empty_detail["control_evidence"] == {"brain_reads": []}
 
         async with await postgres_store.admin_connection() as conn:
             _ = await conn.execute(
@@ -129,33 +124,23 @@ class ExecutionTracePostgresParityMixin:
         assert _brain_reads(omitted) == []
 
     @pytest.mark.asyncio
-    async def test_v8_scope_is_recomputed_and_persisted(
+    async def test_v1_scope_is_recomputed_and_persisted(
         self, postgres_store: PostgresBrainStore
     ) -> None:
         """Live Postgres keeps only the identity-derived terminal project root."""
-        tenant = f"trace-v8-scope-{uuid4().hex}"
+        tenant = f"trace-v1-scope-{uuid4().hex}"
         terminal = _terminal_trace(tenant_id=tenant)
-        terminal["schema_version"] = "contextunity.execution-trace/v8"
-        terminal["source_scope_path"] = terminal_project_scope_path(
-            tenant_id=tenant,
-            project_id="project-a",
-        )
-        _redigest(terminal)
-
         _ = await postgres_store.finalize_execution_trace(terminal_trace=terminal)
         rows = await postgres_store.get_traces(tenant_id=tenant, user_id="user-a")
-
         metadata = rows[0].get("metadata")
-        source_scope_path = terminal.get("source_scope_path")
         assert is_json_dict(metadata)
-        assert isinstance(source_scope_path, str)
-        assert metadata.get("source_scope_path") == source_scope_path
+        assert metadata.get("source_scope_path") == terminal["source_scope_path"]
 
         tampered = dict(terminal)
         tampered["graph_run_id"] = str(uuid4())
         tampered["source_scope_path"] = "tenant_X.project_Y"
         _redigest(tampered)
-        with pytest.raises(BrainValidationError, match="source scope mismatch"):
+        with pytest.raises(BrainValidationError, match="terminal trace is invalid"):
             await postgres_store.finalize_execution_trace(terminal_trace=tampered)
 
     @pytest.mark.asyncio
@@ -191,15 +176,17 @@ class ExecutionTracePostgresParityMixin:
         self, postgres_store: PostgresBrainStore
     ) -> None:
         tenant = f"trace-user-bind-{uuid4().hex}"
-        bound = await postgres_store.log_trace(
+        bound = _terminal_trace(
             tenant_id=tenant, agent_id="bound", session_id="s1", user_id="user-a"
         )
-        unbound = await postgres_store.log_trace(
-            tenant_id=tenant, agent_id="unbound", session_id="s1"
+        unbound = _terminal_trace(
+            tenant_id=tenant, agent_id="unbound", session_id="s1", user_id=None
         )
-        other = await postgres_store.log_trace(
+        other = _terminal_trace(
             tenant_id=tenant, agent_id="other", session_id="s1", user_id="user-b"
         )
+        for terminal in (bound, unbound, other):
+            _ = await postgres_store.finalize_execution_trace(terminal_trace=terminal)
 
         with pytest.raises(BrainValidationError, match="user binding denied"):
             await postgres_store.get_traces(tenant_id=tenant, user_id="")
@@ -210,6 +197,6 @@ class ExecutionTracePostgresParityMixin:
             tenant_id=tenant, user_id="user-a", session_id="s1"
         )
         other_rows = await postgres_store.get_traces(tenant_id=tenant, user_id="user-b", limit=20)
-        assert [row["id"] for row in owner_rows] == [bound]
-        assert [row["id"] for row in other_rows] == [other]
-        assert unbound not in {str(row["id"]) for row in owner_rows + other_rows}
+        assert [row["id"] for row in owner_rows] == [bound["trace_id"]]
+        assert [row["id"] for row in other_rows] == [other["trace_id"]]
+        assert unbound["trace_id"] not in {str(row["id"]) for row in owner_rows + other_rows}

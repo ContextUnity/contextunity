@@ -6,21 +6,16 @@ Contract-compatible with ``postgres/store/traces.py``.
 from __future__ import annotations
 
 import sqlite3
-import uuid
-from hashlib import sha256
-from json import dumps as canonical_dumps
 
-from contextunity.core import get_contextunit_logger
 from contextunity.core.narrowing import as_int, as_str_list
+from contextunity.core.sdk.execution_trace import terminal_trace_digest
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict, is_object_list
 
 from contextunity.brain.core.exceptions import BrainValidationError
-from contextunity.brain.payloads.terminal_trace_identity import validate_terminal_source_scope
+from contextunity.brain.payloads.terminal_trace import validate_terminal_trace
 
 from .codecs import json_dumps, json_loads, sqlite_cell
 from .connection import SqliteConnectionMixin
-
-logger = get_contextunit_logger(__name__)
 
 
 def _sqlite_cell(value: object) -> JsonValue:
@@ -36,91 +31,35 @@ def sqlite_row_to_json_dict(row: sqlite3.Row) -> JsonDict:
 
 
 class TracesMixin(SqliteConnectionMixin):
-    """SQLite trace operations matching Postgres contract."""
-
-    async def log_trace(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        session_id: str | None = None,
-        user_id: str | None = None,
-        graph_name: str | None = None,
-        tool_calls: list[JsonDict] | None = None,
-        token_usage: JsonDict | None = None,
-        timing_ms: int | None = None,
-        security_flags: JsonDict | None = None,
-        metadata: JsonDict | None = None,
-        provenance: list[str] | None = None,
-    ) -> str:
-        """Log an agent execution trace. Returns generated trace UUID."""
-        trace_id = str(uuid.uuid4())
-
-        with self._get_connection() as db:
-            _ = db.execute(
-                """
-                INSERT INTO execution_traces
-                    (id, tenant_id, agent_id, session_id, user_id, graph_name,
-                     tool_calls, token_usage, timing_ms, security_flags,
-                     metadata, provenance)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    trace_id,
-                    tenant_id,
-                    agent_id,
-                    session_id,
-                    user_id,
-                    graph_name,
-                    json_dumps(tool_calls or []),
-                    json_dumps(token_usage or {}),
-                    timing_ms,
-                    json_dumps(security_flags or {}),
-                    json_dumps(metadata or {}),
-                    json_dumps(provenance),
-                ),
-            )
-            db.commit()
-
-        return trace_id
+    """SQLite trace operations matching the PostgreSQL v1 contract."""
 
     async def finalize_execution_trace(self, *, terminal_trace: JsonDict) -> JsonDict:
-        """Durably create or deduplicate one terminal graph-run trace."""
-        canonical = dict(terminal_trace)
+        """Durably create or deduplicate one strictly validated terminal trace."""
+        try:
+            validated = validate_terminal_trace(terminal_trace)
+        except ValueError as exc:
+            raise BrainValidationError("terminal trace is invalid") from exc
+        canonical = dict(validated)
         supplied_digest = canonical.pop("digest", None)
-        computed_digest = sha256(
-            canonical_dumps(
-                canonical,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode("utf-8")
-        ).hexdigest()
+        computed_digest = terminal_trace_digest(canonical)
         if supplied_digest != computed_digest:
             raise BrainValidationError("terminal trace digest mismatch")
-        trace_id = str(terminal_trace["trace_id"])
-        graph_run_id = str(terminal_trace["graph_run_id"])
-        tenant_id = str(terminal_trace["tenant_id"])
-        try:
-            source_scope_path = validate_terminal_source_scope(
-                schema_version=terminal_trace.get("schema_version"),
-                tenant_id=terminal_trace.get("tenant_id"),
-                project_id=terminal_trace.get("project_id"),
-                source_scope_path=terminal_trace.get("source_scope_path"),
-            )
-        except ValueError as exc:
-            raise BrainValidationError("terminal trace source scope mismatch") from exc
+        trace_id = str(validated["trace_id"])
+        graph_run_id = str(validated["graph_run_id"])
+        tenant_id = str(validated["tenant_id"])
         metadata: JsonDict = {
-            "project_id": terminal_trace["project_id"],
-            "registration_hash": terminal_trace.get("registration_hash"),
-            "plan_id": terminal_trace.get("plan_id"),
-            "plan_revision": terminal_trace.get("plan_revision"),
-            "parent_plan_id": terminal_trace.get("parent_plan_id"),
-            "parent_plan_revision": terminal_trace.get("parent_plan_revision"),
-            "replan_ref": terminal_trace.get("replan_ref"),
+            "project_id": validated["project_id"],
+            "source_scope_path": validated["source_scope_path"],
+            "registration_hash": validated.get("registration_hash"),
+            "plan_id": validated.get("plan_id"),
+            "plan_revision": validated.get("plan_revision"),
+            "parent_plan_id": validated.get("parent_plan_id"),
+            "parent_plan_revision": validated.get("parent_plan_revision"),
+            "replan_ref": validated.get("replan_ref"),
         }
-        if source_scope_path is not None:
-            metadata["source_scope_path"] = source_scope_path
+        usage = validated["usage"]
+        if not is_json_dict(usage):
+            raise BrainValidationError("terminal trace usage is malformed")
         with self._get_connection() as db:
             existing = db.execute(
                 """
@@ -140,9 +79,6 @@ class TracesMixin(SqliteConnectionMixin):
                     "digest": computed_digest,
                     "outcome": "duplicate",
                 }
-            usage = terminal_trace["usage"]
-            if not is_json_dict(usage):
-                raise BrainValidationError("terminal trace usage is malformed")
             _ = db.execute(
                 """
                 INSERT INTO execution_traces
@@ -155,24 +91,24 @@ class TracesMixin(SqliteConnectionMixin):
                 (
                     trace_id,
                     tenant_id,
-                    str(terminal_trace["agent_id"]),
-                    terminal_trace.get("session_id"),
-                    terminal_trace.get("user_id"),
-                    str(terminal_trace["graph_name"]),
+                    str(validated["agent_id"]),
+                    validated.get("session_id"),
+                    validated.get("user_id"),
+                    str(validated["graph_name"]),
                     json_dumps(usage),
-                    as_int(terminal_trace["duration_ms"]),
-                    json_dumps({"codes": terminal_trace.get("security_flags", [])}),
+                    as_int(validated["duration_ms"]),
+                    json_dumps({"codes": validated.get("security_flags", [])}),
                     json_dumps(metadata),
-                    json_dumps(terminal_trace.get("provenance", [])),
+                    json_dumps(validated.get("provenance", [])),
                     graph_run_id,
                     computed_digest,
-                    str(terminal_trace["terminal_status"]),
-                    str(terminal_trace["terminal_reason"]),
-                    str(terminal_trace["schema_version"]),
-                    json_dumps(terminal_trace.get("prompt_evidence", [])),
-                    json_dumps(terminal_trace.get("steps", [])),
-                    json_dumps(terminal_trace.get("control_evidence", {})),
-                    json_dumps(terminal_trace.get("final_verdict", {})),
+                    str(validated["terminal_status"]),
+                    str(validated["terminal_reason"]),
+                    str(validated["schema_version"]),
+                    json_dumps(validated.get("prompt_evidence", [])),
+                    json_dumps(validated["steps"]),
+                    json_dumps(validated["control_evidence"]),
+                    json_dumps(validated.get("final_verdict", {})),
                 ),
             )
             db.commit()

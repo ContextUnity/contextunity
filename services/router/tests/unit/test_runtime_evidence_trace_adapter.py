@@ -210,7 +210,7 @@ def test_terminal_wire_carries_guidance_metadata_without_instruction_content() -
     assert forbidden["descriptor"] is None
 
 
-def test_terminal_wire_v8_carries_closed_final_verdict_without_q_instruction() -> None:
+def test_terminal_wire_v1_carries_closed_final_verdict_without_q_instruction() -> None:
     candidate = UUID("60000000-0000-4000-8000-000000000006")
     snapshot = replace(
         _terminal(),
@@ -234,7 +234,7 @@ def test_terminal_wire_v8_carries_closed_final_verdict_without_q_instruction() -
 
     wire = terminal_trace_wire(snapshot, agent_id="agent-1", session_id=None, user_id=None)
 
-    assert wire["schema_version"] == "contextunity.execution-trace/v8"
+    assert wire["schema_version"] == "contextunity.execution-trace/v1"
     assert wire.get("source_scope_path") == _terminal().identity.source_scope_path
     final_verdict = wire.get("final_verdict")
     assert final_verdict is not None
@@ -319,7 +319,7 @@ def test_terminal_wire_contains_bounded_brain_read_evidence() -> None:
     ]
 
 
-def test_terminal_wire_maps_closed_graph_first_evidence_to_v8() -> None:
+def test_terminal_wire_maps_closed_graph_first_evidence_to_v1() -> None:
     evidence = GraphFirstBrainReadEvidence(
         query_kind="graph_first",
         requested_depth="standard",
@@ -343,7 +343,7 @@ def test_terminal_wire_maps_closed_graph_first_evidence_to_v8() -> None:
 
     wire = terminal_trace_wire(snapshot, agent_id="agent-1", session_id=None, user_id="user-1")
 
-    assert wire["schema_version"] == "contextunity.execution-trace/v8"
+    assert wire["schema_version"] == "contextunity.execution-trace/v1"
     control_evidence = wire.get("control_evidence")
     assert control_evidence is not None
     assert control_evidence["brain_reads"] == [
@@ -392,7 +392,7 @@ async def test_terminal_snapshot_uses_typed_finalization_wire(
     assert len(client.forwarded) == 1
     forwarded = client.forwarded[0]
 
-    assert forwarded["schema_version"] == "contextunity.execution-trace/v8"
+    assert forwarded["schema_version"] == "contextunity.execution-trace/v1"
     assert forwarded["project_id"] == "project-1"
     assert forwarded.get("source_scope_path") == _terminal().identity.source_scope_path
     assert forwarded["graph_name"] == "project:project-1:graph-1"

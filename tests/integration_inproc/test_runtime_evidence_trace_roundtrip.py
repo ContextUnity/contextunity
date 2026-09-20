@@ -206,9 +206,7 @@ async def _assert_terminal_snapshot_roundtrip(
         pytest.fail("Forge admin_get_trace_details did not return a JSON object")
     assert persisted_trace_id == str(TRACE_ID)
     assert get_str(detail, "graph_run_id") == str(RUN_ID)
-    assert get_str(detail, "trace_schema_version") == (
-        "contextunity.execution-trace/v5" if include_control_verdict else "contextunity.execution-trace/v3"
-    )
+    assert get_str(detail, "trace_schema_version") == "contextunity.execution-trace/v1"
     assert get_str(detail, "terminal_status") == "succeeded"
     assert get_str(detail, "terminal_reason") == "verified_success"
     assert isinstance(detail["payload_digest"], str)
@@ -252,7 +250,7 @@ async def test_terminal_snapshot_round_trips_through_sqlite_brain_to_forge(
 
 
 @pytest.mark.asyncio
-async def test_router_censor_trace_v5_round_trips_through_sqlite_brain_to_forge(
+async def test_router_censor_trace_v1_round_trips_through_sqlite_brain_to_forge(
     brain_grpc_addr: str,
     token_builder: TokenBuilder,
     monkeypatch: pytest.MonkeyPatch,

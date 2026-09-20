@@ -241,6 +241,7 @@ async def test_failure_and_cancellation_cleanup_after_terminal_writer_submission
         "session_id",
         "user_id",
         "project_id",
+        "source_scope_path",
         "graph_name",
         "terminal_status",
         "terminal_reason",
@@ -254,7 +255,7 @@ async def test_failure_and_cancellation_cleanup_after_terminal_writer_submission
         "registration_hash",
         "digest",
     }
-    assert wire["schema_version"] == "contextunity.execution-trace/v3"
+    assert wire["schema_version"] == "contextunity.execution-trace/v1"
     assert wire["trace_id"] == str(TRACE_ID)
     assert wire["graph_run_id"] == str(snapshot.identity.run_id)
     assert wire["tenant_id"] == TENANT_ID and wire["agent_id"] == GRAPH_ID and wire["session_id"] is None

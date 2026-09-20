@@ -5,12 +5,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 from contextunity.core.narrowing import (
-    as_float,
     as_int,
     as_json_dict,
     as_json_dict_list,
     as_str,
 )
+from contextunity.core.sdk.execution_trace import TERMINAL_TRACE_SCHEMA_V1
 from contextunity.core.types import ContextUnitPayload, JsonDict, is_object_list
 
 from contextunity.forge.dashboard.context_types import (
@@ -79,6 +79,8 @@ def _string_list(raw: object) -> list[str]:
 
 def enrich_trace_for_display(trace: JsonDict) -> None:
     """Add display-only fields without changing Brain page membership."""
+    if as_str(trace.get("trace_schema_version")) != TERMINAL_TRACE_SCHEMA_V1:
+        raise ValueError("Forge accepts only canonical execution-trace/v1 rows")
     agent_id = as_str(trace.get("agent_id"))
     trace["short_id"] = as_str(trace.get("id"))[:12] + "…"
     tools = as_json_dict_list(trace.get("tool_calls"))
@@ -98,20 +100,7 @@ def enrich_trace_for_display(trace: JsonDict) -> None:
     apply_resolved_tokens_to_trace(trace)
     token_usage = as_json_dict(trace.get("token_usage"))
     metadata = as_json_dict(trace.get("metadata"))
-    if as_str(trace.get("trace_schema_version")) in {
-        "contextunity.execution-trace/v1",
-        "contextunity.execution-trace/v2",
-        "contextunity.execution-trace/v3",
-        "contextunity.execution-trace/v4",
-        "contextunity.execution-trace/v5",
-    }:
-        cost = as_int(token_usage.get("cost_micros")) / 1_000_000
-    else:
-        cost = as_float(token_usage.get("total_cost"))
-        if cost <= 0:
-            from contextunity.forge.dashboard.pages.cost import estimate_trace_cost
-
-            cost = estimate_trace_cost(trace)
+    cost = as_int(token_usage.get("cost_micros")) / 1_000_000
     trace["cost_usd"] = f"{cost:.6f}"
     trace["model_key"] = as_str(metadata.get("model_key"))
     trace["platform"] = as_str(metadata.get("platform"))

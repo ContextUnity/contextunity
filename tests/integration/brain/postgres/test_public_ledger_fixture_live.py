@@ -167,7 +167,7 @@ async def _assert_public_ledger_production_shape(connection: AsyncConnection, sc
     constraint_metadata = json.loads(constraint)
     assert constraint_metadata["type"] == "p"
     assert constraint_metadata["conkey"] == [1]
-    assert row == '{"version_num": "0004_consolidation_dispatch_claims"}'
+    assert row == '{"version_num": "0005_canonical_execution_trace_v1"}'
     column_metadata = json.loads(column)
     assert column_metadata["name"] == "version_num"
     assert json.loads(column_metadata["collation"]) == "default"
@@ -223,7 +223,7 @@ async def test_postgres_exact_empty_public_ledger_is_initialized_with_production
             await _exact_empty_ledger(connection)
             async with migrated_postgres_store(database_dsn, schema, pool_min_size=1, pool_max_size=1):
                 revisions = await connection.execute("SELECT version_num FROM public.alembic_version")
-                assert await revisions.fetchall() == [("0004_consolidation_dispatch_claims",)]
+                assert await revisions.fetchall() == [("0005_canonical_execution_trace_v1",)]
                 schema_exists = await connection.execute(
                     "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = %s)", (schema,)
                 )

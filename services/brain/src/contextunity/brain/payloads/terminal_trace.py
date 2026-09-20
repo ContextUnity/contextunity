@@ -1,21 +1,20 @@
-"""Terminal execution-trace ingress payload and durable identity validation."""
+"""Canonical v1 terminal execution-trace ingress validation."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Literal
 from uuid import UUID
 
 from contextunity.core.sdk.types import BrainReadEvidenceWire, StrictPayloadModel
 from contextunity.core.search_cells import ScopePath
-from contextunity.core.types import JsonDict, is_object_dict, is_object_list
+from contextunity.core.types import JsonDict, is_json_dict, is_object_dict, is_object_list
 from pydantic import Field, model_validator
 
 from .terminal_trace_control import FinalVerdictPayload, TraceControlEvidencePayload
 from .terminal_trace_identity import (
-    TERMINAL_TRACE_V8,
     validate_terminal_artifact_binding,
     validate_terminal_source_scope,
 )
@@ -29,18 +28,9 @@ from .terminal_trace_steps import (
 
 
 class TerminalExecutionTracePayload(StrictPayloadModel):
-    """Closed terminal snapshot accepted by Brain durable finalization."""
+    """Closed terminal v1 snapshot accepted by Brain durable finalization."""
 
-    schema_version: Literal[
-        "contextunity.execution-trace/v1",
-        "contextunity.execution-trace/v2",
-        "contextunity.execution-trace/v3",
-        "contextunity.execution-trace/v4",
-        "contextunity.execution-trace/v5",
-        "contextunity.execution-trace/v6",
-        "contextunity.execution-trace/v7",
-        "contextunity.execution-trace/v8",
-    ]
+    schema_version: Literal["contextunity.execution-trace/v1"]
     trace_id: UUID
     graph_run_id: UUID
     tenant_id: str = Field(min_length=1, max_length=128)
@@ -49,7 +39,7 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
     user_id: str | None = None
     project_id: str = Field(min_length=1, max_length=128)
     graph_name: str = Field(min_length=1, max_length=128)
-    source_scope_path: ScopePath | None = None
+    source_scope_path: ScopePath
     registration_hash: str | None = Field(default=None, pattern=r"[0-9a-f]{64}")
     plan_id: str | None = Field(default=None, min_length=1, max_length=128)
     plan_revision: int | None = Field(default=None, ge=0)
@@ -58,9 +48,6 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
     replan_ref: UUID | None = None
     terminal_status: Literal["succeeded", "failed", "cancelled"]
     terminal_reason: Literal[
-        "completed",
-        "execution_error",
-        "security_rejected",
         "verified_success",
         "failed",
         "blocked",
@@ -75,18 +62,15 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
     prompt_evidence: list[PromptEvidencePayload] = Field(default_factory=list, max_length=64)
     provenance: list[str] = Field(default_factory=list, max_length=64)
     security_flags: list[str] = Field(default_factory=list, max_length=64)
-    control_evidence: TraceControlEvidencePayload | None = None
+    control_evidence: TraceControlEvidencePayload
     final_verdict: FinalVerdictPayload | None = None
     digest: str = Field(pattern=r"[0-9a-f]{64}")
 
     @model_validator(mode="before")
     @classmethod
-    def _normalize_v7_or_v8_brain_reads(cls, value: object) -> object:
-        """Validate v7/v8 graph-first JSON before reconstructing Brain models."""
-        if not is_object_dict(value) or value.get("schema_version") not in {
-            "contextunity.execution-trace/v7",
-            TERMINAL_TRACE_V8,
-        }:
+    def _normalize_brain_reads(cls, value: object) -> object:
+        """Validate closed graph-first reads before reconstructing Brain models."""
+        if not is_object_dict(value):
             return value
         control_evidence = value.get("control_evidence")
         if not is_object_dict(control_evidence):
@@ -131,68 +115,8 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
             raise ValueError("trace output token total does not match steps")
         if sum(step.usage.cost_micros for step in self.steps) != self.usage.cost_micros:
             raise ValueError("trace cost total does not match steps")
-        plan_values = (self.plan_id, self.plan_revision)
-        if any(value is not None for value in plan_values) and any(
-            value is None for value in plan_values
-        ):
-            raise ValueError("plan correlation requires plan_id and plan_revision")
-        parent_values = (self.parent_plan_id, self.parent_plan_revision, self.replan_ref)
-        if any(value is not None for value in parent_values) and any(
-            value is None for value in parent_values
-        ):
-            raise ValueError("parent plan lineage requires id, revision, and replan ref")
-        if self.parent_plan_id is not None and self.plan_id is None:
-            raise ValueError("parent plan lineage requires a current plan correlation")
-        guidance_schemas = {
-            "contextunity.execution-trace/v3",
-            "contextunity.execution-trace/v4",
-            "contextunity.execution-trace/v5",
-            "contextunity.execution-trace/v6",
-            "contextunity.execution-trace/v7",
-            TERMINAL_TRACE_V8,
-        }
-        if self.schema_version not in guidance_schemas and any(
-            step.guidance_evidence is not None for step in self.steps
-        ):
-            raise ValueError("guidance evidence requires execution trace v3 or newer")
-        if self.schema_version in guidance_schemas:
-            validate_guidance_step_placement(self.steps)
-        artifact_schemas = guidance_schemas - {"contextunity.execution-trace/v3"}
-        if self.schema_version not in artifact_schemas and any(
-            step.artifact_ref is not None for step in self.steps
-        ):
-            raise ValueError("protected artifact refs require execution trace v4 or newer")
-        has_control = any(step.kind == "control" for step in self.steps)
-        is_control_schema = self.schema_version in {
-            "contextunity.execution-trace/v5",
-            "contextunity.execution-trace/v6",
-            "contextunity.execution-trace/v7",
-            TERMINAL_TRACE_V8,
-        }
-        if has_control != is_control_schema and self.schema_version not in {
-            "contextunity.execution-trace/v7",
-            TERMINAL_TRACE_V8,
-        }:
-            raise ValueError("control steps require execution trace v5 or newer")
-        if is_control_schema and self.control_evidence is None:
-            raise ValueError("execution trace v5 or newer requires root control evidence")
-        if (
-            self.schema_version not in {"contextunity.execution-trace/v7", TERMINAL_TRACE_V8}
-            and self.control_evidence is not None
-            and any(
-                read.query_kind == "graph_first" or read.retrieval_explanation is not None
-                for read in self.control_evidence.brain_reads
-            )
-        ):
-            raise ValueError("graph-first retrieval evidence requires execution trace v7 or v8")
-        if self.schema_version == "contextunity.execution-trace/v6" and self.final_verdict is None:
-            raise ValueError("execution trace v6 requires FinalVerdict")
-        if self.final_verdict is not None and self.schema_version not in (
-            "contextunity.execution-trace/v6",
-            "contextunity.execution-trace/v7",
-            TERMINAL_TRACE_V8,
-        ):
-            raise ValueError("FinalVerdict requires execution trace v6 or newer")
+        self._validate_plan_lineage()
+        validate_guidance_step_placement(self.steps)
         if self.final_verdict is not None:
             self.validate_final_verdict(self.final_verdict)
         replan_steps = [
@@ -206,8 +130,7 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
         if is_replan_terminal and self.terminal_status != "failed":
             raise ValueError("replan terminal must close the current run as failed")
         self.validate_replan_steps(replan_steps)
-        if is_control_schema:
-            self.validate_control_refs()
+        self.validate_control_refs()
         validate_terminal_artifact_binding(
             self.steps,
             tenant_id=self.tenant_id,
@@ -217,12 +140,26 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
             graph_run_id=self.graph_run_id,
         )
         self.validate_terminal_outcome()
-        control = self.control_evidence
-        if control is not None and any(
-            decision.run_id != self.graph_run_id for decision in control.chronos_decisions
+        if any(
+            decision.run_id != self.graph_run_id
+            for decision in self.control_evidence.chronos_decisions
         ):
             raise ValueError("RouterChronos decision run does not match terminal trace")
         return self
+
+    def _validate_plan_lineage(self) -> None:
+        plan_values = (self.plan_id, self.plan_revision)
+        if any(value is not None for value in plan_values) and any(
+            value is None for value in plan_values
+        ):
+            raise ValueError("plan correlation requires plan_id and plan_revision")
+        parent_values = (self.parent_plan_id, self.parent_plan_revision, self.replan_ref)
+        if any(value is not None for value in parent_values) and any(
+            value is None for value in parent_values
+        ):
+            raise ValueError("parent plan lineage requires id, revision, and replan ref")
+        if self.parent_plan_id is not None and self.plan_id is None:
+            raise ValueError("parent plan lineage requires a current plan correlation")
 
     def validate_final_verdict(self, verdict: FinalVerdictPayload) -> None:
         if (
@@ -232,8 +169,6 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
         ):
             raise ValueError("FinalVerdict terminal outcome does not match trace")
         control = self.control_evidence
-        if control is None:
-            raise ValueError("FinalVerdict requires root control evidence")
         if (
             verdict.node_attempts != control.node_attempts
             or verdict.model_attempts != control.model_attempts
@@ -287,12 +222,11 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
                 raise ValueError("replan request plan lineage does not match trace")
             if not set((*request.failed_task_ids, *request.stalled_task_ids)).issubset(node_names):
                 raise ValueError("replan task ids must identify trace node steps")
-            control = self.control_evidence
-            if control is None:
-                raise ValueError("replan request requires root control evidence")
-            if not set(request.fault_refs).issubset(control.fault_refs):
+            if not set(request.fault_refs).issubset(self.control_evidence.fault_refs):
                 raise ValueError("replan fault refs must be present in control evidence")
-            if not set(request.effect_receipt_refs).issubset(control.effect_receipt_refs):
+            if not set(request.effect_receipt_refs).issubset(
+                self.control_evidence.effect_receipt_refs
+            ):
                 raise ValueError("replan effect refs must be present in control evidence")
             required_refs = {
                 f"policy:{request.policy_digest}",
@@ -304,11 +238,8 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
                 raise ValueError("replan request refs must be present on the control step")
 
     def validate_control_refs(self) -> None:
-        control = self.control_evidence
-        if control is None:
-            raise ValueError("execution trace v5 requires root control evidence")
-        root_fault_refs = {f"fault:{item}" for item in control.fault_refs}
-        root_effect_refs = {f"effect:{item}" for item in control.effect_receipt_refs}
+        root_fault_refs = {f"fault:{item}" for item in self.control_evidence.fault_refs}
+        root_effect_refs = {f"effect:{item}" for item in self.control_evidence.effect_receipt_refs}
         for step in self.steps:
             fault_refs = {ref for ref in step.evidence_refs if ref.startswith("fault:")}
             effect_refs = {ref for ref in step.evidence_refs if ref.startswith("effect:")}
@@ -318,23 +249,11 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
                 raise ValueError("control step effect refs must be present in control evidence")
 
     def validate_terminal_outcome(self) -> None:
-        if self.schema_version == "contextunity.execution-trace/v1":
-            consistent = (
-                self.terminal_status == "succeeded"
-                and self.terminal_reason == "completed"
-                or self.terminal_status == "cancelled"
-                and self.terminal_reason == "cancelled"
-                or self.terminal_status == "failed"
-                and self.terminal_reason
-                in ("execution_error", "budget_exhausted", "security_rejected")
-            )
-        else:
-            consistent = (
-                self.terminal_status == "succeeded"
-                and self.terminal_reason == "verified_success"
-                or self.terminal_status == "cancelled"
-                and self.terminal_reason == "cancelled"
-                or self.terminal_status == "failed"
+        consistent = (
+            (self.terminal_status == "succeeded" and self.terminal_reason == "verified_success")
+            or (self.terminal_status == "cancelled" and self.terminal_reason == "cancelled")
+            or (
+                self.terminal_status == "failed"
                 and self.terminal_reason
                 in (
                     "failed",
@@ -344,48 +263,25 @@ class TerminalExecutionTracePayload(StrictPayloadModel):
                     "replan_requested",
                 )
             )
+        )
         if not consistent:
             raise ValueError("terminal status and reason are inconsistent")
 
 
+def validate_terminal_trace(terminal_trace: Mapping[str, object]) -> JsonDict:
+    """Revalidate and serialize the single payload shared by every finalizer."""
+    wire = TerminalExecutionTracePayload.model_validate(terminal_trace).model_dump(
+        mode="json", exclude_unset=True
+    )
+    if not is_json_dict(wire):
+        raise ValueError("terminal trace is malformed")
+    return wire
+
+
 class LogTracePayload(StrictPayloadModel):
-    """Payload for LogTrace RPC."""
+    """Payload for the existing LogTrace RPC."""
 
-    tenant_id: str | None = None
-    agent_id: str | None = None
-    session_id: str | None = None
-    user_id: str | None = None
-    graph_name: str | None = None
-    tool_calls: list[JsonDict] = Field(default_factory=list)
-    token_usage: JsonDict = Field(default_factory=dict)
-    timing_ms: int | None = None
-    security_flags: JsonDict = Field(default_factory=dict)
-    metadata: JsonDict = Field(default_factory=dict)
-    provenance: list[str] = Field(default_factory=list)
-    terminal_trace: TerminalExecutionTracePayload | None = None
-
-    @model_validator(mode="after")
-    def _select_trace_contract(self) -> "LogTracePayload":
-        if self.terminal_trace is None:
-            if not self.tenant_id or not self.agent_id:
-                raise ValueError("legacy trace requires tenant_id and agent_id")
-            return self
-        legacy_values = (
-            self.tenant_id,
-            self.agent_id,
-            self.session_id,
-            self.user_id,
-            self.graph_name,
-            self.tool_calls,
-            self.token_usage,
-            self.timing_ms,
-            self.security_flags,
-            self.metadata,
-            self.provenance,
-        )
-        if any(value not in (None, "", [], {}) for value in legacy_values):
-            raise ValueError("terminal trace cannot include legacy open-content fields")
-        return self
+    terminal_trace: TerminalExecutionTracePayload
 
 
 __all__ = [
@@ -393,4 +289,5 @@ __all__ = [
     "TerminalExecutionTracePayload",
     "validate_terminal_artifact_binding",
     "validate_terminal_source_scope",
+    "validate_terminal_trace",
 ]

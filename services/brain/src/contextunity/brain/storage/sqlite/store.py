@@ -23,7 +23,7 @@ from ._schema_consolidation import (
     ensure_consolidation_dispatch_claim_columns,
 )
 from ._schema_source_lifecycle import validate_existing_v1_source_lifecycle_cells
-from ._schema_upgrade import upgrade_canonical_source_catalog
+from ._schema_upgrade import upgrade_canonical_source_catalog, upgrade_execution_trace_v1_catalog
 from .blackboard import BlackboardMixin
 from .cell_edges import CellEdgesMixin
 from .cells import CellsMixin
@@ -141,6 +141,7 @@ class SqliteBrainStore(
                     tables.add("consolidation_runs")
                 if "consolidation_runs" in tables:
                     ensure_consolidation_dispatch_claim_columns(db)
+                upgrade_execution_trace_v1_catalog(db, vector_dim=self.vector_dim)
                 if not sqlite_v1_catalog_is_canonical(db, vector_dim=self.vector_dim):
                     db.execute("SAVEPOINT cell_edge_traversal_indexes")
                     ensure_cell_edge_traversal_indexes(db)

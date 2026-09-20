@@ -9,6 +9,7 @@ from contextunity.brain.storage.admin_factory import create_admin_ops
 from contextunity.brain.storage.protocols.admin import AdminQueryProtocol
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.core.sdk.payload import get_str
+from support.trace_fixtures import canonical_terminal_trace
 
 TENANT = "forge-admin-parity"
 
@@ -33,13 +34,14 @@ async def search_trace_agent_ids(
 @pytest.mark.asyncio
 async def test_admin_search_traces_over_sqlite(tmp_path: Path) -> None:
     storage = SqliteBrainStore(db_path=str(tmp_path / "admin-parity.sqlite3"), vector_dim=8)
-    await storage.log_trace(
+    terminal = canonical_terminal_trace(
         tenant_id=TENANT,
         agent_id="agent-x",
         graph_name="rag",
         user_id="operator-1",
         session_id="session-1",
     )
+    await storage.finalize_execution_trace(terminal_trace=terminal)
 
     ops: AdminQueryProtocol = create_admin_ops(storage)
     agent_ids, total = await search_trace_agent_ids(ops, tenant_id=TENANT)

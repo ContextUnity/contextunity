@@ -203,11 +203,11 @@ async def _completed_graph_first_terminal_detail(
 
 
 def _assert_one_closed_graph_first_read(detail: object) -> None:
-    """Assert the durable v7 fact that C0-on contributed exactly one closed decision."""
+    """Assert the durable v1 fact that C0-on contributed exactly one closed decision."""
     from contextunity.core.sdk.payload import get_json_dict, get_json_dict_list, get_str
 
     assert is_object_dict(detail)
-    assert get_str(detail, "trace_schema_version") == "contextunity.execution-trace/v7"
+    assert get_str(detail, "trace_schema_version") == "contextunity.execution-trace/v1"
     control = get_json_dict(detail, "control_evidence")
     reads = get_json_dict_list(control, "brain_reads")
     graph_first_reads = [read for read in reads if get_str(read, "query_kind") == "graph_first"]
@@ -241,12 +241,12 @@ def _assert_one_closed_graph_first_read(detail: object) -> None:
 
 
 @pytest.mark.asyncio
-async def test_compiled_graph_first_read_persists_one_closed_v7_terminal_decision(
+async def test_compiled_graph_first_read_persists_one_closed_v1_terminal_decision(
     brain_grpc_addr: str,
     token_builder: TokenBuilder,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F4 contract-seam/integration-boundary: C0-on reaches durable v7 readback.
+    """F4 contract-seam/integration-boundary: C0-on reaches durable v1 readback.
 
     This drives the compiled Router graph, active production recorder, typed
     terminal finalizer, real Brain gRPC service, and admin readback. No client,
@@ -266,7 +266,7 @@ async def test_compiled_graph_first_terminal_contract_detects_dropped_recorder(
     token_builder: TokenBuilder,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F4 sensitivity: omitting the graph-first recorder makes v7 readback red."""
+    """F4 sensitivity: omitting the graph-first recorder makes v1 readback red."""
     from contextunity.router.cortex.compiler.platform_tools.brain import read_memory
 
     async def drop_graph_first_execution(**kwargs: object) -> None:

@@ -86,6 +86,10 @@ class SqliteAdminStorageClient:
     ) -> list[JsonDict]:
         return await self._ops.get_session_traces(session_id=session_id, tenant_id=tenant_id)
 
+    async def query_conversation_history(self, **_: object) -> list[JsonDict]:
+        """SQLite dashboard fixtures have no conversation-history projection."""
+        return []
+
     async def get_cells(
         self,
         *,

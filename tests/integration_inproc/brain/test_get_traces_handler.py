@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import grpc
 import pytest
@@ -23,11 +24,17 @@ from contextunity.core import ContextToken, ContextUnit, brain_pb2_grpc, context
 from contextunity.core.config import SharedSecurityConfig
 from contextunity.core.config.models import RedisConfig
 from contextunity.core.exceptions import PlatformServiceError
+from contextunity.core.narrowing import as_json_dict
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.clients.brain import BrainClient
 from contextunity.core.sdk.types import GrpcMetadata
 from contextunity.core.signing import HmacBackend
 from contextunity.core.tokens import ProjectBound, TokenBuilder
+
+if TYPE_CHECKING:
+    from integration_inproc.trace_terminal_harness import terminal_trace
+else:
+    from ..trace_terminal_harness import terminal_trace
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
 
@@ -88,7 +95,7 @@ def make_client(host: str, *permissions: str, user_id: str | None = None) -> Bra
         user_ctx={},
         permissions=permissions,
         ttl_s=60,
-        project_binding=ProjectBound("platform"),
+        project_binding=ProjectBound("test-project"),
         allowed_tenants=("tenant-a",),
         user_id=user_id,
         agent_id="handler-context-inproc",
@@ -122,13 +129,13 @@ async def test_trace_client_returns_only_requested_current_page(
     async with serve_brain(make_service(store), brain_handler_config) as host:
         async with make_client(host, Permissions.TRACE_WRITE, Permissions.TRACE_READ, user_id="user-a") as client:
             for agent_id in ("agent-1", "agent-2"):
-                await client.log_trace(
+                trace = terminal_trace(
                     tenant_id="tenant-a",
-                    agent_id=agent_id,
                     user_id="user-a",
-                    graph_name="handler-context",
-                    provenance=["test:handler-context"],
+                    status="succeeded",
+                    agent_id=agent_id,
                 )
+                await client.finalize_execution_trace(terminal_trace=trace)
             page = await client.get_traces(tenant_id="tenant-a", user_id="user-a", limit=1)
     assert len(page) == 1
     assert page[0].get("user_id") == "user-a"
@@ -139,7 +146,9 @@ async def test_trace_client_rejects_user_spoof_without_disclosure(
     tmp_path: Path, brain_handler_config: BrainConfig
 ) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "denied.sqlite3"), vector_dim=8)
-    await store.log_trace(tenant_id="tenant-a", agent_id="agent-a", user_id="user-a")
+    await store.finalize_execution_trace(
+        terminal_trace=as_json_dict(terminal_trace(tenant_id="tenant-a", user_id="user-a", status="succeeded"))
+    )
     async with serve_brain(make_service(store), brain_handler_config) as host:
         async with make_client(host, Permissions.TRACE_READ, user_id="user-b") as client:
             with pytest.raises(PlatformServiceError, match="PERMISSION_DENIED"):

@@ -15,7 +15,7 @@ from contextunity.brain.storage.sqlite._schema_graph_enrichment import (
 from contextunity.brain.storage.sqlite.store import SqliteBrainStore
 
 # Freezes the released current catalog before the new traversal index.
-_PRE_CP5_CURRENT_CATALOG_SHA256 = "429608677c1c06e4502705153e16d88acd8de3deebce5e3d3e2b9fc7664b183e"
+_PRE_CP5_CURRENT_CATALOG_SHA256 = "ebfd8ea9271ad5bb558465eeb78e56077c646fb258c2b230dcba891ff8465815"
 
 
 def _database_snapshot(store: SqliteBrainStore) -> str:

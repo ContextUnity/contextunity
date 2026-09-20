@@ -15,7 +15,9 @@ from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.core import ContextToken, ContextUnit, contextunit_pb2
 from contextunity.core.exceptions import ConfigurationError, PlatformServiceError, SecurityError
 from contextunity.core.permissions import Permissions
+from contextunity.core.sdk.execution_trace import terminal_trace_digest
 from contextunity.core.tokens import PlatformBound, ProjectBound
+from contextunity.core.types import ContextUnitPayload
 from contextunity.router.cortex.compiler.node_config import NodeConfig
 from contextunity.router.cortex.compiler.node_executors.agent import make_agent_node
 from contextunity.router.cortex.compiler.node_factory import add_compiled_node
@@ -24,6 +26,8 @@ from contextunity.router.cortex.dispatcher_agent.tool_resolution import dispatch
 from contextunity.router.cortex.types import GraphState, NodeFunc, NodeOutput
 from contextunity.router.service.mixins.execution.trace_persistence import finalize_terminal_trace
 from langchain_core.runnables import RunnableConfig
+
+from services.brain.tests._payload_terminal_fixtures import terminal_trace_wire
 
 
 class _CompilerProbeGraph:
@@ -216,24 +220,12 @@ def test_trace_cutover_operational_boundaries(
             project_binding=current_binding[0],
             permissions=(Permissions.TRACE_WRITE,),
             allowed_tenants=("tenant-a",),
+            user_id="user-a",
         )
 
     monkeypatch.setattr(handler_module, "extract_token_from_context", token_from_context)
-    terminal_trace: dict[str, object] = {
-        "schema_version": "contextunity.execution-trace/v3",
-        "trace_id": "11111111-1111-4111-8111-111111111111",
-        "graph_run_id": "22222222-2222-4222-8222-222222222222",
-        "tenant_id": "tenant-a",
-        "agent_id": "router-agent",
-        "project_id": "project-a",
-        "graph_name": "graph-a",
-        "terminal_status": "succeeded",
-        "terminal_reason": "verified_success",
-        "duration_ms": 1,
-        "steps": [],
-        "usage": {"input_tokens": 0, "output_tokens": 0, "cost_micros": 0},
-        "digest": "a" * 64,
-    }
+    terminal_trace = terminal_trace_wire()
+    terminal_trace["digest"] = terminal_trace_digest(terminal_trace)
 
     def invoke_terminal_trace() -> grpc.StatusCode | None:
         auth_context = _TraceAuthContext()
@@ -254,6 +246,19 @@ def test_trace_cutover_operational_boundaries(
     assert matching_status is None
     assert storage_calls[0] == 1
 
+    bare_context = _TraceAuthContext()
+    bare_payload: ContextUnitPayload = {}
+    bare_payload.update(terminal_trace)
+    with pytest.raises(grpc.RpcError):
+        asyncio.run(auth_service.LogTrace(ContextUnit(payload=bare_payload).to_protobuf(contextunit_pb2), bare_context))
+    assert bare_context.code is grpc.StatusCode.INVALID_ARGUMENT
+    assert storage_calls[0] == 1
+
+    for schema_version in range(2, 10):
+        terminal_trace["schema_version"] = f"contextunity.execution-trace/v{schema_version}"
+        assert invoke_terminal_trace() is grpc.StatusCode.INVALID_ARGUMENT
+        assert storage_calls[0] == 1
+    terminal_trace["schema_version"] = "contextunity.execution-trace/v1"
     terminal_trace["project_id"] = "project-b"
     cross_project_status = invoke_terminal_trace()
     assert cross_project_status is grpc.StatusCode.INVALID_ARGUMENT

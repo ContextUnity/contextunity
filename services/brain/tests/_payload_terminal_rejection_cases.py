@@ -272,7 +272,7 @@ class TerminalRejectionCases:
             LogTracePayload.model_validate({"terminal_trace": wire})
 
     def test_rejects_legacy_open_fields_alongside_terminal_trace(self):
-        with pytest.raises(ValidationError, match="legacy open-content"):
+        with pytest.raises(ValidationError, match="metadata|Extra inputs are not permitted"):
             LogTracePayload.model_validate(
                 {"terminal_trace": self._wire(), "metadata": {"raw_response": "value"}}
             )

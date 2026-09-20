@@ -1,21 +1,17 @@
-"""Shared parity tests for Brain storage backends.
-
-Runs against SQLite by default. Live PostgreSQL parity is owned by
-``tests/integration/brain/postgres/test_storage_parity.py``.
-"""
+"""Shared canonical v1 trace fixtures for Brain storage backend parity."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Coroutine, Iterator
-from hashlib import sha256
-from json import dumps as canonical_dumps
 from pathlib import Path
 from shutil import copyfile
 from typing import Protocol
 from uuid import uuid4
 
 import pytest
+from contextunity.core.sdk.execution_trace import terminal_trace_digest
+from contextunity.core.search_cells import terminal_project_scope_path
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.storage.sqlite import SqliteBrainStore
@@ -27,7 +23,7 @@ __all__ = [
     "USER",
     "_redigest",
     "_terminal_trace",
-    "_v7_graph_first_terminal_trace",
+    "_v1_graph_first_terminal_trace",
     "run",
     "sqlite_store",
 ]
@@ -37,9 +33,6 @@ class AsyncRunner(Protocol):
     """Synchronously execute a typed coroutine for SQLite parity tests."""
 
     def __call__[Result](self, coroutine: Coroutine[object, object, Result]) -> Result: ...
-
-
-# ── Fixtures ──────────────────────────────────────────────────────
 
 
 @pytest.fixture(scope="session")
@@ -60,7 +53,7 @@ def sqlite_store(tmp_path: Path, sqlite_schema_template: Path) -> SqliteBrainSto
 
 @pytest.fixture
 def run() -> Iterator[AsyncRunner]:
-    """Run each test's async storage calls on one isolated event loop."""
+    """Run each async storage call on one isolated event loop."""
     with asyncio.Runner() as runner:
 
         def _run[Result](coroutine: Coroutine[object, object, Result]) -> Result:
@@ -74,17 +67,28 @@ OTHER_TENANT = "other-tenant"
 USER = "user-123"
 
 
-def _terminal_trace(*, tenant_id: str = TENANT, graph_run_id: str | None = None) -> JsonDict:
+def _terminal_trace(
+    *,
+    tenant_id: str = TENANT,
+    graph_run_id: str | None = None,
+    agent_id: str = "router-agent",
+    user_id: str | None = "user-a",
+    session_id: str | None = "session-a",
+    graph_name: str = "graph-a",
+) -> JsonDict:
     trace: JsonDict = {
-        "schema_version": "contextunity.execution-trace/v2",
+        "schema_version": "contextunity.execution-trace/v1",
         "trace_id": str(uuid4()),
         "graph_run_id": graph_run_id or str(uuid4()),
         "tenant_id": tenant_id,
-        "agent_id": "router-agent",
-        "session_id": "session-a",
-        "user_id": "user-a",
+        "agent_id": agent_id,
+        "session_id": session_id,
+        "user_id": user_id,
         "project_id": "project-a",
-        "graph_name": "graph-a",
+        "graph_name": graph_name,
+        "source_scope_path": terminal_project_scope_path(
+            tenant_id=tenant_id, project_id="project-a"
+        ),
         "terminal_status": "succeeded",
         "terminal_reason": "verified_success",
         "duration_ms": 25,
@@ -117,20 +121,21 @@ def _terminal_trace(*, tenant_id: str = TENANT, graph_run_id: str | None = None)
                     "effect_or_result_hash": "b" * 64,
                 }
             ],
+            "fan_in_refs": [],
+            "graph_cycle_refs": [],
+            "chronos_decisions": [],
+            "brain_reads": [],
         },
     }
-    trace["digest"] = sha256(
-        canonical_dumps(trace, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
+    _redigest(trace)
     return trace
 
 
-def _v7_graph_first_terminal_trace(
+def _v1_graph_first_terminal_trace(
     *, tenant_id: str = TENANT, graph_run_id: str | None = None
 ) -> JsonDict:
-    """Build one terminal v7 trace with the closed graph-first read evidence."""
+    """Build one v1 terminal trace with closed graph-first read evidence."""
     trace = _terminal_trace(tenant_id=tenant_id, graph_run_id=graph_run_id)
-    trace["schema_version"] = "contextunity.execution-trace/v7"
     control = trace["control_evidence"]
     assert isinstance(control, dict)
     control["brain_reads"] = [
@@ -159,8 +164,4 @@ def _v7_graph_first_terminal_trace(
 def _redigest(trace: JsonDict) -> None:
     canonical = dict(trace)
     canonical.pop("digest", None)
-    trace["digest"] = sha256(
-        canonical_dumps(
-            canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode()
-    ).hexdigest()
+    trace["digest"] = terminal_trace_digest(canonical)

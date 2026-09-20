@@ -6,13 +6,14 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from contextunity.core.narrowing import as_float, as_int, as_str
+from contextunity.core.sdk.execution_trace import TERMINAL_TRACE_SCHEMA_V1
 from contextunity.core.search_cells import CellKind, CellVisibility
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 
 from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
 
 from ...embedding_jobs import embedding_job_status_counts, first_row
-from ...trace_detail_projection import v7_control_evidence_for_detail
+from ...trace_detail_projection import control_evidence_for_detail
 from .helpers import fetch_all
 
 
@@ -40,10 +41,12 @@ if TYPE_CHECKING:
     from contextunity.brain.storage.postgres.store import PostgresBrainStore
 
 
-def _trace_payload(row: JsonDict, *, include_v7_control_evidence: bool = False) -> JsonDict:
+def _trace_payload(row: JsonDict, *, include_control_evidence: bool = False) -> JsonDict:
     metadata_raw = row.get("metadata")
     metadata: JsonDict = metadata_raw if is_json_dict(metadata_raw) else {}
-    trace_schema_version = str(row.get("trace_schema_version") or "v1")
+    trace_schema_version = str(row.get("trace_schema_version") or "")
+    if trace_schema_version != TERMINAL_TRACE_SCHEMA_V1:
+        raise ValueError("execution trace schema is not canonical v1")
     payload: JsonDict = {
         "id": str(row.get("id") or ""),
         "tenant_id": str(row.get("tenant_id") or ""),
@@ -68,8 +71,8 @@ def _trace_payload(row: JsonDict, *, include_v7_control_evidence: bool = False) 
         "steps": row.get("steps") or [],
         "created_at": str(row.get("created_at") or ""),
     }
-    if include_v7_control_evidence:
-        control_evidence = v7_control_evidence_for_detail(
+    if include_control_evidence:
+        control_evidence = control_evidence_for_detail(
             trace_schema_version, row.get("control_evidence")
         )
         if control_evidence is not None:
@@ -219,7 +222,7 @@ class PostgresAdminOps:
         row = first_row(rows)
         if row is None:
             return None
-        return _trace_payload(row, include_v7_control_evidence=True)
+        return _trace_payload(row, include_control_evidence=True)
 
     async def get_filter_options(self, *, tenant_id: str | None) -> JsonDict:
         cols = [

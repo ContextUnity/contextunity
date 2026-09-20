@@ -2,118 +2,47 @@
 
 from __future__ import annotations
 
-import uuid
 from abc import ABC
-from hashlib import sha256
-from json import dumps as canonical_dumps
 
-from contextunity.core.logging import get_contextunit_logger
+from contextunity.core.sdk.execution_trace import terminal_trace_digest
 from contextunity.core.types import JsonDict
 
 from contextunity.brain.core.exceptions import BrainValidationError
-from contextunity.brain.payloads.terminal_trace_identity import validate_terminal_source_scope
+from contextunity.brain.payloads.terminal_trace import validate_terminal_trace
 
 from .base import PostgresStoreBase
-from .helpers import Json, execute, fetch_all
-
-logger = get_contextunit_logger(__name__)
+from .helpers import Json, fetch_all
 
 
 class TracesMixin(PostgresStoreBase, ABC):
-    """Mixin for agent trace persistence and retrieval."""
-
-    async def log_trace(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        session_id: str | None = None,
-        user_id: str | None = None,
-        graph_name: str | None = None,
-        tool_calls: list[JsonDict] | None = None,
-        token_usage: JsonDict | None = None,
-        timing_ms: int | None = None,
-        security_flags: JsonDict | None = None,
-        metadata: JsonDict | None = None,
-        provenance: list[str] | None = None,
-    ) -> str:
-        """Log an agent execution trace.
-
-        Returns:
-            Generated trace UUID.
-        """
-        trace_id = str(uuid.uuid4())
-
-        async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
-            _ = await execute(
-                conn,
-                """
-                INSERT INTO execution_traces
-                    (id, tenant_id, agent_id, session_id, user_id, graph_name,
-                     tool_calls, token_usage, timing_ms, security_flags, metadata,
-                     provenance)
-                VALUES
-                    (%(id)s, %(tenant_id)s, %(agent_id)s, %(session_id)s, %(user_id)s,
-                     %(graph_name)s, %(tool_calls)s, %(token_usage)s, %(timing_ms)s,
-                     %(security_flags)s, %(metadata)s, %(provenance)s)
-                """,
-                {
-                    "id": trace_id,
-                    "tenant_id": tenant_id,
-                    "agent_id": agent_id,
-                    "session_id": session_id,
-                    "user_id": user_id,
-                    "graph_name": graph_name,
-                    "tool_calls": Json(tool_calls or []),
-                    "token_usage": Json(token_usage or {}),
-                    "timing_ms": timing_ms,
-                    "security_flags": Json(security_flags or {}),
-                    "metadata": Json(metadata or {}),
-                    "provenance": provenance,
-                },
-            )
-
-        return trace_id
+    """Mixin for canonical v1 trace persistence and retrieval."""
 
     async def finalize_execution_trace(self, *, terminal_trace: JsonDict) -> JsonDict:
-        """Durably create or deduplicate one terminal graph-run trace."""
-        canonical = dict(terminal_trace)
+        """Durably create or deduplicate one strictly validated terminal trace."""
+        try:
+            validated = validate_terminal_trace(terminal_trace)
+        except ValueError as exc:
+            raise BrainValidationError("terminal trace is invalid") from exc
+        canonical = dict(validated)
         supplied_digest = canonical.pop("digest", None)
-        computed_digest = sha256(
-            canonical_dumps(
-                canonical,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode("utf-8")
-        ).hexdigest()
+        computed_digest = terminal_trace_digest(canonical)
         if supplied_digest != computed_digest:
             raise BrainValidationError("terminal trace digest mismatch")
-        trace_id = str(terminal_trace["trace_id"])
-        graph_run_id = str(terminal_trace["graph_run_id"])
-        tenant_id = str(terminal_trace["tenant_id"])
-        user_value = terminal_trace.get("user_id")
+        trace_id = str(validated["trace_id"])
+        graph_run_id = str(validated["graph_run_id"])
+        tenant_id = str(validated["tenant_id"])
+        user_value = validated.get("user_id")
         user_id = user_value if isinstance(user_value, str) else None
-        try:
-            source_scope_path = validate_terminal_source_scope(
-                schema_version=terminal_trace.get("schema_version"),
-                tenant_id=terminal_trace.get("tenant_id"),
-                project_id=terminal_trace.get("project_id"),
-                source_scope_path=terminal_trace.get("source_scope_path"),
-            )
-        except ValueError as exc:
-            raise BrainValidationError("terminal trace source scope mismatch") from exc
         metadata: JsonDict = {
-            "project_id": terminal_trace["project_id"],
-            "registration_hash": terminal_trace.get("registration_hash"),
-            "plan_id": terminal_trace.get("plan_id"),
-            "plan_revision": terminal_trace.get("plan_revision"),
-            "parent_plan_id": terminal_trace.get("parent_plan_id"),
-            "parent_plan_revision": terminal_trace.get("parent_plan_revision"),
-            "replan_ref": terminal_trace.get("replan_ref"),
+            "project_id": validated["project_id"],
+            "source_scope_path": validated["source_scope_path"],
+            "registration_hash": validated.get("registration_hash"),
+            "plan_id": validated.get("plan_id"),
+            "plan_revision": validated.get("plan_revision"),
+            "parent_plan_id": validated.get("parent_plan_id"),
+            "parent_plan_revision": validated.get("parent_plan_revision"),
+            "replan_ref": validated.get("replan_ref"),
         }
-        if source_scope_path is not None:
-            metadata["source_scope_path"] = source_scope_path
         async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
             inserted = await fetch_all(
                 conn,
@@ -136,24 +65,24 @@ class TracesMixin(PostgresStoreBase, ABC):
                 {
                     "id": trace_id,
                     "tenant_id": tenant_id,
-                    "agent_id": str(terminal_trace["agent_id"]),
-                    "session_id": terminal_trace.get("session_id"),
-                    "user_id": terminal_trace.get("user_id"),
-                    "graph_name": str(terminal_trace["graph_name"]),
-                    "token_usage": Json(terminal_trace["usage"]),
-                    "timing_ms": terminal_trace["duration_ms"],
-                    "security_flags": Json({"codes": terminal_trace.get("security_flags", [])}),
+                    "agent_id": str(validated["agent_id"]),
+                    "session_id": validated.get("session_id"),
+                    "user_id": user_id,
+                    "graph_name": str(validated["graph_name"]),
+                    "token_usage": Json(validated["usage"]),
+                    "timing_ms": validated["duration_ms"],
+                    "security_flags": Json({"codes": validated.get("security_flags", [])}),
                     "metadata": Json(metadata),
-                    "provenance": terminal_trace.get("provenance", []),
+                    "provenance": validated.get("provenance", []),
                     "graph_run_id": graph_run_id,
                     "payload_digest": computed_digest,
-                    "terminal_status": str(terminal_trace["terminal_status"]),
-                    "terminal_reason": str(terminal_trace["terminal_reason"]),
-                    "trace_schema_version": str(terminal_trace["schema_version"]),
-                    "prompt_evidence": Json(terminal_trace.get("prompt_evidence", [])),
-                    "steps": Json(terminal_trace.get("steps", [])),
-                    "control_evidence": Json(terminal_trace.get("control_evidence", {})),
-                    "final_verdict": Json(terminal_trace.get("final_verdict", {})),
+                    "terminal_status": str(validated["terminal_status"]),
+                    "terminal_reason": str(validated["terminal_reason"]),
+                    "trace_schema_version": str(validated["schema_version"]),
+                    "prompt_evidence": Json(validated.get("prompt_evidence", [])),
+                    "steps": Json(validated["steps"]),
+                    "control_evidence": Json(validated["control_evidence"]),
+                    "final_verdict": Json(validated.get("final_verdict", {})),
                 },
             )
             if inserted:

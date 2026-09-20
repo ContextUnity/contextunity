@@ -25,7 +25,7 @@ VERDICT_ID = UUID("40000000-0000-4000-8000-000000000003")
 NODE_ID = UUID("40000000-0000-4000-8000-000000000004")
 
 
-def test_control_verdict_serializes_as_strict_trace_v5_step() -> None:
+def test_control_verdict_serializes_as_strict_canonical_v1_step() -> None:
     identity = ExecutionIdentity(
         tenant_id="tenant-1",
         principal_id="user-1",

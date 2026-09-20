@@ -1,4 +1,4 @@
-"""CU-383 v7 dashboard projection denial cases."""
+"""Canonical v1 dashboard projection denial cases."""
 
 from __future__ import annotations
 
@@ -7,12 +7,12 @@ from contextunity.core.types import JsonDict
 from contextunity.forge.dashboard.pages.trace_view import build_trace_detail_context
 
 
-def test_v7_reader_drops_malformed_or_raw_brain_read_evidence() -> None:
+def test_v1_reader_drops_malformed_or_raw_brain_read_evidence() -> None:
     """Never retain malformed graph-first evidence on the dashboard trace view."""
     forbidden_content = "must never be rendered"
     trace: JsonDict = {
-        "id": "trace-v7-malformed",
-        "trace_schema_version": "contextunity.execution-trace/v7",
+        "id": "trace-v1-malformed",
+        "trace_schema_version": "contextunity.execution-trace/v1",
         "timing_ms": 1,
         "token_usage": {"input_tokens": 0, "output_tokens": 0, "cost_micros": 0},
         "steps": [],
@@ -44,7 +44,7 @@ def test_v7_reader_drops_malformed_or_raw_brain_read_evidence() -> None:
         },
     }
 
-    detail = build_trace_detail_context(trace, "trace-v7-malformed")
+    detail = build_trace_detail_context(trace, "trace-v1-malformed")
     rendered = detail["trace"]
 
     assert rendered is not None
