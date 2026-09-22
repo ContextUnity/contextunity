@@ -16,10 +16,10 @@ backup copy, or storage account is compromised. Application-level encryption
 is therefore required before a protected payload crosses the external object
 offload boundary.
 
-Earlier plans broadened this requirement into field-level encryption of Flat
-Memory or a special encrypted Engram View path. That does not follow the
-threat boundary: encrypting a derived view while its canonical Brain sources
-remain readable adds complexity without materially reducing exposure.
+Field-level encryption of Flat Memory or a special encrypted Engram View path
+does not follow this threat boundary: encrypting a derived view while its
+canonical Brain sources remain readable adds complexity without materially
+reducing exposure.
 
 ## Decision
 Protected payload bytes are application-level encrypted before they are
@@ -112,11 +112,14 @@ Shield authority tables directly.
 
 ### Phase handoff
 
-* Phase 5 creates redacted, hashed cold-export payloads, typed offload
-  candidates, trusted-local object references, and local readback. It does not
-  claim production external S3 offload.
-* Phase 6 implements encrypted external-object offload and AtomicShadowSwap as
-  complete Brain -> Worker -> Shield -> S3 -> Brain vertical slices.
+* Phase 5 supplies canonical memory identities, revisions and provenance, not
+  a cold-export producer or snapshot runtime. Snapshot/backup and migration
+  consumers belong to Phase 9/10.
+* Phase 6 extends the CU-451 Brain-owned `ExecutionTraceArtifact/v1` protection
+  and archive path as its first concrete external-object consumer. It preserves
+  artifact identity, lifecycle and authorized Brain/Forge reads while adding
+  durable Effect Authorization, signed protection receipts and rotation under
+  the Brain -> Worker -> Shield -> S3 -> Brain ownership boundary.
 * Phase 7 reuses the contract for sandbox and heavy-job outputs.
 * Phase 9 reuses it for restorable backups.
 * Phase 10 reuses it for Content-Addressable Storage, Borg, ContextSeed,
@@ -140,8 +143,8 @@ Shield authority tables directly.
 
 ## Consequences
 
-* Phase 5 production-S3 claims remain blocked until the Phase 6 encrypted
-  offload caller exists; trusted-local export remains independently testable.
+* Phase 6 consumes the existing protected-artifact producer; it does not require
+  a Phase 5 cold-export implementation or bring Phase 9/10 snapshot work forward.
 * `Encrypt`/`Decrypt` are no longer arbitrary string utilities. Their product
   contract is bounded external-object protection with typed inputs, receipts,
   denial cases, and a real caller.
