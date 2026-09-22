@@ -136,7 +136,6 @@ _RESOLUTION_ENV_NAMES = (
     "CU_BRAIN_SOURCE_PURGE_MAX_DEPENDENCY_ROWS",
     "BRAIN_CELL_EDGES_ENABLED",
     "BRAIN_ENGRAMS_ENABLED",
-    "CU_BRAIN_CONSOLIDATION_ENABLED",
     "CU_BRAIN_CELL_EDGES_MAX_ENTRYPOINTS",
     # Unsupported alias held empty for the explicit closed-mapping regression.
     "CU_BRAIN_ENGRAMS_ENABLED",
@@ -181,14 +180,8 @@ def _write_brain_config(
     path: Path,
     *,
     engrams_enabled: str | None,
-    consolidation_enabled: str | None = None,
 ) -> Path:
     engrams = "" if engrams_enabled is None else f"engrams:\n  enabled: {engrams_enabled}\n"
-    consolidation = (
-        ""
-        if consolidation_enabled is None
-        else f"consolidation:\n  enabled: {consolidation_enabled}\n"
-    )
     path.write_text(
         "debug: true\n"
         "postgres:\n"
@@ -197,29 +190,10 @@ def _write_brain_config(
         "  provider: deterministic\n"
         "  dimension: 8\n"
         "  space_id: config-resolution-test-v1\n"
-        f"{engrams}"
-        f"{consolidation}",
+        f"{engrams}",
         encoding="utf-8",
     )
     return path
-
-
-def test_consolidation_gate_defaults_off_and_resolves_yaml_or_environment(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The Brain-owned C0 gate is explicit and defaults closed."""
-    _clear_resolution_environment(monkeypatch)
-    default_path = _write_brain_config(tmp_path / "default.yml", engrams_enabled=None)
-    assert load_config(str(default_path)).consolidation.enabled is False
-
-    yaml_path = _write_brain_config(
-        tmp_path / "yaml.yml", engrams_enabled=None, consolidation_enabled="true"
-    )
-    assert load_config(str(yaml_path)).consolidation.enabled is True
-
-    environment_path = _write_brain_config(tmp_path / "environment.yml", engrams_enabled=None)
-    monkeypatch.setenv("CU_BRAIN_CONSOLIDATION_ENABLED", "true")
-    assert load_config(str(environment_path)).consolidation.enabled is True
 
 
 def _engram_command(cell_id: UUID) -> EngramCommand:

@@ -168,14 +168,6 @@ class EngramViewConfig(BaseModel):
     max_fidelity_delta: int = Field(default=0, ge=0, le=0)
 
 
-class ConsolidationConfig(BaseModel):
-    """C0 admission gate for Brain-owned resumable consolidation runs."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-
-
 _ENGRAMS_ENV_KEY = "BRAIN_ENGRAMS_ENABLED"
 _ENGRAMS_CREDENTIAL_NAME = _ENGRAMS_ENV_KEY.lower()
 _BOOL_ADAPTER = TypeAdapter(bool)
@@ -273,7 +265,6 @@ class BrainConfig(ServiceConfig):
     cell_edges: CellEdgesConfig = Field(default_factory=CellEdgesConfig)
     engrams: EngramsConfig = Field(default_factory=EngramsConfig)
     engram_view: EngramViewConfig = Field(default_factory=EngramViewConfig)
-    consolidation: ConsolidationConfig = Field(default_factory=ConsolidationConfig)
     graph_enrichment: GraphEnrichmentConfig = Field(default_factory=GraphEnrichmentConfig)
 
     @model_validator(mode="after")
@@ -356,7 +347,6 @@ def load_config(config_path: str | None = None) -> BrainConfig:
         "BRAIN_ENGRAM_VIEW_MAX_INDEX_BYTES": "engram_view.max_index_bytes",
         "BRAIN_ENGRAM_VIEW_MAX_SECTIONS": "engram_view.max_sections",
         "BRAIN_ENGRAM_VIEW_MAX_FIDELITY_DELTA": "engram_view.max_fidelity_delta",
-        "CU_BRAIN_CONSOLIDATION_ENABLED": "consolidation.enabled",
         "CU_BRAIN_CELL_EDGES_MAX_ENTRYPOINTS": "cell_edges.max_entrypoints",
     }
 

@@ -3,42 +3,23 @@
 from __future__ import annotations
 
 from typing import Never
-from uuid import UUID, uuid4
 
 import pytest
 from contextunity.core.config import reset_core_config
-from contextunity.core.consolidation import ConsolidationJob, ConsolidationRequest
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.narrowing import as_json_dict, as_str
 from contextunity.core.sdk import ContextUnit
-from contextunity.core.search_cells import SearchScope
 from contextunity.core.types import ContextUnitPayload, JsonDict
-from contextunity.worker.config import ConsolidationCycleConfig, WorkerConfig, reset_config, set_config
+from contextunity.worker.config import reset_config
 from contextunity.worker.core.exceptions import WorkerValidationError
 from contextunity.worker.engines.huey_engine import HueyEngine
-from contextunity.worker.jobs.workflow_dispatch import RegisteredWorkflowInvocation, run_registered_workflow
+from contextunity.worker.jobs.workflow_dispatch import run_registered_workflow
 
 pytestmark = pytest.mark.unit
 
 
 def _unit() -> ContextUnit:
     return ContextUnit(payload={})
-
-
-def _consolidation_payload() -> ContextUnitPayload:
-    """Build a Brain-issued request payload admitted by the C0 Worker gate."""
-    request = ConsolidationRequest(
-        operation_id=uuid4(),
-        scope=SearchScope(mode="tenant"),
-    )
-    job = ConsolidationJob(
-        run_id=uuid4(),
-        tenant_id="acme",
-        project_id="project-a",
-        request=request,
-        plan_digest=request.canonical_digest(),
-    )
-    return job.model_dump(mode="json")
 
 
 async def _dispatch_workflow(
@@ -142,73 +123,14 @@ async def test_huey_start_workflow_persists_runtime_failure(
 
 
 @pytest.mark.asyncio
-async def test_huey_duplicate_consolidation_identity_reattaches_within_one_process(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A retried stable identity never executes the local shared body twice."""
-    dispatched: list[str] = []
-
-    async def _run_once(invocation: RegisteredWorkflowInvocation) -> ContextUnitPayload:
-        dispatched.append(invocation.workflow_type)
-        return {"status": "no_change"}
-
-    monkeypatch.setattr("contextunity.worker.jobs.workflow_dispatch.run_prepared_workflow", _run_once)
-    engine = HueyEngine()
-    identity = UUID("22222222-2222-4222-8222-222222222222")
-    set_config(
-        WorkerConfig(
-            worker_tenants="acme",
-            consolidation_cycle=ConsolidationCycleConfig(enabled=True),
-        )
-    )
-    job_payload = _consolidation_payload()
-    try:
-        first = await engine.start_workflow(
-            unit=_unit(),
-            workflow_type="ConsolidationWorkflow",
-            tenant_id="acme",
-            task_queue="caller-controlled",
-            workflow_args=[job_payload],
-            resource_prefix="acme:project-a:",
-            workflow_identity=str(identity),
-        )
-        replay = await engine.start_workflow(
-            unit=_unit(),
-            workflow_type="ConsolidationWorkflow",
-            tenant_id="acme",
-            task_queue="caller-controlled",
-            workflow_args=[job_payload],
-            resource_prefix="acme:project-a:",
-            workflow_identity=str(identity),
-        )
-        set_config(WorkerConfig(worker_tenants="acme"))
-        with pytest.raises(WorkerValidationError, match="disabled by Worker policy"):
-            await engine.start_workflow(
-                unit=_unit(),
-                workflow_type="ConsolidationWorkflow",
-                tenant_id="acme",
-                task_queue="caller-controlled",
-                workflow_args=[job_payload],
-                resource_prefix="acme:project-a:",
-                workflow_identity=str(identity),
-            )
-    finally:
-        reset_config()
-
-    workflow_id = f"acme:project-a:ConsolidationWorkflow-{identity}"
-    assert dispatched == ["ConsolidationWorkflow"]
-    assert first["workflow_id"] == workflow_id
-    assert replay == {**first, "reattached": True}
-
-
-@pytest.mark.asyncio
-async def test_huey_unknown_workflow_type_fail_closed() -> None:
-    """Unknown types must not report success."""
+@pytest.mark.parametrize("workflow_type", ("NotARealWorkflow", "ConsolidationWorkflow"))
+async def test_huey_unknown_workflow_type_fail_closed(workflow_type: str) -> None:
+    """Removed and unknown workflow types must not report success."""
     engine = HueyEngine()
     with pytest.raises(WorkerValidationError, match="Unknown workflow type"):
         await engine.start_workflow(
             unit=_unit(),
-            workflow_type="NotARealWorkflow",
+            workflow_type=workflow_type,
             tenant_id="acme",
             task_queue="default",
             workflow_args=[],

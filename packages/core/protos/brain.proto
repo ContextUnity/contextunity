@@ -91,10 +91,6 @@ service BrainService {
     rpc CurateEngram(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc GetEngram(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc QueryEngrams(contextunity.core.ContextUnit) returns (stream contextunity.core.ContextUnit);
-    // Brain-owned consolidation. Start may only resume an identical operation
-    // under fresh write/admin authority; Get is side-effect free.
-    rpc StartConsolidation(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
-    rpc GetConsolidationRun(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     // Bounded exact evidence-reference reverse resolution. Tenant authority is
     // derived exclusively from verified ContextToken metadata.
     rpc ResolveEngramsByEvidenceRefs(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);

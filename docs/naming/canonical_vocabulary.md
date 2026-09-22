@@ -8,7 +8,7 @@ This document defines the canonical vocabulary for the ContextUnity ecosystem. A
 |---------------|----------------|
 | **ContextRouter** | Mind + transport. Graph compilation, routing, model/tool selection, protocol handling, PII masking through RouterShadower. |
 | **ContextBrain** | Memory + Dreamer. Memory ownership, retrieval, learning traces, Consolidation Cycle policy, governance, archival policy. |
-| **ContextWorker** | Recursive executor. Executes hot tasks, heavy workflows, and sandboxed code. Workers execute consolidation but do not decide what should be consolidated. |
+| **ContextWorker** | Recursive executor. Executes hot tasks, heavy workflows, and sandboxed code. |
 | **ContextShield** | The Citadel. Keys, encryption, signing, policy, Constitution, AOT/security boundaries. |
 | **ContextForge** | Workspace. Forge Mode for humans; Lab Mode for agents; ForgeLibrarian indexes project knowledge and rules into Brain. |
 
@@ -62,7 +62,7 @@ and must not be confused with the L0–L4 data/type boundaries.
 ### 4.2. Brain Actors
 | Canonical name | Purpose |
 |----------------|---------|
-| **BrainDreamer** | Plans Consolidation Cycle work and initiates Workers for consolidation, linter, synthesis, export, and distillation-preparation tasks. Worker workflows execute heavy work; Dreamer does not train models directly. |
+| **BrainDreamer** | Plans Brain consolidation policy and linter, synthesis, export, and distillation-preparation tasks. Dreamer does not train models directly. |
 | **BrainCurator** | Manages memory promotion, quality, and consolidation policy. Writes BrainEngrams from governed evidence. |
 | **BrainArchiver** | Backups, restore verification, cold/archive flows, and Phase 10 storage/compression policy coordination. |
 | **BrainMaintenance** | Scheduled maintenance policy owner for cleanup, aging, linter cadence, and lifecycle hygiene. |

@@ -6,7 +6,6 @@ from typing import Protocol
 from uuid import UUID
 
 from contextunity.core import contextunit_pb2
-from contextunity.core.consolidation_worker_auth import is_consolidation_worker_execute_token
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.payload import get_object_list, get_optional_str, get_required_str
@@ -84,20 +83,6 @@ class WorkerWorkflowRpcMixin:
         task_queue_raw = unit.payload.get("task_queue")
         task_queue = task_queue_raw if isinstance(task_queue_raw, str) else f"{tenant_id}-tasks"
         workflow_args = get_object_list(unit.payload, "args")
-        if workflow_type == "ConsolidationWorkflow":
-            binding = token.project_binding
-            if not isinstance(binding, ProjectBound) or not is_consolidation_worker_execute_token(
-                token, tenant_id=tenant_id
-            ):
-                raise SecurityError("ConsolidationWorkflow requires Brain dispatch authority")
-            from .jobs.workflow_dispatch import prepare_registered_workflow
-
-            _ = prepare_registered_workflow(
-                workflow_type,
-                workflow_args,
-                tenant_id=tenant_id,
-                authorized_project_id=binding.project_id,
-            )
         workflow_identity: str | None = None
         if "workflow_identity" in unit.payload:
             workflow_identity_raw = unit.payload["workflow_identity"]
@@ -118,42 +103,6 @@ class WorkerWorkflowRpcMixin:
             workflow_identity=workflow_identity,
         )
         return make_response(payload=response_payload, parent_unit=unit)
-
-    @grpc_error_handler
-    async def GetWorkflowCapability(
-        self: _WorkflowService,
-        request: ContextUnitProto,
-        context: ServicerContext[ContextUnitProto, ContextUnitProto],
-    ) -> ContextUnitProto:
-        """Return one Worker-owned admission decision without starting a workflow."""
-        unit = parse_unit(request)
-        token = self.get_verified_token(context)
-        tenant_id = self.resolve_tenant_id(
-            context,
-            token,
-            get_optional_str(unit.payload, "tenant_id"),
-        )
-        self.authorize_worker(
-            context,
-            token,
-            permission=Permissions.WORKER_READ,
-            rpc_name="GetWorkflowCapability",
-            tenant_id=tenant_id,
-        )
-        if unit.security and not token.can_read(unit.security):
-            raise SecurityError(
-                f"Token cannot read from SecurityScopes: {unit.security.read}",
-            )
-        workflow_type = get_required_str(unit.payload, "workflow_type")
-        from .jobs.workflow_dispatch import workflow_capability
-
-        return make_response(
-            payload={
-                "workflow_type": workflow_type,
-                "enabled": workflow_capability(workflow_type, tenant_id=tenant_id),
-            },
-            parent_unit=unit,
-        )
 
     @grpc_error_handler
     async def GetTaskStatus(

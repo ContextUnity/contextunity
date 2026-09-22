@@ -22,12 +22,6 @@ service WorkerService {
     // Response payload: {workflow_id, run_id, status}
     rpc StartWorkflow(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 
-    // Read-only registered-workflow admission check. Brain uses this before
-    // creating a consolidation dispatch; it never starts a job.
-    // Request payload: {workflow_type}
-    // Response payload: {workflow_type, enabled}
-    rpc GetWorkflowCapability(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
-
     // Get status of a running workflow/task
     // Request payload: {workflow_id}
     // Response payload: {status, result?, error?}

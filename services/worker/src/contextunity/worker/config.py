@@ -46,15 +46,6 @@ class EmbeddingEnrichmentConfig(BaseModel):
         return value
 
 
-class ConsolidationCycleConfig(BaseModel):
-    """C0 Worker execution gate and bounded activity policy for consolidation."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    max_activity_attempts: int = Field(default=2, ge=1, le=3)
-
-
 class TraceArtifactOffloadProfile(BaseModel):
     """C0-only S3/R2/MinIO destination for opaque Shield ciphertext."""
 
@@ -179,7 +170,6 @@ class WorkerConfig(ServiceConfig):
         le=16,
         description="Maximum raw-content-free lifecycle steps in one synthesis Trace.",
     )
-    consolidation_cycle: ConsolidationCycleConfig = Field(default_factory=ConsolidationCycleConfig)
     embedding_enrichment: EmbeddingEnrichmentConfig = Field(default_factory=EmbeddingEnrichmentConfig)
 
     @property
@@ -213,11 +203,6 @@ class WorkerConfig(ServiceConfig):
                 raise ValueError("WORKER_TENANTS is required when Memory Synthesis is enabled")
             if not any(not tenant.startswith("_") for tenant in tenants):
                 raise ValueError("Memory Synthesis requires at least one project tenant")
-        if self.consolidation_cycle.enabled:
-            if not tenants:
-                raise ValueError("WORKER_TENANTS is required when Consolidation Cycle is enabled")
-            if not any(not tenant.startswith("_") for tenant in tenants):
-                raise ValueError("Consolidation Cycle requires at least one project tenant")
         return self
 
 
@@ -262,8 +247,6 @@ def load_config(config_path: str | None = None) -> WorkerConfig:
         "WORKER_MEMORY_SYNTHESIS_UDB_ENABLED": "memory_synthesis_udb_enabled",
         "WORKER_MEMORY_SYNTHESIS_OBSERVER_MAX_ATTEMPTS": ("memory_synthesis_observer_max_attempts"),
         "WORKER_MEMORY_SYNTHESIS_MAX_TRACE_STEPS": "memory_synthesis_max_trace_steps",
-        "WORKER_CONSOLIDATION_CYCLE_ENABLED": "consolidation_cycle.enabled",
-        "WORKER_CONSOLIDATION_CYCLE_MAX_ACTIVITY_ATTEMPTS": "consolidation_cycle.max_activity_attempts",
         "WORKER_EMBEDDING_ENRICHMENT_ENABLED": "embedding_enrichment.enabled",
         "WORKER_EMBEDDING_BATCH_SIZE": "embedding_enrichment.batch_size",
         "WORKER_EMBEDDING_MAX_ATTEMPTS": "embedding_enrichment.max_attempts",
@@ -301,7 +284,6 @@ def reset_config() -> None:
 
 
 __all__ = [
-    "ConsolidationCycleConfig",
     "EmbeddingEnrichmentConfig",
     "TraceArtifactOffloadProfile",
     "WorkerConfig",

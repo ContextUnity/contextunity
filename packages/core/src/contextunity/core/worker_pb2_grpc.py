@@ -53,12 +53,6 @@ class WorkerServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
-        self.GetWorkflowCapability = channel.unary_unary(
-            "/contextunity.worker.WorkerService/GetWorkflowCapability",
-            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
-            response_deserializer=contextunit__pb2.ContextUnit.FromString,
-            _registered_method=True,
-        )
         self.GetTaskStatus = channel.unary_unary(
             "/contextunity.worker.WorkerService/GetTaskStatus",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
@@ -121,16 +115,6 @@ class WorkerServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
-    def GetWorkflowCapability(self, request, context):
-        """Read-only registered-workflow admission check. Brain uses this before
-        creating a consolidation dispatch; it never starts a job.
-        Request payload: {workflow_type}
-        Response payload: {workflow_type, enabled}
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details("Method not implemented!")
-        raise NotImplementedError("Method not implemented!")
-
     def GetTaskStatus(self, request, context):
         """Get status of a running workflow/task
         Request payload: {workflow_id}
@@ -183,11 +167,6 @@ def add_WorkerServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
         "StartWorkflow": grpc.unary_unary_rpc_method_handler(
             servicer.StartWorkflow,
-            request_deserializer=contextunit__pb2.ContextUnit.FromString,
-            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
-        ),
-        "GetWorkflowCapability": grpc.unary_unary_rpc_method_handler(
-            servicer.GetWorkflowCapability,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -260,36 +239,6 @@ class WorkerService(object):
             request,
             target,
             "/contextunity.worker.WorkerService/StartWorkflow",
-            contextunit__pb2.ContextUnit.SerializeToString,
-            contextunit__pb2.ContextUnit.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True,
-        )
-
-    @staticmethod
-    def GetWorkflowCapability(
-        request,
-        target,
-        options=(),
-        channel_credentials=None,
-        call_credentials=None,
-        insecure=False,
-        compression=None,
-        wait_for_ready=None,
-        timeout=None,
-        metadata=None,
-    ):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            "/contextunity.worker.WorkerService/GetWorkflowCapability",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,

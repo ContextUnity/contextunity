@@ -1,6 +1,6 @@
 """ContextForge MCP server for bounded Brain memory and documentation tools.
 
-The public MCP surface includes canonical memory reads, consolidation, and durable documentation
+The public MCP surface includes canonical memory reads and durable documentation
 refresh, delete, rename enqueue/status metadata. Filesystem discovery, ingestion,
 subprocess devtools, full-corpus diagnostics, and observability remain CLI
 operations so an MCP request never owns a long-running task.
@@ -34,7 +34,6 @@ from contextunity.forge.auth.mcp import HTTP_TOOL_PERMISSIONS
 from contextunity.forge.config import get_config as _get_forge_config
 from contextunity.forge.lab.mcp.tools import (
     cell_edges,
-    consolidation,
     doc_job_tools,
     engrams,
     memory,
@@ -54,9 +53,6 @@ _REMOTE_TOOL_DESCRIPTIONS = {
     "enqueue_doc_rename": "Queue exact documentation rename metadata",
     "search_cells": "Search scoped Cells with one canonical terminal summary",
     "retrieve_context_explanation": "Read a redacted graph-first retrieval explanation",
-    "start_consolidation": "Trigger Brain policy; Brain also requires admin:write",
-    "get_consolidation_run": "Read canonical redacted consolidation status",
-    "explain_consolidation_run": "Read canonical redacted consolidation explanation",
     "traverse_cell_graph": "Read authorized CellEdge topology",
     "get_engram_view": "Read an exact parent-pinned Engram View",
     "focus_engram_view": "Read one addressable Engram View line",
@@ -141,7 +137,7 @@ def _create_mcp(
 ) -> FastMCP:
     """Create one transport-specific Forge MCP registration set.
 
-    HTTP/SSE receives documentation jobs, memory reads, and the consolidation trigger.
+    HTTP/SSE receives documentation jobs and memory reads.
     The stdio-only instance additionally receives local checkout tools,
     so they are absent from remote discovery rather than merely denied after registration.
     """
@@ -181,7 +177,6 @@ def _create_mcp(
     server.add_middleware(capacity_middleware)
     doc_job_tools.register(server)
     memory.register(server)
-    consolidation.register(server)
     cell_edges.register(server)
     engrams.register(server)
     if include_workspace_tools:

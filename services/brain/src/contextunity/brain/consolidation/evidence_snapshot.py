@@ -1,4 +1,4 @@
-"""Owner-verified source materialization for immutable Worker evidence snapshots."""
+"""Owner-verified materialization for persisted consolidation evidence snapshots."""
 
 from __future__ import annotations
 
@@ -30,7 +30,6 @@ if TYPE_CHECKING:
 def _entry(
     reference: EngramEvidenceRef, *, source_hash: str, analysis: str
 ) -> ConsolidationEvidenceSnapshotEntry:
-    """Build one Worker-safe entry from a Brain-owned immutable owner pin."""
     return ConsolidationEvidenceSnapshotEntry(
         evidence_ref=reference,
         source_hash=source_hash,
@@ -40,15 +39,12 @@ def _entry(
 
 
 def _check_scope(path: str | None, record: StoredConsolidationRun) -> None:
-    """Reject a Cell dependency outside the scope selected by BrainDreamer."""
     if not scope_allows_scope_path(record.request.scope, path):
         raise BrainValidationError("consolidation evidence is outside requested scope")
 
 
 def _cell_entry(
-    reference: EngramEvidenceRef,
-    *,
-    source_hash: str,
+    reference: EngramEvidenceRef, *, source_hash: str
 ) -> ConsolidationEvidenceSnapshotEntry:
     return _entry(
         reference,
@@ -109,7 +105,7 @@ async def materialize_postgres_evidence_snapshot(
     record: StoredConsolidationRun,
     snapshot_id: UUID,
 ) -> ConsolidationEvidenceSnapshot:
-    """Resolve exact sources on the caller's transaction and established RLS context."""
+    """Resolve exact sources on the caller transaction and established RLS context."""
     subject.assert_row_keys(
         tenant_id=record.tenant_id, user_id=record.user_id, project_id=record.project_id
     )

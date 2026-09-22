@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import time
 from typing import TYPE_CHECKING
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from contextunity.core.sdk.payload import get_int, get_required_str, get_str
 from contextunity.core.types import is_json_dict
 
 if TYPE_CHECKING:
-    from contextunity.core.consolidation import ConsolidationRequest, ConsolidationRunExplanation
-    from contextunity.core.tokens import ContextToken
-
     from tests.integration.live_runtime_support import (
         BRAIN_URL,
         COMPOSE_E2E_ENABLED,
@@ -52,100 +48,6 @@ else:
     )
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
-
-
-def _consolidation_token() -> ContextToken:
-    """Mint the project-bound write authority required by Brain consolidation."""
-    from contextunity.core.signing import HmacBackend, set_signing_backend
-    from contextunity.core.tokens import ProjectBound, TokenBuilder
-
-    set_signing_backend(HmacBackend(PROJECT_ID, PLATFORM_SECRET))
-    return TokenBuilder().mint_root(
-        user_ctx={},
-        permissions=("brain:read", "brain:write", "admin:write"),
-        allowed_tenants=(PROJECT_TENANT,),
-        project_binding=ProjectBound(PROJECT_ID),
-        user_id="compose-evidence",
-        ttl_s=300.0,
-        agent_id="compose-evidence",
-    )
-
-
-async def _seed_active_source_evidence(*, token: ContextToken) -> UUID:
-    """Ingest and resolve one active source-backed Cell through Brain's public SDK."""
-    from contextunity.core.cell_source import (
-        CellSourceCommand,
-        CellSourceRecord,
-        CellSourceSubject,
-        KnowledgePresentation,
-        KnowledgeSourceRef,
-        NormalizationProfile,
-    )
-    from contextunity.core.sdk import BrainClient
-    from contextunity.core.search_cells import SearchScope
-
-    marker = f"consolidation cycle evidence {uuid4().hex}"
-    client = BrainClient(host=BRAIN_URL, token=token)
-    try:
-        source = await client.ingest_document(
-            command=CellSourceCommand(
-                operation_id=uuid4(),
-                subject=CellSourceSubject(tenant_id=PROJECT_TENANT, user_id="compose-evidence"),
-                expected_revision_id=None,
-                source=KnowledgeSourceRef(source_key=f"phase3-consolidation-{uuid4().hex}"),
-                scope_path="project.consolidation",
-                visibility="user",
-                normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
-                records=(
-                    CellSourceRecord(
-                        record_key="current",
-                        search_text=marker,
-                        presentation=KnowledgePresentation(filename="consolidation.md"),
-                    ),
-                ),
-            )
-        )
-        cells = (
-            await client.search_cells(
-                tenant_id=PROJECT_TENANT,
-                query_text=marker,
-                scope=SearchScope(mode="exact", path="project.consolidation"),
-                limit=1,
-            )
-        ).require_applied()
-    finally:
-        await client.close()
-
-    assert (source.outcome, source.state, source.record_count) == ("created", "active", 1)
-    assert len(cells) == 1
-    return UUID(cells[0].id)
-
-
-async def _wait_consolidation_terminal(
-    *, request: ConsolidationRequest, run_id: UUID, token: ContextToken
-) -> ConsolidationRunExplanation:
-    """Reconcile one request and read its Worker-backed terminal run from Brain."""
-    from contextunity.core.sdk import BrainClient
-
-    deadline = time.monotonic() + 60.0
-    client = BrainClient(
-        host=BRAIN_URL,
-        token=token,
-    )
-    try:
-        while True:
-            reconciled = await client.start_consolidation(request)
-            assert reconciled.run_id == run_id
-            explanation = await client.get_consolidation_run(run_id)
-            assert explanation is not None
-            if explanation.run.status not in {"dispatch_pending", "running"}:
-                return explanation
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                pytest.fail("Brain did not persist a terminal consolidation run within 60 seconds")
-            await asyncio.sleep(min(0.25, remaining))
-    finally:
-        await client.close()
 
 
 @pytest.mark.asyncio
@@ -258,48 +160,6 @@ async def test_live_runtime_roundtrip(monkeypatch: pytest.MonkeyPatch) -> None:
         },
     }
     print(json.dumps(evidence, sort_keys=True))
-
-
-@pytest.mark.asyncio
-async def test_live_consolidation_cycle_uses_brain_dispatch_and_temporal_worker() -> None:
-    """Exercise Brain-owned cycle dispatch, Temporal activity, and durable Brain readback."""
-    if not COMPOSE_E2E_ENABLED:
-        pytest.skip("CU_COMPOSE_E2E=1 and CU_PLATFORM_SECRET are required for the Worker live lane")
-
-    from contextunity.core.consolidation import ConsolidationRequest
-    from contextunity.core.engrams import EngramEvidenceUuidRef
-    from contextunity.core.sdk import BrainClient
-    from contextunity.core.search_cells import SearchScope
-
-    token = _consolidation_token()
-    evidence_id = await _seed_active_source_evidence(token=token)
-    request = ConsolidationRequest(
-        operation_id=uuid4(),
-        scope=SearchScope(mode="tenant"),
-        evidence_refs=(EngramEvidenceUuidRef(kind="brain_cell", id=evidence_id),),
-    )
-    brain = BrainClient(host=BRAIN_URL, token=token)
-    try:
-        started = await brain.start_consolidation(request)
-    finally:
-        await brain.close()
-
-    assert started.status == "running"
-    assert started.worker_workflow_id is not None
-    terminal = await _wait_consolidation_terminal(request=request, run_id=started.run_id, token=token)
-
-    run = terminal.run
-    assert run.run_id == started.run_id
-    assert run.worker_workflow_id == started.worker_workflow_id
-    assert run.worker_run_id is not None
-    assert (run.status, run.reason, run.engram) == ("review_required", "curation_rejected", None)
-    assert run.lifecycle is not None
-    assert run.lifecycle.run_id == run.run_id
-    assert run.lifecycle.tenant_id == PROJECT_TENANT
-    assert run.lifecycle.project_id == PROJECT_TENANT
-    assert all(activity.state == "completed" for activity in run.lifecycle.activities)
-    assert run.lifecycle.curation is not None
-    assert run.lifecycle.curation.states == ("started", "review_required")
 
 
 @pytest.mark.asyncio

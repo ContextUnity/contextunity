@@ -50,12 +50,6 @@ class WorkerServiceStub:
     Request payload: {workflow_type, ...workflow-specific params}
     Response payload: {workflow_id, run_id, status}
     """
-    GetWorkflowCapability: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
-    """Read-only registered-workflow admission check. Brain uses this before
-    creating a consolidation dispatch; it never starts a job.
-    Request payload: {workflow_type}
-    Response payload: {workflow_type, enabled}
-    """
     GetTaskStatus: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """Get status of a running workflow/task
     Request payload: {workflow_id}
@@ -104,12 +98,6 @@ class WorkerServiceAsyncStub(WorkerServiceStub):
     """Start a durable workflow process via Temporal
     Request payload: {workflow_type, ...workflow-specific params}
     Response payload: {workflow_id, run_id, status}
-    """
-    GetWorkflowCapability: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
-    """Read-only registered-workflow admission check. Brain uses this before
-    creating a consolidation dispatch; it never starts a job.
-    Request payload: {workflow_type}
-    Response payload: {workflow_type, enabled}
     """
     GetTaskStatus: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """Get status of a running workflow/task
@@ -162,18 +150,6 @@ class WorkerServiceServicer(metaclass=_abc_1.ABCMeta):
         """Start a durable workflow process via Temporal
         Request payload: {workflow_type, ...workflow-specific params}
         Response payload: {workflow_id, run_id, status}
-        """
-
-    @_abc_1.abstractmethod
-    def GetWorkflowCapability(
-        self,
-        request: _contextunit_pb2.ContextUnit,
-        context: _ServicerContext,
-    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
-        """Read-only registered-workflow admission check. Brain uses this before
-        creating a consolidation dispatch; it never starts a job.
-        Request payload: {workflow_type}
-        Response payload: {workflow_type, enabled}
         """
 
     @_abc_1.abstractmethod

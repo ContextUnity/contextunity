@@ -92,30 +92,7 @@ src/contextunity/worker/
 | `WORKER_MEMORY_SYNTHESIS_OBSERVER_MAX_ATTEMPTS` | `2` | Idempotent Trace/UDB delivery attempts, bounded to 1–3 |
 | `WORKER_MEMORY_SYNTHESIS_MAX_TRACE_STEPS` | `16` | Closed lifecycle-step ceiling, bounded to 9–16 |
 | `WORKER_EMBEDDING_ENRICHMENT_ENABLED` | `false` | Enables durable Brain embedding job consumption and is required by Memory Synthesis |
-| `WORKER_CONSOLIDATION_CYCLE_ENABLED` | `false` | Admits issued Brain consolidation activities; it does not plan, curate, or schedule runs |
 | `LOG_LEVEL` | `INFO` | Log level |
-
----
-
-## Consolidation Cycle
-
-`WORKER_CONSOLIDATION_CYCLE_ENABLED` and `consolidation_cycle.enabled` default
-to `false`. This gate permits only the bounded activities in a Brain-issued
-`ConsolidationWorkflow`; it does not select evidence, create a schedule, write
-an Engram, or receive Curator authority. Brain owns the authenticated
-`contextunity brain consolidate trigger/status/explain` entry point and the
-durable run ledger. With either Brain or Worker gate off, Brain records
-`gate_off`; insufficient evidence after both gates pass records `no_change`
-without a Worker job or Engram.
-
-```yaml
-# worker.yml
-consolidation_cycle:
-  enabled: true
-```
-
-The Worker setting enables no Brain policy and must be enabled separately from
-the Brain `consolidation.enabled` setting.
 
 ---
 

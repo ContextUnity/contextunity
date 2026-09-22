@@ -25,7 +25,6 @@ from services.brain.tests.engram_sqlite_test_support import (
     source_managed_cell,
 )
 
-from contextunity.brain.consolidation.admission import select_consolidation_request
 from contextunity.brain.consolidation.models import StoredConsolidationRun
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
@@ -43,9 +42,13 @@ def _request(*, max_candidates: int = 16) -> ConsolidationRequest:
 async def _selected(
     store: SqliteBrainStore, subject: EngramVerifiedSubject, *, max_candidates: int = 16
 ) -> ConsolidationRequest:
-    return await select_consolidation_request(
-        subject=subject, storage=store, request=_request(max_candidates=max_candidates)
+    request = _request(max_candidates=max_candidates)
+    evidence_refs = await store.select_consolidation_evidence(
+        subject=subject,
+        scope=request.scope,
+        max_candidates=max_candidates,
     )
+    return request.model_copy(update={"evidence_refs": evidence_refs})
 
 
 async def _materialize(
@@ -143,12 +146,6 @@ async def test_explicit_evidence_is_preserved_but_snapshot_rejects_foreign_and_o
             operation_id=uuid4(),
             scope=SearchScope(mode="exact", path="project.memory"),
             evidence_refs=(EngramEvidenceUuidRef(kind="brain_cell", id=UUID(cell_id)),),
-        )
-        assert (
-            await select_consolidation_request(
-                subject=engram_subject, storage=store, request=request
-            )
-            is request
         )
         with pytest.raises(BrainValidationError):
             await _materialize(store, engram_subject, request)

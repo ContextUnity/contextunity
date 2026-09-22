@@ -84,28 +84,6 @@ Path-level RLS remains deferred.
 canonical Markdown. `focus` returns one View line or the same authorized
 Markdown fallback. Neither command expands canonical sources locally.
 
-### `contextunity brain consolidate` — Brain-owned consolidation operations
-
-Brain owns request planning, the durable run ledger, and the sole Curator
-write. Worker executes only the issued bounded activities and never receives
-curation authority. The Brain `consolidation.enabled` gate and the Worker
-`consolidation_cycle.enabled` gate both default to `false`; enabling one does
-not enable the other.
-
-```bash
-contextunity brain consolidate trigger --input REQUEST.json --profile default --url HOST --token "$CU_TOKEN" --json
-contextunity brain consolidate status --run-id UUID --profile default --url HOST --token "$CU_TOKEN" --json
-contextunity brain consolidate explain --run-id UUID --profile default --url HOST --token "$CU_TOKEN" --json
-```
-
-`trigger --input` accepts a validated JSON
-[`ConsolidationRequest`](../core/src/contextunity/core/consolidation.py). Its
-`operation_id` replays only the identical request. `status` and `explain` use
-the read-only `GetConsolidationRun` RPC and include `next_action`; they never
-dispatch or resume work. Resume occurs only through an identical authenticated
-`trigger`. Gate-off and insufficient evidence are successful `gate_off` or
-`no_change` terminal outcomes and create neither a Worker job nor an Engram.
-
 ## Architecture
 
 ```

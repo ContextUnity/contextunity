@@ -624,8 +624,8 @@ def test_worker_live_runtime_uses_the_isolated_postgres_authority() -> None:
     assert f"postgresql://{expected}" in runner
 
 
-def test_worker_live_runtime_mounts_shared_no_shield_manifest_into_brain_and_worker() -> None:
-    """The Worker PATH T topology gives both outbound services one project identity."""
+def test_worker_live_runtime_mounts_read_only_manifest_for_worker_identity() -> None:
+    """The Worker PATH T topology mounts its read-only project identity."""
     runtime = (test_gate.ROOT / "infrastructure/docker/compose.worker-live-runtime.yml").read_text(encoding="utf-8")
     manifest = (test_gate.ROOT / "infrastructure/docker/worker-live-runtime.project.yaml").read_text(encoding="utf-8")
 
@@ -634,10 +634,10 @@ def test_worker_live_runtime_mounts_shared_no_shield_manifest_into_brain_and_wor
     assert "id: phase3-evidence" in manifest
     assert "- phase3-evidence" in manifest
     assert "shield: {enabled: false}" in manifest
-    assert runtime.count(f"CU_MANIFEST_PATH: {manifest_path}") == 2
-    assert runtime.count(f"source: {fixture_path}") == 2
-    assert runtime.count(f"target: {manifest_path}") == 2
-    assert runtime.count("read_only: true") == 2
+    assert runtime.count(f"CU_MANIFEST_PATH: {manifest_path}") == 1
+    assert runtime.count(f"source: {fixture_path}") == 1
+    assert runtime.count(f"target: {manifest_path}") == 1
+    assert runtime.count("read_only: true") == 1
 
 
 def test_script_is_the_only_executable_test_orchestrator() -> None:

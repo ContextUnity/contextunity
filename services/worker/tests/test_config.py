@@ -7,7 +7,6 @@ from collections.abc import Iterator
 import pytest
 from contextunity.core.config import reset_core_config
 from contextunity.worker.config import (
-    ConsolidationCycleConfig,
     EmbeddingEnrichmentConfig,
     WorkerConfig,
     get_config,
@@ -39,8 +38,6 @@ class TestWorkerConfig:
         assert config.memory_synthesis_udb_enabled is False
         assert config.memory_synthesis_observer_max_attempts == 2
         assert config.memory_synthesis_max_trace_steps == 16
-        assert config.consolidation_cycle.enabled is False
-        assert config.consolidation_cycle.max_activity_attempts == 2
 
     def test_get_config_loads_shared_and_worker_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         reset_config()
@@ -60,8 +57,6 @@ class TestWorkerConfig:
         monkeypatch.setenv("WORKER_MEMORY_SYNTHESIS_UDB_ENABLED", "true")
         monkeypatch.setenv("WORKER_MEMORY_SYNTHESIS_OBSERVER_MAX_ATTEMPTS", "3")
         monkeypatch.setenv("WORKER_MEMORY_SYNTHESIS_MAX_TRACE_STEPS", "12")
-        monkeypatch.setenv("WORKER_CONSOLIDATION_CYCLE_ENABLED", "true")
-        monkeypatch.setenv("WORKER_CONSOLIDATION_CYCLE_MAX_ACTIVITY_ATTEMPTS", "3")
 
         config = get_config()
 
@@ -77,12 +72,6 @@ class TestWorkerConfig:
         assert config.memory_synthesis_udb_enabled is True
         assert config.memory_synthesis_observer_max_attempts == 3
         assert config.memory_synthesis_max_trace_steps == 12
-        assert config.consolidation_cycle.enabled is True
-        assert config.consolidation_cycle.max_activity_attempts == 3
-
-    def test_consolidation_requires_project_tenant(self) -> None:
-        with pytest.raises(ValidationError, match="WORKER_TENANTS is required when Consolidation Cycle is enabled"):
-            WorkerConfig(consolidation_cycle=ConsolidationCycleConfig(enabled=True))
 
     def test_udb_requires_synthesis_observability(self) -> None:
         with pytest.raises(ValidationError, match="UDB reporting requires observability"):

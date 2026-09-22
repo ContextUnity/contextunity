@@ -64,9 +64,6 @@ BRAIN_TOOLS = frozenset(
         "traverse_cell_graph",
         "search_cells",
         "retrieve_context_explanation",
-        "start_consolidation",
-        "get_consolidation_run",
-        "explain_consolidation_run",
         "get_engram_view",
         "focus_engram_view",
         "expand_engram_view",
@@ -88,7 +85,7 @@ def test_registered_tools_have_one_closed_admission_classification() -> None:
 
     assert EXPECTED_STDIO_TOOLS == frozenset().union(*classes.values())
     assert (
-        sum(len(tool_names) for tool_names in classes.values()) == len(EXPECTED_STDIO_TOOLS) == 30
+        sum(len(tool_names) for tool_names in classes.values()) == len(EXPECTED_STDIO_TOOLS) == 27
     )
     assert set(TOOL_RESOURCE_CLASSES) == EXPECTED_STDIO_TOOLS
     assert {TOOL_RESOURCE_CLASSES[name] for name in FAST_TOOLS | BRAIN_TOOLS} == {
@@ -162,7 +159,7 @@ async def test_fresh_stdio_tools_list_is_the_closed_catalog(tmp_path: Path) -> N
         assert worktree.annotations.destructive_hint is True
 
     assert {tool.name for tool in tools} == EXPECTED_STDIO_TOOLS
-    assert len(EXPECTED_STDIO_TOOLS) == 30
+    assert len(EXPECTED_STDIO_TOOLS) == 27
 
 
 @pytest.mark.asyncio

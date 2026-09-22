@@ -9,11 +9,6 @@ from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSettings
 
 from ..cell_edges import CellEdgePolicySettings, CellEdgeUseCase
-from ..consolidation import (
-    ConsolidationCoordinator,
-    ConsolidationWorkerPort,
-    WorkerConsolidationDispatcher,
-)
 from ..engrams import EngramCurator, EngramPolicySettings
 from ..engrams.view import EngramViewPolicySettings
 from ..search_cells import build_search_cells_use_case
@@ -32,7 +27,6 @@ from .handlers import (
     CellSearchHandlersMixin,
     CellWriteHandlersMixin,
     CommerceHandlersMixin,
-    ConsolidationHandlersMixin,
     EmbeddingHandlersMixin,
     EngramHandlersMixin,
     MemoryHandlersMixin,
@@ -43,11 +37,8 @@ from .handlers import (
     UdbHandlersMixin,
 )
 from .read_bulkhead import get_brain_read_bulkhead
-from .trace_artifact_archive import TraceArtifactArchive, WorkerTraceArtifactArchive
-from .trace_artifact_protection import (
-    SensitivePayloadProtector,
-    ShieldSensitivePayloadProtector,
-)
+from .trace_artifact_archive import TraceArtifactArchive
+from .trace_artifact_protection import SensitivePayloadProtector
 
 logger = get_contextunit_logger(__name__)
 
@@ -58,7 +49,6 @@ class BrainService(
     CellWriteHandlersMixin,
     CellEdgeHandlersMixin,
     EngramHandlersMixin,
-    ConsolidationHandlersMixin,
     EmbeddingHandlersMixin,
     MemoryHandlersMixin,
     TraceHandlersMixin,
@@ -95,7 +85,6 @@ class BrainService(
         trace_artifact_protector: SensitivePayloadProtector | None = None,
         trace_artifact_archive: TraceArtifactArchive | None = None,
         trace_artifact_settings: ProtectedModelIOSettings | None = None,
-        consolidation_worker: ConsolidationWorkerPort | None = None,
     ) -> None:
         """Initialize BrainService with one resolved SearchCells use case."""
         from contextunity.brain.core import get_core_config
@@ -114,15 +103,6 @@ class BrainService(
                 schema=config.schema_name,
             )
         resolved_embedder = embedder or get_embedder(config)
-        resolved_protector = trace_artifact_protector
-        if resolved_protector is None and config.trace_artifacts.protector == "shield_rpc":
-            resolved_protector = ShieldSensitivePayloadProtector(host=config.shield_url or None)
-        resolved_archive = trace_artifact_archive
-        if resolved_archive is None and any(
-            profile.offload_profile_id is not None
-            for profile in config.trace_artifacts.lifecycle_profiles
-        ):
-            resolved_archive = WorkerTraceArtifactArchive(host=config.worker_url or None)
         cell_edge_use_case = CellEdgeUseCase(
             storage=resolved_storage,
             settings=CellEdgePolicySettings(
@@ -167,16 +147,8 @@ class BrainService(
             cell_edge_use_case=cell_edge_use_case,
             source_lifecycle_use_case=compose_source_lifecycle_use_case(resolved_storage),
             engram_curator=engram_curator,
-            consolidation_coordinator=ConsolidationCoordinator(
-                storage=resolved_storage,
-                settings=config.consolidation,
-                worker=consolidation_worker
-                or WorkerConsolidationDispatcher(host=config.worker_url or None),
-                curator=engram_curator,
-                reporter=udb_reporter,
-            ),
-            trace_artifact_protector=resolved_protector,
-            trace_artifact_archive=resolved_archive,
+            trace_artifact_protector=trace_artifact_protector,
+            trace_artifact_archive=trace_artifact_archive,
             trace_artifact_settings=trace_artifact_settings or config.trace_artifacts,
         )
 

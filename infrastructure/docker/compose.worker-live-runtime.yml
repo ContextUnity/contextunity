@@ -1,4 +1,4 @@
-# The no-Shield Worker PATH T fixture gives Brain and Worker one project identity.
+# Worker PATH T fixture for independent embedding and migration proof.
 services:
   postgres:
     container_name: ${CU_COMPOSE_POSTGRES_CONTAINER:-cu-postgres}
@@ -16,18 +16,9 @@ services:
 
   brain:
     environment:
-      CU_MANIFEST_PATH: /run/contextunity/contextunity.project.yaml
-      CU_SHIELD_GRPC_URL: ""
       CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED: "true"
-      CU_BRAIN_CONSOLIDATION_ENABLED: "true"
-      CU_WORKER_GRPC_URL: worker:50052
       POSTGRES_DSN: postgresql://${CU_ISOLATED_POSTGRES_USER:-isolated_test}:${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}@postgres:5432/${CU_ISOLATED_POSTGRES_DATABASE:-isolated_test}
       BRAIN_SCHEMA: ${CU_ISOLATED_BRAIN_SCHEMA:-isolated_test}
-    volumes:
-      - type: bind
-        source: ./infrastructure/docker/worker-live-runtime.project.yaml
-        target: /run/contextunity/contextunity.project.yaml
-        read_only: true
 
   temporal:
     environment:
@@ -39,7 +30,6 @@ services:
       CU_MANIFEST_PATH: /run/contextunity/contextunity.project.yaml
       CU_SHIELD_GRPC_URL: ""
       WORKER_EMBEDDING_ENRICHMENT_ENABLED: "true"
-      WORKER_CONSOLIDATION_CYCLE_ENABLED: "true"
       WORKER_TENANTS: phase3-evidence,_doc
     volumes:
       - type: bind

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
@@ -26,13 +25,7 @@ from contextunity.core.consolidation import (
     encode_consolidation_request,
     encode_consolidation_run_explanation,
 )
-from contextunity.core.consolidation_worker_auth import (
-    CONSOLIDATION_WORKER_EXECUTE_TOKEN_ID,
-    is_consolidation_worker_execute_token,
-)
-from contextunity.core.permissions import Permissions
 from contextunity.core.search_cells import SearchScope
-from contextunity.core.tokens import ContextToken, ProjectBound
 from contextunity.core.types import is_object_dict, is_object_list
 from pydantic import ValidationError
 
@@ -514,27 +507,6 @@ def test_worker_result_rejects_a_reason_for_another_terminal_status(
 
     with pytest.raises(ValidationError, match="reason must match"):
         _ = ConsolidationWorkerResult.model_validate(payload)
-
-
-def test_consolidation_worker_execute_token_requires_exact_brain_service_claim() -> None:
-    """The Worker accepts no tenant- or project-broader consolidation dispatcher."""
-    token = ContextToken(
-        token_id=CONSOLIDATION_WORKER_EXECUTE_TOKEN_ID,
-        permissions=(Permissions.WORKER_EXECUTE,),
-        allowed_tenants=("tenant-a",),
-        project_binding=ProjectBound("project-a"),
-        provenance=(f"service:{CONSOLIDATION_WORKER_EXECUTE_TOKEN_ID}",),
-    )
-
-    assert is_consolidation_worker_execute_token(token, tenant_id="tenant-a")
-    rejected = (
-        replace(token, token_id="ordinary-project-token"),
-        replace(token, provenance=("service:other",)),
-        replace(token, permissions=(Permissions.WORKER_EXECUTE, Permissions.WORKER_READ)),
-        replace(token, allowed_tenants=("tenant-a", "tenant-b")),
-        replace(token, project_binding=None),
-    )
-    assert not any(is_consolidation_worker_execute_token(item, tenant_id="tenant-a") for item in rejected)
 
 
 def test_job_requires_the_exact_materialized_request_plan() -> None:

@@ -147,21 +147,6 @@ class WorkerClient(_WorkerBase):
             parent_unit_id=parent_unit_id,
         )
 
-    async def get_workflow_capability(self, *, workflow_type: str) -> ContextUnitPayload:
-        """Read one Worker-owned workflow admission decision without dispatching.
-
-        Args:
-            workflow_type: Registered workflow type requested by a trusted service.
-
-        Returns:
-            ContextUnitPayload: The closed workflow type and its current enabled flag.
-        """
-        return await self._dispatch_unary(
-            self._stub.GetWorkflowCapability,
-            {"workflow_type": workflow_type},
-            rpc_name="GetWorkflowCapability",
-        )
-
     async def register_schedules(
         self,
         *,

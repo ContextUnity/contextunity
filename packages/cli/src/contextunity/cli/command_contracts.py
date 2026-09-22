@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-from .command_contract_registry_brain import BRAIN_CONSOLIDATION_CONTRACTS
 from .command_contract_registry_memory import MEMORY_CONTRACTS
 from .command_contract_registry_operations import OPERATIONS_CONTRACTS
 from .command_contract_registry_platform import PLATFORM_CONTRACTS
 from .command_contract_registry_tooling import TOOLING_CONTRACTS
 from .command_contract_types import Capability, CommandContract, OutputMode, ServiceOwner
 
-_COMMAND_CONTRACTS = (
-    PLATFORM_CONTRACTS + OPERATIONS_CONTRACTS + BRAIN_CONSOLIDATION_CONTRACTS + MEMORY_CONTRACTS + TOOLING_CONTRACTS
-)
+_COMMAND_CONTRACTS = PLATFORM_CONTRACTS + OPERATIONS_CONTRACTS + MEMORY_CONTRACTS + TOOLING_CONTRACTS
 
 __all__ = [
     "CommandContract",

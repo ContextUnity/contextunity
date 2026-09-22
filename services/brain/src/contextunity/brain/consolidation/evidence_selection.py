@@ -1,4 +1,4 @@
-"""Canonical automatic evidence references for one BrainDreamer plan."""
+"""Evidence-reference parsing used by Brain storage backends."""
 
 from __future__ import annotations
 
@@ -67,9 +67,7 @@ def debug_case_reference(row: Mapping[str, object]) -> EngramDebugCaseEvidenceRe
     """Build one selected immutable UDB occurrence reference."""
     try:
         return EngramDebugCaseEvidenceRef(
-            kind="debug_case",
-            id=_uuid(row, "case_id"),
-            occurrence_id=_uuid(row, "occurrence_id"),
+            kind="debug_case", id=_uuid(row, "case_id"), occurrence_id=_uuid(row, "occurrence_id")
         )
     except ValueError as exc:
         raise BrainValidationError("consolidation DebugCase candidate is malformed") from exc
@@ -78,7 +76,7 @@ def debug_case_reference(row: Mapping[str, object]) -> EngramDebugCaseEvidenceRe
 def execution_trace_artifact_reference(
     row: Mapping[str, object], *, tenant_id: str, user_id: str, project_id: str
 ) -> ExecutionTraceArtifactCellEdgeEvidenceRef:
-    """Build one raw-content-free v1 artifact reference under the verified owner."""
+    """Build one raw-content-free artifact reference under the verified owner."""
     try:
         identity = ExecutionTraceArtifactIdentity(
             tenant_id=tenant_id,

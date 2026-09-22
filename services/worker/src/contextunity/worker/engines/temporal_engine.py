@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, override
 from uuid import UUID
 
 from contextunity.core import ContextUnit, get_contextunit_logger
-from contextunity.core.consolidation import ConsolidationJob
 from contextunity.core.types import ContextUnitPayload, is_object_dict
 from contextunity.worker.core.exceptions import WorkerValidationError
 from pydantic import BaseModel
@@ -84,10 +83,6 @@ class TemporalEngine(BaseTaskEngine):
         workflow_type = invocation.workflow_type
         task_queue = invocation.task_queue
         workflow_args = [invocation.request]
-        if isinstance(invocation.request, ConsolidationJob):
-            from contextunity.worker.jobs.consolidation import consolidation_temporal_input
-
-            workflow_args = [consolidation_temporal_input(invocation.request)]
         client = await self._get_client()
 
         logger.info("Starting workflow '%s' on queue '%s' via Temporal", workflow_type, task_queue)
@@ -179,8 +174,6 @@ class TemporalEngine(BaseTaskEngine):
         for sched_data in schedules:
             try:
                 config = schedule_config_from_wire(sched_data)
-                if config.workflow_name == "ConsolidationWorkflow":
-                    raise WorkerValidationError("ConsolidationWorkflow must be started through Brain, not a schedule")
                 invocation = prepare_registered_workflow(
                     config.workflow_name,
                     list(config.args or []),
