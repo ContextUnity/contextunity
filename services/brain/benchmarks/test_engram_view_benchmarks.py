@@ -164,8 +164,10 @@ async def test_engram_view_generation_p95_baseline_after_warmup(tmp_path: Path) 
     p95_ms = sorted(samples_ms)[18]
     print(
         {
-            "p95_ms": p95_ms,
-            "samples_ms": samples_ms,
             "operation": "engram_view_generation",
+            "p95_ms": p95_ms,
+            "target_ms": None,
+            "target_met": None,
+            "samples_ms": samples_ms,
         }
     )

@@ -118,6 +118,15 @@ async def test_exact_scope_path_search_cells_p95_under_10ms_for_50k_cells(tmp_pa
                 assert len(result.require_applied()) == 1
 
         p95_ms = sorted(samples_ms)[_P95_INDEX]
+        print(
+            {
+                "operation": "search_cells_exact_scope_keyword",
+                "p95_ms": p95_ms,
+                "target_ms": 10.0,
+                "target_met": p95_ms <= 10.0,
+                "samples_ms": samples_ms,
+            }
+        )
         assert p95_ms <= 10.0, {"p95_ms": p95_ms, "samples_ms": samples_ms}
     finally:
         await server.stop(0)

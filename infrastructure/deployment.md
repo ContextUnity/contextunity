@@ -35,20 +35,20 @@ Use the unified infrastructure startup script from the repo root:
 | Worker | `localhost:50052` | gRPC |
 | Shield | `localhost:50054` | gRPC |
 
-### Project-aware Worker auth
+### Project-aware Brain and Worker auth
 
-Worker resolves project identity and Shield selection from the validated
-project manifest, not from a parallel auth-mode or project-id environment
-switch. For Compose, mount it read-only with the checked-in override:
+Brain and Worker resolve their shared project identity and Shield selection from
+the validated project manifest, not from a parallel auth-mode or project-id
+environment switch. For Compose, mount it read-only with the checked-in override:
 
 ```bash
 CU_MANIFEST_PATH=/absolute/path/contextunity.project.yaml \
   docker compose -f docker-compose.yml \
-    -f infrastructure/docker/compose.project-manifest.yml up -d worker
+    -f infrastructure/docker/compose.project-manifest.yml up -d brain worker
 ```
 
 The base Compose topology without this override is the HMAC/dev placement and
-does not claim a Shield-backed autonomous Worker identity.
+does not claim a manifest-backed Brain-to-Worker Consolidation identity.
 | ContextForge | `localhost:8300` | HTTP (Starlette) |
 | ContextForge MCP | `localhost:8301` | FastMCP HTTP/SSE |
 | Commerce | project-specific | HTTP (Django) + federated tools |

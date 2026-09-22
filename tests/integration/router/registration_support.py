@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+import os
+from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
 
 import grpc
+import pytest
 from contextunity.core import (
     ContextToken,
     ContextUnit,
@@ -18,9 +20,29 @@ from contextunity.core import (
 from contextunity.core.sdk.payload import get_str
 from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import ContextUnitPayload, JsonDict
-from contextunity.router.core.config import RouterConfig
+from contextunity.router.core.config import RouterConfig, get_core_config, reset_core_config
 from contextunity.router.service.dispatcher_service import DispatcherService
 from contextunity.router.service.interceptors import RouterPermissionInterceptor
+
+
+@pytest.fixture
+def live_router_config(monkeypatch: pytest.MonkeyPatch) -> Iterator[RouterConfig]:
+    """Resolve a fresh Router config against the required live Redis gate."""
+    test_redis_url = os.environ.get("CU_TEST_REDIS_URL")
+    if not test_redis_url:
+        pytest.fail("CU_TEST_REDIS_URL is required for Router live Redis revocation tests")
+
+    monkeypatch.setenv("CU_PLATFORM_SECRET", "bootstrap-secret")
+    reset_core_config()
+    try:
+        config = get_core_config()
+        if not config.redis.enabled:
+            pytest.fail("Router live tests require REDIS_ENABLED=1 for token revocation")
+        if config.redis.url != test_redis_url:
+            pytest.fail("Router live tests require REDIS_URL to match CU_TEST_REDIS_URL")
+        yield config
+    finally:
+        reset_core_config()
 
 
 @asynccontextmanager

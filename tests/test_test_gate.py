@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess
 import sys
+from collections.abc import Sequence
 from io import StringIO
 from pathlib import Path
 from types import FrameType
@@ -380,6 +381,33 @@ def test_live_router_pre_push_does_not_provision_postgres(monkeypatch: pytest.Mo
     assert resources == ["router"]
 
 
+def test_live_router_excludes_optional_slow_provider_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    selections: list[tuple[str, ...]] = []
+
+    def docker(*_arguments: str, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess((), 0, "")
+
+    def capture(arguments: Sequence[str], _environment: dict[str, str]) -> int:
+        selections.append(tuple(arguments))
+        return 0
+
+    monkeypatch.setattr(test_gate, "_docker", docker)
+    monkeypatch.setattr(test_gate, "required_pytest", capture)
+
+    assert test_gate.live_router() == 0
+    assert selections == [
+        (
+            "tests/integration/test_router_redis_checkpoint_saver_roundtrip.py",
+            "tests/integration/test_router_registration_redis_roundtrip.py",
+            "tests/integration/test_router_registration_push_live.py",
+            "tests/integration_inproc/test_router_inproc_grpc.py",
+            "tests/integration/router",
+            "-m",
+            "integration_live and not slow",
+        )
+    ]
+
+
 def test_isolated_postgres_owns_one_project_and_always_cleans_up(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -582,6 +610,34 @@ def test_worker_live_mode_fails_closed_without_secret(monkeypatch: pytest.Monkey
 
     with pytest.raises(RuntimeError, match="CU_PLATFORM_SECRET"):
         test_gate.live_worker()
+
+
+def test_worker_live_runtime_uses_the_isolated_postgres_authority() -> None:
+    """Brain migration, Brain startup, and network pytest share one isolated DSN."""
+    runtime = (test_gate.ROOT / "infrastructure/docker/compose.worker-live-runtime.yml").read_text(encoding="utf-8")
+    runner = (test_gate.ROOT / "infrastructure/docker/pytest-network.sh").read_text(encoding="utf-8")
+
+    expected = "${CU_ISOLATED_POSTGRES_USER:-isolated_test}"
+    assert runtime.count(expected) == 4
+    assert "BRAIN_SCHEMA: ${CU_ISOLATED_BRAIN_SCHEMA:-isolated_test}" in runtime
+    assert "POSTGRES_PWD: ${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}" in runtime
+    assert f"postgresql://{expected}" in runner
+
+
+def test_worker_live_runtime_mounts_shared_no_shield_manifest_into_brain_and_worker() -> None:
+    """The Worker PATH T topology gives both outbound services one project identity."""
+    runtime = (test_gate.ROOT / "infrastructure/docker/compose.worker-live-runtime.yml").read_text(encoding="utf-8")
+    manifest = (test_gate.ROOT / "infrastructure/docker/worker-live-runtime.project.yaml").read_text(encoding="utf-8")
+
+    manifest_path = "/run/contextunity/contextunity.project.yaml"
+    fixture_path = "./infrastructure/docker/worker-live-runtime.project.yaml"
+    assert "id: phase3-evidence" in manifest
+    assert "- phase3-evidence" in manifest
+    assert "shield: {enabled: false}" in manifest
+    assert runtime.count(f"CU_MANIFEST_PATH: {manifest_path}") == 2
+    assert runtime.count(f"source: {fixture_path}") == 2
+    assert runtime.count(f"target: {manifest_path}") == 2
+    assert runtime.count("read_only: true") == 2
 
 
 def test_script_is_the_only_executable_test_orchestrator() -> None:

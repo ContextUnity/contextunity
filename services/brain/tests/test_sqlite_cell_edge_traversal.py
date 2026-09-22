@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+import types
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -26,6 +28,7 @@ from contextunity.core.search_cells import CellVisibility, SearchScope
 
 import contextunity.brain.storage.sqlite._cell_edges_mutations as sqlite_cell_edges_mutations
 import contextunity.brain.storage.sqlite._cell_edges_traversal as sqlite_cell_edges_module
+import contextunity.brain.storage.sqlite.connection as sqlite_connection
 from contextunity.brain.core.exceptions import BrainStorageError
 from contextunity.brain.search_cells import AuthorizedSearchScope
 from contextunity.brain.storage.sqlite.store import SqliteBrainStore
@@ -35,7 +38,9 @@ _PRIVATE_VISIBILITY: CellVisibility = "private"
 
 
 @pytest.mark.asyncio
-async def test_outgoing_limit_is_applied_after_sql_authorization_filters(tmp_path: Path) -> None:
+async def test_outgoing_limit_is_applied_after_sql_authorization_filters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "brain.sqlite3"), vector_dim=8)
     source_id, private_target_id, allowed_target_id = (uuid4() for _ in range(3))
     await store.upsert_cell(
@@ -85,6 +90,14 @@ async def test_outgoing_limit_is_applied_after_sql_authorization_filters(tmp_pat
         )
         assert result.decision == "applied"
 
+    vector_loads: list[sqlite3.Connection] = []
+
+    def _load_vector(db: sqlite3.Connection) -> None:
+        vector_loads.append(db)
+
+    monkeypatch.setattr(
+        sqlite_connection, "_sqlite_vec_module", types.SimpleNamespace(load=_load_vector)
+    )
     traversal = await store.traverse_cell_graph(
         project_id=None,
         authorized_scope=AuthorizedSearchScope(
@@ -106,6 +119,7 @@ async def test_outgoing_limit_is_applied_after_sql_authorization_filters(tmp_pat
     )
 
     assert len(traversal.edges) == 1
+    assert vector_loads == []
     assert traversal.edges[0].target_cell_id == allowed_target_id
     assert traversal.truncated is False
 

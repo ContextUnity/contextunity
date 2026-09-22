@@ -22,6 +22,8 @@ topology is `docker-compose.yml`; Docker support scripts live in
    service logs instead.
 4. Treat `docker compose down` as destructive to running topology. Do not run
    it unless the requested operation requires recreation.
+5. Before a full verification gate that provisions PATH T, run `docker compose
+   down --remove-orphans` without `-v`; let the gate create a fresh topology.
 
 ## PATH L vs PATH T
 
@@ -66,17 +68,17 @@ docker compose up -d
 docker compose ps
 ```
 
-For a project-aware Worker, including Shield session bootstrap, mount the
-canonical project manifest through the checked-in override. The host path must
-be absolute; the checkout and virtualenv remain unmounted:
+For project-aware Brain-to-Worker execution, including Shield session bootstrap,
+mount the canonical project manifest through the checked-in override. The host
+path must be absolute; the checkout and virtualenv remain unmounted:
 
 ```bash
 CU_MANIFEST_PATH=/absolute/path/contextunity.project.yaml \
   docker compose -f docker-compose.yml \
-    -f infrastructure/docker/compose.project-manifest.yml up -d worker
+    -f infrastructure/docker/compose.project-manifest.yml up -d brain worker
 ```
 
-Worker reads `services.shield.enabled` and `project.id` from that manifest.
+Brain and Worker read `services.shield.enabled` and `project.id` from that manifest.
 Do not replace this with an auth-mode flag, project-id env, or credential file.
 
 PATH T workflow evidence needs Temporal and Worker pollers:

@@ -21,7 +21,7 @@ from contextunity.core.sdk.types import GrpcMetadata
 from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import JsonDict
-from contextunity.router.core.config import get_core_config as get_router_config
+from contextunity.router.core.config import RouterConfig
 
 from .registration_support import registration_server
 
@@ -80,7 +80,9 @@ async def _read_graphs(
 @pytest.mark.asyncio
 @pytest.mark.integration
 @pytest.mark.integration_live
-async def test_register_manifest_rolls_back_partial_two_graph_compilation_and_reads_back_prior() -> None:
+async def test_register_manifest_rolls_back_partial_two_graph_compilation_and_reads_back_prior(
+    live_router_config: RouterConfig,
+) -> None:
     """A later graph compilation error restores the previous public registration."""
     project_id = f"manifest-rollback-{uuid.uuid4().hex}"
     tenant_id = f"tenant-{uuid.uuid4().hex}"
@@ -97,7 +99,7 @@ async def test_register_manifest_rolls_back_partial_two_graph_compilation_and_re
         },
     )
 
-    async with registration_server(get_router_config()) as address:
+    async with registration_server(live_router_config) as address:
         async with grpc.aio.insecure_channel(address) as channel:
             client = router_pb2_grpc.RouterServiceStub(channel)
             await client.RegisterManifest(

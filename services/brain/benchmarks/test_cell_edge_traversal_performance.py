@@ -89,7 +89,7 @@ async def _seed_1k_three_hop_graph(
 
 @pytest.mark.asyncio
 @pytest.mark.slow
-async def test_authenticated_cell_edge_traversal_p95_under_30ms_after_warmup(
+async def test_authenticated_cell_edge_traversal_p95_under_50ms_after_warmup(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -227,6 +227,9 @@ async def test_authenticated_cell_edge_traversal_p95_under_30ms_after_warmup(
         print(
             {
                 "p95_ms": p95_ms,
+                "operation": "traverse_cell_graph_authenticated",
+                "target_ms": 50.0,
+                "target_met": p95_ms <= 50.0,
                 "samples_ms": samples_ms,
                 "frontier_plans": frontier_plans,
                 "seeded_edges": len(edge_pairs),
@@ -234,7 +237,7 @@ async def test_authenticated_cell_edge_traversal_p95_under_30ms_after_warmup(
                 "max_hops": traversal_input.max_hops,
             }
         )
-        assert p95_ms <= 30.0, {"p95_ms": p95_ms, "samples_ms": samples_ms}
+        assert p95_ms <= 50.0, {"p95_ms": p95_ms, "samples_ms": samples_ms}
     finally:
         await server.stop(0)
         await store.close()

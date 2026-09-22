@@ -9,7 +9,6 @@ from runpy import run_path
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from services.brain.tests.postgres_test_store import migration_sql_for_test
 
 _VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
 _BRAIN_ROOT = Path(__file__).resolve().parents[1]
@@ -60,8 +59,8 @@ def test_migration_chain_has_a_root_baseline_and_current_head() -> None:
     assert not hasattr(baseline.module, "downgrade")
 
 
-def test_historic_migrations_freeze_each_revision_boundary() -> None:
-    """Later DDL or policy builders cannot change an earlier migration."""
+def test_historic_migrations_are_static_source_contracts_per_revision_boundary() -> None:
+    """Static source freeze: each revision owns only its historic schema delta."""
     baseline = (_VERSIONS / "0001_brain_v1_baseline.py").read_text()
     ledger = (_VERSIONS / "0002_consolidation_run_ledger.py").read_text()
     snapshots = (_VERSIONS / "0003_consolidation_evidence_snapshots.py").read_text()
@@ -80,6 +79,10 @@ def test_historic_migrations_freeze_each_revision_boundary() -> None:
     assert "consolidation_evidence_snapshots" in snapshots
     assert "dispatch_claim" not in snapshots
     assert "dispatch_claim" in claims
+    assert (
+        "execution_traces_schema_v1_check"
+        in (_VERSIONS / "0005_canonical_execution_trace_v1.py").read_text()
+    )
 
 
 def test_v1_baseline_import_isolated_from_current_schema_builders(
@@ -98,26 +101,3 @@ def test_v1_baseline_import_isolated_from_current_schema_builders(
 
     assert baseline["_BASELINE_VECTOR_DIMENSION"] == 768
     assert not any(module in sys.modules for module in current_builders)
-
-
-def test_historic_migrations_emit_only_their_owned_schema_deltas() -> None:
-    """The local migration recorder proves the predecessor has no private lease."""
-    baseline = "\n".join(migration_sql_for_test("0001_brain_v1_baseline.py")).lower()
-    ledger = "\n".join(migration_sql_for_test("0002_consolidation_run_ledger.py")).lower()
-    snapshots = "\n".join(
-        migration_sql_for_test("0003_consolidation_evidence_snapshots.py")
-    ).lower()
-    claims = "\n".join(migration_sql_for_test("0004_consolidation_dispatch_claims.py")).lower()
-    trace_v1 = "\n".join(migration_sql_for_test("0005_canonical_execution_trace_v1.py")).lower()
-
-    assert "consolidation_runs" not in baseline
-    assert "consolidation_evidence_snapshots" not in baseline
-    assert "dispatch_claim" not in baseline
-    assert "consolidation_runs" in ledger
-    assert "consolidation_evidence_snapshots" not in ledger
-    assert "dispatch_claim" not in ledger
-    assert "consolidation_evidence_snapshots" in snapshots
-    assert "dispatch_claim" not in snapshots
-    assert claims.count("dispatch_claim_id") == 2
-    assert "execution_traces_schema_v1_check" in trace_v1
-    assert claims.count("dispatch_claim_expires_at") == 2

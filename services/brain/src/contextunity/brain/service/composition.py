@@ -108,9 +108,47 @@ def create_brain_server_composition(
     return _compose(config, storage)
 
 
+def _production_auth_from_manifest(config: BrainConfig) -> tuple[str, bool]:
+    """Resolve Brain's project identity and Shield posture from its configured manifest."""
+    from contextunity.core.exceptions import ConfigurationError
+
+    manifest_path = config.manifest_path
+    if not manifest_path.strip():
+        if config.consolidation.enabled:
+            raise ConfigurationError(
+                "Brain consolidation requires CU_MANIFEST_PATH for the shared Brain and Worker project identity"
+            )
+        return "contextbrain", False
+
+    from contextunity.core.manifest.models import ContextUnityProject
+    from contextunity.core.sdk.bootstrap.manifest import load_manifest
+
+    raw = load_manifest(manifest_path)
+    if raw is None:
+        raise ConfigurationError(f"Brain manifest could not be loaded: {manifest_path}")
+    try:
+        manifest = ContextUnityProject.model_validate(raw)
+    except Exception as exc:
+        raise ConfigurationError(f"Brain manifest validation failed: {exc}") from exc
+    shield_enabled = bool(manifest.services.shield and manifest.services.shield.enabled)
+    return manifest.project.id, shield_enabled
+
+
 def create_production_brain_server_composition() -> BrainServerComposition:
     """Compose the canonical PostgreSQL-backed production Brain server."""
     config = get_core_config()
+    from contextunity.core.signing import configure_service_signing_backend
+
+    project_id, shield_enabled = _production_auth_from_manifest(config)
+    configure_service_signing_backend(
+        config.security,
+        project_id=project_id,
+        local_mode=config.local_mode,
+        shield_enabled=shield_enabled,
+        shield_url=config.shield_url,
+        service_name="brain",
+        allowed_tenants=tuple(tenant.strip() for tenant in config.tenants if tenant.strip()),
+    )
     return _compose(config)
 
 

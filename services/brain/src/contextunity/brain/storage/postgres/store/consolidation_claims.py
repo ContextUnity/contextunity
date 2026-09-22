@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+from psycopg.types.json import Jsonb
+
 from contextunity.brain.consolidation.models import StoredConsolidationRun
 
 from .base import PostgresStoreBase
@@ -113,7 +115,7 @@ class ConsolidationDispatchClaimsMixin(PostgresStoreBase):
                 """,
                 {
                     "status": record.run.status,
-                    "run_json": record.run.model_dump(mode="json"),
+                    "run_json": Jsonb(record.run.model_dump(mode="json")),
                     "release_claim": release_claim,
                     "now": now,
                     "claim_id": str(claim_id),

@@ -268,7 +268,7 @@ class SqliteCellEdgeTraversalLayer(SqliteCellEdgeMutationLayer):
         scope = authorized_scope.scope
         tenant_id = authorized_scope.tenant_id
         user_id = authorized_scope.user_id
-        with self._get_connection() as db:
+        with self._get_connection(load_vector=False) as db:
             entrypoint_ids = {str(cell_id) for cell_id in request.entrypoint_ids}
             allowed_nodes = self._load_authorized_nodes(
                 db,

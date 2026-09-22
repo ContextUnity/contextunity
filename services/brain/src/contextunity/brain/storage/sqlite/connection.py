@@ -59,7 +59,7 @@ class SqliteConnectionMixin:
     db_path: Path = Path()
     vector_dim: int = 0
 
-    def _get_connection(self) -> sqlite3.Connection:
+    def _get_connection(self, *, load_vector: bool = True) -> sqlite3.Connection:
         """get connection.
 
         Returns:
@@ -73,8 +73,9 @@ class SqliteConnectionMixin:
         )
         try:
             _ = db.execute("PRAGMA foreign_keys=ON;")
-            db.enable_load_extension(True)
-            if _sqlite_vec_module is not None:
+            if load_vector:
+                db.enable_load_extension(True)
+            if load_vector and _sqlite_vec_module is not None:
                 load_ext = getattr(_sqlite_vec_module, "load", None)
                 if callable(load_ext):
                     _ = load_ext(db)

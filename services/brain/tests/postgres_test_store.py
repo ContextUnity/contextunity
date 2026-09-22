@@ -2,93 +2,26 @@
 
 from __future__ import annotations
 
-import importlib.util
-import json
-import sys
-from collections.abc import AsyncGenerator, Callable
+import os
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from hashlib import sha256
 from pathlib import Path
-from types import ModuleType
 
+from alembic import command
+from alembic.config import Config
 from psycopg import AsyncConnection, sql
 
 from contextunity.brain.storage.postgres import PostgresBrainStore
-from contextunity.brain.storage.postgres._schema_v1_catalog_artifact import CATALOG_ARTIFACT
 
-_VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
+_BRAIN_ROOT = Path(__file__).resolve().parents[1]
 _V1_BASELINE = "0001_brain_v1_baseline"
 _RUN_LEDGER_REVISION = "0002_consolidation_run_ledger"
 _SNAPSHOT_REVISION = "0003_consolidation_evidence_snapshots"
 _DISPATCH_CLAIMS_REVISION = "0004_consolidation_dispatch_claims"
 _CURRENT_BRAIN_REVISION = "0005_canonical_execution_trace_v1"
-_MIGRATION_FILENAMES = (
-    "0001_brain_v1_baseline.py",
-    "0002_consolidation_run_ledger.py",
-    "0003_consolidation_evidence_snapshots.py",
-    "0004_consolidation_dispatch_claims.py",
-    "0005_canonical_execution_trace_v1.py",
-)
 _PUBLIC_ALEMBIC_LEDGER_LOCK = 489_000_001
 _SOURCE_MANIFEST_TABLE = "cell_source_revision_cells"
-
-
-class _CatalogResult:
-    def scalar_one(self) -> str:
-        return json.dumps(CATALOG_ARTIFACT.catalog)
-
-    def mappings(self) -> "_CatalogResult":
-        return self
-
-    def all(self) -> list[dict[str, object]]:
-        return []
-
-
-class _CatalogBind:
-    def execute(self, _statement: object, _params: object | None = None) -> _CatalogResult:
-        return _CatalogResult()
-
-
-class _RecordingAlembicOperations:
-    """Narrow concrete Alembic operation recorder for the v1 migration."""
-
-    def __init__(self, statements: list[str]) -> None:
-        self._statements = statements
-
-    def execute(self, statement: str) -> None:
-        self._statements.append(statement)
-
-    def get_bind(self) -> _CatalogBind:
-        return _CatalogBind()
-
-
-class _RecordingAlembicModule(ModuleType):
-    def __init__(self, statements: list[str]) -> None:
-        super().__init__("alembic")
-        self.op = _RecordingAlembicOperations(statements)
-
-
-def migration_sql_for_test(filename: str) -> tuple[str, ...]:
-    statements: list[str] = []
-    fake_alembic = _RecordingAlembicModule(statements)
-    real_alembic = sys.modules.get("alembic")
-    sys.modules["alembic"] = fake_alembic
-    try:
-        path = _VERSIONS / filename
-        spec = importlib.util.spec_from_file_location(f"_{path.stem}_test_store", path)
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        upgrade = module.__dict__.get("upgrade")
-        if not isinstance(upgrade, Callable):
-            raise RuntimeError(f"migration {filename} must define callable upgrade()")
-        upgrade()
-    finally:
-        if real_alembic is None:
-            del sys.modules["alembic"]
-        else:
-            sys.modules["alembic"] = real_alembic
-    return tuple(statements)
 
 
 async def _public_ledger_revisions(connection: AsyncConnection) -> tuple[str, ...]:
@@ -155,7 +88,7 @@ async def _public_ledger_has_production_shape(connection: AsyncConnection) -> bo
     return await catalog.fetchone() == (True,)
 
 
-async def _prepare_public_alembic_ledger(connection: AsyncConnection) -> None:
+async def _prepare_public_alembic_ledger(connection: AsyncConnection) -> tuple[str, ...]:
     ledger_table = await connection.execute("SELECT to_regclass('public.alembic_version')")
     ledger_table_row = await ledger_table.fetchone()
     if ledger_table_row is None or ledger_table_row[0] is None:
@@ -166,20 +99,54 @@ async def _prepare_public_alembic_ledger(connection: AsyncConnection) -> None:
         raise RuntimeError("public Alembic ledger must have the exact production shape")
 
     revisions = await _public_ledger_revisions(connection)
-    if not revisions:
-        await connection.execute(
-            "INSERT INTO public.alembic_version (version_num) VALUES (%s)",
-            (_V1_BASELINE,),
-        )
-        revisions = await _public_ledger_revisions(connection)
-    if len(revisions) != 1 or revisions[0] not in {
-        _V1_BASELINE,
-        _RUN_LEDGER_REVISION,
-        _SNAPSHOT_REVISION,
-        _DISPATCH_CLAIMS_REVISION,
-        _CURRENT_BRAIN_REVISION,
-    }:
+    if revisions and (
+        len(revisions) != 1
+        or revisions[0]
+        not in {
+            _V1_BASELINE,
+            _RUN_LEDGER_REVISION,
+            _SNAPSHOT_REVISION,
+            _DISPATCH_CLAIMS_REVISION,
+            _CURRENT_BRAIN_REVISION,
+        }
+    ):
         raise RuntimeError("public Alembic ledger must contain one supported Brain revision")
+    return revisions
+
+
+async def _reset_current_head_ledger(
+    connection: AsyncConnection, revisions: tuple[str, ...]
+) -> None:
+    """Clear only the known test head so Alembic provisions a fresh schema fully."""
+    if revisions == (_CURRENT_BRAIN_REVISION,):
+        await connection.execute("DELETE FROM public.alembic_version")
+
+
+async def _require_current_head_ledger(connection: AsyncConnection) -> None:
+    """Verify Alembic restored the shared ledger after a disposable-schema upgrade."""
+    if await _public_ledger_revisions(connection) != (_CURRENT_BRAIN_REVISION,):
+        raise RuntimeError("public Alembic ledger must return to the current Brain revision")
+
+
+def _upgrade_ephemeral_schema(*, dsn: str, schema: str) -> None:
+    """Run the repository Alembic entrypoint against one disposable schema."""
+    config = Config(str(_BRAIN_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(_BRAIN_ROOT / "migrations"))
+    previous_dsn = os.environ.get("POSTGRES_DSN")
+    previous_schema = os.environ.get("BRAIN_SCHEMA")
+    os.environ["POSTGRES_DSN"] = dsn
+    os.environ["BRAIN_SCHEMA"] = schema
+    try:
+        command.upgrade(config, "head")
+    finally:
+        if previous_dsn is None:
+            del os.environ["POSTGRES_DSN"]
+        else:
+            os.environ["POSTGRES_DSN"] = previous_dsn
+        if previous_schema is None:
+            del os.environ["BRAIN_SCHEMA"]
+        else:
+            os.environ["BRAIN_SCHEMA"] = previous_schema
 
 
 async def apply_v1_baseline(dsn: str, schema: str) -> None:
@@ -195,7 +162,10 @@ async def apply_v1_baseline(dsn: str, schema: str) -> None:
         await connection.execute(lock)
         lock_acquired = True
         try:
-            await _prepare_public_alembic_ledger(connection)
+            revisions = await _prepare_public_alembic_ledger(connection)
+            await _reset_current_head_ledger(connection, revisions)
+            _upgrade_ephemeral_schema(dsn=dsn, schema=schema)
+            await _require_current_head_ledger(connection)
         finally:
             if lock_acquired:
                 try:
@@ -206,25 +176,6 @@ async def apply_v1_baseline(dsn: str, schema: str) -> None:
                     )
                 except BaseException as error:
                     cleanup_errors.append(error)
-        if not cleanup_errors:
-            await connection.execute(sql.SQL("CREATE SCHEMA {} ").format(sql.Identifier(schema)))
-            await connection.execute(
-                sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema))
-            )
-            for filename in _MIGRATION_FILENAMES:
-                for statement in migration_sql_for_test(filename):
-                    await connection.execute(statement.encode())
-            await connection.execute(
-                "UPDATE public.alembic_version SET version_num = %s "
-                "WHERE version_num IN (%s, %s, %s, %s)",
-                (
-                    _CURRENT_BRAIN_REVISION,
-                    _V1_BASELINE,
-                    _RUN_LEDGER_REVISION,
-                    _SNAPSHOT_REVISION,
-                    _DISPATCH_CLAIMS_REVISION,
-                ),
-            )
     except BaseException as error:
         primary_error = error
     finally:
@@ -242,9 +193,7 @@ async def apply_v1_baseline(dsn: str, schema: str) -> None:
     if cleanup_errors:
         if len(cleanup_errors) == 1:
             raise cleanup_errors[0]
-            raise BaseExceptionGroup(
-                "cleaning up Brain migration connection failed", cleanup_errors
-            )
+        raise BaseExceptionGroup("cleaning up Brain migration connection failed", cleanup_errors)
 
 
 def _restricted_schema_owner_role(schema: str) -> str:
@@ -305,89 +254,228 @@ async def _assert_restricted_fixture_released(
         raise RuntimeError("restricted fixture cleanup did not restore the canonical catalog")
 
 
-async def _provision_restricted_schema_owner(dsn: str, schema: str) -> str:
-    """Transfer only source-manifest fixture authority to a disposable role."""
-    role = _restricted_schema_owner_role(schema)
-    connection = await AsyncConnection.connect(dsn, autocommit=True)
-    try:
-        canonical_catalog = await _fixture_catalog(connection, schema=schema)
-        role_exists = await connection.execute(
-            "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %(role)s)", {"role": role}
+class _RestrictedFixtureLifecycle:
+    """Own restricted fixture acquisition and unconditional compensation."""
+
+    def __init__(self, dsn: str, schema: str) -> None:
+        self._dsn = dsn
+        self._schema = schema
+        self._role = _restricted_schema_owner_role(schema)
+        self._canonical_catalog: str | None = None
+        self._provision_connection: AsyncConnection[object] | None = None
+        self._restricted_connection: AsyncConnection[object] | None = None
+        self._compensation_connection: AsyncConnection[object] | None = None
+        self._role_creation_attempted = False
+        self._role_cleanup_required = False
+        self._membership_grant_attempted = False
+        self._public_acl_revoke_attempted = False
+        self._schema_owner_mutation_attempted = False
+        self._manifest_owner_mutation_attempted = False
+        self._provision_connection_close_attempted = False
+        self._restricted_connection_close_attempted = False
+        self._compensation_connection_close_attempted = False
+        self._cleanup_errors: list[BaseException] = []
+
+    @property
+    def restricted_connection(self) -> AsyncConnection[object]:
+        if self._restricted_connection is None:
+            raise RuntimeError("restricted fixture connection was not acquired")
+        return self._restricted_connection
+
+    @property
+    def cleanup_errors(self) -> tuple[BaseException, ...]:
+        return tuple(self._cleanup_errors)
+
+    @property
+    def _has_mutable_effect(self) -> bool:
+        return any(
+            (
+                self._role_creation_attempted,
+                self._membership_grant_attempted,
+                self._public_acl_revoke_attempted,
+                self._schema_owner_mutation_attempted,
+                self._manifest_owner_mutation_attempted,
+            )
         )
+
+    async def acquire(self) -> AsyncConnection[object]:
+        """Acquire the restricted connection after recording each mutable effect."""
+        self._provision_connection = await AsyncConnection.connect(self._dsn, autocommit=True)
+        self._canonical_catalog = await _fixture_catalog(
+            self._provision_connection, schema=self._schema
+        )
+        role_exists = await self._provision_connection.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %(role)s)",
+            {"role": self._role},
+        )
+        self._role_cleanup_required = True
         if await role_exists.fetchone() != (True,):
-            await connection.execute(
+            self._role_creation_attempted = True
+            await self._provision_connection.execute(
                 sql.SQL(
                     "CREATE ROLE {} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
                     "NOINHERIT NOREPLICATION NOBYPASSRLS"
-                ).format(sql.Identifier(role))
+                ).format(sql.Identifier(self._role))
             )
-        await connection.execute(sql.SQL("GRANT {} TO CURRENT_USER").format(sql.Identifier(role)))
-        await connection.execute(
-            sql.SQL("REVOKE ALL PRIVILEGES ON SCHEMA public FROM {}").format(sql.Identifier(role))
+        self._membership_grant_attempted = True
+        await self._provision_connection.execute(
+            sql.SQL("GRANT {} TO CURRENT_USER").format(sql.Identifier(self._role))
         )
-        await connection.execute(
+        self._public_acl_revoke_attempted = True
+        await self._provision_connection.execute(
+            sql.SQL("REVOKE ALL PRIVILEGES ON SCHEMA public FROM {}").format(
+                sql.Identifier(self._role)
+            )
+        )
+        self._schema_owner_mutation_attempted = True
+        await self._provision_connection.execute(
             sql.SQL("ALTER SCHEMA {} OWNER TO {}").format(
-                sql.Identifier(schema), sql.Identifier(role)
+                sql.Identifier(self._schema), sql.Identifier(self._role)
             )
         )
-        await connection.execute(
+        self._manifest_owner_mutation_attempted = True
+        await self._provision_connection.execute(
             sql.SQL("ALTER TABLE {}.{} OWNER TO {}").format(
-                sql.Identifier(schema),
+                sql.Identifier(self._schema),
                 sql.Identifier(_SOURCE_MANIFEST_TABLE),
-                sql.Identifier(role),
+                sql.Identifier(self._role),
             )
         )
-        return canonical_catalog
-    finally:
-        await connection.close()
+        await self._close_provision_connection()
+        self._restricted_connection = await AsyncConnection.connect(self._dsn)
+        await self.restricted_connection.execute(
+            sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(self._role))
+        )
+        await self.restricted_connection.execute(
+            sql.SQL("SET LOCAL search_path TO {}, public").format(sql.Identifier(self._schema))
+        )
+        await _assert_restricted_schema_owner_bounds(
+            self.restricted_connection, schema=self._schema
+        )
+        return self.restricted_connection
 
+    async def compensate(self, *, rollback_restricted_connection: bool) -> None:
+        """Attempt every reverse action once without bypassing later cleanup."""
+        if rollback_restricted_connection and self._restricted_connection is not None:
+            await self._attempt(self._restricted_connection.rollback)
+        await self._close_restricted_connection()
+        if self._has_mutable_effect and self._canonical_catalog is not None:
+            await self._restore_catalog()
+        await self._close_provision_connection(record_error=True)
 
-async def _restore_canonical_fixture_catalog(
-    dsn: str,
-    schema: str,
-    *,
-    canonical_catalog: str,
-) -> None:
-    """Return disposable fixture ownership and ACL provenance to the application role."""
-    role = _restricted_schema_owner_role(schema)
-    connection = await AsyncConnection.connect(dsn, autocommit=True)
-    try:
-        await connection.execute(
-            sql.SQL("ALTER SCHEMA {} OWNER TO CURRENT_USER").format(sql.Identifier(schema))
-        )
-        await connection.execute(
-            sql.SQL("ALTER TABLE {}.{} OWNER TO CURRENT_USER").format(
-                sql.Identifier(schema), sql.Identifier(_SOURCE_MANIFEST_TABLE)
+    async def _restore_catalog(self) -> None:
+        canonical_catalog = self._canonical_catalog
+        if canonical_catalog is None:
+            return
+        try:
+            self._compensation_connection = await AsyncConnection.connect(
+                self._dsn, autocommit=True
+            )
+        except BaseException as error:
+            self._cleanup_errors.append(error)
+            return
+        connection = self._compensation_connection
+        if self._manifest_owner_mutation_attempted:
+            await self._attempt(
+                lambda: connection.execute(
+                    sql.SQL("ALTER TABLE {}.{} OWNER TO CURRENT_USER").format(
+                        sql.Identifier(self._schema), sql.Identifier(_SOURCE_MANIFEST_TABLE)
+                    )
+                )
+            )
+        if self._schema_owner_mutation_attempted:
+            await self._attempt(
+                lambda: connection.execute(
+                    sql.SQL("ALTER SCHEMA {} OWNER TO CURRENT_USER").format(
+                        sql.Identifier(self._schema)
+                    )
+                )
+            )
+        if self._role_cleanup_required:
+            await self._attempt(
+                lambda: connection.execute(
+                    sql.SQL("REASSIGN OWNED BY {} TO CURRENT_USER;").format(
+                        sql.Identifier(self._role)
+                    )
+                )
+            )
+            await self._attempt(
+                lambda: connection.execute(
+                    sql.SQL("DROP OWNED BY {};").format(sql.Identifier(self._role))
+                )
+            )
+        if self._public_acl_revoke_attempted:
+            await self._attempt(
+                lambda: connection.execute(
+                    sql.SQL("REVOKE ALL PRIVILEGES ON SCHEMA public FROM {};").format(
+                        sql.Identifier(self._role)
+                    )
+                )
+            )
+        if self._role_cleanup_required:
+            await self._attempt(
+                lambda: connection.execute(
+                    sql.SQL("REVOKE ALL PRIVILEGES ON SCHEMA {} FROM {};").format(
+                        sql.Identifier(self._schema), sql.Identifier(self._role)
+                    )
+                )
+            )
+            await self._attempt(
+                lambda: connection.execute(
+                    sql.SQL("REVOKE ALL PRIVILEGES ON TABLE {}.{} FROM {};").format(
+                        sql.Identifier(self._schema),
+                        sql.Identifier(_SOURCE_MANIFEST_TABLE),
+                        sql.Identifier(self._role),
+                    )
+                )
+            )
+        if self._membership_grant_attempted:
+            await self._attempt(
+                lambda: connection.execute(
+                    sql.SQL("REVOKE {} FROM CURRENT_USER;").format(sql.Identifier(self._role))
+                )
+            )
+        if self._role_cleanup_required:
+            await self._attempt(
+                lambda: connection.execute(
+                    sql.SQL("DROP ROLE IF EXISTS {};").format(sql.Identifier(self._role))
+                )
+            )
+        await self._attempt(
+            lambda: _assert_restricted_fixture_released(
+                connection,
+                schema=self._schema,
+                canonical_catalog=canonical_catalog,
             )
         )
-        await connection.execute(
-            sql.SQL("REASSIGN OWNED BY {} TO CURRENT_USER;").format(sql.Identifier(role))
-        )
-        await connection.execute(sql.SQL("DROP OWNED BY {};").format(sql.Identifier(role)))
-        await connection.execute(
-            sql.SQL("REVOKE ALL PRIVILEGES ON SCHEMA public FROM {};").format(sql.Identifier(role))
-        )
-        await connection.execute(
-            sql.SQL("REVOKE ALL PRIVILEGES ON SCHEMA {} FROM {};").format(
-                sql.Identifier(schema), sql.Identifier(role)
-            )
-        )
-        await connection.execute(
-            sql.SQL("REVOKE ALL PRIVILEGES ON TABLE {}.{} FROM {};").format(
-                sql.Identifier(schema),
-                sql.Identifier(_SOURCE_MANIFEST_TABLE),
-                sql.Identifier(role),
-            )
-        )
-        await connection.execute(
-            sql.SQL("REVOKE {} FROM CURRENT_USER;").format(sql.Identifier(role))
-        )
-        await connection.execute(sql.SQL("DROP ROLE {};").format(sql.Identifier(role)))
-        await _assert_restricted_fixture_released(
-            connection, schema=schema, canonical_catalog=canonical_catalog
-        )
-    finally:
-        await connection.close()
+        await self._close_compensation_connection()
+
+    async def _attempt(self, action: Callable[[], Awaitable[object]]) -> None:
+        try:
+            await action()
+        except BaseException as error:
+            self._cleanup_errors.append(error)
+
+    async def _close_provision_connection(self, *, record_error: bool = False) -> None:
+        if self._provision_connection is None or self._provision_connection_close_attempted:
+            return
+        self._provision_connection_close_attempted = True
+        if record_error:
+            await self._attempt(self._provision_connection.close)
+        else:
+            await self._provision_connection.close()
+
+    async def _close_restricted_connection(self) -> None:
+        if self._restricted_connection is None or self._restricted_connection_close_attempted:
+            return
+        self._restricted_connection_close_attempted = True
+        await self._attempt(self._restricted_connection.close)
+
+    async def _close_compensation_connection(self) -> None:
+        if self._compensation_connection is None or self._compensation_connection_close_attempted:
+            return
+        self._compensation_connection_close_attempted = True
+        await self._attempt(self._compensation_connection.close)
 
 
 async def _assert_restricted_schema_owner_bounds(
@@ -455,28 +543,28 @@ async def restricted_schema_owner_connection(
     dsn: str, schema: str
 ) -> AsyncGenerator[AsyncConnection[object]]:
     """Yield the least-authority connection for isolated-schema fixture mutation."""
-    role = _restricted_schema_owner_role(schema)
-    canonical_catalog = await _provision_restricted_schema_owner(dsn, schema)
-    connection = await AsyncConnection.connect(dsn)
+    lifecycle = _RestrictedFixtureLifecycle(dsn, schema)
+    primary_error: BaseException | None = None
     try:
-        await connection.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(role)))
-        await connection.execute(
-            sql.SQL("SET LOCAL search_path TO {}, public").format(sql.Identifier(schema))
-        )
-        await _assert_restricted_schema_owner_bounds(connection, schema=schema)
+        connection = await lifecycle.acquire()
         yield connection
-    except BaseException:
-        await connection.rollback()
-        raise
-    else:
         await connection.commit()
-    finally:
-        try:
-            await connection.close()
-        finally:
-            await _restore_canonical_fixture_catalog(
-                dsn, schema, canonical_catalog=canonical_catalog
+    except BaseException as error:
+        primary_error = error
+    await lifecycle.compensate(rollback_restricted_connection=primary_error is not None)
+    if primary_error is not None:
+        if lifecycle.cleanup_errors:
+            raise BaseExceptionGroup(
+                "using restricted schema ownership and cleaning it up failed",
+                [primary_error, *lifecycle.cleanup_errors],
             )
+        raise primary_error
+    if len(lifecycle.cleanup_errors) == 1:
+        raise lifecycle.cleanup_errors[0]
+    if lifecycle.cleanup_errors:
+        raise BaseExceptionGroup(
+            "cleaning up restricted schema ownership failed", lifecycle.cleanup_errors
+        )
 
 
 @asynccontextmanager
@@ -494,22 +582,49 @@ async def migrated_postgres_store(
         pool_min_size=pool_min_size,
         pool_max_size=pool_max_size,
     )
+    primary_error: BaseException | None = None
+    cleanup_errors: list[BaseException] = []
     try:
         await apply_v1_baseline(dsn, schema)
         yield store
-    finally:
+    except BaseException as error:
+        primary_error = error
+    try:
+        await store.close()
+    except BaseException as error:
+        cleanup_errors.append(error)
+    try:
+        admin = await AsyncConnection.connect(dsn, autocommit=True)
+    except BaseException as error:
+        cleanup_errors.append(error)
+    else:
         try:
-            await store.close()
+            await admin.execute(
+                sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
+            )
+        except BaseException as error:
+            cleanup_errors.append(error)
+        try:
+            await admin.execute(
+                sql.SQL("DROP ROLE IF EXISTS {}").format(
+                    sql.Identifier(_restricted_schema_owner_role(schema))
+                )
+            )
+        except BaseException as error:
+            cleanup_errors.append(error)
         finally:
-            admin = await AsyncConnection.connect(dsn, autocommit=True)
             try:
-                await admin.execute(
-                    sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
-                )
-                await admin.execute(
-                    sql.SQL("DROP ROLE IF EXISTS {}").format(
-                        sql.Identifier(_restricted_schema_owner_role(schema))
-                    )
-                )
-            finally:
                 await admin.close()
+            except BaseException as error:
+                cleanup_errors.append(error)
+    if primary_error is not None:
+        if cleanup_errors:
+            raise BaseExceptionGroup(
+                "migrating a Brain test schema and cleaning it up failed",
+                [primary_error, *cleanup_errors],
+            )
+        raise primary_error
+    if cleanup_errors:
+        if len(cleanup_errors) == 1:
+            raise cleanup_errors[0]
+        raise BaseExceptionGroup("cleaning up a Brain test schema failed", cleanup_errors)

@@ -21,6 +21,11 @@ def upgrade() -> None:
         "ALTER TABLE consolidation_runs ADD COLUMN IF NOT EXISTS dispatch_claim_expires_at TIMESTAMPTZ"
     )
     op.execute(
+        "ALTER TABLE consolidation_runs ADD CONSTRAINT "
+        "consolidation_runs_dispatch_claim_pair_check CHECK "
+        "((dispatch_claim_id IS NULL) = (dispatch_claim_expires_at IS NULL))"
+    )
+    op.execute(
         "CREATE INDEX IF NOT EXISTS idx_consolidation_runs_dispatch_claim "
         "ON consolidation_runs (dispatch_claim_expires_at) WHERE dispatch_claim_id IS NOT NULL"
     )

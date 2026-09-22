@@ -1,0 +1,12 @@
+apiVersion: contextunity/v1alpha8
+kind: ContextUnityProject
+project:
+  id: phase3-evidence
+  name: Phase 3 Evidence
+  allowed_tenants:
+    - phase3-evidence
+services:
+  router: {enabled: false}
+  brain: {enabled: true}
+  worker: {enabled: true}
+  shield: {enabled: false}

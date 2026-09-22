@@ -98,6 +98,8 @@ def test_consolidation_run_schema_retains_a_private_expiring_dispatch_claim() ->
 
     assert "dispatch_claim_id UUID" in run_table
     assert "dispatch_claim_expires_at TIMESTAMPTZ" in run_table
+    assert "consolidation_runs_dispatch_claim_pair_check" in run_table
+    assert "(dispatch_claim_id IS NULL) = (dispatch_claim_expires_at IS NULL)" in run_table
     assert "idx_consolidation_runs_dispatch_claim" in schema
 
 

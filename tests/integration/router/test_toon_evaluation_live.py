@@ -34,9 +34,9 @@ from tests.integration_inproc.test_router_toon_evaluation import (
     official_corpus_passes,
 )
 
-pytest_plugins = ("tests.integration_inproc.conftest",)
+pytest_plugins = ("tests.integration_inproc.router_brain_fixtures",)
 
-pytestmark = [pytest.mark.integration, pytest.mark.integration_live]
+pytestmark = [pytest.mark.integration, pytest.mark.integration_live, pytest.mark.slow]
 
 _ROOT = Path(__file__).parents[3]
 _RUNNER = _ROOT / "services/router/tests/toon_reference/runner.mjs"

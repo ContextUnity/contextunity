@@ -22,6 +22,9 @@ def consolidation_run_schema() -> tuple[str, ...]:
             run_json JSONB NOT NULL,
             dispatch_claim_id UUID,
             dispatch_claim_expires_at TIMESTAMPTZ,
+            CONSTRAINT consolidation_runs_dispatch_claim_pair_check CHECK (
+                (dispatch_claim_id IS NULL) = (dispatch_claim_expires_at IS NULL)
+            ),
             UNIQUE (tenant_id, owner_user_id, project_id, operation_id),
             CONSTRAINT consolidation_runs_snapshot_parent_identity_key UNIQUE (
                 run_id, tenant_id, owner_user_id, project_id, request_digest

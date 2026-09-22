@@ -243,5 +243,13 @@ async def test_select_consolidation_request_sqlite_p95(tmp_path: Path) -> None:
         for _ in range(_SAMPLE_COUNT)
     ]
     p95 = _p95(samples_ms)
-    print(f"\nSelect consolidation request SQLite p95: {p95:.2f}ms (target <= 200ms)")
+    print(
+        {
+            "operation": "select_consolidation_request_sqlite",
+            "p95_ms": p95,
+            "target_ms": _P95_TARGET_MS,
+            "target_met": p95 <= _P95_TARGET_MS,
+            "samples_ms": samples_ms,
+        }
+    )
     assert p95 <= _P95_TARGET_MS

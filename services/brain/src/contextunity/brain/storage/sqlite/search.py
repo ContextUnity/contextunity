@@ -100,7 +100,7 @@ class SearchMixin(SqliteConnectionMixin):
         vec_hits: dict[str, float] = {}
         text_hits: dict[str, float] = {}
 
-        with self._get_connection() as db:
+        with self._get_connection(load_vector=bool(query_vec)) as db:
             # Vector search (if sqlite-vec available)
             if self.has_sqlite_vec() and query_vec:
                 count_cursor = db.execute("SELECT COUNT(*) AS total FROM vec_cells")

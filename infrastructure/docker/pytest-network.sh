@@ -32,7 +32,7 @@ if [ "$worker_live_runtime_env" -eq 1 ]; then
     echo "Worker live runtime requires FORGE_DOC_ROOTS for the Forge document preflight." >&2
     exit 2
   fi
-  dsn="postgresql://${POSTGRES_USER:-contextunity}:${POSTGRES_PASSWORD:-contextunity_dev}@cu-postgres:5432/${POSTGRES_DB:-contextunity}"
+  dsn="postgresql://${CU_ISOLATED_POSTGRES_USER:-isolated_test}:${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}@cu-postgres:5432/${CU_ISOLATED_POSTGRES_DATABASE:-isolated_test}"
   worker_live_compose=(
     docker compose
     -f "$repo/docker-compose.yml"

@@ -53,9 +53,59 @@ def _migration_values(trace: Mapping[str, object]) -> dict[str, object]:
     }
 
 
+def _create_execution_traces_v1() -> None:
+    """Install the frozen v1 trace table when the 0001 baseline had no trace owner."""
+    op.execute(
+        """
+        CREATE TABLE IF NOT EXISTS execution_traces (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id TEXT NOT NULL,
+            agent_id TEXT NOT NULL, session_id TEXT NULL, user_id TEXT NULL, graph_name TEXT NULL,
+            tool_calls JSONB NOT NULL DEFAULT '[]'::jsonb, token_usage JSONB NOT NULL DEFAULT '{}'::jsonb,
+            timing_ms INTEGER NULL, security_flags JSONB NOT NULL DEFAULT '{}'::jsonb,
+            metadata JSONB NOT NULL DEFAULT '{}'::jsonb, provenance TEXT[] NULL, graph_run_id UUID NULL,
+            payload_digest TEXT NULL,
+            terminal_status TEXT NULL CHECK (terminal_status IN ('succeeded','failed','cancelled')),
+            terminal_reason TEXT NULL,
+            trace_schema_version TEXT NOT NULL DEFAULT 'contextunity.execution-trace/v1'
+                CONSTRAINT execution_traces_schema_v1_check
+                CHECK (trace_schema_version = 'contextunity.execution-trace/v1'),
+            prompt_evidence JSONB NOT NULL DEFAULT '[]'::jsonb, steps JSONB NOT NULL DEFAULT '[]'::jsonb,
+            control_evidence JSONB NOT NULL DEFAULT '{}'::jsonb
+                CONSTRAINT execution_traces_control_evidence_object_check
+                CHECK (jsonb_typeof(control_evidence) = 'object'),
+            final_verdict JSONB NOT NULL DEFAULT '{}'::jsonb
+                CONSTRAINT execution_traces_final_verdict_object_check
+                CHECK (jsonb_typeof(final_verdict) = 'object'),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+        """
+    )
+    for statement in (
+        "CREATE INDEX IF NOT EXISTS execution_traces_tenant_idx ON execution_traces (tenant_id)",
+        "CREATE INDEX IF NOT EXISTS execution_traces_agent_idx ON execution_traces (agent_id)",
+        "CREATE INDEX IF NOT EXISTS execution_traces_session_idx ON execution_traces (session_id)",
+        "CREATE INDEX IF NOT EXISTS execution_traces_created_idx ON execution_traces (created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS execution_traces_tenant_created_idx ON execution_traces (tenant_id, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS execution_traces_tenant_graph_created_idx ON execution_traces (tenant_id, graph_name, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS execution_traces_tenant_user_created_idx ON execution_traces (tenant_id, user_id, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS execution_traces_tenant_session_created_idx ON execution_traces (tenant_id, session_id, created_at DESC)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS execution_traces_tenant_id_uq ON execution_traces (tenant_id, id)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS execution_traces_tenant_graph_run_uq ON execution_traces (tenant_id, graph_run_id) WHERE graph_run_id IS NOT NULL",
+    ):
+        op.execute(statement)
+
+
 def upgrade() -> None:
     """Preflight every row, then atomically rewrite and constrain v1 fields."""
     bind = op.get_bind()
+    if (
+        bind.execute(
+            text("SELECT to_regclass(format('%I.%I', current_schema(), 'execution_traces'))")
+        ).scalar()
+        is None
+    ):
+        _create_execution_traces_v1()
+        return
     rows = bind.execute(text("SELECT * FROM execution_traces FOR UPDATE")).mappings().all()
     converted = [_migration_values(convert_historic_execution_trace(dict(row))) for row in rows]
     update = text(

@@ -17,6 +17,8 @@ from contextunity.core import (
 from contextunity.core.permissions import Permissions
 from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 from contextunity.core.tokens import ProjectBound
+from contextunity.router.core.config import RouterConfig
+from contextunity.router.core.config import get_core_config as get_router_config
 
 
 def _ephemeral_port() -> int:
@@ -28,15 +30,16 @@ def _ephemeral_port() -> int:
 
 async def _assert_local_router_on_configured_loopback(
     monkeypatch: pytest.MonkeyPatch,
+    config: RouterConfig | None,
     shield_url: str,
     expects_dispatcher_readiness: bool,
 ) -> None:
     """Exercise the production local Router factory through its gRPC boundary."""
-    from contextunity.router.core.config import get_core_config as get_router_config
     from contextunity.router.service.local import create_local_router
 
     project_id = "router-local-factory"
-    config = get_router_config()
+    if config is None:
+        config = get_router_config()
     port = _ephemeral_port()
     monkeypatch.setattr(config, "port", port)
     monkeypatch.setattr(config, "shield_url", shield_url)
@@ -80,10 +83,12 @@ async def _assert_local_router_on_configured_loopback(
 @pytest.mark.integration_live
 async def test_create_local_router_serves_registered_dispatcher_on_configured_loopback(
     monkeypatch: pytest.MonkeyPatch,
+    live_router_config: RouterConfig,
 ) -> None:
     """The local factory requires live Redis revocation for a ready dispatcher."""
     await _assert_local_router_on_configured_loopback(
         monkeypatch=monkeypatch,
+        config=live_router_config,
         shield_url="",
         expects_dispatcher_readiness=True,
     )
@@ -97,6 +102,7 @@ async def test_create_local_router_fails_closed_when_shield_is_unavailable(
     """The local factory remains hermetic when its unavailable Shield rejects the request."""
     await _assert_local_router_on_configured_loopback(
         monkeypatch=monkeypatch,
+        config=None,
         shield_url="http://127.0.0.1:65535",
         expects_dispatcher_readiness=False,
     )

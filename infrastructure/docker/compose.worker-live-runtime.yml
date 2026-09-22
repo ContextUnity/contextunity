@@ -1,11 +1,51 @@
+# The no-Shield Worker PATH T fixture gives Brain and Worker one project identity.
 services:
+  postgres:
+    container_name: ${CU_COMPOSE_POSTGRES_CONTAINER:-cu-postgres}
+    environment:
+      POSTGRES_USER: ${CU_ISOLATED_POSTGRES_USER:-isolated_test}
+      POSTGRES_PASSWORD: ${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}
+      POSTGRES_DB: ${CU_ISOLATED_POSTGRES_DATABASE:-isolated_test}
+    volumes:
+      - worker_live_postgres_data:/var/lib/postgresql/data
+
+  brain-migrate:
+    environment:
+      POSTGRES_DSN: postgresql://${CU_ISOLATED_POSTGRES_USER:-isolated_test}:${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}@postgres:5432/${CU_ISOLATED_POSTGRES_DATABASE:-isolated_test}
+      BRAIN_SCHEMA: ${CU_ISOLATED_BRAIN_SCHEMA:-isolated_test}
+
   brain:
     environment:
+      CU_MANIFEST_PATH: /run/contextunity/contextunity.project.yaml
       CU_SHIELD_GRPC_URL: ""
       CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED: "true"
+      CU_BRAIN_CONSOLIDATION_ENABLED: "true"
+      CU_WORKER_GRPC_URL: worker:50052
+      POSTGRES_DSN: postgresql://${CU_ISOLATED_POSTGRES_USER:-isolated_test}:${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}@postgres:5432/${CU_ISOLATED_POSTGRES_DATABASE:-isolated_test}
+      BRAIN_SCHEMA: ${CU_ISOLATED_BRAIN_SCHEMA:-isolated_test}
+    volumes:
+      - type: bind
+        source: ./infrastructure/docker/worker-live-runtime.project.yaml
+        target: /run/contextunity/contextunity.project.yaml
+        read_only: true
+
+  temporal:
+    environment:
+      POSTGRES_USER: ${CU_ISOLATED_POSTGRES_USER:-isolated_test}
+      POSTGRES_PWD: ${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}
 
   worker:
     environment:
+      CU_MANIFEST_PATH: /run/contextunity/contextunity.project.yaml
       CU_SHIELD_GRPC_URL: ""
       WORKER_EMBEDDING_ENRICHMENT_ENABLED: "true"
+      WORKER_CONSOLIDATION_CYCLE_ENABLED: "true"
       WORKER_TENANTS: phase3-evidence,_doc
+    volumes:
+      - type: bind
+        source: ./infrastructure/docker/worker-live-runtime.project.yaml
+        target: /run/contextunity/contextunity.project.yaml
+        read_only: true
+
+volumes:
+  worker_live_postgres_data:

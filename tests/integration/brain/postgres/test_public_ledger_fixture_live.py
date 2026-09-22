@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from uuid import uuid4
 
 import pytest
-from psycopg import AsyncConnection, sql
+from psycopg import AsyncConnection
 
 from services.brain.tests import postgres_test_store
-from tests.integration.brain.postgres.support import migrated_postgres_store
+from tests.integration.brain.postgres.support import disposable_postgres_database, migrated_postgres_store
 
 pytestmark = [pytest.mark.integration, pytest.mark.integration_live, pytest.mark.asyncio]
 
@@ -70,51 +68,6 @@ WITH ledger AS (
 )
 SELECT kind, value::text FROM snapshot ORDER BY ordinal, value::text
 """
-
-
-def _database_dsn(dsn: str, database: str) -> str:
-    return f"{dsn.rsplit('/', 1)[0]}/{database}"
-
-
-@asynccontextmanager
-async def _disposable_database(admin_dsn: str, database: str) -> AsyncGenerator[str]:
-    database_may_exist = False
-    primary_error: BaseException | None = None
-    try:
-        admin = await AsyncConnection.connect(admin_dsn, autocommit=True)
-        try:
-            database_may_exist = True
-            await admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
-        except BaseException as creation_error:
-            try:
-                await admin.close()
-            except BaseException as close_error:
-                raise BaseExceptionGroup(
-                    "creating disposable database and closing admin connection failed",
-                    [creation_error, close_error],
-                )
-            raise
-        else:
-            await admin.close()
-        yield _database_dsn(admin_dsn, database)
-    except BaseException as error:
-        primary_error = error
-        raise
-    finally:
-        if database_may_exist:
-            try:
-                cleanup = await AsyncConnection.connect(admin_dsn, autocommit=True)
-                try:
-                    await cleanup.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(database)))
-                finally:
-                    await cleanup.close()
-            except BaseException as cleanup_error:
-                if primary_error is None:
-                    raise
-                raise BaseExceptionGroup(
-                    "disposable database failed and cleanup failed",
-                    [primary_error, cleanup_error],
-                )
 
 
 async def _material_ledger_catalog(connection: AsyncConnection) -> LedgerCatalogSnapshot:
@@ -204,7 +157,7 @@ async def test_postgres_absent_public_ledger_is_created_with_production_shape(
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
-    async with _disposable_database(_database_dsn(brain_test_dsn, "postgres"), database) as database_dsn:
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             async with migrated_postgres_store(database_dsn, schema, pool_min_size=1, pool_max_size=1):
@@ -217,7 +170,8 @@ async def test_postgres_exact_empty_public_ledger_is_initialized_with_production
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
-    async with _disposable_database(_database_dsn(brain_test_dsn, "postgres"), database) as database_dsn:
+    second_schema = f"ledger_schema_{uuid4().hex}"
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             await _exact_empty_ledger(connection)
@@ -230,6 +184,9 @@ async def test_postgres_exact_empty_public_ledger_is_initialized_with_production
                 assert await schema_exists.fetchone() == (True,)
                 await _assert_public_ledger_production_shape(connection, schema)
             await _assert_no_isolated_ledger(connection, schema)
+            async with migrated_postgres_store(database_dsn, second_schema, pool_min_size=1, pool_max_size=1):
+                await _assert_public_ledger_production_shape(connection, second_schema)
+            await _assert_no_isolated_ledger(connection, second_schema)
         finally:
             await connection.close()
 
@@ -238,7 +195,7 @@ async def test_postgres_triggered_public_ledger_fails_closed_without_mutation(
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
-    async with _disposable_database(_database_dsn(brain_test_dsn, "postgres"), database) as database_dsn:
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             await _exact_empty_ledger(connection)
@@ -257,7 +214,7 @@ async def test_postgres_internal_triggered_public_ledger_fails_closed_without_mu
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
-    async with _disposable_database(_database_dsn(brain_test_dsn, "postgres"), database) as database_dsn:
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             await _exact_empty_ledger(connection)
@@ -274,7 +231,7 @@ async def test_postgres_non_default_collation_public_ledger_fails_closed_without
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
-    async with _disposable_database(_database_dsn(brain_test_dsn, "postgres"), database) as database_dsn:
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             await connection.execute('CREATE COLLATION public.ledger_nondefault FROM "C"')
@@ -290,7 +247,7 @@ async def test_postgres_empty_malformed_public_ledger_fails_without_mutation(
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
-    async with _disposable_database(_database_dsn(brain_test_dsn, "postgres"), database) as database_dsn:
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             await connection.execute(
@@ -305,7 +262,7 @@ async def test_postgres_rewritten_public_ledger_fails_closed_without_mutation(
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
-    async with _disposable_database(_database_dsn(brain_test_dsn, "postgres"), database) as database_dsn:
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             await _exact_empty_ledger(connection)
@@ -321,7 +278,7 @@ async def test_postgres_unsupported_public_ledger_revision_fails_closed_without_
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
-    async with _disposable_database(_database_dsn(brain_test_dsn, "postgres"), database) as database_dsn:
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             await _exact_empty_ledger(connection)
@@ -340,7 +297,7 @@ async def test_postgres_extra_public_ledger_index_fails_closed_without_mutation(
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
-    async with _disposable_database(_database_dsn(brain_test_dsn, "postgres"), database) as database_dsn:
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             await _exact_empty_ledger(connection)
@@ -354,7 +311,7 @@ async def test_postgres_granted_public_ledger_fails_closed_without_mutation(
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
-    async with _disposable_database(_database_dsn(brain_test_dsn, "postgres"), database) as database_dsn:
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             await _exact_empty_ledger(connection)
@@ -368,7 +325,7 @@ async def test_postgres_clustered_public_ledger_fails_closed_without_mutation(
     brain_test_dsn: str,
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
-    async with _disposable_database(_database_dsn(brain_test_dsn, "postgres"), database) as database_dsn:
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             await _exact_empty_ledger(connection)

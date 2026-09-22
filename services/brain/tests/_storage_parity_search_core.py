@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sqlite3
+import types
+
 import pytest
 from contextunity.core.search_cells import CellKind, SearchScope
 from services.brain.tests._storage_parity_support import (
@@ -11,7 +14,10 @@ from services.brain.tests._storage_parity_support import (
 )
 
 from contextunity.brain.search_cells import AuthorizedSearchScope
+from contextunity.brain.storage.currentness import CELL_CURRENTNESS_SQL
+from contextunity.brain.storage.postgres.models import ScopePath
 from contextunity.brain.storage.sqlite import SqliteBrainStore
+from contextunity.brain.storage.sqlite import connection as sqlite_connection
 
 
 class SearchParityMixin1:
@@ -41,6 +47,54 @@ class SearchParityMixin1:
         assert len(results) == 1
         assert results[0].node.id == "cell-1"
         assert "quick brown fox" in results[0].node.content
+
+    def test_keyword_search_skips_vector_load_and_uses_exact_scope_index(
+        self, sqlite_store: SqliteBrainStore, run: AsyncRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Keyword-only exact-scope reads need no sqlite-vec initialization or cells scan."""
+        scope = "projects.keyword.scope"
+        run(
+            sqlite_store.upsert_cell(
+                tenant_id=TENANT,
+                cell_id="keyword-scope",
+                cell_kind="chunk",
+                content="keyword marker",
+                source_type="manual",
+                scope_path=scope,
+            )
+        )
+        calls: list[sqlite3.Connection] = []
+
+        def _load_vector(db: sqlite3.Connection) -> None:
+            calls.append(db)
+
+        monkeypatch.setattr(
+            sqlite_connection,
+            "_sqlite_vec_module",
+            types.SimpleNamespace(load=_load_vector),
+        )
+        results = run(
+            sqlite_store.hybrid_search(
+                query_text="keyword marker",
+                query_vec=[],
+                tenant_id=TENANT,
+                scope=ScopePath(path=scope),
+                scope_match="exact",
+            )
+        )
+        assert [result.node.id for result in results] == ["keyword-scope"]
+        assert calls == []
+        with sqlite_store.get_sqlite_connection():
+            pass
+        assert len(calls) == 1
+        with sqlite3.connect(sqlite_store.db_path) as db:
+            plan = db.execute(
+                f"EXPLAIN QUERY PLAN SELECT id FROM cells WHERE tenant_id = ? AND scope_path = ? AND {CELL_CURRENTNESS_SQL}",
+                (TENANT, scope),
+            ).fetchall()
+        details = " ".join(str(row[3]) for row in plan)
+        assert "idx_cells_tenant_scope" in details
+        assert "SCAN cells" not in details
 
     def test_vector_search_backfills_filtered_global_candidates(
         self, sqlite_store: SqliteBrainStore, run: AsyncRunner

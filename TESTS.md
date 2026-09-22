@@ -39,7 +39,7 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache \
 | `tests/integration_inproc/` | Real `grpc.aio` localhost servers, production servicers/interceptors, generated clients, and SDK round-trips | `integration`, `inproc` |
 | `tests/integration/cli/` | Real CLI processes, stdio, worktrees, replay, and lifecycle | `integration` |
 | `tests/integration/brain/postgres/` | Brain PostgreSQL, RLS, migrations, concurrency, restart, and durable parity | `integration`, `integration_live` |
-| `tests/integration/router/` and root Router integration modules | Redis persistence, registration, and process-backed Router behavior | `integration`; add `integration_live` for external state |
+| `tests/integration/router/` and root Router integration modules | Redis persistence, registration, and process-backed Router behavior | `integration`; add `integration_live` for external state and `slow` for explicit operator/provider evaluations |
 | `tests/integration/shield/` | Shield subprocess or external-state behavior | `integration`; add `integration_live` for external state |
 | `tests/integration/worker/` | Worker process, Temporal, Docker, or runtime behavior | `integration`; add `integration_live` for external state |
 | `tests/tooling/` | Repository test tooling and split-parity utilities | `contract` where static-only |
@@ -62,7 +62,7 @@ unit/transport/live modules at the behavioral seam before moving them.
 | `integration_live` | Real PostgreSQL, Redis, Temporal, Docker, or external state | excluded; named gate only |
 | `forge_mcp` | Forge MCP transport/tool/auth/workspace/process contract | named heavy lane |
 | `forge_release` | Full-checkout Code Map release-budget contract | manual release lane |
-| `slow` | Timing or performance contract | excluded; run explicitly |
+| `slow` | Timing/performance contract or explicit operator/provider evaluation | excluded; run explicitly |
 | `e2e` | Full user/system flow | explicit only |
 | `flaky` | Quarantined instability requiring investigation | never evidence of completion |
 
@@ -157,7 +157,7 @@ invariants.
 | Boundary | Command | Automatic pre-push selection |
 | --- | --- | --- |
 | Brain PostgreSQL/RLS/migrations | `python3 scripts/test_gate.py live brain` | matching paths only with `CU_REQUIRE_LIVE=1` |
-| Router Redis | `python3 scripts/test_gate.py live router` | matching paths only with `CU_REQUIRE_LIVE=1` |
+| Router Redis | `python3 scripts/test_gate.py live router` | matching paths only with `CU_REQUIRE_LIVE=1`; required selection is `integration_live and not slow` |
 | Commerce PostgreSQL | `python3 scripts/test_gate.py live commerce` | matching paths only with `CU_REQUIRE_LIVE=1` |
 | RAG PostgreSQL | `python3 scripts/test_gate.py live rag` | matching paths only with `CU_REQUIRE_LIVE=1` |
 | Forge MCP contracts | `python3 scripts/test_gate.py mcp-contract` | MCP-owned Forge and marked CLI paths |
@@ -179,6 +179,23 @@ The Commerce and RAG wrappers provision isolated PostgreSQL on a dynamic
 loopback port and clean only their generated Compose project. The Brain gate
 uses `BRAIN_TEST_DSN` or its owned host/network-aware setup. Required gates fail
 when infrastructure is absent or when required tests skip.
+
+Optional Router provider/evaluation modules carry `integration`,
+`integration_live`, and `slow`. They are excluded from the required Redis lane,
+so they are deselected rather than skipped without operator credentials. Run
+them only with their explicit opt-in requirements:
+
+```bash
+TOON_EVAL_LIVE=1 TOON_EVAL_MODEL=openai/gpt-5.6-luna CU_TEST_ALLOW_DOTENV=1 \
+  UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest \
+  tests/integration/router/test_toon_evaluation_live.py \
+  -m 'integration_live and slow' -q --tb=line --strict-markers
+
+CU_COMPOSE_E2E=1 CU_CP3_REAL_LLM=1 CU_PLATFORM_SECRET="$CU_PLATFORM_SECRET" \
+  UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest \
+  tests/integration/router/test_live_router_auto_extract.py \
+  -m 'integration_live and slow' -q --tb=line --strict-markers
+```
 
 ## Live Infrastructure Rules
 

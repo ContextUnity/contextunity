@@ -256,7 +256,7 @@ def run_live_router(
                 "tests/integration_inproc/test_router_inproc_grpc.py",
                 "tests/integration/router",
                 "-m",
-                "integration_live",
+                "integration_live and not slow",
             ),
             environment,
         )

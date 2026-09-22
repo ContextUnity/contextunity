@@ -97,6 +97,8 @@ pyright workaround (`exec`/`eval`, `getattr`/`setattr` of `_` names,
 
 ## Harness Versus Assertion
 
+Use one acquisition/compensation owner for every multi-resource mutable fixture; prove state-aware restoration after failure at every acquisition stage and preserve the primary error plus every cleanup error. Do not patch individual nested-`finally` branches.
+
 Ordinary Brain/Forge live call sites that need a migrated disposable Postgres
 store use the owner canonical helper (`async with migrated_postgres_store(...)`
 or the local equivalent). Replace outer `try`/`finally` create/drop/connect
@@ -145,6 +147,9 @@ For every cluster record each lane as `covered-by:<test>`, `required`, or
 justified `N/A`. Required skipped evidence blocks closure. Storage, RLS,
 migration, codec, transaction, or backend-parity changes use the live gate from
 the repository testing procedure; SQLite-only green is not backend parity.
+Optional credentialed Router provider/evaluation tests use `slow` with
+`integration` and `integration_live`; required no-skip Router live lanes exclude
+`slow`, and those tests run only through their explicit operator opt-in command.
 
 Owner closure requires focused tests, required integration lanes, aggregate
 root import-mode collection, Ruff, BasedPyright `0/0`, size checks, count gate,

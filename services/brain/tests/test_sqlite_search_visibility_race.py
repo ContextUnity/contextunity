@@ -93,7 +93,12 @@ async def test_final_projection_revalidates_visibility_after_candidate_selection
             tenant_id="tenant-a",
             cell_id=cell_id,
         )
-        monkeypatch.setattr(store, "_get_connection", lambda: race_connection)
+
+        def _race_connection(*, load_vector: bool = True) -> _ProjectionRaceConnection:
+            assert load_vector is False
+            return race_connection
+
+        monkeypatch.setattr(store, "_get_connection", _race_connection)
         results = await store.hybrid_search(
             query_text="projection visibility race marker",
             query_vec=[],

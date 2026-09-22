@@ -312,6 +312,23 @@ async def test_phase5_golden_real_huey_chain_traverses_edges_and_publishes_doc_r
                 token=application_token,
                 tenant_id=_TENANT_ID,
             ) as client:
+                no_evidence = await client.start_consolidation(
+                    ConsolidationRequest(
+                        operation_id=uuid4(),
+                        scope=SearchScope(mode="exact", path=_NO_EVIDENCE_SCOPE),
+                    )
+                )
+                no_evidence_explanation = await client.get_consolidation_run(no_evidence.run_id)
+                assert (no_evidence.status, no_evidence.reason, no_evidence.engram) == (
+                    "no_change",
+                    "no_evidence",
+                    None,
+                )
+                assert no_evidence_explanation is not None
+                assert (no_evidence_explanation.run, no_evidence_explanation.next_action) == (
+                    no_evidence,
+                    "none",
+                )
                 source = await client.ingest_document(
                     command=CellSourceCommand(
                         operation_id=uuid4(),
@@ -403,30 +420,12 @@ async def test_phase5_golden_real_huey_chain_traverses_edges_and_publishes_doc_r
                     engram_id=str(run.engram.engram_id) if run.engram is not None else "",
                     scope=request.scope,
                 )
-                no_evidence = await client.start_consolidation(
-                    ConsolidationRequest(
-                        operation_id=uuid4(),
-                        scope=SearchScope(mode="exact", path=_NO_EVIDENCE_SCOPE),
-                    )
-                )
-                no_evidence_explanation = await client.get_consolidation_run(no_evidence.run_id)
 
             assert (run.status, run.reason) == ("committed", None)
             assert run.engram is not None
             assert run.projection is not None
             assert run.projection.parent == run.engram
             assert durable is not None
-            assert (no_evidence.status, no_evidence.reason, no_evidence.engram) == (
-                "no_change",
-                "no_evidence",
-                None,
-            )
-            assert no_evidence_explanation is not None
-            assert (no_evidence_explanation.run, no_evidence_explanation.next_action) == (
-                no_evidence,
-                "none",
-            )
-
             calls.clear()
             state = _graph_state(application_token)
             state["messages"] = [HumanMessage(content=_CELL_MARKER)]
