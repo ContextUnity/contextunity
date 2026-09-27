@@ -21,6 +21,7 @@ enabled only through this repository add-on.
 - Use `../planner/` for roadmap scope, task state, evidence, and blockers. Use
   live code, contracts, and tests for runtime truth.
 - Update relevant docs with behavior, API, type, config, or workflow changes.
+- Commerce catalogue database uses clean-slate authority (`0001_initial`): agents do not maintain backwards migration chains or legacy data preservation for catalogue tables; data is re-imported from adapters.
 
 ## Tests
 
