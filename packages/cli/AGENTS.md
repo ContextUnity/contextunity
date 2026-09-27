@@ -19,7 +19,7 @@ Unified developer command-line interface for local service lifecycle orchestrati
 2. **Lazy Import Pattern**: Heavy dependencies (`brain`, `router`, `worker`, `forge`) must be imported lazily inside specific command handlers. Top-level imports are restricted to lightweight utilities like `typer` or `rich`.
 3. **No Direct Database Queries**: Never execute raw SQL queries from the CLI. Delegate to the owning service SDK or storage abstraction.
 4. **Configuration Safety**: All settings and paths must go through `contextunity.core.config`. No bare `os.getenv()`.
-5. **CLI Size Constraints**: Command definition modules (e.g. `main.py`) must remain under 400 lines. If a command handler grows, delegate to CLI subcommands in `commands/`.
+5. **CLI Structure**: Command entry points (e.g. `main.py`) must focus on routing and group registration. Delegate substantial command implementations to domain-specific modules in `commands/`.
 6. **Fail-Closed Target Resolution**: Unresolved targets (such as unregistered `stack:*` patterns) must crash explicitly. Never silently fall back to defaults.
 
 ## Primary Skill Routing

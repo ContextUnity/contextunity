@@ -17,17 +17,12 @@ ContextUnity authority and does not duplicate it.
   from code quality and type boundaries. Use `contextunity.core.types`,
   `contextunity.core.sdk.types`, `contextunity.core.narrowing`, and
   `contextunity.core.sdk.payload` at their owned boundaries.
-- Apply ContextUnity Pydantic hardening for changed boundary models.
-- No changed production-code file may exceed 400 physical lines. No changed
-  test file may exceed 800 physical lines, with a 10% tolerance (880 lines).
-  Split before the applicable limit at an existing behavior/authority seam into
-  named owner modules. Do not use mechanical chunks, generic
-  `helpers.py`/`utils.py`, wildcard re-exports, or a large private
-  implementation dump behind a facade.
-- Before review, enumerate the exact changed production and test paths and
-  record each physical line count against these limits or an explicit current
-  Contract override. Do not infer changed-set compliance from a broad
-  architecture suite.
+- Prioritize architectural cohesion: keep a unified workflow, domain service, or
+  data model in one clear, readable file whenever sequential reading improves comprehension.
+- Split modules along real architectural seams: distinct public/RPC ingress,
+  core domain logic, and database persistence layers.
+- Evaluate modularity based on logic correctness, testability, and cohesion rather
+  than line-count metrics.
 - Preserve stable imports and behavior when extracting modules. Add import and
   production-path regressions for consumer-crossing extractions.
 

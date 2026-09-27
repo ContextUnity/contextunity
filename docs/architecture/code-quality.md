@@ -52,9 +52,21 @@ To maintain runtime predictability and clean compile-time validation:
 
 ## 2. Scale & Modularization
 
-To keep the codebase maintainable and prevent monolithic file growth:
-- **400-Line Limit**: No code file may exceed **400 lines**. If it grows past this limit, split it immediately into logical modules or sub-packages.
-- **No Generic Helpers**: Avoid creating generic `helpers.py` or `utils.py` files. Group utility functions by specific domain (e.g., `cortex/steps/`, `modules/providers/`).
+Modularity must serve readability, domain cohesion, and testability:
+
+- **When to keep files together:**
+  1. *High Domain Cohesion*: Closely coupled models, schemas, and direct transform operations belonging to one functional capability.
+  2. *Single Pipeline Flow*: Sequential state transitions, request processing, or parsing pipelines where top-to-bottom reading provides full clarity.
+  3. *Internal State Sharing*: Code that would otherwise require exposing internal implementation details or creating synthetic DTOs just to communicate across file boundaries. Cohesive files up to 600–1000 lines are preferred over fragmented multi-file chains.
+
+- **When to split into separate modules:**
+  1. *Layer Boundaries*: Clear separation between external protocol/gRPC ingress, core domain business logic, and database persistence/storage adapters.
+  2. *Independent Reusability*: A component has distinct callers across the codebase and can be unit-tested hermetically without mocking its parent.
+  3. *Independent Change Velocity*: Subsystems that evolve on different cadences (e.g., pluggable provider integrations vs core pipeline engine).
+
+- **Structure Guidelines:**
+  - File organization reflects system architecture, not line counters.
+  - Group functions into domain-focused modules rather than generic dump drawers like `utils.py` or `helpers.py`.
 
 ---
 
