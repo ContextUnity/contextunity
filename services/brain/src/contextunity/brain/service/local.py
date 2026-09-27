@@ -10,7 +10,6 @@ import grpc
 from contextunity.core import brain_pb2_grpc, get_contextunit_logger
 
 from ..graph_enrichment.runner import GraphEnrichmentRunner
-from ..storage.duckdb_store import DuckDBStore
 from ..storage.sqlite import SqliteBrainStore
 from ._shutdown import stop_owned_task
 from .brain_service import BrainService
@@ -288,7 +287,6 @@ async def create_local_brain() -> LocalBrainServer:
     )
     brain = BrainService(
         storage=storage,
-        duckdb=DuckDBStore(),
         embedder=get_embedder(brain_config),
         embedding_runtime_available=embedding_runtime_available,
     )

@@ -126,7 +126,6 @@ async def test_create_local_brain_default_graph_gate_does_not_start_or_claim_run
     grpc_server = _RecordingGrpcServer()
     set_core_config(BrainConfig(port=0, graph_enrichment=GraphEnrichmentConfig()))
     monkeypatch.setattr(local_module, "SqliteBrainStore", _create_factory_storage)
-    monkeypatch.setattr(local_module, "DuckDBStore", object)
     monkeypatch.setattr(local_module, "BrainService", _create_factory_brain)
     monkeypatch.setattr(local_module, "get_embedder", _create_factory_embedder)
     monkeypatch.setattr(local_module.grpc.aio, "server", _create_recording_grpc_server)

@@ -5,7 +5,6 @@ from .blackboard import BlackboardHandlersMixin
 from .cell_edges import CellEdgeHandlersMixin
 from .cell_search import CellSearchHandlersMixin
 from .cell_write import CellWriteHandlersMixin
-from .commerce import CommerceHandlersMixin
 from .embedding import EmbeddingHandlersMixin
 from .engrams import EngramHandlersMixin
 from .memory import MemoryHandlersMixin
@@ -27,7 +26,6 @@ __all__ = [
     "SynapseHandlersMixin",
     "TraceHandlersMixin",
     "UdbHandlersMixin",
-    "CommerceHandlersMixin",
     "EmbeddingHandlersMixin",
     "EngramHandlersMixin",
 ]

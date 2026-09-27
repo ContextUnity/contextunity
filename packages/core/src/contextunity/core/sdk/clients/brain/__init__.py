@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from .admin import BrainAdminMixin
 from .base import BrainClientBase
-from .commerce import CommerceCompatMixin
 from .embedding import EmbeddingMixin
 from .engrams import EngramMixin
 from .knowledge import KnowledgeMixin
@@ -21,7 +20,6 @@ from .udb import UdbMixin
 
 class BrainClient(
     BrainAdminMixin,
-    CommerceCompatMixin,
     OutcomeObservationMixin,
     KnowledgeMixin,
     EngramMixin,

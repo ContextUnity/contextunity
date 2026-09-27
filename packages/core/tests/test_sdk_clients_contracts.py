@@ -181,18 +181,6 @@ class _UnaryCase:
 
 _UNARY_CASES = (
     _UnaryCase(
-        case_id="MatchDuckDB",
-        kind="brain",
-        rpc="MatchDuckDB",
-        unary={"MatchDuckDB": {"duckdb_matches": [{"id": "a"}], "duckdb_leftovers_count": 2}},
-        expected_request={
-            "tenant_id": "tenant-a",
-            "unmatched_url": "https://example.test/unmatched.parquet",
-            "canonical_url": "https://example.test/canonical.parquet",
-            "leftovers_put_url": "https://example.test/leftovers.json",
-        },
-    ),
-    _UnaryCase(
         case_id="ApplyExecutionTraceRetention",
         kind="brain",
         rpc="ApplyExecutionTraceRetention",
@@ -275,14 +263,6 @@ async def _invoke_unary(
     rpc: str,
     client: BrainClient | router_module.RouterClient | ShieldClientImpl | WorkerClient,
 ) -> object:
-    if kind == "brain" and rpc == "MatchDuckDB":
-        assert isinstance(client, BrainClient)
-        return await client.match_duckdb(
-            tenant_id="tenant-a",
-            unmatched_url="https://example.test/unmatched.parquet",
-            canonical_url="https://example.test/canonical.parquet",
-            leftovers_put_url="https://example.test/leftovers.json",
-        )
     if kind == "brain" and rpc == "ApplyExecutionTraceRetention":
         assert isinstance(client, BrainClient)
         return await client.apply_execution_trace_retention(tenant_id="tenant-a", older_than_days=45)

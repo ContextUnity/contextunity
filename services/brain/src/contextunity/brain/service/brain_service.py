@@ -4,7 +4,8 @@ Composed of modular handler mixins for different domains.
 
 from __future__ import annotations
 
-from contextunity.core import brain_pb2_grpc, get_contextunit_logger
+import grpc
+from contextunity.core import brain_pb2_grpc, contextunit_pb2, get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.sdk.execution_trace_artifacts import ProtectedModelIOSettings
 
@@ -14,7 +15,6 @@ from ..engrams.view import EngramViewPolicySettings
 from ..search_cells import build_search_cells_use_case
 from ..source_lifecycle import compose_source_lifecycle_use_case
 from ..storage.contracts import BrainStorageProtocol
-from ..storage.duckdb_store import DuckDBStore
 from ..storage.postgres import PostgresBrainStore
 from ..udb_application import UdbApplication
 from ..udb_reporter import BrainUdbReporter
@@ -26,7 +26,6 @@ from .handlers import (
     CellEdgeHandlersMixin,
     CellSearchHandlersMixin,
     CellWriteHandlersMixin,
-    CommerceHandlersMixin,
     EmbeddingHandlersMixin,
     EngramHandlersMixin,
     MemoryHandlersMixin,
@@ -53,7 +52,6 @@ class BrainService(
     MemoryHandlersMixin,
     TraceHandlersMixin,
     UdbHandlersMixin,
-    CommerceHandlersMixin,
     BlackboardHandlersMixin,
     SynapseHandlersMixin,
     OutcomeObservationHandlersMixin,
@@ -79,7 +77,6 @@ class BrainService(
     def __init__(
         self,
         storage: BrainStorageProtocol | None = None,
-        duckdb: DuckDBStore | None = None,
         embedder: Embedder | None = None,
         embedding_runtime_available: bool = True,
         trace_artifact_protector: SensitivePayloadProtector | None = None,
@@ -134,7 +131,6 @@ class BrainService(
         )
         super().__init__(
             storage=resolved_storage,
-            duckdb=duckdb or DuckDBStore(),
             embedder=resolved_embedder,
             embedding_runtime_available=embedding_runtime_available,
             search_cells_use_case=build_search_cells_use_case(
@@ -151,6 +147,17 @@ class BrainService(
             trace_artifact_archive=trace_artifact_archive,
             trace_artifact_settings=trace_artifact_settings or config.trace_artifacts,
         )
+
+    async def MatchDuckDB(
+        self,
+        request: contextunit_pb2.ContextUnit,
+        context: grpc.aio.ServicerContext[contextunit_pb2.ContextUnit, contextunit_pb2.ContextUnit],
+    ) -> contextunit_pb2.ContextUnit:
+        """Retired commerce matching RPC."""
+        await context.abort(
+            grpc.StatusCode.UNIMPLEMENTED, "MatchDuckDB is retired from Brain service."
+        )
+        return contextunit_pb2.ContextUnit()
 
 
 __all__ = ["BrainService"]
