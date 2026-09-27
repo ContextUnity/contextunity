@@ -12,6 +12,11 @@ enabled only through this repository add-on.
   and [docs/architecture/code-quality.md](docs/architecture/code-quality.md).
   A completion claim requires a production caller, runtime gate, config
   resolution, fail-closed boundaries, and fail-path tests.
+- For architecture design, refactors, or component changes, read
+  [docs/adr/index.md](docs/adr/index.md) and the relevant accepted ADRs before
+  choosing an approach or making the first edit. Record their numbers and
+  concrete constraints in the task plan or Contract. Recheck them when scope
+  or ownership changes, and verify the change against them during review.
 - Load the `AGENTS.md` owned by every package/service being edited.
 - Use `../planner/` for roadmap scope, task state, evidence, and blockers. Use
   live code, contracts, and tests for runtime truth.
@@ -33,15 +38,17 @@ For multi-owner work or any public-interface, security, persistence,
 concurrency, migration, or compatibility change, the primary delivery session
 loads `acdd-flow` before the first production edit. Freeze the risk preflight,
 unresolved authority questions, production callers/backends, failure semantics,
-proof timing, observable test oracle, sensitivity mutations, exact gates, and
-evidence artifacts in the Contract. Under `deferred-final-test`, freeze and
-review the oracle before Build but author executable tests only after
-implementation review converges; implementation behavior never defines expected
-results.
+exact gates, and evidence artifacts in the Contract.
+Author executable focused tests alongside production implementation (TDD / Developer testing);
+never defer testing to an unverified post-review phase. The implementation and its
+tests form a single coherent deliverable.
 
-Start from the approved Planner architecture plan. The direct Terra `builder`
-implements the bounded slice and focused tests; direct read-only `reviewer`
-sessions inspect the frozen diff. Use [delivery readiness](docs/architecture/delivery-readiness.md),
+Start from the approved Planner architecture plan. Use Luna 6 xhigh for coding
+and test-authoring agents; use SOL 6 high for independent review agents. The
+direct `builder` implements the complete feature slice along with focused tests;
+direct read-only `reviewer` sessions inspect the stable diff once the slice is ready.
+Avoid micro-cycles: deliver comprehensive slices rather than fragmented 20-line edits.
+Use [delivery readiness](docs/architecture/delivery-readiness.md),
 [type boundaries](docs/architecture/type-boundaries.md),
 [`TESTS.md`](TESTS.md), and
 [independent review](docs/testing/independent-review.md) for their owned rules.
@@ -71,9 +78,10 @@ candidate historical/planning context and validate it against live Planner
 authority and source before relying on it. Do not treat it as Contract, review,
 or runtime evidence; do not mine, sync, mutate the KG, or add corpus drawers.
 
-For delegated delivery, the primary consolidates review findings and resumes the
-same Builder for repairs; it does not edit production code or tests itself.
-Keep only non-delegated implementation and verification in the primary session. When
+For delegated delivery, the primary coordinates Builder and Reviewer sessions,
+consolidating findings into a single repair wave. However, when delegation creates
+micro-cycles or when a fix is small and bounded, the primary agent MAY edit production
+code and tests directly to break deadlocks and converge swiftly. When
 staging or committing is explicitly authorized, load the shared
 `commit-workflow` skill. Load `close-review-findings` before fixing a defect or
 closing review findings, then load

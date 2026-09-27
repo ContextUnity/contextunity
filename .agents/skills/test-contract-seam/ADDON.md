@@ -1,8 +1,8 @@
 # ContextUnity Contract-Seam Test Add-On
 
-Load this add-on after global `test-contract-seam` for deferred final-test work
-in the ContextUnity monorepo. It adds repository lanes and boundaries without
-weakening global admission, independence, sensitivity, or evidence rules.
+Load this add-on after global `test-contract-seam` for independent contract-seam
+testing in the ContextUnity monorepo. It adds repository lanes and boundaries
+without weakening global admission, independence, sensitivity, or evidence rules.
 
 ## Routes
 
@@ -16,12 +16,10 @@ weakening global admission, independence, sensitivity, or evidence rules.
 4. Use the quiet focused command from repository `AGENTS.md`; widen only to the
    consumer/backend lanes named by the evidence map.
 
-For `deferred-final-test`, the admitted pre-Build Contract must already freeze
-the observable outcome, failure semantics, required lane, and sensitivity
-mutation. Keep executable authoring after implementation review convergence so
-tests cannot canonize an unsettled or defective implementation. The independent
-test author uses implementation only to locate the public seam; expected results
-come exclusively from the frozen authority.
+Contract-seam testing independently proves the observable outcome, failure semantics,
+required lane, and sensitivity mutations defined in the contract.
+The test author ensures tests verify public contract boundaries and failure modes
+rather than relying on implementation assumptions.
 
 ## Evidence
 

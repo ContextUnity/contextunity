@@ -93,3 +93,7 @@ scratch.py
 # TLS material — private keys must never be committed
 infrastructure/certs/
 *.key
+
+# MCP and Agent runtimes
+.playwright-mcp/
+.forge/
