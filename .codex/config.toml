@@ -1,10 +1,3 @@
-[mcp_servers.contextunity]
-command = "uv"
-args = ["run", "contextunity", "local", "mcp"]
-startup_timeout_sec = 180
-tool_timeout_sec = 120
-default_tools_approval_mode = "approve"
-
 [mcp_servers.mempalace]
 command = "/home/oleksii/Projects/mempalace/.venv/bin/mempalace-mcp"
 args = ["--palace", "/home/oleksii/.mempalace/palace.contextunity-v3.5"]
@@ -21,9 +14,3 @@ enabled_tools = [
   "mempalace_get_jobs",
 ]
 default_tools_approval_mode = "approve"
-
-# Forge is the sole code-discovery provider for this checkout. The global
-# codebase-memory MCP remains available to other repositories, but must not
-# start or index ContextUnity.
-[mcp_servers.codebase-memory-mcp]
-enabled = false

@@ -192,11 +192,7 @@ def run_live_postgres(
     nodes = {
         "brain": ("tests/integration/brain/postgres",),
         "commerce": (
-            "extensions/commerce/tests/test_canonical_migrations_postgres_live.py::test_fresh_canonical_postgres_schema_has_runtime_artifacts_and_is_idempotent",
-            "extensions/commerce/tests/test_canonical_migrations_postgres_live.py::test_atomic_catalogue_failure_rolls_back_and_retries_cleanly",
-            "extensions/commerce/tests/test_canonical_migrations_postgres_live.py::test_retained_legacy_heads_are_adopted_without_schema_or_data_changes",
-            "extensions/commerce/tests/test_canonical_migrations_postgres_live.py::test_partial_legacy_history_fails_before_commerce_ddl",
-            "extensions/commerce/tests/test_canonical_migrations_postgres_live.py::test_canonical_reverse_is_rejected_before_schema_changes",
+            "extensions/commerce/tests/test_initial_migrations_postgres_live.py::test_fresh_initial_schema_and_repeat_migrate",
             "extensions/commerce/tests/harvester/test_currency.py::DealerSourceCurrencyRateTest::test_dealer_delete_cascades",
             "extensions/commerce/tests/harvester/test_currency.py::test_persist_fx_rates_restores_one_from_file_rate_after_second_source_run",
         ),
