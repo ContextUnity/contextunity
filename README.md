@@ -19,7 +19,7 @@ contextunity/
 │   ├── commerce/           # Django PIM, harvester, product matching
 │   ├── rag/                # HTTP/Telegram chat gateway
 │   └── spatial/            # Geospatial scaffold (planned)
-├── types/django/           # Shared pyright baseline + Django/Oscar stubs
+├── types/django/           # Shared pyright baseline + Django stubs
 ├── website/                # Public docs (Astro Starlight) — cu.core.dev
 ├── docs/                   # Canonical architecture & agent workflows
 └── pyrightconfig.json      # Single strict basedpyright gate (0/0)

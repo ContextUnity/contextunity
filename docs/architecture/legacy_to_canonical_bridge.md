@@ -43,7 +43,7 @@ Done 2026-07-04: the `AdminGetKnowledgeNodes` gRPC/proto name was renamed to `Ad
 During the Phase 0 audit, the following critical code paths were identified as explicitly relying on the legacy nomenclature. These files will be the primary targets during Phase 1 refactoring and Alembic/Django database migrations.
 
 ### Data Storage & Tables (`knowledge_nodes`, `taxonomy_path`, `agent_traces`) — renamed 2026-07-04
-* `contextunity/extensions/commerce/src/contextunity/commerce/harvester/migrations/0006_init_brain_schema.py` — historical Django migration; legacy names are expected here and are not renamed (migrations are frozen history)
+
 * ~~`contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/store.py`~~ — **removed 2026-07-04**: this was a second, disconnected DDL schema duplicating Brain's canonical `cells` ownership, never reachable via `ComponentFactory` (no `sink: postgres` registration existed), zero test coverage
 * ~~`contextunity/services/router/src/contextunity/router/modules/providers/storage/postgres/models.py`~~ — removed with the rest of that package
 * ~~`services/view/.../brain_db/*`~~ — removed; Forge uses Brain Admin gRPC (`services/forge/data/brain_admin_client.py`)

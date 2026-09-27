@@ -8,12 +8,57 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
 from contextunity.core.types import is_object_dict, is_object_list
 from contextunity.shield.cli import app
 from contextunity.shield.db import ShieldDB
 from typer.testing import CliRunner
 
 runner = CliRunner()
+
+
+class _RecordingAdminClient:
+    def __init__(self, admin_token: str, *, calls: list[dict[str, object]]) -> None:
+        self._calls = calls
+        calls.append({"admin_token": admin_token})
+
+    def manage_policy(
+        self,
+        project_id: str,
+        action: str,
+        permissions: list[str] | None = None,
+        *,
+        allowed_tenants: list[str] | None = None,
+        revocation_id: str | None = None,
+        ttl_seconds: int | None = None,
+        hmac_secret: str | None = None,
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        self._calls.append(
+            {
+                "project_id": project_id,
+                "action": action,
+                "permissions": permissions,
+                "allowed_tenants": allowed_tenants,
+                "revocation_id": revocation_id,
+                "ttl_seconds": ttl_seconds,
+                "hmac_secret": hmac_secret,
+            }
+        )
+        if action == "reset_hmac":
+            return {"status": "ok", "new_hmac_secret": hmac_secret or "generated-secret"}
+        if action == "revoke_token":
+            return {"status": "ok", "revoked": revocation_id}
+        if action == "revoke_all":
+            return {"status": "ok", "epoch": 1700000000.0}
+        return {"status": "ok", "allowed_tenants": allowed_tenants or []}
+
+
+def _patch_admin_client(monkeypatch: pytest.MonkeyPatch, calls: list[dict[str, object]]) -> None:
+    def _factory(admin_token: str) -> _RecordingAdminClient:
+        return _RecordingAdminClient(admin_token, calls=calls)
+
+    monkeypatch.setattr("contextunity.shield.admin.AdminClient", _factory)
 
 
 def test_compose_shield_authority_db_resolves_to_named_volume() -> None:
@@ -148,6 +193,25 @@ class TestProjectPolicy:
         assert "_doc" in result.stdout
         assert "tenant-staging" in result.stdout
 
+    def test_remote_project_policy_forwards_tenant_ceiling(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[dict[str, object]] = []
+        _patch_admin_client(monkeypatch, calls)
+        result = runner.invoke(
+            app,
+            [
+                "project-policy",
+                "tenant-policy-proj",
+                "--admin-token",
+                "shield-admin:tenant-policy-proj:secret",
+                "--tenants",
+                "_doc",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert calls[-1]["action"] == "set_tenants"
+        assert calls[-1]["allowed_tenants"] == ["_doc"]
+
     def test_revoke_token_requires_admin_token(self, local_shield_db: Path) -> None:
         result = runner.invoke(app, ["project-policy", "some-proj", "--revoke-token", "session:some-proj:abc"])
         assert result.exit_code != 0
@@ -168,3 +232,33 @@ class TestProjectPolicy:
         )
         assert result.exit_code != 0
         assert "not both" in result.stdout
+
+    def test_revoke_token_calls_admin_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[dict[str, object]] = []
+        _patch_admin_client(monkeypatch, calls)
+
+        result = runner.invoke(
+            app,
+            [
+                "project-policy",
+                "some-proj",
+                "--admin-token",
+                "shield-admin:some-proj:secret",
+                "--revoke-token",
+                "session:some-proj:abc",
+            ],
+        )
+        assert result.exit_code == 0
+        assert calls[-1]["action"] == "revoke_token"
+        assert calls[-1]["revocation_id"] == "session:some-proj:abc"
+
+    def test_revoke_all_calls_admin_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[dict[str, object]] = []
+        _patch_admin_client(monkeypatch, calls)
+
+        result = runner.invoke(
+            app,
+            ["project-policy", "some-proj", "--admin-token", "shield-admin:some-proj:secret", "--revoke-all"],
+        )
+        assert result.exit_code == 0
+        assert calls[-1]["action"] == "revoke_all"

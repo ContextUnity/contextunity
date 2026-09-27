@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import getpass
 import sqlite3
 from pathlib import Path
 from typing import TextIO
+from unittest.mock import call, patch
 
 import pytest
 from contextunity.core.exceptions import ShieldDecryptionError
@@ -536,6 +538,31 @@ def test_rotate_master_key_cli_rejects_noncanonical_padded_new_key_without_mutat
     assert "equivalent-key-secret" not in result.output
     assert _stored_key_blobs(db_path, "equivalent-key-project") == before_project
     assert _stored_secret_blobs(db_path) == before_secrets
+
+
+def test_rotate_master_key_cli_uses_strict_urlsafe_base64_decoder(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Require the decoder that rejects non-URL-safe base64 characters."""
+    db_path = tmp_path / "missing.db"
+    old_key = Fernet.generate_key().decode()
+    new_key = Fernet.generate_key().decode()
+    _configure_rotation_keys(monkeypatch, db_path, old_key, new_key)
+
+    with patch("base64.b64decode", wraps=base64.b64decode) as decode:
+        result = runner.invoke(app, ["rotate-master-key"])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert result.stderr == "Error: master key rotation failed.\n"
+    assert old_key not in result.output
+    assert new_key not in result.output
+    expected_strict_decodes = [
+        call(old_key.encode("ascii"), altchars=b"-_", validate=True),
+        call(new_key.encode("ascii"), altchars=b"-_", validate=True),
+    ]
+    assert all(expected_decode in decode.call_args_list for expected_decode in expected_strict_decodes)
 
 
 @pytest.mark.parametrize("invalid_character", ("!", " "))

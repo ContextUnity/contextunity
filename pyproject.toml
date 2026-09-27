@@ -37,7 +37,7 @@ contextunity-ext-commerce = { workspace = true }
 contextunity-rag = { workspace = true }
 contextunity-spatial = { workspace = true }
 contextunity = { workspace = true }
-# grid-view-spec = { path = "../projects/grid-view-spec", editable = true }
+grid-view-spec = { path = "../../projects/grid-view-spec", editable = true }
 
 [dependency-groups]
 deploy-build = [
@@ -73,7 +73,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "services/brain/benchmarks"]
-pythonpath = ["."]
+pythonpath = [".", "services/shield/tests"]
 python_files = ["test_*.py", "*_test.py"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
