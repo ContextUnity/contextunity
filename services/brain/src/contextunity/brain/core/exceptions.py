@@ -200,6 +200,14 @@ class BrainCellNotFoundError(ContextbrainError):
 
     code: str = "BRAIN_CELL_NOT_FOUND"
     message: str = "BrainCell not found"
+
+
+@register_error("BRAIN_ENGRAM_OPERATION_NOT_FOUND")
+class BrainEngramOperationNotFoundError(ContextbrainError):
+    """No service receipt exists for the exact typed owner and operation ID."""
+
+    code: str = "BRAIN_ENGRAM_OPERATION_NOT_FOUND"
+    message: str = "Engram operation receipt not found"
     retryable: bool = False
 
 

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from uuid import UUID
 
 from contextunity.core.engrams import EngramCommand, EngramRecord
 from contextunity.core.exceptions import SecurityError
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.owner import EngramOperationCommit, EngramOwner
 from contextunity.brain.engrams.view import (
     EngramViewGeneration,
     EngramViewPolicySettings,
@@ -37,7 +37,6 @@ class CuratedEngramOutcome:
     record: EngramRecord
     projection: EngramViewGeneration | None
     projection_error: Exception | None = None
-    consolidation_case_id: UUID | None = None
 
     def unwrap_public_record(self) -> EngramRecord:
         """Return the canonical record or preserve the original projection failure.
@@ -53,13 +52,6 @@ class CuratedEngramOutcome:
         return self.record
 
 
-@dataclass(frozen=True)
-class ConsolidationFaultContext:
-    """Run identity admitted to private projection diagnostics without Worker payloads."""
-
-    run_id: UUID
-
-
 class _ProjectionGenerationFault(Exception):
     """Carry the persisted projection status without changing the public failure."""
 
@@ -68,12 +60,10 @@ class _ProjectionGenerationFault(Exception):
         *,
         generation: EngramViewGeneration | None,
         error: Exception,
-        consolidation_case_id: UUID | None,
     ) -> None:
         super().__init__(str(error))
         self.generation = generation
         self.error = error
-        self.consolidation_case_id = consolidation_case_id
 
 
 class CuratedEngramCommitter:
@@ -100,7 +90,6 @@ class CuratedEngramCommitter:
         user_id: str,
         project_id: str,
         command: EngramCommand,
-        consolidation_fault_context: ConsolidationFaultContext | None = None,
     ) -> CuratedEngramOutcome:
         """Commit one authorized candidate and retain its exact projection status."""
         subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
@@ -122,7 +111,6 @@ class CuratedEngramCommitter:
             await self._report_curation_failure(
                 tenant_id=tenant_id,
                 operation_id=str(command.operation_id),
-                consolidation_fault_context=consolidation_fault_context,
             )
             raise
         try:
@@ -131,22 +119,70 @@ class CuratedEngramCommitter:
                 subject=subject,
                 record=record,
                 operation_id=str(command.operation_id),
-                consolidation_fault_context=consolidation_fault_context,
             )
         except _ProjectionGenerationFault as fault:
             return CuratedEngramOutcome(
                 record=record,
                 projection=fault.generation,
                 projection_error=fault.error,
-                consolidation_case_id=fault.consolidation_case_id,
             )
         except Exception:
             await self._report_curation_failure(
                 tenant_id=tenant_id,
                 operation_id=str(command.operation_id),
-                consolidation_fault_context=consolidation_fault_context,
             )
             raise
+        return CuratedEngramOutcome(record=record, projection=projection)
+
+    async def curate_owned(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        command: EngramCommand,
+        operation_commit: EngramOperationCommit,
+    ) -> CuratedEngramOutcome:
+        """Commit a typed-owner candidate and its running receipt atomically."""
+        if owner.kind == "user":
+            raise SecurityError("service Engram curation requires a project or tenant owner")
+        subject.assert_owner(
+            tenant_id=owner.tenant_id,
+            user_id=None,
+            project_id=owner.project_id,
+        )
+        operation_commit.validate_owner(owner)
+        if operation_commit.operation_id != command.operation_id:
+            raise BrainValidationError("Engram operation commit does not match its command")
+        if not self._settings.enabled:
+            raise BrainValidationError("Engram curation is disabled by operator policy")
+        try:
+            record = await self._storage.curate_owned_engram(
+                subject=subject,
+                owner=owner,
+                command=command,
+                operation_commit=operation_commit,
+            )
+        except (BrainValidationError, SecurityError):
+            raise
+        except Exception:
+            await self._report_curation_failure(
+                tenant_id=owner.tenant_id,
+                operation_id=str(command.operation_id),
+            )
+            raise
+        try:
+            projection = await self._generate_disposable_view(
+                tenant_id=owner.tenant_id,
+                subject=subject,
+                record=record,
+                operation_id=str(command.operation_id),
+            )
+        except _ProjectionGenerationFault as fault:
+            return CuratedEngramOutcome(
+                record=record,
+                projection=fault.generation,
+                projection_error=fault.error,
+            )
         return CuratedEngramOutcome(record=record, projection=projection)
 
     async def _generate_disposable_view(
@@ -156,7 +192,6 @@ class CuratedEngramCommitter:
         subject: EngramVerifiedSubject,
         record: EngramRecord,
         operation_id: str,
-        consolidation_fault_context: ConsolidationFaultContext | None,
     ) -> EngramViewGeneration | None:
         """Persist the parent-pinned projection outcome only after canonical commit."""
         if self._view_settings is None or not self._view_settings.enabled:
@@ -176,15 +211,13 @@ class CuratedEngramCommitter:
                     generation=generation,
                 )
             except Exception:
-                consolidation_case_id = await self._report_projection_failure(
+                await self._report_projection_failure(
                     tenant_id=tenant_id,
                     operation_id=operation_id,
-                    consolidation_fault_context=consolidation_fault_context,
                 )
                 raise _ProjectionGenerationFault(
                     generation=None,
                     error=error,
-                    consolidation_case_id=consolidation_case_id,
                 ) from error
         try:
             generation = generate_engram_view(record, self._view_settings, edge_rows=edge_rows)
@@ -203,15 +236,13 @@ class CuratedEngramCommitter:
                 )
             except Exception:
                 persisted_generation = None
-            consolidation_case_id = await self._report_projection_failure(
+            await self._report_projection_failure(
                 tenant_id=tenant_id,
                 operation_id=operation_id,
-                consolidation_fault_context=consolidation_fault_context,
             )
             raise _ProjectionGenerationFault(
                 generation=persisted_generation,
                 error=error,
-                consolidation_case_id=consolidation_case_id,
             ) from error
 
     async def _persist_generation_outcome(
@@ -250,33 +281,25 @@ class CuratedEngramCommitter:
         *,
         tenant_id: str,
         operation_id: str,
-        consolidation_fault_context: ConsolidationFaultContext | None,
-    ) -> UUID | None:
+    ) -> None:
         if self._reporter is None:
-            return None
+            return
         try:
-            if consolidation_fault_context is not None:
-                return await self._reporter.report_consolidation_fault(
-                    tenant_id=tenant_id,
-                    run_id=consolidation_fault_context.run_id,
-                )
             await self._reporter.report_engram_projection_failure(
                 tenant_id=tenant_id,
                 operation_id=operation_id,
             )
         except Exception:
             pass
-        return None
 
     async def _report_curation_failure(
         self,
         *,
         tenant_id: str,
         operation_id: str,
-        consolidation_fault_context: ConsolidationFaultContext | None,
     ) -> None:
-        """Report direct Curator storage faults, leaving run-bound faults to Coordinator."""
-        if self._reporter is None or consolidation_fault_context is not None:
+        """Report direct Curator storage faults by hashed operation reference."""
+        if self._reporter is None:
             return
         try:
             await self._reporter.report_engram_curation_failure(
@@ -288,7 +311,6 @@ class CuratedEngramCommitter:
 
 
 __all__ = (
-    "ConsolidationFaultContext",
     "CuratedEngramCommitter",
     "CuratedEngramOutcome",
     "EngramPolicySettings",

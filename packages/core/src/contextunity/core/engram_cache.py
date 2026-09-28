@@ -10,7 +10,7 @@ from .search_cells import CellVisibility, SearchScope
 
 type EngramRedactionStatus = Literal["not_redacted"]
 type EngramReviewerState = Literal["not_required", "pending"]
-type EngramSourceType = Literal["manual"]
+type EngramSourceType = Literal["manual", "router_consolidation"]
 type EngramCacheStability = Literal["source_bound"]
 
 

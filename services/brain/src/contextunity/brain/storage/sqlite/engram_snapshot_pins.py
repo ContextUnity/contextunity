@@ -21,7 +21,7 @@ def resolve_sqlite_command_dependencies(
     *,
     subject: EngramVerifiedSubject,
     tenant_id: str,
-    user_id: str,
+    user_id: str | None,
     project_id: str,
     command: EngramCommand,
 ) -> EngramResolvedDependencies:
@@ -56,7 +56,7 @@ def _assert_expected_snapshot_pins_current(
     *,
     subject: EngramVerifiedSubject,
     tenant_id: str,
-    user_id: str,
+    user_id: str | None,
     project_id: str,
     command: EngramCommand,
 ) -> None:
@@ -74,6 +74,8 @@ def _assert_expected_snapshot_pins_current(
                 target_scope=command.target_scope,
             ).provenance.source_hash
         else:
+            if user_id is None:
+                raise BrainValidationError("service-owned Engrams cannot cite user-owned evidence")
             current_hash = resolve_sqlite_owner_evidence(
                 db,
                 subject=subject,

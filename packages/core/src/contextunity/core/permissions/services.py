@@ -21,6 +21,7 @@ SERVICE_SESSION_PERMISSION_PROFILES: Final[dict[str, tuple[str, ...]]] = {
     ),
     "router": (
         Permissions.ROUTER_EXECUTE,
+        "brain:engram:consolidate",
         Permissions.TOOL_ALL,
         Permissions.GRAPH_ALL,
         Permissions.SHIELD_SECRETS_READ,

@@ -162,9 +162,10 @@ async def test_brain_app_rls_fences_every_engram_table_in_one_active_transaction
         ),
         "engram_operations": (
             sql.SQL(
-                "INSERT INTO engram_operations (tenant_id, owner_user_id, project_id, operation_id, operation_kind, "
-                "request_digest, engram_id, outcome_revision) VALUES (%s, 'operator', 'project', %s, 'curate', "
-                "'rls-operation', %s, 1)"
+                "INSERT INTO engram_operations (tenant_id, owner_kind, owner_id, owner_user_id, "
+                "producer_project_id, operation_id, operation_kind, request_digest, engram_id, "
+                "outcome_revision) VALUES (%s, 'user', 'operator', 'operator', 'project', %s, "
+                "'curate', 'rls-operation', %s, 1)"
             ),
             (tenant_b, uuid4(), original_b.engram_id),
         ),

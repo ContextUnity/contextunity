@@ -15,6 +15,7 @@ from contextunity.core.engram_resolution import (
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.owner import EngramOwner
 from contextunity.brain.engrams.provenance import scope_allows_scope_path
 
 
@@ -38,6 +39,63 @@ class EngramResolutionMixin:
     ) -> ResolveEngramsByEvidenceRefsResult:
         """Return only current, active, subject-authorized exact reverse matches."""
         subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
+        return await self._resolve_for_owner(
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            project_id=project_id,
+            owner=None,
+            request=request,
+        )
+
+    async def resolve_owned_engrams_by_evidence_refs(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        request: ResolveEngramsByEvidenceRefsRequest,
+    ) -> ResolveEngramsByEvidenceRefsResult:
+        """Resolve service Engrams by exact owner, independent of producer-project metadata."""
+        if owner.kind == "user":
+            raise BrainValidationError(
+                "service Engram resolution requires a project or tenant owner"
+            )
+        if request.audience is not None:
+            try:
+                requested_owner = EngramOwner.from_audience(
+                    request.audience,
+                    producer_project_id=owner.project_id,
+                )
+            except ValueError as exc:
+                raise BrainValidationError(
+                    "Engram resolver audience does not match its owner"
+                ) from exc
+            if requested_owner != owner:
+                raise BrainValidationError("Engram resolver audience does not match its owner")
+        subject.assert_owner(
+            tenant_id=owner.tenant_id,
+            user_id=None,
+            project_id=owner.project_id,
+        )
+        return await self._resolve_for_owner(
+            subject=subject,
+            tenant_id=owner.tenant_id,
+            user_id=None,
+            project_id=owner.project_id,
+            owner=owner,
+            request=request,
+        )
+
+    async def _resolve_for_owner(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        user_id: str | None,
+        project_id: str,
+        owner: EngramOwner | None,
+        request: ResolveEngramsByEvidenceRefsRequest,
+    ) -> ResolveEngramsByEvidenceRefsResult:
         cell_refs = {
             str(reference.id): (index, reference)
             for index, reference in enumerate(request.evidence_refs)
@@ -60,6 +118,7 @@ class EngramResolutionMixin:
                     tenant_id=tenant_id,
                     user_id=user_id,
                     project_id=project_id,
+                    owner=owner,
                     cell_ids=tuple(cell_refs),
                     limit=row_limit,
                 ),
@@ -68,6 +127,7 @@ class EngramResolutionMixin:
                     tenant_id=tenant_id,
                     user_id=user_id,
                     project_id=project_id,
+                    owner=owner,
                     edge_ids=tuple({key[0] for key in edge_refs}),
                     limit=row_limit,
                 ),
@@ -125,14 +185,27 @@ class EngramResolutionMixin:
         db: sqlite3.Connection,
         *,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None,
         project_id: str,
+        owner: EngramOwner | None,
         cell_ids: tuple[str, ...],
         limit: int,
     ) -> list[sqlite3.Row]:
         if not cell_ids:
             return []
         ids = ", ".join("?" for _ in cell_ids)
+        owner_filter = (
+            "engram.owner_user_id = ? AND engram.project_id = ?"
+            if owner is None
+            else "engram.owner_kind = ? AND engram.owner_id = ?"
+        )
+        dependency_project_filter = (
+            "AND dependency.project_id = ? " if owner is None or owner.kind == "project" else ""
+        )
+        owner_values: tuple[str, ...] = (
+            (user_id or "", project_id) if owner is None else (owner.kind, owner.id)
+        )
+        project_values: tuple[str, ...] = (project_id,) if dependency_project_filter else ()
         return list(
             db.execute(
                 f"""
@@ -161,9 +234,9 @@ class EngramResolutionMixin:
                   ON manifest.tenant_id = source.tenant_id AND manifest.source_id = source.source_id
                  AND manifest.revision_id = source.current_revision_id AND manifest.cell_id = cell.id
                  AND manifest.record_key = cell.source_record_key AND manifest.content_hash = cell.content_hash
-                WHERE dependency.tenant_id = ? AND dependency.project_id = ?
+                WHERE dependency.tenant_id = ? {dependency_project_filter}
                   AND dependency.dependency_kind = 'brain_cell' AND dependency.dependency_id IN ({ids})
-                  AND engram.owner_user_id = ? AND engram.lifecycle = 'active'
+                  AND {owner_filter} AND engram.lifecycle = 'active'
                   AND engram.eligibility = 'provisional' AND revision.lifecycle = 'active'
                   AND revision.eligibility = 'provisional' AND source.state = 'active'
                   AND cell.source_revision_id = source.current_revision_id
@@ -219,7 +292,7 @@ class EngramResolutionMixin:
                   )
                 ORDER BY dependency.dependency_id, engram.engram_id LIMIT ?
                 """,
-                (tenant_id, project_id, *cell_ids, user_id, limit),
+                (tenant_id, *project_values, *cell_ids, *owner_values, limit),
             ).fetchall()
         )
 
@@ -228,14 +301,27 @@ class EngramResolutionMixin:
         db: sqlite3.Connection,
         *,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None,
         project_id: str,
+        owner: EngramOwner | None,
         edge_ids: tuple[str, ...],
         limit: int,
     ) -> list[sqlite3.Row]:
         if not edge_ids:
             return []
         ids = ", ".join("?" for _ in edge_ids)
+        owner_filter = (
+            "engram.owner_user_id = ? AND engram.project_id = ?"
+            if owner is None
+            else "engram.owner_kind = ? AND engram.owner_id = ?"
+        )
+        dependency_project_filter = (
+            "AND dependency.project_id = ? " if owner is None or owner.kind == "project" else ""
+        )
+        owner_values: tuple[str, ...] = (
+            (user_id or "", project_id) if owner is None else (owner.kind, owner.id)
+        )
+        project_values: tuple[str, ...] = (project_id,) if dependency_project_filter else ()
         return list(
             db.execute(
                 f"""
@@ -257,9 +343,9 @@ class EngramResolutionMixin:
                 JOIN cell_edge_revisions AS edge_revision
                   ON edge_revision.tenant_id = edge.tenant_id AND edge_revision.edge_id = edge.edge_id
                  AND edge_revision.revision_id = edge.current_revision_id
-                WHERE dependency.tenant_id = ? AND dependency.project_id = ?
+                WHERE dependency.tenant_id = ? {dependency_project_filter}
                   AND dependency.dependency_kind = 'cell_edge_revision'
-                  AND dependency.dependency_id IN ({ids}) AND engram.owner_user_id = ?
+                  AND dependency.dependency_id IN ({ids}) AND {owner_filter}
                   AND engram.lifecycle = 'active' AND engram.eligibility = 'provisional'
                   AND revision.lifecycle = 'active' AND revision.eligibility = 'provisional'
                   AND dependency.edge_revision_id = edge_revision.revision_id
@@ -320,7 +406,7 @@ class EngramResolutionMixin:
                   )
                 ORDER BY dependency.dependency_id, engram.engram_id LIMIT ?
                 """,
-                (tenant_id, project_id, *edge_ids, user_id, limit),
+                (tenant_id, *project_values, *edge_ids, *owner_values, limit),
             ).fetchall()
         )
 

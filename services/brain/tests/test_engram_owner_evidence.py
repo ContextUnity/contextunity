@@ -13,7 +13,10 @@ from contextunity.core.tokens import ProjectBound
 from pydantic import TypeAdapter
 
 from contextunity.brain.core.exceptions import BrainValidationError
-from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.edge_evidence_receipts import (
+    EngramVerifiedSubject,
+    sqlite_owner_receipts,
+)
 from contextunity.brain.engrams.owner_evidence import resolve_sqlite_owner_evidence
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 
@@ -26,6 +29,28 @@ def _reference(value: dict[str, object]) -> EngramEvidenceRef:
 
 def _subject() -> EngramVerifiedSubject:
     return EngramVerifiedSubject("tenant-a", "user-a", ProjectBound("project-a"))
+
+
+def test_service_owner_receipts_fail_closed_before_user_evidence_lookup(
+    sqlite_store: SqliteBrainStore,
+) -> None:
+    service_subject = EngramVerifiedSubject("tenant-a", None, ProjectBound("project-a"))
+    reference = _reference({"kind": "brain_synapse", "id": str(uuid4())})
+
+    with (
+        sqlite_store.get_sqlite_connection() as db,
+        pytest.raises(
+            BrainValidationError, match="service-owned Engrams cannot cite user-owned evidence"
+        ),
+    ):
+        sqlite_owner_receipts(
+            db,
+            subject=service_subject,
+            tenant_id="tenant-a",
+            user_id="",
+            target_scope=SearchScope(mode="tenant"),
+            evidence_refs=(reference,),
+        )
 
 
 def _trace(db: sqlite3.Connection, *, v8: bool = True) -> tuple[UUID, UUID]:

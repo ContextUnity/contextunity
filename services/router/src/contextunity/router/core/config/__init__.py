@@ -6,6 +6,7 @@ from contextunity.core.config import (
 )
 
 from .derived_runtime import resolve_runtime_endpoints
+from .engram_consolidation import EngramConsolidationSettings
 
 # RAGConfig moved - check if still needed for retrieval
 # from .ingestion import RAGConfig
@@ -67,6 +68,7 @@ __all__ = [
     "get_env",
     "get_bool_env",
     # Model configs
+    "EngramConsolidationSettings",
     "ModelsConfig",
     "LLMConfig",
     "RouterSection",

@@ -48,12 +48,13 @@ _TENANT_TABLES = (
     "engram_edge_subject_receipts",
     "engram_replays",
     "engram_operations",
+    "tenant_engram_authority",
+    "engram_source_grants",
+    "engram_source_grant_revisions",
     "engram_transitions",
     "engram_view_indexes",
     "engram_view_generation_outcomes",
     "engram_view_sections",
-    "consolidation_runs",
-    "consolidation_evidence_snapshots",
 )
 
 
@@ -101,26 +102,6 @@ def _tenant_policy_statements(table: str) -> tuple[str, ...]:
     )
 
 
-def _append_only_tenant_policy_statements(table: str) -> tuple[str, ...]:
-    """Install tenant RLS with only read and append privileges for capability rows."""
-    read_policy = f"{table}_tenant_read"
-    insert_policy = f"{table}_tenant_insert"
-    fence = (
-        "tenant_id = current_setting('app.current_tenant', true) "
-        "OR current_setting('app.current_tenant', true) = '*'"
-    )
-    return (
-        f"ALTER TABLE IF EXISTS {table} ENABLE ROW LEVEL SECURITY;",
-        f"ALTER TABLE IF EXISTS {table} FORCE ROW LEVEL SECURITY;",
-        f"DROP POLICY IF EXISTS {read_policy} ON {table};",
-        f"DROP POLICY IF EXISTS {insert_policy} ON {table};",
-        f"CREATE POLICY {read_policy} ON {table} FOR SELECT USING ({fence});",
-        f"CREATE POLICY {insert_policy} ON {table} FOR INSERT WITH CHECK ({fence});",
-        f"GRANT SELECT, INSERT ON {table} TO brain_app;",
-        f"GRANT ALL ON {table} TO brain_admin;",
-    )
-
-
 def _graph_job_statements() -> tuple[str, ...]:
     statements = list(_tenant_policy_statements("graph_enrichment_jobs"))
     # Replace the generic policy with the catalog-defined policy pair.
@@ -164,8 +145,6 @@ def build_rls_sql() -> Sequence[str]:
             statements.extend(_graph_batch_policy_statements(table))
         elif table == "graph_enrichment_jobs":
             statements.extend(_graph_job_statements())
-        elif table == "consolidation_evidence_snapshots":
-            statements.extend(_append_only_tenant_policy_statements(table))
         else:
             statements.extend(_tenant_policy_statements(table))
     return statements

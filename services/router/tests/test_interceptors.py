@@ -33,6 +33,9 @@ class TestRPCPermissionMap:
             ("ReplayFaultSpool", Permissions.ADMIN_WRITE),
             ("DiscardFaultSpoolRecord", Permissions.ADMIN_WRITE),
             ("PurgeFaultSpoolTerminalRecords", Permissions.ADMIN_WRITE),
+            ("RunEngramConsolidation", "router:engram:consolidate"),
+            ("GetEngramConsolidationStatus", "router:engram:read"),
+            ("ExplainEngramConsolidation", "router:engram:read"),
         ],
     )
     def test_rpc_mapped_to_permission(self, rpc: str, expected: str) -> None:
@@ -54,6 +57,9 @@ class TestRPCPermissionMap:
             "ReplayFaultSpool",
             "DiscardFaultSpoolRecord",
             "PurgeFaultSpoolTerminalRecords",
+            "RunEngramConsolidation",
+            "GetEngramConsolidationStatus",
+            "ExplainEngramConsolidation",
         }
         assert set(RPC_PERMISSION_MAP.keys()) == expected_rpcs
 

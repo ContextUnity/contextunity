@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.owner import EngramOwner
 
 from .helpers import PgConnection, fetch_all_normalized
 
@@ -25,7 +26,9 @@ class EngramOperationLedgerMixin:
             conn,
             """SELECT operation_kind, request_digest, engram_id::text AS engram_id, outcome_revision
                FROM engram_operations WHERE tenant_id = %(tenant_id)s
-                 AND owner_user_id = %(user_id)s AND project_id = %(project_id)s
+                 AND owner_kind = 'user' AND owner_id = %(user_id)s
+                 AND owner_user_id = %(user_id)s
+                 AND producer_project_id = %(project_id)s
                  AND operation_id = %(operation_id)s FOR UPDATE""",
             {
                 "tenant_id": tenant_id,
@@ -68,11 +71,13 @@ class EngramOperationLedgerMixin:
     ) -> None:
         _ = await conn.execute(
             """INSERT INTO engram_operations (
-                tenant_id, owner_user_id, project_id, operation_id, operation_kind,
+                tenant_id, owner_kind, owner_id, owner_user_id, producer_project_id,
+                operation_id, operation_kind,
                 request_digest, engram_id, outcome_revision
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            ) VALUES (%s, 'user', %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 tenant_id,
+                user_id,
                 user_id,
                 project_id,
                 operation_id,
@@ -88,25 +93,41 @@ class EngramOperationLedgerMixin:
         conn: PgConnection,
         *,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None,
         project_id: str,
         source_hash: str,
+        owner: EngramOwner | None = None,
     ) -> bool:
-        rows = await fetch_all_normalized(
-            conn,
-            """SELECT 1 FROM engrams AS engram JOIN engram_revisions AS revision
+        if owner is None:
+            query = """SELECT 1 FROM engrams AS engram JOIN engram_revisions AS revision
                ON revision.engram_id = engram.engram_id
               AND revision.revision = engram.current_revision
                WHERE engram.tenant_id = %(tenant_id)s AND engram.owner_user_id = %(user_id)s
                  AND engram.project_id = %(project_id)s AND engram.lifecycle = 'archived'
-                 AND revision.source_hash = %(source_hash)s FOR SHARE OF engram""",
-            {
+                 AND revision.source_hash = %(source_hash)s FOR SHARE OF engram"""
+            parameters: dict[str, object] = {
                 "tenant_id": tenant_id,
                 "user_id": user_id,
                 "project_id": project_id,
                 "source_hash": source_hash,
-            },
-        )
+            }
+        else:
+            query = """SELECT 1 FROM engrams AS engram JOIN engram_revisions AS revision
+               ON revision.engram_id = engram.engram_id
+              AND revision.revision = engram.current_revision
+               WHERE engram.tenant_id = %(tenant_id)s AND engram.owner_kind = %(owner_kind)s
+                 AND engram.owner_id = %(owner_id)s
+                 AND (%(owner_kind)s <> 'user' OR engram.project_id = %(project_id)s)
+                 AND engram.lifecycle = 'archived' AND revision.source_hash = %(source_hash)s
+               FOR SHARE OF engram"""
+            parameters = {
+                "tenant_id": tenant_id,
+                "owner_kind": owner.kind,
+                "owner_id": owner.id,
+                "project_id": project_id,
+                "source_hash": source_hash,
+            }
+        rows = await fetch_all_normalized(conn, query, parameters)
         return bool(rows)
 
     async def _active_content_hash_exists(
@@ -114,23 +135,36 @@ class EngramOperationLedgerMixin:
         conn: PgConnection,
         *,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None,
         project_id: str,
         content_hash: str,
+        owner: EngramOwner | None = None,
     ) -> bool:
-        rows = await fetch_all_normalized(
-            conn,
-            """SELECT 1 FROM engrams WHERE tenant_id = %(tenant_id)s
+        if owner is None:
+            query = """SELECT 1 FROM engrams WHERE tenant_id = %(tenant_id)s
                  AND owner_user_id = %(user_id)s AND project_id = %(project_id)s
                  AND lifecycle = 'active' AND active_content_hash = %(content_hash)s
-                 FOR UPDATE""",
-            {
+                 FOR UPDATE"""
+            parameters: dict[str, object] = {
                 "tenant_id": tenant_id,
                 "user_id": user_id,
                 "project_id": project_id,
                 "content_hash": content_hash,
-            },
-        )
+            }
+        else:
+            query = """SELECT 1 FROM engrams WHERE tenant_id = %(tenant_id)s
+                 AND owner_kind = %(owner_kind)s AND owner_id = %(owner_id)s
+                 AND (%(owner_kind)s <> 'user' OR project_id = %(project_id)s)
+                 AND lifecycle = 'active' AND active_content_hash = %(content_hash)s
+                 FOR UPDATE"""
+            parameters = {
+                "tenant_id": tenant_id,
+                "owner_kind": owner.kind,
+                "owner_id": owner.id,
+                "project_id": project_id,
+                "content_hash": content_hash,
+            }
+        rows = await fetch_all_normalized(conn, query, parameters)
         return bool(rows)
 
 

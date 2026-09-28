@@ -1,4 +1,4 @@
-"""Live RLS context admission checks for the canonical Brain migration chain."""
+"""Live RLS context admission checks for the canonical Brain migration."""
 
 from __future__ import annotations
 

@@ -9,9 +9,32 @@ from uuid import UUID
 import grpc
 from contextunity.core import contextunit_pb2
 from contextunity.core.authz import get_auth_context
+from contextunity.core.engram_audience import ProjectEngramAudience, TenantEngramAudience
+from contextunity.core.engram_operations import (
+    EngramServiceAudience,
+    FinishEngramConsolidation,
+    ServiceEngramDraftV2,
+    decode_finalize_engram_consolidation_request,
+    decode_get_engram_operation_receipt_request,
+    decode_record_engram_operation_attempt_request,
+    encode_engram_operation_receipt,
+)
 from contextunity.core.engram_resolution import (
     decode_resolve_engrams_by_evidence_refs_request,
     encode_resolve_engrams_by_evidence_refs_result,
+)
+from contextunity.core.engram_service_binding import EngramServiceBinding
+from contextunity.core.engram_sources import (
+    EngramSourceEligibilityReceipt,
+    EngramSourceEligibilityRequest,
+    EngramSourceGrantReceipt,
+    GrantEngramSourceInput,
+    RevokeEngramSourceGrantInput,
+    SelectEngramSourcesReceipt,
+    SelectEngramSourcesRequest,
+    decode_grant_engram_source_input,
+    decode_revoke_engram_source_grant_input,
+    decode_set_tenant_engram_authority_input,
 )
 from contextunity.core.engram_view import (
     EngramViewCellsResponse,
@@ -26,6 +49,7 @@ from contextunity.core.engram_view import (
     encode_engram_view_response,
 )
 from contextunity.core.engrams import (
+    EngramCommand,
     EngramQuery,
     EngramRecord,
     decode_engram_command,
@@ -33,14 +57,21 @@ from contextunity.core.engrams import (
     encode_engram_record,
 )
 from contextunity.core.grpc_errors import grpc_error_handler, grpc_stream_error_handler
+from contextunity.core.parsing import json_dumps
 from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.contextunit import ContextUnit
 from contextunity.core.sdk.types import StrictPayloadModel
-from contextunity.core.search_cells import SearchScope
+from contextunity.core.search_cells import SearchScope, terminal_project_scope_path
 from contextunity.core.types import ContextUnitPayload
 
-from contextunity.brain.core.exceptions import BrainCellNotFoundError, BrainValidationError
+from contextunity.brain.core.exceptions import (
+    BrainCellNotFoundError,
+    BrainEngramOperationNotFoundError,
+    BrainValidationError,
+)
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.owner import EngramOperationCommit as BrainEngramOperationCommit
+from contextunity.brain.engrams.owner import EngramOwner
 from contextunity.brain.engrams.view_sources import (
     materialize_engram_view_cells,
     materialize_engram_view_source,
@@ -56,6 +87,8 @@ from ..helpers import (
     validate_token_for_read,
     validate_token_for_write,
 )
+
+_ENGRAM_CONSOLIDATION_PERMISSION = "brain:engram:consolidate"
 
 
 def _normalize_struct_integer(payload: ContextUnitPayload, field: str) -> ContextUnitPayload:
@@ -87,6 +120,326 @@ class _AuthorizedEngramViewRead:
 
 class EngramHandlersMixin(BrainHandlerBase):
     """Keep transport decoding and identity binding outside the curator."""
+
+    @grpc_error_handler
+    async def SetTenantEngramAuthority(
+        self, request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext
+    ) -> contextunit_pb2.ContextUnit:
+        """Set the tenant publisher after dual write/admin and ProjectBound checks."""
+        unit = parse_unit(request)
+        try:
+            command = decode_set_tenant_engram_authority_input(unit.payload or {})
+        except ValueError as exc:
+            raise BrainValidationError(
+                "tenant Engram authority payload violates the contract"
+            ) from exc
+        token = extract_token_from_context(context)
+        validate_token_for_write(unit, token, context, required_permission=Permissions.BRAIN_WRITE)
+        validate_token_for_write(unit, token, context, required_permission=Permissions.ADMIN_WRITE)
+        tenant_id = resolve_tenant_id(token, command.tenant_id)
+        validate_tenant_access(token, tenant_id, context, operation="write", record_kind="engram")
+        subject = EngramVerifiedSubject.from_auth_context(get_auth_context(), tenant_id=tenant_id)
+        _, actor_user_id, actor_project_id = subject.row_keys()
+        receipt = await self.storage.set_tenant_engram_authority(
+            command=command,
+            actor_user_id=actor_user_id,
+            actor_project_id=actor_project_id,
+        )
+        return make_response(payload=receipt.model_dump(mode="json"), parent_unit=unit)
+
+    @grpc_error_handler
+    async def GrantEngramSource(
+        self, request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext
+    ) -> contextunit_pb2.ContextUnit:
+        """Grant one immutable current source only to the authorized audience."""
+        unit = parse_unit(request)
+        try:
+            command = decode_grant_engram_source_input(unit.payload or {})
+        except ValueError as exc:
+            raise BrainValidationError("Engram source grant payload violates the contract") from exc
+        receipt = await self._mutate_source_grant(unit, context, command, revoke=False)
+        return make_response(payload=receipt.model_dump(mode="json"), parent_unit=unit)
+
+    @grpc_error_handler
+    async def RevokeEngramSourceGrant(
+        self, request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext
+    ) -> contextunit_pb2.ContextUnit:
+        """Revoke one immutable current source only through its exact audience CAS."""
+        unit = parse_unit(request)
+        try:
+            command = decode_revoke_engram_source_grant_input(unit.payload or {})
+        except ValueError as exc:
+            raise BrainValidationError(
+                "Engram source revocation payload violates the contract"
+            ) from exc
+        receipt = await self._mutate_source_grant(unit, context, command, revoke=True)
+        return make_response(payload=receipt.model_dump(mode="json"), parent_unit=unit)
+
+    async def _mutate_source_grant(
+        self,
+        unit: ContextUnit,
+        context: grpc.ServicerContext,
+        command: GrantEngramSourceInput | RevokeEngramSourceGrantInput,
+        *,
+        revoke: bool,
+    ) -> EngramSourceGrantReceipt:
+        """Apply the shared exact token, tenant, and project binding for grant CAS."""
+        token = extract_token_from_context(context)
+        validate_token_for_write(unit, token, context, required_permission=Permissions.BRAIN_WRITE)
+        validate_token_for_write(unit, token, context, required_permission=Permissions.ADMIN_WRITE)
+        tenant_id = resolve_tenant_id(token, command.tenant_id)
+        validate_tenant_access(token, tenant_id, context, operation="write", record_kind="engram")
+        subject = EngramVerifiedSubject.from_auth_context(get_auth_context(), tenant_id=tenant_id)
+        _, actor_user_id, actor_project_id = subject.row_keys()
+        if revoke:
+            if not isinstance(command, RevokeEngramSourceGrantInput):
+                raise BrainValidationError("Engram source revocation command is invalid")
+            return await self.storage.revoke_engram_source_grant(
+                command=command, actor_user_id=actor_user_id, actor_project_id=actor_project_id
+            )
+        if not isinstance(command, GrantEngramSourceInput):
+            raise BrainValidationError("Engram source grant command is invalid")
+        return await self.storage.grant_engram_source(
+            command=command, actor_user_id=actor_user_id, actor_project_id=actor_project_id
+        )
+
+    @grpc_error_handler
+    async def SelectEngramSources(
+        self, request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext
+    ) -> contextunit_pb2.ContextUnit:
+        """Return only current grant-backed Project or Tenant source snapshots."""
+        unit = parse_unit(request)
+        payload = _normalize_struct_integer(unit.payload or {}, "max_source_refs")
+        try:
+            selection_request = SelectEngramSourcesRequest.model_validate_json(
+                json_dumps(payload, ensure_ascii=False)
+            )
+        except ValueError as exc:
+            raise BrainValidationError(
+                "Engram source selection payload violates the contract"
+            ) from exc
+        if not isinstance(
+            selection_request.audience, (ProjectEngramAudience, TenantEngramAudience)
+        ):
+            raise BrainValidationError(
+                "service source selection accepts only Project or Tenant audiences"
+            )
+        binding, _, _ = self._authorize_service_engram(unit, context, selection_request.audience)
+        receipt = await self.storage.select_engram_sources(
+            request=selection_request, producer_project_id=binding.producer_project_id
+        )
+        return make_response(payload=receipt.model_dump(mode="json"), parent_unit=unit)
+
+    @grpc_error_handler
+    async def CheckEngramSourceEligibility(
+        self, request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext
+    ) -> contextunit_pb2.ContextUnit:
+        """Return only whether the exact signed Project or Tenant has a current grant."""
+        unit = parse_unit(request)
+        try:
+            eligibility_request = EngramSourceEligibilityRequest.model_validate_json(
+                json_dumps(unit.payload or {}, ensure_ascii=False)
+            )
+        except ValueError as exc:
+            raise BrainValidationError("Engram eligibility payload violates the contract") from exc
+        binding, _, _ = self._authorize_service_engram(unit, context, eligibility_request.audience)
+        eligible = await self.storage.check_engram_source_eligibility(
+            audience=eligibility_request.audience,
+            producer_project_id=binding.producer_project_id,
+        )
+        receipt = EngramSourceEligibilityReceipt(eligible=eligible)
+        return make_response(payload=receipt.model_dump(mode="json"), parent_unit=unit)
+
+    @grpc_error_handler
+    async def RecordEngramOperationAttempt(
+        self, request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext
+    ) -> contextunit_pb2.ContextUnit:
+        """Persist one service attempt before model work and replay its exact receipt."""
+        unit = parse_unit(request)
+        try:
+            operation = decode_record_engram_operation_attempt_request(unit.payload or {})
+        except ValueError as exc:
+            raise BrainValidationError("Engram operation attempt violates the contract") from exc
+        if not isinstance(operation.audience, (ProjectEngramAudience, TenantEngramAudience)):
+            raise BrainValidationError(
+                "service operation receipts accept only Project or Tenant audiences"
+            )
+        _, owner, _ = self._authorize_service_engram(unit, context, operation.audience)
+        receipt = await self.storage.record_engram_operation_attempt(owner=owner, request=operation)
+        return make_response(payload=encode_engram_operation_receipt(receipt), parent_unit=unit)
+
+    @grpc_error_handler
+    async def GetEngramOperationReceipt(
+        self, request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext
+    ) -> contextunit_pb2.ContextUnit:
+        """Read one durable receipt inside its exact Project or Tenant owner scope."""
+        unit = parse_unit(request)
+        try:
+            query = decode_get_engram_operation_receipt_request(unit.payload or {})
+        except ValueError as exc:
+            raise BrainValidationError(
+                "Engram operation receipt query violates the contract"
+            ) from exc
+        if not isinstance(query.audience, (ProjectEngramAudience, TenantEngramAudience)):
+            raise BrainValidationError(
+                "service operation receipts accept only Project or Tenant audiences"
+            )
+        _, owner, _ = self._authorize_service_engram(unit, context, query.audience)
+        receipt = await self.storage.get_engram_operation_receipt(
+            owner=owner, operation_id=query.operation_id, audience=query.audience
+        )
+        if receipt is None:
+            raise BrainEngramOperationNotFoundError()
+        return make_response(payload=encode_engram_operation_receipt(receipt), parent_unit=unit)
+
+    @grpc_error_handler
+    async def FinalizeEngramConsolidation(
+        self, request: contextunit_pb2.ContextUnit, context: grpc.ServicerContext
+    ) -> contextunit_pb2.ContextUnit:
+        """Atomically commit a canonical Engram or persist one closed terminal result."""
+        unit = parse_unit(request)
+        try:
+            operation = decode_finalize_engram_consolidation_request(unit.payload or {})
+        except ValueError as exc:
+            raise BrainValidationError(
+                "Engram consolidation finalization violates the contract"
+            ) from exc
+        if not isinstance(operation.audience, (ProjectEngramAudience, TenantEngramAudience)):
+            raise BrainValidationError(
+                "service operation receipts accept only Project or Tenant audiences"
+            )
+        if not isinstance(operation.selection, SelectEngramSourcesReceipt):
+            raise BrainValidationError(
+                "service operation receipts accept only Project or Tenant selections"
+            )
+        _, owner, subject = self._authorize_service_engram(unit, context, operation.audience)
+        if isinstance(operation, FinishEngramConsolidation):
+            receipt = await self.storage.finish_engram_operation(owner=owner, request=operation)
+        else:
+            existing = await self.storage.get_engram_operation_receipt(
+                owner=owner,
+                operation_id=operation.operation_id,
+                audience=operation.audience,
+                expected_input_digest=operation.input_digest,
+                expected_selection=operation.selection,
+            )
+            if existing is None:
+                raise BrainValidationError(
+                    "Engram operation attempt must be recorded before finalization"
+                )
+            if existing.status != "running":
+                return make_response(
+                    payload=encode_engram_operation_receipt(existing), parent_unit=unit
+                )
+            if not isinstance(operation.draft, ServiceEngramDraftV2):
+                raise BrainValidationError(
+                    "Project and Tenant operations require the service draft variant"
+                )
+            try:
+                target_scope = (
+                    SearchScope(
+                        mode="exact",
+                        path=terminal_project_scope_path(
+                            tenant_id=owner.tenant_id, project_id=owner.project_id
+                        ),
+                    )
+                    if operation.audience.kind == "project"
+                    else SearchScope(mode="tenant")
+                )
+                command = EngramCommand.model_validate(
+                    {
+                        "operation_id": operation.operation_id,
+                        "markdown": operation.draft.markdown,
+                        "kind": operation.draft.kind,
+                        "linked_cell_ids": operation.draft.linked_cell_ids,
+                        "evidence_refs": [
+                            reference.model_dump(mode="json")
+                            for reference in operation.draft.evidence_refs
+                        ],
+                        "submitted_confidence": operation.draft.submitted_confidence,
+                        "target_scope": target_scope.model_dump(mode="json"),
+                        "previous_engram_id": operation.previous_engram_id,
+                        "expected_revision": operation.expected_revision,
+                    }
+                )
+            except ValueError as exc:
+                raise BrainValidationError(
+                    "Engram service draft cannot form a canonical command"
+                ) from exc
+            commit = BrainEngramOperationCommit(
+                operation_id=operation.operation_id,
+                input_digest_version=operation.input_digest_version,
+                input_digest=operation.input_digest,
+                selection=operation.selection,
+            )
+            outcome = await self.engram_curator.curate_owned_engram_candidate_with_outcome(
+                subject=subject,
+                owner=owner,
+                command=command,
+                operation_commit=commit,
+            )
+            _ = outcome.unwrap_public_record()
+            committed = await self.storage.get_engram_operation_receipt(
+                owner=owner, operation_id=operation.operation_id, audience=operation.audience
+            )
+            if committed is None:
+                raise BrainEngramOperationNotFoundError()
+            receipt = committed
+        return make_response(payload=encode_engram_operation_receipt(receipt), parent_unit=unit)
+
+    def _authorize_service_engram(
+        self,
+        unit: ContextUnit,
+        context: grpc.ServicerContext,
+        audience: EngramServiceAudience,
+    ) -> tuple[EngramServiceBinding, EngramOwner, EngramVerifiedSubject]:
+        """Require the exact short-lived Router binding without inventing a user row key."""
+        token = extract_token_from_context(context)
+        if token is None:
+            raise BrainValidationError("Engram service token is required")
+        validate_token_for_write(
+            unit, token, context, required_permission=_ENGRAM_CONSOLIDATION_PERMISSION
+        )
+        binding = token.service_binding
+        auth_context = get_auth_context()
+        if not isinstance(binding, EngramServiceBinding) or auth_context is None:
+            raise BrainValidationError("Engram service binding is required")
+        if binding.audience != audience:
+            raise BrainValidationError("Engram service binding audience does not match the request")
+        if audience.kind not in {"project", "tenant"}:
+            raise BrainValidationError(
+                "service consolidation supports only Project or Tenant owners"
+            )
+        try:
+            binding.validate_token_claims(
+                token_id=token.token_id,
+                project_binding=token.project_binding,
+                allowed_tenants=token.allowed_tenants,
+                permissions=token.permissions,
+                effective_permissions=token.effective_permissions,
+                exp_unix=token.exp_unix,
+                iat=token.iat,
+                user_id=token.user_id,
+                agent_id=token.agent_id,
+            )
+            tenant_id = resolve_tenant_id(token, binding.tenant_id)
+            validate_tenant_access(
+                token, tenant_id, context, operation="write", record_kind="engram"
+            )
+            owner = EngramOwner.from_audience(
+                audience, producer_project_id=binding.producer_project_id
+            )
+            subject = EngramVerifiedSubject.from_auth_context(auth_context, tenant_id=tenant_id)
+            subject.assert_owner(
+                tenant_id=owner.tenant_id,
+                user_id=owner.owner_user_id,
+                project_id=owner.project_id,
+            )
+        except (TypeError, ValueError, PermissionError) as exc:
+            raise BrainValidationError(
+                "Engram service binding violates the closed operation scope"
+            ) from exc
+        return binding, owner, subject
 
     @grpc_error_handler
     async def ProposeEngram(

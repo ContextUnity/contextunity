@@ -1,10 +1,12 @@
-"""The Brain schema has the canonical five-revision Alembic chain."""
+"""The Brain migration has one frozen canonical PostgreSQL root."""
 
 from __future__ import annotations
 
 import sys
+from hashlib import sha256
 from pathlib import Path
 from runpy import run_path
+from typing import TypeGuard
 
 import pytest
 from alembic.config import Config
@@ -12,92 +14,83 @@ from alembic.script import ScriptDirectory
 
 _VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
 _BRAIN_ROOT = Path(__file__).resolve().parents[1]
+_REVISION = "0001_brain_v1_canonical"
+_DDL_DIGEST = "af348198a742e6526bc04f3aa302cce2c7c1e3332549b8c0d32d6944c4927ca1"
 
 
-def test_canonical_migration_chain_is_discoverable() -> None:
+def _is_object_tuple(value: object) -> TypeGuard[tuple[object, ...]]:
+    return isinstance(value, tuple)
+
+
+def _require_string(value: object) -> str:
+    assert isinstance(value, str)
+    return value
+
+
+def test_canonical_migration_is_the_only_root_and_head() -> None:
     assert [path.name for path in _VERSIONS.glob("*.py")] == [
-        "0001_brain_v1_baseline.py",
-        "0002_consolidation_run_ledger.py",
-        "0003_consolidation_evidence_snapshots.py",
-        "0004_consolidation_dispatch_claims.py",
-        "0005_canonical_execution_trace_v1.py",
+        "0001_brain_v1_canonical.py",
     ]
 
-
-def test_migration_chain_has_a_root_baseline_and_current_head() -> None:
-    """The root has no parent, while canonical trace v1 is the current head."""
     config = Config(str(_BRAIN_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(_BRAIN_ROOT / "migrations"))
     revisions = ScriptDirectory.from_config(config)
+    canonical = revisions.get_revision(_REVISION)
 
-    baseline = revisions.get_revision("0001_brain_v1_baseline")
-    consolidation = revisions.get_revision("0002_consolidation_run_ledger")
-    snapshots = revisions.get_revision("0003_consolidation_evidence_snapshots")
-    dispatch_claims = revisions.get_revision("0004_consolidation_dispatch_claims")
-    trace_v1 = revisions.get_revision("0005_canonical_execution_trace_v1")
-
-    assert baseline is not None
-    assert baseline.down_revision is None
-    assert consolidation is not None
-    assert consolidation.down_revision == baseline.revision
-    assert snapshots is not None
-    assert snapshots.down_revision == consolidation.revision
-    assert dispatch_claims is not None
-    assert dispatch_claims.down_revision == snapshots.revision
-    assert trace_v1 is not None
-    assert trace_v1.down_revision == dispatch_claims.revision
-    assert revisions.get_current_head() == trace_v1.revision
+    assert canonical is not None
+    assert canonical.revision == _REVISION
+    assert canonical.down_revision is None
+    assert revisions.get_current_head() == _REVISION
     assert tuple(
         revision.revision for revision in revisions.iterate_revisions("heads", "base")
-    ) == (
-        trace_v1.revision,
-        dispatch_claims.revision,
-        snapshots.revision,
-        consolidation.revision,
-        baseline.revision,
-    )
-    assert not hasattr(baseline.module, "downgrade")
+    ) == (_REVISION,)
+    assert not hasattr(canonical.module, "downgrade")
 
 
-def test_historic_migrations_are_static_source_contracts_per_revision_boundary() -> None:
-    """Static source freeze: each revision owns only its historic schema delta."""
-    baseline = (_VERSIONS / "0001_brain_v1_baseline.py").read_text()
-    ledger = (_VERSIONS / "0002_consolidation_run_ledger.py").read_text()
-    snapshots = (_VERSIONS / "0003_consolidation_evidence_snapshots.py").read_text()
-    claims = (_VERSIONS / "0004_consolidation_dispatch_claims.py").read_text()
-
-    assert "build_schema_sql" not in baseline
-    assert "build_rls_sql" not in baseline
-    assert "catalog_validation_query" not in baseline
-    assert "validate_catalog_snapshot" not in baseline
-    assert "_schema_consolidation" not in ledger
-    assert "_schema_rls" not in ledger
-    assert "consolidation_evidence_snapshots" not in ledger
-    assert "dispatch_claim" not in ledger
-    assert "_schema_consolidation" not in snapshots
-    assert "_schema_rls" not in snapshots
-    assert "consolidation_evidence_snapshots" in snapshots
-    assert "dispatch_claim" not in snapshots
-    assert "dispatch_claim" in claims
-    assert (
-        "execution_traces_schema_v1_check"
-        in (_VERSIONS / "0005_canonical_execution_trace_v1.py").read_text()
-    )
-
-
-def test_v1_baseline_import_isolated_from_current_schema_builders(
+def test_canonical_migration_freezes_the_complete_768_dimension_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Loading the historic baseline cannot transitively import mutable current DDL."""
+    """The revision embeds frozen SQL and matches both the artifact and live DDL."""
     current_builders = (
-        "contextunity.brain.storage.postgres._schema_catalog_snapshot",
+        "contextunity.brain.storage.postgres._schema_extensions",
         "contextunity.brain.storage.postgres._schema_ddl",
         "contextunity.brain.storage.postgres._schema_rls",
+        "contextunity.brain.storage.postgres._schema_catalog_snapshot",
     )
     for module in current_builders:
         monkeypatch.delitem(sys.modules, module, raising=False)
 
-    baseline = run_path(str(_VERSIONS / "0001_brain_v1_baseline.py"))
-
-    assert baseline["_BASELINE_VECTOR_DIMENSION"] == 768
+    canonical = run_path(str(_VERSIONS / "0001_brain_v1_canonical.py"))
+    frozen_sql = canonical["_FROZEN_CATALOG_SQL"]
+    assert _is_object_tuple(frozen_sql)
+    statements = tuple(_require_string(statement) for statement in frozen_sql)
+    assert canonical["revision"] == _REVISION
+    assert canonical["down_revision"] is None
+    assert canonical["_FROZEN_VECTOR_DIMENSION"] == 768
+    assert isinstance(statements, tuple)
+    assert len(statements) == 413
+    assert all(isinstance(statement, str) for statement in statements)
     assert not any(module in sys.modules for module in current_builders)
+
+    digest = sha256()
+    for statement in statements:
+        digest.update(statement.encode())
+        digest.update(b"\0")
+    assert digest.hexdigest() == _DDL_DIGEST
+
+    from contextunity.brain.storage.postgres._schema_v1_catalog_artifact import CATALOG_ARTIFACT
+    from contextunity.brain.storage.postgres.schema import (
+        build_extension_sql,
+        build_rls_sql,
+        build_schema_sql,
+    )
+
+    assert CATALOG_ARTIFACT.ddl_digest == digest.hexdigest()
+    current_sql = (*build_extension_sql(), *build_schema_sql(vector_dim=768), *build_rls_sql())
+    assert statements == current_sql
+
+    source = (_VERSIONS / "0001_brain_v1_canonical.py").read_text()
+    assert "_v1_baseline_sql" not in source
+    assert "build_extension_sql" not in source
+    assert "build_schema_sql" not in source
+    assert "build_rls_sql" not in source

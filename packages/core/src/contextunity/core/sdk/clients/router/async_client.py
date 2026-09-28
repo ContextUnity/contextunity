@@ -10,7 +10,14 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, ClassVar
 from uuid import UUID
 
+from contextunity.core.engram_operations import EngramOperationReceipt, decode_engram_operation_receipt
 from contextunity.core.grpc_client_errors import wrap_client_error
+from contextunity.core.router_engram_consolidation import (
+    EngramConsolidationRequest,
+    OperationRef,
+    encode_engram_consolidation_request,
+    encode_operation_ref,
+)
 from contextunity.core.router_pb2_grpc import RouterServiceStub
 from contextunity.core.sdk.clients.router.fault_spool_models import (
     FaultSpoolBatchResult,
@@ -86,6 +93,45 @@ class RouterClient(_RouterBase):
             tenant_id=tenant_id,
             auth_backend=auth_backend,
         )
+
+    async def run_engram_consolidation(
+        self,
+        request: EngramConsolidationRequest,
+    ) -> EngramOperationReceipt:
+        """Trigger one explicit-audience manual Engram consolidation through Router."""
+        unit = ContextUnit(
+            payload=encode_engram_consolidation_request(request),
+            provenance=["sdk:router_client:run_engram_consolidation"],
+        )
+        with wrap_client_error("Router", "RunEngramConsolidation"):
+            response_pb = await self._stub.RunEngramConsolidation(
+                unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata()
+            )
+        return decode_engram_operation_receipt(ContextUnit.from_protobuf(response_pb).payload)
+
+    async def get_engram_consolidation_status(self, reference: OperationRef) -> EngramOperationReceipt:
+        """Read the current Brain operation receipt through Router."""
+        unit = ContextUnit(
+            payload=encode_operation_ref(reference),
+            provenance=["sdk:router_client:get_engram_consolidation_status"],
+        )
+        with wrap_client_error("Router", "GetEngramConsolidationStatus"):
+            response_pb = await self._stub.GetEngramConsolidationStatus(
+                unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata()
+            )
+        return decode_engram_operation_receipt(ContextUnit.from_protobuf(response_pb).payload)
+
+    async def explain_engram_consolidation(self, reference: OperationRef) -> EngramOperationReceipt:
+        """Explain an operation using its current typed Brain receipt."""
+        unit = ContextUnit(
+            payload=encode_operation_ref(reference),
+            provenance=["sdk:router_client:explain_engram_consolidation"],
+        )
+        with wrap_client_error("Router", "ExplainEngramConsolidation"):
+            response_pb = await self._stub.ExplainEngramConsolidation(
+                unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata()
+            )
+        return decode_engram_operation_receipt(ContextUnit.from_protobuf(response_pb).payload)
 
     async def execute_node(
         self,

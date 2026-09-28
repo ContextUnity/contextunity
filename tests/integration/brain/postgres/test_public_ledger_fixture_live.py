@@ -6,7 +6,7 @@ import json
 from uuid import uuid4
 
 import pytest
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, sql
 
 from services.brain.tests import postgres_test_store
 from tests.integration.brain.postgres.support import disposable_postgres_database, migrated_postgres_store
@@ -120,7 +120,7 @@ async def _assert_public_ledger_production_shape(connection: AsyncConnection, sc
     constraint_metadata = json.loads(constraint)
     assert constraint_metadata["type"] == "p"
     assert constraint_metadata["conkey"] == [1]
-    assert row == '{"version_num": "0005_canonical_execution_trace_v1"}'
+    assert row == '{"version_num": "0001_brain_v1_canonical"}'
     column_metadata = json.loads(column)
     assert column_metadata["name"] == "version_num"
     assert json.loads(column_metadata["collation"]) == "default"
@@ -160,8 +160,11 @@ async def test_postgres_absent_public_ledger_is_created_with_production_shape(
     async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
+            await connection.execute("CREATE TABLE public.unrelated_migration_marker (value text)")
             async with migrated_postgres_store(database_dsn, schema, pool_min_size=1, pool_max_size=1):
                 await _assert_public_ledger_production_shape(connection, schema)
+                marker = await connection.execute("SELECT to_regclass('public.unrelated_migration_marker') IS NOT NULL")
+                assert await marker.fetchone() == (True,)
         finally:
             await connection.close()
 
@@ -177,7 +180,7 @@ async def test_postgres_exact_empty_public_ledger_is_initialized_with_production
             await _exact_empty_ledger(connection)
             async with migrated_postgres_store(database_dsn, schema, pool_min_size=1, pool_max_size=1):
                 revisions = await connection.execute("SELECT version_num FROM public.alembic_version")
-                assert await revisions.fetchall() == [("0005_canonical_execution_trace_v1",)]
+                assert await revisions.fetchall() == [("0001_brain_v1_canonical",)]
                 schema_exists = await connection.execute(
                     "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = %s)", (schema,)
                 )
@@ -187,6 +190,33 @@ async def test_postgres_exact_empty_public_ledger_is_initialized_with_production
             async with migrated_postgres_store(database_dsn, second_schema, pool_min_size=1, pool_max_size=1):
                 await _assert_public_ledger_production_shape(connection, second_schema)
             await _assert_no_isolated_ledger(connection, second_schema)
+        finally:
+            await connection.close()
+
+
+async def test_postgres_fixture_rejects_nonempty_target_before_ledger_creation(
+    brain_test_dsn: str,
+) -> None:
+    database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
+    async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
+        connection = await AsyncConnection.connect(database_dsn, autocommit=True)
+        try:
+            await connection.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+            await connection.execute(
+                sql.SQL("CREATE TABLE {}.prior_marker (value text NOT NULL)").format(sql.Identifier(schema))
+            )
+            await connection.execute(
+                sql.SQL("INSERT INTO {}.prior_marker VALUES ('preserve')").format(sql.Identifier(schema))
+            )
+            with pytest.raises(RuntimeError, match="migrated test schema must be empty"):
+                await postgres_test_store.apply_v1_baseline(database_dsn, schema)
+
+            ledger = await connection.execute("SELECT to_regclass('public.alembic_version')")
+            assert await ledger.fetchone() == (None,)
+            marker = await connection.execute(
+                sql.SQL("SELECT value FROM {}.prior_marker").format(sql.Identifier(schema))
+            )
+            assert await marker.fetchone() == ("preserve",)
         finally:
             await connection.close()
 
@@ -274,20 +304,35 @@ async def test_postgres_rewritten_public_ledger_fails_closed_without_mutation(
             await connection.close()
 
 
+@pytest.mark.parametrize(
+    "revision",
+    (
+        "0001_brain_v1_baseline",
+        "0002_consolidation_run_ledger",
+        "0003_consolidation_evidence_snapshots",
+        "0004_consolidation_dispatch_claims",
+        "0005_canonical_execution_trace_v1",
+        "0006_engram_source_grants",
+        "0007_engram_typed_owners",
+        "0008_engram_operation_receipts",
+        "0009_retire_cu384_consolidation",
+        "not_v1",
+    ),
+)
 async def test_postgres_unsupported_public_ledger_revision_fails_closed_without_mutation(
-    brain_test_dsn: str,
+    brain_test_dsn: str, revision: str
 ) -> None:
     database, schema = f"ledger_{uuid4().hex}", f"ledger_schema_{uuid4().hex}"
     async with disposable_postgres_database(brain_test_dsn, database) as database_dsn:
         connection = await AsyncConnection.connect(database_dsn, autocommit=True)
         try:
             await _exact_empty_ledger(connection)
-            await connection.execute("INSERT INTO public.alembic_version (version_num) VALUES ('not_v1')")
+            await connection.execute("INSERT INTO public.alembic_version (version_num) VALUES (%s)", (revision,))
             await _assert_ledger_rejected_without_mutation(
                 connection,
                 database_dsn,
                 schema,
-                "one supported Brain revision",
+                "empty or contain the canonical Brain revision",
             )
         finally:
             await connection.close()
@@ -335,15 +380,22 @@ async def test_postgres_clustered_public_ledger_fails_closed_without_mutation(
             await connection.close()
 
 
+class _CleanupFailureResult:
+    async def fetchone(self) -> tuple[bool]:
+        return (False,)
+
+
 class _CleanupFailureConnection:
     def __init__(self) -> None:
         self.executions = 0
 
-    async def execute(self, _statement: object) -> None:
+    async def execute(self, _statement: object, *_parameters: object) -> _CleanupFailureResult | None:
         self.executions += 1
         if self.executions == 2:
-            raise RuntimeError("ledger preparation failed")
+            return _CleanupFailureResult()
         if self.executions == 3:
+            raise RuntimeError("ledger preparation failed")
+        if self.executions == 4:
             raise RuntimeError("advisory unlock failed")
 
     async def close(self) -> None:
@@ -368,4 +420,4 @@ async def test_apply_v1_baseline_preserves_preparation_and_cleanup_errors(
         "advisory unlock failed",
         "connection close failed",
     ]
-    assert connection.executions == 3
+    assert connection.executions == 4

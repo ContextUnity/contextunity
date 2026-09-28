@@ -382,11 +382,24 @@ async def test_archive_commit_blocks_synchronized_recuration_of_unchanged_eviden
         await release_archive.wait()
 
     async def curation_identity_lock(
-        conn: PgConnection, *, tenant_id: str, user_id: str, project_id: str, source_hash: str
+        conn: PgConnection,
+        *,
+        tenant_id: str,
+        user_id: str | None,
+        project_id: str,
+        source_hash: str,
+        owner_kind: str | None = None,
+        owner_id: str | None = None,
     ) -> None:
         curation_attempts_identity.set()
         await acquire_engram_identity_lock(
-            conn, tenant_id=tenant_id, user_id=user_id, project_id=project_id, source_hash=source_hash
+            conn,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            project_id=project_id,
+            source_hash=source_hash,
+            owner_kind=owner_kind,
+            owner_id=owner_id,
         )
 
     monkeypatch.setattr(engram_transitions, "acquire_engram_identity_lock", archive_identity_lock)

@@ -94,6 +94,25 @@ service BrainService {
     // Bounded exact evidence-reference reverse resolution. Tenant authority is
     // derived exclusively from verified ContextToken metadata.
     rpc ResolveEngramsByEvidenceRefs(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    // Source-grant CAS APIs require an exact audience and never accept caller hashes or actor IDs.
+    // Grant/Revoke payload: {tenant_id, audience_kind, audience_id, source_kind, source_id, source_revision_id, expected_revision}.
+    // Response: Brain-computed source hash/pins, grant ID/revision/state, and audit actor.
+    rpc GrantEngramSource(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc RevokeEngramSourceGrant(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    // Tenant publisher CAS requires a verified ProjectBound user with the tenant grant permission.
+    // Setting authority never creates source grants; the designated publisher may differ from the actor.
+    rpc SetTenantEngramAuthority(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    // Request: {audience, accepted_at_start, accepted_at_end, max_source_refs}; UTC timestamps use Z.
+    // Response contains only the immutable selected Cell/CellEdge snapshot and narrow prompt projection.
+    // User audiences use a separate strict owner-bound source projection; Project/Tenant selection is unchanged.
+    rpc SelectEngramSources(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    // Router-only metadata check for one exact candidate; response is {eligible} only.
+    rpc CheckEngramSourceEligibility(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    // Service-only durable consolidation operations; payload audience is Project or Tenant.
+    // Payloads use the strict contextunity.engram-operation/v2 Core contracts.
+    rpc RecordEngramOperationAttempt(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc GetEngramOperationReceipt(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc FinalizeEngramConsolidation(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc GetEngramView(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc FocusEngramView(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc ExpandEngramView(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);

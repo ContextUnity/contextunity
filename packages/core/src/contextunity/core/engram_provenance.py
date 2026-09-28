@@ -16,7 +16,7 @@ from .cell_source import CellSourceVisibility
 from .engram_cache import EngramRedactionStatus, EngramSourceType
 from .parsing import json_dumps
 from .sdk.types import StrictPayloadModel
-from .search_cells import CellVisibility, ScopePath, SearchScope
+from .search_cells import CellVisibility, ScopePath, SearchScope, SourceType
 
 ENGRAM_OWNER_RECEIPT_FORMAT_VERSION = "contextunity.engram-owner-receipt/v1"
 
@@ -69,7 +69,7 @@ class EngramDependencyReceipt(StrictPayloadModel):
     owner_user_id: str | None
     source_visibility: CellSourceVisibility = "tenant"
     redaction_status: EngramRedactionStatus = "not_redacted"
-    source_type: EngramSourceType = "manual"
+    source_type: SourceType = "manual"
 
 
 class EngramEvidenceOwnerReceipt(StrictPayloadModel):

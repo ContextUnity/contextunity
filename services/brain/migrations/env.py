@@ -19,10 +19,7 @@ from contextunity.core.config.env import read_credential  # noqa: E402
 from contextunity.brain.core.config import get_env  # noqa: E402
 
 config = context.config
-BASELINE_REVISION = "0001_brain_v1_baseline"
-RUN_LEDGER_REVISION = "0002_consolidation_run_ledger"
-SNAPSHOT_REVISION = "0003_consolidation_evidence_snapshots"
-CURRENT_REVISION = "0005_canonical_execution_trace_v1"
+CURRENT_REVISION = "0001_brain_v1_canonical"
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -118,36 +115,87 @@ def _ledger_has_canonical_shape(connection: Connection) -> bool:
     return result is True
 
 
-def _prepare_version_table(connection: Connection) -> None:
-    """Create only an absent ledger; reject every noncanonical existing layout."""
+def _inspect_version_table(connection: Connection) -> bool:
+    """Validate an existing public ledger without creating or changing it."""
     ledger = connection.execute(text("SELECT to_regclass('public.alembic_version')")).scalar_one()
-    if ledger is None:
-        connection.execute(
-            text(
-                "CREATE TABLE public.alembic_version (version_num VARCHAR(128) NOT NULL PRIMARY KEY)"
-            )
-        )
-    elif not _ledger_has_canonical_shape(connection):
+    if ledger is not None and not _ledger_has_canonical_shape(connection):
         raise RuntimeError("public Alembic ledger must have the exact canonical shape")
+    return ledger is not None
 
 
-def _reject_unsupported_ledger(connection: Connection) -> None:
-    """Allow an empty ledger or exactly one revision in the current migration chain."""
-    revisions = tuple(
+def _ledger_revisions(connection: Connection, ledger_exists: bool) -> tuple[str, ...]:
+    if not ledger_exists:
+        return ()
+    return tuple(
         str(value)
         for value in connection.execute(text("SELECT version_num FROM public.alembic_version"))
         .scalars()
         .all()
     )
-    if revisions and revisions not in {
-        (BASELINE_REVISION,),
-        (RUN_LEDGER_REVISION,),
-        (SNAPSHOT_REVISION,),
-        (CURRENT_REVISION,),
-    }:
+
+
+def _reject_unsupported_ledger(revisions: tuple[str, ...]) -> None:
+    """Allow an empty ledger or the exact canonical root on an installed schema."""
+    if revisions and revisions != (CURRENT_REVISION,):
         raise RuntimeError(
-            "Brain migrations require an empty ledger or one supported Brain revision"
+            "Brain migrations require an empty ledger or the exact canonical Brain revision"
         )
+
+
+def _brain_schema_has_objects(connection: Connection, schema: str) -> bool:
+    """Return whether the target Brain schema owns any PostgreSQL objects."""
+    result = connection.execute(
+        text(
+            "SELECT EXISTS ("
+            "SELECT 1 FROM pg_depend AS dependency "
+            "WHERE dependency.refclassid = 'pg_namespace'::regclass "
+            "AND dependency.refobjid = ("
+            "SELECT namespace.oid FROM pg_namespace AS namespace "
+            "WHERE namespace.nspname = :schema_name)"
+            ")"
+        ),
+        {"schema_name": schema},
+    ).scalar_one()
+    return result is True
+
+
+def _require_empty_brain_schema(connection: Connection, schema: str) -> None:
+    if _brain_schema_has_objects(connection, schema):
+        raise RuntimeError("an empty Alembic ledger requires an empty target Brain schema")
+
+
+def _create_version_table(connection: Connection) -> None:
+    connection.execute(
+        text("CREATE TABLE public.alembic_version (version_num VARCHAR(128) NOT NULL PRIMARY KEY)")
+    )
+
+
+def _validate_installed_schema(connection: Connection, schema: str) -> None:
+    """Require the exact revision to describe an already installed canonical catalog."""
+    schema_exists = connection.execute(
+        text("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = :schema_name)"),
+        {"schema_name": schema},
+    ).scalar_one()
+    if schema_exists is not True or not _brain_schema_has_objects(connection, schema):
+        raise RuntimeError(
+            "the canonical Brain revision requires an already installed Brain schema"
+        )
+
+    quoted_schema = f'"{schema}"'
+    connection.execute(text(f"SET LOCAL search_path TO {quoted_schema}, public"))
+
+    # This branch is a read-only admission check for an already recorded root.
+    # Fresh installs execute the frozen SQL in the migration without importing
+    # runtime DDL builders.
+    from contextunity.brain.storage.postgres._schema_catalog_validation import (
+        catalog_validation_query,
+        validate_catalog_snapshot,
+    )
+
+    snapshot = connection.execute(text(catalog_validation_query(vector_dimension=768))).scalar_one()
+    if not isinstance(snapshot, str):
+        raise RuntimeError("canonical Brain catalog validation returned an invalid snapshot")
+    validate_catalog_snapshot(snapshot, vector_dimension=768, schema_name=schema)
 
 
 def run_migrations_offline() -> None:
@@ -169,13 +217,20 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         with connection.begin():
-            _prepare_version_table(connection)
-            _reject_unsupported_ledger(connection)
-            _prepare_schema(connection, schema)
-        context.configure(connection=connection, version_table_schema="public")
+            ledger_exists = _inspect_version_table(connection)
+            revisions = _ledger_revisions(connection, ledger_exists)
+            _reject_unsupported_ledger(revisions)
+            if revisions == (CURRENT_REVISION,):
+                _validate_installed_schema(connection, schema)
+            else:
+                _require_empty_brain_schema(connection, schema)
+                if not ledger_exists:
+                    _create_version_table(connection)
+                _prepare_schema(connection, schema)
 
-        with context.begin_transaction():
-            context.run_migrations()
+            context.configure(connection=connection, version_table_schema="public")
+            with context.begin_transaction():
+                context.run_migrations()
 
 
 if context.is_offline_mode():

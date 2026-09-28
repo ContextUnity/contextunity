@@ -55,6 +55,7 @@ ROUTER_GUIDANCE_ORIGIN_CALLSITES = {
         {"graph_llm_node"}
     ),
     "services/router/src/contextunity/router/cortex/memory/auto_extract_extraction.py": frozenset({"auto_extract"}),
+    "services/router/src/contextunity/router/cortex/consolidation/runner.py": frozenset({"platform_generation"}),
     "services/router/src/contextunity/router/cortex/compiler/platform_tools/content.py": frozenset(
         {
             "platform_classify",

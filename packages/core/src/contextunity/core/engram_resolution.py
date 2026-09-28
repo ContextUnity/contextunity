@@ -11,6 +11,8 @@ from contextunity.core.sdk.types import StrictPayloadModel
 from contextunity.core.search_cells import CellVisibility, SearchScope
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
+from .engram_audience import EngramAudience
+
 RESOLVE_ENGRAMS_MAX_EVIDENCE_REFS = 64
 RESOLVE_ENGRAMS_MAX_RESULTS = 100
 _SHA256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
@@ -38,6 +40,7 @@ class ResolveEngramsByEvidenceRefsRequest(StrictPayloadModel):
         max_length=RESOLVE_ENGRAMS_MAX_EVIDENCE_REFS,
     )
     scope: SearchScope
+    audience: EngramAudience | None = None
     limit: int = Field(default=RESOLVE_ENGRAMS_MAX_RESULTS, ge=1, le=RESOLVE_ENGRAMS_MAX_RESULTS)
 
     @model_validator(mode="after")
@@ -77,7 +80,10 @@ def encode_resolve_engrams_by_evidence_refs_request(
     request: ResolveEngramsByEvidenceRefsRequest,
 ) -> dict[str, object]:
     """Encode the strict public request for the ContextUnit payload layer."""
-    return request.model_dump(mode="json")
+    return request.model_dump(
+        mode="json",
+        exclude={"audience"} if request.audience is None else None,
+    )
 
 
 def decode_resolve_engrams_by_evidence_refs_request(

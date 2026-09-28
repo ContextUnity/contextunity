@@ -10,37 +10,16 @@ All services (contextunity.brain, contextunity.router, contextunity.commerce) sh
 from __future__ import annotations
 
 import secrets
+import threading
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import TypeAlias
 
+from .engram_service_binding import EngramServiceBinding
 from .exceptions import ConfigurationError
+from .project_binding import PlatformBound, ProjectBinding, ProjectBound
 from .sdk import ContextUnit, SecurityScopes
 from .types import JsonValue
-
-
-@dataclass(frozen=True, slots=True)
-class ProjectBound:
-    """Signed authority bound to one exact manifest project id."""
-
-    project_id: str
-
-    def __post_init__(self) -> None:
-        project_id = self.project_id.strip()
-        if not project_id:
-            raise ValueError("ProjectBound requires a non-empty project_id")
-        if ":" in project_id:
-            raise ValueError("ProjectBound project_id must not contain the kid delimiter ':'")
-        object.__setattr__(self, "project_id", project_id)
-
-
-@dataclass(frozen=True, slots=True)
-class PlatformBound:
-    """Explicit signed platform authority; never inferred from a null project."""
-
-
-ProjectBinding: TypeAlias = ProjectBound | PlatformBound
 
 
 @dataclass(frozen=True)
@@ -56,7 +35,7 @@ class ContextToken:
     - iat: Issue timestamp (None = not tracked for this token). Used for
       precise epoch-based revoke-all comparisons (see
       contextunity.core.security.backend_resolver.is_token_revoked).
-    - user_id: Identity of the human user (None = system/anonymous)
+    - user_id: Identity of the human user (None = no user identity)
     - agent_id: Identity of the executing agent (None = unspecified)
     - user_namespace: Access tier within tenant ("free", "pro", "admin", "system")
 
@@ -73,12 +52,13 @@ class ContextToken:
     revocation_id: str | None = None  # For instant revocation via RevocationStore
 
     # Identity scoping — who is making the request
-    user_id: str | None = None  # Human user identity (None = system/anonymous)
+    user_id: str | None = None  # Human user identity (None = no user identity)
     agent_id: str | None = None  # Executing agent identity (None = unspecified)
     user_namespace: str = "default"  # Access tier: free, pro, admin, system
 
     # Traceability — cryptographically tied data lineage
     provenance: tuple[str, ...] = ()
+    service_binding: EngramServiceBinding | None = None
 
     # Pre-computed expanded permissions (set in __post_init__)
     _effective_permissions: frozenset[str] = field(default=frozenset(), init=False, repr=False)
@@ -97,6 +77,19 @@ class ContextToken:
             "_effective_permissions",
             frozenset(expand_permissions(self.permissions)),
         )
+        binding = self.service_binding
+        if binding is not None:
+            binding.validate_token_claims(
+                token_id=self.token_id,
+                project_binding=self.project_binding,
+                allowed_tenants=self.allowed_tenants,
+                permissions=self.permissions,
+                effective_permissions=self._effective_permissions,
+                exp_unix=self.exp_unix,
+                iat=self.iat,
+                user_id=self.user_id,
+                agent_id=self.agent_id,
+            )
 
     @property
     def effective_permissions(self) -> frozenset[str]:
@@ -390,10 +383,6 @@ class TokenBuilder:
             raise ConfigurationError(f"Invalid operation: {operation}")
 
 
-# ── Service Token Factory ────────────────────────────────────────
-
-import threading  # noqa: E402
-
 _service_token_cache: dict[
     tuple[str, tuple[str, ...], tuple[str, ...], ProjectBinding | None],
     ContextToken,
@@ -401,8 +390,6 @@ _service_token_cache: dict[
 _service_token_lock = threading.Lock()
 
 _DEFAULT_SERVICE_TTL = 3600  # 1 hour
-
-
 _SERVICE_TOKEN_CACHE_MAX = 256
 
 
@@ -495,11 +482,6 @@ def mint_service_token(
         return token
 
 
-# ── Caller-aware Brain service token ────────────────────────────
-
-from .permissions import brain_caller_permissions  # noqa: E402
-
-
 def get_brain_service_token(
     caller: str,
     *,
@@ -528,6 +510,8 @@ def get_brain_service_token(
         token = get_brain_service_token("router")
         client = BrainClient(host=endpoint, token=token)
     """
+    from .permissions import brain_caller_permissions
+
     permissions = brain_caller_permissions(caller)
     if project_binding is None:
         from .authz.context import get_auth_context
@@ -551,6 +535,7 @@ def get_brain_service_token(
 
 __all__ = [
     "ContextToken",
+    "EngramServiceBinding",
     "PlatformBound",
     "ProjectBinding",
     "ProjectBound",

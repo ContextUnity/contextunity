@@ -82,6 +82,35 @@ def test_cell_source_lifecycle_faults_have_expected_grpc_statuses(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error_code", "message", "status"),
+    [
+        ("UNAVAILABLE", "Project-bound service unavailable", grpc.StatusCode.UNAVAILABLE),
+        ("FAILED_PRECONDITION", "Run is disabled", grpc.StatusCode.FAILED_PRECONDITION),
+    ],
+)
+async def test_grpc_error_handler_preserves_raw_grpc_status_codes(
+    error_code: str,
+    message: str,
+    status: grpc.StatusCode,
+) -> None:
+    """Raw standard status codes retain their status, safe detail, and typed metadata."""
+
+    async def failing_rpc(_service: object, _request: object, _context: _AioShapedContext) -> object:
+        raise ContextUnityError(message=message, code=error_code)
+
+    handled_rpc = grpc_error_handler(failing_rpc)
+    ctx = _AioShapedContext()
+
+    with pytest.raises(asyncio.CancelledError, match="aborted"):
+        await handled_rpc(object(), object(), ctx)
+
+    assert ctx.code is status
+    assert ctx.details == f"[{error_code}] {message}"
+    assert ctx.trailing == (("error-code", error_code),)
+
+
+@pytest.mark.asyncio
 async def test_grpc_error_handler_preserves_configuration_error_contract() -> None:
     """The public unary decorator preserves typed code, detail, and metadata."""
 

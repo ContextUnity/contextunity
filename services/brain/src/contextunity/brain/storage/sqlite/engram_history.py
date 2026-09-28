@@ -14,6 +14,7 @@ from contextunity.core.search_cells import SearchScope
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.owner import EngramOwner
 from contextunity.brain.engrams.provenance import scope_allows_provenance
 
 from .engrams import EngramsMixin
@@ -96,6 +97,41 @@ class EngramHistoryMixin(EngramsMixin):
             try:
                 self._validate_record_dependencies(
                     db, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
+                )
+            except BrainValidationError:
+                return None
+            if scope is not None and not scope_allows_provenance(scope, record.provenance):
+                return None
+            return record
+
+    async def get_owned_engram(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        engram_id: str,
+        scope: SearchScope | None = None,
+    ) -> EngramRecord | None:
+        """Read one current service record without using user or publisher identity as owner."""
+        if owner.kind == "user":
+            raise BrainValidationError("service Engram reads require a project or tenant owner")
+        subject.assert_owner(
+            tenant_id=owner.tenant_id,
+            user_id=None,
+            project_id=owner.project_id,
+        )
+        with self._get_connection() as db:
+            row = self._authorized_owned_current_row(db, owner=owner, engram_id=engram_id)
+            if row is None:
+                return None
+            record = self._record_from_row(db, row)
+            try:
+                self._validate_record_dependencies(
+                    db,
+                    tenant_id=owner.tenant_id,
+                    user_id=None,
+                    subject=subject,
+                    record=record,
                 )
             except BrainValidationError:
                 return None

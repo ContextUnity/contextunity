@@ -9,6 +9,7 @@ from services.brain.tests import schema_ddl_support
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.storage.postgres.schema import build_rls_sql, build_schema_sql
+from contextunity.brain.storage.sqlite._schema_engrams import engram_catalog_statements
 
 
 def test_schema_requires_a_positive_vector_dimension() -> None:
@@ -87,20 +88,13 @@ def test_execution_trace_graph_run_unique_index_matches_finalization_conflict_ta
     ) in schema
 
 
-def test_consolidation_run_schema_retains_a_private_expiring_dispatch_claim() -> None:
-    """Concurrent Brain starts lease the durable ledger without exposing a new run status."""
+def test_retired_consolidation_tables_are_absent_from_current_schema_and_rls() -> None:
+    """The historical user-scoped run ledger is absent from the current catalog."""
     schema = "\n".join(build_schema_sql(vector_dim=768))
-    run_table = next(
-        statement
-        for statement in build_schema_sql(vector_dim=768)
-        if "CREATE TABLE IF NOT EXISTS consolidation_runs" in statement
-    )
-
-    assert "dispatch_claim_id UUID" in run_table
-    assert "dispatch_claim_expires_at TIMESTAMPTZ" in run_table
-    assert "consolidation_runs_dispatch_claim_pair_check" in run_table
-    assert "(dispatch_claim_id IS NULL) = (dispatch_claim_expires_at IS NULL)" in run_table
-    assert "idx_consolidation_runs_dispatch_claim" in schema
+    rls = "\n".join(build_rls_sql())
+    for retired_name in ("consolidation_runs", "consolidation_evidence_snapshots"):
+        assert f"CREATE TABLE IF NOT EXISTS {retired_name}" not in schema
+        assert f"ALTER TABLE IF EXISTS {retired_name}" not in rls
 
 
 def test_engram_dependency_schema_binds_project_and_exact_immutable_identities() -> None:
@@ -141,11 +135,53 @@ def test_engram_identity_schema_uses_subject_ledger_and_active_content_index() -
         for statement in build_schema_sql(vector_dim=768)
         if "CREATE TABLE IF NOT EXISTS engram_operations" in statement
     )
-    assert "PRIMARY KEY (tenant_id, operation_id)" in ledger
+    assert "PRIMARY KEY (tenant_id, owner_kind, owner_id, operation_id)" in ledger
     assert "FOREIGN KEY (tenant_id, project_id, engram_id) REFERENCES engrams" not in ledger
-    assert "operation_kind IN ('curate','propose','archive','reject','supersede')" in ledger
+    assert (
+        "operation_kind IN ('curate','propose','archive','reject','supersede','service_consolidation')"
+        in ledger
+    )
+    assert "owner_kind = 'tenant' AND owner_id = tenant_id AND owner_user_id IS NULL" in ledger
+    assert (
+        "status = 'committed' AND engram_id IS NOT NULL AND outcome_revision IS NOT NULL" in ledger
+    )
+    assert "operation_kind = 'service_consolidation'" in ledger
     assert "idx_engrams_active_content_identity" in schema
     assert "WHERE lifecycle = 'active'" in schema
+    engrams = next(
+        statement
+        for statement in build_schema_sql(vector_dim=768)
+        if "CREATE TABLE IF NOT EXISTS engrams" in statement
+    )
+    assert "owner_kind TEXT NOT NULL CHECK (owner_kind IN ('user','project','tenant'))" in engrams
+    assert "owner_id TEXT NOT NULL CHECK (length(btrim(owner_id)) > 0)" in engrams
+    assert "owner_user_id TEXT NULL" in engrams
+    assert "owner_kind = 'project' AND owner_id = project_id AND owner_user_id IS NULL" in engrams
+    assert "owner_kind = 'tenant' AND owner_id = tenant_id AND owner_user_id IS NULL" in engrams
+    active_index = next(
+        statement
+        for statement in build_schema_sql(vector_dim=768)
+        if "idx_engrams_active_content_identity" in statement
+    )
+    assert "(tenant_id, owner_kind, owner_id" in active_index
+    assert "CASE WHEN owner_kind = 'user' THEN project_id ELSE '' END" in active_index
+
+    sqlite_schema = "\n".join(engram_catalog_statements())
+    assert (
+        "owner_kind TEXT NOT NULL CHECK (owner_kind IN ('user','project','tenant'))"
+        in sqlite_schema
+    )
+    assert "owner_id TEXT NOT NULL CHECK (length(trim(owner_id)) > 0)" in sqlite_schema
+    assert "owner_user_id TEXT NULL" in sqlite_schema
+    assert (
+        "owner_kind = 'project' AND owner_id = project_id AND owner_user_id IS NULL"
+        in sqlite_schema
+    )
+    assert (
+        "owner_kind = 'tenant' AND owner_id = tenant_id AND owner_user_id IS NULL" in sqlite_schema
+    )
+    assert "PRIMARY KEY (tenant_id, owner_kind, owner_id, operation_id)" in sqlite_schema
+    assert "CASE WHEN owner_kind = 'user' THEN project_id ELSE '' END" in sqlite_schema
     rls = "\n".join(build_rls_sql())
     assert "ALTER TABLE IF EXISTS engram_operations ENABLE ROW LEVEL SECURITY" in rls
     assert "CREATE POLICY engram_operations_tenant_isolation ON engram_operations" in rls
@@ -178,13 +214,14 @@ _TENANT_TABLES = (
     "engram_edge_subject_receipts",
     "engram_replays",
     "engram_operations",
+    "tenant_engram_authority",
+    "engram_source_grants",
+    "engram_source_grant_revisions",
     "engram_transitions",
     "engram_view_indexes",
     "engram_view_generation_outcomes",
     "engram_view_sections",
-    "consolidation_runs",
 )
-_APPEND_ONLY_TENANT_TABLES = ("consolidation_evidence_snapshots",)
 _GRAPH_BATCH_TABLES = (
     "graph_enrichment_batches",
     "graph_enrichment_batch_cells",
@@ -251,14 +288,6 @@ def _rls_authority() -> schema_ddl_support.RlsAuthorityProjection:
         *(
             _policy(table, f"{table}_tenant_isolation", "ALL", _TENANT_FENCE, _TENANT_FENCE)
             for table in _TENANT_TABLES
-        ),
-        *(
-            _policy(table, f"{table}_tenant_read", "SELECT", _TENANT_FENCE)
-            for table in _APPEND_ONLY_TENANT_TABLES
-        ),
-        *(
-            _policy(table, f"{table}_tenant_insert", "INSERT", with_check=_TENANT_FENCE)
-            for table in _APPEND_ONLY_TENANT_TABLES
         ),
         *(
             _policy(
@@ -359,11 +388,6 @@ def _rls_authority() -> schema_ddl_support.RlsAuthorityProjection:
             _grant(table, "brain_admin", frozenset({"ALL"}))
             for table in _TENANT_TABLES + ("graph_enrichment_jobs",)
         ),
-        *(
-            _grant(table, "brain_app", frozenset({"SELECT", "INSERT"}))
-            for table in _APPEND_ONLY_TENANT_TABLES
-        ),
-        *(_grant(table, "brain_admin", frozenset({"ALL"})) for table in _APPEND_ONLY_TENANT_TABLES),
         *(
             _grant(table, "brain_app", frozenset({"SELECT", "INSERT", "DELETE"}))
             for table in _GRAPH_BATCH_TABLES

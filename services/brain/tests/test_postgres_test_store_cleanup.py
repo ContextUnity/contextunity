@@ -34,12 +34,14 @@ class _MigrationResult:
 class _FailingMigrationConnection:
     async def execute(self, statement: object, *_: object) -> _MigrationResult | None:
         rendered = str(statement)
+        if "FROM pg_depend" in rendered:
+            return _MigrationResult((False,))
         if "to_regclass" in rendered:
             return _MigrationResult(("public.alembic_version",))
         if "WITH ledger" in rendered:
             return _MigrationResult((True,))
         if "SELECT version_num" in rendered:
-            return _MigrationResult(("0005_canonical_execution_trace_v1",), rows=True)
+            return _MigrationResult(("0001_brain_v1_canonical",), rows=True)
         if "pg_advisory_unlock" in rendered:
             raise RuntimeError("unlock failed")
         return None

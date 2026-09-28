@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import sqlite3
 from functools import lru_cache
@@ -11,7 +13,6 @@ from ._schema_ddl import build_core_ddl
 from ._schema_engrams import engram_catalog_statements
 from ._schema_graph_enrichment import (
     pre_consolidation_graph_enrichment_statements,
-    pre_trace_v1_graph_enrichment_statements,
 )
 from ._schema_runtime_catalog import runtime_catalog_statements
 from ._schema_vector import build_vector_ddl
@@ -37,6 +38,11 @@ _VEC_SHADOW_CATALOG = (
 )
 _SOURCE_VEC_CELLS_PREFIX = "CREATE VIRTUAL TABLE IF NOT EXISTS vec_cells USING vec0("
 _PERSISTED_VEC_CELLS_PREFIX = "CREATE VIRTUAL TABLE vec_cells USING vec0("
+_PRE_TRACE_CATALOG_SHA256 = "baa70d04bf01f1e25fc6c8ee8688aa2b49cedd34202c83bdaabac54d21b4deab"
+_PRE_TRACE_NO_RETIREMENT_CATALOG_SHA256 = (
+    "a1b85cd3425243255e9334b7c6570f84e92b0b4a23d5928f7b16156495789907"
+)
+_PRE_RETIREMENT_CATALOG_SHA256 = "94888ef6fb407c226e9da8bdbfc0fbe5f9aad0b5b5f037ae9a3bcadc91460221"
 
 
 def sqlite_v1_catalog_is_canonical(
@@ -70,9 +76,38 @@ def sqlite_v1_pre_trace_catalog_is_canonical(
     vector_dim: int | None = None,
 ) -> bool:
     """Return whether a database is the exact predecessor before trace v1."""
-    return _durable_catalog(db) == _pre_trace_v1_sqlite_catalog() and _vector_catalog_is_canonical(
+    return _catalog_sha256(db) == _PRE_TRACE_CATALOG_SHA256 and _vector_catalog_is_canonical(
         db, vector_dim=vector_dim
     )
+
+
+def sqlite_v1_pre_retirement_catalog_is_canonical(
+    db: sqlite3.Connection,
+    *,
+    vector_dim: int | None = None,
+) -> bool:
+    """Return whether a database is the exact released catalog before CU-384 retirement."""
+    return _catalog_sha256(db) == _PRE_RETIREMENT_CATALOG_SHA256 and _vector_catalog_is_canonical(
+        db, vector_dim=vector_dim
+    )
+
+
+def sqlite_v1_pre_trace_without_retirement_catalog_is_canonical(
+    db: sqlite3.Connection,
+    *,
+    vector_dim: int | None = None,
+) -> bool:
+    """Return whether the exact source-upgrade predecessor has historic traces and no CU-384 tables."""
+    return _catalog_sha256(
+        db
+    ) == _PRE_TRACE_NO_RETIREMENT_CATALOG_SHA256 and _vector_catalog_is_canonical(
+        db, vector_dim=vector_dim
+    )
+
+
+def _catalog_sha256(db: sqlite3.Connection) -> str:
+    catalog = json.dumps(_durable_catalog(db), separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(catalog.encode()).hexdigest()
 
 
 def _durable_catalog(db: sqlite3.Connection) -> tuple[tuple[str, str, str], ...]:
@@ -110,27 +145,6 @@ def _pre_consolidation_sqlite_catalog() -> tuple[tuple[str, str, str], ...]:
             + pre_consolidation_graph_enrichment_statements()
             + runtime_catalog_statements()
             + engram_catalog_statements()
-        ):
-            reference.execute(statement)
-        return _durable_catalog(reference)
-    finally:
-        reference.close()
-
-
-@lru_cache(maxsize=1)
-def _pre_trace_v1_sqlite_catalog() -> tuple[tuple[str, str, str], ...]:
-    reference = sqlite3.connect(":memory:")
-    try:
-        reference.execute("PRAGMA foreign_keys = ON")
-        from ._schema_consolidation import consolidation_catalog_statements
-        from ._schema_core_catalog import core_catalog_statements
-
-        for statement in (
-            core_catalog_statements()
-            + pre_trace_v1_graph_enrichment_statements()
-            + runtime_catalog_statements()
-            + engram_catalog_statements()
-            + consolidation_catalog_statements()
         ):
             reference.execute(statement)
         return _durable_catalog(reference)
@@ -232,5 +246,7 @@ def _normalize_sql(definition: str) -> str:
 __all__ = (
     "sqlite_v1_catalog_is_canonical",
     "sqlite_v1_pre_consolidation_catalog_is_canonical",
+    "sqlite_v1_pre_retirement_catalog_is_canonical",
     "sqlite_v1_pre_trace_catalog_is_canonical",
+    "sqlite_v1_pre_trace_without_retirement_catalog_is_canonical",
 )

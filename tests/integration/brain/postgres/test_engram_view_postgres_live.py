@@ -159,7 +159,7 @@ async def test_postgres_view_durability_pins_sections_rls_and_atomic_replacement
                 assert version_row is not None
                 assert 160000 <= int(version_row[0]) < 170000
                 ledger = await connection.execute("SELECT version_num FROM public.alembic_version")
-                assert await ledger.fetchall() == [("0005_canonical_execution_trace_v1",)]
+                assert await ledger.fetchall() == [("0001_brain_v1_canonical",)]
             await _exercise_view_persistence(store, database_dsn)
 
 

@@ -5,11 +5,30 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
+from uuid import UUID
 
+from contextunity.core.engram_operations import (
+    EngramOperationReceipt,
+    EngramServiceAudience,
+    FinishEngramConsolidation,
+    RecordEngramOperationAttemptRequest,
+)
 from contextunity.core.engram_resolution import (
     ResolveEngramsByEvidenceRefsMatch,
     ResolveEngramsByEvidenceRefsRequest,
     ResolveEngramsByEvidenceRefsResult,
+)
+from contextunity.core.engram_sources import (
+    EngramServiceAudience as EngramEligibilityAudience,
+)
+from contextunity.core.engram_sources import (
+    EngramSourceGrantReceipt,
+    GrantEngramSourceInput,
+    RevokeEngramSourceGrantInput,
+    SelectEngramSourcesReceipt,
+    SelectEngramSourcesRequest,
+    SetTenantEngramAuthorityInput,
+    TenantEngramAuthorityReceipt,
 )
 from contextunity.core.engram_view import EngramViewEvidenceCellEdge, EngramViewIndex
 from contextunity.core.engrams import (
@@ -29,6 +48,7 @@ from contextunity.brain.engrams.dependency_index import (
     EngramDependencyTarget,
 )
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.owner import EngramOperationCommit, EngramOwner
 from contextunity.brain.engrams.view import EngramViewGeneration
 
 
@@ -44,6 +64,24 @@ class EngramStorageProtocol(Protocol):
         project_id: str,
         command: EngramCommand,
     ) -> EngramRecord: ...
+
+    async def curate_owned_engram(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        command: EngramCommand,
+        operation_commit: EngramOperationCommit,
+    ) -> EngramRecord: ...
+
+    async def get_owned_engram(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        engram_id: str,
+        scope: SearchScope | None = None,
+    ) -> EngramRecord | None: ...
 
     async def propose_engram(
         self,
@@ -86,6 +124,14 @@ class EngramStorageProtocol(Protocol):
         request: ResolveEngramsByEvidenceRefsRequest,
     ) -> ResolveEngramsByEvidenceRefsResult: ...
 
+    async def resolve_owned_engrams_by_evidence_refs(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        request: ResolveEngramsByEvidenceRefsRequest,
+    ) -> ResolveEngramsByEvidenceRefsResult: ...
+
     async def get_engram_history(
         self,
         *,
@@ -96,6 +142,66 @@ class EngramStorageProtocol(Protocol):
         engram_id: str,
         query: EngramHistoryQuery,
     ) -> tuple[EngramHistoryEntry, ...]: ...
+
+
+@runtime_checkable
+class EngramOperationReceiptStorageProtocol(Protocol):
+    """Persist service operation receipts under the full typed owner identity."""
+
+    async def record_engram_operation_attempt(
+        self, *, owner: EngramOwner, request: RecordEngramOperationAttemptRequest
+    ) -> EngramOperationReceipt: ...
+
+    async def get_engram_operation_receipt(
+        self,
+        *,
+        owner: EngramOwner,
+        operation_id: UUID,
+        audience: EngramServiceAudience,
+        expected_input_digest: str | None = None,
+        expected_selection: SelectEngramSourcesReceipt | None = None,
+    ) -> EngramOperationReceipt | None: ...
+
+    async def finish_engram_operation(
+        self, *, owner: EngramOwner, request: FinishEngramConsolidation
+    ) -> EngramOperationReceipt: ...
+
+
+@runtime_checkable
+class EngramSourceGrantStorageProtocol(Protocol):
+    """Persist exact source grants and their tenant publisher authority."""
+
+    async def set_tenant_engram_authority(
+        self,
+        *,
+        command: SetTenantEngramAuthorityInput,
+        actor_user_id: str,
+        actor_project_id: str,
+    ) -> TenantEngramAuthorityReceipt: ...
+
+    async def grant_engram_source(
+        self,
+        *,
+        command: GrantEngramSourceInput,
+        actor_user_id: str,
+        actor_project_id: str,
+    ) -> EngramSourceGrantReceipt: ...
+
+    async def revoke_engram_source_grant(
+        self,
+        *,
+        command: RevokeEngramSourceGrantInput,
+        actor_user_id: str,
+        actor_project_id: str,
+    ) -> EngramSourceGrantReceipt: ...
+
+    async def check_engram_source_eligibility(
+        self, *, audience: EngramEligibilityAudience, producer_project_id: str
+    ) -> bool: ...
+
+    async def select_engram_sources(
+        self, *, request: SelectEngramSourcesRequest, producer_project_id: str
+    ) -> SelectEngramSourcesReceipt: ...
 
 
 @dataclass(frozen=True)
@@ -194,7 +300,9 @@ class EngramDependencyLookupStorageProtocol(Protocol):
 
 __all__ = (
     "EngramDependencyLookupStorageProtocol",
+    "EngramOperationReceiptStorageProtocol",
     "EngramStorageProtocol",
+    "EngramSourceGrantStorageProtocol",
     "EngramTerminalTransitionStorageProtocol",
     "EngramViewStorageProtocol",
 )

@@ -10,7 +10,9 @@ def engram_catalog_statements() -> tuple[str, ...]:
         CREATE TABLE IF NOT EXISTS engrams (
             engram_id TEXT PRIMARY KEY,
             tenant_id TEXT NOT NULL,
-            owner_user_id TEXT NOT NULL,
+            owner_kind TEXT NOT NULL CHECK (owner_kind IN ('user','project','tenant')),
+            owner_id TEXT NOT NULL CHECK (length(trim(owner_id)) > 0),
+            owner_user_id TEXT NULL,
             project_id TEXT NOT NULL,
             current_revision INTEGER NOT NULL CHECK (current_revision >= 1),
             aggregate_revision INTEGER NOT NULL DEFAULT 1 CHECK (aggregate_revision >= 1),
@@ -20,7 +22,13 @@ def engram_catalog_statements() -> tuple[str, ...]:
             created_at TEXT NOT NULL DEFAULT (datetime('now')),
             updated_at TEXT NOT NULL DEFAULT (datetime('now')),
             UNIQUE (tenant_id, engram_id),
-            UNIQUE (tenant_id, project_id, engram_id)
+            UNIQUE (tenant_id, project_id, engram_id),
+            UNIQUE (tenant_id, owner_kind, owner_id, engram_id),
+            CHECK (
+                (owner_kind = 'user' AND owner_id = owner_user_id)
+                OR (owner_kind = 'project' AND owner_id = project_id AND owner_user_id IS NULL)
+                OR (owner_kind = 'tenant' AND owner_id = tenant_id AND owner_user_id IS NULL)
+            )
         )
         """,
         """
@@ -148,14 +156,107 @@ def engram_catalog_statements() -> tuple[str, ...]:
         """
         CREATE TABLE IF NOT EXISTS engram_operations (
             tenant_id TEXT NOT NULL,
-            owner_user_id TEXT NOT NULL,
-            project_id TEXT NOT NULL,
+            owner_kind TEXT NOT NULL CHECK (owner_kind IN ('user','project','tenant')),
+            owner_id TEXT NOT NULL CHECK (length(trim(owner_id)) > 0),
+            owner_user_id TEXT NULL,
+            producer_project_id TEXT NOT NULL,
             operation_id TEXT NOT NULL,
-            operation_kind TEXT NOT NULL CHECK (operation_kind IN ('curate','propose','archive','reject','supersede')),
+            operation_kind TEXT NOT NULL CHECK (operation_kind IN ('curate','propose','archive','reject','supersede','service_consolidation')),
             request_digest TEXT NOT NULL,
-            engram_id TEXT NOT NULL,
-            outcome_revision INTEGER NOT NULL CHECK (outcome_revision >= 1),
-            PRIMARY KEY (tenant_id, operation_id)
+            input_digest_version INTEGER NULL CHECK (input_digest_version IS NULL OR input_digest_version = 2),
+            selection_digest TEXT NULL CHECK (selection_digest IS NULL OR length(selection_digest) = 64),
+            actor_audit_kind TEXT NULL CHECK (actor_audit_kind IS NULL OR actor_audit_kind IN ('user','service')),
+            actor_audit_id TEXT NULL,
+            attempt_count INTEGER NOT NULL DEFAULT 1 CHECK (attempt_count >= 1),
+            first_attempt_at TEXT NULL,
+            last_attempt_at TEXT NULL,
+            status TEXT NULL CHECK (status IS NULL OR status IN ('running','committed','no_change','retryable_failure','rejected','interrupted')),
+            failure_code TEXT NULL CHECK (failure_code IS NULL OR failure_code IN ('no_eligible_sources','no_change','capture_unavailable','provider_failed','commit_conflict','usage_invalid','budget_exceeded','invalid_output','source_stale')),
+            engram_id TEXT NULL,
+            outcome_revision INTEGER NULL CHECK (outcome_revision IS NULL OR outcome_revision >= 1),
+            output_digest TEXT NULL CHECK (output_digest IS NULL OR length(output_digest) = 64),
+            PRIMARY KEY (tenant_id, owner_kind, owner_id, operation_id),
+            CHECK (
+                (owner_kind = 'user' AND owner_id = owner_user_id)
+                OR (owner_kind = 'project' AND owner_id = producer_project_id AND owner_user_id IS NULL)
+                OR (owner_kind = 'tenant' AND owner_id = tenant_id AND owner_user_id IS NULL)
+            ),
+            CHECK (
+                operation_kind != 'service_consolidation'
+                OR (
+                    input_digest_version = 2
+                    AND selection_digest IS NOT NULL
+                    AND actor_audit_kind IS NOT NULL
+                    AND actor_audit_id IS NOT NULL
+                    AND first_attempt_at IS NOT NULL
+                    AND last_attempt_at IS NOT NULL
+                    AND status IS NOT NULL
+                )
+            ),
+            CHECK (
+                operation_kind != 'service_consolidation'
+                OR (
+                    (status = 'committed' AND engram_id IS NOT NULL AND outcome_revision IS NOT NULL AND output_digest IS NOT NULL AND failure_code IS NULL)
+                    OR (status IN ('no_change','retryable_failure','rejected') AND engram_id IS NULL AND outcome_revision IS NULL AND output_digest IS NULL AND failure_code IS NOT NULL)
+                    OR (status IN ('running','interrupted') AND engram_id IS NULL AND outcome_revision IS NULL AND output_digest IS NULL AND failure_code IS NULL)
+                )
+            ),
+            CHECK (
+                operation_kind = 'service_consolidation'
+                OR (
+                    engram_id IS NOT NULL AND outcome_revision IS NOT NULL
+                    AND input_digest_version IS NULL AND selection_digest IS NULL
+                    AND actor_audit_kind IS NULL AND actor_audit_id IS NULL
+                    AND first_attempt_at IS NULL AND last_attempt_at IS NULL
+                    AND status IS NULL AND failure_code IS NULL AND output_digest IS NULL
+                )
+            )
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS tenant_engram_authority (
+            tenant_id TEXT NOT NULL PRIMARY KEY,
+            publisher_project_id TEXT NOT NULL,
+            revision INTEGER NOT NULL CHECK (revision >= 1),
+            state TEXT NOT NULL CHECK (state IN ('active','revoked')),
+            updated_by_user_id TEXT NOT NULL,
+            updated_by_project_id TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS engram_source_grants (
+            tenant_id TEXT NOT NULL,
+            audience_kind TEXT NOT NULL CHECK (audience_kind IN ('project','tenant')),
+            audience_id TEXT NOT NULL,
+            source_kind TEXT NOT NULL CHECK (source_kind IN ('cell_source','cell_edge_revision')),
+            source_id TEXT NOT NULL,
+            source_revision_id TEXT NOT NULL,
+            grant_id TEXT NOT NULL,
+            current_revision INTEGER NOT NULL CHECK (current_revision >= 1),
+            state TEXT NOT NULL CHECK (state IN ('active','revoked')),
+            source_hash TEXT NOT NULL,
+            source_pins_json TEXT NOT NULL CHECK (json_valid(source_pins_json)),
+            tenant_authority_revision INTEGER,
+            updated_by_user_id TEXT NOT NULL,
+            updated_by_project_id TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, audience_kind, audience_id, source_kind, source_id, source_revision_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS engram_source_grant_revisions (
+            tenant_id TEXT NOT NULL,
+            grant_id TEXT NOT NULL,
+            revision INTEGER NOT NULL CHECK (revision >= 1),
+            state TEXT NOT NULL CHECK (state IN ('active','revoked')),
+            source_hash TEXT NOT NULL,
+            source_pins_json TEXT NOT NULL CHECK (json_valid(source_pins_json)),
+            tenant_authority_revision INTEGER,
+            updated_by_user_id TEXT NOT NULL,
+            updated_by_project_id TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, grant_id, revision)
         )
         """,
         """
@@ -207,7 +308,8 @@ def engram_catalog_statements() -> tuple[str, ...]:
         )
         """,
         "CREATE INDEX IF NOT EXISTS idx_engrams_tenant_current ON engrams (tenant_id, lifecycle, eligibility)",
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_engrams_active_content_identity ON engrams (tenant_id, owner_user_id, project_id, active_content_hash) WHERE lifecycle = 'active'",
+        "CREATE INDEX IF NOT EXISTS idx_engram_source_grants_selection ON engram_source_grants (tenant_id, audience_kind, audience_id, state)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_engrams_active_content_identity ON engrams (tenant_id, owner_kind, owner_id, (CASE WHEN owner_kind = 'user' THEN project_id ELSE '' END), active_content_hash) WHERE lifecycle = 'active'",
         "CREATE INDEX IF NOT EXISTS idx_engram_links_cell ON engram_links (tenant_id, cell_id)",
         "CREATE INDEX IF NOT EXISTS idx_engram_dependencies_cell_reverse ON engram_dependencies (tenant_id, project_id, dependency_kind, dependency_id, source_revision_id, source_content_hash, source_manifest_hash, engram_id, revision)",
         "CREATE INDEX IF NOT EXISTS idx_engram_dependencies_edge_reverse ON engram_dependencies (tenant_id, project_id, dependency_kind, dependency_id, edge_revision_id, content_hash, source_cell_id, target_cell_id, engram_id, revision)",
@@ -217,4 +319,13 @@ def engram_catalog_statements() -> tuple[str, ...]:
     )
 
 
-__all__ = ("engram_catalog_statements",)
+def engram_source_grant_statements() -> tuple[str, ...]:
+    """Return additive tables needed by source grant authority upgrades."""
+    return tuple(
+        statement
+        for statement in engram_catalog_statements()
+        if "tenant_engram_authority" in statement or "engram_source_grant" in statement
+    )
+
+
+__all__ = ("engram_catalog_statements", "engram_source_grant_statements")

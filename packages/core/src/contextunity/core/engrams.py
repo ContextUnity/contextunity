@@ -15,6 +15,7 @@ from ._cell_edge_models import (
     UuidCellEdgeEvidenceRef,
 )
 from .cell_source import CellSourceVisibility
+from .engram_audience import EngramAudience
 from .engram_cache import (
     EngramCacheStability,
     EngramRedactionStatus,
@@ -275,8 +276,7 @@ class EngramRecord(StrictPayloadModel):
         )
         if self.eligibility.eligible != eligible:
             raise ValueError("Engram eligibility does not match lifecycle governance")
-        manual_cap = 0.5 if self.source_type == "manual" else 1.0
-        if self.effective_confidence > min(self.submitted_confidence, manual_cap):
+        if self.effective_confidence > min(self.submitted_confidence, 0.5):
             raise ValueError("Engram effective confidence exceeds its admitted cap")
         expected_owner_receipt_ids = tuple(
             sorted(
@@ -300,6 +300,7 @@ class EngramQuery(StrictPayloadModel):
 
     limit: StrictInt = Field(default=100, ge=1, le=100)
     scope: SearchScope | None = None
+    audience: EngramAudience | None = None
 
 
 class EngramHistoryQuery(StrictPayloadModel):
@@ -343,6 +344,7 @@ def decode_engram_record(payload: ContextUnitPayload) -> EngramRecord:
 __all__ = (
     "ArchiveEngramInput",
     "CellEdgeRevisionRef",
+    "EngramAudience",
     "ENGRAM_MAX_EVIDENCE_REFS",
     "ENGRAM_MAX_LINKED_CELLS",
     "ENGRAM_MAX_MARKDOWN_BYTES",

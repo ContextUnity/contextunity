@@ -121,8 +121,16 @@ class EngramProposalsMixin(EngramsMixin):
             lifecycle = EngramMaterializationState.DRAFT
             governance = EngramGovernanceState.REVIEW_REQUIRED
             db.execute(
-                "INSERT INTO engrams (engram_id, tenant_id, owner_user_id, project_id, current_revision, lifecycle, eligibility) VALUES (?, ?, ?, ?, 1, ?, ?)",
-                (engram_id, tenant_id, user_id, project_id, lifecycle.value, governance.value),
+                "INSERT INTO engrams (engram_id, tenant_id, owner_kind, owner_id, owner_user_id, project_id, current_revision, lifecycle, eligibility) VALUES (?, ?, 'user', ?, ?, ?, 1, ?, ?)",
+                (
+                    engram_id,
+                    tenant_id,
+                    user_id,
+                    user_id,
+                    project_id,
+                    lifecycle.value,
+                    governance.value,
+                ),
             )
             db.execute(
                 """INSERT INTO engram_revisions (

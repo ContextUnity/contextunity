@@ -136,15 +136,25 @@ async def acquire_engram_identity_lock(
     conn: PgConnection,
     *,
     tenant_id: str,
-    user_id: str,
+    user_id: str | None,
     project_id: str,
     source_hash: str,
+    owner_kind: str | None = None,
+    owner_id: str | None = None,
 ) -> None:
-    """Serialize archival and creation writes for one authorized canonical source."""
+    """Serialize archival and creation writes for one exact canonical owner/source."""
+    if owner_kind is None:
+        if user_id is None or owner_id is not None:
+            raise ValueError("user Engram identity lock requires its exact user row key")
+        identity = f"{tenant_id}:{user_id}:{project_id}"
+    else:
+        if owner_kind not in {"project", "tenant"} or not owner_id or user_id is not None:
+            raise ValueError("service Engram identity lock requires an exact typed owner")
+        identity = f"{tenant_id}:{owner_kind}:{owner_id}"
     await execute(
         conn,
         "SELECT pg_advisory_xact_lock(hashtextextended(%(lock_key)s, 0))",
-        {"lock_key": (f"engram-archive-identity:{tenant_id}:{user_id}:{project_id}:{source_hash}")},
+        {"lock_key": f"engram-archive-identity:{identity}:{source_hash}"},
     )
 
 

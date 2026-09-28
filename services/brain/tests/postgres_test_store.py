@@ -15,11 +15,7 @@ from psycopg import AsyncConnection, sql
 from contextunity.brain.storage.postgres import PostgresBrainStore
 
 _BRAIN_ROOT = Path(__file__).resolve().parents[1]
-_V1_BASELINE = "0001_brain_v1_baseline"
-_RUN_LEDGER_REVISION = "0002_consolidation_run_ledger"
-_SNAPSHOT_REVISION = "0003_consolidation_evidence_snapshots"
-_DISPATCH_CLAIMS_REVISION = "0004_consolidation_dispatch_claims"
-_CURRENT_BRAIN_REVISION = "0005_canonical_execution_trace_v1"
+_CURRENT_BRAIN_REVISION = "0001_brain_v1_canonical"
 _PUBLIC_ALEMBIC_LEDGER_LOCK = 489_000_001
 _SOURCE_MANIFEST_TABLE = "cell_source_revision_cells"
 
@@ -27,6 +23,25 @@ _SOURCE_MANIFEST_TABLE = "cell_source_revision_cells"
 async def _public_ledger_revisions(connection: AsyncConnection) -> tuple[str, ...]:
     ledger = await connection.execute("SELECT version_num FROM public.alembic_version")
     return tuple(str(row[0]) for row in await ledger.fetchall())
+
+
+async def _brain_schema_has_objects(connection: AsyncConnection, schema: str) -> bool:
+    result = await connection.execute(
+        "SELECT EXISTS ("
+        "SELECT 1 FROM pg_depend AS dependency "
+        "JOIN pg_namespace AS brain_namespace "
+        "ON dependency.refclassid = 'pg_namespace'::regclass "
+        "AND dependency.refobjid = brain_namespace.oid "
+        "WHERE brain_namespace.nspname = %s"
+        ")",
+        (schema,),
+    )
+    return await result.fetchone() == (True,)
+
+
+async def _require_empty_brain_schema(connection: AsyncConnection, schema: str) -> None:
+    if await _brain_schema_has_objects(connection, schema):
+        raise RuntimeError("a migrated test schema must be empty before baseline setup")
 
 
 async def _public_ledger_has_production_shape(connection: AsyncConnection) -> bool:
@@ -99,18 +114,10 @@ async def _prepare_public_alembic_ledger(connection: AsyncConnection) -> tuple[s
         raise RuntimeError("public Alembic ledger must have the exact production shape")
 
     revisions = await _public_ledger_revisions(connection)
-    if revisions and (
-        len(revisions) != 1
-        or revisions[0]
-        not in {
-            _V1_BASELINE,
-            _RUN_LEDGER_REVISION,
-            _SNAPSHOT_REVISION,
-            _DISPATCH_CLAIMS_REVISION,
-            _CURRENT_BRAIN_REVISION,
-        }
-    ):
-        raise RuntimeError("public Alembic ledger must contain one supported Brain revision")
+    if revisions and revisions != (_CURRENT_BRAIN_REVISION,):
+        raise RuntimeError(
+            "public Alembic ledger must be empty or contain the canonical Brain revision"
+        )
     return revisions
 
 
@@ -150,7 +157,7 @@ def _upgrade_ephemeral_schema(*, dsn: str, schema: str) -> None:
 
 
 async def apply_v1_baseline(dsn: str, schema: str) -> None:
-    """Create an isolated schema by replaying the current Brain migration chain."""
+    """Create an isolated schema by replaying the canonical Brain migration."""
     connection = await AsyncConnection.connect(dsn, autocommit=True)
     lock_acquired = False
     primary_error: BaseException | None = None
@@ -162,6 +169,7 @@ async def apply_v1_baseline(dsn: str, schema: str) -> None:
         await connection.execute(lock)
         lock_acquired = True
         try:
+            await _require_empty_brain_schema(connection, schema)
             revisions = await _prepare_public_alembic_ledger(connection)
             await _reset_current_head_ledger(connection, revisions)
             _upgrade_ephemeral_schema(dsn=dsn, schema=schema)
@@ -575,7 +583,7 @@ async def migrated_postgres_store(
     pool_min_size: int = 1,
     pool_max_size: int = 1,
 ) -> AsyncGenerator[PostgresBrainStore]:
-    """Yield an isolated store provisioned from the current Brain migration chain."""
+    """Yield an isolated store provisioned from the canonical Brain migration."""
     store = PostgresBrainStore(
         dsn=dsn,
         schema=schema,

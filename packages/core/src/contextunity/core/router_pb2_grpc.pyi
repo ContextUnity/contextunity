@@ -166,6 +166,18 @@ class RouterServiceStub:
     PurgeFaultSpoolTerminalRecords: _grpc.UnaryUnaryMultiCallable[
         _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
     ]
+    RunEngramConsolidation: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """Manual M11 Engram consolidation. Each payload uses a closed JSON contract:
+    Run: {operation_id, audience}; Status/Explain: {kind: "operation", operation_id, audience}.
+    Project and tenant audiences are explicit; legacy scope/evidence/model/policy keys are rejected.
+    All results are the current typed Brain EngramOperationReceipt; the Router owns no ledger.
+    """
+    GetEngramConsolidationStatus: _grpc.UnaryUnaryMultiCallable[
+        _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
+    ]
+    ExplainEngramConsolidation: _grpc.UnaryUnaryMultiCallable[
+        _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
+    ]
 
 @_typing.type_check_only
 class RouterServiceAsyncStub(RouterServiceStub):
@@ -304,6 +316,16 @@ class RouterServiceAsyncStub(RouterServiceStub):
     PurgeFaultSpoolTerminalRecords: _aio.UnaryUnaryMultiCallable[
         _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
     ]  # type: ignore[assignment]
+    RunEngramConsolidation: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """Manual M11 Engram consolidation. Each payload uses a closed JSON contract:
+    Run: {operation_id, audience}; Status/Explain: {kind: "operation", operation_id, audience}.
+    Project and tenant audiences are explicit; legacy scope/evidence/model/policy keys are rejected.
+    All results are the current typed Brain EngramOperationReceipt; the Router owns no ledger.
+    """
+    GetEngramConsolidationStatus: _aio.UnaryUnaryMultiCallable[
+        _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
+    ]  # type: ignore[assignment]
+    ExplainEngramConsolidation: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
 
 class RouterServiceServicer(metaclass=_abc_1.ABCMeta):
     """=====================================================
@@ -508,6 +530,30 @@ class RouterServiceServicer(metaclass=_abc_1.ABCMeta):
     ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
     @_abc_1.abstractmethod
     def PurgeFaultSpoolTerminalRecords(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
+    def RunEngramConsolidation(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Manual M11 Engram consolidation. Each payload uses a closed JSON contract:
+        Run: {operation_id, audience}; Status/Explain: {kind: "operation", operation_id, audience}.
+        Project and tenant audiences are explicit; legacy scope/evidence/model/policy keys are rejected.
+        All results are the current typed Brain EngramOperationReceipt; the Router owns no ledger.
+        """
+
+    @_abc_1.abstractmethod
+    def GetEngramConsolidationStatus(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
+    def ExplainEngramConsolidation(
         self,
         request: _contextunit_pb2.ContextUnit,
         context: _ServicerContext,

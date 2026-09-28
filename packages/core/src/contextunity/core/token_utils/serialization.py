@@ -7,9 +7,10 @@ from json import JSONDecodeError
 from typing import Protocol, runtime_checkable
 
 from contextunity.core.parsing import json_dumps, json_loads
-from contextunity.core.types import JsonValue, is_json_value
+from contextunity.core.types import JsonValue, is_json_dict, is_json_value
 from pydantic import ValidationError
 
+from ..engram_service_binding import EngramServiceBinding
 from ..logging import get_contextunit_logger
 from ..tokens import ContextToken, PlatformBound, ProjectBinding, ProjectBound
 from .contracts import TokenPayloadDict, TokenSessionDict, is_token_payload_dict
@@ -85,6 +86,12 @@ def token_from_payload_dict(data: TokenPayloadDict) -> ContextToken:
         provenance_raw = data.get("trail")
     if provenance_raw is None:
         provenance_raw = data.get("delegation_chain")
+    service_binding = None
+    if "service_binding" in data:
+        binding_payload = data.get("service_binding")
+        if not is_json_dict(binding_payload):
+            raise ValueError("Token service binding must be a JSON object")
+        service_binding = EngramServiceBinding.model_validate(binding_payload)
 
     return ContextToken(
         token_id=token_id,
@@ -98,6 +105,7 @@ def token_from_payload_dict(data: TokenPayloadDict) -> ContextToken:
         agent_id=data.get("agent_id"),
         user_namespace=data.get("user_namespace", "default"),
         provenance=_string_tuple(provenance_raw),
+        service_binding=service_binding,
     )
 
 
@@ -130,6 +138,11 @@ def serialize_token(
     }
     if token.project_binding is not None:
         data["project_binding"] = _project_binding_payload(token.project_binding)
+    if token.service_binding is not None:
+        binding_payload = token.service_binding.model_dump(mode="json")
+        if not is_json_dict(binding_payload):
+            raise ValueError("Token service binding did not serialize to a JSON object")
+        data["service_binding"] = binding_payload
     if token.allowed_tenants:
         data["allowed_tenants"] = list(token.allowed_tenants)
     if token.exp_unix is not None:

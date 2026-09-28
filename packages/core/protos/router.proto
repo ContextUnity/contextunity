@@ -143,4 +143,12 @@ service RouterService {
     rpc ReplayFaultSpool(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc DiscardFaultSpoolRecord(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
     rpc PurgeFaultSpoolTerminalRecords(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+
+    // Manual M11 Engram consolidation. Each payload uses a closed JSON contract:
+    // Run: {operation_id, audience}; Status/Explain: {kind: "operation", operation_id, audience}.
+    // Project and tenant audiences are explicit; legacy scope/evidence/model/policy keys are rejected.
+    // All results are the current typed Brain EngramOperationReceipt; the Router owns no ledger.
+    rpc RunEngramConsolidation(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc GetEngramConsolidationStatus(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
+    rpc ExplainEngramConsolidation(contextunity.core.ContextUnit) returns (contextunity.core.ContextUnit);
 }

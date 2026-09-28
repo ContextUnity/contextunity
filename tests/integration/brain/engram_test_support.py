@@ -110,6 +110,7 @@ class SourceCellFixture:
     """Public metadata for one real canonical source member."""
 
     source: KnowledgeSourceRef
+    source_id: UUID
     revision_id: UUID
     cell_id: UUID
     scope_path: str | None
@@ -260,6 +261,7 @@ async def source_cell(
     )
     return SourceCellFixture(
         source=source_ref,
+        source_id=source.source_id,
         revision_id=source.revision_id,
         cell_id=snapshot.members[0].manifest_cell_id,
         scope_path=scope_path,
@@ -296,6 +298,7 @@ async def advance_source_cell(store: BrainStorageProtocol, fixture: SourceCellFi
     )
     return SourceCellFixture(
         source=fixture.source,
+        source_id=source.source_id,
         revision_id=source.revision_id,
         cell_id=snapshot.members[0].manifest_cell_id,
         scope_path=fixture.scope_path,

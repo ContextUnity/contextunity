@@ -127,18 +127,32 @@ class VerifiedAuthContext:
         effective_permissions = tuple(sorted(token.effective_permissions))
         effective_tenants = token.allowed_tenants
 
-        # Auto-detect caller kind
-        if caller_kind is None:
+        # A service caller is an explicit signed token claim, never an override.
+        if token.user_id == "system" and token.service_binding is None:
+            raise PermissionError("Synthetic system identity requires a signed service binding")
+        kind: Literal["project", "service", "user", "admin"] = "service"
+        if token.service_binding is not None:
+            if caller_kind not in (None, "service"):
+                raise PermissionError("Signed service caller kind cannot be overridden")
+        elif caller_kind == "service":
+            raise PermissionError("Service caller requires a signed service binding")
+        # Auto-detect legacy caller kinds.
+        elif caller_kind is None:
             if token.has_permission("admin:all"):
-                kind: Literal["project", "service", "user", "admin"] = "admin"
+                kind = "admin"
             elif token.agent_id and token.agent_id.startswith("project:"):
                 kind = "project"
-            elif token.user_id and token.user_id == "system":
-                kind = "service"
             else:
                 kind = "user"
         else:
             kind = caller_kind
+
+        if (
+            token.service_binding is not None
+            and project_binding is not None
+            and project_binding != token.project_binding
+        ):
+            raise PermissionError("Service project binding cannot override signed token scope")
 
         binding = project_binding if project_binding is not None else token.project_binding
         project_id = binding.project_id if isinstance(binding, ProjectBound) else None

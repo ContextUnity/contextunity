@@ -19,6 +19,7 @@ def terminal_trace(
     agent_id: str = "inproc-trace-agent",
     session_id: str = "inproc-trace-session",
     graph_name: str = "inproc-trace",
+    project_id: str = "test-project",
 ) -> TerminalTraceWire:
     """Build one minimal valid v1 terminal trace for public Brain RPC tests."""
     terminal_reason: Literal[
@@ -40,9 +41,9 @@ def terminal_trace(
         "agent_id": agent_id,
         "session_id": session_id,
         "user_id": user_id,
-        "project_id": "test-project",
+        "project_id": project_id,
         "graph_name": graph_name,
-        "source_scope_path": terminal_project_scope_path(tenant_id=tenant_id, project_id="test-project"),
+        "source_scope_path": terminal_project_scope_path(tenant_id=tenant_id, project_id=project_id),
         "terminal_status": status,
         "terminal_reason": terminal_reason,
         "duration_ms": 1,

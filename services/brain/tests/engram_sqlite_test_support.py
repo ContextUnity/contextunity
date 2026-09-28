@@ -7,13 +7,6 @@ from dataclasses import dataclass
 from hashlib import sha256
 from uuid import UUID, uuid4
 
-from contextunity.core.consolidation import (
-    CONSOLIDATION_ACTIVITY_SLOTS,
-    ConsolidationActivityResult,
-    ConsolidationDraft,
-    ConsolidationJob,
-    ConsolidationWorkerResult,
-)
 from contextunity.core.engrams import (
     EngramCommand,
     EngramDebugCaseEvidenceRef,
@@ -318,47 +311,6 @@ def seed_full_union_owner_evidence(db: sqlite3.Connection) -> FullUnionOwnerEvid
     )
 
 
-def draft_ready_worker_result(job: ConsolidationJob) -> ConsolidationWorkerResult:
-    """Build one valid draft result against a Brain-issued immutable snapshot."""
-    snapshot = job.snapshot
-    assert snapshot is not None
-    activities = tuple(
-        ConsolidationActivityResult(
-            run_id=job.run_id,
-            tenant_id=job.tenant_id,
-            project_id=job.project_id,
-            plan_digest=job.plan_digest,
-            snapshot_id=snapshot.snapshot_id,
-            slot_id=slot,
-            payload_ref=uuid4(),
-            content_hash=sha256(output.encode("utf-8")).hexdigest(),
-            redacted_output=output,
-        )
-        for slot, output in zip(
-            CONSOLIDATION_ACTIVITY_SLOTS,
-            ("grouped", "supported", "draft markdown", "quality checked"),
-            strict=True,
-        )
-    )
-    draft = ConsolidationDraft(
-        run_id=job.run_id,
-        tenant_id=job.tenant_id,
-        project_id=job.project_id,
-        plan_digest=job.plan_digest,
-        snapshot_id=snapshot.snapshot_id,
-        markdown=activities[2].redacted_output,
-        activity_results=activities,
-        fan_in_refs=tuple(activity.fan_in_ref() for activity in activities),
-    )
-    return ConsolidationWorkerResult(
-        run_id=job.run_id,
-        plan_digest=job.plan_digest,
-        status="draft_ready",
-        reason="draft_compiled",
-        draft=draft,
-    )
-
-
 def engram_counts(
     store: SqliteBrainStore, *, tenant_id: str
 ) -> tuple[int, int, int, int, int, int]:
@@ -388,7 +340,6 @@ def engram_counts(
 
 __all__ = (
     "command",
-    "draft_ready_worker_result",
     "engram_counts",
     "FullUnionOwnerEvidence",
     "proposal",

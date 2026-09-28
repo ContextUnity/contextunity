@@ -95,7 +95,7 @@ def make_client(host: str, *permissions: str, user_id: str | None = None) -> Bra
         user_ctx={},
         permissions=permissions,
         ttl_s=60,
-        project_binding=ProjectBound("test-project"),
+        project_binding=ProjectBound("platform"),
         allowed_tenants=("tenant-a",),
         user_id=user_id,
         agent_id="handler-context-inproc",
@@ -134,6 +134,7 @@ async def test_trace_client_returns_only_requested_current_page(
                     user_id="user-a",
                     status="succeeded",
                     agent_id=agent_id,
+                    project_id="platform",
                 )
                 await client.finalize_execution_trace(terminal_trace=trace)
             page = await client.get_traces(tenant_id="tenant-a", user_id="user-a", limit=1)

@@ -23,11 +23,18 @@ from contextunity.brain.storage.postgres.store import base as store_base
 from psycopg import Connection, connect, errors, pq, sql
 
 _BRAIN_ROOT = Path(__file__).resolve().parents[4] / "services" / "brain"
-_BASELINE_REVISION = "0001_brain_v1_baseline"
-_RUN_LEDGER_REVISION = "0002_consolidation_run_ledger"
-_SNAPSHOT_REVISION = "0003_consolidation_evidence_snapshots"
-_DISPATCH_CLAIMS_REVISION = "0004_consolidation_dispatch_claims"
-_CURRENT_REVISION = "0005_canonical_execution_trace_v1"
+_CANONICAL_REVISION = "0001_brain_v1_canonical"
+_LEGACY_REVISIONS = (
+    "0001_brain_v1_baseline",
+    "0002_consolidation_run_ledger",
+    "0003_consolidation_evidence_snapshots",
+    "0004_consolidation_dispatch_claims",
+    "0005_canonical_execution_trace_v1",
+    "0006_engram_source_grants",
+    "0007_engram_typed_owners",
+    "0008_engram_operation_receipts",
+    "0009_retire_cu384_consolidation",
+)
 
 _LEDGER_SHAPE_MUTATIONS = (
     ("version_num type", "ALTER TABLE public.alembic_version ALTER COLUMN version_num TYPE text"),
@@ -272,24 +279,10 @@ def _assert_canonical_revision_tree() -> None:
     config = Config(str(_BRAIN_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(_BRAIN_ROOT / "migrations"))
     revisions = ScriptDirectory.from_config(config)
-    baseline = revisions.get_revision(_BASELINE_REVISION)
-    consolidation = revisions.get_revision(_RUN_LEDGER_REVISION)
-    snapshots = revisions.get_revision(_SNAPSHOT_REVISION)
-    dispatch_claims = revisions.get_revision(_DISPATCH_CLAIMS_REVISION)
-    cutover = revisions.get_revision(_CURRENT_REVISION)
-    assert revisions.get_current_head() == _CURRENT_REVISION
-    assert tuple(revision.revision for revision in revisions.walk_revisions()) == (
-        _CURRENT_REVISION,
-        _DISPATCH_CLAIMS_REVISION,
-        _SNAPSHOT_REVISION,
-        _RUN_LEDGER_REVISION,
-        _BASELINE_REVISION,
-    )
-    assert baseline is not None and baseline.down_revision is None
-    assert consolidation is not None and consolidation.down_revision == baseline.revision
-    assert snapshots is not None and snapshots.down_revision == consolidation.revision
-    assert dispatch_claims is not None and dispatch_claims.down_revision == snapshots.revision
-    assert cutover is not None and cutover.down_revision == dispatch_claims.revision
+    canonical = revisions.get_revision(_CANONICAL_REVISION)
+    assert revisions.get_current_head() == _CANONICAL_REVISION
+    assert tuple(revision.revision for revision in revisions.walk_revisions()) == (_CANONICAL_REVISION,)
+    assert canonical is not None and canonical.down_revision is None
 
 
 def _assert_execute_failure_without_partial_effect(
@@ -447,7 +440,7 @@ def test_alembic_clean_install_startup_and_catalog_mutation_matrix(brain_test_ds
             connection.execute("SET search_path TO brain, public")
             _assert_canonical_revision_tree()
             assert connection.execute("SELECT version_num FROM public.alembic_version").fetchone() == (
-                _CURRENT_REVISION,
+                _CANONICAL_REVISION,
             )
             indexes = {
                 row[0]
@@ -508,15 +501,13 @@ def test_alembic_clean_install_startup_and_catalog_mutation_matrix(brain_test_ds
 @pytest.mark.integration
 @pytest.mark.parametrize(
     "ledger_rows",
-    (
-        ("legacy_brain_release",),
-        (_BASELINE_REVISION, "legacy_brain_release"),
-    ),
+    tuple((revision,) for revision in _LEGACY_REVISIONS)
+    + (("legacy_brain_release",), (_CANONICAL_REVISION, "legacy_brain_release")),
 )
-def test_noncanonical_ledger_to_head_is_rejected_without_state_change(
+def test_legacy_or_malformed_ledger_is_rejected_without_state_change(
     brain_test_dsn: str, ledger_rows: tuple[str, ...]
 ) -> None:
-    """Unsupported or multi-row ledgers are rejected without guessed conversion."""
+    """Every historic or multi-row ledger is rejected before Brain DDL."""
     database = f"brain_v1_prior_{uuid4().hex}"
     admin_dsn = _database_dsn(brain_test_dsn, "postgres")
     database_dsn = _database_dsn(brain_test_dsn, database)
@@ -532,7 +523,7 @@ def test_noncanonical_ledger_to_head_is_rejected_without_state_change(
                 connection.execute("INSERT INTO public.alembic_version (version_num) VALUES (%s)", (revision,))
             result = _run_alembic_upgrade(database_dsn)
             assert result.returncode != 0
-            assert "empty ledger or one supported Brain revision" in result.stderr
+            assert "exact canonical Brain revision" in result.stderr
             assert connection.execute("SELECT value FROM brain.prior_schema_marker").fetchone() == ("preserve",)
             assert connection.execute(
                 "SELECT version_num FROM public.alembic_version ORDER BY version_num"
@@ -546,8 +537,8 @@ def test_noncanonical_ledger_to_head_is_rejected_without_state_change(
 
 @pytest.mark.integration_live
 @pytest.mark.integration
-def test_canonical_empty_ledger_installs_the_current_brain_head(brain_test_dsn: str) -> None:
-    """A present exact empty ledger installs the current Brain migration head."""
+def test_canonical_empty_ledger_installs_complete_brain_catalog(brain_test_dsn: str) -> None:
+    """An empty canonical ledger installs the frozen schema and RLS catalog."""
     database = f"brain_v1_empty_ledger_{uuid4().hex}"
     admin_dsn = _database_dsn(brain_test_dsn, "postgres")
     database_dsn = _database_dsn(brain_test_dsn, database)
@@ -560,10 +551,18 @@ def test_canonical_empty_ledger_installs_the_current_brain_head(brain_test_dsn: 
             result = _run_alembic_upgrade(database_dsn)
             assert result.returncode == 0, result.stderr
             assert connection.execute("SELECT version_num FROM public.alembic_version").fetchall() == [
-                (_CURRENT_REVISION,)
+                (_CANONICAL_REVISION,)
             ]
             assert _ledger_catalog_state(connection) == before_ledger
-            assert connection.execute("SELECT to_regclass('brain.execution_traces')").fetchone() != (None,)
+            _assert_canonical_revision_tree()
+            for relation in ("execution_traces", "engrams", "engram_operations"):
+                assert connection.execute("SELECT to_regclass(%s)", (f"brain.{relation}",)).fetchone() != (None,)
+            assert connection.execute("SELECT to_regclass('brain.consolidation_runs')").fetchone() == (None,)
+            assert connection.execute("SELECT to_regclass('brain.consolidation_evidence_snapshots')").fetchone() == (
+                None,
+            )
+            connection.execute("SET search_path TO brain, public")
+            _validate(connection)
     finally:
         with connect(admin_dsn, autocommit=True) as admin:
             _assert_no_disposable_database_sessions(admin, database)
@@ -572,50 +571,50 @@ def test_canonical_empty_ledger_installs_the_current_brain_head(brain_test_dsn: 
 
 @pytest.mark.integration_live
 @pytest.mark.integration
-def test_snapshot_predecessor_upgrades_to_dispatch_claim_head_without_rewriting_prior_shape(
-    brain_test_dsn: str,
-) -> None:
-    """The actual 0003 database gains only 0004's durable dispatch-claim delta."""
-    database = f"brain_v1_snapshot_predecessor_{uuid4().hex}"
+@pytest.mark.parametrize("schema_state", ("missing", "empty", "drifted"))
+def test_recorded_canonical_revision_requires_an_installed_catalog(brain_test_dsn: str, schema_state: str) -> None:
+    """A current root is accepted only when the target catalog already matches."""
+    database = f"brain_v1_recorded_root_{uuid4().hex}"
     admin_dsn = _database_dsn(brain_test_dsn, "postgres")
     database_dsn = _database_dsn(brain_test_dsn, database)
     with connect(admin_dsn, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
     try:
         with connect(database_dsn, autocommit=True) as connection:
-            predecessor = _run_alembic_upgrade(database_dsn, revision=_SNAPSHOT_REVISION)
-            assert predecessor.returncode == 0, predecessor.stderr
-            assert connection.execute("SELECT version_num FROM public.alembic_version").fetchall() == [
-                (_SNAPSHOT_REVISION,)
-            ]
-            prior_columns = {
-                row[0]
-                for row in connection.execute(
-                    "SELECT column_name FROM information_schema.columns "
-                    "WHERE table_schema = 'brain' AND table_name = 'consolidation_runs'"
-                ).fetchall()
-            }
-            assert {"dispatch_claim_id", "dispatch_claim_expires_at"}.isdisjoint(prior_columns)
-            assert connection.execute("SELECT to_regclass('brain.consolidation_evidence_snapshots')").fetchone() != (
-                None,
+            connection.execute("CREATE TABLE public.alembic_version (version_num VARCHAR(128) NOT NULL PRIMARY KEY)")
+            connection.execute(
+                "INSERT INTO public.alembic_version (version_num) VALUES (%s)",
+                (_CANONICAL_REVISION,),
             )
-
-            upgraded = _run_alembic_upgrade(database_dsn)
-            assert upgraded.returncode == 0, upgraded.stderr
+            if schema_state != "missing":
+                connection.execute("CREATE SCHEMA brain")
+            if schema_state == "drifted":
+                connection.execute("CREATE TABLE brain.prior_schema_marker (value text NOT NULL)")
+                connection.execute("INSERT INTO brain.prior_schema_marker VALUES ('preserve')")
+            ledger_before = _ledger_catalog_state(connection)
+            schema_before = connection.execute(
+                "SELECT n.nspname, c.relname, c.relkind::text "
+                "FROM pg_namespace AS n LEFT JOIN pg_class AS c ON c.relnamespace = n.oid "
+                "WHERE n.nspname = 'brain' ORDER BY c.relname"
+            ).fetchall()
+            result = _run_alembic_upgrade(database_dsn)
+            assert result.returncode != 0
+            expected_error = "complete v1 catalog" if schema_state == "drifted" else "already installed Brain schema"
+            assert expected_error in result.stderr
+            assert _ledger_catalog_state(connection) == ledger_before
             assert connection.execute("SELECT version_num FROM public.alembic_version").fetchall() == [
-                (_CURRENT_REVISION,)
+                (_CANONICAL_REVISION,)
             ]
-            current_columns = {
-                row[0]
-                for row in connection.execute(
-                    "SELECT column_name FROM information_schema.columns "
-                    "WHERE table_schema = 'brain' AND table_name = 'consolidation_runs'"
+            assert (
+                connection.execute(
+                    "SELECT n.nspname, c.relname, c.relkind::text "
+                    "FROM pg_namespace AS n LEFT JOIN pg_class AS c ON c.relnamespace = n.oid "
+                    "WHERE n.nspname = 'brain' ORDER BY c.relname"
                 ).fetchall()
-            }
-            assert current_columns == prior_columns | {"dispatch_claim_id", "dispatch_claim_expires_at"}
-            assert connection.execute(
-                "SELECT to_regclass('brain.idx_consolidation_runs_dispatch_claim')"
-            ).fetchone() != (None,)
+                == schema_before
+            )
+            if schema_state == "drifted":
+                assert connection.execute("SELECT value FROM brain.prior_schema_marker").fetchone() == ("preserve",)
     finally:
         with connect(admin_dsn, autocommit=True) as admin:
             _assert_no_disposable_database_sessions(admin, database)
@@ -624,7 +623,7 @@ def test_snapshot_predecessor_upgrades_to_dispatch_claim_head_without_rewriting_
 
 @pytest.mark.integration_live
 @pytest.mark.integration
-@pytest.mark.parametrize("ledger_rows", ((), (_BASELINE_REVISION,)))
+@pytest.mark.parametrize("ledger_rows", ((), (_CANONICAL_REVISION,)))
 @pytest.mark.parametrize("mutation, statement", _LEDGER_SHAPE_MUTATIONS)
 def test_malformed_ledger_is_rejected_without_any_migration_mutation(
     brain_test_dsn: str,
@@ -632,7 +631,7 @@ def test_malformed_ledger_is_rejected_without_any_migration_mutation(
     mutation: str,
     statement: str | None,
 ) -> None:
-    """Malformed empty and baseline ledgers fail before Brain schema mutation."""
+    """Malformed empty and canonical ledgers fail before Brain schema mutation."""
     database = f"brain_v1_bad_ledger_{uuid4().hex}"
     owner_role = f"brain_alembic_{uuid4().hex}"
     admin_dsn = _database_dsn(brain_test_dsn, "postgres")
@@ -664,9 +663,10 @@ def test_malformed_ledger_is_rejected_without_any_migration_mutation(
 
 @pytest.mark.integration_live
 @pytest.mark.integration
-def test_failed_baseline_migration_preserves_existing_state(brain_test_dsn: str) -> None:
-    """A baseline precondition failure leaves existing schema state and ledger rows untouched."""
-    database = f"brain_v1_failed_{uuid4().hex}"
+@pytest.mark.parametrize("ledger_present", (False, True))
+def test_empty_ledger_rejects_existing_brain_schema_before_mutation(brain_test_dsn: str, ledger_present: bool) -> None:
+    """No ledger or an empty ledger cannot be paired with pre-existing Brain objects."""
+    database = f"brain_v1_existing_{uuid4().hex}"
     admin_dsn = _database_dsn(brain_test_dsn, "postgres")
     database_dsn = _database_dsn(brain_test_dsn, database)
     with connect(admin_dsn, autocommit=True) as admin:
@@ -676,12 +676,103 @@ def test_failed_baseline_migration_preserves_existing_state(brain_test_dsn: str)
             connection.execute("CREATE SCHEMA brain")
             connection.execute("CREATE TABLE brain.prior_schema_marker (value text NOT NULL)")
             connection.execute("INSERT INTO brain.prior_schema_marker VALUES ('preserve')")
-            result = _run_alembic_upgrade(database_dsn, vector_dimension=1)
+            if ledger_present:
+                connection.execute(
+                    "CREATE TABLE public.alembic_version (version_num VARCHAR(128) NOT NULL PRIMARY KEY)"
+                )
+            before = connection.execute(
+                "SELECT c.relname, c.relkind::text FROM pg_class AS c "
+                "JOIN pg_namespace AS n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'brain' ORDER BY c.relname"
+            ).fetchall()
+            ledger_before = _ledger_catalog_state(connection) if ledger_present else None
+            result = _run_alembic_upgrade(database_dsn)
             assert result.returncode != 0
-            assert "PGVECTOR_DIM=768" in result.stderr
+            assert "empty Alembic ledger requires an empty target Brain schema" in result.stderr
             assert connection.execute("SELECT value FROM brain.prior_schema_marker").fetchone() == ("preserve",)
-            assert connection.execute("SELECT version_num FROM public.alembic_version").fetchall() == []
+            assert (
+                connection.execute(
+                    "SELECT c.relname, c.relkind::text FROM pg_class AS c "
+                    "JOIN pg_namespace AS n ON n.oid = c.relnamespace "
+                    "WHERE n.nspname = 'brain' ORDER BY c.relname"
+                ).fetchall()
+                == before
+            )
             assert connection.execute("SELECT to_regclass('brain.execution_traces')").fetchone() == (None,)
+            if ledger_present:
+                assert _ledger_catalog_state(connection) == ledger_before
+                assert connection.execute("SELECT version_num FROM public.alembic_version").fetchall() == []
+            else:
+                assert connection.execute("SELECT to_regclass('public.alembic_version')").fetchone() == (None,)
+    finally:
+        with connect(admin_dsn, autocommit=True) as admin:
+            _assert_no_disposable_database_sessions(admin, database)
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(database)))
+
+
+@pytest.mark.integration_live
+@pytest.mark.integration
+def test_wrong_dimension_install_rolls_back_ledger_and_schema_preparation(
+    brain_test_dsn: str,
+) -> None:
+    """A failed frozen-dimension check leaves no ledger or target schema behind."""
+    database = f"brain_v1_wrong_dimension_{uuid4().hex}"
+    admin_dsn = _database_dsn(brain_test_dsn, "postgres")
+    database_dsn = _database_dsn(brain_test_dsn, database)
+    with connect(admin_dsn, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
+    try:
+        result = _run_alembic_upgrade(database_dsn, vector_dimension=1)
+        assert result.returncode != 0
+        assert "PGVECTOR_DIM=768" in result.stderr
+        with connect(database_dsn, autocommit=True) as connection:
+            assert connection.execute("SELECT to_regclass('public.alembic_version')").fetchone() == (None,)
+            assert connection.execute(
+                "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'brain')"
+            ).fetchone() == (False,)
+    finally:
+        with connect(admin_dsn, autocommit=True) as admin:
+            _assert_no_disposable_database_sessions(admin, database)
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(database)))
+
+
+@pytest.mark.integration_live
+@pytest.mark.integration
+def test_mid_migration_ddl_failure_rolls_back_ledger_and_target_schema(
+    brain_test_dsn: str,
+) -> None:
+    """A late frozen-DDL failure rolls back the version ledger and schema creation."""
+    database = f"brain_v1_mid_ddl_failure_{uuid4().hex}"
+    admin_dsn = _database_dsn(brain_test_dsn, "postgres")
+    database_dsn = _database_dsn(brain_test_dsn, database)
+    with connect(admin_dsn, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
+    try:
+        with connect(database_dsn, autocommit=True) as connection:
+            connection.execute(
+                "CREATE FUNCTION public.fail_brain_cells_ddl() RETURNS event_trigger "
+                "LANGUAGE plpgsql AS $$ "
+                "DECLARE command record; BEGIN "
+                "FOR command IN SELECT * FROM pg_event_trigger_ddl_commands() LOOP "
+                "IF command.command_tag = 'CREATE TABLE' "
+                "AND command.schema_name = 'brain' "
+                "AND command.object_identity = 'brain.cells' THEN "
+                "RAISE EXCEPTION 'injected canonical Brain DDL failure'; "
+                "END IF; END LOOP; END $$"
+            )
+            connection.execute(
+                "CREATE EVENT TRIGGER fail_brain_cells_ddl "
+                "ON ddl_command_end EXECUTE FUNCTION public.fail_brain_cells_ddl()"
+            )
+
+        result = _run_alembic_upgrade(database_dsn)
+        assert result.returncode != 0
+        assert "injected canonical Brain DDL failure" in result.stderr
+        with connect(database_dsn, autocommit=True) as connection:
+            assert connection.execute("SELECT to_regclass('public.alembic_version')").fetchone() == (None,)
+            assert connection.execute(
+                "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'brain')"
+            ).fetchone() == (False,)
     finally:
         with connect(admin_dsn, autocommit=True) as admin:
             _assert_no_disposable_database_sessions(admin, database)

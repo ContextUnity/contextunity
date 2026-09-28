@@ -13,6 +13,7 @@ class TokenPayloadDict(TypedDict, total=False):
 
     token_id: str
     project_binding: JsonDict
+    service_binding: JsonDict
     permissions: list[str]
     allowed_tenants: list[str]
     exp_unix: float

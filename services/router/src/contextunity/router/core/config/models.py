@@ -18,6 +18,7 @@ from contextunity.router.core.config.auto_extract import (
 from contextunity.router.core.config.auto_extract import (
     AutoExtractUserMessageSettings as AutoExtractUserMessageSettings,
 )
+from contextunity.router.core.config.engram_consolidation import EngramConsolidationSettings
 from contextunity.router.core.config.fault_spool import FaultSpoolConfig
 
 ModelSelectionStrategy = Literal["fallback", "parallel", "cost-priority"]
@@ -234,6 +235,9 @@ class MemoryConfig(BaseModel):
     udb: UdbProducerSettings = Field(default_factory=UdbProducerSettings)
     auto_extract: AutoExtractSettings = Field(default_factory=AutoExtractSettings)
     brain_reads: BrainReadsSettings = Field(default_factory=BrainReadsSettings)
+    engram_consolidation: EngramConsolidationSettings = Field(
+        default_factory=EngramConsolidationSettings
+    )
 
     @model_validator(mode="before")
     @classmethod

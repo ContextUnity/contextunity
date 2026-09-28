@@ -12,6 +12,7 @@ from ._schema_catalog_validation import (
     _durable_catalog,
     _vector_catalog_is_canonical,
     sqlite_v1_pre_trace_catalog_is_canonical,
+    sqlite_v1_pre_trace_without_retirement_catalog_is_canonical,
 )
 from ._schema_ddl import build_core_ddl
 from ._schema_graph_enrichment import EXECUTION_TRACES_V1_STATEMENT, graph_enrichment_statements
@@ -67,7 +68,10 @@ _TRACE_COLUMNS = (
 
 def upgrade_execution_trace_v1_catalog(db: sqlite3.Connection, *, vector_dim: int) -> None:
     """Replace the exact predecessor trace table inside its schema transaction."""
-    if not sqlite_v1_pre_trace_catalog_is_canonical(db, vector_dim=vector_dim):
+    if not (
+        sqlite_v1_pre_trace_catalog_is_canonical(db, vector_dim=vector_dim)
+        or sqlite_v1_pre_trace_without_retirement_catalog_is_canonical(db, vector_dim=vector_dim)
+    ):
         return
     if not db.in_transaction or db.execute("PRAGMA foreign_keys").fetchone()[0] != 0:
         raise sqlite3.IntegrityError("execution trace upgrade requires the schema transaction")
@@ -100,4 +104,29 @@ def upgrade_execution_trace_v1_catalog(db: sqlite3.Connection, *, vector_dim: in
             db.execute(statement)
 
 
-__all__ = ("upgrade_canonical_source_catalog", "upgrade_execution_trace_v1_catalog")
+def drop_retired_consolidation_catalog(
+    db: sqlite3.Connection,
+    *,
+    recognized_legacy_catalog: bool,
+) -> None:
+    """Drop retired run tables only after an exact predecessor catalog was recognized."""
+    if not recognized_legacy_catalog:
+        return
+    if not db.in_transaction or db.execute("PRAGMA foreign_keys").fetchone()[0] != 0:
+        raise sqlite3.IntegrityError("Brain catalog retirement requires the schema transaction")
+    marker = db.execute(
+        "SELECT value FROM schema_meta WHERE key='brain_schema_baseline'"
+    ).fetchone()
+    if marker is None or marker[0] != "v1":
+        raise sqlite3.IntegrityError("SQLite Brain schema requires the v1 baseline")
+    db.execute("DROP TRIGGER IF EXISTS consolidation_evidence_snapshots_no_update")
+    db.execute("DROP TRIGGER IF EXISTS consolidation_evidence_snapshots_no_delete")
+    db.execute("DROP TABLE IF EXISTS consolidation_evidence_snapshots")
+    db.execute("DROP TABLE IF EXISTS consolidation_runs")
+
+
+__all__ = (
+    "drop_retired_consolidation_catalog",
+    "upgrade_canonical_source_catalog",
+    "upgrade_execution_trace_v1_catalog",
+)

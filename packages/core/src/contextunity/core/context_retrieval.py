@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import UUID
 
+from contextunity.core.engram_audience import EngramAudience
 from contextunity.core.engram_view import ENGRAM_VIEW_MAX_LINES, EngramViewLine
 from contextunity.core.sdk.types import (
     GraphFirstRetrievalExplanationWire,
@@ -53,6 +54,7 @@ class RetrieveContextRequest(StrictPayloadModel):
     query_text: _QueryText
     scope: SearchScope
     budget: RetrieveContextBudget
+    audience: EngramAudience | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -158,11 +160,14 @@ def encode_retrieve_context_request(request: RetrieveContextRequest) -> ContextU
         scope["path"] = request.scope.path
     if request.scope.max_depth is not None:
         scope["max_depth"] = request.scope.max_depth
-    return {
+    payload: ContextUnitPayload = {
         "query_text": request.query_text,
         "scope": scope,
         "budget": request.budget.model_dump(mode="json"),
     }
+    if request.audience is not None:
+        payload["audience"] = request.audience.model_dump(mode="json")
+    return payload
 
 
 def _normalize_struct_integer(value: JsonValue) -> JsonValue:

@@ -240,7 +240,7 @@ class CellEdgeBatchResult(StrictPayloadModel):
 class CellGraphNode(StrictPayloadModel):
     cell_id: UUID
     cell_kind: CellKind
-    scope_path: ScopePath
+    scope_path: ScopePath | None
     source_type: SourceType
     visibility: CellVisibility
     display_label: str | None = Field(default=None, max_length=256)

@@ -9,6 +9,15 @@ from uuid import UUID
 from pydantic import ConfigDict, Field, StrictInt, model_validator
 
 from .cell_edges import CellEdgeProjection
+from .engram_view_requests import (
+    ENGRAM_VIEW_MAX_CELLS,
+    EngramViewRequest,
+    ExpandEngramViewRequest,
+    FocusEngramViewRequest,
+    GetEngramViewCellsRequest,
+    decode_engram_view_request,
+    encode_engram_view_request,
+)
 from .engram_view_sections import (
     ENGRAM_VIEW_MAX_SECTION_BYTES,
     EngramViewEvidenceCell,
@@ -21,13 +30,12 @@ from .engrams import CellEdgeRevisionRef, EngramEvidenceRef, EngramEvidenceUuidR
 from .narrowing import as_json_dict_list
 from .parsing import json_dumps
 from .sdk.types import StrictPayloadModel
-from .search_cells import CellKind, CellVisibility, ScopePath, SearchScope, SourceType
+from .search_cells import CellKind, CellVisibility, ScopePath, SourceType
 from .types import ContextUnitPayload, JsonDict, is_object_dict
 
 ENGRAM_VIEW_MAX_LINES = 256
 ENGRAM_VIEW_MAX_SECTIONS = 16
 ENGRAM_VIEW_MAX_REFERENCES = 128
-ENGRAM_VIEW_MAX_CELLS = 128
 EngramViewStatus: TypeAlias = Literal["generated", "fidelity_failed", "fallback_used", "regenerated"]
 EngramViewPinState: TypeAlias = Literal["pin_set", "pin_degraded", "pin_stale", "pin_refreshed"]
 EngramViewCodecDecision: TypeAlias = Literal["json"]
@@ -210,36 +218,6 @@ class EngramViewIndex(StrictPayloadModel):
         return None
 
 
-class EngramViewRequest(StrictPayloadModel):
-    """Required authorization and freshness pins for all view reads."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    engram_id: UUID
-    scope: SearchScope
-    expected_revision: StrictInt = Field(ge=1)
-    expected_source_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    expected_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-
-
-class FocusEngramViewRequest(EngramViewRequest):
-    """One bounded addressable line selector."""
-
-    line_id: str = Field(min_length=1, max_length=128)
-
-
-class ExpandEngramViewRequest(EngramViewRequest):
-    """One closed evidence-reference selector."""
-
-    reference: EngramEvidenceRef
-
-
-class GetEngramViewCellsRequest(EngramViewRequest):
-    """A bounded set of declared BrainCell identifiers."""
-
-    cell_ids: tuple[UUID, ...] = Field(min_length=1, max_length=ENGRAM_VIEW_MAX_CELLS)
-
-
 class EngramViewResponse(StrictPayloadModel):
     """Valid view response; unavailable views are represented only by absence."""
 
@@ -290,16 +268,6 @@ EngramGetResponse: TypeAlias = Annotated[
     EngramViewResponse | EngramMarkdownResponse,
     Field(discriminator="kind"),
 ]
-
-
-def encode_engram_view_request(request: EngramViewRequest) -> ContextUnitPayload:
-    """Encode the common pinned read contract at the SDK boundary."""
-    return request.model_dump(mode="json")
-
-
-def decode_engram_view_request(payload: ContextUnitPayload) -> EngramViewRequest:
-    """Decode a strict common pinned read contract."""
-    return EngramViewRequest.model_validate(payload)
 
 
 def encode_engram_view_response(response: EngramViewResponse) -> ContextUnitPayload:

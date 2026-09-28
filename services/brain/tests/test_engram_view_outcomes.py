@@ -3,19 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from contextunity.core.engram_view import (
-    EngramViewEvidenceCellEdge,
     EngramViewIndex,
     EngramViewRequest,
 )
-from contextunity.core.engrams import EngramRecord
 from services.brain.tests.engram_sqlite_test_support import command, source_managed_cell
 
 import contextunity.brain.engrams.curation_commit as curation_commit_module
-from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.curator import EngramCurator, EngramPolicySettings
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
 from contextunity.brain.engrams.view import EngramViewPolicySettings
@@ -224,12 +221,6 @@ async def _raise_reporter_fault(*_: object, **__: object) -> None:
     raise RuntimeError("reporter fault")
 
 
-async def _raise_edge_materialization_fault(
-    **_: object,
-) -> tuple[EngramViewEvidenceCellEdge, ...]:
-    raise BrainValidationError("view edge materialization fault")
-
-
 @pytest.mark.asyncio
 async def test_brain_private_outcome_retains_committed_record_after_projection_fault(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engram_subject: EngramVerifiedSubject
@@ -346,99 +337,6 @@ async def test_actionable_projection_fault_is_ledgered_and_reported_without_cano
     assert tuple(row["fault_code"] for row in occurrences) == (
         "brain.engram.projection.generation_failure",
     )
-
-
-@pytest.mark.asyncio
-async def test_consolidation_projection_fault_reports_one_run_bound_case_without_curation_duplicate(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engram_subject: EngramVerifiedSubject
-) -> None:
-    """A run-bound projection failure preserves its committed Engram and one redacted UDB case."""
-    store = SqliteBrainStore(str(tmp_path / "consolidation-fault.sqlite3"))
-    reporter = BrainUdbReporter(application=UdbApplication(storage=store, enabled=True))
-    monkeypatch.setattr(curation_commit_module, "generate_engram_view", _raise_generation_fault)
-    run_id = UUID("019d4929-0ef1-7e00-9234-000000000001")
-
-    outcome = await _curator(store, reporter=reporter).curate_engram_candidate_with_outcome(
-        subject=engram_subject,
-        tenant_id="tenant-a",
-        user_id="user-a",
-        project_id="project-a",
-        command=command(cell_id=source_managed_cell(store), operation_id=uuid4()),
-        consolidation_fault_context=curation_commit_module.ConsolidationFaultContext(run_id=run_id),
-    )
-
-    assert isinstance(outcome.projection_error, RuntimeError)
-    assert outcome.consolidation_case_id is not None
-    with store.get_sqlite_connection() as db:
-        occurrences = db.execute(
-            "SELECT producer_id, fault_code, comparison_key FROM debug_case_occurrences"
-        ).fetchall()
-    assert len(occurrences) == 1
-    occurrence = occurrences[0]
-    assert occurrence["producer_id"] == "brain:consolidation"
-    assert occurrence["fault_code"] == "brain.consolidation.projection_failure"
-    assert str(run_id) not in occurrence["comparison_key"]
-
-
-@pytest.mark.asyncio
-async def test_consolidation_combined_projection_fault_preserves_outcome_and_linked_case(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engram_subject: EngramVerifiedSubject
-) -> None:
-    """The private outcome preserves an unpersisted View fault for the run consumer."""
-    store = SqliteBrainStore(str(tmp_path / "combined-consolidation-fault.sqlite3"))
-    reporter = BrainUdbReporter(application=UdbApplication(storage=store, enabled=True))
-
-    async def fail_outcome_write(**_: object) -> None:
-        raise RuntimeError("outcome persistence fault")
-
-    monkeypatch.setattr(
-        store,
-        "materialize_engram_view_edge_rows",
-        _raise_edge_materialization_fault,
-    )
-    monkeypatch.setattr(store, "put_engram_view_generation_outcome", fail_outcome_write)
-    run_id = UUID("019d4929-0ef1-7e00-9234-000000000002")
-
-    outcome = await _curator(store, reporter=reporter).curate_engram_candidate_with_outcome(
-        subject=engram_subject,
-        tenant_id="tenant-a",
-        user_id="user-a",
-        project_id="project-a",
-        command=command(cell_id=source_managed_cell(store), operation_id=uuid4()),
-        consolidation_fault_context=curation_commit_module.ConsolidationFaultContext(run_id=run_id),
-    )
-
-    assert outcome.projection is None
-    assert isinstance(outcome.projection_error, BrainValidationError)
-    assert outcome.consolidation_case_id is not None
-    with pytest.raises(BrainValidationError, match="view edge materialization fault"):
-        outcome.unwrap_public_record()
-    with store.get_sqlite_connection() as db:
-        record = db.execute(
-            "SELECT engram_id FROM engram_revisions WHERE engram_id = ?",
-            (str(outcome.record.engram_id),),
-        ).fetchone()
-        occurrences = db.execute(
-            "SELECT case_id, producer_id, fault_code FROM debug_case_occurrences"
-        ).fetchall()
-    assert record is not None
-    assert len(occurrences) == 1
-    occurrence = occurrences[0]
-    assert outcome.consolidation_case_id == UUID(occurrence["case_id"])
-    assert (occurrence["producer_id"], occurrence["fault_code"]) == (
-        "brain:consolidation",
-        "brain.consolidation.projection_failure",
-    )
-
-    public_store = SqliteBrainStore(str(tmp_path / "public-record.sqlite3"))
-    public_record = await _curator(public_store).curate_engram_candidate(
-        subject=engram_subject,
-        tenant_id="tenant-a",
-        user_id="user-a",
-        project_id="project-a",
-        command=command(cell_id=source_managed_cell(public_store), operation_id=uuid4()),
-    )
-    assert isinstance(public_record, EngramRecord)
 
 
 @pytest.mark.parametrize(

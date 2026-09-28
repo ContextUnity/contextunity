@@ -42,6 +42,32 @@ def test_router_default_llm_is_luna_without_an_explicit_override() -> None:
     assert ModelsConfig().default_llm == "openai/gpt-5.6-luna"
 
 
+def test_engram_model_inherits_router_default_unless_overridden() -> None:
+    """The selected Engram model follows the same C0 default as Router."""
+    config = RouterConfig.model_validate(
+        {
+            "models": {"default_llm": "openai/default-model"},
+            "memory": {"engram_consolidation": {"enabled": True}},
+        }
+    )
+    settings = config.memory.engram_consolidation
+    assert settings.model_id is None
+    assert settings.effective_model_id(config.models.default_llm) == "openai/default-model"
+
+    overridden = RouterConfig.model_validate(
+        {
+            "models": {"default_llm": "openai/default-model"},
+            "memory": {
+                "engram_consolidation": {"enabled": True, "model_id": "openai/engram-model"}
+            },
+        }
+    )
+    assert (
+        overridden.memory.engram_consolidation.effective_model_id(overridden.models.default_llm)
+        == "openai/engram-model"
+    )
+
+
 def test_router_brain_grpc_url_is_canonical(monkeypatch: pytest.MonkeyPatch) -> None:
     """CU_BRAIN_GRPC_URL sets Router's inherited shared brain endpoint."""
 

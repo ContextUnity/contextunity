@@ -22,12 +22,12 @@ from contextunity.core.search_cells import SearchScope
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.curation_commit import (
-    ConsolidationFaultContext,
     CuratedEngramCommitter,
     CuratedEngramOutcome,
     EngramPolicySettings,
 )
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.owner import EngramOperationCommit, EngramOwner
 from contextunity.brain.engrams.view import EngramViewPolicySettings, is_servable_engram_view
 from contextunity.brain.storage.protocols.engrams import (
     EngramStorageProtocol,
@@ -94,7 +94,6 @@ class EngramCurator:
         user_id: str,
         project_id: str,
         command: EngramCommand,
-        consolidation_fault_context: ConsolidationFaultContext | None = None,
     ) -> CuratedEngramOutcome:
         """Curate one candidate and retain its projection result for Brain-only callers.
 
@@ -104,7 +103,6 @@ class EngramCurator:
             user_id: Authorized subject row key.
             project_id: Exact project row key required for curation.
             command: Immutable canonical Engram candidate and operation digest input.
-            consolidation_fault_context: Private run identity used only for a consolidation projection fault.
 
         Returns:
             CuratedEngramOutcome: Committed Engram plus its exact projection result.
@@ -119,7 +117,47 @@ class EngramCurator:
             user_id=user_id,
             project_id=project_id,
             command=command,
-            consolidation_fault_context=consolidation_fault_context,
+        )
+
+    async def curate_owned_engram_candidate_with_outcome(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        command: EngramCommand,
+        operation_commit: EngramOperationCommit,
+    ) -> CuratedEngramOutcome:
+        """Commit a service-owned candidate through the canonical policy path."""
+        return await self._candidate_committer.curate_owned(
+            subject=subject,
+            owner=owner,
+            command=command,
+            operation_commit=operation_commit,
+        )
+
+    async def get_owned_engram(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        engram_id: str,
+        scope: SearchScope | None = None,
+    ) -> EngramRecord | None:
+        """Read one current service Engram by its exact Project/Tenant owner."""
+        if owner.kind == "user":
+            raise SecurityError("service Engram reads require a project or tenant owner")
+        subject.assert_owner(
+            tenant_id=owner.tenant_id,
+            user_id=None,
+            project_id=owner.project_id,
+        )
+        if not self._settings.enabled:
+            raise BrainValidationError("Engram curation is disabled by operator policy")
+        return await self._storage.get_owned_engram(
+            subject=subject,
+            owner=owner,
+            engram_id=engram_id,
+            scope=scope,
         )
 
     async def propose_engram(
@@ -322,5 +360,28 @@ class EngramCurator:
             tenant_id=tenant_id,
             user_id=user_id,
             project_id=project_id,
+            request=request,
+        )
+
+    async def resolve_owned_engrams_by_evidence_refs(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        request: ResolveEngramsByEvidenceRefsRequest,
+    ) -> ResolveEngramsByEvidenceRefsResult:
+        """Resolve current canonical matches within one exact service owner."""
+        if owner.kind == "user":
+            raise SecurityError("service Engram resolution requires a project or tenant owner")
+        subject.assert_owner(
+            tenant_id=owner.tenant_id,
+            user_id=None,
+            project_id=owner.project_id,
+        )
+        if not self._settings.enabled:
+            raise BrainValidationError("Engram curation is disabled by operator policy")
+        return await self._storage.resolve_owned_engrams_by_evidence_refs(
+            subject=subject,
+            owner=owner,
             request=request,
         )

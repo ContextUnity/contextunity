@@ -16,6 +16,7 @@ from contextunity.core.engram_resolution import (
 
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.owner import EngramOwner
 from contextunity.brain.engrams.provenance import scope_allows_scope_path
 
 from .helpers import PgConnection, fetch_all_normalized
@@ -95,6 +96,63 @@ class EngramResolutionMixin:
     ) -> ResolveEngramsByEvidenceRefsResult:
         """Return only current active matches under the transaction's RLS tenant binding."""
         subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
+        return await self._resolve_for_owner(
+            subject=subject,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            project_id=project_id,
+            owner=None,
+            request=request,
+        )
+
+    async def resolve_owned_engrams_by_evidence_refs(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        request: ResolveEngramsByEvidenceRefsRequest,
+    ) -> ResolveEngramsByEvidenceRefsResult:
+        """Resolve active service Engrams by their exact typed owner, independent of audit project."""
+        if owner.kind == "user":
+            raise BrainValidationError(
+                "service Engram resolution requires a project or tenant owner"
+            )
+        if request.audience is not None:
+            try:
+                requested_owner = EngramOwner.from_audience(
+                    request.audience,
+                    producer_project_id=owner.project_id,
+                )
+            except ValueError as exc:
+                raise BrainValidationError(
+                    "Engram resolver audience does not match its owner"
+                ) from exc
+            if requested_owner != owner:
+                raise BrainValidationError("Engram resolver audience does not match its owner")
+        subject.assert_owner(
+            tenant_id=owner.tenant_id,
+            user_id=None,
+            project_id=owner.project_id,
+        )
+        return await self._resolve_for_owner(
+            subject=subject,
+            tenant_id=owner.tenant_id,
+            user_id=None,
+            project_id=owner.project_id,
+            owner=owner,
+            request=request,
+        )
+
+    async def _resolve_for_owner(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        tenant_id: str,
+        user_id: str | None,
+        project_id: str,
+        owner: EngramOwner | None,
+        request: ResolveEngramsByEvidenceRefsRequest,
+    ) -> ResolveEngramsByEvidenceRefsResult:
         cell_refs = {
             str(reference.id): (index, reference)
             for index, reference in enumerate(request.evidence_refs)
@@ -116,6 +174,7 @@ class EngramResolutionMixin:
                 tenant_id=tenant_id,
                 user_id=user_id,
                 project_id=project_id,
+                owner=owner,
                 cell_ids=tuple(cell_refs),
                 limit=row_limit,
             )
@@ -124,6 +183,7 @@ class EngramResolutionMixin:
                 tenant_id=tenant_id,
                 user_id=user_id,
                 project_id=project_id,
+                owner=owner,
                 edge_ids=tuple({key[0] for key in edge_refs}),
                 limit=row_limit,
             )
@@ -182,13 +242,29 @@ class EngramResolutionMixin:
         conn: PgConnection,
         *,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None,
         project_id: str,
+        owner: EngramOwner | None,
         cell_ids: tuple[str, ...],
         limit: int,
     ) -> list[dict[str, object]]:
         if not cell_ids:
             return []
+        owner_filter = (
+            "AND e.owner_user_id = %(user_id)s"
+            if owner is None
+            else "AND e.owner_kind = %(owner_kind)s AND e.owner_id = %(owner_id)s"
+        )
+        project_filter = "AND d.project_id = %(project_id)s" if owner is None else ""
+        parameters: dict[str, object] = {
+            "tenant_id": tenant_id,
+            "ids": list(cell_ids),
+            "limit": limit,
+        }
+        if owner is None:
+            parameters.update({"user_id": user_id, "project_id": project_id})
+        else:
+            parameters.update({"owner_kind": owner.kind, "owner_id": owner.id})
         return await fetch_all_normalized(
             conn,
             f"""
@@ -207,9 +283,9 @@ class EngramResolutionMixin:
             JOIN cell_source_revision_cells AS m ON m.tenant_id = s.tenant_id AND m.source_id = s.source_id
               AND m.revision_id = s.current_revision_id AND m.cell_id::text = c.id::text
               AND m.record_key = c.source_record_key AND m.content_hash = c.content_hash
-            WHERE d.tenant_id = %(tenant_id)s AND d.project_id = %(project_id)s
+            WHERE d.tenant_id = %(tenant_id)s {project_filter}
               AND d.dependency_kind = 'brain_cell' AND d.dependency_id = ANY(%(ids)s)
-              AND e.owner_user_id = %(user_id)s AND e.lifecycle = 'active' AND e.eligibility = 'provisional'
+              {owner_filter} AND e.lifecycle = 'active' AND e.eligibility = 'provisional'
               AND r.lifecycle = 'active' AND r.eligibility = 'provisional' AND s.state = 'active'
               AND c.source_revision_id = s.current_revision_id AND d.source_id = s.source_id::text
               AND d.source_revision_id = c.source_revision_id::text
@@ -217,13 +293,7 @@ class EngramResolutionMixin:
               {_ENGRAM_DEPENDENCIES_CURRENT_SQL}
             ORDER BY d.dependency_id, e.engram_id LIMIT %(limit)s
             """,
-            {
-                "tenant_id": tenant_id,
-                "project_id": project_id,
-                "user_id": user_id,
-                "ids": list(cell_ids),
-                "limit": limit,
-            },
+            parameters,
         )
 
     async def _edge_rows(
@@ -231,13 +301,29 @@ class EngramResolutionMixin:
         conn: PgConnection,
         *,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None,
         project_id: str,
+        owner: EngramOwner | None,
         edge_ids: tuple[str, ...],
         limit: int,
     ) -> list[dict[str, object]]:
         if not edge_ids:
             return []
+        owner_filter = (
+            "AND e.owner_user_id = %(user_id)s"
+            if owner is None
+            else "AND e.owner_kind = %(owner_kind)s AND e.owner_id = %(owner_id)s"
+        )
+        project_filter = "AND d.project_id = %(project_id)s" if owner is None else ""
+        parameters: dict[str, object] = {
+            "tenant_id": tenant_id,
+            "ids": list(edge_ids),
+            "limit": limit,
+        }
+        if owner is None:
+            parameters.update({"user_id": user_id, "project_id": project_id})
+        else:
+            parameters.update({"owner_kind": owner.kind, "owner_id": owner.id})
         return await fetch_all_normalized(
             conn,
             f"""
@@ -252,22 +338,16 @@ class EngramResolutionMixin:
             JOIN cell_edges AS edge ON edge.tenant_id = d.tenant_id AND edge.edge_id::text = d.dependency_id
             JOIN cell_edge_revisions AS er ON er.tenant_id = edge.tenant_id AND er.edge_id = edge.edge_id
               AND er.revision_id = edge.current_revision_id
-            WHERE d.tenant_id = %(tenant_id)s AND d.project_id = %(project_id)s
+            WHERE d.tenant_id = %(tenant_id)s {project_filter}
               AND d.dependency_kind = 'cell_edge_revision' AND d.dependency_id = ANY(%(ids)s)
-              AND e.owner_user_id = %(user_id)s AND e.lifecycle = 'active' AND e.eligibility = 'provisional'
+              {owner_filter} AND e.lifecycle = 'active' AND e.eligibility = 'provisional'
               AND r.lifecycle = 'active' AND r.eligibility = 'provisional'
               AND d.edge_revision_id = er.revision_id::text AND d.content_hash = er.content_hash
               AND d.source_cell_id = er.source_cell_id::text AND d.target_cell_id = er.target_cell_id::text
               {_ENGRAM_DEPENDENCIES_CURRENT_SQL}
             ORDER BY d.dependency_id, e.engram_id LIMIT %(limit)s
             """,
-            {
-                "tenant_id": tenant_id,
-                "project_id": project_id,
-                "user_id": user_id,
-                "ids": list(edge_ids),
-                "limit": limit,
-            },
+            parameters,
         )
 
 

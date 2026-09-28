@@ -137,8 +137,16 @@ class EngramProposalsMixin(EngramsMixin, ABC):
             lifecycle = EngramMaterializationState.DRAFT
             governance = EngramGovernanceState.REVIEW_REQUIRED
             _ = await conn.execute(
-                "INSERT INTO engrams (engram_id, tenant_id, owner_user_id, project_id, current_revision, lifecycle, eligibility) VALUES (%s, %s, %s, %s, 1, %s, %s)",
-                (engram_id, tenant_id, user_id, project_id, lifecycle.value, governance.value),
+                "INSERT INTO engrams (engram_id, tenant_id, owner_kind, owner_id, owner_user_id, project_id, current_revision, lifecycle, eligibility) VALUES (%s, %s, 'user', %s, %s, %s, 1, %s, %s)",
+                (
+                    engram_id,
+                    tenant_id,
+                    user_id,
+                    user_id,
+                    project_id,
+                    lifecycle.value,
+                    governance.value,
+                ),
             )
             _ = await conn.execute(
                 "INSERT INTO engram_revisions (engram_id, revision, tenant_id, kind, markdown, content_hash, source_hash, lifecycle, eligibility, submitted_confidence, confidence, cap_policy_version, scope_path, visibility, source_visibility, redaction_status, source_type, reviewer_state, cache_key, cache_scope_mode, cache_scope_path, cache_stability, provenance) VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::ltree, %s, %s, %s, %s, %s, %s, %s, %s::ltree, %s, %s)",

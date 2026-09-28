@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import EngramResolvedDependencies
 from contextunity.brain.engrams.edge_evidence import EngramVerifiedSubject, postgres_dependencies
+from contextunity.brain.engrams.owner import EngramOperationCommit, EngramOwner
 from contextunity.brain.engrams.provenance import replacement_is_nonexpanding
 
 from ._cell_edges_common import (
@@ -38,7 +39,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
         conn: PgConnection,
         *,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None,
         subject: EngramVerifiedSubject,
         record: EngramRecord,
     ) -> EngramResolvedDependencies:
@@ -94,38 +95,125 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
         )
         return rows[0] if len(rows) == 1 else None
 
+    async def _authorized_owned_row(
+        self, conn: PgConnection, *, owner: EngramOwner, engram_id: str
+    ) -> dict[str, object] | None:
+        """Read one active/provisional revision for an exact typed canonical owner."""
+        if owner.kind == "user":
+            raise BrainValidationError("service Engram reads require a project or tenant owner")
+        rows = await fetch_all_normalized(
+            conn,
+            """SELECT revision.* FROM engrams AS engram
+               JOIN engram_revisions AS revision
+                 ON revision.engram_id = engram.engram_id AND revision.revision = engram.current_revision
+               WHERE engram.tenant_id = %(tenant_id)s AND engram.engram_id::text = %(engram_id)s
+                 AND engram.owner_kind = %(owner_kind)s AND engram.owner_id = %(owner_id)s
+                 AND engram.lifecycle = 'active' AND engram.eligibility = 'provisional'""",
+            {
+                "tenant_id": owner.tenant_id,
+                "engram_id": engram_id,
+                "owner_kind": owner.kind,
+                "owner_id": owner.id,
+            },
+        )
+        return rows[0] if len(rows) == 1 else None
+
     async def curate_engram(
         self,
         *,
         subject: EngramVerifiedSubject,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None,
         project_id: str,
         command: EngramCommand,
+        owner: EngramOwner | None = None,
+        operation_commit: EngramOperationCommit | None = None,
     ) -> EngramRecord:
-        """Persist or replay only a current subject-authorized immutable receipt."""
-        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
+        """Persist one user Engram or atomically commit a typed service Engram receipt."""
+        if owner is None:
+            if user_id is None:
+                raise BrainValidationError("user Engram curation requires a user row key")
+            owner = EngramOwner(tenant_id, "user", user_id, project_id)
+        if owner.tenant_id != tenant_id or owner.project_id != project_id:
+            raise BrainValidationError("Engram owner does not match storage row keys")
+        if user_id != owner.owner_user_id:
+            raise BrainValidationError("Engram owner does not match storage row keys")
+        subject.assert_owner(
+            tenant_id=tenant_id,
+            user_id=owner.owner_user_id,
+            project_id=project_id,
+        )
+        if owner.kind == "user":
+            if operation_commit is not None:
+                raise BrainValidationError("user Engram curation cannot commit a service receipt")
+        elif operation_commit is None:
+            raise BrainValidationError(
+                "service Engram curation requires its running operation receipt"
+            )
+        if operation_commit is not None:
+            try:
+                operation_commit.validate_owner(owner)
+            except ValueError as exc:
+                raise BrainValidationError(
+                    "Engram operation commit does not match its owner"
+                ) from exc
+            if operation_commit.operation_id != command.operation_id:
+                raise BrainValidationError("Engram operation commit does not match its command")
         digest = command.canonical_digest()
         operation_kind = "supersede" if command.previous_engram_id is not None else "curate"
-        async with await self.tenant_connection(tenant_id, user_id) as conn:
+        async with await self.tenant_connection(tenant_id, owner.owner_user_id) as conn:
             # Row locks cannot serialize a command whose replay row does not exist yet.
             await acquire_engram_operation_lock(
                 conn, tenant_id=tenant_id, operation_id=str(command.operation_id)
             )
-            replay = await self._operation_replay(
-                conn,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                project_id=project_id,
-                operation_id=str(command.operation_id),
-                operation_kind=operation_kind,
-                request_digest=digest,
+            if operation_commit is not None:
+                from contextunity.brain.storage.engram_operation_receipts import (
+                    operation_output_digest,
+                )
+
+                from .engram_operation_receipts import load_committed_engram_operation_postgres
+
+                committed = await load_committed_engram_operation_postgres(
+                    conn,
+                    owner=owner,
+                    operation_commit=operation_commit,
+                )
+                if committed is not None:
+                    committed_engram_id, committed_revision, expected_output_digest = committed
+                    committed_row = await self._authorized_owned_row(
+                        conn,
+                        owner=owner,
+                        engram_id=committed_engram_id,
+                    )
+                    if (
+                        committed_row is None
+                        or self._positive_int(committed_row, "revision") != committed_revision
+                    ):
+                        raise BrainValidationError("committed service Engram replay is unavailable")
+                    committed_record = await self._record(conn, committed_row)
+                    if operation_output_digest(committed_record) != expected_output_digest:
+                        raise BrainValidationError(
+                            "committed service Engram replay digest is invalid"
+                        )
+                    return committed_record
+            replay = (
+                await self._operation_replay(
+                    conn,
+                    tenant_id=tenant_id,
+                    user_id=owner.id,
+                    project_id=project_id,
+                    operation_id=str(command.operation_id),
+                    operation_kind=operation_kind,
+                    request_digest=digest,
+                )
+                if owner.kind == "user"
+                else None
             )
             if replay is not None:
                 row = await self._authorized_row(
                     conn,
                     tenant_id=tenant_id,
-                    user_id=user_id,
+                    user_id=owner.id,
                     project_id=project_id,
                     engram_id=self._text(replay, "engram_id"),
                 )
@@ -135,7 +223,11 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                     raise BrainValidationError("accepted Engram replay is unavailable")
                 record = await self._record(conn, row)
                 resolved = await self._validate_record(
-                    conn, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
+                    conn,
+                    tenant_id=tenant_id,
+                    user_id=owner.owner_user_id,
+                    subject=subject,
+                    record=record,
                 )
                 await self._revalidate_receipts(conn, tenant_id, subject, record, resolved)
                 return record
@@ -147,7 +239,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 conn,
                 subject=subject,
                 tenant_id=tenant_id,
-                user_id=user_id,
+                user_id=owner.owner_user_id,
                 project_id=project_id,
                 command=command,
             )
@@ -156,16 +248,19 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
             await acquire_engram_identity_lock(
                 conn,
                 tenant_id=tenant_id,
-                user_id=user_id,
+                user_id=owner.owner_user_id,
                 project_id=project_id,
                 source_hash=provenance.source_hash,
+                owner_kind=owner.kind if owner.kind != "user" else None,
+                owner_id=owner.id if owner.kind != "user" else None,
             )
             if await self._archived_identity_exists(
                 conn,
                 tenant_id=tenant_id,
-                user_id=user_id,
+                user_id=owner.owner_user_id,
                 project_id=project_id,
                 source_hash=provenance.source_hash,
+                owner=owner,
             ):
                 raise BrainValidationError("archived canonical evidence cannot generate an Engram")
             previous_revision: int | None = None
@@ -180,11 +275,16 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                     raise BrainValidationError("previous Engram revision conflict")
                 previous = await fetch_all_normalized(
                     conn,
-                    "SELECT aggregate_revision, lifecycle, eligibility FROM engrams WHERE tenant_id = %(tenant_id)s AND engram_id::text = %(engram_id)s AND owner_user_id = %(user_id)s AND project_id = %(project_id)s FOR UPDATE",
+                    """SELECT aggregate_revision, lifecycle, eligibility FROM engrams
+                       WHERE tenant_id = %(tenant_id)s AND engram_id::text = %(engram_id)s
+                         AND owner_kind = %(owner_kind)s AND owner_id = %(owner_id)s
+                         AND (%(owner_kind)s <> 'user' OR project_id = %(project_id)s)
+                       FOR UPDATE""",
                     {
                         "tenant_id": tenant_id,
                         "engram_id": str(command.previous_engram_id),
-                        "user_id": user_id,
+                        "owner_kind": owner.kind,
+                        "owner_id": owner.id,
                         "project_id": project_id,
                     },
                 )
@@ -197,12 +297,18 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 previous_eligibility = self._text(previous[0], "eligibility")
                 if (previous_lifecycle, previous_eligibility) != ("active", "provisional"):
                     raise BrainValidationError("only an active Engram can be superseded")
-                previous_row = await self._authorized_row(
-                    conn,
-                    tenant_id=tenant_id,
-                    user_id=user_id,
-                    project_id=project_id,
-                    engram_id=str(command.previous_engram_id),
+                previous_row = (
+                    await self._authorized_row(
+                        conn,
+                        tenant_id=tenant_id,
+                        user_id=owner.id,
+                        project_id=project_id,
+                        engram_id=str(command.previous_engram_id),
+                    )
+                    if owner.kind == "user"
+                    else await self._authorized_owned_row(
+                        conn, owner=owner, engram_id=str(command.previous_engram_id)
+                    )
                 )
                 if previous_row is None or not replacement_is_nonexpanding(
                     (await self._record(conn, previous_row)).provenance, provenance
@@ -212,9 +318,10 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
             if command.previous_engram_id is None and await self._active_content_hash_exists(
                 conn,
                 tenant_id=tenant_id,
-                user_id=user_id,
+                user_id=owner.owner_user_id,
                 project_id=project_id,
                 content_hash=content_hash,
+                owner=owner,
             ):
                 raise BrainValidationError("an active Engram already has this content hash")
 
@@ -223,7 +330,8 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 """SELECT 1 FROM engrams AS engram JOIN engram_revisions AS revision
                    ON revision.engram_id = engram.engram_id AND revision.revision = engram.current_revision
                    WHERE engram.tenant_id = %(tenant_id)s AND engram.lifecycle = 'active'
-                      AND engram.owner_user_id = %(user_id)s AND engram.project_id = %(project_id)s
+                      AND engram.owner_kind = %(owner_kind)s AND engram.owner_id = %(owner_id)s
+                      AND (%(owner_kind)s <> 'user' OR engram.project_id = %(project_id)s)
                       AND revision.kind = %(kind)s
                      AND revision.source_hash = %(source_hash)s
                      AND revision.scope_path IS NOT DISTINCT FROM %(scope_path)s::ltree
@@ -231,7 +339,8 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                      AND (%(previous_id)s::uuid IS NULL OR engram.engram_id <> %(previous_id)s::uuid) FOR UPDATE""",
                 {
                     "tenant_id": tenant_id,
-                    "user_id": user_id,
+                    "owner_kind": owner.kind,
+                    "owner_id": owner.id,
                     "project_id": project_id,
                     "kind": command.kind.value,
                     "source_hash": provenance.source_hash,
@@ -254,12 +363,17 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                     """UPDATE engrams SET aggregate_revision = %(revision)s, lifecycle = 'superseded',
                        eligibility = 'provisional', active_content_hash = NULL, updated_at = now()
                        WHERE tenant_id = %(tenant_id)s AND engram_id::text = %(engram_id)s
+                         AND owner_kind = %(owner_kind)s AND owner_id = %(owner_id)s
+                         AND (%(owner_kind)s <> 'user' OR project_id = %(project_id)s)
                          AND aggregate_revision = %(expected_revision)s AND lifecycle = 'active'
                          AND eligibility = 'provisional' RETURNING aggregate_revision""",
                     {
                         "revision": previous_revision + 1,
                         "tenant_id": tenant_id,
                         "engram_id": str(command.previous_engram_id),
+                        "owner_kind": owner.kind,
+                        "owner_id": owner.id,
+                        "project_id": project_id,
                         "expected_revision": previous_revision,
                     },
                 )
@@ -268,9 +382,10 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 if await self._active_content_hash_exists(
                     conn,
                     tenant_id=tenant_id,
-                    user_id=user_id,
+                    user_id=owner.owner_user_id,
                     project_id=project_id,
                     content_hash=content_hash,
+                    owner=owner,
                 ):
                     raise BrainValidationError("an active Engram already has this content hash")
             engram_id = str(uuid4())
@@ -287,8 +402,16 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
             confidence = min(command.submitted_confidence, 0.5)
             try:
                 _ = await conn.execute(
-                    "INSERT INTO engrams (engram_id, tenant_id, owner_user_id, project_id, current_revision, lifecycle, eligibility, active_content_hash) VALUES (%s, %s, %s, %s, 1, 'active', 'provisional', %s)",
-                    (engram_id, tenant_id, user_id, project_id, content_hash),
+                    "INSERT INTO engrams (engram_id, tenant_id, owner_kind, owner_id, owner_user_id, project_id, current_revision, lifecycle, eligibility, active_content_hash) VALUES (%s, %s, %s, %s, %s, %s, 1, 'active', 'provisional', %s)",
+                    (
+                        engram_id,
+                        tenant_id,
+                        owner.kind,
+                        owner.id,
+                        owner.owner_user_id,
+                        project_id,
+                        content_hash,
+                    ),
                 )
             except UniqueViolation as exc:
                 raise BrainValidationError(
@@ -338,10 +461,11 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 resolved=resolved,
                 subject=subject,
             )
-            _ = await conn.execute(
-                "INSERT INTO engram_replays (tenant_id, owner_user_id, project_id, operation_id, request_digest, engram_id, revision) VALUES (%s, %s, %s, %s, %s, %s, 1)",
-                (tenant_id, user_id, project_id, str(command.operation_id), digest, engram_id),
-            )
+            if owner.kind == "user":
+                _ = await conn.execute(
+                    "INSERT INTO engram_replays (tenant_id, owner_user_id, project_id, operation_id, request_digest, engram_id, revision) VALUES (%s, %s, %s, %s, %s, %s, 1)",
+                    (tenant_id, owner.id, project_id, str(command.operation_id), digest, engram_id),
+                )
             if command.previous_engram_id is not None:
                 if (
                     previous_revision is None
@@ -371,27 +495,61 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                         "successor_engram_id": engram_id,
                     },
                 )
-            await self._record_operation(
-                conn,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                project_id=project_id,
-                operation_id=str(command.operation_id),
-                operation_kind=operation_kind,
-                request_digest=digest,
-                engram_id=engram_id,
-                outcome_revision=1,
-            )
-            row = await self._authorized_row(
-                conn,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                project_id=project_id,
-                engram_id=engram_id,
+            if operation_commit is None:
+                await self._record_operation(
+                    conn,
+                    tenant_id=tenant_id,
+                    user_id=owner.id,
+                    project_id=project_id,
+                    operation_id=str(command.operation_id),
+                    operation_kind=operation_kind,
+                    request_digest=digest,
+                    engram_id=engram_id,
+                    outcome_revision=1,
+                )
+            row = (
+                await self._authorized_row(
+                    conn,
+                    tenant_id=tenant_id,
+                    user_id=owner.id,
+                    project_id=project_id,
+                    engram_id=engram_id,
+                )
+                if owner.kind == "user"
+                else await self._authorized_owned_row(conn, owner=owner, engram_id=engram_id)
             )
             if row is None:
                 raise BrainValidationError("Engram write did not produce a readable revision")
-            return await self._record(conn, row)
+            record = await self._record(conn, row)
+            if operation_commit is not None:
+                from .engram_operation_receipts import commit_engram_operation_postgres
+
+                await commit_engram_operation_postgres(
+                    conn,
+                    owner=owner,
+                    operation_commit=operation_commit,
+                    record=record,
+                )
+            return record
+
+    async def curate_owned_engram(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        command: EngramCommand,
+        operation_commit: EngramOperationCommit,
+    ) -> EngramRecord:
+        """Commit a Project/Tenant Engram and its operation receipt atomically."""
+        return await self.curate_engram(
+            subject=subject,
+            tenant_id=owner.tenant_id,
+            user_id=owner.owner_user_id,
+            project_id=owner.project_id,
+            command=command,
+            owner=owner,
+            operation_commit=operation_commit,
+        )
 
 
 __all__ = ("EngramsMixin",)

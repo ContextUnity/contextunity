@@ -46,6 +46,7 @@ from .agentic_guidance import (
 from .bootstrap import bootstrap_django, bootstrap_standalone, register_and_start
 from .clients import RouterClient, ShieldClient, WorkerClient
 from .clients.brain import BrainClient
+from .clients.router import EngramConsolidationRequest, OperationRef
 from .contextunit import ContextUnit
 from .conversation import (
     ConversationAppendReceipt,
@@ -171,6 +172,8 @@ __all__ = [
     # Clients
     "BrainClient",
     "RouterClient",
+    "EngramConsolidationRequest",
+    "OperationRef",
     "ShieldClient",
     "WorkerClient",
     # Bootstrap

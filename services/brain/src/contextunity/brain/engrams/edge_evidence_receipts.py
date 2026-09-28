@@ -66,11 +66,25 @@ class EngramVerifiedSubject:
         if self.row_keys() != (tenant_id, user_id, project_id):
             raise BrainValidationError("Engram verified subject does not match row keys")
 
-    def assert_tenant_owner(self, *, tenant_id: str, user_id: str) -> None:
+    def assert_tenant_owner(self, *, tenant_id: str, user_id: str | None) -> None:
         """Reject dependency lookup keys that differ from verified authority."""
+        if self.owner_user_id is None:
+            if tenant_id != self.tenant_id or user_id:
+                raise BrainValidationError("Engram verified subject does not match row keys")
+            return
         subject_tenant_id, owner_user_id, _ = self.row_keys()
         if (subject_tenant_id, owner_user_id) != (tenant_id, user_id):
             raise BrainValidationError("Engram verified subject does not match row keys")
+
+    def assert_owner(self, *, tenant_id: str, user_id: str | None, project_id: str) -> None:
+        """Bind an exact owner key to verified tenant and project authority."""
+        if (tenant_id, project_id) != (self.tenant_id, self.project.project_id):
+            raise BrainValidationError("Engram verified subject does not match owner")
+        if self.owner_user_id is not None:
+            if user_id != self.owner_user_id:
+                raise BrainValidationError("Engram verified subject does not match owner")
+        elif user_id is not None:
+            raise BrainValidationError("service Engram subject cannot carry a user row key")
 
 
 def dependency_receipt(
@@ -139,7 +153,7 @@ def sqlite_owner_receipts(
     *,
     subject: EngramVerifiedSubject,
     tenant_id: str,
-    user_id: str,
+    user_id: str | None,
     target_scope: SearchScope,
     evidence_refs: tuple[EngramEvidenceRef, ...],
 ) -> tuple[EngramEvidenceOwnerReceipt, ...]:
@@ -147,6 +161,15 @@ def sqlite_owner_receipts(
     from contextunity.brain.engrams.owner_evidence import resolve_sqlite_owner_evidence
 
     subject.assert_tenant_owner(tenant_id=tenant_id, user_id=user_id)
+    required = tuple(
+        reference for reference in evidence_refs if requires_engram_owner_receipt(reference)
+    )
+    if subject.owner_user_id is None:
+        if user_id is not None or required:
+            raise BrainValidationError("service-owned Engrams cannot cite user-owned evidence")
+        return ()
+    if not isinstance(user_id, str) or not user_id or user_id != subject.owner_user_id:
+        raise BrainValidationError("Engram verified subject does not match row keys")
     project_id = subject.project.project_id
     return tuple(
         resolve_sqlite_owner_evidence(
@@ -158,8 +181,7 @@ def sqlite_owner_receipts(
             requested_scope=target_scope,
             reference=reference,
         ).receipt
-        for reference in evidence_refs
-        if requires_engram_owner_receipt(reference)
+        for reference in required
     )
 
 
@@ -168,7 +190,7 @@ async def postgres_owner_receipts(
     *,
     subject: EngramVerifiedSubject,
     tenant_id: str,
-    user_id: str,
+    user_id: str | None,
     target_scope: SearchScope,
     evidence_refs: tuple[EngramEvidenceRef, ...],
 ) -> tuple[EngramEvidenceOwnerReceipt, ...]:
@@ -176,23 +198,31 @@ async def postgres_owner_receipts(
     from contextunity.brain.engrams.owner_evidence import resolve_postgres_owner_evidence
 
     subject.assert_tenant_owner(tenant_id=tenant_id, user_id=user_id)
+    required = tuple(
+        reference for reference in evidence_refs if requires_engram_owner_receipt(reference)
+    )
+    if subject.owner_user_id is None:
+        if user_id is not None or required:
+            raise BrainValidationError("service-owned Engrams cannot cite user-owned evidence")
+        return ()
+    if not isinstance(user_id, str) or not user_id or user_id != subject.owner_user_id:
+        raise BrainValidationError("Engram verified subject does not match row keys")
     project_id = subject.project.project_id
     receipts: list[EngramEvidenceOwnerReceipt] = []
-    for reference in evidence_refs:
-        if requires_engram_owner_receipt(reference):
-            receipts.append(
-                (
-                    await resolve_postgres_owner_evidence(
-                        conn,
-                        subject=subject,
-                        tenant_id=tenant_id,
-                        user_id=user_id,
-                        project_id=project_id,
-                        requested_scope=target_scope,
-                        reference=reference,
-                    )
-                ).receipt
-            )
+    for reference in required:
+        receipts.append(
+            (
+                await resolve_postgres_owner_evidence(
+                    conn,
+                    subject=subject,
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    project_id=project_id,
+                    requested_scope=target_scope,
+                    reference=reference,
+                )
+            ).receipt
+        )
     return tuple(receipts)
 
 

@@ -164,7 +164,7 @@ def test_brain_migrate_service_bootstraps_a_fresh_compose_postgres_catalog() -> 
             check=True,
             timeout=_EXECUTABLE_TIMEOUT_SECONDS,
         )
-        assert catalog.stdout.splitlines() == ["0005_canonical_execution_trace_v1", "isolated_test.cells"]
+        assert catalog.stdout.splitlines() == ["0001_brain_v1_canonical", "isolated_test.cells"]
     finally:
         subprocess.run(
             _compose_command(project_name, "down", "--volumes", "--remove-orphans"),

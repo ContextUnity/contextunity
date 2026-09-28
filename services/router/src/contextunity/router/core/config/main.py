@@ -1,5 +1,6 @@
 """Main configuration class that combines all config modules."""
 
+from decimal import Decimal
 from typing import ClassVar
 
 from contextunity.core.config import (
@@ -12,6 +13,7 @@ from contextunity.core.manifest.models import RouterControlAction
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .derived_runtime import publish_config_and_reset_runtime
+from .engram_consolidation import ENGRAM_CONSOLIDATION_ENV_MAPPINGS
 from .models import (
     ConductorSettings,
     LLMConfig,
@@ -180,6 +182,15 @@ class RouterConfig(ServiceConfig):
             raise ValueError("memory.auto_extract requires Redis outside explicit local_mode")
         return self
 
+    @model_validator(mode="after")
+    def validate_engram_capture_profile(self) -> "RouterConfig":
+        settings = self.memory.engram_consolidation
+        if settings.capture == "brain_protected":
+            self.observability_export.protected_model_io.lifecycle_profile(
+                settings.capture_lifecycle_profile_id or ""
+            )
+        return self
+
 
 # ---- Global config management ----
 
@@ -193,13 +204,27 @@ def _ensure_conductor_catalog_at_load(config: RouterConfig) -> None:
     from contextunity.router.conductor.runtime import ensure_conductor_catalog_ready
 
     conductor = config.conductor
-    if not conductor.cost_aware_enabled and not config.memory.auto_extract.enabled:
+    settings = config.memory.engram_consolidation
+    if not (conductor.cost_aware_enabled or config.memory.auto_extract.enabled or settings.enabled):
         return
+    import contextunity.router.conductor.catalog as catalog
+
     # Propagate ModelCatalogError unchanged (ContextUnityError / ROUTER_CATALOG_ERROR).
     ensure_conductor_catalog_ready(
         cost_aware_enabled=True,
         models_catalog_path=conductor.models_catalog_path,
     )
+    if settings.enabled:
+        models = catalog.load_model_catalog(conductor.models_catalog_path or "")
+        entry = catalog.find_model(models, settings.effective_model_id(config.models.default_llm))
+        if entry is None:
+            raise catalog.ModelCatalogError("Engram model is absent from C0 catalog")
+        max_cost = (
+            Decimal(str(entry.input_cost_per_1k)) * settings.max_input_tokens
+            + Decimal(str(entry.output_cost_per_1k)) * settings.max_output_tokens
+        ) / 1000
+        if max_cost > Decimal(str(settings.max_cost_usd)):
+            raise catalog.ModelCatalogError("Engram worst-case quote exceeds max_cost_usd")
 
 
 def load_config(config_path: str | None = None) -> RouterConfig:
@@ -242,6 +267,7 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "CU_ROUTER_ALLOW_PLAINTEXT_PII": "privacy.allow_plaintext_pii",
         "CU_ROUTER_MEMORY_SYNAPSE_LOOKUP_ENABLED": "memory.synapse_lookup.enabled",
         "ROUTER_MEMORY_GRAPH_FIRST_RETRIEVAL_ENABLED": "memory.graph_first_retrieval.enabled",
+        **ENGRAM_CONSOLIDATION_ENV_MAPPINGS,
         "CU_ROUTER_MEMORY_SYNAPSE_POST_NODE_RECORDING_ENABLED": (
             "memory.synapse_post_node_recording_enabled"
         ),

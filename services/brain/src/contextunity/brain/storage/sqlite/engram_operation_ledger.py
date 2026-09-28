@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 from contextunity.brain.core.exceptions import BrainValidationError
+from contextunity.brain.engrams.owner import EngramOwner
 
 
 class EngramOperationLedgerMixin:
@@ -23,8 +24,8 @@ class EngramOperationLedgerMixin:
     ) -> sqlite3.Row | None:
         row = db.execute(
             """SELECT operation_kind, request_digest, engram_id, outcome_revision
-               FROM engram_operations WHERE tenant_id = ? AND owner_user_id = ?
-                 AND project_id = ? AND operation_id = ?""",
+               FROM engram_operations WHERE tenant_id = ? AND owner_kind = 'user'
+                 AND owner_id = ? AND producer_project_id = ? AND operation_id = ?""",
             (tenant_id, user_id, project_id, operation_id),
         ).fetchone()
         if row is None:
@@ -58,11 +59,13 @@ class EngramOperationLedgerMixin:
     ) -> None:
         db.execute(
             """INSERT INTO engram_operations (
-                tenant_id, owner_user_id, project_id, operation_id, operation_kind,
+                tenant_id, owner_kind, owner_id, owner_user_id, producer_project_id,
+                operation_id, operation_kind,
                 request_digest, engram_id, outcome_revision
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            ) VALUES (?, 'user', ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 tenant_id,
+                user_id,
                 user_id,
                 project_id,
                 operation_id,
@@ -77,20 +80,34 @@ class EngramOperationLedgerMixin:
     def _archived_identity_exists(
         db: sqlite3.Connection,
         *,
-        tenant_id: str,
-        user_id: str,
-        project_id: str,
+        owner: EngramOwner | None = None,
+        tenant_id: str | None = None,
+        user_id: str | None = None,
+        project_id: str | None = None,
         source_hash: str,
     ) -> bool:
+        if owner is None:
+            if tenant_id is None or user_id is None or project_id is None:
+                raise ValueError("archived identity requires an exact owner")
+            owner = EngramOwner(tenant_id, "user", user_id, project_id)
         return (
             db.execute(
                 """SELECT 1 FROM engrams AS engram JOIN engram_revisions AS revision
                    ON revision.engram_id = engram.engram_id
                   AND revision.revision = engram.current_revision
-                   WHERE engram.tenant_id = ? AND engram.owner_user_id = ?
-                     AND engram.project_id = ? AND engram.lifecycle = 'archived'
+                   WHERE engram.tenant_id = ? AND engram.owner_kind = ?
+                     AND engram.owner_id = ?
+                     AND (? <> 'user' OR engram.project_id = ?)
+                     AND engram.lifecycle = 'archived'
                      AND revision.source_hash = ?""",
-                (tenant_id, user_id, project_id, source_hash),
+                (
+                    owner.tenant_id,
+                    owner.kind,
+                    owner.id,
+                    owner.kind,
+                    owner.project_id,
+                    source_hash,
+                ),
             ).fetchone()
             is not None
         )
@@ -99,17 +116,23 @@ class EngramOperationLedgerMixin:
     def _active_content_hash_exists(
         db: sqlite3.Connection,
         *,
-        tenant_id: str,
-        user_id: str,
-        project_id: str,
+        owner: EngramOwner,
         content_hash: str,
     ) -> bool:
         return (
             db.execute(
-                """SELECT 1 FROM engrams WHERE tenant_id = ? AND owner_user_id = ?
-                   AND project_id = ? AND lifecycle = 'active'
+                """SELECT 1 FROM engrams WHERE tenant_id = ? AND owner_kind = ?
+                   AND owner_id = ? AND (? <> 'user' OR project_id = ?)
+                   AND lifecycle = 'active'
                    AND active_content_hash = ?""",
-                (tenant_id, user_id, project_id, content_hash),
+                (
+                    owner.tenant_id,
+                    owner.kind,
+                    owner.id,
+                    owner.kind,
+                    owner.project_id,
+                    content_hash,
+                ),
             ).fetchone()
             is not None
         )

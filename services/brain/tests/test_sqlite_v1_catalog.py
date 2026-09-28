@@ -8,14 +8,85 @@ from pathlib import Path
 
 import pytest
 
+from contextunity.brain.core.exceptions import BrainCellDataContractError
+from contextunity.brain.storage.sqlite._schema_catalog_validation import (
+    sqlite_v1_catalog_is_canonical,
+    sqlite_v1_pre_consolidation_catalog_is_canonical,
+    sqlite_v1_pre_retirement_catalog_is_canonical,
+    sqlite_v1_pre_trace_catalog_is_canonical,
+)
+from contextunity.brain.storage.sqlite._schema_core_catalog import core_catalog_statements
+from contextunity.brain.storage.sqlite._schema_engrams import engram_catalog_statements
 from contextunity.brain.storage.sqlite._schema_graph_enrichment import (
     graph_enrichment_statements,
     pre_consolidation_graph_enrichment_statements,
+    pre_trace_v1_graph_enrichment_statements,
 )
+from contextunity.brain.storage.sqlite._schema_runtime_catalog import runtime_catalog_statements
 from contextunity.brain.storage.sqlite.store import SqliteBrainStore
 
-# Freezes the released current catalog before the new traversal index.
-_PRE_CP5_CURRENT_CATALOG_SHA256 = "ebfd8ea9271ad5bb558465eeb78e56077c646fb258c2b230dcba891ff8465815"
+# Freezes the typed-owner catalog before the current traversal index.
+_PRE_TRAVERSAL_CURRENT_CATALOG_SHA256 = (
+    "793074e9202d563d501c8843b4877f9d21ca21a91feda8f6874d1b343d85084e"
+)
+_RETIRED_CONSOLIDATION_STATEMENTS = (
+    """
+    CREATE TABLE consolidation_runs (
+        run_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        owner_user_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        operation_id TEXT NOT NULL,
+        request_digest TEXT NOT NULL CHECK (length(request_digest) = 64),
+        status TEXT NOT NULL CHECK (status IN (
+            'gate_off','planned','dispatch_pending','running','no_change',
+            'review_required','failed','committed','projection_failed'
+        )),
+        request_json TEXT NOT NULL,
+        run_json TEXT NOT NULL,
+        dispatch_claim_id TEXT,
+        dispatch_claim_expires_at INTEGER,
+        UNIQUE (tenant_id, owner_user_id, project_id, operation_id),
+        CONSTRAINT consolidation_runs_snapshot_parent_identity_key UNIQUE (
+            run_id, tenant_id, owner_user_id, project_id, request_digest
+        )
+    )
+    """,
+    "CREATE INDEX idx_consolidation_runs_owner ON consolidation_runs "
+    "(tenant_id, owner_user_id, project_id, run_id)",
+    """
+    CREATE TABLE consolidation_evidence_snapshots (
+        run_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        owner_user_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        request_digest TEXT NOT NULL CHECK (length(request_digest) = 64),
+        snapshot_id TEXT NOT NULL UNIQUE,
+        snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json) AND json_type(snapshot_json) = 'object'),
+        FOREIGN KEY (
+            run_id, tenant_id, owner_user_id, project_id, request_digest
+        ) REFERENCES consolidation_runs (
+            run_id, tenant_id, owner_user_id, project_id, request_digest
+        ) ON DELETE RESTRICT
+    )
+    """,
+    "CREATE INDEX idx_consolidation_snapshots_owner ON consolidation_evidence_snapshots "
+    "(tenant_id, owner_user_id, project_id, run_id)",
+    """
+    CREATE TRIGGER consolidation_evidence_snapshots_no_update
+    BEFORE UPDATE ON consolidation_evidence_snapshots
+    BEGIN
+        SELECT RAISE(ABORT, 'consolidation evidence snapshots are append-only');
+    END
+    """,
+    """
+    CREATE TRIGGER consolidation_evidence_snapshots_no_delete
+    BEFORE DELETE ON consolidation_evidence_snapshots
+    BEGIN
+        SELECT RAISE(ABORT, 'consolidation evidence snapshots are append-only');
+    END
+    """,
+)
 
 
 def _database_snapshot(store: SqliteBrainStore) -> str:
@@ -30,6 +101,49 @@ def _database_bytes(path: Path) -> bytes:
 def _database_dump(path: Path) -> str:
     with sqlite3.connect(path) as db:
         return "\n".join(db.iterdump())
+
+
+def _create_predecessor_catalog(path: Path, *, pre_trace: bool) -> None:
+    """Install an exact historical catalog in the test database without runtime helpers."""
+    graph_statements = (
+        pre_trace_v1_graph_enrichment_statements()
+        if pre_trace
+        else pre_consolidation_graph_enrichment_statements()
+    )
+    with sqlite3.connect(path) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        for statement in (
+            core_catalog_statements()
+            + graph_statements
+            + runtime_catalog_statements()
+            + engram_catalog_statements()
+            + (_RETIRED_CONSOLIDATION_STATEMENTS if pre_trace else ())
+        ):
+            db.execute(statement)
+        db.executemany(
+            "INSERT INTO schema_meta(key,value) VALUES (?,?)",
+            (
+                ("schema_version", "20"),
+                ("canonical_document_clean_start", "v1"),
+                ("brain_schema_baseline", "v1"),
+            ),
+        )
+
+
+def _add_retired_tables(path: Path) -> None:
+    """Add the exact historic CU-384 DDL to an otherwise current catalog."""
+    with sqlite3.connect(path) as db:
+        db.execute("PRAGMA foreign_keys=OFF")
+        for statement in _RETIRED_CONSOLIDATION_STATEMENTS:
+            db.execute(statement)
+
+
+def _assert_no_retired_tables(db: sqlite3.Connection) -> None:
+    tables = {
+        str(row[0]) for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    assert "consolidation_runs" not in tables
+    assert "consolidation_evidence_snapshots" not in tables
 
 
 def _durable_catalog(path: Path) -> tuple[tuple[str, str, str], ...]:
@@ -66,7 +180,7 @@ async def test_dropping_current_traversal_index_restores_previous_catalog(
     with sqlite3.connect(path) as db:
         db.execute("DROP INDEX idx_cell_edges_tenant_relation_edge_source")
     previous = _durable_catalog(path)
-    assert sha256(repr(previous).encode()).hexdigest() == _PRE_CP5_CURRENT_CATALOG_SHA256
+    assert sha256(repr(previous).encode()).hexdigest() == _PRE_TRAVERSAL_CURRENT_CATALOG_SHA256
     assert previous == tuple(
         row for row in current if row[1] != "idx_cell_edges_tenant_relation_edge_source"
     )
@@ -218,6 +332,107 @@ def test_sqlite_store_creates_and_records_clean_v1_baseline(tmp_path: Path) -> N
                 "SELECT value FROM schema_meta WHERE key = 'brain_schema_baseline'"
             ).fetchone()[0]
             == "v1"
+        )
+        assert (
+            db.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()[0]
+            == "21"
+        )
+        _assert_no_retired_tables(db)
+
+
+def test_exact_pre_consolidation_catalog_upgrades_to_current_without_retired_tables(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "pre-consolidation.sqlite3"
+    _create_predecessor_catalog(path, pre_trace=False)
+    with sqlite3.connect(path) as db:
+        assert sqlite_v1_pre_consolidation_catalog_is_canonical(db, vector_dim=8)
+
+    store = SqliteBrainStore(db_path=str(path), vector_dim=8)
+
+    with store.get_sqlite_connection() as db:
+        assert sqlite_v1_catalog_is_canonical(db, vector_dim=8)
+        _assert_no_retired_tables(db)
+
+
+def test_exact_pre_trace_catalog_converts_trace_and_retires_old_tables_atomically(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "pre-trace.sqlite3"
+    _create_predecessor_catalog(path, pre_trace=True)
+    with sqlite3.connect(path) as db:
+        assert sqlite_v1_pre_trace_catalog_is_canonical(db, vector_dim=8)
+
+    store = SqliteBrainStore(db_path=str(path), vector_dim=8)
+
+    with store.get_sqlite_connection() as db:
+        assert sqlite_v1_catalog_is_canonical(db, vector_dim=8)
+        _assert_no_retired_tables(db)
+        trace_sql = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='execution_traces'"
+        ).fetchone()[0]
+        assert "contextunity.execution-trace/v1" in trace_sql
+
+
+def test_exact_pre_retirement_catalog_drops_retired_tables_and_preserves_cells(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "pre-retirement.sqlite3"
+    SqliteBrainStore(db_path=str(path), vector_dim=8)
+    _add_retired_tables(path)
+    with sqlite3.connect(path) as db:
+        assert sqlite_v1_pre_retirement_catalog_is_canonical(db, vector_dim=8)
+
+    upgraded = SqliteBrainStore(db_path=str(path), vector_dim=8)
+
+    with upgraded.get_sqlite_connection() as db:
+        assert sqlite_v1_catalog_is_canonical(db, vector_dim=8)
+        _assert_no_retired_tables(db)
+
+
+def test_malformed_retirement_predecessor_fails_without_partial_mutation(tmp_path: Path) -> None:
+    path = tmp_path / "malformed-retirement.sqlite3"
+    store = SqliteBrainStore(db_path=str(path), vector_dim=8)
+    _add_retired_tables(path)
+    with sqlite3.connect(path) as db:
+        db.execute("ALTER TABLE consolidation_runs ADD COLUMN unexpected TEXT")
+    before = _database_snapshot(store)
+
+    with pytest.raises(sqlite3.IntegrityError, match="complete v1 catalog"):
+        SqliteBrainStore(db_path=str(path), vector_dim=8)
+
+    assert _database_snapshot(store) == before
+
+
+@pytest.mark.asyncio
+async def test_late_retirement_upgrade_failure_rolls_back_table_drops(tmp_path: Path) -> None:
+    path = tmp_path / "retirement-rollback.sqlite3"
+    store = SqliteBrainStore(db_path=str(path), vector_dim=8)
+    await store.upsert_cell(
+        tenant_id="tenant-a",
+        cell_id="cell-a",
+        cell_kind="concept",
+        content="content",
+        source_type="test",
+        scope_path="tenant",
+    )
+    _add_retired_tables(path)
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE cells SET content_hash='invalid' WHERE id='cell-a'")
+    before = _database_snapshot(store)
+
+    with pytest.raises(BrainCellDataContractError, match="content_hash"):
+        SqliteBrainStore(db_path=str(path), vector_dim=8)
+
+    assert _database_snapshot(store) == before
+    with sqlite3.connect(path) as db:
+        tables = {
+            str(row[0]) for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        assert "consolidation_runs" in tables
+        assert "consolidation_evidence_snapshots" in tables
+        assert db.execute("SELECT content_hash FROM cells WHERE id='cell-a'").fetchone() == (
+            "invalid",
         )
 
 

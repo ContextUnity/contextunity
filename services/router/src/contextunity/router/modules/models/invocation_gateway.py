@@ -727,7 +727,11 @@ class ModelInvocationGateway:
         usage: UsageStats | None,
     ) -> SafeModelTelemetryRecord:
         input_tokens, output_tokens, total_tokens, cost_micros = _normalized_usage(usage)
-        provider_details = usage.provider_details if usage is not None else None
+        provider_details = (
+            usage.provider_details
+            if usage is not None and record_scope == "provider_attempt"
+            else None
+        )
         if provider_details is not None:
             schema = provider_usage_schema(provider_info.provider)
             if schema is None:

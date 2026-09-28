@@ -107,6 +107,35 @@ class BrainServiceStub:
     """Bounded exact evidence-reference reverse resolution. Tenant authority is
     derived exclusively from verified ContextToken metadata.
     """
+    GrantEngramSource: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """Source-grant CAS APIs require an exact audience and never accept caller hashes or actor IDs.
+    Grant/Revoke payload: {tenant_id, audience_kind, audience_id, source_kind, source_id, source_revision_id, expected_revision}.
+    Response: Brain-computed source hash/pins, grant ID/revision/state, and audit actor.
+    """
+    RevokeEngramSourceGrant: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    SetTenantEngramAuthority: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """Tenant publisher CAS requires a verified ProjectBound user with the tenant grant permission.
+    Setting authority never creates source grants; the designated publisher may differ from the actor.
+    """
+    SelectEngramSources: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """Request: {audience, accepted_at_start, accepted_at_end, max_source_refs}; UTC timestamps use Z.
+    Response contains only the immutable selected Cell/CellEdge snapshot and narrow prompt projection.
+    User audiences use a separate strict owner-bound source projection; Project/Tenant selection is unchanged.
+    """
+    CheckEngramSourceEligibility: _grpc.UnaryUnaryMultiCallable[
+        _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
+    ]
+    """Router-only metadata check for one exact candidate; response is {eligible} only."""
+    RecordEngramOperationAttempt: _grpc.UnaryUnaryMultiCallable[
+        _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
+    ]
+    """Service-only durable consolidation operations; payload audience is Project or Tenant.
+    Payloads use the strict contextunity.engram-operation/v2 Core contracts.
+    """
+    GetEngramOperationReceipt: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    FinalizeEngramConsolidation: _grpc.UnaryUnaryMultiCallable[
+        _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
+    ]
     GetEngramView: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     FocusEngramView: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     ExpandEngramView: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
@@ -415,6 +444,35 @@ class BrainServiceAsyncStub(BrainServiceStub):
     """Bounded exact evidence-reference reverse resolution. Tenant authority is
     derived exclusively from verified ContextToken metadata.
     """
+    GrantEngramSource: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """Source-grant CAS APIs require an exact audience and never accept caller hashes or actor IDs.
+    Grant/Revoke payload: {tenant_id, audience_kind, audience_id, source_kind, source_id, source_revision_id, expected_revision}.
+    Response: Brain-computed source hash/pins, grant ID/revision/state, and audit actor.
+    """
+    RevokeEngramSourceGrant: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    SetTenantEngramAuthority: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """Tenant publisher CAS requires a verified ProjectBound user with the tenant grant permission.
+    Setting authority never creates source grants; the designated publisher may differ from the actor.
+    """
+    SelectEngramSources: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """Request: {audience, accepted_at_start, accepted_at_end, max_source_refs}; UTC timestamps use Z.
+    Response contains only the immutable selected Cell/CellEdge snapshot and narrow prompt projection.
+    User audiences use a separate strict owner-bound source projection; Project/Tenant selection is unchanged.
+    """
+    CheckEngramSourceEligibility: _aio.UnaryUnaryMultiCallable[
+        _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
+    ]  # type: ignore[assignment]
+    """Router-only metadata check for one exact candidate; response is {eligible} only."""
+    RecordEngramOperationAttempt: _aio.UnaryUnaryMultiCallable[
+        _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
+    ]  # type: ignore[assignment]
+    """Service-only durable consolidation operations; payload audience is Project or Tenant.
+    Payloads use the strict contextunity.engram-operation/v2 Core contracts.
+    """
+    GetEngramOperationReceipt: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    FinalizeEngramConsolidation: _aio.UnaryUnaryMultiCallable[
+        _contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit
+    ]  # type: ignore[assignment]
     GetEngramView: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     FocusEngramView: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     ExpandEngramView: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
@@ -803,6 +861,74 @@ class BrainServiceServicer(metaclass=_abc_1.ABCMeta):
         derived exclusively from verified ContextToken metadata.
         """
 
+    @_abc_1.abstractmethod
+    def GrantEngramSource(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Source-grant CAS APIs require an exact audience and never accept caller hashes or actor IDs.
+        Grant/Revoke payload: {tenant_id, audience_kind, audience_id, source_kind, source_id, source_revision_id, expected_revision}.
+        Response: Brain-computed source hash/pins, grant ID/revision/state, and audit actor.
+        """
+
+    @_abc_1.abstractmethod
+    def RevokeEngramSourceGrant(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
+    def SetTenantEngramAuthority(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Tenant publisher CAS requires a verified ProjectBound user with the tenant grant permission.
+        Setting authority never creates source grants; the designated publisher may differ from the actor.
+        """
+
+    @_abc_1.abstractmethod
+    def SelectEngramSources(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Request: {audience, accepted_at_start, accepted_at_end, max_source_refs}; UTC timestamps use Z.
+        Response contains only the immutable selected Cell/CellEdge snapshot and narrow prompt projection.
+        User audiences use a separate strict owner-bound source projection; Project/Tenant selection is unchanged.
+        """
+
+    @_abc_1.abstractmethod
+    def CheckEngramSourceEligibility(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Router-only metadata check for one exact candidate; response is {eligible} only."""
+
+    @_abc_1.abstractmethod
+    def RecordEngramOperationAttempt(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """Service-only durable consolidation operations; payload audience is Project or Tenant.
+        Payloads use the strict contextunity.engram-operation/v2 Core contracts.
+        """
+
+    @_abc_1.abstractmethod
+    def GetEngramOperationReceipt(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
+    @_abc_1.abstractmethod
+    def FinalizeEngramConsolidation(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]: ...
     @_abc_1.abstractmethod
     def GetEngramView(
         self,

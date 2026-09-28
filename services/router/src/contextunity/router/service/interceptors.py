@@ -49,6 +49,11 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "ReplayFaultSpool": Permissions.ADMIN_WRITE,
     "DiscardFaultSpoolRecord": Permissions.ADMIN_WRITE,
     "PurgeFaultSpoolTerminalRecords": Permissions.ADMIN_WRITE,
+    # Brain owns consolidation data; Router only admits the scoped trigger and
+    # receipt views before forwarding to the matching Brain authority.
+    "RunEngramConsolidation": "router:engram:consolidate",
+    "GetEngramConsolidationStatus": "router:engram:read",
+    "ExplainEngramConsolidation": "router:engram:read",
 }
 
 

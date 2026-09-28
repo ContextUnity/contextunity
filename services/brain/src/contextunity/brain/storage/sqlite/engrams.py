@@ -18,6 +18,7 @@ from contextunity.core.engrams import (
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams.dependency_index import EngramResolvedDependencies
 from contextunity.brain.engrams.edge_evidence import EngramVerifiedSubject, sqlite_dependencies
+from contextunity.brain.engrams.owner import EngramOperationCommit, EngramOwner
 from contextunity.brain.engrams.provenance import replacement_is_nonexpanding
 
 from .engram_dependencies import EngramDependenciesMixin
@@ -38,7 +39,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
         db: sqlite3.Connection,
         *,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None,
         subject: EngramVerifiedSubject,
         record: EngramRecord,
     ) -> EngramResolvedDependencies:
@@ -78,30 +79,90 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
         *,
         subject: EngramVerifiedSubject,
         tenant_id: str,
-        user_id: str,
+        user_id: str | None,
         project_id: str,
         command: EngramCommand,
+        owner: EngramOwner | None = None,
+        operation_commit: EngramOperationCommit | None = None,
     ) -> EngramRecord:
         """Persist one current receipt or return an authorized current replay."""
-        subject.assert_row_keys(tenant_id=tenant_id, user_id=user_id, project_id=project_id)
+        if owner is None:
+            if user_id is None:
+                raise BrainValidationError("user Engram curation requires a user row key")
+            owner = EngramOwner(tenant_id, "user", user_id, project_id)
+        if owner.tenant_id != tenant_id or owner.project_id != project_id:
+            raise BrainValidationError("Engram owner does not match storage row keys")
+        if user_id != owner.owner_user_id:
+            raise BrainValidationError("Engram owner does not match storage row keys")
+        subject.assert_owner(
+            tenant_id=tenant_id,
+            user_id=owner.owner_user_id,
+            project_id=project_id,
+        )
+        if owner.kind == "user":
+            if operation_commit is not None:
+                raise BrainValidationError("user Engram curation cannot commit a service receipt")
+        elif operation_commit is None:
+            raise BrainValidationError(
+                "service Engram curation requires its running operation receipt"
+            )
+        if operation_commit is not None:
+            operation_commit.validate_owner(owner)
+            if operation_commit.operation_id != command.operation_id:
+                raise BrainValidationError("Engram operation commit does not match its command")
         digest = command.canonical_digest()
         operation_kind = "supersede" if command.previous_engram_id is not None else "curate"
         with self._get_connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            replay = self._operation_replay(
-                db,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                project_id=project_id,
-                operation_id=str(command.operation_id),
-                operation_kind=operation_kind,
-                request_digest=digest,
+            if operation_commit is not None:
+                from contextunity.brain.storage.engram_operation_receipts import (
+                    operation_output_digest,
+                )
+                from contextunity.brain.storage.sqlite.engram_operation_receipts import (
+                    load_committed_engram_operation_sqlite,
+                )
+
+                committed = load_committed_engram_operation_sqlite(
+                    db,
+                    owner=owner,
+                    operation_commit=operation_commit,
+                )
+                if committed is not None:
+                    committed_engram_id, committed_revision, expected_output_digest = committed
+                    committed_row = self._authorized_owned_current_row(
+                        db,
+                        owner=owner,
+                        engram_id=committed_engram_id,
+                    )
+                    if (
+                        committed_row is None
+                        or self._required_revision(committed_row, "revision") != committed_revision
+                    ):
+                        raise BrainValidationError("committed service Engram replay is unavailable")
+                    committed_record = self._record_from_row(db, committed_row)
+                    if operation_output_digest(committed_record) != expected_output_digest:
+                        raise BrainValidationError(
+                            "committed service Engram replay digest is invalid"
+                        )
+                    return committed_record
+            replay = (
+                self._operation_replay(
+                    db,
+                    tenant_id=tenant_id,
+                    user_id=owner.id,
+                    project_id=project_id,
+                    operation_id=str(command.operation_id),
+                    operation_kind=operation_kind,
+                    request_digest=digest,
+                )
+                if owner.kind == "user"
+                else None
             )
             if replay is not None:
                 row = self._authorized_current_row(
                     db,
                     tenant_id=tenant_id,
-                    user_id=user_id,
+                    user_id=owner.id,
                     project_id=project_id,
                     engram_id=self._required_text(replay, "engram_id"),
                 )
@@ -111,7 +172,11 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                     raise BrainValidationError("accepted Engram replay is unavailable")
                 record = self._record_from_row(db, row)
                 resolved = self._validate_record_dependencies(
-                    db, tenant_id=tenant_id, user_id=user_id, subject=subject, record=record
+                    db,
+                    tenant_id=tenant_id,
+                    user_id=owner.owner_user_id,
+                    subject=subject,
+                    record=record,
                 )
                 self._revalidate_receipts(db, tenant_id, subject, record, resolved)
                 return record
@@ -122,7 +187,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 db,
                 subject=subject,
                 tenant_id=tenant_id,
-                user_id=user_id,
+                user_id=owner.owner_user_id,
                 project_id=project_id,
                 command=command,
             )
@@ -130,9 +195,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
             content_hash = self._content_hash(command)
             if self._archived_identity_exists(
                 db,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                project_id=project_id,
+                owner=owner,
                 source_hash=provenance.source_hash,
             ):
                 raise BrainValidationError("archived canonical evidence cannot generate an Engram")
@@ -144,8 +207,17 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 if previous_revision is None:
                     raise BrainValidationError("previous Engram revision conflict")
                 previous = db.execute(
-                    "SELECT aggregate_revision, lifecycle, eligibility FROM engrams WHERE tenant_id = ? AND engram_id = ? AND owner_user_id = ? AND project_id = ?",
-                    (tenant_id, str(command.previous_engram_id), user_id, project_id),
+                    """SELECT aggregate_revision, lifecycle, eligibility FROM engrams
+                       WHERE tenant_id = ? AND engram_id = ? AND owner_kind = ? AND owner_id = ?
+                         AND (? <> 'user' OR project_id = ?)""",
+                    (
+                        tenant_id,
+                        str(command.previous_engram_id),
+                        owner.kind,
+                        owner.id,
+                        owner.kind,
+                        project_id,
+                    ),
                 ).fetchone()
                 if (
                     previous is None
@@ -159,12 +231,18 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                     EngramGovernanceState.PROVISIONAL.value,
                 ):
                     raise BrainValidationError("only an active Engram can be superseded")
-                previous_row = self._authorized_current_row(
-                    db,
-                    tenant_id=tenant_id,
-                    user_id=user_id,
-                    project_id=project_id,
-                    engram_id=str(command.previous_engram_id),
+                previous_row = (
+                    self._authorized_current_row(
+                        db,
+                        tenant_id=tenant_id,
+                        user_id=owner.id,
+                        project_id=project_id,
+                        engram_id=str(command.previous_engram_id),
+                    )
+                    if owner.kind == "user"
+                    else self._authorized_owned_current_row(
+                        db, owner=owner, engram_id=str(command.previous_engram_id)
+                    )
                 )
                 if previous_row is None or not replacement_is_nonexpanding(
                     self._record_from_row(db, previous_row).provenance, provenance
@@ -172,9 +250,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                     raise BrainValidationError("supersession cannot expand scope or visibility")
             if command.previous_engram_id is None and self._active_content_hash_exists(
                 db,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                project_id=project_id,
+                owner=owner,
                 content_hash=content_hash,
             ):
                 raise BrainValidationError("an active Engram already has this content hash")
@@ -194,14 +270,17 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 JOIN engram_revisions AS revision
                   ON revision.engram_id = engram.engram_id AND revision.revision = engram.current_revision
                 WHERE engram.tenant_id = ? AND engram.lifecycle = 'active'
-                  AND engram.owner_user_id = ? AND engram.project_id = ?
+                  AND engram.owner_kind = ? AND engram.owner_id = ?
+                  AND (? <> 'user' OR engram.project_id = ?)
                   AND revision.kind = ? AND revision.source_hash = ?
                   AND revision.scope_path IS ? AND revision.visibility = ?
                   AND (? IS NULL OR engram.engram_id <> ?)
                 """,
                 (
                     tenant_id,
-                    user_id,
+                    owner.kind,
+                    owner.id,
+                    owner.kind,
                     project_id,
                     command.kind.value,
                     provenance.source_hash,
@@ -225,7 +304,9 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 cursor = db.execute(
                     """UPDATE engrams SET aggregate_revision = ?, lifecycle = ?, eligibility = ?,
                        active_content_hash = NULL, updated_at = datetime('now') WHERE tenant_id = ?
-                       AND engram_id = ? AND aggregate_revision = ? AND lifecycle = 'active'
+                       AND engram_id = ? AND owner_kind = ? AND owner_id = ?
+                       AND (? <> 'user' OR project_id = ?)
+                       AND aggregate_revision = ? AND lifecycle = 'active'
                        AND eligibility = 'provisional'""",
                     (
                         previous_revision + 1,
@@ -233,6 +314,10 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                         EngramGovernanceState.PROVISIONAL.value,
                         tenant_id,
                         str(command.previous_engram_id),
+                        owner.kind,
+                        owner.id,
+                        owner.kind,
+                        project_id,
                         previous_revision,
                     ),
                 )
@@ -240,9 +325,7 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                     raise BrainValidationError("previous Engram revision conflict")
                 if self._active_content_hash_exists(
                     db,
-                    tenant_id=tenant_id,
-                    user_id=user_id,
-                    project_id=project_id,
+                    owner=owner,
                     content_hash=content_hash,
                 ):
                     raise BrainValidationError("an active Engram already has this content hash")
@@ -251,11 +334,13 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
             eligibility = EngramGovernanceState.PROVISIONAL
             confidence = min(command.submitted_confidence, 0.5)
             db.execute(
-                "INSERT INTO engrams (engram_id, tenant_id, owner_user_id, project_id, current_revision, lifecycle, eligibility, active_content_hash) VALUES (?, ?, ?, ?, 1, ?, ?, ?)",
+                "INSERT INTO engrams (engram_id, tenant_id, owner_kind, owner_id, owner_user_id, project_id, current_revision, lifecycle, eligibility, active_content_hash) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
                 (
                     engram_id,
                     tenant_id,
-                    user_id,
+                    owner.kind,
+                    owner.id,
+                    owner.owner_user_id,
                     project_id,
                     lifecycle.value,
                     eligibility.value,
@@ -322,10 +407,11 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                 resolved=resolved,
                 subject=subject,
             )
-            db.execute(
-                "INSERT INTO engram_replays (tenant_id, owner_user_id, project_id, operation_id, request_digest, engram_id, revision) VALUES (?, ?, ?, ?, ?, ?, 1)",
-                (tenant_id, user_id, project_id, str(command.operation_id), digest, engram_id),
-            )
+            if owner.kind == "user":
+                db.execute(
+                    "INSERT INTO engram_replays (tenant_id, owner_user_id, project_id, operation_id, request_digest, engram_id, revision) VALUES (?, ?, ?, ?, ?, ?, 1)",
+                    (tenant_id, owner.id, project_id, str(command.operation_id), digest, engram_id),
+                )
             if command.previous_engram_id is not None:
                 if (
                     previous_revision is None
@@ -354,23 +440,79 @@ class EngramsMixin(EngramOperationLedgerMixin, EngramRecordRowsMixin, EngramDepe
                         engram_id,
                     ),
                 )
-            self._record_operation(
-                db,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                project_id=project_id,
-                operation_id=str(command.operation_id),
-                operation_kind=operation_kind,
-                request_digest=digest,
-                engram_id=engram_id,
-                outcome_revision=1,
-            )
-            row = self._authorized_current_row(
-                db, tenant_id=tenant_id, user_id=user_id, project_id=project_id, engram_id=engram_id
+            if operation_commit is None:
+                self._record_operation(
+                    db,
+                    tenant_id=tenant_id,
+                    user_id=owner.id,
+                    project_id=project_id,
+                    operation_id=str(command.operation_id),
+                    operation_kind=operation_kind,
+                    request_digest=digest,
+                    engram_id=engram_id,
+                    outcome_revision=1,
+                )
+            row = (
+                self._authorized_current_row(
+                    db,
+                    tenant_id=tenant_id,
+                    user_id=owner.id,
+                    project_id=project_id,
+                    engram_id=engram_id,
+                )
+                if owner.kind == "user"
+                else self._authorized_owned_current_row(db, owner=owner, engram_id=engram_id)
             )
             if row is None:
                 raise BrainValidationError("Engram write did not produce a readable revision")
-            return self._record_from_row(db, row)
+            record = self._record_from_row(db, row)
+            if operation_commit is not None:
+                from contextunity.brain.storage.sqlite.engram_operation_receipts import (
+                    commit_engram_operation_sqlite,
+                )
+
+                commit_engram_operation_sqlite(
+                    db,
+                    owner=owner,
+                    operation_commit=operation_commit,
+                    record=record,
+                )
+            return record
+
+    async def curate_owned_engram(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        command: EngramCommand,
+        operation_commit: EngramOperationCommit,
+    ) -> EngramRecord:
+        """Commit a Project/Tenant Engram and its receipt in one SQLite transaction."""
+        return await self.curate_engram(
+            subject=subject,
+            tenant_id=owner.tenant_id,
+            user_id=owner.owner_user_id,
+            project_id=owner.project_id,
+            command=command,
+            owner=owner,
+            operation_commit=operation_commit,
+        )
+
+    @staticmethod
+    def _authorized_owned_current_row(
+        db: sqlite3.Connection, *, owner: EngramOwner, engram_id: str
+    ) -> sqlite3.Row | None:
+        """Read one current service Engram by its exact tenant/owner key."""
+        return db.execute(
+            """SELECT revision.* FROM engrams AS engram
+               JOIN engram_revisions AS revision
+                 ON revision.engram_id = engram.engram_id
+                AND revision.revision = engram.current_revision
+               WHERE engram.tenant_id = ? AND engram.engram_id = ?
+                 AND engram.owner_kind = ? AND engram.owner_id = ?
+                 AND engram.lifecycle = 'active' AND engram.eligibility = 'provisional'""",
+            (owner.tenant_id, engram_id, owner.kind, owner.id),
+        ).fetchone()
 
     @staticmethod
     def _authorized_current_row(
