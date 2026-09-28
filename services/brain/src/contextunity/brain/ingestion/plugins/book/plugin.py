@@ -68,7 +68,7 @@ class _ChapterDraft(TypedDict):
 def _chapter_draft_to_json(chapter: _ChapterDraft) -> JsonDict:
     return {
         "title": chapter["title"],
-        "content": chapter["content"],
+        "content": chapter["content"].strip(),
         "start_page": chapter["start_page"],
     }
 
@@ -88,10 +88,10 @@ def _pdf_block_sort_key(block: object) -> tuple[float, float]:
 
 
 # NOTE: pymupdf4llm does NOT reliably emit <page: N> markers. In practice it emits
-# separators like: "--- end of page=12 ---". Some parts of the pipeline still
-# scan for "page markers" inside text; this pattern supports both formats.
+# separators like: "--- end of page=12 ---" and
+# "--- end of page.page_number=12 ---". The parser and chunker share this pattern.
 PAGE_MARKER_PATTERN = re.compile(
-    r"(?:<page:\s*(\d+)>|<page:(\d+)>|---\s*end\s+of\s+page\s*=\s*(\d+)\s*---)",
+    r"(?:<page:\s*(\d+)>|<page:(\d+)>|---\s*end\s+of\s+page(?:\.page_number)?\s*=\s*(\d+)\s*---)",
     re.IGNORECASE,
 )
 

@@ -11,6 +11,7 @@ from contextunity.core.types import JsonDict, is_json_dict
 
 from contextunity.brain.core import BrainConfig
 from contextunity.brain.ingestion import IngestionConfig, preprocess_to_clean_text
+from contextunity.brain.ingestion.plugins.book import plugin as book_plugin
 
 
 def _persisted_rows(path: Path) -> list[JsonDict]:
@@ -67,7 +68,41 @@ def test_book_preprocess_uses_book_plugin_and_persists_real_pdf_chapter(tmp_path
     assert [(as_str(row.get("content")), row.get("source_type")) for row in rows] == [
         ("A real parsed chapter", "book")
     ]
-    assert rows[0]["metadata"] == {"book_title": "Reader Notes", "page_number": 1}
+    assert rows[0]["metadata"] == {
+        "book_title": "Reader Notes",
+        "chapter": "Introduction",
+        "page_number": 1,
+    }
+
+
+def test_book_preprocess_removes_converter_page_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The book fallback parser removes converter separators before persistence."""
+
+    def markdown_from_converter(_path: str | Path, **_kwargs: object) -> str:
+        return "A real parsed chapter\n\n--- end of page.page_number=1 ---"
+
+    source_dir = tmp_path / "source" / "book"
+    source_dir.mkdir(parents=True)
+    (source_dir / "reader_notes.pdf").write_bytes(b"PDF parsing is stubbed")
+    monkeypatch.setattr(book_plugin, "fitz_is_available", lambda: False)
+    monkeypatch.setattr(book_plugin, "pymupdf4llm_to_markdown", markdown_from_converter)
+    config = IngestionConfig.model_validate({"paths": {"assets_folder": tmp_path}})
+
+    output_path = preprocess_to_clean_text(
+        core_cfg=BrainConfig(), config=config, only_types=["book"], workers=1
+    )["book"]
+    rows = _persisted_rows(output_path)
+
+    assert [(as_str(row.get("content")), row.get("source_type")) for row in rows] == [
+        ("A real parsed chapter", "book")
+    ]
+    assert rows[0]["metadata"] == {
+        "book_title": "Reader Notes",
+        "chapter": "Introduction",
+        "page_number": 1,
+    }
 
 
 def test_qa_preprocess_with_speaker_detection_disabled_preserves_parsed_transcript(
