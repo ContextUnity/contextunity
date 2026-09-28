@@ -19,7 +19,8 @@ class ClosingFailureConnection(sqlite3.Connection):
 class ClosingFailureStore(SqliteBrainStore):
     """Public tenant connection seam backed by a deterministic close failure."""
 
-    def _get_connection(self) -> sqlite3.Connection:
+    def _get_connection(self, *, load_vector: bool = True) -> sqlite3.Connection:
+        _ = load_vector
         return sqlite3.connect(":memory:", factory=ClosingFailureConnection)
 
 

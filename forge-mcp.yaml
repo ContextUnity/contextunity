@@ -13,6 +13,30 @@ eligible_roots:
   - extensions
   - tests
   - scripts
+linked_workspaces:
+  - name: traverse
+    path: /home/oleksii/ContextUnity/projects/traverse
+    enabled: true
+    roots:
+      - src
+      - pim
+      - horoshop-admin-api
+      - scripts
+      - tests
+    doc_roots:
+      - docs
+  - name: gridviewspec
+    path: /home/oleksii/ContextUnity/projects/grid-view-spec
+    enabled: true
+    roots:
+      - src
+      - frontend
+      - schema
+      - tests
+    doc_roots:
+      - docs
+    # Package static assets are built from frontend sources or copied vendors.
+    ignore: [static, vendor, vendors, dist, build]
 eligible_suffixes:
   - .js
   - .jsx
@@ -178,11 +202,3 @@ languages:
   - pattern: "**/*.yml"
     parser_id: yaml
     profile: default
-
-linked_workspaces:
-  - name: gridviewspec
-    enabled: false
-    path: ../projects/grid-view-spec
-    roots: [src, frontend, schema, tests]
-    doc_roots: [docs]
-    ignore: [static, vendor, vendors, dist, build]

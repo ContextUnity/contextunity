@@ -43,6 +43,13 @@ Federated tools are declared **per graph**, not at project bundle root:
 - RegisterManifest rejects root-level `bundle.tools[]`
 
 Explicit `federated:*` bindings in node `tool_binding` / `tools` drive this list.
+Toolkit declarations belong to the graph; an agent node lists its allowed tools explicitly as
+`federated:<snake_case_name>` references. Router rejects toolkit declarations on agent nodes.
+
+Federated tool nodes accept `config.state_input_mapping` to map tool argument names to state keys.
+A dotted key such as `final_output.updates` reads a nested object field; a missing key resolves to
+`None`. `state_input_fields` reads same-named top-level or dynamic state keys when no mapping is
+provided.
 
 ## SDK identity
 

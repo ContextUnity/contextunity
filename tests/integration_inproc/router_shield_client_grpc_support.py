@@ -165,7 +165,6 @@ class ShieldGrpcHarness:
         self._config = ShieldConfig(
             dev_mode=True,
             local_mode=True,
-            redis=RedisConfig(enabled=False),
             shield_master_key="",
             shield_db_path=database_path,
             redis=RedisConfig(enabled=False, url=""),

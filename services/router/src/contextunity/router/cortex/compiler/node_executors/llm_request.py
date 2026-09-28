@@ -150,17 +150,22 @@ def prepare_model_request(
     parts: list[ModelPart] = []
 
     if is_object_list(input_data_obj):
-        # Entry node: input_data is messages list
-        for msg in input_data_obj:
-            role = str(msg.get("role", "user")) if is_object_dict(msg) else "user"
-            content = str(msg.get("content", "")) if is_object_dict(msg) else str(msg)
-            if role == "system":
-                text = str(content).strip()
-                if text:
-                    system_prompt = f"{system_prompt}\n\n{text}" if system_prompt else text
-            else:
-                if content:
+        if all(is_object_dict(item) and "role" in item and "content" in item for item in input_data_obj):
+            # Entry node: input_data is a conversation messages list.
+            for msg in input_data_obj:
+                if not is_object_dict(msg):
+                    continue
+                role = str(msg.get("role", "user"))
+                content = str(msg.get("content", ""))
+                if role == "system":
+                    text = content.strip()
+                    if text:
+                        system_prompt = f"{system_prompt}\n\n{text}" if system_prompt else text
+                elif content:
                     parts.append(TextPart(text=content))
+        elif input_data_obj:
+            # Downstream structured rows are data, not chat messages.
+            parts.append(TextPart(text=json_dumps(input_data_obj, ensure_ascii=False, default=str)))
     elif is_object_dict(input_data_obj):
         # Downstream node: input_data is the direct predecessor's output
         # (final_output by default) or intermediate_results if explicitly

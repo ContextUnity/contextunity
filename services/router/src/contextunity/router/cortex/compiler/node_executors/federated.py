@@ -18,7 +18,10 @@ from contextunity.router.core.exceptions import (
     RouterToolTimeout,
 )
 from contextunity.router.cortex.compiler.node_executors.telemetry import tool_telemetry
-from contextunity.router.cortex.compiler.state_routing import read_state_input
+from contextunity.router.cortex.compiler.state_routing import (
+    read_state_input,
+    read_state_input_mapping,
+)
 from contextunity.router.cortex.compiler.types import NodeMeta
 from contextunity.router.cortex.config_resolution import metadata_project_config
 
@@ -125,6 +128,7 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
     timeout = min(max(int(raw_timeout), 1), _MAX_FEDERATED_TIMEOUT)
     state_input_key = nc.state_input_key or "messages"
     state_input_fields = nc.state_input_fields
+    state_input_mapping = nc.state_input_mapping
     state_output_key = nc.state_output_key or "final_output"
 
     async def federated_executor(state: GraphState, config: RunnableConfig) -> StateUpdate:
@@ -162,7 +166,9 @@ def make_federated_node(node_spec: CompilerNodeSpec, config: ProjectManifest) ->
         # Two modes:
         #   state_input_fields: ["sql", "format"]  → args = {sql: state["sql"], format: state["format"]}
         #   state_input_key: "messages"             → args = state["messages"] (legacy, dict passthrough)
-        if state_input_fields:
+        if state_input_mapping:
+            final_args = dict(read_state_input_mapping(state, state_input_mapping))
+        elif state_input_fields:
             final_args: dict[str, object] = {}
             for field in state_input_fields:
                 val = read_state_input(state, field)

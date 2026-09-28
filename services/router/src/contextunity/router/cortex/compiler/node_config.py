@@ -23,6 +23,7 @@ class NodeConfig(BaseModel):
     state_input_key: str | None = None
     state_output_key: str | None = None
     state_input_fields: list[str] | None = None
+    state_input_mapping: dict[str, str] | None = None
     output_mode: str | None = None
     output_format: str | None = None
     next_node: str | None = None

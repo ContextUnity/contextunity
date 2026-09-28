@@ -107,6 +107,16 @@ class TestReadStateInputMapping:
         assert result["q"] == "hello"
         assert result["ctx"] is None
 
+    def test_mapping_reads_nested_object_without_eval(self):
+        from contextunity.router.cortex.compiler.state_routing import read_state_input_mapping
+
+        state = require_graph_state({"final_output": {"updates": [{"id": 7}]}, "dynamic": {"source": "dealer"}})
+        result = read_state_input_mapping(
+            state,
+            {"updates": "final_output.updates", "source": "source", "missing": "final_output.unknown.id"},
+        )
+        assert result == {"updates": [{"id": 7}], "source": "dealer", "missing": None}
+
 
 class TestWriteStateOutput:
     """Test writing to state with dynamic routing."""

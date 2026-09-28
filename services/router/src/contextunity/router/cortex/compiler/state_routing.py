@@ -71,7 +71,14 @@ def read_state_input_mapping(
     """
     result: StateUpdate = {}
     for logical_name, state_key in mapping.items():
-        result[logical_name] = read_state_input(state, state_key)
+        root, *path = state_key.split(".")
+        value = read_state_input(state, root)
+        for key in path:
+            if not is_object_dict(value):
+                value = None
+                break
+            value = value.get(key)
+        result[logical_name] = value
     return result
 
 

@@ -33,8 +33,8 @@ class _TracingSqliteBrainStore(SqliteBrainStore):
         self.statements: list[str] = []
         super().__init__(path)
 
-    def _get_connection(self) -> sqlite3.Connection:
-        db = super()._get_connection()
+    def _get_connection(self, *, load_vector: bool = True) -> sqlite3.Connection:
+        db = super()._get_connection(load_vector=load_vector)
         db.set_trace_callback(self.statements.append)
         return db
 
