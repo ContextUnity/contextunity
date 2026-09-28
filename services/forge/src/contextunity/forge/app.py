@@ -54,8 +54,8 @@ async def lifespan(_app: Starlette) -> AsyncGenerator[None, None]:
     logger.info("ContextForge Brain target: %s", brain_url)
     if not resolve_operator_bearer_string():
         logger.warning(
-            "No CU_FORGE_BOOTSTRAP_BEARER — dashboard requires login or "
-            "`contextunity local auth login` + `contextunity local up`."
+            "No Forge operator bearer is configured for background Brain clients; "
+            "browser dashboard access requires explicit login."
         )
     instance = getattr(cfg, "instance_name", "default") or "default"
     projection = resolve_service_degradation_config(cfg)

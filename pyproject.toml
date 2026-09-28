@@ -40,6 +40,10 @@ contextunity = { workspace = true }
 # grid-view-spec = { path = "../projects/grid-view-spec", editable = true }
 
 [dependency-groups]
+deploy-build = [
+  "hatchling>=1.26.3",
+  "setuptools>=77.0",
+]
 dev = [
   "contextunity-cli",
   "contextunity-core",

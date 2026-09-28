@@ -27,7 +27,7 @@ TEST_SECRET = "test-hmac-secret-for-forge-local"
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(app)
+    return TestClient(app, base_url="https://testserver")
 
 
 @pytest.fixture(autouse=True)
@@ -89,18 +89,28 @@ def _forge_unsigned_bearer() -> str:
     return f"kid.{encoded}.signature"
 
 
-def test_bootstrap_bearer_auto_session(
+def test_ambient_bearer_does_not_open_browser_session(
     monkeypatch: pytest.MonkeyPatch,
     client: TestClient,
 ) -> None:
     bearer = _mint_bearer()
     monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", bearer)
-    resp = client.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
-    assert resp.status_code != 401
-    assert "Authentication required" not in resp.text
+    page = client.get("/login/", follow_redirects=False)
+    assert page.status_code == 200
+    assert "set-cookie" not in page.headers
+
+    api = client.get("/api/chart-data/", headers={"Accept": "application/json"})
+    assert api.status_code == 401
+    assert api.json()["code"] == "UNAUTHENTICATED"
+    assert "set-cookie" not in api.headers
+
+    home = client.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
+    assert home.status_code == 302
+    assert home.headers["location"].startswith("/login/")
+    assert "set-cookie" not in home.headers
 
 
-def test_cli_activated_local_shield_accepts_platform_bearer_without_fallback(
+def test_cli_activated_local_shield_accepts_explicit_platform_bearer(
     monkeypatch: pytest.MonkeyPatch,
     client: TestClient,
 ) -> None:
@@ -117,10 +127,9 @@ def test_cli_activated_local_shield_accepts_platform_bearer_without_fallback(
         )
     )
 
-    resp = client.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
-
-    assert resp.status_code != 401
-    assert "Authentication required" not in resp.text
+    resp = client.get("/", headers={"Authorization": f"Bearer {bearer}"})
+    assert resp.status_code == 200
+    assert "set-cookie" not in resp.headers
 
 
 def test_cu_local_mode_env_cannot_enable_forge_platform_hmac_with_shield(
@@ -167,6 +176,7 @@ def test_paste_token_login(
     client: TestClient,
 ) -> None:
     bearer = _mint_bearer()
+    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", _mint_bearer())
     login = client.post(
         "/login/",
         data={"token": bearer, "next": "/"},
@@ -177,9 +187,10 @@ def test_paste_token_login(
     assert client.cookies.get("session") is not None
     home = client.get("/", headers={"Accept": "text/html"})
     assert home.status_code == 200
+    assert 'id="forge-grid-page"' in home.text
 
 
-def mcp_case_bearer_never_authenticates_dashboard(
+def test_mcp_case_bearer_never_authenticates_dashboard(
     monkeypatch: pytest.MonkeyPatch,
     client: TestClient,
 ) -> None:
@@ -264,7 +275,7 @@ def test_session_store_deadline_is_bounded_by_token_ttl(
     assert store.get(session_id) is None
 
 
-def test_bootstrap_rejects_unsigned_admin_payload(
+def test_ambient_unsigned_admin_payload_does_not_authenticate(
     monkeypatch: pytest.MonkeyPatch,
     client: TestClient,
 ) -> None:
@@ -285,55 +296,23 @@ def test_non_loopback_http_refuses_bootstrap_bearer(monkeypatch: pytest.MonkeyPa
         validate_http_runtime_security("0.0.0.0", ForgeConfig(session_secret="session-secret"))
 
 
-def test_bootstrap_refreshes_expired_session_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A stale opaque browser session must be refreshed from the env bearer."""
-    from starlette.requests import Request
-
-    from contextunity.forge.auth.bootstrap import apply_env_bootstrap_session
-    from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_ID_KEY
+def test_ambient_bearer_does_not_refresh_revoked_browser_session(
+    monkeypatch: pytest.MonkeyPatch,
+    client: TestClient,
+) -> None:
     from contextunity.forge.auth.session_store import get_forge_session_store
-    from contextunity.forge.config import get_config
 
-    expired_bearer, _, _ = mint_local_operator_token(platform_secret=TEST_SECRET, ttl_s=-10)
-    fresh_bearer, _, _ = mint_local_operator_token(platform_secret=TEST_SECRET)
-    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", fresh_bearer)
-    monkeypatch.setenv("FORGE_HTTP_HOST", "127.0.0.1")
-    config = get_config()
-
+    login = client.post("/login/", data={"token": _mint_bearer()}, follow_redirects=False)
+    assert login.status_code == 302
+    assert client.cookies.get("session") is not None
     store = get_forge_session_store()
-    session: dict[str, object] = {
-        SESSION_AUTH_KEY: True,
-        SESSION_ID_KEY: store.create(expired_bearer),
-    }
-    request = Request({"type": "http", "method": "GET", "headers": [], "session": session})
+    store.clear()
+    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", _mint_bearer())
+    api = client.get("/api/chart-data/", headers={"Accept": "application/json"})
+    assert api.status_code == 401
 
-    refreshed = apply_env_bootstrap_session(request, config)
-    assert refreshed is True
-    assert store.get(str(session[SESSION_ID_KEY])) == fresh_bearer
-
-
-def test_bootstrap_keeps_valid_session_without_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A still-valid opaque session must not be overwritten by the env bearer."""
-    from starlette.requests import Request
-
-    from contextunity.forge.auth.bootstrap import apply_env_bootstrap_session
-    from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_ID_KEY
-    from contextunity.forge.auth.session_store import get_forge_session_store
-    from contextunity.forge.config import get_config
-
-    valid_bearer, _, _ = mint_local_operator_token(platform_secret=TEST_SECRET)
-    other_bearer, _, _ = mint_local_operator_token(platform_secret=TEST_SECRET)
-    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", other_bearer)
-    monkeypatch.setenv("FORGE_HTTP_HOST", "127.0.0.1")
-    config = get_config()
-
-    store = get_forge_session_store()
-    session: dict[str, object] = {
-        SESSION_AUTH_KEY: True,
-        SESSION_ID_KEY: store.create(valid_bearer),
-    }
-    request = Request({"type": "http", "method": "GET", "headers": [], "session": session})
-
-    refreshed = apply_env_bootstrap_session(request, config)
-    assert refreshed is False
-    assert store.get(str(session[SESSION_ID_KEY])) == valid_bearer
+    renewed = client.post("/login/", data={"token": _mint_bearer()}, follow_redirects=False)
+    assert renewed.status_code == 302
+    store.clear()
+    page = client.get("/login/", follow_redirects=False)
+    assert page.status_code == 200

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 
 import pytest
@@ -11,7 +12,7 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.payload import get_str
 from contextunity.core.signing import HmacBackend
 from contextunity.core.token_utils import verify_token_string
-from contextunity.core.tokens import ContextToken
+from contextunity.core.tokens import ContextToken, ProjectBound
 from contextunity.shield.db import ProjectKeyRecord
 from fakeredis import FakeAsyncRedis
 from typer.testing import CliRunner
@@ -246,6 +247,146 @@ async def test_session_token_rejects_past_exp_unix(shield: ShieldTransport) -> N
     shield.create_project(project, hmac_secret=secret, permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE])
     response = await _issue(shield, project, secret, requested={"exp_unix": 1.0})
     assert get_str(response, "error") == "invalid_argument"
+
+
+@pytest.mark.asyncio
+async def test_expired_bootstrap_bearer_cannot_issue_session_or_rotate_project_key(shield: ShieldTransport) -> None:
+    """An expired signed bootstrap bearer cannot mint a session or rotate a key."""
+    project = "expired-bootstrap-proj"
+    secret = f"{project}-bootstrap"
+    shield.create_project(
+        project,
+        hmac_secret=secret,
+        permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE],
+    )
+    backend = HmacBackend(project, secret)
+    expired_bearer = backend.create_grpc_metadata(
+        ContextToken(
+            token_id="expired-bootstrap",
+            project_binding=ProjectBound(project),
+            permissions=(Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE),
+            allowed_tenants=(project,),
+            exp_unix=time.time() - 1,
+        )
+    )
+    before = await shield.public_key(project)
+
+    issued = await shield.issue_session_token({"project_id": project}, expired_bearer)
+    rotated = await shield.rotate_project_key_raw({"project_id": project}, expired_bearer)
+    after = await shield.public_key(project)
+
+    assert get_str(issued, "error") == "unauthenticated"
+    assert not get_str(issued, "session_token")
+    assert get_str(rotated, "error") == "unauthenticated"
+    assert get_str(after, "kid") == get_str(before, "kid")
+
+
+@pytest.mark.asyncio
+async def test_active_session_can_rotate_project_key(shield: ShieldTransport) -> None:
+    """An active project session with rotation permission retains its authorized path."""
+    project = "rotate-active-session"
+    secret = f"{project}-bootstrap"
+    shield.create_project(
+        project,
+        hmac_secret=secret,
+        permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE],
+    )
+    bearer = get_str(await _issue(shield, project, secret), "session_token")
+    assert bearer
+    before = await shield.public_key(project)
+
+    rotated = await shield.rotate_project_key_raw({"project_id": project}, (("authorization", f"Bearer {bearer}"),))
+    after = await shield.public_key(project)
+
+    assert get_str(rotated, "kid") == get_str(after, "kid")
+    assert get_str(after, "kid") != get_str(before, "kid")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "expiry",
+    ["not-a-timestamp", float("nan"), float("inf"), -float("inf"), True],
+    ids=["text", "nan", "positive-infinity", "negative-infinity", "boolean"],
+)
+async def test_malformed_bootstrap_expiry_cannot_issue_session_or_rotate_project_key(
+    shield: ShieldTransport, expiry: object
+) -> None:
+    """A signed bearer with a malformed expiry follows the typed authentication denial path."""
+    project = "malformed-bootstrap-expiry-proj"
+    secret = f"{project}-bootstrap"
+    shield.create_project(
+        project,
+        hmac_secret=secret,
+        permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE],
+    )
+    backend = HmacBackend(project, secret)
+    raw_token = backend.sign(
+        json.dumps(
+            {
+                "token_id": "malformed-bootstrap-expiry",
+                "project_binding": {"kind": "project", "project_id": project},
+                "permissions": [Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE],
+                "allowed_tenants": [project],
+                "exp_unix": expiry,
+            }
+        ).encode()
+    ).serialize()
+    malformed_bearer = (("authorization", f"Bearer {raw_token}"),)
+    before = await shield.public_key(project)
+
+    issued = await shield.issue_session_token({"project_id": project}, malformed_bearer)
+    rotated = await shield.rotate_project_key_raw({"project_id": project}, malformed_bearer)
+    after = await shield.public_key(project)
+
+    assert get_str(issued, "error") == "unauthenticated"
+    assert not get_str(issued, "session_token")
+    assert get_str(rotated, "error") == "unauthenticated"
+    assert get_str(after, "kid") == get_str(before, "kid")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("revocation", "expected_error"),
+    [("token", "unauthenticated"), ("epoch", "unauthenticated"), ("corrupt_epoch", "unavailable")],
+)
+async def test_revoked_session_cannot_rotate_project_key(
+    shield: ShieldTransport,
+    fake_redis: FakeAsyncRedis,
+    revocation: str,
+    expected_error: str,
+) -> None:
+    """Key rotation checks Shield session revocation before changing the key."""
+    project = f"rotate-revoked-{revocation}"
+    secret = f"{project}-bootstrap"
+    record = shield.create_project(
+        project,
+        hmac_secret=secret,
+        permissions=[Permissions.SHIELD_SESSION_TOKEN_ISSUE, Permissions.SHIELD_PROJECT_KEY_ROTATE],
+    )
+    issued = await _issue(shield, project, secret)
+    bearer = get_str(issued, "session_token")
+    revocation_id = get_str(issued, "revocation_id")
+    assert bearer and revocation_id
+    before = await shield.public_key(project)
+
+    if revocation == "token":
+        assert (
+            get_str(
+                await _admin(shield, project, _admin_token(record), "revoke_token", revocation_id=revocation_id),
+                "status",
+            )
+            == "ok"
+        )
+    elif revocation == "epoch":
+        assert get_str(await _admin(shield, project, _admin_token(record), "revoke_all"), "status") == "ok"
+    else:
+        await fake_redis.set(f"contextunity:epoch:{project}", "invalid")
+
+    rotated = await shield.rotate_project_key_raw({"project_id": project}, (("authorization", f"Bearer {bearer}"),))
+    after = await shield.public_key(project)
+
+    assert get_str(rotated, "error") == expected_error
+    assert get_str(after, "kid") == get_str(before, "kid")
 
 
 @pytest.mark.asyncio

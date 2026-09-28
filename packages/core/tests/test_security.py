@@ -709,6 +709,38 @@ class TestServicePermissionInterceptor:
         handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
         assert handler is _PASSTHROUGH
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("epoch", ["malformed", "NaN", "inf", "-inf"])
+    async def test_revocation_epoch_check_denies_unknown_epoch_state(
+        self, monkeypatch: pytest.MonkeyPatch, epoch: str
+    ) -> None:
+        _patch_redis(monkeypatch, _FakeRedis(epochs={"contextunity:epoch:proj-invalid": epoch}))
+        _enable_redis_for_revocation(monkeypatch)
+        token = ContextToken(
+            token_id="session:proj-invalid:1000000000",
+            iat=1000000000.0,
+            permissions=(Permissions.BRAIN_READ,),
+        )
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="token revoked")
+
+    @pytest.mark.asyncio
+    async def test_revocation_denies_when_redis_client_construction_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fail_construction(*_args: object, **_kwargs: object) -> _FakeRedis:
+            raise ValueError("invalid redis URL")
+
+        monkeypatch.setattr("redis.asyncio.from_url", fail_construction)
+        _enable_redis_for_revocation(monkeypatch)
+        token = ContextToken(
+            token_id="session:proj-construction:1000000000",
+            iat=1000000000.0,
+            permissions=(Permissions.BRAIN_READ,),
+        )
+        handler = await _intercept(_interceptor(), "/test.Service/SearchCells", _token_metadata(token))
+        await _assert_denied(handler, code=grpc.StatusCode.UNAUTHENTICATED, reason="token revoked")
+
 
 class TestMetadataNormalization:
     def test_grpc_container_shapes_preserve_authorization(self) -> None:

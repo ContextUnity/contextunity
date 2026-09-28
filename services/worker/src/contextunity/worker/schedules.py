@@ -6,11 +6,15 @@ Provides helpers for creating and managing scheduled workflows.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import logging
 from dataclasses import dataclass
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.types import ContextUnitPayload, JsonValue, is_json_value
+from contextunity.worker.core.exceptions import WorkerScheduleBusyError, WorkerValidationError
+from temporalio.api.workflowservice.v1 import DeleteScheduleRequest
 from temporalio.client import (
     Client,
     Schedule,
@@ -19,8 +23,10 @@ from temporalio.client import (
     ScheduleOverlapPolicy,
     SchedulePolicy,
     ScheduleSpec,
+    ScheduleState,
     ScheduleUpdate,
 )
+from temporalio.service import RPCError, RPCStatusCode
 
 logger = get_contextunit_logger(__name__)
 
@@ -38,6 +44,54 @@ class ScheduleConfig:
 
 
 DEFAULT_SCHEDULES: list[ScheduleConfig] = []
+_REGISTRATION_LOCK_PREFIX = "__contextunity_worker_schedule_registration_lock__:"
+
+
+def registration_lock_id(tenant_id: str, project_id: str) -> str:
+    """Derive one collision-resistant Temporal lock ID for an exact tenant/project pair."""
+    identity = json.dumps([tenant_id, project_id], ensure_ascii=False, separators=(",", ":"))
+    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+    return f"{_REGISTRATION_LOCK_PREFIX}{digest}"
+
+
+def is_registration_lock_id(schedule_id: str) -> bool:
+    """Keep caller-owned schedule IDs outside the reserved lock namespace."""
+    return schedule_id.startswith(_REGISTRATION_LOCK_PREFIX)
+
+
+async def acquire_registration_lock(client: Client, tenant_id: str, project_id: str) -> str:
+    """Create a paused, durable mutex before touching project schedules."""
+    lock_id = registration_lock_id(tenant_id, project_id)
+    lock = Schedule(
+        action=ScheduleActionStartWorkflow(
+            "ContextUnityScheduleRegistrationLock",
+            id=f"{lock_id}-unused",
+            task_queue="contextunity-schedule-registration-lock",
+        ),
+        spec=ScheduleSpec(cron_expressions=["0 0 1 1 *"]),
+        state=ScheduleState(paused=True, note="Worker schedule registration lock; remove only after recovery"),
+    )
+    try:
+        _ = await client.create_schedule(lock_id, lock)
+    except ScheduleAlreadyRunningError as exc:
+        raise WorkerScheduleBusyError("Schedule registration is already in progress") from exc
+    except Exception as exc:
+        raise WorkerScheduleBusyError("Schedule registration lock state is uncertain") from exc
+    return lock_id
+
+
+async def delete_schedule_once(client: Client, schedule_id: str) -> None:
+    """Delete once without SDK retries or a read-then-delete race."""
+    request = DeleteScheduleRequest(namespace=client.namespace, schedule_id=schedule_id, identity=client.identity)
+    _ = await client.workflow_service.delete_schedule(request, retry=False)
+
+
+async def release_registration_lock_once(client: Client, lock_id: str) -> None:
+    """Send one non-retried delete; an ambiguous result must never be retried."""
+    try:
+        await delete_schedule_once(client, lock_id)
+    except Exception as exc:
+        raise WorkerScheduleBusyError("Schedule registration lock release is uncertain") from exc
 
 
 def schedule_config_from_wire(data: ContextUnitPayload) -> ScheduleConfig:
@@ -133,6 +187,10 @@ async def create_schedule(
         await handle.update(lambda _input: ScheduleUpdate(schedule=schedule))
         logger.info("Reconciled schedule: %s", schedule_id)
         return schedule_id
+    except RPCError as exc:
+        if exc.status == RPCStatusCode.INVALID_ARGUMENT:
+            raise WorkerValidationError("Temporal rejected schedule configuration") from exc
+        raise
 
 
 async def list_schedules(
@@ -289,4 +347,9 @@ __all__ = [
     "pause_schedule",
     "unpause_schedule",
     "schedule_config_from_wire",
+    "registration_lock_id",
+    "is_registration_lock_id",
+    "acquire_registration_lock",
+    "delete_schedule_once",
+    "release_registration_lock_once",
 ]

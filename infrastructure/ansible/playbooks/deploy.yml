@@ -1,12 +1,11 @@
 ---
-# deploy.yml -- Fast code-only deploy (rsync + restart services)
+# deploy.yml -- Sync code, reinstall locked dependencies, restart services
 # Does NOT install OS packages or configure data services.
 # Each service deploys into /opt/context<svc>/ (isolated).
 #
 # Usage:
 #   ansible-playbook playbooks/deploy.yml                     # Update all hosts
 #   ansible-playbook playbooks/deploy.yml --limit cu-brain    # Specific host
-#   ansible-playbook playbooks/deploy.yml -e cu_force_install=true  # Force reinstall
 
 - name: ContextUnity -- Fast Deploy
   hosts: all

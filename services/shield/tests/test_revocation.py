@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from typing import Never
 
 import pytest
+from contextunity.shield.exceptions import ShieldValidationError
 from contextunity.shield.revocation import EPOCH_KEY_PREFIX, REVOCATION_KEY_PREFIX, RevocationStore
 from fakeredis import FakeAsyncRedis
 
@@ -156,6 +157,17 @@ async def test_get_project_epoch_returns_none_when_never_bumped(
     store: RevocationStore,
 ) -> None:
     assert await store.get_project_epoch("never-bumped") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("epoch", ["malformed", "NaN", "inf", "-inf"])
+async def test_get_project_epoch_rejects_unknown_epoch_state(
+    store: RevocationStore, redis_backend: FakeAsyncRedis, epoch: str
+) -> None:
+    await redis_backend.set(f"{EPOCH_KEY_PREFIX}:invalid-epoch", epoch)
+
+    with pytest.raises(ShieldValidationError, match="invalid project revocation epoch"):
+        await store.get_project_epoch("invalid-epoch")
 
 
 @pytest.mark.asyncio

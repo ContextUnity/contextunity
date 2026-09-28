@@ -50,7 +50,8 @@ class ForgeConfig(ServiceConfig):
     """ContextForge service configuration.
 
     Environment variables:
-        CU_FORGE_BOOTSTRAP_BEARER: operator token (CLI sets this on `local up`)
+        CU_FORGE_BOOTSTRAP_BEARER: operator token for Forge background clients;
+            never an HTTP browser-session credential (CLI sets it on `local up`)
         CU_BRAIN_GRPC_URL: Brain gRPC endpoint
         MCP_PORT: MCP streamable-http port (default 8301)
         FORGE_BRAIN_TENANT: Brain tenant for Lab doc index (default _doc)

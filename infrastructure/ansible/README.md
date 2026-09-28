@@ -92,7 +92,13 @@ ssh cu-infra systemctl status temporal
 | Shield | `/opt/cu/shield/` | contextcore + contextshield |
 | Workshop | `/opt/cu/workshop/` | contextcore + contextworkshop |
 ... [lean-ctx: omitted 1 lines]
-- `pyproject.toml` + `uv.lock` — root workspace config for `uv sync`
+- The controller checks root `uv.lock` with `uv export --offline --locked` for each
+  deployed service and its configured extras. It transfers hashed third-party
+  requirements to each host. Remote `uv pip install` requires matching hashes
+  and wheels; local Core and service wheels build without isolation and install
+  without an index or dependency resolution. The `deploy-build` lock group pins
+  the local wheel build backends. A stale or missing lock stops deployment before
+  the existing virtual environment is removed.
 ... [lean-ctx: omitted 4 lines]
 ## Fast Deploy (Code-Only)
 ```bash
@@ -102,9 +108,27 @@ ansible-playbook playbooks/deploy.yml
 # Specific host
 ansible-playbook playbooks/deploy.yml --limit cu-brain
 
-# Force dependency reinstall
-ansible-playbook playbooks/deploy.yml -e cu_force_install=true
+# The role creates a clean virtual environment from locked dependencies.
 ```
+## Register a Project
+
+Run `register_tenant.yml` with an absolute output path inside a controller-owned
+directory with mode `0700`:
+
+```bash
+mkdir -p "$HOME/.local/share/contextunity/registrations"
+chmod 700 "$HOME/.local/share/contextunity/registrations"
+ansible-playbook playbooks/register_tenant.yml \
+  -e registration_output_path="$HOME/.local/share/contextunity/registrations/project-registration.txt"
+```
+
+The output directory cannot be a symlink, and the output file must not exist
+before registration. Ansible writes the Shield
+CLI output, including the generated HMAC secret and admin token, to that file
+with mode `0600`. It does not print those values in Ansible output, including
+verbose runs. Transfer the values to the project's secret store, then remove
+the local file according to the operator's secret-handling procedure.
+
 ## Selective Deployment
 ```bash
 # Data layer only
@@ -144,6 +168,11 @@ YAML config files are deployed to `<svc_install_dir>/<svc>.yml` (service CWD) wi
 | `temporal_visibility` | cu-data (:5432) | Temporal Server |
 ## Redis Layout
 All services share **one Redis instance** on `cu-infra:6379` (DB 0) with isolated key prefixes:
+Redis binds to loopback and the `cu-infra` private inventory address with
+`protected-mode yes`. The firewall allows TCP 6379 only from the IP addresses
+of hosts in `cu_app`; it removes the old unrestricted rule after adding those
+specific rules. Before a data-role rollout, verify that the inventory addresses
+match the source IPs that the app hosts use to reach `cu-infra`.
 ... [lean-ctx: omitted 2 lines]
 | Brain | `emb:{sha256}` | Embedding cache (semantic) |
 | Router | `checkpoint:dispatcher:{id}` | LangGraph checkpoints |

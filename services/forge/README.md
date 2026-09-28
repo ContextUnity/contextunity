@@ -10,8 +10,11 @@ Architecture: [docs/architecture/forge-service.md](../../docs/architecture/forge
 
 ```bash
 contextunity local auth login
-contextunity local up    # sets bearer + local HMAC verifier env for Forge
+contextunity local up    # sets bearer + local HMAC verifier env for Forge background clients
 ```
+
+Open `/login/` and paste the operator bearer to start a browser session. The
+process bearer never authenticates an unauthenticated HTTP request.
 
 Standalone — see [docs/reference/operator-auth.md](../../docs/reference/operator-auth.md) and
 `services/forge/.env.example`.

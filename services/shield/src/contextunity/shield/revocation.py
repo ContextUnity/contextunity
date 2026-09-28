@@ -11,9 +11,11 @@ Usage:
 
 from __future__ import annotations
 
+import math
 import time
 
 from contextunity.core import get_contextunit_logger
+from contextunity.shield.exceptions import ShieldValidationError
 from contextunity.shield.redis_access import RedisWireClient, redis_get_text, redis_key_exists
 from redis.asyncio import Redis
 
@@ -189,9 +191,12 @@ class RevocationStore:
         if raw is None:
             return None
         try:
-            return float(raw)
-        except ValueError:
-            return None
+            epoch = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise ShieldValidationError("invalid project revocation epoch") from exc
+        if not math.isfinite(epoch):
+            raise ShieldValidationError("invalid project revocation epoch")
+        return epoch
 
     async def get_reason(self, revocation_id: str) -> str | None:
         """Get revocation reason (for audit).

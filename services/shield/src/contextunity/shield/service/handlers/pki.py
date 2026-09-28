@@ -69,7 +69,7 @@ class PKIHandler:
 
     async def rotate_project_key(self, request: ContextUnit, context: ShieldServicerContext) -> ContextUnit:
         """Rotate a project's key through the policy/key owner."""
-        return await _rotate_project_key(self._db, self._respond, request, context)
+        return await _rotate_project_key(self._db, self._respond, self._get_revocation_store, request, context)
 
 
 __all__ = ["PKIHandler"]

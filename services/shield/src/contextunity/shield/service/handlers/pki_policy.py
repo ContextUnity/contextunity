@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -17,6 +18,7 @@ from contextunity.shield.service.handlers.pki_bootstrap import (
 
 ContextUnit = contextunit_pb2.ContextUnit
 _DEFAULT_REVOKE_TTL_SECONDS = 86400
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from contextunity.shield.db import ShieldDB
@@ -130,7 +132,11 @@ async def get_project_public_key(db: ShieldDB, respond: ShieldResponseFactory, r
 
 
 async def rotate_project_key(
-    db: ShieldDB, respond: ShieldResponseFactory, request: ContextUnit, context: ShieldServicerContext
+    db: ShieldDB,
+    respond: ShieldResponseFactory,
+    get_revocation_store: Callable[[], RevocationStore],
+    request: ContextUnit,
+    context: ShieldServicerContext,
 ) -> ContextUnit:
     """Rotate a project's Ed25519 keypair after project-bound authorization."""
     from contextunity.core.permissions import Permissions
@@ -138,11 +144,25 @@ async def rotate_project_key(
     project_id = project_id_from_payload(request_payload(request))
     if not project_id:
         return respond({"error": "validation", "message": "Missing 'project_id'"})
-    _verified_token, error_response = verify_project_bootstrap_token(
+    verified_token, error_response = verify_project_bootstrap_token(
         db, respond, context, project_id, Permissions.SHIELD_PROJECT_KEY_ROTATE
     )
     if error_response is not None:
         return error_response
+    assert verified_token is not None
+    if verified_token.token_id.startswith("session:"):
+        if not verified_token.revocation_id:
+            return respond({"error": "unauthenticated", "message": "Session token has no revocation identifier"})
+        try:
+            revocations = get_revocation_store()
+            if await revocations.is_revoked(verified_token.revocation_id):
+                return respond({"error": "unauthenticated", "message": "Session token is revoked"})
+            epoch = await revocations.get_project_epoch(project_id)
+            if epoch is not None and (verified_token.iat is None or verified_token.iat < epoch):
+                return respond({"error": "unauthenticated", "message": "Session token predates project epoch"})
+        except Exception:
+            logger.exception("Key rotation revocation check failed for project %s", project_id)
+            return respond({"error": "unavailable", "message": "Session revocation state is unavailable"})
     try:
         record = db.rotate_key(project_id)
     except ValueError as error:

@@ -10,10 +10,12 @@ Tests cover:
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 
 import pytest
 from contextunity.core.exceptions import SecurityError
+from fakeredis import FakeAsyncRedis
 from grpc.aio import Metadata
 from unit.runtime_evidence_server_support import RuntimeEvidenceContext
 
@@ -205,6 +207,113 @@ class TestVerifiedRegistrationBinding:
         )
 
         with pytest.raises(SecurityError, match="binding"):
+            await get_verified_registration_auth_context(
+                _make_grpc_context({"authorization": f"Bearer {raw}"}),
+                project_id="test-project",
+                shield_enabled=False,
+            )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("token_id", "revocation_id", "issued_at"),
+        [
+            pytest.param(
+                "session:test-project:100",
+                "session:test-project:revoked",
+                time.time(),
+                id="explicit-session-revocation",
+            ),
+            pytest.param(
+                "session:test-project:100",
+                None,
+                time.time() - 60,
+                id="project-epoch-revocation",
+            ),
+        ],
+    )
+    async def test_revocable_registration_session_is_denied_before_manifest_admission(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        token_id: str,
+        revocation_id: str | None,
+        issued_at: float,
+    ) -> None:
+        """Reject each shared-revocation denial after signature and project binding."""
+        from contextunity.core.config import get_core_config
+        from contextunity.core.signing import HmacBackend
+        from contextunity.core.token_utils import serialize_token
+        from contextunity.core.tokens import ContextToken, ProjectBound
+
+        secret = "registration-platform-secret"
+        config = get_core_config()
+        monkeypatch.setattr(config.security, "platform_secret", secret)
+        monkeypatch.setattr(config.security, "project_secret", "")
+
+        redis_backend = FakeAsyncRedis(decode_responses=True)
+
+        def fake_redis_from_url(*_args: object, **_kwargs: object) -> FakeAsyncRedis:
+            return redis_backend
+
+        monkeypatch.setattr("redis.asyncio.from_url", fake_redis_from_url)
+        monkeypatch.setattr(config.redis, "enabled", True)
+        monkeypatch.setattr(config.redis, "url", "redis://isolated-registration-test/0")
+        if revocation_id is not None:
+            await redis_backend.set(f"contextunity:revoked:{revocation_id}", "revoked")
+        else:
+            await redis_backend.set("contextunity:epoch:test-project", repr(issued_at + 1))
+        raw = serialize_token(
+            ContextToken(
+                token_id=token_id,
+                project_binding=ProjectBound("test-project"),
+                permissions=("tools:register:test-project",),
+                allowed_tenants=("test-project",),
+                revocation_id=revocation_id,
+                iat=issued_at,
+            ),
+            backend=HmacBackend("test-project", secret),
+        )
+
+        with pytest.raises(SecurityError, match="revoked"):
+            await get_verified_registration_auth_context(
+                _make_grpc_context({"authorization": f"Bearer {raw}"}),
+                project_id="test-project",
+                shield_enabled=False,
+            )
+
+    @pytest.mark.asyncio
+    async def test_registration_denies_when_shared_revocation_backend_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Fail closed when the shared revocation backend cannot be consulted."""
+        from contextunity.core.config import get_core_config
+        from contextunity.core.signing import HmacBackend
+        from contextunity.core.token_utils import serialize_token
+        from contextunity.core.tokens import ContextToken, ProjectBound
+
+        secret = "registration-platform-secret"
+        config = get_core_config()
+        monkeypatch.setattr(config.security, "platform_secret", secret)
+        monkeypatch.setattr(config.security, "project_secret", "")
+
+        def fail_redis_construction(*_args: object, **_kwargs: object) -> FakeAsyncRedis:
+            raise ConnectionError("isolated revocation backend unavailable")
+
+        monkeypatch.setattr("redis.asyncio.from_url", fail_redis_construction)
+        monkeypatch.setattr(config.redis, "enabled", True)
+        monkeypatch.setattr(config.redis, "url", "redis://isolated-registration-test/0")
+        raw = serialize_token(
+            ContextToken(
+                token_id="session:test-project:100",
+                project_binding=ProjectBound("test-project"),
+                permissions=("tools:register:test-project",),
+                allowed_tenants=("test-project",),
+                revocation_id="session:test-project:backend-failure",
+                iat=time.time(),
+            ),
+            backend=HmacBackend("test-project", secret),
+        )
+
+        with pytest.raises(SecurityError, match="revocation"):
             await get_verified_registration_auth_context(
                 _make_grpc_context({"authorization": f"Bearer {raw}"}),
                 project_id="test-project",

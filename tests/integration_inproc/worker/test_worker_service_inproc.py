@@ -17,6 +17,7 @@ from contextunity.core.sdk.identity import reset_project_identity, set_project_i
 from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 from contextunity.core.tokens import ContextToken, ProjectBound
 from contextunity.core.types import ContextUnitPayload
+from contextunity.worker.core.exceptions import WorkerScheduleBusyError
 from contextunity.worker.engines.base import BaseTaskEngine
 
 pytestmark = [pytest.mark.integration, pytest.mark.inproc]
@@ -339,3 +340,26 @@ class TestWorkerServiceTenantBinding:
 
         assert result == {"status": "ok", "registered_count": 1}
         assert worker_engine.registered_schedules == [("proj-a", "tenant-a", schedules)]
+
+    @pytest.mark.asyncio
+    async def test_register_schedules_busy_returns_retryable_typed_grpc_status(
+        self,
+        worker_grpc_addr: str,
+        hmac_tokens: TokenBuilder,
+        worker_engine: _RecordingEngine,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        async def busy(project_id: str, tenant_id: str, schedules: list[ContextUnitPayload]) -> int:
+            _ = project_id, tenant_id, schedules
+            raise WorkerScheduleBusyError("Schedule registration is already in progress")
+
+        monkeypatch.setattr(worker_engine, "register_schedules", busy)
+        client = _client(worker_grpc_addr, _bound_token(hmac_tokens))
+        try:
+            with pytest.raises(PlatformServiceError) as caught:
+                await client.register_schedules(project_id="proj-a", schedules=[])
+        finally:
+            await client.channel.close()
+
+        assert "(ABORTED)" in str(caught.value)
+        assert caught.value.details["upstream_error_code"] == "WORKER_SCHEDULE_BUSY"

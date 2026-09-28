@@ -25,6 +25,9 @@
       - "--exclude=.mypy_cache"
       - "--exclude=.ruff_cache"
       - "--exclude=.pytest_cache"
+      - "--exclude=build"
+      - "--exclude=dist"
+      - "--exclude=*.egg-info"
   tags: [sync]
 
 - name: Set contextunity-core ownership
@@ -34,6 +37,72 @@
     group: contextunity
     recurse: true
   tags: [sync]
+
+- name: Check remote uv version
+  command:
+    argv:
+      - "{{ uv_bin }}"
+      - --version
+  register: cu_remote_uv_version
+  changed_when: false
+  failed_when: false
+  tags: [install]
+
+- name: Require remote uv version
+  assert:
+    that:
+      - cu_remote_uv_version.rc == 0
+      - cu_remote_uv_version.stdout == 'uv ' ~ cu_uv_version
+    fail_msg: Remote uv version differs from the deployment version.
+  tags: [install]
+
+- name: Check controller uv version
+  command:
+    argv:
+      - "{{ cu_controller_uv_bin }}"
+      - --version
+  delegate_to: localhost
+  become: false
+  register: cu_controller_uv_version
+  changed_when: false
+  tags: [install]
+
+- name: Require controller uv version
+  assert:
+    that: cu_controller_uv_version.stdout == 'uv ' ~ cu_uv_version
+    fail_msg: Controller uv version differs from the deployment version.
+  tags: [install]
+
+- name: Export locked build dependencies on controller
+  command:
+    argv:
+      - "{{ cu_controller_uv_bin }}"
+      - export
+      - --offline
+      - --locked
+      - --only-group
+      - deploy-build
+      - --no-emit-workspace
+      - --no-emit-local
+      - --no-header
+      - --no-annotate
+  args:
+    chdir: "{{ role_path }}/../../../.."
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  register: cu_build_requirements
+  no_log: true
+  tags: [install]
+
+- name: Deploy locked build dependencies
+  copy:
+    content: "{{ cu_build_requirements.stdout }}\n"
+    dest: /opt/contextunity/deploy-build.lock
+    owner: contextunity
+    group: contextunity
+    mode: "0644"
+  tags: [install]
 
 # -- Deploy each service --
 - name: Deploy services

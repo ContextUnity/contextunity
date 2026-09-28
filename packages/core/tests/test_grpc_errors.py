@@ -71,6 +71,7 @@ def test_grpc_servicer_context_protocol_matches_aio_shape() -> None:
         ("BRAIN_STALE_SOURCE_REVISION", grpc.StatusCode.ABORTED),
         ("BRAIN_SOURCE_LIFECYCLE_STATE_ERROR", grpc.StatusCode.FAILED_PRECONDITION),
         ("WORKER_VALIDATION_ERROR", grpc.StatusCode.INVALID_ARGUMENT),
+        ("WORKER_SCHEDULE_BUSY", grpc.StatusCode.ABORTED),
     ],
 )
 def test_cell_source_lifecycle_faults_have_expected_grpc_statuses(

@@ -27,7 +27,7 @@ ${CYAN}Usage:${NC}
   ./deploy.sh <command> [hosts] [extra ansible args...]
 
 ${CYAN}Commands:${NC}
-  ${GREEN}deploy${NC}  [hosts]      Fast deploy (rsync code + restart services)
+  ${GREEN}deploy${NC}  [hosts]      Sync code, reinstall locked dependencies, restart services
   ${GREEN}site${NC}    [hosts]      Full stack (OS packages + data + app + venv)
   ${GREEN}status${NC}  [hosts]      Show service status, ports, disk
   ${GREEN}logs${NC}    <host> [svc] Show journalctl logs (last 50 lines)
@@ -44,7 +44,7 @@ ${CYAN}Examples:${NC}
   ./deploy.sh deploy cu-router                       # Deploy Router only
   ./deploy.sh deploy cu-router,cu-brain              # Deploy Router + Brain
   ./deploy.sh deploy                                 # Deploy all app hosts
-  ./deploy.sh site cu-router -e cu_force_install=true # Rebuild venv (new deps)
+  ./deploy.sh site cu-router                         # Full Router host deployment
   ./deploy.sh status                                 # Check all services
   ./deploy.sh logs cu-router                         # Router logs (all services)
   ./deploy.sh logs cu-router router                  # Router service logs only

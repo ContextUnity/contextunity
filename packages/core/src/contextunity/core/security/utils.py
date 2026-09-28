@@ -13,24 +13,13 @@ from contextunity.core.exceptions import SecurityError
 __all__ = ["validate_safe_url"]
 
 
-def validate_safe_url(url: object, allow_local: bool = False) -> str:
-    """Validate a URL to prevent Server-Side Request Forgery (SSRF).
+def _validated_url_parts(url: object, allow_local: bool) -> tuple[str, str, int | None]:
+    """Return a structurally valid URL, hostname, and optional explicit port.
 
-    Enforces scheme (http/https only), rejects file://, ftp://, dict://, etc.
-    Optionally blocks the resolution or usage of loopback, link-local,
-    and private IP addresses.
-
-    Args:
-        url: The URL string to validate.
-        allow_local: If True, permits localhost/127.0.0.1 and private IPs.
-                     (Useful for dev environments, but defaults to False).
-
-    Returns:
-        The validated URL string if safe.
-
-    Raises:
-        SecurityError: If the URL is determined to be unsafe or malformed.
+    The local-target allowlist is checked before DNS resolution so protected
+    literal names fail without touching the resolver.
     """
+
     if not isinstance(url, str) or not url:
         raise SecurityError("URL must be a non-empty string.")
 
@@ -43,7 +32,7 @@ def validate_safe_url(url: object, allow_local: bool = False) -> str:
     if parsed.scheme.lower() not in ("http", "https"):
         raise SecurityError(f"Unsafe URL scheme '{parsed.scheme}'. Only http and https are allowed.")
 
-    # 2. Check hostname for local/private IPs (basic check)
+    # 2. Reject protected literal hostnames before invoking the resolver.
     hostname = parsed.hostname
     if not hostname:
         raise SecurityError("URL must include a valid hostname.")
@@ -58,21 +47,72 @@ def validate_safe_url(url: object, allow_local: bool = False) -> str:
         if hostname.lower() in forbidden_hosts:
             raise SecurityError(f"URL targeting protected/local hostname '{hostname}' is not allowed.")
 
-        # Resolve hostname to catch integer encoded IPs, domain mappings to local IPs, etc.
-        import socket
+    try:
+        return url, hostname, parsed.port
+    except ValueError as exc:
+        raise SecurityError("URL must include a valid port.") from exc
 
-        try:
-            results = socket.getaddrinfo(hostname, 80)
-            for result in results:
-                ip_str = result[4][0]
-                ip = ipaddress.ip_address(ip_str)
-                if ip.is_loopback or ip.is_private or ip.is_link_local:
-                    raise SecurityError(
-                        f"URL targeting private/loopback IP address '{ip_str}' is not allowed.",
-                    )
-        except socket.gaierror:
-            pass  # Name resolution failed, safe (the request will also fail)
-        except ValueError:
-            pass  # Not an IP address format even after getaddrinfo, unlikely but safe
 
-    return url
+def resolve_safe_url(url: object, allow_local: bool = False) -> tuple[str, str, str, str]:
+    """Resolve a validated URL once and return its approved connection details.
+
+    Returns the original URL, one numeric peer address, the TLS server name,
+    and the HTTP Host header. Every DNS answer must be globally routable unless
+    local targets were explicitly allowed.
+    """
+    safe_url, hostname, explicit_port = _validated_url_parts(url, allow_local)
+    try:
+        ascii_hostname = hostname.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise SecurityError("URL hostname could not be normalized.") from exc
+
+    import socket
+
+    port = explicit_port if explicit_port is not None else (443 if urlparse(safe_url).scheme.lower() == "https" else 80)
+    try:
+        results = socket.getaddrinfo(ascii_hostname, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise SecurityError("URL host could not be resolved.") from exc
+
+    if not results:
+        raise SecurityError("URL host resolved to no addresses.")
+
+    addresses: list[str] = []
+    try:
+        for result in results:
+            address = result[4][0]
+            if not isinstance(address, str):
+                raise ValueError("resolver returned a non-string address")
+            ip = ipaddress.ip_address(address)
+            if not allow_local and not ip.is_global:
+                raise SecurityError(
+                    f"URL targeting non-public IP address '{address}' is not allowed.",
+                )
+            addresses.append(address)
+    except (IndexError, TypeError, ValueError) as exc:
+        raise SecurityError("URL host resolved to an invalid address.") from exc
+
+    host_header = f"[{ascii_hostname}]" if ":" in ascii_hostname else ascii_hostname
+    if explicit_port is not None:
+        host_header = f"{host_header}:{explicit_port}"
+    return safe_url, addresses[0], ascii_hostname, host_header
+
+
+def validate_safe_url(url: object, allow_local: bool = False) -> str:
+    """Validate a URL to prevent Server-Side Request Forgery (SSRF).
+
+    Enforces scheme (http/https only), rejects file://, ftp://, dict://, etc.
+    Optionally permits loopback, link-local, and private addresses.
+
+    Args:
+        url: The URL string to validate.
+        allow_local: If True, permits local/private resolved addresses.
+
+    Returns:
+        The validated URL string if safe.
+
+    Raises:
+        SecurityError: If the URL is unsafe, malformed, or cannot resolve.
+    """
+    safe_url, _peer, _server_name, _host_header = resolve_safe_url(url, allow_local)
+    return safe_url

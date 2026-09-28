@@ -7,7 +7,7 @@
 #   /opt/contextunity/<svc>/              # service code directly here
 #   ├── pyproject.toml
 #   ├── src/contextunity/<svc>/
-#   └── .venv/                      # created by uv pip install
+#   └── .venv/                      # installed from hashed lock exports
 
 - name: "{{ svc }} - Set install directory"
   set_fact:
@@ -34,9 +34,14 @@
       - "--exclude=.mypy_cache"
       - "--exclude=.ruff_cache"
       - "--exclude=.pytest_cache"
+      - "--exclude=build"
+      - "--exclude=dist"
+      - "--exclude=*.egg-info"
       - "--exclude=.env"
       - "--exclude=tests"
       - "--exclude=uv.lock"
+      - "--exclude=requirements.lock"
+      - "--exclude=wheelhouse"
       - "--exclude=data"
   register: svc_sync_result
   tags: [sync]
@@ -79,7 +84,32 @@
     recurse: true
   tags: [sync]
 
-# -- Install dependencies (uv pip install, no workspace needed) --
+# -- Lock verification and hashed third-party requirements --
+- name: "{{ svc }} - Export locked runtime dependencies on controller"
+  command:
+    argv: >-
+      {{ [cu_controller_uv_bin, 'export', '--offline', '--locked', '--package', 'contextunity-' ~ svc]
+         + (cu_service_extras[svc] | default([]) | map('regex_replace', '^', '--extra=') | list)
+         + ['--no-dev', '--no-emit-workspace', '--no-emit-local', '--no-header', '--no-annotate'] }}
+  args:
+    chdir: "{{ role_path }}/../../../.."
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  register: svc_requirements
+  no_log: true
+  tags: [install]
+
+- name: "{{ svc }} - Deploy locked runtime dependencies"
+  copy:
+    content: "{{ svc_requirements.stdout }}\n"
+    dest: "{{ svc_install_dir }}/requirements.lock"
+    owner: contextunity
+    group: contextunity
+    mode: "0644"
+  tags: [install]
+
+# -- Install exact third-party wheels, then build local source without resolution --
 - name: "{{ svc }} - Remove old venv for clean install"
   file:
     path: "{{ svc_install_dir }}/.venv"
@@ -91,19 +121,95 @@
   args:
     creates: "{{ svc_install_dir }}/.venv/bin/python"
   become_user: contextunity
-  register: venv_result
   tags: [install]
 
-- name: "{{ svc }} - Install contextunity.core + service"
-  command: >-
-    {{ uv_bin }} pip install
-    --reinstall
-    --python {{ svc_install_dir }}/.venv/bin/python
-    /opt/contextunity/core
-    "{{ svc_install_dir }}{% if cu_service_extras is defined and svc in cu_service_extras %}[{{ cu_service_extras[svc] | join(',') }}]{% endif %}"
+- name: "{{ svc }} - Install hashed build dependencies"
+  command:
+    argv:
+      - "{{ uv_bin }}"
+      - pip
+      - install
+      - --python
+      - "{{ svc_install_dir }}/.venv/bin/python"
+      - --require-hashes
+      - --no-deps
+      - --no-build
+      - -r
+      - /opt/contextunity/deploy-build.lock
+  become_user: contextunity
+  tags: [install]
+
+- name: "{{ svc }} - Install hashed runtime dependencies"
+  command:
+    argv:
+      - "{{ uv_bin }}"
+      - pip
+      - install
+      - --python
+      - "{{ svc_install_dir }}/.venv/bin/python"
+      - --require-hashes
+      - --no-deps
+      - --no-build
+      - -r
+      - "{{ svc_install_dir }}/requirements.lock"
+  become_user: contextunity
+  tags: [install]
+
+- name: "{{ svc }} - Remove old local wheelhouse"
+  file:
+    path: "{{ svc_install_dir }}/wheelhouse"
+    state: absent
+  tags: [install]
+
+- name: "{{ svc }} - Build local core wheel without isolation"
+  command:
+    argv:
+      - "{{ uv_bin }}"
+      - build
+      - --offline
+      - --wheel
+      - --no-build-isolation
+      - --python
+      - "{{ svc_install_dir }}/.venv/bin/python"
+      - --out-dir
+      - "{{ svc_install_dir }}/wheelhouse"
+      - /opt/contextunity/core
+  become_user: contextunity
+  tags: [install]
+
+- name: "{{ svc }} - Build local service wheel without isolation"
+  command:
+    argv:
+      - "{{ uv_bin }}"
+      - build
+      - --offline
+      - --wheel
+      - --no-build-isolation
+      - --python
+      - "{{ svc_install_dir }}/.venv/bin/python"
+      - --out-dir
+      - "{{ svc_install_dir }}/wheelhouse"
+      - "{{ svc_install_dir }}"
+  become_user: contextunity
+  tags: [install]
+
+- name: "{{ svc }} - Install local wheels without index or dependency resolution"
+  command:
+    argv:
+      - "{{ uv_bin }}"
+      - pip
+      - install
+      - --python
+      - "{{ svc_install_dir }}/.venv/bin/python"
+      - --no-index
+      - --no-deps
+      - --reinstall
+      - --find-links
+      - "{{ svc_install_dir }}/wheelhouse"
+      - contextunity-core
+      - "contextunity-{{ svc }}"
   become_user: contextunity
   register: pip_result
-  when: svc_sync_result.changed or venv_result.changed or cu_force_install | default(false)
   tags: [install]
 
 - name: "{{ svc }} - Verify install"

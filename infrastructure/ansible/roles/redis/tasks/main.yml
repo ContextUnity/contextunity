@@ -6,6 +6,10 @@
     name: redis-server
     state: present
 
+- name: Limit Redis firewall access to app hosts
+  include_tasks: firewall.yml
+  when: cu_configure_firewall | default(true) | bool
+
 - name: Configure Redis bind address
   lineinfile:
     path: /etc/redis/redis.conf
@@ -27,11 +31,11 @@
     line: "maxmemory-policy {{ redis_maxmemory_policy }}"
   notify: restart redis
 
-- name: Configure Redis protected-mode (disable for LXC network)
+- name: Enable Redis protected-mode
   lineinfile:
     path: /etc/redis/redis.conf
     regexp: "^protected-mode"
-    line: "protected-mode no"
+    line: "protected-mode yes"
   notify: restart redis
 
 - name: Ensure Redis is started and enabled

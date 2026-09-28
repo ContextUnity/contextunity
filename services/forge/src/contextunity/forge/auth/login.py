@@ -11,7 +11,6 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
-from contextunity.forge.auth.bootstrap import apply_env_bootstrap_session
 from contextunity.forge.auth.operator_bearer import resolve_context_token_from_bearer
 from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_ID_KEY
 from contextunity.forge.auth.session_store import get_forge_session_store
@@ -41,11 +40,19 @@ def _login_context(*, error: str = "", next_path: str = "/") -> dict[str, str]:
 
 async def login_page(request: Request) -> Response:
     """Render the dashboard login form."""
-    cfg = get_config()
     next_path = _safe_next_path(request.query_params.get("next"))
 
-    if apply_env_bootstrap_session(request, cfg) or request.session.get(SESSION_AUTH_KEY):
-        return RedirectResponse(next_path, status_code=302)
+    if request.session.get(SESSION_AUTH_KEY):
+        session_id = request.session.get(SESSION_ID_KEY)
+        if isinstance(session_id, str) and session_id:
+            store = get_forge_session_store()
+            bearer = store.get(session_id)
+            token = resolve_context_token_from_bearer(bearer, get_config()) if bearer else None
+            if token is not None and token.has_permission(Permissions.ADMIN_READ):
+                return RedirectResponse(next_path, status_code=302)
+            store.revoke(session_id)
+        request.session.pop(SESSION_AUTH_KEY, None)
+        request.session.pop(SESSION_ID_KEY, None)
 
     return _templates.TemplateResponse(
         request,

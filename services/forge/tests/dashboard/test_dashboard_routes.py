@@ -36,7 +36,7 @@ def _bypass_dotenv(**_: object) -> None:
 @pytest.fixture
 def authenticated_client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient]:
     monkeypatch.setattr("contextunity.core.config.factory.load_dotenv_chain", _bypass_dotenv)
-    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", _mint_bearer())
+    bearer = _mint_bearer()
     reset_core_config()
     reset_config()
     reset_forge_session_store()
@@ -45,7 +45,10 @@ def authenticated_client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClien
     )
     reset_signing_backend()
     try:
-        yield TestClient(app)
+        client = TestClient(app, base_url="https://testserver")
+        login = client.post("/login/", data={"token": bearer}, follow_redirects=False)
+        assert login.status_code == 302
+        yield client
     finally:
         reset_core_config()
         reset_config()
@@ -57,7 +60,6 @@ def authenticated_client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClien
 def scoped_client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient]:
     monkeypatch.setattr("contextunity.core.config.factory.load_dotenv_chain", _bypass_dotenv)
     bearer = _mint_bearer(allowed_tenants=("acme",))
-    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", bearer)
     reset_core_config()
     reset_config()
     reset_forge_session_store()
@@ -66,7 +68,10 @@ def scoped_client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient]:
     )
     reset_signing_backend()
     try:
-        yield TestClient(app)
+        client = TestClient(app, base_url="https://testserver")
+        login = client.post("/login/", data={"token": bearer}, follow_redirects=False)
+        assert login.status_code == 302
+        yield client
     finally:
         reset_core_config()
         reset_config()
@@ -140,7 +145,7 @@ async def test_trace_detail(
     assert "Graph Journey" in resp.text
     assert "1 steps" in resp.text
     assert "dispatcher-primary" in resp.text
-    assert 'href="http://testserver/traces/"' in resp.text
+    assert 'href="https://testserver/traces/"' in resp.text
     assert "Related DebugCases" in resp.text
     assert f"tenant_id=dashboard&trace_id={trace_id}" in unescape(resp.text)
 

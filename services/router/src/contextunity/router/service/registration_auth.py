@@ -156,4 +156,9 @@ async def get_verified_registration_auth_context(
         raise SecurityError("Registration token project binding is invalid") from exc
     if not isinstance(binding, ProjectBound) or binding.project_id != project_id:
         raise SecurityError("Registration requires an exact signed ProjectBound token")
+
+    from contextunity.core.security.backend_resolver import is_token_revoked
+
+    if await is_token_revoked(token, service_name="Router RegisterManifest"):
+        raise SecurityError("Registration token is revoked or revocation state is unavailable")
     return VerifiedAuthContext.from_token(token, token_str, project_binding=binding)

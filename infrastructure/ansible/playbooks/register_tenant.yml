@@ -16,26 +16,137 @@
       default: ""
 
   tasks:
+    - name: Validate local registration output destination
+      assert:
+        that:
+          - registration_output_path is defined
+          - registration_output_path is string
+          - registration_output_path.startswith('/')
+          - not registration_output_path.endswith('/')
+          - registration_output_path != '/dev/null'
+        fail_msg: Supply an absolute registration_output_path on the controller.
+      no_log: true
+
+    - name: Read controller user ID
+      command:
+        argv: [id, -u]
+      delegate_to: localhost
+      become: false
+      register: registration_controller_id
+      changed_when: false
+      no_log: true
+
+    - name: Inspect private registration output directory
+      stat:
+        path: "{{ registration_output_path | dirname }}"
+        follow: false
+      delegate_to: localhost
+      become: false
+      register: registration_output_parent
+      no_log: true
+
+    - name: Require controller-owned private output directory
+      assert:
+        that:
+          - registration_output_parent.stat.isdir | default(false)
+          - registration_output_parent.stat.uid | default(-1) == registration_controller_id.stdout | int
+          - registration_output_parent.stat.mode | default('') == '0700'
+        fail_msg: Registration output directory must be owned by the controller user with mode 0700.
+      no_log: true
+
+    - name: Check local registration output destination
+      stat:
+        path: "{{ registration_output_path }}"
+        follow: false
+      delegate_to: localhost
+      become: false
+      register: registration_output_stat
+      no_log: true
+
+    - name: Reject an existing registration output destination
+      assert:
+        that: not registration_output_stat.stat.exists
+        fail_msg: Registration output path already exists; choose a new private file.
+      no_log: true
+
+    - name: Reserve private registration output file before creating project
+      file:
+        path: "{{ registration_output_path }}"
+        state: touch
+        follow: false
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Inspect reserved registration output file
+      stat:
+        path: "{{ registration_output_path }}"
+        follow: false
+      delegate_to: localhost
+      become: false
+      register: registration_reserved_file
+      no_log: true
+
+    - name: Require controller-owned regular output file
+      assert:
+        that:
+          - registration_reserved_file.stat.isreg | default(false)
+          - registration_reserved_file.stat.uid | default(-1) == registration_controller_id.stdout | int
+          - registration_reserved_file.stat.mode | default('') == '0600'
+        fail_msg: Registration output file must be a controller-owned regular file with mode 0600.
+      no_log: true
+
     - name: Determine if HMAC secret is provided
       set_fact:
-        secret_arg: "{% if hmac_secret | length > 0 %}--hmac-secret '{{ hmac_secret }}'{% else %}{% endif %}"
+        secret_arg: "{% if hmac_secret | length > 0 %}--hmac-secret {{ hmac_secret | quote }}{% else %}{% endif %}"
+      no_log: true
 
     - name: Run contextshield project-create
       shell: >
         set -a && source {{ cu_install_prefix }}shield/.env && set +a &&
         {{ cu_install_prefix }}shield/.venv/bin/contextshield project-create 
-        {{ tenant_id }} 
-        --services "{{ granted_services }}"
+        {{ tenant_id | quote }}
+        --services {{ granted_services | quote }}
         {{ secret_arg }}
       register: project_create_result
+      no_log: true
+      args:
+        executable: /bin/bash
       failed_when: 
         - project_create_result.rc != 0 
         - "'already exists' not in project_create_result.stderr and 'already exists' not in project_create_result.stdout"
       changed_when: project_create_result.rc == 0
 
-    - name: Show Registration Output
-      debug:
-        msg: "{{ project_create_result.stdout_lines }}"
+    - name: Save registration output to private controller file
+      copy:
+        content: "{{ project_create_result.stdout }}\n"
+        dest: "{{ registration_output_path }}"
+        follow: false
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      no_log: true
+      when: project_create_result.rc == 0
+
+    - name: Inspect final registration output file
+      stat:
+        path: "{{ registration_output_path }}"
+        follow: false
+      delegate_to: localhost
+      become: false
+      register: registration_final_file
+      no_log: true
+      when: project_create_result.rc == 0
+
+    - name: Require private final registration output file
+      assert:
+        that:
+          - registration_final_file.stat.isreg | default(false)
+          - registration_final_file.stat.uid | default(-1) == registration_controller_id.stdout | int
+          - registration_final_file.stat.mode | default('') == '0600'
+        fail_msg: Final registration output file must be controller-owned with mode 0600.
+      no_log: true
       when: project_create_result.rc == 0
 
     - name: Handle Already Exists

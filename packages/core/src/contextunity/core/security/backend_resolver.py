@@ -11,6 +11,7 @@ decision tree.
 
 from __future__ import annotations
 
+import math
 import re
 from collections import OrderedDict
 from collections.abc import Awaitable
@@ -153,12 +154,21 @@ async def is_token_revoked(
 
     import redis.asyncio as aioredis
 
-    client = aioredis.from_url(
-        redis_url,
-        decode_responses=True,
-        socket_connect_timeout=2,
-        socket_timeout=2,
-    )
+    try:
+        client = aioredis.from_url(
+            redis_url,
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )
+    except Exception as exc:
+        logger.error(
+            "%s: revocation client construction failed for token '%s': %s; failing closed (treating as revoked)",
+            service_name,
+            token.token_id,
+            exc,
+        )
+        return True
     try:
         if needs_explicit_check:
             key = f"contextunity:revoked:{token.revocation_id}"
@@ -177,9 +187,11 @@ async def is_token_revoked(
             if epoch_raw is not None:
                 try:
                     epoch_ts = float(str(epoch_raw))
-                except ValueError:
-                    epoch_ts = None
-                if epoch_ts is not None and issued_at < epoch_ts:
+                except (TypeError, ValueError):
+                    return True
+                if not math.isfinite(epoch_ts):
+                    return True
+                if issued_at < epoch_ts:
                     logger.warning(
                         "%s: token '%s' issued before project '%s' epoch bump "
                         "(issued_at=%.3f < epoch=%.3f); treating as revoked",

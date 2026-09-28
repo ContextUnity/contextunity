@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 from contextunity.core import contextunit_pb2
@@ -81,6 +82,12 @@ def verify_project_bootstrap_token(
     verified_token = verify_token_string(token_str, verifier)
     if not verified_token:
         return None, respond({"error": "unauthenticated", "message": "Invalid project bootstrap or session token"})
+    expiration = verified_token.exp_unix
+    expired = (
+        expiration is not None and (type(expiration) not in (int, float) or not math.isfinite(expiration))
+    ) or verified_token.is_expired()
+    if expired:
+        return None, respond({"error": "unauthenticated", "message": "Bootstrap token has expired"})
     try:
         binding = resolve_verified_project_binding(
             verified_token,

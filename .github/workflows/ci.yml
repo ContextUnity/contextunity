@@ -552,7 +552,7 @@ jobs:
         run: .github/scripts/mirror-commit-message.sh docs website
 
       - name: Push to ContextUnity/docs
-        uses: cpina/github-action-push-to-another-repository@main
+        uses: cpina/github-action-push-to-another-repository@55306faa4ed53b815ae49e564af8cfb359d32ae2
         env:
           API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
         with:
@@ -569,13 +569,15 @@ jobs:
   # ═══════════════════════════════════════════════
   mirror-contextcore:
     name: Mirror contextcore
-    needs: [changes, integration]
+    needs: [changes, lint, typecheck, integration]
     if: >-
       always() && !cancelled() &&
       github.ref == 'refs/heads/main' &&
       github.event_name == 'push' &&
       needs.changes.outputs.contextcore == 'true' &&
-      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+      needs.lint.result == 'success' &&
+      needs.typecheck.result == 'success' &&
+      needs.integration.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -587,7 +589,7 @@ jobs:
         id: mirror_msg
         run: .github/scripts/mirror-commit-message.sh contextcore packages/core
       - name: Push to ContextUnity/contextcore
-        uses: cpina/github-action-push-to-another-repository@main
+        uses: cpina/github-action-push-to-another-repository@55306faa4ed53b815ae49e564af8cfb359d32ae2
         env:
           API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
         with:
@@ -601,13 +603,15 @@ jobs:
 
   mirror-contextbrain:
     name: Mirror contextbrain
-    needs: [changes, integration]
+    needs: [changes, lint, typecheck, integration]
     if: >-
       always() && !cancelled() &&
       github.ref == 'refs/heads/main' &&
       github.event_name == 'push' &&
       needs.changes.outputs.contextbrain == 'true' &&
-      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+      needs.lint.result == 'success' &&
+      needs.typecheck.result == 'success' &&
+      needs.integration.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -619,7 +623,7 @@ jobs:
         id: mirror_msg
         run: .github/scripts/mirror-commit-message.sh contextbrain services/brain packages/core
       - name: Push to ContextUnity/contextbrain
-        uses: cpina/github-action-push-to-another-repository@main
+        uses: cpina/github-action-push-to-another-repository@55306faa4ed53b815ae49e564af8cfb359d32ae2
         env:
           API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
         with:
@@ -633,13 +637,15 @@ jobs:
 
   mirror-contextrouter:
     name: Mirror contextrouter
-    needs: [changes, integration]
+    needs: [changes, lint, typecheck, integration]
     if: >-
       always() && !cancelled() &&
       github.ref == 'refs/heads/main' &&
       github.event_name == 'push' &&
       needs.changes.outputs.contextrouter == 'true' &&
-      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+      needs.lint.result == 'success' &&
+      needs.typecheck.result == 'success' &&
+      needs.integration.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -651,7 +657,7 @@ jobs:
         id: mirror_msg
         run: .github/scripts/mirror-commit-message.sh contextrouter services/router packages/core
       - name: Push to ContextUnity/contextrouter
-        uses: cpina/github-action-push-to-another-repository@main
+        uses: cpina/github-action-push-to-another-repository@55306faa4ed53b815ae49e564af8cfb359d32ae2
         env:
           API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
         with:
@@ -665,13 +671,15 @@ jobs:
 
   mirror-contextworker:
     name: Mirror contextworker
-    needs: [changes, integration]
+    needs: [changes, lint, typecheck, integration]
     if: >-
       always() && !cancelled() &&
       github.ref == 'refs/heads/main' &&
       github.event_name == 'push' &&
       needs.changes.outputs.contextworker == 'true' &&
-      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+      needs.lint.result == 'success' &&
+      needs.typecheck.result == 'success' &&
+      needs.integration.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -683,7 +691,7 @@ jobs:
         id: mirror_msg
         run: .github/scripts/mirror-commit-message.sh contextworker services/worker packages/core
       - name: Push to ContextUnity/contextworker
-        uses: cpina/github-action-push-to-another-repository@main
+        uses: cpina/github-action-push-to-another-repository@55306faa4ed53b815ae49e564af8cfb359d32ae2
         env:
           API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
         with:

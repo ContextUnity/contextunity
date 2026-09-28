@@ -48,8 +48,8 @@ class BrainAdminClient:
             tenants = await client.list_tenants()
             traces = await client.admin_search_traces(tenant_id="acme", limit=50)
 
-    The client forwards the operator bearer on each call (from env bootstrap
-    or the signed HTTP session cookie).
+    The client forwards the operator bearer on each call (from process env for
+    background calls or from an explicitly authenticated HTTP request).
     """
 
     def __init__(self, host: str | None = None) -> None:

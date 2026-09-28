@@ -14,7 +14,6 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.types import ASGIApp
 
-from contextunity.forge.auth.bootstrap import apply_env_bootstrap_session
 from contextunity.forge.auth.operator_bearer import (
     reset_request_operator_bearer,
     resolve_context_token_from_bearer,
@@ -100,8 +99,6 @@ class ForgeAuthMiddleware(BaseHTTPMiddleware):
 
         if _is_public_path(path):
             return await call_next(request)
-
-        _ = apply_env_bootstrap_session(request, config)
 
         token, bearer = self._resolve_token(request, config)
         if token is None:

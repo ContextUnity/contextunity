@@ -1,10 +1,15 @@
 ---
 # uv role -- install uv Python package manager
 
-- name: Install uv via installer
-  shell: curl -LsSf https://astral.sh/uv/install.sh | env INSTALLER_NO_MODIFY_PATH=1 sh
-  args:
-    creates: /root/.local/bin/uv
+- name: Read installed uv version
+  command: /usr/local/bin/uv --version
+  register: installed_uv_version
+  changed_when: false
+  failed_when: false
+
+- name: Install pinned uv via installer
+  shell: curl -LsSf https://astral.sh/uv/{{ cu_uv_version }}/install.sh | env UV_NO_MODIFY_PATH=1 sh
+  when: installed_uv_version.rc != 0 or installed_uv_version.stdout != 'uv ' ~ cu_uv_version
 
 - name: Copy uv binary to system path
   copy:
@@ -13,6 +18,7 @@
     mode: "0755"
     remote_src: true
     force: true
+  when: installed_uv_version.rc != 0 or installed_uv_version.stdout != 'uv ' ~ cu_uv_version
 
 - name: Copy uvx binary to system path
   copy:
@@ -22,11 +28,17 @@
     remote_src: true
     force: true
   failed_when: false
+  when: installed_uv_version.rc != 0 or installed_uv_version.stdout != 'uv ' ~ cu_uv_version
 
 - name: Verify uv installation
   command: /usr/local/bin/uv --version
   register: uv_version
   changed_when: false
+
+- name: Require pinned uv version
+  assert:
+    that: uv_version.stdout == 'uv ' ~ cu_uv_version
+    fail_msg: Installed uv version differs from the deployment version.
 
 - name: Show uv version
   debug:

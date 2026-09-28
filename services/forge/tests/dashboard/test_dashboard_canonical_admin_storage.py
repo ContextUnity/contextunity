@@ -1,4 +1,4 @@
-"""HTTP smoke: bootstrap bearer readies the authenticated dashboard shell."""
+"""HTTP smoke: explicit bearer login readies the authenticated dashboard shell."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ def ignore_dotenv_chain() -> None:
     """Keep this HTTP smoke test independent from local dotenv files."""
 
 
-def test_dashboard_bootstrap_bearer_readies_authenticated_shell(
+def test_dashboard_explicit_login_readies_authenticated_shell(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
@@ -42,8 +42,9 @@ def test_dashboard_bootstrap_bearer_readies_authenticated_shell(
     reset_signing_backend()
     try:
         bearer, _, _ = mint_local_operator_token(platform_secret=platform_secret)
-        monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", bearer)
-        http = TestClient(app)
+        http = TestClient(app, base_url="https://testserver")
+        login = http.post("/login/", data={"token": bearer}, follow_redirects=False)
+        assert login.status_code == 302
         resp = http.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
 
         assert resp.status_code == 200

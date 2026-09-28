@@ -76,11 +76,6 @@
       when: "'postgresql' in (cu_data_services | default([]))"
       changed_when: false
 
-    - name: Allow Redis from internal network
-      command: ufw allow 6379/tcp
-      when: "'redis' in (cu_data_services | default([]))"
-      changed_when: false
-
     - name: Allow Temporal from internal network
       command: ufw allow 7233/tcp
       when: "'temporal' in (cu_data_services | default([]))"

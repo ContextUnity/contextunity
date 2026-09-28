@@ -39,3 +39,11 @@ class WorkerValidationError(ContextworkerError):
 
     code: str = "WORKER_VALIDATION_ERROR"
     message: str = "Input or data validation failed"
+
+
+@register_error("WORKER_SCHEDULE_BUSY")
+class WorkerScheduleBusyError(ContextworkerError):
+    """Schedule registration is locked or its lock state is uncertain."""
+
+    code: str = "WORKER_SCHEDULE_BUSY"
+    message: str = "Schedule registration is busy; retry after recovery"

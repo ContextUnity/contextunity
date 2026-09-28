@@ -40,6 +40,30 @@ uv run --package contextunity-worker pytest
 
 ## Architecture
 
+### Schedule registration
+
+`RegisterSchedules` validates the batch, then creates a paused Temporal schedule
+in a reserved namespace as a tenant/project registration lock. A competing
+registration receives the typed `WORKER_SCHEDULE_BUSY` error (gRPC `ABORTED`)
+before it changes a target schedule. The lock covers target creation,
+reconciliation, and rollback. Worker releases it with one non-retried delete.
+Tenant, project, and schedule ID components cannot contain colons, so two
+different registrations cannot address the same Temporal schedule under
+different locks.
+If acquisition, target mutation, rollback, cancellation, or lock release has an
+uncertain result, the request fails without a second lock delete. A surviving
+lock requires operator recovery. A Temporal `INVALID_ARGUMENT` rejection of a
+target create has no server effect; after successful rollback, Worker releases
+the lock and returns a validation error. The paused
+lock schedule never starts a workflow.
+
+Temporal provides an individual RPC per target schedule; a multi-schedule
+registration does not provide a server-side atomic transaction. A failed
+rollback may leave partial target schedules behind the retained lock. A target
+create or update RPC can also time out after the server applies it, before
+Worker records that effect for rollback; this requires Temporal-side inspection
+before treating the batch as converged.
+
 ```
 src/contextunity/worker/
 ├── __main__.py              # Entrypoint

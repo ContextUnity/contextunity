@@ -2,11 +2,32 @@
 
 from __future__ import annotations
 
+import socket
+from typing import TypeAlias
+
 import pytest
 from contextunity.core.exceptions import SecurityError
 from contextunity.core.security.utils import validate_safe_url
 
 pytestmark = pytest.mark.unit
+
+_SocketEndpoint: TypeAlias = tuple[str, int] | tuple[str, int, int, int] | tuple[int, bytes]
+_SocketAddressInfo: TypeAlias = tuple[socket.AddressFamily, socket.SocketKind, int, str, _SocketEndpoint]
+
+
+def _public_resolver(_host: object, port: int, **_kwargs: object) -> list[_SocketAddressInfo]:
+    """Return a stable public answer for structural URL-validation tests."""
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+
+
+def _loopback_resolver(_host: object, port: int, **_kwargs: object) -> list[_SocketAddressInfo]:
+    """Return one loopback address for the explicit allow-local contract."""
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
+
+
+def _metadata_resolver(_host: object, port: int, **_kwargs: object) -> list[_SocketAddressInfo]:
+    """Return the metadata address for the explicit allow-local contract."""
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", port))]
 
 
 class TestValidateSafeUrlAccepts:
@@ -19,7 +40,8 @@ class TestValidateSafeUrlAccepts:
         ],
         ids=["https-standard", "http-with-port", "https-subdomain"],
     )
-    def test_valid_https_urls_pass(self, url: str) -> None:
+    def test_valid_https_urls_pass(self, url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(socket, "getaddrinfo", _public_resolver)
         result = validate_safe_url(url)
         assert result == url
 
@@ -67,10 +89,12 @@ class TestValidateSafeUrlRejects:
 
 
 class TestValidateSafeUrlAllowLocal:
-    def test_localhost_allowed_when_permitted(self) -> None:
+    def test_localhost_allowed_when_permitted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(socket, "getaddrinfo", _loopback_resolver)
         result = validate_safe_url("http://localhost:8080/api", allow_local=True)
         assert result == "http://localhost:8080/api"
 
-    def test_metadata_allowed_when_permitted(self) -> None:
+    def test_metadata_allowed_when_permitted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(socket, "getaddrinfo", _metadata_resolver)
         result = validate_safe_url("http://169.254.169.254/meta", allow_local=True)
         assert result == "http://169.254.169.254/meta"
