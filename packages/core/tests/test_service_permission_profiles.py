@@ -62,24 +62,6 @@ def test_worker_brain_token_is_bounded_by_worker_session() -> None:
     )
 
 
-def test_forge_brain_token_has_only_document_lifecycle_permissions() -> None:
-    assert brain_caller_permissions("forge") == (
-        Permissions.BRAIN_READ,
-        Permissions.BRAIN_WRITE,
-        Permissions.BRAIN_EMBED,
-        Permissions.DOCS_READ,
-        Permissions.DOCS_WRITE,
-    )
-
-
-def test_forge_documentation_reader_and_writer_profiles_are_separate() -> None:
-    assert brain_caller_permissions("forge_docs_reader") == (
-        Permissions.BRAIN_READ,
-        Permissions.DOCS_READ,
-    )
-    assert brain_caller_permissions("forge_docs_writer") == brain_caller_permissions("forge")
-
-
 @pytest.mark.parametrize(
     ("resolver", "subject"),
     [

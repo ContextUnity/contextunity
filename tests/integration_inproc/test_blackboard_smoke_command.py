@@ -49,7 +49,7 @@ def brain_grpc_addr(tmp_path: Path, signed_local_token: str) -> Generator[str, N
         from contextunity.brain.service.interceptors import BrainPermissionInterceptor
         from contextunity.brain.storage.sqlite import SqliteBrainStore
         from contextunity.core import brain_pb2_grpc
-        from contextunity.core.config.models import SharedSecurityConfig
+        from contextunity.core.config.models import RedisConfig, SharedSecurityConfig
 
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
@@ -63,6 +63,7 @@ def brain_grpc_addr(tmp_path: Path, signed_local_token: str) -> Generator[str, N
                         shield_url="",
                         config=BrainConfig(
                             local_mode=True,
+                            redis=RedisConfig(enabled=False),
                             security=SharedSecurityConfig(platform_secret="cli-smoke-secret"),
                         ),
                     )
@@ -128,6 +129,11 @@ def signed_local_token(monkeypatch: pytest.MonkeyPatch) -> Generator[str, None, 
     monkeypatch.setenv("CU_PROJECT_SECRET", "")
     monkeypatch.setenv("CU_SHIELD_GRPC_URL", "")
     reset_core_config()
+    from contextunity.core.config import get_core_config
+    from contextunity.core.config.models import RedisConfig
+
+    monkeypatch.setattr(get_core_config(), "local_mode", True)
+    monkeypatch.setattr(get_core_config(), "redis", RedisConfig(enabled=False))
     set_signing_backend(HmacBackend(project_id, secret))
     bearer, _token, _exp = mint_local_operator_token(platform_secret=secret)
     yield bearer

@@ -7,8 +7,6 @@ log_level: {{ log_level }}
 grpc_reuse_port: {{ grpc_reuse_port | default('true') }}
 
 project_id: "contextforge"
-brain_tenant: "_doc"
-
 # Service endpoints
 brain_url: "{{ cu_brain_host | default(cu_data_host | default('localhost')) }}:{{ service_ports.brain }}"
 router_url: "{{ cu_router_host | default(ansible_default_ipv4.address | default(ansible_host)) }}:{{ service_ports.router }}"

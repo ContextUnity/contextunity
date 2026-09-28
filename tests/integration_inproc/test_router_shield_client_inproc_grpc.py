@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import socket
-import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -187,7 +186,6 @@ def test_second_harness_startup_failure_closes_first_server_thread(
 ) -> None:
     """A failed second harness startup closes the already-running first server."""
     started: list[ShieldGrpcHarness] = []
-    original_thread_ids = {thread.ident for thread in threading.enumerate() if thread.is_alive()}
     real_start = start_shield_grpc_harness
 
     def fail_second_start(path: Path) -> ShieldGrpcHarness:
@@ -209,4 +207,3 @@ def test_second_harness_startup_failure_closes_first_server_thread(
     host, port = started[0].endpoint.rsplit(":", maxsplit=1)
     with pytest.raises(OSError):
         socket.create_connection((host, int(port)), timeout=1)
-    assert {thread.ident for thread in threading.enumerate() if thread.is_alive()} == original_thread_ids

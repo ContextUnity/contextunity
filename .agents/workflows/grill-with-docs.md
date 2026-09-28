@@ -4,7 +4,7 @@ Use this workflow before starting any new feature design or large refactor to st
 
 ## Core Rules
 
-1.  **Read Before Grilling**: Read the approved Planner architecture plan, affected ADRs, the nearest `AGENTS.md`, and use `contextunity-code-map` for bounded source orientation before assessing a design.
+1.  **Read Before Grilling**: Read the approved Planner architecture plan, affected ADRs, the nearest `AGENTS.md`, and relevant live source before assessing a design.
 2.  **Socratic Review**: Ask yourself (or the user) pointed, one-at-a-time questions to stress-test the proposal. Do not proceed until you have explicit answers.
 3.  **Durable Documentation**: Record durable decisions in the authoritative Planner task or create a new ADR under `docs/adr/`.
 

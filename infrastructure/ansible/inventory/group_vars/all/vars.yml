@@ -118,11 +118,8 @@ cu_service_config:
     env_template: forge.env.j2
     config_template: forge.yml.j2
     stop_timeout: 15
-    extra_units:
-      - name: contextunity-forge-jobs
     credentials:
       - { name: cu_project_secret, value: "{{ forge_project_secret }}" }
-      - { name: forge_docs_service_bearer, value: "{{ forge_docs_service_bearer }}", primary: false }
 
   shield:
     description: "ContextShield -- Security Authority"
@@ -135,14 +132,6 @@ cu_service_config:
       - { name: shield_master_key, value: "{{ shield_master_key }}" }
       - { name: shield_encryption_key, value: "{{ vault_shield_encryption_key | default('') }}" }
 
-# Forge document source roots are target-host paths. They are intentionally not
-# read from the controller environment so the service resolves its installed
-# release consistently.
-cu_forge_monorepo_root: "{{ cu_install_prefix }}"
-cu_forge_workspace_root: "{{ cu_install_prefix }}"
-cu_forge_doc_roots:
-  - forge/src
-  - core/src
 
   # NOTE: 'view' and 'workshop' are retired — ContextForge replaces both.
   # The CLI entrypoints survive only as deprecation shims (contextunity-view /

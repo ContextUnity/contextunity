@@ -40,7 +40,6 @@ def resolved_compose_config() -> dict[str, object]:
         ["docker", "compose", "config", "--format", "json"],
         cwd=REPOSITORY_ROOT,
         env={
-            "FORGE_DOC_ROOTS": "/workspace/docs",
             "HOME": os.environ.get("HOME", ""),
             "PATH": os.environ["PATH"],
             "POSTGRES_USER": "operational_contract",
@@ -54,34 +53,19 @@ def resolved_compose_config() -> dict[str, object]:
     return as_mapping(json.loads(result.stdout), label="resolved Compose config")
 
 
-def test_compose_blocks_writers_on_preflight_and_migration() -> None:
+def test_compose_starts_brain_after_migration() -> None:
     compose = resolved_compose_config()
     services = as_mapping(compose["services"], label="Compose services")
-    preflight = as_mapping(services["forge-document-preflight"], label="forge-document-preflight")
     brain_migrate = as_mapping(services["brain-migrate"], label="brain-migrate")
     brain = as_mapping(services["brain"], label="brain")
-    forge_jobs = as_mapping(services["forge-jobs"], label="forge-jobs")
     postgres = as_mapping(services["postgres"], label="postgres")
 
-    assert as_sequence(preflight["command"], label="forge-document-preflight command") == [
-        "python",
-        "-m",
-        "contextunity.forge.documentation.preflight",
-    ]
-    assert (
-        as_mapping(preflight["environment"], label="forge-document-preflight environment")["FORGE_DOC_ROOTS"]
-        == "/workspace/docs"
-    )
     assert as_mapping(postgres["environment"], label="postgres environment") == {
         "POSTGRES_DB": "contextunity",
         "POSTGRES_PASSWORD": "contextunity_dev",
         "POSTGRES_USER": "operational_contract",
     }
     assert as_mapping(brain_migrate["depends_on"], label="brain-migrate dependencies") == {
-        "forge-document-preflight": {
-            "condition": "service_completed_successfully",
-            "required": True,
-        },
         "postgres": {"condition": "service_healthy", "required": True},
     }
     assert as_sequence(brain_migrate["command"], label="brain-migrate command") == [
@@ -99,16 +83,6 @@ def test_compose_blocks_writers_on_preflight_and_migration() -> None:
         "postgres": {"condition": "service_healthy", "required": True},
         "redis": {"condition": "service_healthy", "required": True},
         "shield": {"condition": "service_healthy", "required": True},
-    }
-    assert as_sequence(forge_jobs["command"], label="forge-jobs command") == [
-        "python",
-        "-m",
-        "contextunity.forge",
-        "jobs",
-        "worker",
-    ]
-    assert as_mapping(forge_jobs["depends_on"], label="forge-jobs dependencies") == {
-        "brain": {"condition": "service_healthy", "required": True},
     }
 
 
@@ -194,134 +168,6 @@ def test_deploy_forwards_normal_playbook_and_supported_options(
     assert invocation_log.read_text(encoding="utf-8").splitlines() == expected_invocation
 
 
-@pytest.mark.parametrize(
-    "service",
-    [None, "brain-migrate", "worker", "brain", "forge", "forge-mcp", "forge-jobs"],
-)
-def test_compose_entrypoint_quiesces_every_document_writer_before_start(
-    tmp_path: Path,
-    service: str | None,
-) -> None:
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    invocation_log = tmp_path / "docker-invocations.log"
-    write_executable(
-        fake_bin / "docker",
-        '#!/bin/sh\nprintf "%s\\n" "$*" >> "$DOCKER_INVOCATION_LOG"\n',
-    )
-    command = [str(REPOSITORY_ROOT / "scripts/cu-docker.sh"), "start"]
-    if service is not None:
-        command.append(service)
-
-    result = subprocess.run(
-        command,
-        cwd=REPOSITORY_ROOT,
-        env={
-            **os.environ,
-            "PATH": f"{fake_bin}:{os.environ['PATH']}",
-            "DOCKER_INVOCATION_LOG": str(invocation_log),
-        },
-        capture_output=True,
-        check=False,
-        text=True,
-    )
-
-    assert result.returncode == 0, result.stderr
-    invocations = invocation_log.read_text(encoding="utf-8").splitlines()
-    stop_index = next(index for index, value in enumerate(invocations) if " stop " in value)
-    up_index = next(index for index, value in enumerate(invocations) if " up -d" in value)
-    assert stop_index < up_index
-    stop_invocation = invocations[stop_index]
-    for writer in ("forge-jobs", "forge-mcp", "forge", "brain"):
-        assert writer in stop_invocation
-
-
-@pytest.mark.parametrize("failure_mode", ["stop-fails", "writer-remains-running"])
-def test_compose_entrypoint_refuses_start_when_writer_quiescence_is_unproven(
-    tmp_path: Path,
-    failure_mode: str,
-) -> None:
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    invocation_log = tmp_path / "docker-invocations.log"
-    write_executable(
-        fake_bin / "docker",
-        """#!/bin/sh
-printf "%s\\n" "$*" >> "$DOCKER_INVOCATION_LOG"
-if [ "$DOCKER_FAILURE_MODE" = "stop-fails" ] && printf "%s" "$*" | grep -q " stop "; then
-    exit 19
-fi
-if [ "$DOCKER_FAILURE_MODE" = "writer-remains-running" ] && printf "%s" "$*" | grep -q " ps --status running "; then
-    printf "%s\\n" "forge-jobs"
-fi
-""",
-    )
-
-    result = subprocess.run(
-        [str(REPOSITORY_ROOT / "scripts/cu-docker.sh"), "start"],
-        cwd=REPOSITORY_ROOT,
-        env={
-            **os.environ,
-            "PATH": f"{fake_bin}:{os.environ['PATH']}",
-            "DOCKER_FAILURE_MODE": failure_mode,
-            "DOCKER_INVOCATION_LOG": str(invocation_log),
-        },
-        capture_output=True,
-        check=False,
-        text=True,
-    )
-
-    assert result.returncode != 0
-    invocations = invocation_log.read_text(encoding="utf-8").splitlines()
-    assert not any(" up -d" in invocation for invocation in invocations)
-
-
-def test_ansible_deploys_the_canonical_forge_jobs_worker() -> None:
-    variables = repository_text("infrastructure/ansible/inventory/group_vars/all/vars.yml")
-    compose = repository_text("docker-compose.yml")
-    unit = repository_text("infrastructure/ansible/roles/cu_service/templates/extra_contextunity-forge-jobs.service.j2")
-
-    assert "name: contextunity-forge-jobs" in variables
-    assert "Requires=contextunity-brain.service" in unit
-    assert "contextunity.forge jobs worker" in unit
-    assert "LoadCredentialEncrypted=" in unit
-    assert "cu_extra_unit_credentials.get(item.name, [])" in unit
-    assert "forge_docs_service_bearer" in variables
-    assert "forge_docs_service_bearer, value:" in variables
-    assert "primary: false" in variables
-    assert "credential.primary | default(true)" in repository_text(
-        "infrastructure/ansible/roles/cu_service/tasks/deploy_one.yml"
-    )
-    assert "FORGE_DOCS_SERVICE_BEARER" in compose
-
-
-def test_ansible_does_not_deploy_the_local_forge_mcp_server() -> None:
-    ansible_root = REPOSITORY_ROOT / "infrastructure/ansible"
-    ansible_sources = "\n".join(
-        path.read_text(encoding="utf-8")
-        for path in ansible_root.rglob("*")
-        if path.is_file() and path.suffix in {".j2", ".sh", ".yaml", ".yml"}
-    )
-    variables = repository_text("infrastructure/ansible/inventory/group_vars/all/vars.yml")
-    deploy_one = repository_text("infrastructure/ansible/roles/cu_service/tasks/deploy_one.yml")
-    retirement = repository_text("infrastructure/ansible/roles/cu_service/tasks/retire_forge_mcp.yml")
-
-    assert "name: contextunity-forge-mcp" not in variables
-    assert "extra_contextunity-forge-mcp.service.j2" not in ansible_sources
-    assert "retire_forge_mcp.yml" in deploy_one
-    assert "ActiveState --value" in retirement
-    assert "LoadState --value" in retirement
-    assert "UnitFileState --value" in retirement
-    assert "failed_when: false" not in retirement
-
-
-def test_forge_environment_example_contains_only_local_monorepo_roots() -> None:
-    example = repository_text("services/forge/.env.example")
-
-    assert "FORGE_DOC_ROOTS=contextunity/docs" in example
-    assert "planner/roadmap" not in example
-
-
 def test_tracked_kilo_mcp_config_contains_no_literal_credentials() -> None:
     sensitive = ("SECRET", "TOKEN", "PASSWORD", "API_KEY", "BEARER")
     violations: list[str] = []
@@ -368,14 +214,11 @@ def test_ansible_inventory_parses_canonical_service_structure() -> None:
     )
     service_config = as_mapping(inventory["cu_service_config"], label="cu_service_config")
     forge = as_mapping(service_config["forge"], label="forge")
-    ports = as_mapping(inventory["service_ports"], label="service_ports")
     description = forge["description"]
 
     assert "shield" in service_config
     assert isinstance(description, str)
     assert "MCP" not in description
-    assert "forge_mcp" not in ports
-    assert "mcp_port" not in repository_text("infrastructure/ansible/roles/cu_service/templates/forge.yml.j2")
 
 
 def test_ansible_rotates_encrypted_credentials_atomically() -> None:

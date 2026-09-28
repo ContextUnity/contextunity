@@ -1,7 +1,7 @@
 [project]
 name = "contextunity-forge"
 version = "0.1.0"
-description = "ContextForge — consolidated observability (Forge Mode) and Lab tooling for ContextUnity"
+description = "ContextForge operator dashboard and operational CLI for ContextUnity"
 readme = "README.md"
 requires-python = "==3.13.*"
 authors = [
@@ -19,7 +19,6 @@ dependencies = [
     "starlette>=0.40",
     "uvicorn>=0.30",
     "jinja2>=3.1.0",
-    "fastmcp>=4.0.0b4",
     "grid-view-spec[starlette]>=2.0.0",
     "itsdangerous>=2.2.0",
     "typer>=0.12.0",
@@ -58,13 +57,6 @@ select = ["E", "F", "W", "I"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
-    "forge_mcp: Forge MCP transport, tool, auth, workspace, and process contract",
-    "forge_mcp_contract: fast MCP schema, validation, permission, and write contracts",
-    "forge_mcp_component: hermetic MCP component behavior without Code Map builds or processes",
-    "forge_mcp_code_map: isolated Code Map indexing, query, persistence, and currentness integration",
-    "forge_mcp_process: real MCP transport, subprocess, HTTP, or lifecycle integration",
-    "forge_mcp_concurrency: MCP cancellation, capacity, locking, race, or crash behavior",
-    "forge_release: Forge full-checkout release-budget contract",
 ]
 
 [tool.uv.sources]

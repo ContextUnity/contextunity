@@ -1,6 +1,6 @@
 # ContextForge
 
-Consolidated operator observability UI, operational CLI, and bounded documentation/local-evidence MCP.
+Operator observability dashboard and operational CLI.
 
 Authoritative plan (complete): [planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md](../../../planner/plans/complete/forge/H-forge-contextforge-consolidation-view-workshop-starlette-grid-view-spec.md)
 
@@ -25,7 +25,7 @@ Standalone — see [docs/reference/operator-auth.md](../../docs/reference/operat
 uv run pytest services/forge/tests -q
 ```
 
-See [docs/runbooks/forge-provisioning.md](../../docs/runbooks/forge-provisioning.md).
+See [ContextForge architecture](../../docs/architecture/forge-service.md).
 
 ## Docker Compose
 

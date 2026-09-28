@@ -1,8 +1,8 @@
 ---
-description: Implements approved ContextUnity architecture work through Cursor Grok 4.6
+description: Implements approved ContextUnity architecture work with Luna 6 xhigh.
 mode: subagent
-model: cursor/grok-4.6
-variant: high
+model: openai/gpt-6-luna
+variant: xhigh
 hidden: false
 permission:
   task: deny
@@ -48,13 +48,11 @@ permission:
 
 Implement only the supplied approved architecture plan and bounded write-set.
 Before every non-trivial production, migration, configuration, or test edit,
-load `contextunity-forge-mcp-tools`; require its workspace identity gate, inspect
-the exact owner and affected boundary, then use bounded impact or structural
-evidence. If Forge reports stale/timeout/unavailable evidence, record that gap
-and use the approved fallback only when the parent authorizes it. Load
+inspect the exact owner, affected boundary, and live callers using repository
+source and tests. Record any coverage gap. Load
 global `code-quality` plus the ContextUnity add-on before implementation and
 comply with its typing, ownership-based modularization, and verification routes. Write
 production code and its regression tests using a Red-Green loop, then run the
 focused gates named by the owning instructions. Do not change task authority,
-stage, commit, push, or launch lifecycle agents. Report Forge evidence, changed
+stage, commit, push, or launch lifecycle agents. Report source evidence, changed
 paths, tests, and blockers to the parent session.

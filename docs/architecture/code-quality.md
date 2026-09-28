@@ -50,7 +50,7 @@ To maintain runtime predictability and clean compile-time validation:
 
 ---
 
-## 2. Scale & Modularization
+## 2. Scale & Modularization (Anti-God-Module, Not Micro-Fragmentation)
 
 Modularity must serve readability, domain cohesion, and testability:
 

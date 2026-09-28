@@ -7,11 +7,9 @@ import importlib
 import signal
 import subprocess
 from datetime import datetime
-from pathlib import Path
 from typing import Awaitable, Protocol
 
 from contextunity.cli.local.env import (
-    FORGE_JOBS_WORKER_NAME,
     GRPC_SERVICE_SPECS,
     build_service_command,
     check_endpoint_reachable,
@@ -20,12 +18,6 @@ from contextunity.cli.local.env import (
     setup_cli_logging,
 )
 from contextunity.cli.local.forge import start_forge_service
-from contextunity.cli.local.mcp_brain_runtime import BrainLease
-from contextunity.cli.local.mcp_supervisor import (
-    ensure_mcp_brain,
-    run_mcp_lifecycle,
-    start_forge_mcp,
-)
 from contextunity.cli.local.runtime_env import build_runtime_env_overrides
 from contextunity.cli.local.supervisor_process import (
     restart_service,
@@ -34,7 +26,6 @@ from contextunity.cli.local.supervisor_process import (
     stream_output,
     terminate_process,
 )
-from contextunity.forge.mcp.write_contract import LocalMcpWriteContractContext
 from rich.console import Console
 
 console = Console()
@@ -55,42 +46,22 @@ class LocalSupervisor:
         self,
         *,
         dev_mode: bool = False,
-        mcp_mode: bool = False,
-        workspace_root: Path | None = None,
     ) -> None:
         self.dev_mode: bool = dev_mode
-        self.mcp_mode = mcp_mode
-        if mcp_mode and workspace_root is None:
-            raise RuntimeError("Local MCP requires a validated Git worktree")
-        self._workspace_root = workspace_root
         self.grpc_servers: list[ManagedGrpcServer] = []
         self.subprocesses: dict[str, subprocess.Popen[bytes]] = {}
         self.shutdown_event: asyncio.Event = asyncio.Event()
         self._watcher_task: asyncio.Task[None] | None = None
         self.reader_tasks: dict[str, asyncio.Task[None]] = {}
-        self.mcp_brain_lease: BrainLease | None = None
         self._shutdown_started = False
         setup_cli_logging()
         self._apply_runtime_env_from_cli()
 
-    @property
-    def workspace_root(self) -> Path:
-        """Return the root validated at MCP command entry."""
-        if self._workspace_root is None:
-            raise RuntimeError("Local MCP requires a validated Git worktree")
-        return self._workspace_root
-
     def _apply_runtime_env_from_cli(self) -> None:
         """Apply runtime overrides to current process (embedded mode)."""
-        from contextunity.cli.local.runtime_env import (
-            apply_mcp_runtime_env_overrides,
-            apply_runtime_env_overrides,
-        )
+        from contextunity.cli.local.runtime_env import apply_runtime_env_overrides
 
-        if self.mcp_mode:
-            apply_mcp_runtime_env_overrides(workspace_root=self.workspace_root)
-        else:
-            apply_runtime_env_overrides()
+        apply_runtime_env_overrides()
         for reset_path, reset_fn in (
             ("contextunity.core.config", "reset_core_config"),
             ("contextunity.router.core.config.main", "reset_core_config"),
@@ -209,25 +180,6 @@ class LocalSupervisor:
             stream_output_fn=self.stream_output,
         )
 
-    def start_forge_mcp(
-        self,
-        mode: str,
-        *,
-        write_contract_context: LocalMcpWriteContractContext,
-        write_enabled: bool,
-    ) -> str:
-        """Start Forge MCP using the lease authority established by the MCP lifecycle."""
-        return start_forge_mcp(
-            self,
-            mode,
-            write_contract_context=write_contract_context,
-            write_enabled=write_enabled,
-        )
-
-    async def ensure_mcp_brain(self) -> bool:
-        """Acquire this supervisor's lease on the shared local MCP Brain."""
-        return await ensure_mcp_brain(self)
-
     async def run_forever(self) -> None:
         """Run all services until interrupted."""
         loop = asyncio.get_running_loop()
@@ -240,10 +192,6 @@ class LocalSupervisor:
                 await self._run_embedded()
         finally:
             await self.shutdown()
-
-    async def run_mcp_forever(self) -> None:
-        """Run the minimal local MCP slice: one Brain owner plus Forge MCP."""
-        await run_mcp_lifecycle(self)
 
     async def _run_embedded(self) -> None:
         self.print_external_services_status()
@@ -281,13 +229,9 @@ class LocalSupervisor:
             console.print(f"\n[yellow]🔄 [{ts}] Core changed — restarting all...[/yellow]")
             for name in list(self.subprocesses):
                 self._restart_service(name)
-        elif service in {"forge", "forge-mcp"}:
-            console.print(f"\n[yellow]🔄 [{ts}] {service} changed — restarting forge stack...[/yellow]")
+        elif service == "forge":
+            console.print(f"\n[yellow]🔄 [{ts}] Forge changed — restarting...[/yellow]")
             self._restart_service("forge")
-            if FORGE_JOBS_WORKER_NAME in self.subprocesses:
-                self._restart_service(FORGE_JOBS_WORKER_NAME)
-            if "forge-mcp" in self.subprocesses:
-                self._restart_service("forge-mcp")
         else:
             console.print(f"\n[yellow]🔄 [{ts}] {service} changed — restarting...[/yellow]")
             self._restart_service(service)

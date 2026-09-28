@@ -4,8 +4,7 @@
 - [ ] Read the active `planner/roadmap/phase-XX/` phase and milestone files.
 - [ ] Read the active task/plan journal and its blockers.
 - [ ] Inspect current source, protobufs, config models, entrypoints, and tests.
-- [ ] Query the Code Map for ownership and wiring, then verify
-  the result against source.
+- [ ] Trace ownership and wiring through current source and tests.
 - [ ] Confirm the proposed change has a production caller, security gate, and
   fail-path tests.
 - [ ] Record contradictions and blockers in the active planner task.

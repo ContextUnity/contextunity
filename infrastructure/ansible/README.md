@@ -242,7 +242,7 @@ ssh cu-infra     # Redis + Temporal
 ssh cu-brain     # Brain service
 ssh cu-router    # Router service
 ssh cu-worker    # Worker service
-ssh cu-forge     # Forge dashboard + unified MCP
+ssh cu-forge     # Forge dashboard
 ssh cu-shield    # Shield service
 ```
 ## Troubleshooting
@@ -276,6 +276,3 @@ pulumi stack export | python3 -m json.tool | head -50
 cd infrastructure/pulumi
 pulumi up --yes  # Regenerates ansible/inventory/hosts.yml
 ```
-
-
-[lean-ctx] full source: read "/home/oleksii/ContextUnity/worktrees/contextunity-test-refactor/infrastructure/ansible/README.md" directly (no MCP)  ·  or ctx_read("/home/oleksii/ContextUnity/worktrees/contextunity-test-refactor/infrastructure/ansible/README.md", mode="full")

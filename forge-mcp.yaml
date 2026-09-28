@@ -178,3 +178,11 @@ languages:
   - pattern: "**/*.yml"
     parser_id: yaml
     profile: default
+
+linked_workspaces:
+  - name: gridviewspec
+    enabled: false
+    path: ../projects/grid-view-spec
+    roots: [src, frontend, schema, tests]
+    doc_roots: [docs]
+    ignore: [static, vendor, vendors, dist, build]

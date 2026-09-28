@@ -138,7 +138,7 @@ async def test_udb_live_grpc_reports_queries_recovers_and_denies_other_tenant(
         signing_backend = get_signing_backend()
         assert isinstance(signing_backend, HmacBackend)
         monkeypatch.setenv(
-            "CU_FORGE_MCP_BEARER",
+            "CU_FORGE_BOOTSTRAP_BEARER",
             serialize_token(token, backend=signing_backend),
         )
         async with BrainAdminClient(host=brain_grpc_addr) as forge_client:

@@ -3108,7 +3108,7 @@ Return tuple length for heterogeneous tuple objects at service boundaries.
 
 Path: `packages/core/src/contextunity/core/operator_auth.py`
 
-Local operator token mint — single HMAC path for CLI, Forge, and MCP.
+Local operator token mint — single HMAC path for CLI and Forge dashboard.
 
 ### Function `mint_local_operator_token`
 

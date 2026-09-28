@@ -25,12 +25,10 @@ PROJECT_ID = "phase3-evidence"
 PROJECT_TENANT = "phase3-evidence"
 BRAIN_URL = os.environ.get("CU_BRAIN_GRPC_URL", "brain:50051")
 WORKER_URL = os.environ.get("CU_WORKER_GRPC_URL", "worker:50052")
-MCP_URL = os.environ.get("CU_FORGE_MCP_URL", "http://forge-mcp:8301/mcp")
 
 __all__ = [
     "BRAIN_URL",
     "COMPOSE_E2E_ENABLED",
-    "MCP_URL",
     "PLATFORM_SECRET",
     "PROJECT_ID",
     "PROJECT_TENANT",

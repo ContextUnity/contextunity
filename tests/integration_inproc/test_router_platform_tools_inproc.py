@@ -143,7 +143,7 @@ async def test_registered_file_download_redacts_api_key_from_public_result_metad
     result = await executor(
         _download_state(
             _router_execute_token(token_builder),
-            "http://downloads.example.test/archive.txt?visible=yes",
+            "http://8.8.8.8/archive.txt?visible=yes",
             api_key=_API_KEY,
         ),
         {},

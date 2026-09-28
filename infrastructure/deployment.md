@@ -1,8 +1,5 @@
 # ContextUnity Deployment
 
-updated: 2026-06-25
-status: active
-
 ## Quick Start
 
 Use the unified infrastructure startup script from the repo root:
@@ -34,6 +31,9 @@ Use the unified infrastructure startup script from the repo root:
 | Router | `localhost:50050` | gRPC |
 | Worker | `localhost:50052` | gRPC |
 | Shield | `localhost:50054` | gRPC |
+| ContextForge | `localhost:8300` | HTTP (Starlette) |
+| Commerce | project-specific | HTTP (Django) + federated tools |
+| Temporal UI | `localhost:8233` | HTTP |
 
 ### Project-aware Brain and Worker auth
 
@@ -49,10 +49,6 @@ CU_MANIFEST_PATH=/absolute/path/contextunity.project.yaml \
 
 The base Compose topology without this override is the HMAC/dev placement and
 does not claim a manifest-backed Brain-to-Worker Consolidation identity.
-| ContextForge | `localhost:8300` | HTTP (Starlette) |
-| ContextForge MCP | `localhost:8301` | FastMCP HTTP/SSE |
-| Commerce | project-specific | HTTP (Django) + federated tools |
-| Temporal UI | `localhost:8233` | HTTP |
 
 ## Service Dependencies
 

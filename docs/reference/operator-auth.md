@@ -1,24 +1,21 @@
 # Operator authentication
 
 This document is the canonical contract for ContextUnity **operator credentials** —
-how local and remote CLI/Forge/MCP clients authenticate against Brain admin RPCs.
+how local and remote CLI and Forge clients authenticate against Brain admin RPCs.
 
 ## Overview
 
 | Path | Command | Token source | Production-safe |
 |------|---------|--------------|-----------------|
 | **Local dev** | `contextunity local init/up` | Auto-ensured platform HMAC (`CU_PLATFORM_SECRET`) | No — local stack only |
-| **Local MCP stdio** | `contextunity local mcp` | Launcher-minted local service bearers | No — local launcher only |
 | **Local scoped** | `contextunity local auth login --tenant demo` | HMAC mint, tenant-scoped | No — dev/user-like |
 | **Remote ops** | `contextunity auth login` | Shield `IssueSessionToken` | Yes |
 | **Bootstrap** | `contextunity local init` | Safe config/`.env` merge + default profile | No — first-run helper |
 
 Production and remote targets never auto-mint operator tokens.
 `contextunity local up` idempotently reuses or renews the default profile before
-passing its bearer to Forge. `contextunity local mcp` is separate: its launcher
-mints only runtime-bound local service bearers, not an operator profile. Explicit
-`local auth login` remains for named/scoped profiles, rotation, recovery, and
-diagnostics.
+passing its bearer to Forge. Explicit `local auth login` remains for
+named/scoped profiles, rotation, recovery, and diagnostics.
 
 Local posture is a CLI-owned runtime fact. There is no `CU_LOCAL_MODE` switch:
 normal Brain, Router, Worker, Shield, and Forge entrypoints always start in
@@ -113,7 +110,6 @@ accepted for read/bootstrap but new logins write the explicit names above.
 | `CU_PROJECT_SECRET` | — | Shield project bootstrap secret; bounded no-Shield migration alias only |
 | `CU_TOKEN` | — | Ephemeral override (skips file lookup) |
 | `CU_FORGE_BOOTSTRAP_BEARER` | — | Operator bearer for Forge background clients (CLI sets on `local up`); never opens an HTTP session |
-| `CU_FORGE_MCP_BEARER` | — | Same bearer for Forge MCP HTTP subprocess |
 
 ## Commands
 
@@ -129,7 +125,7 @@ contextunity local up           # ensure/reuse/renew profile, then start the sta
 
 1. `ensure_local_auth_ready()` — reuse a valid profile or renew it on loopback Local only
 2. CLI reads bearer from `credentials.json` (profile `local`)
-3. CLI activates Forge through its local process assembly and passes `CU_FORGE_BOOTSTRAP_BEARER`, `CU_FORGE_MCP_BEARER`, and `CU_PLATFORM_SECRET`
+3. CLI activates Forge through its local process assembly and passes `CU_FORGE_BOOTSTRAP_BEARER` and `CU_PLATFORM_SECRET`
 4. Browser users explicitly paste an authorized bearer into `/login/`; Forge does not turn the process bearer into an HTTP session
 
 `CU_PLATFORM_SECRET` verifies the CLI-minted local platform bearer. In Shield
@@ -145,37 +141,6 @@ Local credential auto-mint requires a loopback Brain target.
 
 Operator and background-client overrides: `CU_TOKEN`, `CU_FORGE_BOOTSTRAP_BEARER`.
 
-### Local MCP for agent hosts
-
-`contextunity local mcp` is the preferred Codex/local-agent command. The MCP
-host must start it with its `cwd` set to a validated Git worktree. It runs
-Forge MCP over stdio, reuses a reachable Brain or owns one temporary Brain
-subprocess, and does not read `credentials.json`, resolve an operator profile,
-or forward a CLI operator bearer.
-
-After validating the worktree, the launcher creates an endpoint-scoped,
-mode-`0600` runtime signing secret and mints only short-lived local service
-bearers: a reader bearer for Forge and a writer bearer for the supervised jobs
-worker. The secret remains confined to the managed Brain. Five minutes before
-bearer expiry, the launcher exits cleanly so the MCP host can restart the leased
-runtime with fresh credentials. These are launcher-bound service credentials,
-not user operator credentials.
-
-The writer bearer remains worker-only in ordinary operation. Its sole bounded
-exception is guarded local stdio Forge and that supervised worker receiving it
-only to synchronously purge one admitted local orphan worktree; it is not a
-general Forge capability and HTTP MCP never receives it.
-
-`contextunity local mcp --http` instead selects the MCP-only foreground supervisor
-and serves Forge MCP over loopback HTTP. Plain `contextunity local up` starts
-the normal full local platform. These commands have different transports and
-lifecycle ownership.
-
-The stdio launcher uses the configured Brain SQLite path through the Brain
-process. Forge never opens the database directly. `FORGE_MCP_INSECURE=1` may
-relax HTTP development bind/startup checks, but it never disables per-request
-Bearer verification or Brain authorization. stdio trust is owned separately by
-the local OS-user launcher boundary.
 
 ### Local operator API (power users / tests)
 
@@ -223,14 +188,11 @@ An ambient process bearer never opens or refreshes a browser session.
 | `CU_FORGE_BOOTSTRAP_BEARER` | Background-client operator bearer (CLI `local up` sets this automatically); browser login remains explicit |
 | `CU_PLATFORM_SECRET` | Local HMAC verifier root for the presented bearer |
 | `CU_BRAIN_GRPC_URL` | Brain gRPC target (default `localhost:50051`) |
-| `CU_FORGE_MCP_BEARER` | Bearer for the MCP HTTP subprocess; not a stdio launcher input |
 
 The supported local launch is:
 
 ```bash
 contextunity local up
-# stdio MCP is separate and uses launcher-bound service bearers:
-contextunity local mcp
 ```
 
 Direct `python -m contextunity.forge` is a normal service entrypoint and cannot
@@ -259,8 +221,8 @@ Brain `_require_admin_tenant_scope`: `admin:all` + omitted RPC tenant → all te
 
 1. Local `admin:all` mint is **never** a production auth path.
 2. Credentials file is operator-local state, not checked into git.
-3. Forge never reads `credentials.json`: `local up` passes an operator bearer,
-   while stdio MCP receives only launcher-bound service bearers.
+3. Forge never reads `credentials.json`: `local up` passes an operator bearer
+   only to the Forge service process.
 4. CLI validates `brain_url` / `target` before using a stored profile remotely.
 5. TTL is explicit: 24h platform admin, 7d scoped local, Shield TTL for remote.
 6. Local posture has no ENV/YAML switch; only CLI-owned process assembly may set it.
@@ -284,7 +246,6 @@ Brain `_require_admin_tenant_scope`: `admin:all` + omitted RPC tenant → all te
 | `contextunity.cli.local.activation` | CLI-only in-process local posture activation |
 | `contextunity.cli.operator_policy` | CLI audience validation |
 | `contextunity.cli.local.forge` | Forge subprocess env + lifecycle (`local up`) |
-| `contextunity.cli.local.mcp` | stdio Forge MCP + owned/reused Brain lifecycle |
-| `contextunity.cli.local.runtime_env` | shared local/MCP endpoints and SQLite path |
+| `contextunity.cli.local.runtime_env` | local service endpoints and SQLite path |
 | `contextunity.forge.auth.login` | Explicit bearer → opaque HTTP session cookie |
 | `contextunity.forge.auth.middleware` | Verified request bearer or existing session → dashboard access |

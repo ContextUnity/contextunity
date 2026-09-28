@@ -1,4 +1,0 @@
-interface:
-  display_name: "ContextUnity Forge MCP Tools"
-  short_description: "Trace bounded Forge MCP evidence"
-  default_prompt: "Use $contextunity-forge-mcp-tools to trace a ContextUnity runtime contract and verify its source and coverage evidence."

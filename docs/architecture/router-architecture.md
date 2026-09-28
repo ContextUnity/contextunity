@@ -131,5 +131,5 @@ uv run pytest services/router/tests
 ```
 
 Manifest and API detail are documented in the current manifest reference,
-protobuf contracts, and Code Map selectors. Roadmap claims belong to
+protobuf contracts, and live source. Roadmap claims belong to
 `../planner/`, not this page.

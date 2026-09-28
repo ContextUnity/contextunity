@@ -78,7 +78,7 @@ Bootstrap `RegisterManifest` token MUST include **all** bundle `allowed_tenants`
 
 Router startup: `restore_registrations()` in `service/mixins/persistence.py` rebuilds in-memory graphs/tools from `router:registrations:{project_id}` via `service/registration_redis.py` and `service/registration_projection.py`.
 
-**Code map:** Redis I/O → `service/registration_redis.py`; projection → `service/registration_projection.py`; RegisterManifest handler → `service/mixins/registration.py`; startup restore → `service/mixins/persistence.py`; stream/execute → `service/mixins/execution/`. See [router-architecture.md](./router-architecture.md#import-boundaries) and [services/router/AGENTS.md](../../services/router/AGENTS.md).
+**Source map:** Redis I/O → `service/registration_redis.py`; projection → `service/registration_projection.py`; RegisterManifest handler → `service/mixins/registration.py`; startup restore → `service/mixins/persistence.py`; stream/execute → `service/mixins/execution/`. See [router-architecture.md](./router-architecture.md#import-boundaries) and [services/router/AGENTS.md](../../services/router/AGENTS.md).
 
 ## Tool binding
 

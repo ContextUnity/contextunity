@@ -17,12 +17,10 @@ from contextunity.cli.commands.auth import auth_app
 from contextunity.cli.commands.brain import brain_app
 from contextunity.cli.commands.config import config_app
 from contextunity.cli.commands.debug import debug_app
-from contextunity.cli.commands.docs import docs_app
 from contextunity.cli.commands.fault_spool import fault_spool_app
 from contextunity.cli.commands.forge import forge_app
 from contextunity.cli.commands.local_auth import local_auth_app
 from contextunity.cli.commands.local_data import local_data_app
-from contextunity.cli.commands.local_mcp import local_mcp_app
 from contextunity.cli.commands.memory import memory_app
 from contextunity.cli.commands.router import router_app
 from contextunity.cli.commands.tenant import tenant_app
@@ -100,7 +98,6 @@ local_app = typer.Typer(help="Manage the local zero-infra platform.")
 app.add_typer(local_app, name="local")
 local_app.add_typer(local_auth_app, name="auth")
 local_app.add_typer(local_data_app)
-local_app.add_typer(local_mcp_app)
 
 
 @local_app.command("init")
@@ -369,7 +366,6 @@ app.add_typer(config_app, name="config")
 
 app.add_typer(auth_app, name="auth")
 app.add_typer(forge_app, name="forge")
-app.add_typer(docs_app, name="docs")
 app.add_typer(debug_app, name="debug")
 app.add_typer(fault_spool_app, name="fault-spool")
 app.add_typer(router_app, name="router")

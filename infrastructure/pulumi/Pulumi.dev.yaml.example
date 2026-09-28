@@ -13,7 +13,7 @@
 #     cu-brain (.183):   ContextBrain (Knowledge/RAG) check
 #     cu-router (.184):  ContextRouter (LangGraph Agent) check
 #     cu-worker (.185):  ContextWorker (Temporal Workers) check
-#     cu-forge (.186):   ContextForge (Dashboard + unified MCP) check
+#     cu-forge (.186):   ContextForge dashboard check
 #
 # Scale:
 #   Apps are stateless. Add cu-router-2, cu-worker-2 etc as needed.
@@ -131,4 +131,4 @@ config:
       role: services
       services:
         - forge
-      description: "ContextForge -- Dashboard + unified MCP"
+      description: "ContextForge -- Dashboard"

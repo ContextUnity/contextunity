@@ -20,7 +20,6 @@ def isolate_cli_config(
     monkeypatch.setenv("CU_CONFIG_DIR", str(config_dir))
     monkeypatch.delenv("CONTEXTUNITY_CONFIG_DIR", raising=False)
     monkeypatch.delenv("CU_CONTEXTUNITY_CONFIG_FILE", raising=False)
-    monkeypatch.delenv("CU_FORGE_JOBS_IDLE_POLL_MS", raising=False)
     monkeypatch.delenv("CU_BRAIN_GRPC_URL", raising=False)
     reset_cli_config()
     reset_core_config()

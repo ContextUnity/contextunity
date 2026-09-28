@@ -30,10 +30,11 @@ class BrainGrpcCommandCounts:
 
 
 @pytest.fixture
-def inproc_auth_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def inproc_auth_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     """Install isolated local auth and reset every mutated process-global singleton."""
     from contextunity.brain.core.config import get_core_config as get_brain_config
     from contextunity.brain.core.config import reset_core_config as reset_brain_config
+    from contextunity.cli.config import reset_cli_config
     from contextunity.core.authz.context import reset_auth_context
     from contextunity.core.config import get_core_config, reset_core_config
     from contextunity.core.config.models import RedisConfig, SharedSecurityConfig
@@ -43,6 +44,8 @@ def inproc_auth_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     from contextunity.router.core.config import reset_core_config as reset_router_config
     from contextunity.router.cortex.brain_reads.control import reset_brain_read_control_plane
 
+    monkeypatch.setenv("CU_CONFIG_DIR", str(tmp_path / "isolated-config"))
+    reset_cli_config()
     reset_auth_context()
     reset_brain_read_control_plane()
     reset_core_config()
@@ -88,6 +91,7 @@ def inproc_auth_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         reset_auth_context()
         reset_signing_backend()
         reset_project_identity()
+        reset_cli_config()
         reset_core_config()
         reset_brain_config()
         reset_router_config()

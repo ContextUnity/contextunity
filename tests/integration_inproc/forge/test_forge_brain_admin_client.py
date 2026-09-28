@@ -117,9 +117,11 @@ class _RecordingBrainAdminServicer(brain_pb2_grpc.BrainServiceServicer):
     EnqueueCellEmbedding = unsupported
     FailCellEmbeddingJob = unsupported
     FinalizeExecutionTraceArtifact = unsupported
+    FinalizeEngramConsolidation = unsupported
     GetCell = unsupported
     GetCellEmbeddingStatus = unsupported
     GetEngram = unsupported
+    GetEngramOperationReceipt = unsupported
     GetEngramView = unsupported
     FocusEngramView = unsupported
     ExpandEngramView = unsupported
@@ -127,15 +129,18 @@ class _RecordingBrainAdminServicer(brain_pb2_grpc.BrainServiceServicer):
     GetConversationHistoryStats = unsupported
     GetEmbeddingCapability = unsupported
     GetTraces = unsupported_stream
+    GrantEngramSource = unsupported
     IngestDocument = unsupported
     LogTrace = unsupported
     MatchDuckDB = unsupported
+    CheckEngramSourceEligibility = unsupported
     PruneExpiredBlackboard = unsupported
     PurgeExecutionTraceArtifact = unsupported
     QueryCells = unsupported_stream
     QueryEngrams = unsupported_stream
     QuerySynapses = unsupported_stream
     ReadBlackboard = unsupported
+    RecordEngramOperationAttempt = unsupported
     RecordSynapse = unsupported
     ReopenDebugCase = unsupported
     ReportFaultOccurrence = unsupported
@@ -146,9 +151,12 @@ class _RecordingBrainAdminServicer(brain_pb2_grpc.BrainServiceServicer):
     RetrieveContext = unsupported
     ResolveEngramsByEvidenceRefs = unsupported
     ResolveDebugCase = unsupported
+    RevokeEngramSourceGrant = unsupported
     RestoreExecutionTraceArtifact = unsupported
     ReviseCellEdges = unsupported
     SearchCells = unsupported_stream
+    SelectEngramSources = unsupported
+    SetTenantEngramAuthority = unsupported
     TraverseCellGraph = unsupported
     UpdateSynapseQ = unsupported
     UpsertCell = unsupported
@@ -282,7 +290,7 @@ async def brain_admin_grpc_server() -> AsyncIterator[tuple[str, _RecordingBrainA
 def resolved_operator_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
     """Configure the bearer source used by the production client."""
     monkeypatch.delenv("CU_FORGE_BOOTSTRAP_BEARER", raising=False)
-    monkeypatch.setenv("CU_FORGE_MCP_BEARER", "resolved-operator-bearer")
+    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", "resolved-operator-bearer")
 
 
 @pytest.mark.asyncio
@@ -354,12 +362,12 @@ async def test_admin_search_forwards_payload_and_rejects_unsupported_filters_pre
     assert result["total"] == 1
 
 
-@pytest.mark.parametrize("mcp_bearer", [None, ""], ids=["missing", "empty"])
+@pytest.mark.parametrize("operator_bearer", [None, ""], ids=["missing", "empty"])
 @pytest.mark.asyncio
 async def test_list_tenants_without_usable_operator_bearer_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
     brain_admin_grpc_server: tuple[str, _RecordingBrainAdminServicer],
-    mcp_bearer: str | None,
+    operator_bearer: str | None,
 ) -> None:
     """A missing or empty bearer fails closed before a real gRPC request exists."""
     from contextunity.core.exceptions import ConfigurationError
@@ -367,10 +375,10 @@ async def test_list_tenants_without_usable_operator_bearer_fails_closed(
 
     address, servicer = brain_admin_grpc_server
     monkeypatch.delenv("CU_FORGE_BOOTSTRAP_BEARER", raising=False)
-    if mcp_bearer is None:
-        monkeypatch.delenv("CU_FORGE_MCP_BEARER", raising=False)
+    if operator_bearer is None:
+        monkeypatch.delenv("CU_FORGE_BOOTSTRAP_BEARER", raising=False)
     else:
-        monkeypatch.setenv("CU_FORGE_MCP_BEARER", mcp_bearer)
+        monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", operator_bearer)
     async with BrainAdminClient(host=address) as client:
         with pytest.raises(ConfigurationError, match="requires CU_FORGE_BOOTSTRAP_BEARER"):
             await client.list_tenants()

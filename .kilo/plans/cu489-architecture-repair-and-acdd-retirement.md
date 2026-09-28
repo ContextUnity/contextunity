@@ -321,7 +321,7 @@ copies rather than retaining redirects.
 | independent review | `docs/testing/independent-review.md` |
 | documentation rules | `docs/README.md` and existing docs policy owners |
 | Docker operations | `.agents/skills/docker-compose/SKILL.md` |
-| Forge operations/evidence | `.agents/skills/forge-mcp-development` and `contextunity-code-map` evidence reference |
+| Forge operations/evidence | `services/forge/AGENTS.md` and live source |
 | security | `.agents/skills/security-implementation/SKILL.md` |
 | handoff | `.agents/skills/handoff/SKILL.md` |
 | commit details | `.agents/skills/commit-workflow/ADDON.md` |
@@ -343,8 +343,8 @@ Move split-parity tooling to ordinary owners:
    `TESTS.md`, direct reviewer, commit workflow, and
    handoff.
 2. Update dependent repository skills: close-review-findings add-on,
-   core-contract-change, docker-compose, forge-mcp-development,
-   test-contract-seam, type-validation, security, handoff, code-map, docs.
+   core-contract-change, docker-compose,
+   test-contract-seam, type-validation, security, handoff, docs.
 3. Update CI path filters, architecture conformance roots, hooks/agent hints,
    plugin metadata copies, `.gitignore`, docs/testing readiness documents,
    package READMEs, and active links.

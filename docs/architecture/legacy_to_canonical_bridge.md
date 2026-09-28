@@ -17,13 +17,14 @@ Public prose and documentation should avoid using the legacy names found in the 
 
 ## 1. Mapped Vocabulary and Code Paths
 
-The following table categorizes verified legacy entities currently active in the codebase and maps them to their target canonical definitions.
+The following table records the Phase 1 legacy migration. Verify present
+ownership against live source and current architecture pages.
 
 | Current path / term | Classification | Canonical target before CP-1 |
 | --- | --- | --- |
 | `contextunity/services/zero/` / ContextZero | **Done (2026-07-04)** — legacy privacy code is now `router/cortex/shadower/`; internal imports, extras, Shield cross-references, and API docs were updated | **RouterShadower** (`router/cortex/shadower/`) |
-| `contextunity/services/view/` / ContextView | **Removed** — merged into `services/forge` (Forge Mode) | **ContextForge Forge Mode** |
-| `contextunity/services/workshop/` / ContextWorkshop | **Removed** — merged into `services/forge` (Lab Mode) | **ContextForge Lab Mode + Forge shared** |
+| `contextunity/services/view/` / ContextView | **Removed** — dashboard merged into `services/forge` | **ContextForge dashboard** |
+| `contextunity/services/workshop/` / ContextWorkshop | **Removed** — dashboard work merged into `services/forge` | **ContextForge dashboard** |
 | `knowledge_nodes` | **Done (2026-07-04)** — CP-1a breaking preflight rename applied (Postgres + SQLite), verified against a live populated database | **BrainCell** / `cells` |
 | `taxonomy_path` | **Done (2026-07-04)** — column rename applied by the same preflight | **`scope_path`** |
 | `agent_experiences` | **Done (2026-07-04)** — CP-1a preflight rename applied | **BrainSynapse** / `synapses` |
@@ -51,7 +52,7 @@ During the Phase 0 audit, the following critical code paths were identified as e
 * `contextunity/infrastructure/scripts/start_contextunity_services.sh`
 * `contextunity/infrastructure/ansible/inventory/group_vars/all/vars.yml`
 * `contextunity/infrastructure/pulumi/Pulumi.dev.yaml.example`
-* `contextunity/services/forge/` (ContextForge — Forge Mode dashboards + Lab Mode + unified MCP)
+* `contextunity/services/forge/` (ContextForge dashboard and operational CLI)
 * `contextunity/packages/core/src/contextunity/core/exceptions.py` (Error definitions referencing `Zero`)
 * The former `website/src/content/docs/zero.mdx` page (removed historical path)
 

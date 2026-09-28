@@ -147,7 +147,7 @@ CLI one-shots (e.g. `contextworker memory-synthesis`) call **shared runtime** di
 
 | Concern | Shared | Local | Prod |
 |---------|--------|-------|------|
-| Admin/MCP tools | Same tool names and payload shapes | Points at local Brain | Points at cluster Brain |
+| Dashboard and operator CLI | Same operator behavior and authenticated Brain RPCs | Points at local Brain | Points at cluster Brain |
 | Worker kicks | Same StartWorkflow / CLI semantics | Must work without Temporal if PATH L | Temporal when deployed |
 
 Forge must show **backend engine honestly** (`huey` vs `temporal`), not imply Temporal-only.

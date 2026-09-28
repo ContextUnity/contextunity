@@ -53,17 +53,14 @@ Use [delivery readiness](docs/architecture/delivery-readiness.md),
 [`TESTS.md`](TESTS.md), and
 [independent review](docs/testing/independent-review.md) for their owned rules.
 
-Before a non-trivial production, migration, configuration, or test edit, load
-`contextunity-forge-mcp-tools`. Require its workspace identity gate and bounded
-owner/impact evidence; record a stale or timeout response as a coverage gap.
-Reviewers use the same skill for current-source and test evidence. Use a
-non-Forge fallback only when the required Forge evidence is unavailable and the
-gap is recorded.
+Before a non-trivial production, configuration, or test edit, identify the
+owning module, current callers, configuration resolution, and relevant tests
+from live source. Verify material code claims in exact source ranges; record
+any inspection gap. Reviewers use the same current-source evidence.
 
-Use Forge (`contextunity`) for code discovery in this worktree. Follow
-`contextunity-forge-mcp-tools` instead of the global Codebase Memory instructions;
-do not initialize or query `codebase-memory-mcp`. Use that skill's workspace,
-freshness, coverage, and source-fallback rules.
+For codebase orientation, symbol lookup, and relationship discovery, load
+global `contextunity-forge`, then
+[`.agents/skills/contextunity-forge/ADDON.md`](.agents/skills/contextunity-forge/ADDON.md).
 
 For a non-trivial code, schema, configuration, or test change, load
 global `code-quality`, then

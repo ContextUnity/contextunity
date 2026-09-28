@@ -106,10 +106,6 @@
 # from their own playbooks (projects/<name>/deploy/ansible) and run
 # migrate/collectstatic there.
 
-# -- Retire superseded Forge MCP unit on upgrade --
-- name: forge - Converge retired MCP unit
-  include_tasks: retire_forge_mcp.yml
-  when: svc == "forge"
 
 # -- Enable + start --
 - name: "{{ svc }} - Enable and start service"

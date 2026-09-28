@@ -53,10 +53,10 @@ class _NormalizationProfileAuthority:
     adapter_evidence: ResolvedAdapterEvidence | None = None
 
 
-_FORGE_DOCUMENT_ADAPTER_EVIDENCE = ResolvedAdapterEvidence(
-    name="forge-document-normalizer",
+_DOCUMENT_ADAPTER_EVIDENCE = ResolvedAdapterEvidence(
+    name="document-normalizer",
     version="1.0.0",
-    digest="sha256:" + sha256(b"forge-document-normalizer/v1").hexdigest(),
+    digest="sha256:" + sha256(b"document-normalizer/v1").hexdigest(),
 )
 
 _NORMALIZATION_PROFILES: dict[tuple[str, str], _NormalizationProfileAuthority] = {
@@ -68,7 +68,7 @@ _NORMALIZATION_PROFILES: dict[tuple[str, str], _NormalizationProfileAuthority] =
     ("documentation-symbols", "1.0.0"): _NormalizationProfileAuthority(
         "documentation",
         None,
-        _FORGE_DOCUMENT_ADAPTER_EVIDENCE,
+        _DOCUMENT_ADAPTER_EVIDENCE,
     ),
 }
 

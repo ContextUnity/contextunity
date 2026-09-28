@@ -85,7 +85,7 @@ def test_brain_migrate_resolved_image_has_alembic() -> None:
     assert migration["command"] == ["alembic", "-c", "alembic.ini", "upgrade", "head"]
     dependencies = migration["depends_on"]
     assert _is_object_dict(dependencies)
-    assert set(dependencies) == {"postgres", "forge-document-preflight"}
+    assert set(dependencies) == {"postgres"}
 
     subprocess.run(
         ["docker", "compose", "build", "brain-migrate"],

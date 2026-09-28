@@ -190,18 +190,6 @@ def test_paste_token_login(
     assert 'id="forge-grid-page"' in home.text
 
 
-def test_mcp_case_bearer_never_authenticates_dashboard(
-    monkeypatch: pytest.MonkeyPatch,
-    client: TestClient,
-) -> None:
-    monkeypatch.setenv("CU_FORGE_MCP_BEARER", _mint_bearer())
-
-    response = client.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
-
-    assert response.status_code == 302
-    assert response.headers["location"].startswith("/login/")
-
-
 def test_browser_session_cookie_does_not_contain_operator_bearer(client: TestClient) -> None:
     bearer = _mint_bearer()
 

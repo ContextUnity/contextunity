@@ -320,7 +320,7 @@ def test_registration_output_replacement_does_not_follow_symlink(tmp_path: Path)
         ("router", "google-cloud-aiplatform=="),
         ("shield", "redis=="),
         ("worker", "redis=="),
-        ("forge", "mcp=="),
+        ("forge", "grid-view-spec=="),
     ],
 )
 def test_service_exports_are_locked_hashed_and_include_selected_extras(service: str, expected_dependency: str) -> None:

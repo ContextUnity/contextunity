@@ -135,8 +135,8 @@ keys, secrets, and policy records. It is not a generic bearer-signing secret.
 - keep the local secret file owner-only (`0600`);
 - mint and store the default local platform-operator profile.
 
-`contextunity local up` and `contextunity local mcp` call one idempotent local
-auth readiness path. A valid profile is reused; a missing, expired, or
+`contextunity local up` calls the idempotent local auth readiness path. A valid
+profile is reused; a missing, expired, or
 current-secret-invalid profile is automatically reminted. Auto-mint is allowed
 only in local mode for loopback/local targets. Production and remote targets
 never auto-mint.

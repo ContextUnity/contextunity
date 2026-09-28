@@ -67,6 +67,7 @@ def test_config_tab_pairs_discovered_system_file_with_its_directory(
     config_file = system_config_dir / "later.yml"
     config_file.write_text("cli: {}\n", encoding="utf-8")
     monkeypatch.delenv("CU_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("CU_CONTEXTUNITY_CONFIG_FILE", str(config_file))
     monkeypatch.setattr("contextunity.cli.config.CLI_FALLBACK_DIRS", lambda: [empty_fallback_dir])
     monkeypatch.setattr("contextunity.core.config.loader.SYSTEM_CONFIG_DIR", system_config_dir)
     reset_core_config()

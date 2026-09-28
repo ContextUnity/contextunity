@@ -150,7 +150,7 @@ async def test_debug_cases_and_detail_use_bounded_real_brain_reads(
 
     signing_backend = get_signing_backend()
     assert isinstance(signing_backend, HmacBackend)
-    monkeypatch.setenv("CU_FORGE_MCP_BEARER", serialize_token(token, backend=signing_backend))
+    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", serialize_token(token, backend=signing_backend))
     monkeypatch.setattr(get_core_config(), "brain_url", brain_grpc_addr)
 
     async with BrainAdminClient() as client:

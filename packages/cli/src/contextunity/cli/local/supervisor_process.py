@@ -11,7 +11,6 @@ from collections.abc import Awaitable, Callable
 
 from contextunity.cli.io_stdio import read_binary_line
 from contextunity.cli.local.env import (
-    FORGE_JOBS_WORKER_NAME,
     SERVICE_COLORS,
     SUPPRESSED_PATTERNS,
     build_service_command,
@@ -90,7 +89,7 @@ def restart_service(
     time.sleep(0.5)
 
     cmd, cwd = build_service_command(name)
-    if name in {"forge", "forge-mcp", FORGE_JOBS_WORKER_NAME}:
+    if name == "forge":
         env = build_forge_subprocess_env()
     else:
         env = build_service_env()

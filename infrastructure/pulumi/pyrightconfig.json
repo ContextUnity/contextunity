@@ -1,0 +1,12 @@
+{
+  "extends": "../../pyrightconfig.json",
+  "include": ["__main__.py", "modules"],
+  "venvPath": ".",
+  "venv": ".venv",
+  "executionEnvironments": [
+    {
+      "root": ".",
+      "extraPaths": ["."]
+    }
+  ]
+}

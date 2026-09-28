@@ -1,8 +1,5 @@
 # ContextUnity Architecture
 
-updated: 2026-06-25
-status: active
-
 ## Core Model
 
 ContextUnity is a modular AI service mesh built around Router, Brain, Worker, Shield, Forge, and domain extensions.
@@ -15,7 +12,7 @@ ContextUnity is a modular AI service mesh built around Router, Brain, Worker, Sh
 | **Memory** | `contextunity.brain` | Semantic memory, vector storage, knowledge graph, taxonomy, gRPC service |
 | **Hands** | `contextunity.worker` | Durable execution, Temporal workflows, schedules, agent registry |
 | **Security** | `contextunity.shield` | AI firewall, policy engine, compliance, audit trail, signing backends |
-| **Operations** | `contextunity.forge` | Starlette dashboard, FastMCP tools, Brain Admin observability |
+| **Operations** | `contextunity.forge` | Starlette dashboard, operational CLI, Brain Admin observability |
 | **Platform** | `contextunity.commerce` | Django Oscar PIM, harvester, catalog management |
 | **Knowledge App** | `contextunity.rag` | Router-backed chat and Telegram gateway |
 | **Geo** | `contextunity.spatial` | Geospatial extension scaffold |

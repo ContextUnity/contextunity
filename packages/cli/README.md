@@ -23,11 +23,6 @@ The CLI package orchestrates core services (Brain, Router, Worker, Forge) for lo
 | Command | Description |
 |---------|-------------|
 | `contextunity local up` | Start Brain + Router + Worker (gRPC) + Forge (HTTP dashboard) |
-| `contextunity local mcp` | Start the dedicated Forge MCP runtime over stdio |
-| `contextunity local mcp --http` | Start the dedicated Forge MCP runtime over loopback HTTP |
-
-`local up` never starts MCP. MCP lifecycle is selected only by `local mcp`.
-
 
 ### `contextunity config` — Configuration management
 
@@ -90,7 +85,7 @@ Markdown fallback. Neither command expands canonical sources locally.
 contextunity.cli
 ├── main.py               # Typer app, all command definitions
 ├── local/supervisor.py   # LocalSupervisor — lifecycle orchestrator
-├── local/forge.py        # Forge HTTP + optional MCP subprocesses
+├── local/forge.py        # Forge HTTP dashboard subprocess
 └── commands/
     └── config.py         # config init / config show
 ```
@@ -126,7 +121,6 @@ Service factory paths:
 | Router | `contextunity.router.service.local.create_local_router()` | 50050 |
 | Worker | `contextunity.worker.local.create_local_worker()` | 50052 |
 | Forge HTTP | `python -m contextunity.forge` | 8300 |
-| Forge MCP | `python -m contextunity.forge mcp --http` | 8301 (optional) |
 
 ### Operator authentication
 
@@ -148,7 +142,7 @@ the stack. The pinned ONNX model downloads lazily on the first accepted embeddin
 uv sync --package contextunity-cli --extra local-vectors
 export CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED=true
 export WORKER_EMBEDDING_ENRICHMENT_ENABLED=true
-export WORKER_TENANTS=<project-tenant>,_doc
+export WORKER_TENANTS=<project-tenant>
 contextunity local up
 ```
 
@@ -186,34 +180,12 @@ Generate skeleton: `contextunity config init`
 ```yaml
 forge:
   http_port: 8300
-  mcp_port: 8301
-  mcp_brain_port: 50151
-  mcp_capacity_global: 12
-  mcp_capacity_heavy: 5
-  mcp_capacity_long_poll: 4
 ```
 
 | Setting | Default | Effect |
 |---------|---------|--------|
 | `http_port` | 8300 | Dashboard (started with `local up` when `contextunity-forge` is installed) |
-| `mcp_port` | 8301 | FastMCP HTTP bind on `127.0.0.1` |
-| `mcp_brain_port` | 50151 | Dedicated loopback Brain subprocess for local MCP |
-| `mcp_runtime_base_dir` | system temp | Base directory for the shared owned `0700` per-user MCP lease directory; `CU_FORGE_MCP_RUNTIME_BASE_DIR` overrides it |
-| `mcp_capacity_global` | 12 | Aggregate in-flight tool calls across all stdio/HTTP Forge processes sharing the runtime; valid range `1..64` |
-| `mcp_capacity_heavy` | 5 | Aggregate subprocess/static-proof calls; valid range `1..mcp_capacity_global` |
-| `mcp_capacity_long_poll` | 4 | Aggregate workspace-event long-polls; valid range `1..mcp_capacity_global` |
 
-Capacity is coordinated with crash-safe file locks in the shared runtime. An
-over-limit call fails immediately with retryable `FORGE_MCP_CAPACITY`; it does
-not close the initialized MCP connection. Borrowers with conflicting capacity
-values are rejected before serving tools.
-
-**Local MCP** is started explicitly through the CLI:
-
-```bash
-contextunity local mcp         # stdio (default)
-contextunity local mcp --http  # HTTP on loopback :8301
-```
 
 ### External Service Wiring
 
@@ -233,7 +205,7 @@ contextunity-core     # Config, exceptions, logging, discovery
 contextunity-brain    # Storage backends (SQLite, Postgres)
 contextunity-router   # LangGraph agents, RAG
 contextunity-worker   # Temporal/Huey workflows
-contextunity-forge    # ContextForge dashboard + MCP
+contextunity-forge    # ContextForge dashboard and operational CLI
 typer >= 0.12.0       # CLI framework
 rich >= 13.7.0        # Terminal output formatting
 ```

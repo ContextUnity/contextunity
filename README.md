@@ -14,8 +14,7 @@ contextunity/
 │   ├── brain/              # Knowledge — vectors, taxonomy, episodic memory
 │   ├── worker/             # Durable workflows — Temporal + Huey
 │   ├── shield/             # Enterprise security — firewall, tokens, secrets
-│   ├── view/               # Observability dashboard (Django + Admin gRPC)
-│   └── forge/              # DX — local MCP, Code Map, and documentation jobs
+│   └── forge/              # Starlette dashboard and operational CLI
 ├── extensions/             # Domain modules
 │   ├── commerce/           # Django PIM, harvester, product matching
 │   ├── rag/                # HTTP/Telegram chat gateway
@@ -25,6 +24,8 @@ contextunity/
 ├── docs/                   # Canonical architecture & agent workflows
 └── pyrightconfig.json      # Single strict basedpyright gate (0/0)
 ```
+
+Forge provides the dashboard and operational CLI.
 
 ## Quick start
 

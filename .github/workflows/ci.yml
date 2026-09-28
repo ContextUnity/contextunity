@@ -155,7 +155,6 @@ jobs:
               - '.agents/skills/commerce-operations/**'
               - '.agents/skills/router-integration/**'
               - '.agents/skills/commit-workflow/**'
-              - '.agents/skills/contextunity-forge-mcp-tools/**'
               - '.agents/skills/type-validation/**'
             docs:
               - 'docs/**'
@@ -243,7 +242,7 @@ jobs:
         run: sed -i '/\[tool\.uv\.sources\]/,$d' services/forge/pyproject.toml
       - run: uv build --package contextunity-forge
       - run: uv run basedpyright services/forge/src --warnings
-      - run: uv run pytest services/forge/tests/ -m 'not forge_release' -q --tb=line --strict-markers
+      - run: uv run pytest services/forge/tests/ -q --tb=line --strict-markers
 
   build-cli:
     name: build (contextunity-cli)
@@ -410,13 +409,13 @@ jobs:
         if: needs.changes.outputs.rag == 'true'
         run: >-
           uv run --all-packages pytest extensions/rag/tests
-          -m 'not integration and not integration_live and not forge_mcp and not slow'
+          -m 'not integration and not integration_live and not slow'
           -q --tb=line --strict-markers
       - name: Test Spatial
         if: needs.changes.outputs.spatial == 'true'
         run: >-
           uv run --all-packages pytest extensions/spatial/tests
-          -m 'not integration and not integration_live and not forge_mcp and not slow'
+          -m 'not integration and not integration_live and not slow'
           -q --tb=line --strict-markers
 
   build-tooling-tests:
@@ -502,7 +501,7 @@ jobs:
             --ignore=extensions/rag/tests \
             --ignore=extensions/commerce/tests \
             --ignore=extensions/spatial/tests \
-            -m 'not integration_live and not forge_release' -v --tb=short --strict-markers
+            -m 'not integration_live' -v --tb=short --strict-markers
 
   # ═══════════════════════════════════════════════
   # Stage 5a: Deploy docs (independent, only when docs changed)

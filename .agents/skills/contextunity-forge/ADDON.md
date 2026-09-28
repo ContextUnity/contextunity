@@ -1,0 +1,46 @@
+# ContextUnity Forge Add-On
+
+Load this add-on after the global `contextunity-forge` skill. It routes to
+canonical ContextUnity repository authority and does not duplicate it.
+
+## Read First
+
+1. Read [docs/architecture/code-quality.md](../../../docs/architecture/code-quality.md)
+   for contract and boundary invariants.
+2. Read [docs/architecture/type-boundaries.md](../../../docs/architecture/type-boundaries.md)
+   for typed payload and narrowing rules.
+3. Read [`TESTS.md`](../../../TESTS.md) for test taxonomy, markers, and proof routing.
+
+## ContextUnity Worktree Invariants
+
+- **Worktree Alignment**:
+  - Always call `code_map_overview()` at the start of a session. Verify that
+    `workspace_root` matches your active worktree root.
+  - If `workspace_root` points to a sibling worktree or an older checkout, run
+    `contextunity-forge-mcp scan` or rebuild the index for the active tree.
+- **Linked Sibling Worktrees**:
+  - In `forge-mcp.yaml`, use `enabled: true/false` under `linked_workspaces`
+    to toggle sibling worktrees (e.g. `traverse`, `gridviewspec`) without
+    removing their configuration blocks.
+- **Selector Precision & Discovery**:
+  - Forge MCP resolves file paths (e.g. `packages/core/src/types.py`), path:symbol (`src/file.py:func`), and path:line (`src/file.py:42`) seamlessly.
+  - Bare symbol names never get hijacked into modules; if multiple symbols match, Forge prompts with candidate IDs.
+  - Markdown documents (`docs/*.md`) should be read with `get_doc` or `search_docs`.
+  - For graph queries in `code_map_query`, use `operation="cypher"` or supply `MATCH ...` directly. Aliases `doctor` -> overview and `search` -> code_map_search are supported.
+- **Component Topography**:
+  - `packages/core`: Canonical shared types, narrowing, payload contracts, and gRPC protos.
+  - `services/<service>`: Service domains (`brain`, `router`, `shield`, `forge`, `commerce`).
+  - `tests/`: Integration, contract, and architecture verification suites.
+  - `docs/`: Architecture contracts, ADRs, and guidelines.
+- **Cross-Service Impact Analysis**:
+  - When modifying shared contracts in `packages/core`, run `code_map_impact`
+    with `depth=1` to uncover all dependent services before editing.
+  - Never remove public symbols in `packages/core` without running
+    `code_map_prove_removal`.
+- **Test Routing**:
+  - Use `code_map_tests(selector="...", direction="inbound")` to locate
+    specific unit or integration tests covering a changed symbol or module.
+  - Route tests through [`TESTS.md`](../../../TESTS.md).
+- **Brain SQLite Boundary**:
+  - Forge MCP uses its own independent code-graph index. It must never directly
+    open or modify Brain's operational SQLite database (`CU_BRAIN_SQLITE_PATH`).

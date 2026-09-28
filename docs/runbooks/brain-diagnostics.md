@@ -98,5 +98,5 @@ storage, Redis, Langfuse, or OTel query fallback.
   `PGVECTOR_DIM` before migration/startup.
 - `UNAUTHENTICATED` or `PERMISSION_DENIED`: verify token signature, tenant,
   audience, and required scopes; do not disable interceptors.
-- Local SQLite lock/contention: ensure only Brain opens the file. Forge/CLI/MCP
+- Local SQLite lock/contention: ensure only Brain opens the file. Forge and CLI
   must use the Brain gRPC endpoint.

@@ -9,7 +9,7 @@ Phase 0 audit for present paths.
 - [ ] Brain: `services/brain/`, `contextbrain serve`.
 - [ ] Worker: `services/worker/`, `contextworker serve|temporal`.
 - [ ] Shield: `services/shield/`, `contextshield serve`.
-- [ ] Forge: `services/forge/`, dashboard, CLI, and MCP entrypoints.
+- [ ] Forge: `services/forge/`, dashboard and operational CLI entrypoints.
 - [ ] Confirm retired View/Workshop/Zero code is not a runtime dependency.
 
 ## Contracts and state
@@ -25,7 +25,7 @@ Phase 0 audit for present paths.
 - [ ] Inspect Router manifest validators and `cortex/compiler/`.
 - [ ] Identify the production caller for every config/contract change.
 - [ ] Verify gate-off, missing-evidence, and provider failure behavior.
-- [ ] Inspect Forge MCP tools for path confinement and Brain auth forwarding.
+- [ ] Trace each service boundary through current callers and tests.
 
 ## Tests and delivery
 

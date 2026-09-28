@@ -21,8 +21,7 @@ except ModuleNotFoundError:  # Direct execution exposes scripts/ rather than the
 
 ROOT = Path(__file__).resolve().parents[1]
 ALL_OWNERS = _selection.ALL_OWNERS
-MARKERS = "not integration and not integration_live and not forge_mcp and not slow"
-RELEASE_NODE = "services/forge/tests/mcp/test_code_map_discovery.py::test_clean_current_checkout_code_map_stays_within_storage_budget"
+MARKERS = "not integration and not integration_live and not slow"
 Selection = _selection.Selection
 PushRangeUnavailable = _selection.PushRangeUnavailable
 
@@ -107,16 +106,7 @@ def run_owners(
         "core": (pytest_command("packages/core/tests", "-m", MARKERS, *extra), ROOT),
         "cli": (pytest_command("packages/cli/tests", "-m", MARKERS, *extra), ROOT),
         "brain": (pytest_command("services/brain/tests", "-m", MARKERS, *extra), ROOT),
-        "forge": (
-            pytest_command(
-                "services/forge/tests",
-                "-m",
-                MARKERS,
-                "--deselect=tests/mcp/test_code_map_discovery.py::test_clean_current_checkout_code_map_stays_within_storage_budget",
-                *extra,
-            ),
-            ROOT,
-        ),
+        "forge": (pytest_command("services/forge/tests", "-m", MARKERS, *extra), ROOT),
         "router": (
             pytest_command(
                 "services/router/tests", "--ignore=services/router/tests/integration", "-m", MARKERS, *extra
@@ -144,7 +134,6 @@ def run_owners(
                 "--ignore=tests/integration_inproc",
                 "-m",
                 MARKERS,
-                "--deselect=" + RELEASE_NODE,
                 *extra,
             ),
             ROOT,
@@ -163,13 +152,32 @@ def run_owners(
 def run_staged(*, keep_going: bool) -> int:
     paths = staged_paths()
     python_paths = [path for path in paths if path.endswith(".py") and (ROOT / path).is_file()]
+    pulumi_paths = [path for path in python_paths if path.startswith("infrastructure/pulumi/")]
+    typecheck_paths = [path for path in python_paths if path not in pulumi_paths]
     failed = False
     if python_paths:
-        for command in (
+        commands = [
             [*uv(), "ruff", "check", "--force-exclude", *python_paths],
             [*uv(), "ruff", "format", "--check", "--force-exclude", *python_paths],
-            [*uv(), "basedpyright", "--project", "pyrightconfig.json", "--warnings", *python_paths],
-        ):
+        ]
+        if typecheck_paths:
+            commands.append([*uv(), "basedpyright", "--project", "pyrightconfig.json", "--warnings", *typecheck_paths])
+        if pulumi_paths:
+            commands.append(
+                [
+                    *uv(),
+                    "--project",
+                    "infrastructure/pulumi",
+                    "--with",
+                    "basedpyright",
+                    "basedpyright",
+                    "--project",
+                    "infrastructure/pulumi/pyrightconfig.json",
+                    "--warnings",
+                    *pulumi_paths,
+                ]
+            )
+        for command in commands:
             code = run(command)
             failed |= code != 0
             if code and not keep_going:
@@ -229,44 +237,6 @@ def live_worker() -> int:
     return _live.run_live_worker(run_command=run)
 
 
-def run_mcp() -> int:
-    process = "services/forge/tests/mcp/test_code_map_verification_process.py::test_sigstop_lock_holder_fails_within_the_bounded_wait"
-    cli = (
-        "tests/integration/cli/test_documentation_job_replay_subprocess.py",
-        "tests/integration/cli/test_forge_docs_worker_lifecycle.py",
-        "tests/integration/cli/test_local_mcp_lifecycle.py",
-        "tests/integration/cli/test_local_mcp_reset_lifecycle.py",
-        "tests/integration/cli/test_local_mcp_workspace_lifecycle.py",
-        "tests/integration/cli/test_local_supervisor_lifecycle.py",
-        "tests/integration/cli/test_mcp_brain_runtime_process_lifecycle.py",
-        "tests/integration/cli/test_mcp_brain_runtime_secret_lifecycle.py",
-        "tests/integration/cli/test_worker_authority_entrypoints.py",
-        "tests/integration/cli/test_worker_authority_takeover.py",
-        "tests/integration/cli/test_worktree_composition.py",
-    )
-    for arguments in (
-        (process,),
-        (
-            "services/forge/tests/mcp",
-            "-m",
-            "forge_mcp and not forge_release",
-            "--deselect=tests/mcp/test_code_map_verification_process.py::test_sigstop_lock_holder_fails_within_the_bounded_wait",
-        ),
-        (*cli, "-m", "forge_mcp"),
-    ):
-        code = run(pytest_command(*arguments), environment=clean_environment())
-        if code:
-            return code
-    return 0
-
-
-def run_mcp_group(marker: str) -> int:
-    return run(
-        pytest_command("services/forge/tests/mcp", "-m", f"{marker} and not forge_release"),
-        environment=clean_environment(),
-    )
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -275,13 +245,6 @@ def main() -> int:
             "staged",
             "ordinary",
             "pre-push",
-            "mcp-contract",
-            "mcp-component",
-            "mcp-code-map",
-            "mcp-process",
-            "mcp-concurrency",
-            "mcp",
-            "release",
             "live",
         ),
     )
@@ -290,18 +253,6 @@ def main() -> int:
     args, pytest_args = parser.parse_known_args()
     if args.mode == "staged":
         return run_staged(keep_going=args.keep_going)
-    if args.mode == "mcp":
-        return run_mcp()
-    if args.mode.startswith("mcp-"):
-        return run_mcp_group(f"forge_{args.mode.replace('-', '_')}")
-    if args.mode == "release":
-        return run(
-            pytest_command(
-                RELEASE_NODE,
-                timeout=os.environ.get("CU_FORGE_RELEASE_TIMEOUT_SECONDS", "120"),
-            ),
-            environment=clean_environment(),
-        )
     if args.mode == "live":
         if args.resource is None:
             parser.error("live requires a resource")
@@ -320,14 +271,10 @@ def main() -> int:
             raise RuntimeError("required live pre-push needs a valid changed-path range") from None
         paths = []
     selection = classify(paths, all_lightweight=True)
-    print(
-        f"TEST_SELECTION owners={','.join(selection.owners)} resources={','.join(selection.resources) or 'none'} forge_mcp={int(selection.forge_mcp)}"
-    )
+    print(f"TEST_SELECTION owners={','.join(selection.owners)} resources={','.join(selection.resources) or 'none'}")
     code = run_owners(selection.owners, keep_going=args.keep_going, extra=pytest_args)
     if code and not args.keep_going:
         return code
-    if selection.forge_mcp:
-        code |= run_mcp_group("forge_mcp_contract")
     if live == "1":
         for resource in selection.resources:
             code |= live_router() if resource == "router" else live_postgres(resource)

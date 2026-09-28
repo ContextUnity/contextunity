@@ -33,7 +33,7 @@ def configured_forge_auth(
     tmp_path: Path,
 ) -> Generator[ForgeConfig, None, None]:
     monkeypatch.delenv("CU_FORGE_BOOTSTRAP_BEARER", raising=False)
-    monkeypatch.delenv("CU_FORGE_MCP_BEARER", raising=False)
+    monkeypatch.delenv("CU_FORGE_BOOTSTRAP_BEARER", raising=False)
     monkeypatch.setenv("CU_PLATFORM_SECRET", _TEST_SECRET)
     monkeypatch.setenv("CU_PROJECT_SECRET", "")
     monkeypatch.setenv("CU_SHIELD_GRPC_URL", "")

@@ -8,7 +8,7 @@ Architecture:
     - "data": PostgreSQL + pgvector, Redis, Temporal (managed by Ansible)
     - "services": Brain, Router, Worker, Forge (managed by Ansible)
     - "all": Everything on one container (dev / small production)
-    - "forge": contextunity.forge dashboard + unified MCP only
+    - "forge": ContextForge dashboard
 
     This program handles PROVISIONING only (create LXC containers).
     Host CONFIGURATION (install packages, configure services) is handled by Ansible.

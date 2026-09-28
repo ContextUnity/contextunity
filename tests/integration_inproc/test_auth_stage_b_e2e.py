@@ -151,7 +151,9 @@ def brain_grpc_addr(tmp_path: Path, shield_grpc_addr: str) -> Iterator[str]:
             async def _serve() -> None:
                 storage = SqliteBrainStore(db_path=str(tmp_path / "brain-auth-e2e.sqlite3"), vector_dim=8)
                 servicer = BrainService(storage=storage)
-                config = load_config().model_copy(update={"local_mode": True})
+                from contextunity.core.config.models import RedisConfig
+
+                config = load_config().model_copy(update={"local_mode": True, "redis": RedisConfig(enabled=False)})
                 server = grpc.aio.server(
                     interceptors=[BrainPermissionInterceptor(shield_url=shield_grpc_addr, config=config)]
                 )
@@ -182,6 +184,11 @@ def brain_grpc_addr(tmp_path: Path, shield_grpc_addr: str) -> Iterator[str]:
 
     try:
         reset_core_config()
+        from contextunity.core.config import get_core_config
+        from contextunity.core.config.models import RedisConfig
+
+        get_core_config().local_mode = True
+        get_core_config().redis = RedisConfig(enabled=False)
         thread = threading.Thread(target=_run_server, daemon=False)
         thread.start()
         if not ready.wait(timeout=SERVER_DEADLINE_S):
@@ -226,7 +233,6 @@ def test_auth_login_session_token_authorizes_real_brain_call(
     monkeypatch.setenv("CU_PROJECT_SECRET", PROJECT_SECRET)
     monkeypatch.setenv("CU_SHIELD_GRPC_URL", shield_grpc_addr)
     monkeypatch.setenv("CU_BRAIN_GRPC_URL", brain_grpc_addr)
-    monkeypatch.setenv("CU_FORGE_JOBS_IDLE_POLL_MS", "50")
     monkeypatch.delenv("CU_TOKEN", raising=False)
     monkeypatch.setenv("CU_OPERATOR_CREDENTIALS", str(tmp_path / "credentials.json"))
     reset_cli_config()

@@ -177,6 +177,7 @@ async def test_deep_memory_injection_executes_generated_secure_nodes_with_tenant
     from contextunity.core.config import get_core_config
     from contextunity.router.core.context import reset_current_access_token, set_current_access_token
     from contextunity.router.cortex.compiler.builder import build_local_graph
+    from langchain_core.messages import HumanMessage
 
     monkeypatch.setattr(get_core_config(), "brain_url", brain_grpc_addr)
     tenant_a_token = token_builder.mint_root(
@@ -272,6 +273,7 @@ async def test_deep_memory_injection_executes_generated_secure_nodes_with_tenant
     try:
         state = _graph_state(tenant_a_token)
         state["tenant_id"] = "tenant-b"
+        state["messages"] = [HumanMessage(content="tenant-a conversation")]
         update = await compiled.ainvoke(state)
     finally:
         reset_current_access_token(token_ref)

@@ -1,60 +1,16 @@
-# Forge service configuration (example)
-# Copy to /etc/contextunity/forge.yaml or set equivalent env vars.
+# ContextForge dashboard service configuration.
+# Copy to /etc/contextunity/forge.yaml or set equivalent environment variables.
 
-log_level: INFO
-
-# Starlette dashboard
+project_id: contextforge
 http_port: 8300
 
-# Unified FastMCP HTTP/SSE port; stdio mode ignores this.
-mcp_port: 8301
+# Runtime data directory for dashboard preferences and local state.
+# data_dir: "/var/lib/contextunity/forge"
 
-# Shield project id used for Forge/operator auth.
-project_id: "contextforge"
+# Required when the HTTP server binds a non-loopback host.
+# session_secret: "<operator-managed secret>"
 
-# Canonical documentation tenant for Lab doc index.
-brain_tenant: "_doc"
-
-# Runtime data directory for AgentStore and grid preferences.
-# data_dir: "~/.contextunity/forge"
-
-# Trusted stdio-only checkout evidence tools. HTTP/SSE never registers these.
-# local_evidence_enabled: true
-# local_evidence_cache_root: "~/.cache"
-
-# Cross-process MCP admission and Code Map worker defaults.
-# Omit mcp_runtime_dir to use the canonical per-UID default under the system temp directory.
-# mcp_runtime_dir: "/absolute/path/for-this-user"
-mcp_capacity_global: 12
-mcp_capacity_heavy: 5
-mcp_capacity_long_poll: 4
-code_map_refresh_quiet_delay_ms: 300
-code_map_refresh_max_delay_ms: 2000
-jobs_idle_poll_ms: 100
-code_map_cache_reuse_enabled: false
-
-# Monorepo root for documentation maintenance and stdio local evidence.
-# monorepo_root: "/path/to/contextunity"
-
-# Workspace root used to resolve bounded documentation sources.
-# workspace_root: "/path/to/ContextUnity"
-
-# Source roots are workspace-relative, operator-selected, and must resolve inside
-# the ContextUnity monorepo. Planner is indexed by MemPalace, not Forge `_doc`.
-# librarian_roots: ["contextunity/docs", "contextunity/website/src/content/docs"]
-
-# Maximum size of one Markdown source accepted by refresh_docs (2 MiB default).
-# librarian_max_file_bytes: 2097152
-
-# Optional Starlette session secret override.
-# session_secret: ""
-
-# Brain/Router/Shield endpoints are read from the standard CU_* env vars:
+# Brain endpoint and operator authentication use standard environment variables:
 # CU_BRAIN_GRPC_URL=localhost:50051
-# CU_ROUTER_GRPC_URL=localhost:50050
-# CU_SHIELD_GRPC_URL=localhost:50054
-#
-# Operator bearer for dashboard + Brain Admin:
-# CU_FORGE_BOOTSTRAP_BEARER=<token from `contextunity local auth login`>
-# Local posture is activated only by `contextunity local ...`; there is no env switch.
-# CU_PLATFORM_SECRET=<local platform verifier root>
+# CU_SHIELD_GRPC_URL=<production Shield endpoint>
+# CU_FORGE_BOOTSTRAP_BEARER=<loopback-only operator bearer>

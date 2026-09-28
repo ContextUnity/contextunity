@@ -1,4 +1,4 @@
-"""Operator bearer resolution — single path for HTTP dashboard, Brain admin, and MCP."""
+"""Forge dashboard operator bearer resolution."""
 
 from __future__ import annotations
 
@@ -24,34 +24,12 @@ def reset_request_operator_bearer(token: Token[str | None]) -> None:
     _operator_bearer.reset(token)
 
 
-def _fastmcp_request_bearer() -> str:
-    """Read the current FastMCP HTTP bearer when the tool runs in a child task."""
-    try:
-        from fastmcp.server.dependencies import get_http_request
-
-        request = get_http_request()
-    except RuntimeError:
-        return ""
-
-    authorization = request.headers.get("authorization", "").strip()
-    if authorization.lower().startswith("bearer "):
-        return authorization[7:].strip()
-    return authorization
-
-
 def resolve_operator_bearer_string() -> str:
     """Return operator bearer from request context or process env."""
     ctx = _operator_bearer.get()
     if ctx:
         return ctx
-    request_bearer = _fastmcp_request_bearer()
-    if request_bearer:
-        return request_bearer
-    for key in ("CU_FORGE_BOOTSTRAP_BEARER", "CU_FORGE_MCP_BEARER"):
-        raw = (get_env(key) or "").strip()
-        if raw:
-            return raw
-    return ""
+    return (get_env("CU_FORGE_BOOTSTRAP_BEARER") or "").strip()
 
 
 def _verify_cli_local_hmac_bearer(bearer: str, config: ForgeConfig) -> ContextToken | None:

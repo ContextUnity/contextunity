@@ -20,7 +20,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _WRITER_GATE_PATH = _REPO_ROOT / "scripts/test_writer_gates.py"
 _ACTIVE_GUIDANCE_PATHS = (
     ".agents/skills/test-suite-refactor/ADDON.md",
-    ".kilo/plans/1786542031711-owner-seam-test-refactor.md",
     ".kilo/agent/test-writer.md",
 )
 _EXTERNAL_ROOT_REQUIREMENT = re.compile(
@@ -232,7 +231,7 @@ def test_repository_evidence_write_detector_distinguishes_commands_from_policy_t
 
 
 def test_active_test_refactor_guidance_has_no_repository_evidence_write_destination() -> None:
-    """Active plan and writer guidance must route evidence through the admitted external root."""
+    """Current guidance must route evidence through the admitted external root."""
     violations = {
         path: _repository_evidence_writes((_REPO_ROOT / path).read_text(encoding="utf-8"))
         for path in _ACTIVE_GUIDANCE_PATHS

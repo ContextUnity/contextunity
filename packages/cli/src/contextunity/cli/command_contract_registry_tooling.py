@@ -1,58 +1,10 @@
-"""Documentation, router, and topology command contracts."""
+"""Router validation and Brain topology command contracts."""
 
 from __future__ import annotations
 
 from .command_contract_types import CommandContract
 
 TOOLING_CONTRACTS: tuple[CommandContract, ...] = (
-    CommandContract(
-        command="contextunity docs refresh",
-        capability="admin:write",
-        service_owner="forge",
-        api_path="local:contextunity.forge.documentation.jobs.enqueue_doc_refresh_job",
-        tenant_behavior="No tenant argument; Forge worker uses the fixed _doc service credential.",
-        output_modes=("json",),
-        event_behavior="Appends one bounded durable Forge refresh request.",
-        local_parity=True,
-        failure_behavior="Invalid scope exits 2; unavailable local Forge exits 1.",
-        phase="P5",
-    ),
-    CommandContract(
-        command="contextunity docs delete",
-        capability="admin:write",
-        service_owner="forge",
-        api_path="local:contextunity.forge.documentation.jobs.enqueue_doc_delete_job",
-        tenant_behavior="No tenant argument; Forge worker uses the fixed _doc service credential.",
-        output_modes=("json",),
-        event_behavior="Appends one bounded durable Forge deletion request.",
-        local_parity=True,
-        failure_behavior="Invalid or empty source set exits 2; unavailable local Forge exits 1.",
-        phase="P5",
-    ),
-    CommandContract(
-        command="contextunity docs rename",
-        capability="admin:write",
-        service_owner="forge",
-        api_path="local:contextunity.forge.documentation.jobs.enqueue_doc_rename_job",
-        tenant_behavior="No tenant argument; Forge worker uses the fixed _doc service credential.",
-        output_modes=("json",),
-        event_behavior="Appends ordered delete and target-publication work.",
-        local_parity=True,
-        failure_behavior="Invalid source or replacement exits 2; unavailable local Forge exits 1.",
-        phase="P5",
-    ),
-    CommandContract(
-        command="contextunity docs status",
-        capability="admin:read",
-        service_owner="forge",
-        api_path="local:contextunity.forge.documentation.jobs.get_doc_job_status",
-        tenant_behavior="No tenant argument; status is workspace-scoped by the local Forge repository.",
-        output_modes=("json",),
-        event_behavior="Reads bounded durable job metadata without source content.",
-        local_parity=True,
-        failure_behavior="Malformed job ID exits 2, unknown job exits 3, unavailable Forge exits 1.",
-        phase="P5",
-    ),
     CommandContract(
         command="contextunity router validate",
         capability="router:manifest:validate",

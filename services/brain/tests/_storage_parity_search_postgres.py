@@ -109,14 +109,14 @@ class SearchPostgresParityMixin:
         self, postgres_store: PostgresBrainStore
     ) -> None:
         marker = f"postgres literal source key prefix {time.time_ns()}"
-        prefix = "forge:current%_\\docs\\"
+        prefix = "source:current%_\\docs\\"
         for index in range(5):
             await postgres_store.upsert_cell(
                 tenant_id=TENANT,
                 cell_kind="documentation",
                 content=f"{marker} {marker} {marker}",
                 source_type="documentation",
-                metadata={"source_key": f"forge:current{index}x\\docs\\decoy{index}"},
+                metadata={"source_key": f"source:current{index}x\\docs\\decoy{index}"},
             )
         wanted = await postgres_store.upsert_cell(
             tenant_id=TENANT,

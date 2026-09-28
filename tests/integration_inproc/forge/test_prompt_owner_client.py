@@ -42,7 +42,7 @@ async def test_lookup_forwards_four_part_scope_and_signed_operator_bearer(
 ) -> None:
     bearer = _signed_operator_bearer()
     monkeypatch.delenv("CU_FORGE_BOOTSTRAP_BEARER", raising=False)
-    monkeypatch.setenv("CU_FORGE_MCP_BEARER", bearer)
+    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", bearer)
     async with operator_client_grpc_server(
         platform_secret=_PLATFORM_SECRET,
         prompt_lookup={
@@ -84,7 +84,7 @@ async def test_lookup_downgrades_a_resolved_different_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     bearer = _signed_operator_bearer()
-    monkeypatch.setenv("CU_FORGE_MCP_BEARER", bearer)
+    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", bearer)
     async with operator_client_grpc_server(
         platform_secret=_PLATFORM_SECRET,
         prompt_lookup={
@@ -114,7 +114,7 @@ async def test_lookup_rejects_bearer_without_project_introspection_scope(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     bearer = _signed_operator_bearer(permissions=(Permissions.ROUTER_INTROSPECT,))
-    monkeypatch.setenv("CU_FORGE_MCP_BEARER", bearer)
+    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", bearer)
     async with operator_client_grpc_server(
         platform_secret=_PLATFORM_SECRET,
         prompt_lookup={},
@@ -139,7 +139,7 @@ async def test_lookup_without_active_bearer_fails_closed_before_router_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("CU_FORGE_BOOTSTRAP_BEARER", raising=False)
-    monkeypatch.delenv("CU_FORGE_MCP_BEARER", raising=False)
+    monkeypatch.delenv("CU_FORGE_BOOTSTRAP_BEARER", raising=False)
     async with operator_client_grpc_server(
         platform_secret=_PLATFORM_SECRET,
         prompt_lookup={},

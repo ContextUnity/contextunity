@@ -14,6 +14,7 @@ from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.payload import get_json_dict, get_json_dict_list, get_str
 from contextunity.core.signing import HmacBackend
 from contextunity.core.token_utils import serialize_token
+from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import is_json_dict, is_object_list
 from contextunity.router.modules.observability.run_evidence import (
     CorrelationContext,
@@ -90,6 +91,7 @@ def _runtime_token(builder: TokenBuilder) -> ContextToken:
     return builder.mint_root(
         user_ctx={},
         permissions=(Permissions.TRACE_WRITE, Permissions.ADMIN_ALL),
+        project_binding=ProjectBound(TENANT_ID),
         allowed_tenants=(TENANT_ID,),
         ttl_s=3600.0,
         agent_id="runtime-evidence-roundtrip",
@@ -119,7 +121,7 @@ async def _assert_terminal_snapshot_roundtrip(
     token = _runtime_token(token_builder)
     monkeypatch.setenv("CU_BRAIN_GRPC_URL", brain_grpc_addr)
     monkeypatch.setenv(
-        "CU_FORGE_MCP_BEARER",
+        "CU_FORGE_BOOTSTRAP_BEARER",
         serialize_token(token, backend=HmacBackend(TENANT_ID, "test-secret-1234")),
     )
     set_router_config(RouterConfig(runtime_evidence_v1=True))

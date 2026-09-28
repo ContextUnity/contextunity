@@ -27,7 +27,6 @@ _FORBIDDEN_IMPORTS = (
 _UNTOUCHED_ROOTS = (
     _ROOT / "packages/cli/src/contextunity/cli/tui",
     _ROOT / "services/forge/src/contextunity/forge/workspace",
-    _ROOT / "services/forge/src/contextunity/forge/jobs",
 )
 _PROJECTION_CONSUMERS = {
     _ROOT / "packages/cli/src/contextunity/cli/tui/app.py",

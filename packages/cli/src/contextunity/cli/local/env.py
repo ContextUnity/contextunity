@@ -30,13 +30,6 @@ GRPC_SERVICE_SPECS: dict[str, tuple[str, int]] = {
 }
 
 FORGE_PORT = 8300
-FORGE_JOBS_WORKER_NAME = "forge-jobs-worker"
-FORGE_JOBS_WORKER_COMMAND = [
-    sys.executable,
-    "-m",
-    "contextunity.cli.local.forge_jobs_worker",
-]
-
 # Per-service log colors (Rich markup)
 SERVICE_COLORS: dict[str, str] = {
     "router": "cyan",
@@ -86,19 +79,6 @@ def build_service_command(name: str) -> tuple[list[str], str | None]:
         forge_cwd = Path.cwd() / "services" / "forge"
         cwd = str(forge_cwd) if forge_cwd.exists() else None
         return [sys.executable, "-m", "contextunity.cli.local.forge_process"], cwd
-    if name == "forge-mcp":
-        forge_cwd = Path.cwd() / "services" / "forge"
-        cwd = str(forge_cwd) if forge_cwd.exists() else None
-        return [
-            sys.executable,
-            "-m",
-            "contextunity.cli.local.forge_process",
-            "mcp",
-            "--http",
-        ], cwd
-    if name == FORGE_JOBS_WORKER_NAME:
-        return list(FORGE_JOBS_WORKER_COMMAND), None
-
     module = GRPC_SERVICE_SPECS[name][0]
     return [sys.executable, "-m", module, name], None
 

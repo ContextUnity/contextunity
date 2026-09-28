@@ -1,6 +1,6 @@
 # Temporary Shield Closure Plan
 
-Live source, Git history, focused regressions, and current Code Map are authority.
+Live source, Git history, and focused regressions are authority.
 This temporary plan tracks execution only; it replaces no product contract.
 
 ## Completed Confirmed Defects
@@ -52,7 +52,7 @@ This temporary plan tracks execution only; it replaces no product contract.
 ## Execution Order And Gates
 
 1. Complete one owner cluster at a time: audit, transport/Decrypt, rotation, trace, telemetry.
-2. Before each edit: current Code Map owner/impact evidence, live-source confirmation, focused collect baseline and mutation matrix.
-3. After each edit: focused regression, mutation evidence, Ruff, BasedPyright, `git diff --check`, Code Map refresh, independent review.
-4. After all clusters: full Shield suite, architecture conformance, current Code Map, three-domain final review (auth/RPC; persistence/PKI; firewall/observability).
+2. Before each edit: live-source owner/impact evidence, focused collect baseline and mutation matrix.
+3. After each edit: focused regression, mutation evidence, Ruff, BasedPyright, `git diff --check`, independent review.
+4. After all clusters: full Shield suite, architecture conformance, three-domain final review (auth/RPC; persistence/PKI; firewall/observability).
 5. Shield is closed only when every row above is fixed or explicitly disproved by current source and final review has no material finding.

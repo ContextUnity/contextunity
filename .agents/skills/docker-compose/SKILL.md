@@ -125,7 +125,7 @@ Embedding enrichment is fail-closed. Before enabling it, explicitly configure:
 ```bash
 CU_BRAIN_EMBEDDING_ENRICHMENT_ENABLED=true
 WORKER_EMBEDDING_ENRICHMENT_ENABLED=true
-WORKER_TENANTS=<project-tenant>,_doc
+WORKER_TENANTS=<project-tenant>
 CU_MANIFEST_PATH=/absolute/path/contextunity.project.yaml
 ```
 

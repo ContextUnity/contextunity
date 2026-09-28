@@ -1,3 +1,3 @@
-"""ContextForge operator UI, CLI, and bounded MCP service."""
+"""ContextForge dashboard package."""
 
 __all__: list[str] = []

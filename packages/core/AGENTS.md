@@ -48,7 +48,7 @@ Choose at most **1 primary skill** based on the target task:
 | Exceptions, registry, config schemas | Core invariants above + type boundaries |
 | Security interceptors / Authz | `security-implementation` |
 | Implementation loop | `builder` |
-| File add/move/delete | Code Map refresh/query; never sync source into MemPalace |
+| File add/move/delete | Check live imports and callers; never sync source into MemPalace |
 
 ## Workflow Routing (Slash Commands)
 

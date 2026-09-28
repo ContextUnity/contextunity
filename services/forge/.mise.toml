@@ -1,5 +1,5 @@
-# cu.forge — ContextForge (observability dashboards + Lab tooling)
-# Starlette ASGI on 8300, FastMCP on 8301, Admin gRPC on 50056
+# cu.forge — ContextForge dashboard
+# Starlette ASGI on 8300
 
 [tools]
 python = "3.13"
@@ -39,10 +39,6 @@ run = "mise run lint && mise run test"
 [tasks.forge]
 description = "Start ContextForge HTTP dashboard (port 8300)"
 run = "uv run python -m contextunity.forge"
-
-[tasks.mcp]
-description = "Start managed ContextForge MCP server (stdio by default; pass --http)"
-run = "contextunity local mcp"
 
 [tasks.dev]
 description = "Start ContextForge HTTP server in dev mode with autoreload"

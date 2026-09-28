@@ -47,7 +47,7 @@ def brain_grpc_addr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
         from contextunity.brain.service.interceptors import BrainPermissionInterceptor
         from contextunity.brain.storage.sqlite import SqliteBrainStore
         from contextunity.core import brain_pb2_grpc
-        from contextunity.core.config.models import SharedSecurityConfig
+        from contextunity.core.config.models import RedisConfig, SharedSecurityConfig
 
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
@@ -61,6 +61,7 @@ def brain_grpc_addr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
                         shield_url="",
                         config=BrainConfig(
                             local_mode=True,
+                            redis=RedisConfig(enabled=False),
                             security=SharedSecurityConfig(platform_secret="cli-platform-secret"),
                         ),
                     )
@@ -109,6 +110,11 @@ def router_grpc_addr(brain_grpc_addr: str, signed_local_token: str, monkeypatch:
 
     monkeypatch.setenv("CU_BRAIN_GRPC_URL", brain_grpc_addr)
     reset_core_config()
+    from contextunity.core.config import get_core_config
+    from contextunity.core.config.models import RedisConfig
+
+    monkeypatch.setattr(get_core_config(), "local_mode", True)
+    monkeypatch.setattr(get_core_config(), "redis", RedisConfig(enabled=False))
 
     def _run_server() -> None:
         loop = asyncio.new_event_loop()
@@ -122,6 +128,7 @@ def router_grpc_addr(brain_grpc_addr: str, signed_local_token: str, monkeypatch:
 
             config = RouterConfig(
                 local_mode=True,
+                redis=RedisConfig(enabled=False),
                 security=security,
             )
             from contextunity.router.service.interceptors import RouterPermissionInterceptor
@@ -216,13 +223,17 @@ def signed_local_token(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     from contextunity.core.operator_auth import mint_local_operator_token
     from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 
-    project_id = "cli-test-project"
     secret = "cli-platform-secret"
     monkeypatch.setenv("CU_PLATFORM_SECRET", secret)
     monkeypatch.setenv("CU_PROJECT_SECRET", "")
     monkeypatch.setenv("CU_SHIELD_GRPC_URL", "")
     reset_core_config()
-    set_signing_backend(HmacBackend(project_id, secret))
+    from contextunity.core.config import get_core_config
+    from contextunity.core.config.models import RedisConfig
+
+    monkeypatch.setattr(get_core_config(), "local_mode", True)
+    monkeypatch.setattr(get_core_config(), "redis", RedisConfig(enabled=False))
+    set_signing_backend(HmacBackend("platform", secret))
     bearer, _token, _exp = mint_local_operator_token(platform_secret=secret)
     yield bearer
     reset_signing_backend()
@@ -243,17 +254,17 @@ def _scoped_bearer(
     """
     from contextunity.core.signing import HmacBackend
     from contextunity.core.token_utils import serialize_token
-    from contextunity.core.tokens import ProjectBound, TokenBuilder
+    from contextunity.core.tokens import PlatformBound, ProjectBound, TokenBuilder
 
     token = TokenBuilder().mint_root(
         user_ctx={},
         permissions=permissions,
         allowed_tenants=allowed_tenants,
-        project_binding=ProjectBound(project_id) if project_id is not None else None,
+        project_binding=ProjectBound(project_id) if project_id is not None else PlatformBound(),
         user_id=user_id,
         ttl_s=3600.0,
     )
-    return serialize_token(token, backend=HmacBackend("cli-test-project", "cli-platform-secret"))
+    return serialize_token(token, backend=HmacBackend(project_id or "platform", "cli-platform-secret"))
 
 
 class TestTenantCommands:
@@ -387,6 +398,7 @@ class TestDebugCommands:
             permissions=("trace:read", "trace:write", "admin:read"),
             allowed_tenants=("cli-platform",),
             project_id="test-project",
+            user_id="debug-user",
         )
 
         async def _seed() -> tuple[str, str]:

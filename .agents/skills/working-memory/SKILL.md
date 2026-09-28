@@ -92,7 +92,7 @@ claiming a significant task handoff complete. The
 [`handoff`](../handoff/SKILL.md) skill owns the release/Planner/derived-surface
 checks; this skill owns recall and memory admission.
 
-When diary memory conflicts with current Planner, ADR, Forge `_doc`, Architecture
-Index, or live source, current authority wins. Mark the diary candidate stale or
+When diary memory conflicts with current Planner, ADR, architecture docs, or
+live source, current authority wins. Mark the diary candidate stale or
 supersede it only after verification; do not alter code because of an
 unverified memory hit.

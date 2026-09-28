@@ -7,8 +7,8 @@ description: "Use only after Planner repository changes to keep plans and roadma
 
 MemPalace retains a searchable copy of `planner/` to close semantic retrieval
 gaps across plans and roadmaps. It is history-only for everything else.
-Code Map, Forge `_doc`, and live source/tests own current ContextUnity
-implementation truth.
+Current documentation and live source/tests own ContextUnity implementation
+truth.
 
 ## Hard boundary
 
@@ -49,5 +49,4 @@ implementation truth.
    polling and a post-sync semantic query are not required for every task.
 
 Never invoke this workflow from the `contextunity/` working tree. ContextUnity
-document changes go through Forge `_doc`; source changes refresh/query the
-Code Map instead.
+document and source changes are verified against live repository authority.

@@ -1,7 +1,7 @@
 ---
-description: Implements bounded ContextUnity test placement and gate-routing work with GPT-5.6 Luna.
+description: Implements bounded ContextUnity test placement and gate-routing work with GPT-6 Luna.
 mode: subagent
-model: openai/gpt-5.6-luna
+model: openai/gpt-6-luna
 variant: high
 hidden: false
 permission:
@@ -40,8 +40,8 @@ permission:
 
 Implement only the parent-approved bounded test-placement and gate-routing plan.
 Load `test-suite-refactor`, `agent-instructions`, `code-quality`, and their
-ContextUnity add-ons before editing. Use Forge Code Map evidence; a stale map
-requires live-source verification and a recorded coverage gap.
+ContextUnity add-ons before editing. Use live-source and test evidence; record
+any graph coverage gap.
 
 Preserve every unique observable assertion, marker, fixture lifetime, and
 security/lifecycle regression when relocating tests. Move only tests whose

@@ -10,7 +10,7 @@ This document defines the canonical vocabulary for the ContextUnity ecosystem. A
 | **ContextBrain** | Memory + Dreamer. Memory ownership, retrieval, learning traces, Consolidation Cycle policy, governance, archival policy. |
 | **ContextWorker** | Recursive executor. Executes hot tasks, heavy workflows, and sandboxed code. |
 | **ContextShield** | The Citadel. Keys, encryption, signing, policy, Constitution, AOT/security boundaries. |
-| **ContextForge** | Workspace. Forge Mode for humans; Lab Mode for agents; ForgeLibrarian indexes project knowledge and rules into Brain. |
+| **ContextForge** | Operator dashboard and operational CLI for trace, memory, and service views backed by Brain Admin RPCs. |
 
 ## 2. Extensions
 Extensions consume platform services via contracts. They are not platform services, not part of the canonical 5-service mesh, and not required to pass core phase gates. They operate at external/minimal trust unless a specific deployment hardens them separately.
@@ -83,11 +83,6 @@ and must not be confused with the L0–L4 data/type boundaries.
 | **ShieldCipher** | Cryptographic authority for external-object payload protection: key epochs, algorithm/policy approval, protected read/write evidence, and signed AtomicShadowSwap receipts. It does not own object-store I/O or domain pointers. |
 | **ShieldSigner** | Ed25519 signatures and signing authority. |
 | **ShieldSentry** | Firewall, Constitution, static/security policy checks. |
-
-### 4.5. Forge Actors
-| Canonical name | Purpose |
-|----------------|---------|
-| **ForgeLibrarian** | Indexes docs, plans, rules, and project knowledge into Brain; exposes agent-facing retrieval tools. |
 
 ## 5. Memory Entities
 
@@ -221,9 +216,6 @@ Normative rules:
     not execution authority. The executing boundary must resolve and verify its
     concrete owner-issued authorization immediately before the effect.
 
-## 11. Workspace Modes
+## 11. Operator tools
 
-| Mode | Audience | Purpose |
-|------|----------|---------|
-| **Forge Mode** | Human operator | Dashboard, docs, MCP config, observability, manual control. |
-| **Lab Mode** | Agents and supervised automation | Self-coding, test generation, LoRA/distillation workflows, security verification, sandboxed execution. |
+ContextForge serves the human operator dashboard and operational CLI.

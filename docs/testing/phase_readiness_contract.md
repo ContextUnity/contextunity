@@ -21,7 +21,7 @@ Every feature developed in a phase must pass through this loop:
 1. **Coverage analysis:** map existing gRPC/CLI/MCP/tests; prefer reuse over a second surface.
 2. **Golden Scenario First:** Observable success defined (via tests or explicit acceptance cases) before implementation; include gate-off / fail-closed.
 3. **Contract Documentation Second:** Goal, I/O, invariants, and failure behaviors documented for humans.
-4. **Interface Third:** Primary surface is **gRPC and/or CLI**; **MCP only as needed** (Forge/admin/docs consumers). Graph/Worker when execution is job-driven. Not “agent skill file only.”
+4. **Interface Third:** Primary surface is **gRPC and/or CLI**; **MCP only as needed** through its owning standalone service. Graph/Worker when execution is job-driven. Not “agent skill file only.”
 5. **Agent usability (optional layer):** coding-agent skill *or* MCP tool only when agents must operate the feature; not required for pure storage seams.
 6. **Development Last:** Implementation and focused tests after the architecture
    plan is settled; run the required verification lane before claiming done.

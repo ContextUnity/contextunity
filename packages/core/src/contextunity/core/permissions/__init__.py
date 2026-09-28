@@ -31,20 +31,13 @@ from .policy import (
     ToolRisk,
     ToolScope,
 )
-from .services import (
-    FORGE_DOCS_READER_AGENT_ID,
-    FORGE_DOCS_WRITER_AGENT_ID,
-    brain_caller_permissions,
-    service_session_permissions,
-)
+from .services import brain_caller_permissions, service_session_permissions
 from .validation import validate_attenuation_permissions
 
 __all__ = [
     "DEFAULT_TOOL_POLICIES",
     "NAMESPACE_PROFILES",
     "PERMISSION_INHERITANCE",
-    "FORGE_DOCS_READER_AGENT_ID",
-    "FORGE_DOCS_WRITER_AGENT_ID",
     "PROJECT_PROFILES",
     "Permissions",
     "ToolPolicy",

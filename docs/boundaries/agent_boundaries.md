@@ -19,13 +19,7 @@ Before interacting with other ContextUnity services (e.g., ContextBrain or Worke
 * **Tokens:** The agent's `ContextToken` defines its permission boundary. If a token denies access to PII, the agent will receive masked data.
 * **Rejection:** Agents must handle `PermissionDenied` and `Unauthenticated` gRPC errors gracefully, without attempting brute-force workarounds.
 
-## 3. Integration with ContextForge Lab Mode
-When operating via ContextForge Lab Mode, agents are subject to:
-* Ephemeral filesystem overlays (changes do not persist to host until merged).
-* Mocked database instances.
-* Synthetic or anonymized data sets (no raw production ingestion).
-
-## 4. Examples
+## 3. Examples
 
 ### Allowed
 * "Run `uv run pytest services/router/tests/unit` to verify the patch."

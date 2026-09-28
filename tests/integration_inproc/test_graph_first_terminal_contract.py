@@ -107,7 +107,7 @@ async def _completed_graph_first_terminal_detail(
     )
     monkeypatch.setenv("CU_BRAIN_GRPC_URL", brain_grpc_addr)
     monkeypatch.setenv(
-        "CU_FORGE_MCP_BEARER",
+        "CU_FORGE_BOOTSTRAP_BEARER",
         serialize_token(token, backend=HmacBackend("test-project", "test-secret-1234")),
     )
     monkeypatch.setattr(router_config, "brain_url", brain_grpc_addr)

@@ -160,25 +160,6 @@ services:
 
   # ── gRPC Services ────────────────────────────────────────────
 
-  # W3 hard-cutover preflight: normalize the complete configured source set
-  # before migration or any document writer starts. A non-zero exit keeps the
-  # dependency chain stopped.
-  forge-document-preflight:
-    build:
-      context: .
-      dockerfile: services/forge/Dockerfile
-      network: host
-    command: ["python", "-m", "contextunity.forge.documentation.preflight"]
-    environment:
-      MONOREPO_ROOT: /workspace/contextunity
-      FORGE_WORKSPACE_ROOT: /workspace
-      FORGE_DOC_ROOTS: ${FORGE_DOC_ROOTS:-}
-      FORGE_LIBRARIAN_MAX_FILE_BYTES: ${FORGE_LIBRARIAN_MAX_FILE_BYTES:-2097152}
-    volumes:
-      - .:/workspace/contextunity:ro
-      - ../planner:/workspace/planner:ro
-    restart: "no"
-
   # The irreversible schema edit/migration is a one-shot startup boundary.
   # Brain cannot start unless both rediscovery and migration complete.
   brain-migrate:
@@ -193,8 +174,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      forge-document-preflight:
-        condition: service_completed_successfully
     restart: "no"
 
   brain:
@@ -375,7 +354,6 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
       CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
       CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
-      MONOREPO_ROOT: /app
       FORGE_DATA_DIR: /data/forge
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
@@ -388,73 +366,6 @@ services:
     restart: unless-stopped
     # HTTP uses browser login/session auth. A bootstrap bearer is deliberately
     # not injected into a non-loopback container bind.
-
-  forge-jobs:
-    build:
-      context: .
-      dockerfile: services/forge/Dockerfile
-      network: host
-    container_name: cu-forge-jobs
-    command: ["python", "-m", "contextunity.forge", "jobs", "worker"]
-    environment:
-      CU_BRAIN_GRPC_URL: brain:50051
-      CU_SHIELD_GRPC_URL: shield:50054
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
-      CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
-      CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
-      FORGE_DOCS_SERVICE_BEARER: ${FORGE_DOCS_SERVICE_BEARER:-}
-      MONOREPO_ROOT: /workspace/contextunity
-      FORGE_WORKSPACE_ROOT: /workspace
-      FORGE_DOC_ROOTS: ${FORGE_DOC_ROOTS:-}
-      FORGE_DATA_DIR: /data/forge
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-    volumes:
-      - forge_data:/data/forge
-      - .:/workspace/contextunity:ro
-      - ../planner:/workspace/planner:ro
-    depends_on:
-      brain:
-        condition: service_healthy
-    restart: unless-stopped
-
-  # MCP is deliberately a separate process from Forge HTTP. It is opt-in
-  # because the HTTP transport fails closed without an operator bearer.
-  forge-mcp:
-    build:
-      context: .
-      dockerfile: services/forge/Dockerfile
-      network: host
-    container_name: cu-forge-mcp
-    command: ["python", "-m", "contextunity.forge", "mcp", "--http"]
-    profiles: ["forge-mcp"]
-    environment:
-      CU_BRAIN_GRPC_URL: brain:50051
-      CU_SHIELD_GRPC_URL: shield:50054
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
-      CU_PLATFORM_SECRET: ${CU_PLATFORM_SECRET:-}
-      CU_PROJECT_SECRET: ${CU_PROJECT_SECRET:-}
-      CU_FORGE_MCP_BEARER: ${CU_FORGE_MCP_BEARER:-}
-      FASTMCP_HOST: 0.0.0.0
-      # Local-development MCP transport only. The published port remains bound
-      # to BIND_HOST=127.0.0.1 by default; never use this on an external bind.
-      FORGE_MCP_INSECURE: "1"
-      MONOREPO_ROOT: /workspace/contextunity
-      FORGE_WORKSPACE_ROOT: /workspace
-      FORGE_DOC_ROOTS: ${FORGE_DOC_ROOTS:-}
-      FORGE_DATA_DIR: /data/forge
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-    ports:
-      - "${BIND_HOST:-127.0.0.1}:${FORGE_MCP_PORT:-8301}:8301"
-    volumes:
-      - forge_data:/data/forge
-      # Read-only development sources consumed by refresh_docs. The planner is
-      # a sibling repository and therefore must be mounted separately.
-      - .:/workspace/contextunity:ro
-      - ../planner:/workspace/planner:ro
-    depends_on:
-      brain:
-        condition: service_healthy
-    restart: unless-stopped
 
 volumes:
   postgres_data:

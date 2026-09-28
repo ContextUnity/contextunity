@@ -58,12 +58,6 @@
     daemon_reload: true
   when: cu_service_restart_enabled | default(true) | bool
 
-- name: restart forge-jobs
-  systemd:
-    name: contextunity-forge-jobs
-    state: restarted
-    daemon_reload: true
-  when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart worker-temporal
   systemd:

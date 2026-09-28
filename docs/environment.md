@@ -18,27 +18,19 @@ those gates with a prose-only command list.
 ```bash
 contextunity local up
 contextunity tui
-contextunity local mcp
 ```
 
-The dedicated MCP command is the minimal Brain + Forge MCP stdio path.
-`contextunity local mcp --http` is the equivalent MCP-only foreground supervisor
-for loopback HTTP; plain `contextunity local up` starts the normal full local
-platform. Authenticate with the CLI's local auth flow before using authenticated
-MCP tools.
+`contextunity local up` starts the local platform, including the Forge
+dashboard when installed.
 
 ## Agent tooling
 
 - `lean-ctx` is the shell/search wrapper used by repository agents. Follow the
   installed skill and run `lean-ctx setup` if integration is missing; do not
   copy package-manager-specific installation guesses into project docs.
-- Forge MCP/CLI development follows
-  `.agents/skills/forge-mcp-development/SKILL.md`.
 - MemPalace changed-file updates follow
   `.agents/skills/mempalace-files-changed/SKILL.md`. Use the active MCP writer
   path; do not start a second daemon or writer against the same store.
-- Architecture queries follow
-  `.agents/skills/contextunity-code-map/SKILL.md`.
 
 ## Configuration and secrets
 

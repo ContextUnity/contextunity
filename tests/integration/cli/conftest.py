@@ -23,7 +23,6 @@ def isolate_cli_config(
     monkeypatch.delenv("MONOREPO_ROOT", raising=False)
     monkeypatch.delenv("FORGE_WORKSPACE_ROOT", raising=False)
     monkeypatch.delenv("FORGE_WORKSPACE_CACHE_ROOT", raising=False)
-    monkeypatch.delenv("CU_FORGE_JOBS_IDLE_POLL_MS", raising=False)
     monkeypatch.delenv("CU_BRAIN_GRPC_URL", raising=False)
     reset_cli_config()
     reset_config()

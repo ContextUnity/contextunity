@@ -60,29 +60,6 @@ RESOURCE_PATTERNS = {
         "extensions/rag/tests/integration_live/**",
     ),
 }
-MCP_PATTERNS = (
-    "services/forge/src/contextunity/forge/config.py",
-    "services/forge/src/contextunity/forge/documentation/**",
-    "services/forge/src/contextunity/forge/jobs/**",
-    "services/forge/src/contextunity/forge/lab/mcp/**",
-    "services/forge/src/contextunity/forge/lab/brain_client.py",
-    "services/forge/src/contextunity/forge/lab/core/**",
-    "services/forge/src/contextunity/forge/mcp/**",
-    "services/forge/src/contextunity/forge/auth/mcp.py",
-    "services/forge/src/contextunity/forge/workspace/**",
-    "services/forge/tests/conftest.py",
-    "services/forge/tests/mcp/**",
-    "services/forge/tests/support/*mcp*",
-    "services/forge/tests/support/*stdio*",
-    "services/forge/tests/support/worker_authority_harness.py",
-    "tests/integration/cli/test_*mcp*.py",
-    "tests/integration/cli/test_*workspace*.py",
-    "tests/integration/cli/test_worker_authority_*.py",
-    "tests/integration/cli/test_documentation_job_replay_subprocess.py",
-    "tests/integration/cli/test_forge_docs_worker_*.py",
-    "tests/integration/cli/test_local_supervisor_lifecycle.py",
-    "tests/integration/cli/test_worktree_composition.py",
-)
 DOC_PREFIXES = ("docs/", ".agents/", ".kilo/", "website/")
 
 
@@ -92,11 +69,10 @@ class PushRangeUnavailable(RuntimeError):
 
 @dataclass(frozen=True)
 class Selection:
-    """Selected lightweight owners, live resources, and Forge MCP coverage."""
+    """Selected lightweight owners and live resources."""
 
     owners: tuple[str, ...]
     resources: tuple[str, ...]
-    forge_mcp: bool
 
 
 def _matches(path: str, patterns: Sequence[str]) -> bool:
@@ -113,7 +89,6 @@ def classify_paths(paths: Sequence[str], *, all_lightweight: bool) -> Selection:
     resources = {
         name for name, patterns in RESOURCE_PATTERNS.items() if any(_matches(path, patterns) for path in paths)
     }
-    forge_mcp = any(_matches(path, MCP_PATTERNS) for path in paths)
     unknown = False
     for path in paths:
         if _is_docs(path):
@@ -131,7 +106,6 @@ def classify_paths(paths: Sequence[str], *, all_lightweight: bool) -> Selection:
     return Selection(
         tuple(owner for owner in ALL_OWNERS if owner in owners),
         tuple(name for name in RESOURCE_PATTERNS if name in resources),
-        forge_mcp,
     )
 
 

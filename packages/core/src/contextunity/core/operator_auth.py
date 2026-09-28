@@ -1,4 +1,4 @@
-"""Local operator token mint — single HMAC path for CLI, Forge, and MCP."""
+"""Local operator token mint for CLI and Forge dashboard access."""
 
 from __future__ import annotations
 

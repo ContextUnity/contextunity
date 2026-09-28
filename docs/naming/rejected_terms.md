@@ -7,8 +7,8 @@ Legacy names are allowed ONLY when documenting verified current implementation p
 | Legacy / Current Term | Canonical Target |
 | -- | -- |
 | ContextZero | RouterShadower |
-| ContextView | ContextForge Forge Mode |
-| ContextWorkshop | ContextForge Lab Mode + Forge shared |
+| ContextView | ContextForge dashboard |
+| ContextWorkshop | ContextForge dashboard for surviving operator views |
 | `knowledge_nodes` | `cells` / BrainCell |
 | `taxonomy_path` | `scope_path` |
 | `agent_experiences` | `synapses` / BrainSynapse |

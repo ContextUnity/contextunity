@@ -28,10 +28,6 @@ source_path="$repo/packages/core/src:$repo/packages/cli/src:$repo/services/route
 if [ "$worker_live_runtime_env" -eq 1 ]; then
   # PATH T owns its complete service topology. Do not accept a host DSN or a
   # caller-provided network: production clients must resolve Compose aliases.
-  if [ -z "${FORGE_DOC_ROOTS:-}" ]; then
-    echo "Worker live runtime requires FORGE_DOC_ROOTS for the Forge document preflight." >&2
-    exit 2
-  fi
   dsn="postgresql://${CU_ISOLATED_POSTGRES_USER:-isolated_test}:${CU_ISOLATED_POSTGRES_PASSWORD:-isolated_test}@cu-postgres:5432/${CU_ISOLATED_POSTGRES_DATABASE:-isolated_test}"
   worker_live_compose=(
     docker compose
@@ -79,7 +75,6 @@ for name in \
   CU_ROUTER_URL \
   CU_WORKER_URL \
   CU_WORKER_GRPC_URL \
-  CU_FORGE_MCP_URL \
   CU_CP3_REAL_LLM \
   CU_ROUTER_DEFAULT_LLM \
   CU_ROUTER_MEMORY_AUTO_EXTRACT_MODEL \

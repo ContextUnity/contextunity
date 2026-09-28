@@ -283,7 +283,7 @@ class SearchParityMixin2:
                     cell_kind="documentation",
                     content="shared workspace ranking marker",
                     source_type="documentation",
-                    metadata={"source_key": f"forge:foreign:{index}"},
+                    metadata={"source_key": f"source:foreign:{index}"},
                 )
             )
         wanted = run(
@@ -292,7 +292,7 @@ class SearchParityMixin2:
                 cell_kind="documentation",
                 content="shared workspace ranking marker",
                 source_type="documentation",
-                metadata={"source_key": "forge:current:docs/guide.md"},
+                metadata={"source_key": "source:current:docs/guide.md"},
             )
         )
 
@@ -302,7 +302,7 @@ class SearchParityMixin2:
                 query_vec=[],
                 tenant_id=TENANT,
                 source_types=["documentation"],
-                source_key_prefix="forge:current:",
+                source_key_prefix="source:current:",
                 limit=1,
             )
         )
@@ -313,7 +313,7 @@ class SearchParityMixin2:
         self, sqlite_store: SqliteBrainStore, run: AsyncRunner
     ) -> None:
         marker = "literal source key prefix marker"
-        prefix = "forge:current%_\\docs\\"
+        prefix = "source:current%_\\docs\\"
         for index in range(5):
             run(
                 sqlite_store.upsert_cell(
@@ -321,7 +321,7 @@ class SearchParityMixin2:
                     cell_kind="documentation",
                     content=f"{marker} {marker} {marker}",
                     source_type="documentation",
-                    metadata={"source_key": f"forge:current{index}x\\docs\\decoy{index}"},
+                    metadata={"source_key": f"source:current{index}x\\docs\\decoy{index}"},
                 )
             )
         wanted = run(

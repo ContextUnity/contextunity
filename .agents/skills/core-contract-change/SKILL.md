@@ -10,11 +10,10 @@ Use this skill when editing files in `packages/core` or modifying global config/
 ## Steps
 
 0. **Pre-code evidence gate (Mandatory):**
-   - Before a Core source, test, SDK, config, or proto edit, inspect Code Map,
-     a ready Forge `_doc` documentation slice, verified Planner rationale,
-     ast-grep, and live source.
-   - If these sources disagree, stop and run the scoped refresh/reinjection guard
-     before changing the Core contract. Load
+   - Before a Core source, test, SDK, config, or proto edit, inspect current
+     contracts, callers, tests, verified Planner rationale, and live source.
+   - If these sources disagree, resolve the ownership and behavior against
+     live source before changing the Core contract. Load
      [`working-memory`](../working-memory/SKILL.md) if a prior Core decision,
      incident, or migration constraint may change this contract.
 

@@ -1,7 +1,8 @@
 ---
 description: Implements bounded ContextUnity test-refactor clusters. Tests and test support only.
 mode: subagent
-model: openai/gpt-5.6-terra
+model: openai/gpt-6-luna
+variant: xhigh
 steps: 40
 permission:
   "*": deny
@@ -19,29 +20,12 @@ permission:
   lean-ctx_ctx_delta: allow
   lean-ctx_ctx_session: allow
   lean-ctx_ctx_call: allow
-  codebase-memory-mcp_search_graph: allow
-  codebase-memory-mcp_trace_path: allow
-  codebase-memory-mcp_get_code_snippet: allow
-  codebase-memory-mcp_query_graph: allow
-  codebase-memory-mcp_get_architecture: allow
-  codebase-memory-mcp_search_code: allow
-  codebase-memory-mcp_get_graph_schema: allow
-  codebase-memory-mcp_list_projects: allow
-  codebase-memory-mcp_index_status: allow
-  codebase-memory-mcp_detect_changes: allow
-  codebase-memory-mcp_check_index_coverage: allow
-  contextunity_code_map_query: allow
-  contextunity_code_map_build: deny
-  contextunity_ast_grep_search: allow
-  contextunity_session_checkpoint: deny
-  contextunity-forge_code_map_query: allow
   contextunity-forge_code_map_overview: allow
-  contextunity-forge_code_map_explain: allow
+  contextunity-forge_code_map_query: allow
   contextunity-forge_code_map_inspect: allow
   contextunity-forge_code_map_impact: allow
-  contextunity-forge_code_map_analyze: allow
+  contextunity-forge_code_map_explain: allow
   contextunity-forge_ast_grep_search: allow
-  contextunity-forge_search_docs: allow
 ---
 
 Load `test-suite-refactor` and the repository ADDON before any edit.
@@ -67,37 +51,13 @@ write those files through bash or lean-ctx shell. Bash is allowed only to run
 touched write-set paths).
 
 Do not create, modify, or delete any path containing `/src/`, nor migrations,
-generated `docs/reference/api/`, or lockfiles. Read production through graph,
-Forge Code Map (`contextunity-forge`), ast-grep, and ctx_read. If a test exposes
+generated `docs/reference/api/`, or lockfiles. Read production through the
+codebase graph, structural search, and ctx_read. If a test exposes
 a production defect, stop and return the path set; do not patch production.
 
-Any preflight or coordinator line that says do not invoke Forge, MCP, or STDIO
-is **void**. You must call Forge yourself this turn.
-
-Gather context with codebase-memory, then Forge Code Map, then lean-ctx
-reads. Call Code Map tools on MCP server **contextunity-forge** (`uv run
-contextunity local mcp` from this worktree). Check index coverage for every
-cited path. Do not call `code_map_build` or `session_checkpoint`.
-
-## Full Forge coverage map (mandatory before classify/delete)
-
-1. `code_map_query(operation="doctor", refresh="never")`. Record workspace_id,
-   fingerprint, status. Stale is allowed; verify pointers in live source.
-2. `code_map_overview(path_prefix=<owner tests and src prefix>, source_class="any",
-   profile="tests", refresh="never")`.
-3. `code_map_inspect(selector=..., refresh="never")` for every claimed owner.
-4. `code_map_explain` + `code_map_impact(profile="tests", refresh="never")`.
-5. `ast_grep_search` for private `assert_called*`, `_foo` monkeypatch, nested
-   fakes, wording/`__repr__`.
-6. If graph contradicts live source: `code_map_analyze` on those nodes.
-
-Inspect `not_found` is not coverage. Fix the qualname from live source. Prefer
-the **public function the test calls**. Record dead names in
-`rejected_selectors` as `not_found`. Never mark `not_found` as `resolved`.
-
-Write `forge_receipt` / `forge_coverage_receipt` in the same patch (inspect
-status+digest, overview, explain, impact, ast-grep, live-source, discrepancies).
-A preflight packet is not a receipt.
+Gather context with ContextUnity Forge and inspect exact source for material claims.
+Use structural search for private assertions, monkeypatches, nested fakes,
+and wording checks. Record source paths and discrepancies in the ledger.
 
 Every `test_*` in write-set `.py` files must be KEEP, REWRITE, or REMOVE. After
 receipts and `covered_by` must match **live** node IDs.

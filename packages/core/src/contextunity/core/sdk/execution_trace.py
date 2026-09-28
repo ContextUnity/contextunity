@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from hashlib import sha256
 
 from contextunity.core.parsing import json_dumps, json_loads
+from contextunity.core.sdk.provider_usage import MAX_PROVIDER_USAGE_VALUE
 from contextunity.core.sdk.types import TerminalTraceContentWire, TerminalTraceWire
 from contextunity.core.types import JsonDict, is_json_dict, is_object_dict, is_object_list
 
@@ -38,7 +39,7 @@ def validate_terminal_trace_content(content: Mapping[str, object]) -> JsonDict:
 
 
 def _semantic_digest_content(content: Mapping[str, object]) -> JsonDict:
-    """Normalize decimal uint64 wire strings to Brain's admitted integer shape."""
+    """Normalize wire strings and admitted integers to one provider counter shape."""
     parsed = validate_terminal_trace_content(content)
     steps = parsed.get("steps")
     if not is_object_list(steps):
@@ -59,9 +60,15 @@ def _semantic_digest_content(content: Mapping[str, object]) -> JsonDict:
             raise ValueError("terminal trace provider values are invalid")
         normalized: dict[str, int] = {}
         for key, value in values.items():
-            if not isinstance(value, str) or not value.isascii() or not value.isdecimal():
+            if isinstance(value, str) and value.isascii() and value.isdecimal():
+                counter = int(value)
+            elif isinstance(value, int) and not isinstance(value, bool):
+                counter = value
+            else:
                 raise ValueError("terminal trace provider counter wire is invalid")
-            normalized[key] = int(value)
+            if counter < 0 or counter > MAX_PROVIDER_USAGE_VALUE:
+                raise ValueError("terminal trace provider counter wire is invalid")
+            normalized[key] = counter
         details["values"] = normalized
     return parsed
 

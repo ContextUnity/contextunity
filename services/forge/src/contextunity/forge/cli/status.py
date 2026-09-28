@@ -50,7 +50,6 @@ async def _status_impl(*, tenant: str | None, hours: int, as_json: bool) -> None
     table.add_row("Tenants", str(len(tenants)))
     trace_count = analytics.get("total_traces", analytics.get("traces_24h", "—"))
     table.add_row("Traces (window)", str(trace_count))
-    table.add_row("MCP", "stdio ready")
     for view in service_health:
         identity = view.identity
         if identity is not None:

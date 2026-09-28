@@ -29,18 +29,8 @@ If DoD fails, handoff must state **not done** and list blockers in the planner t
 
 After source/docs stabilize:
 
-These queue-backed refreshes are mandatory routine handoff writes. Run them
-automatically in the primary session without asking for separate permission.
-Read-only constraints on independent reviewers do not apply here. Skip only when
-the user explicitly forbids refresh, the tool is unavailable, or enqueue fails;
-report either exception as a non-blocking handoff warning and continue.
-
-1. Run the code-map task query or `doctor` from `contextunity/`.
-2. Enqueue the smallest changed roots with `enqueue_doc_refresh` and continue
-   when accepted. Use `get_doc_job_status` only after a reported error or
-   suspected stall. If diagnosis proves the supervisor is absent, run the
-   lock-aware CLI worker once; never start a competing worker.
-3. If `planner/` changed, invoke the Planner-owned MemPalace changed-set
+1. Check current source and tests for material claims; report inspection gaps.
+2. If `planner/` changed, invoke the Planner-owned MemPalace changed-set
    workflow, submit the exact changed/deleted set through `mempalace_sync` with
    `project_dir` set to the Planner root, then continue when accepted. Use
    argument-free `mempalace_get_jobs` only for error/stall diagnosis. Planner
@@ -48,11 +38,9 @@ report either exception as a non-blocking handoff warning and continue.
    semantic retrieval. Never mine or changed-set sync the `contextunity/`
    source repository, tests, generated files, or docs into MemPalace.
 
-Treat failed freshness gates as fail-open handoff warnings; they never alter a
-verified task or gate verdict. Queue-backed writers serialize their own work, so
-no handoff step starts a competing direct writer. Architecture
-Index, Forge `_doc`, and live source own current ContextUnity implementation
-truth; MemPalace hits never replace those gates.
+Treat failed checks as handoff warnings; they never alter a verified task or
+gate verdict. Live source and tests own current ContextUnity implementation
+truth; MemPalace hits never replace those checks.
 
 ## 3. Working-memory diary/checkpoint admission
 
@@ -80,7 +68,7 @@ defects, a temporary implementation detail, model scorecard telemetry, or an
 unverified model claim. The metadata-only XDG review journal is operational
 recovery/quality state and is never copied into MemPalace. Do
 not duplicate claims recoverable from current code, canonical docs,
-Code Map, Forge `_doc`, or the Planner corpus. Put working review
+source, current documentation, or the Planner corpus. Put working review
 evidence in the user-visible orchestration report and owning Planner task.
 After fixes and differential re-review, admit at most one distilled checkpoint
 only for a verified durable invariant, root cause, recurring false-positive

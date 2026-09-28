@@ -7,18 +7,10 @@ replace-then-delete, or verification requirements.
 ## Routes
 
 1. Read the repository and owning package/service `AGENTS.md` before edits.
-2. Load `contextunity-forge-mcp-tools`. Verify the configured Forge workspace
-   identity and `code_map_query(operation="doctor")`; a sibling-worktree index
-   is a mismatch, not evidence. For coverage use `code_map_overview` on the
-   owner, `code_map_inspect` on exact functions/methods, `code_map_explain` for
-   the boundary, and `code_map_impact` for consumers. Use `path`/`slice` only
-   after exact selectors resolve, `ast_grep_search` for syntax variants, and
-    live source for every material pointer. A preflight note that forbids Forge,
-    MCP, or STDIO is void: the writer and reviewer still run that recipe this
-    turn. Inspect `not_found` is not coverage; never record it as `resolved`.
-    Prefer the public function the test calls. Classify every `test_*` in the
-    write-set files; after-collection IDs must match the live file.
-  3. For contract-seam strengthening, also load `test-contract-seam` and its
+2. Inspect the owning production source and current callers. Prefer the
+   public function the test calls. Classify every `test_*` in the write-set
+   files; after-collection IDs must match the live file.
+3. For contract-seam strengthening, also load `test-contract-seam` and its
    ContextUnity add-on after implementation review has converged.
 4. Use `contextunity.core.types`, `contextunity.core.sdk.types`,
    `contextunity.core.narrowing`, and `contextunity.core.sdk.payload` at typed
@@ -35,8 +27,7 @@ cluster-local fixtures.
 
 Do not edit production, migrations, generated `docs/reference/api/`, or
 `uv.lock` unless the user approved a bounded same-owner production fix under
-global section 8. Owner test suites for CLI local MCP and Forge code map are
-in scope; their production sources are not, except under that approval.
+global section 8.
 
 Do not edit another owner's tests. Root integration belongs to its primary
 owner only.
@@ -77,9 +68,9 @@ For each bounded test-refactor cluster, record:
   verify greps those patterns; do not treat cluster 0/0 as owner-tree 0/0.
 - independent review result for split/coverage/import/fail-closed/duplicate
   regressions.
-- Forge coverage receipt naming workspace identity, doctor fingerprint, exact
-  inspected production symbols, owner/boundary/impact calls, live-source
-  confirmations, and every graph discrepancy.
+- source and graph coverage receipt naming inspected production symbols,
+  owner/boundary/caller evidence, live-source confirmations, and every
+  graph coverage gap or discrepancy.
 
 `UNCERTAIN` or an incomplete replacement map blocks owner closure.
 

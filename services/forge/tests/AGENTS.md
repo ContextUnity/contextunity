@@ -7,18 +7,14 @@ and [`../../../tests/AGENTS.md`](../../../tests/AGENTS.md) before changing Forge
 
 | Path | Owns | Must not contain |
 | --- | --- | --- |
-| `services/forge/tests/` | Fast Forge contracts, local composition, deterministic SQLite, dashboard, MCP policy, and unit lifecycle tests | Real PostgreSQL, real localhost gRPC transport, or production CLI process scenarios |
+| `services/forge/tests/` | Fast dashboard contracts and local composition tests | Real PostgreSQL, real localhost gRPC transport, or production CLI process scenarios |
 | `../../../tests/integration_inproc/forge/` | Real `grpc.aio` localhost servers, generated Brain/Router clients, production interceptors, and Forge client seams | Mock-only transport proofs |
-| `../../../tests/integration/cli/` | Real `contextunity local` processes, worker authority, stdio, linked worktrees, and replay/lifecycle behavior | In-process-only client tests or SQLite-only unit cases |
+| `../../../tests/integration/cli/` | Real `contextunity local` processes and lifecycle behavior | In-process-only client tests or SQLite-only unit cases |
 | `../../../tests/integration/brain/postgres/` | Forge-facing Brain trace queries that require migrated PostgreSQL, transactions, or backend parity | SQLite-only dashboard cases |
 
 Mark every in-process Forge module with `integration` and `inproc`. Mark every
 CLI/process module with `integration`. Mark every PostgreSQL module with
 `integration` and `integration_live`.
-
-Keep the Code Map full-checkout storage-budget test and MCP capacity/transport
-heavy tests in `services/forge/tests/`. The storage-budget test is manual-only;
-MCP capacity and transport tests retain their named heavy lane.
 
 ## Fixtures And Cleanup
 

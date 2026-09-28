@@ -32,8 +32,7 @@ record contains:
 - optional canonical tagged `adapter_detail` bytes.
 
 Brain validates bounds and canonical base64 but never decodes adapter semantics.
-Forge owns its private `forge-document-record/v1` union and serializer. Another
-adapter may define a different private envelope without changing Core or Brain.
+An adapter may define a private envelope without changing Core or Brain.
 Reference fields are materialized for current RAG reads; private detail remains
 revision-manifest evidence and is not Cell metadata.
 
