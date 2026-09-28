@@ -38,11 +38,15 @@ uv run alembic -c services/brain/alembic.ini upgrade head
 Migrations and runtime resolve `POSTGRES_DSN`. Managed deployments provide the
 same value through the `postgres_dsn` systemd credential.
 
-`0001_brain_v1_baseline` is the sole fresh-schema procedure. Use `upgrade head`
-only for a fresh schema under that baseline; historical in-place data upgrade is
-unsupported. Do not create, alter, or backfill `engram_view_indexes` or
-`engram_view_sections` by hand. The baseline owns those disposable View tables
-with the complete Brain catalog.
+`0001_brain_v1_canonical` is the only fresh-schema procedure. Its frozen catalog
+uses vector dimension 768. Use `upgrade head` only for a clean target schema;
+historical revision IDs, malformed ledgers, and empty ledgers beside existing
+Brain objects fail before Brain DDL. An exact canonical ledger is accepted only
+when the target schema matches the catalog artifact. Existing databases require
+an explicit backup/rebuild or a separately authorized data-migration path; the
+migration does not stamp or delete existing data. Do not create, alter, or
+backfill `engram_view_indexes` or `engram_view_sections` by hand. The canonical
+migration owns those disposable View tables with the complete Brain catalog.
 
 ## Engram View diagnostics
 

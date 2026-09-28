@@ -36,6 +36,33 @@ families include:
 Do not document an RPC by an old helper name. Verify it in `brain.proto`, then
 verify the handler and store call path.
 
+### Engram source grants and consolidation
+
+Brain owns source grants, the active publisher for each Tenant audience,
+canonical engrams, and operation receipts. `SetTenantEngramAuthority`,
+`GrantEngramSource`, and `RevokeEngramSourceGrant` require both `brain:write`
+and `admin:write`, a verified project binding, and the exact tenant. Grant
+changes use compare-and-swap revisions and pin current source revisions;
+replaced or revoked sources cannot enter a new selection.
+
+`SelectEngramSources` returns bounded current sources for an exact Project or
+Tenant audience and a half-open UTC window. Tenant selection also pins the
+current publisher authority revision. `CheckEngramSourceEligibility` uses the
+same signed audience and publisher checks, then returns only whether a current
+grant remains usable; it does not return source metadata.
+`RecordEngramOperationAttempt` and
+`FinalizeEngramConsolidation` write the Brain-owned `engram_operations` row;
+`GetEngramOperationReceipt` reads the same row. A selection with no usable
+sources finishes as `no_change` without a canonical engram. A commit stores
+the canonical engram and its terminal receipt in one transaction. Replay uses
+the exact audience, operation identifier, and input digest, and rejects a
+conflicting attempt.
+
+Canonical Project and Tenant engrams have explicit typed owners. Existing User
+engram reads retain their exact user scope and cannot return those service
+owned records. The Router orchestrates selection and model generation; Brain
+validates the selected evidence and remains the only persistence owner.
+
 ### Engram View reads
 
 Brain provides four typed, unary Engram View RPCs: `GetEngramView`,
@@ -124,13 +151,20 @@ and RLS when enabled. SQLite is the local parity store and applies tenant filter
 in service/store logic. `BRAIN_SCHEMA` selects the Postgres schema; the server
 ensures the current schema at startup, including enabled commerce structures.
 
-The embedding dimension is a contract: configured provider dimension and
-Postgres vector dimension must agree. The default provider profile is defined
-in `core/config/providers.py`; operators should inspect effective configuration
-rather than copying model names from prose.
+The embedding dimension is a contract: the canonical PostgreSQL migration fixes
+the vector dimension at 768, and the configured provider dimension must agree.
+The default provider profile is defined in `core/config/providers.py`; operators
+should inspect effective configuration rather than copying model names from
+prose.
 
-`0001_brain_v1_baseline` installs the complete Brain catalog, including Engram
-View tables, into a fresh schema.
+`0001_brain_v1_canonical` is the only Alembic root and installs the complete
+Brain schema and RLS catalog, including Engram and operation-receipt tables,
+into a clean schema. It rejects historical revision IDs and an empty ledger
+paired with existing target-schema objects before Brain DDL. An exact canonical
+revision is accepted only when the installed catalog still matches the startup
+validation artifact. Existing databases need an explicit backup/rebuild or a
+separately authorized data-migration path; this migration does not stamp or
+delete existing Brain data.
 
 Documentation access is a special `_doc` policy. It requires documentation
 scopes and documentation record kinds; visibility/lifecycle metadata is not an

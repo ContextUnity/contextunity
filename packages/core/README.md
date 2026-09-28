@@ -73,6 +73,68 @@ for cell in result.require_applied():
     print(cell.content)
 ```
 
+#### Select Engram sources
+
+`BrainClient.select_engram_sources` sends a typed request to Brain and decodes a
+typed receipt against that request. The models are defined in
+`contextunity.core.engram_sources`; `ProjectEngramAudience` and
+`TenantEngramAudience` are defined in `contextunity.core.engram_audience`.
+
+```python
+from contextunity.core.engram_sources import (
+    SelectEngramSourcesReceipt,
+    SelectEngramSourcesRequest,
+)
+
+# BrainClient method signature
+async def select_engram_sources(
+    self,
+    request: SelectEngramSourcesRequest,
+) -> SelectEngramSourcesReceipt: ...
+```
+
+The request requires a Project or Tenant audience, a non-empty half-open UTC
+acceptance window, and a `max_source_refs` bound from 1 to 64. The receipt binds
+to the request audience and window and contains selected CellSource and CellEdge
+revisions with their grant and source pins.
+Numeric grant and tenant-authority revisions are capped at `2^53 - 1` to stay
+exact in protobuf Struct payloads. The Core contract supports Router
+consolidation calls authorized by the signed `contextunity.router` service
+binding with purpose `engram_consolidation`; this SDK method alone does not
+establish the cross-service runtime flow.
+
+#### Select User sources
+
+`BrainClient.select_user_engram_sources` sends the separate strict User request
+and decodes a receipt bound to that request. It calls the existing
+`SelectEngramSources` RPC and leaves the Project/Tenant method and wire shape
+unchanged.
+
+```python
+from contextunity.core.engram_sources import (
+    SelectUserEngramSourcesReceipt,
+    SelectUserEngramSourcesRequest,
+)
+
+# BrainClient method signature
+async def select_user_engram_sources(
+    self,
+    request: SelectUserEngramSourcesRequest,
+) -> SelectUserEngramSourcesReceipt: ...
+```
+
+The request binds one exact `UserEngramAudience` to a non-empty half-open UTC
+operation window and a `max_source_refs` bound from 1 to 64; the window does not
+filter User evidence by age. The receipt contains sorted unique evidence refs
+and current single-ref source hashes. BrainCell entries carry a bounded
+excerpt of at most 4096 UTF-8 bytes. CellEdge entries require both endpoint
+Cells in the selection. Synapse, verdict, trace, debug-case, and artifact entries
+carry the exact owner receipt and a content-free analysis of at most 512 UTF-8
+bytes. The decoder checks the request echo, hashes, User owner, cap, ordering, and
+endpoint membership. Brain remains responsible for User authorization and
+current-source resolution; the SDK method alone does not establish the
+cross-service runtime flow or promote execution evidence into memory.
+
 ### Federated Toolkits
 
 ```python

@@ -195,6 +195,12 @@ CU_COMPOSE_E2E=1 CU_CP3_REAL_LLM=1 CU_PLATFORM_SECRET="$CU_PLATFORM_SECRET" \
   UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest \
   tests/integration/router/test_live_router_auto_extract.py \
   -m 'integration_live and slow' -q --tb=line --strict-markers
+
+CU_ENGRAM_REAL_LLM=1 CU_TEST_ALLOW_DOTENV=1 \
+  CU_ROUTER_MEMORY_ENGRAM_CONSOLIDATION_ENABLED=1 \
+  UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest \
+  tests/integration/router/test_engram_consolidation_live.py \
+  -m 'integration_live and slow' -q --tb=line --strict-markers
 ```
 
 ## Live Infrastructure Rules

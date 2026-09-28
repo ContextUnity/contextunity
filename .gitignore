@@ -70,6 +70,7 @@ build/
 staticfiles/
 
 # Agent tooling caches
+/.forge/
 .lean-ctx/
 .pi-subagents/
 .tmp/

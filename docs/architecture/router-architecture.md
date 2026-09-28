@@ -15,6 +15,7 @@ is under `services/router/src/contextunity/router/`.
 | platform tools | `cortex/compiler/platform_tools/` | typed Brain, Worker, Shield, RAG, SQL, content and utility adapters |
 | model registry | `modules/models/registry/` | provider/model resolution and fallback policy |
 | conductor | `conductor/` | catalog, evidence, quality, selection, federated routing |
+| Engram consolidation | `cortex/consolidation/` | bounded source prompt, model call, Brain-owned operation receipt |
 | CLI | `cli/` | `contextrouter serve` and registered commands |
 
 Templates are under `cortex/compiler/templates/`. The manifest contract supports
@@ -73,6 +74,36 @@ the omitted per-tenant bound resolves to the smaller of 64 and that global
 limit; an explicit per-tenant value above the global bound is rejected. A
 zero-length bulkhead queue permits immediately runnable work but rejects every
 request that would have to wait.
+
+## Engram consolidation
+
+`RunEngramConsolidation`, `GetEngramConsolidationStatus`, and
+`ExplainEngramConsolidation` accept exact Project or Tenant audiences through
+the authenticated Router gRPC boundary. The caller must have a signed
+`ProjectBound` identity and the requested tenant; a Project audience must also
+match the caller's project. Router signs a narrower service request to Brain
+for that audience and its registered producer project. Status and explanation
+read Brain's typed operation receipt. Router has no receipt store.
+
+When `memory.engram_consolidation.enabled` is true, Router starts a bounded
+timer after registered projects have been restored. The timer schedules active
+registered Project and Tenant scopes with deterministic operation identifiers
+for each interval. Each run asks Brain for a bounded, grant-authorized source
+selection, removes credential and contact data from source text, then records
+the operation attempt in Brain. An empty or unusable selection is finalized as
+`no_change` without invoking a model. Otherwise Router invokes the configured
+model through its model gateway and submits the draft for Brain to validate and
+commit. Brain remains the authority for grants, canonical engrams, and receipts;
+ Router errors do not turn into a local success record.
+For each Brain receipt, the timer emits a bounded Router completion log with
+the same `operation_id`, receipt status, and optional `engram_id`. A failure
+before a receipt emits the attempted operation ID and exception class only.
+The log contains no source text, prompt, draft, or exception message. Brain's
+receipt is the audit authority; background consolidation creates no Execution
+Trace.
+When `memory.engram_consolidation.model_id` is omitted, Router uses the C0
+`models.default_llm` value. Startup checks the effective model against the C0
+catalog and the configured worst-case cost limit before serving requests.
 
 ## Configuration
 
