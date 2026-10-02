@@ -19,14 +19,17 @@ from typing import (
     runtime_checkable,
 )
 
-from contextunity.core.classification import (
-    JevClassificationOption,
-    JevClassificationRequest,
-    JevClassificationResult,
-    validate_jev_classification_result,
-)
 from contextunity.core.control import ControlAction, ControlReason
 from contextunity.core.manifest.models import WorkerBindingsBundle
+from contextunity.core.sdk.models import (
+    CLASSIFICATION_MAX_DESCRIPTION_CHARS,
+    CLASSIFICATION_MAX_OPTIONS,
+    CLASSIFICATION_MAX_SUBJECT_CHARS,
+    ClassificationOption,
+    ClassificationRequest,
+    ClassificationResult,
+    validate_classification_result,
+)
 from contextunity.core.types import (
     ContextUnitPayload,
     JsonDict,
@@ -542,10 +545,13 @@ GrpcMetadata: TypeAlias = tuple[GrpcMetadataEntry, ...]
 
 
 __all__ = [
-    "JevClassificationOption",
-    "JevClassificationRequest",
-    "JevClassificationResult",
-    "validate_jev_classification_result",
+    "CLASSIFICATION_MAX_OPTIONS",
+    "CLASSIFICATION_MAX_SUBJECT_CHARS",
+    "CLASSIFICATION_MAX_DESCRIPTION_CHARS",
+    "ClassificationOption",
+    "ClassificationRequest",
+    "ClassificationResult",
+    "validate_classification_result",
     "ContextUnitPayload",
     "JsonPrimitive",
     "JsonValue",

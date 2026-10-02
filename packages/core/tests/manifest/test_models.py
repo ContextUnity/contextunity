@@ -545,7 +545,7 @@ def test_classification_instructions_stay_in_node_config_and_profile_extension_i
             {
                 "name": "classify",
                 "type": "tool",
-                "tool_binding": "platform:jev_classify",
+                "tool_binding": "platform:classify",
                 "config": {
                     "tool_config": {
                         "instructions": instructions,

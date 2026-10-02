@@ -44,9 +44,9 @@ uses `router.config.policy.models.llm.default`.
 Optional project blocks include `router.config.memory`,
 `router.config.conductor`, and `router.config.verdict`. Platform-tool settings
 belong in the bound node's typed `config.tool_config` and are validated by that
-tool's registered schema. Commerce Jev classification keeps its bounded
+tool's registered schema. Commerce classification keeps its bounded
 instructions, `classification_request` input key, and `classification_result`
-output key on the `platform:jev_classify` node. A graph's typed `config.memory`
+output key on the `platform:classify` node. A graph's typed `config.memory`
 provides memory overrides. Its separate `runtime` bag holds template or
 executor parameters and is not a public configuration authority.
 

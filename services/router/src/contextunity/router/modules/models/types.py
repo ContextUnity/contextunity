@@ -158,6 +158,7 @@ class UsageStats(BaseModel):
     input_cost: float | None = None
     output_cost: float | None = None
     total_cost: float | None = None
+    cost_micros: int | None = Field(default=None, ge=0)
     provider_details: ProviderUsageDetails | None = None
 
     # ── Cost estimation per 1M tokens: (input_usd, output_usd) ──
@@ -187,6 +188,8 @@ class UsageStats(BaseModel):
         "llama-3.3-70b-versatile": (0.59, 0.79),
         # Mercury 2
         "mercury-2": (0.25, 0.75),
+        "jev-1.13.0": (0.042, 0.0),
+        "jevai": (0.042, 0.0),
     }
 
     def estimate_cost(self, model_name: str) -> "UsageStats":

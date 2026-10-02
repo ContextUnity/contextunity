@@ -106,11 +106,11 @@ def test_rag_registrations_have_expected_bindings_and_permissions() -> None:
     assert registry.get("router_retrieve").required_scopes == ["router:execute", "brain:read"]
 
 
-def test_jev_classifier_is_registered_as_a_typed_router_decision_tool() -> None:
+def test_classifier_is_registered_as_a_typed_router_decision_tool() -> None:
     """The public platform binding enforces Router execution scope."""
-    registration = router_registry().get("jev_classify")
+    registration = router_registry().get("classify")
 
-    assert registration.service_prefix == "jev"
+    assert registration.service_prefix == "router"
     assert registration.required_scopes == ["router:execute"]
 
 

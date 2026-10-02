@@ -167,9 +167,9 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
     register_router_content_tools(registry)
 
     # ── Typed decision tools ────────────────────────────────────────
-    from .jev_classify import register_jev_classify_tool
+    from .classify import register_classify_tool
 
-    register_jev_classify_tool(registry)
+    register_classify_tool(registry)
 
     # ── RLM process tool ────────────────────────────────────────────
     # router_rlm_process — Required by: rlm_bulk_matcher.yaml

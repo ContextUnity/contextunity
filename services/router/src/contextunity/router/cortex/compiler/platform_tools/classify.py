@@ -1,18 +1,18 @@
-"""Typed System One classification platform tool."""
+"""Typed classification platform tool."""
 
 from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, ClassVar, Literal
 
-from contextunity.core.classification import (
-    JevClassificationRequest,
-    JevClassificationResult,
-    validate_jev_classification_result,
-)
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.manifest.router import RetryPolicy
-from contextunity.core.sdk.types import coerce_struct_data
+from contextunity.core.sdk.types import (
+    ClassificationRequest,
+    ClassificationResult,
+    coerce_struct_data,
+    validate_classification_result,
+)
 from contextunity.core.types import is_json_dict
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -31,18 +31,24 @@ from contextunity.router.cortex.compiler.platform_tools.helpers.registration imp
 from contextunity.router.cortex.compiler.state_routing import read_state_input
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
-from contextunity.router.modules.models.types import ModelError, ModelRequest, TextPart
+from contextunity.router.modules.models.types import (
+    ModelBudgetExceededError,
+    ModelError,
+    ModelRequest,
+    TextPart,
+)
 
 if TYPE_CHECKING:
     from contextunity.router.cortex.compiler.platform_registry import PlatformToolRegistry
 
 
-class JevClassifyConfig(BaseModel, frozen=True):
+class ClassifyConfig(BaseModel, frozen=True):
     """Provide bounded node-local instructions and typed graph input/output keys."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     instructions: str = Field(min_length=1, max_length=2048)
+    model: str | None = None
     input_key: str = Field(default="classification_request", pattern=r"^[a-z][a-z0-9_]{0,63}$")
     output_key: str = Field(default="classification_result", pattern=r"^[a-z][a-z0-9_]{0,63}$")
 
@@ -50,60 +56,74 @@ class JevClassifyConfig(BaseModel, frozen=True):
 def _result(
     *,
     status: Literal["no_match", "uncertain"],
-) -> JevClassificationResult:
-    return JevClassificationResult(
+) -> ClassificationResult:
+    return ClassificationResult(
         status=status,
         selected_option_id=None,
         reason_code=status,
     )
 
 
-async def _execute_jev_classify(
+async def _execute_classify(
     state: PlatformState,
-    config: JevClassifyConfig,
+    config: ClassifyConfig,
 ) -> PlatformResult:
     """Classify a bounded request using the instructions owned by this node."""
     raw_request = read_state_input(state, config.input_key, default=None)
     try:
-        request = JevClassificationRequest.model_validate(raw_request)
+        request = ClassificationRequest.model_validate(raw_request)
     except ValidationError as exc:
         raise PlatformServiceError(
-            message="Jev classification input failed validation",
-            tool_binding="jev_classify",
+            message="Classification tool input failed validation",
+            tool_binding="classify",
         ) from exc
     if not request.options:
         result = _result(status="no_match")
     else:
         try:
-            result = await _invoke_jev(request, config.instructions, state)
+            result = await _invoke_classification(
+                request,
+                config.instructions,
+                state,
+                model_override=config.model,
+            )
+        except ModelBudgetExceededError:
+            raise
         except ModelError:
             result = _result(status="uncertain")
         try:
-            validate_jev_classification_result(result, request)
+            validate_classification_result(result, request)
         except ValueError as exc:
             raise PlatformServiceError(
-                message="Jev classification result escaped the submitted option space",
-                tool_binding="jev_classify",
+                message="Classification tool result escaped the submitted option space",
+                tool_binding="classify",
             ) from exc
 
     wire_result = coerce_struct_data(result.model_dump(mode="json"))
     if not is_json_dict(wire_result):
         raise PlatformServiceError(
-            message="Jev classification result is not a JSON object",
-            tool_binding="jev_classify",
+            message="Classification tool result is not a JSON object",
+            tool_binding="classify",
         )
     return {config.output_key: wire_result}
 
 
-async def _invoke_jev(
-    request: JevClassificationRequest,
+async def _invoke_classification(
+    request: ClassificationRequest,
     instructions: str,
     state: PlatformState,
-) -> JevClassificationResult:
-    tenant_id, _token = resolve_tenant_and_token(state, binding="jev_classify")
+    *,
+    model_override: str | None = None,
+) -> ClassificationResult:
+    tenant_id, _token = resolve_tenant_and_token(state, binding="classify")
     router_config = get_core_config()
+    model_key = (
+        model_override.strip()
+        if model_override and model_override.strip()
+        else router_config.models.default_llm
+    )
     model = model_registry.create_llm(
-        f"jevai/{router_config.jevai.model_name}",
+        model_key,
         config=router_config,
         tenant_id=tenant_id,
     )
@@ -114,43 +134,40 @@ async def _invoke_jev(
     model_request = ModelRequest(
         parts=[TextPart(text=json.dumps(envelope, ensure_ascii=False, separators=(",", ":")))],
         response_format="json_object",
-        timeout_sec=router_config.jevai.timeout_sec,
     )
-    from contextunity.router.modules.models.llm.jev_admission import admit_jev_paid_call
     from contextunity.router.modules.models.runtime_gateway import (
         create_runtime_model_invocation_gateway,
     )
 
-    async with admit_jev_paid_call(router_config.jevai):
-        invocation = await create_runtime_model_invocation_gateway().generate(
-            model,
-            model_request,
-            context=ModelInvocationContext.platform_classify(),
-            retry_policy=RetryPolicy(max_attempts=1),
-        )
+    invocation = await create_runtime_model_invocation_gateway().generate(
+        model,
+        model_request,
+        context=ModelInvocationContext.platform_classify(),
+        retry_policy=RetryPolicy(max_attempts=1),
+    )
     try:
-        result = JevClassificationResult.model_validate_json(invocation.response.text)
+        result = ClassificationResult.model_validate_json(invocation.response.text)
     except ValidationError as exc:
         raise PlatformServiceError(
-            message="Jev provider returned an invalid typed result",
-            tool_binding="jev_classify",
+            message="Classification tool returned an invalid typed result",
+            tool_binding="classify",
         ) from exc
     return result
 
 
-def register_jev_classify_tool(registry: PlatformToolRegistry) -> None:
-    """Register the bounded Jev decision tool with Router execution scope."""
+def register_classify_tool(registry: PlatformToolRegistry) -> None:
+    """Register the bounded classification tool with Router execution scope."""
     register_tool_specs(
         registry,
         [
             ToolRegistrationSpec(
-                binding="jev_classify",
-                executor=_execute_jev_classify,
-                config_schema=JevClassifyConfig,
+                binding="classify",
+                executor=_execute_classify,
+                config_schema=ClassifyConfig,
                 required_scopes=["router:execute"],
             )
         ],
     )
 
 
-__all__ = ["JevClassifyConfig", "register_jev_classify_tool"]
+__all__ = ["ClassifyConfig", "register_classify_tool"]

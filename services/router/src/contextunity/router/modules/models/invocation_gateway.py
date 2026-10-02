@@ -39,6 +39,7 @@ from .provider_usage import provider_usage_schema
 from .types import (
     ErrorEvent,
     FinalTextEvent,
+    ModelBudgetExceededError,
     ModelError,
     ModelRequest,
     ModelResponse,
@@ -55,6 +56,38 @@ type InvocationStatus = Literal["succeeded", "failed", "cancelled"]
 type InvocationRecordScope = Literal["logical_invocation", "provider_attempt"]
 
 logger = get_contextunit_logger(__name__)
+
+
+def _preflight_graph_budget(request: ModelRequest, model_key: str) -> None:
+    """Reject an unaffordable provider attempt before it can perform I/O."""
+    from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
+        get_active_router_censor,
+    )
+
+    censor = get_active_router_censor()
+    if censor is None:
+        return
+    snapshot = censor.recorder.control_snapshot()
+    policy = censor.policy
+    if any(not isinstance(part, TextPart) for part in request.parts):
+        raise ModelBudgetExceededError("GraphRun model input cannot be budgeted")
+    input_text = request.to_text_prompt(include_system=True)
+    estimated_input_tokens = max(1, len(input_text.encode("utf-8")) + 32)
+    remaining_input_tokens = policy.max_input_tokens - snapshot.input_tokens
+    remaining_cost_micros = policy.max_cost_micros - snapshot.cost_micros
+    estimated_usage = UsageStats(
+        input_tokens=estimated_input_tokens,
+        output_tokens=request.max_output_tokens or 1,
+    ).estimate_cost(model_key)
+    if estimated_usage.total_cost is None:
+        raise ModelBudgetExceededError("GraphRun model price unavailable")
+    minimum_cost_micros = max(1, math.ceil(estimated_usage.total_cost * 1_000_000))
+    if (
+        estimated_input_tokens > remaining_input_tokens
+        or remaining_cost_micros < minimum_cost_micros
+    ):
+        raise ModelBudgetExceededError("GraphRun model budget exhausted")
+
 
 _SAFE_TELEMETRY_LABEL = r"^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,255}$"
 _SAFE_ERROR_CODE = r"^[A-Za-z][A-Za-z0-9_]{0,63}$"
@@ -488,7 +521,16 @@ def _normalized_usage(usage: UsageStats | None) -> tuple[int, int, int, int]:
             raise ModelError("Model usage is invalid", provider_info=None)
 
     total_cost = usage.total_cost or 0.0
-    return input_tokens, output_tokens, total_tokens, round(total_cost * 1_000_000)
+    reported_micros = round(total_cost * 1_000_000)
+    if usage.cost_micros is not None and usage.total_cost is not None:
+        if usage.cost_micros != reported_micros:
+            raise ModelError("Model usage cost is inconsistent", provider_info=None)
+    return (
+        input_tokens,
+        output_tokens,
+        total_tokens,
+        (usage.cost_micros if usage.cost_micros is not None else reported_micros),
+    )
 
 
 def _failure_code(error: BaseException) -> str:
@@ -792,6 +834,7 @@ class ModelInvocationGateway:
         )
         await self._notify_started(observer, resolved_attempt, request)
         try:
+            _preflight_graph_budget(request, resolved_attempt.model_key)
             response = await model.generate(request, retry_policy=retry_policy)
             telemetry = self._success_record(
                 resolved_attempt,
@@ -940,8 +983,10 @@ class ModelInvocationGateway:
         await self._notify_started(observer, resolved_attempt, request)
         usage: UsageStats | None = None
         response_text = ""
-        provider_iterator = model.stream(request)
+        provider_iterator: AsyncIterator[ModelStreamEvent] | None = None
         try:
+            _preflight_graph_budget(request, resolved_attempt.model_key)
+            provider_iterator = model.stream(request)
             async for event in provider_iterator:
                 if isinstance(event, TextDeltaEvent):
                     response_text += event.delta
@@ -976,7 +1021,8 @@ class ModelInvocationGateway:
             await self._notify_failed(observer, failure)
             raise
         finally:
-            await close_model_stream(provider_iterator)
+            if provider_iterator is not None:
+                await close_model_stream(provider_iterator)
         await self._notify_succeeded(
             observer,
             telemetry,
@@ -1074,12 +1120,14 @@ class ModelInvocationGateway:
             registration_hash=self._registration_hash,
             guidance_evidence=guidance_evidence,
         )
+        captured_request = adapter.capture_request(guidance=guidance)
         await self._notify_started(
             self._observer,
             attempt,
-            adapter.capture_request(guidance=guidance),
+            captured_request,
         )
         try:
+            _preflight_graph_budget(captured_request, attempt.model_key)
             response = await adapter.invoke_model_response(guidance=guidance)
             telemetry = self._success_record(
                 attempt,

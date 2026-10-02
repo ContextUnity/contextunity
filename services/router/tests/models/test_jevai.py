@@ -7,11 +7,10 @@ from collections.abc import Callable
 
 import httpx
 import pytest
-from contextunity.core.classification import JevClassificationRequest
-from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.sdk.types import ClassificationRequest
 
 from contextunity.router.core import RouterConfig
-from contextunity.router.core.config.providers import JevAIConfig
+from contextunity.router.core.config.providers import TypeSafeConfig
 from contextunity.router.modules.models.llm import jevai
 from contextunity.router.modules.models.llm.jevai import JevAILLM
 from contextunity.router.modules.models.registry import model_registry
@@ -31,7 +30,7 @@ _OPTIONS = ["sku-1", "sku-2", "__no_match__"]
 
 
 def _envelope(subject: str = "supplier offer") -> str:
-    request = JevClassificationRequest.model_validate(
+    request = ClassificationRequest.model_validate(
         {
             "subject": subject,
             "options": [
@@ -70,31 +69,11 @@ def _response(
 def _model(
     *,
     api_key: str = "test-system-one-key",
-    max_request_bytes: int = 16_384,
-    max_response_bytes: int = 32_768,
 ) -> JevAILLM:
-    config = RouterConfig(
-        jevai=JevAIConfig(
-            api_key=api_key,
-            enabled=True,
-            max_process_spend_micros=2_688_000,
-            max_request_bytes=max_request_bytes,
-            max_response_bytes=max_response_bytes,
-        )
-    )
-    model = model_registry.create_llm("jevai/jev-1.13.0", config=config)
+    config = RouterConfig(typesafe=TypeSafeConfig(api_key=api_key))
+    model = model_registry.create_llm("typesafe/jev-1.13.0", config=config)
     assert isinstance(model, JevAILLM)
     return model
-
-
-@pytest.fixture(autouse=True)
-def skip_graph_admission_for_provider_adapter_tests(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Exercise HTTP parsing independently from the GraphRun admission contract."""
-    monkeypatch.setattr(jevai, "require_jev_admission", _allow_jev_admission)
-
-
-def _allow_jev_admission(model_name: str) -> None:
-    _ = model_name
 
 
 def _mock_client(
@@ -126,7 +105,7 @@ async def test_registered_provider_sends_typed_system_one_choice_and_computes_ma
     _mock_client(monkeypatch, respond)
     response = await _model().generate(ModelRequest(parts=[TextPart(text=_envelope())]))
 
-    assert response.raw_provider.provider == "jevai"
+    assert response.raw_provider.provider == "typesafe"
     assert response.raw_provider.model_name == "jev-1.13.0"
     result = json.loads(response.text)
     assert result["status"] == "selected"
@@ -138,6 +117,7 @@ async def test_registered_provider_sends_typed_system_one_choice_and_computes_ma
     assert response.usage is not None
     assert response.usage.total_tokens == 52
     assert response.usage.total_cost == 0.000003
+    assert response.usage.cost_micros == 3
     assert response.usage.input_cost == 0.000003
     assert response.usage.output_cost == 0.0
     assert len(requests) == 1
@@ -216,7 +196,7 @@ async def test_missing_router_key_fails_before_network(monkeypatch: pytest.Monke
 
     _mock_client(monkeypatch, fail_if_called)
 
-    with pytest.raises(ModelError, match="credentials are unavailable"):
+    with pytest.raises(ModelError, match="TypeSafe credentials unavailable"):
         await _model(api_key="").generate(ModelRequest(parts=[TextPart(text=_envelope())]))
 
 
@@ -224,10 +204,9 @@ async def test_missing_router_key_fails_before_network(monkeypatch: pytest.Monke
 async def test_router_byte_bounds_and_provider_timeouts_are_typed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(jevai, "MAX_REQUEST_BYTES", 1_024)
     with pytest.raises(ModelResponseFormatError, match="byte limit"):
-        await _model(max_request_bytes=1_024).generate(
-            ModelRequest(parts=[TextPart(text=_envelope("x" * 1_500))])
-        )
+        await _model().generate(ModelRequest(parts=[TextPart(text=_envelope("x" * 1_500))]))
 
     def timeout(_request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("timeout")
@@ -245,18 +224,17 @@ async def test_rate_limits_and_oversized_provider_responses_are_rejected(
     with pytest.raises(ModelRateLimitError):
         await _model().generate(ModelRequest(parts=[TextPart(text=_envelope())]))
 
-    large_body = json.dumps(_response()) + (" " * 2_000)
+    large_body = json.dumps(_response()) + (" " * 70_000)
     _mock_client(
         monkeypatch,
         lambda _request: httpx.Response(200, content=large_body.encode("utf-8")),
     )
     with pytest.raises(ModelResponseFormatError, match="byte limit"):
-        await _model(max_response_bytes=1_024).generate(
-            ModelRequest(parts=[TextPart(text=_envelope())])
-        )
+        await _model().generate(ModelRequest(parts=[TextPart(text=_envelope())]))
 
 
-def test_provider_model_is_limited_by_router_allowlist() -> None:
-    config = RouterConfig(jevai=JevAIConfig(api_key="test-system-one-key"))
-    with pytest.raises(ConfigurationError):
-        model_registry.create_llm("jevai/jev-unlisted", config=config)
+def test_provider_accepts_only_typesafe_namespace() -> None:
+    config = RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key"))
+    assert isinstance(model_registry.create_llm("typesafe/jevai", config=config), JevAILLM)
+    with pytest.raises(KeyError, match="unknown key"):
+        model_registry.create_llm("jevai/jev-1.13.0", config=config)

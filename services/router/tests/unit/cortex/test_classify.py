@@ -1,4 +1,4 @@
-"""Platform-tool tests for graph-scoped typed Jev classification."""
+"""Platform-tool tests for graph-scoped typed classification."""
 
 from __future__ import annotations
 
@@ -8,29 +8,30 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from contextunity.core.classification import (
-    JevClassificationRequest,
-    JevClassificationResult,
-)
 from contextunity.core.exceptions import ConfigurationError, PlatformServiceError, SecurityError
+from contextunity.core.sdk.types import (
+    ClassificationRequest,
+    ClassificationResult,
+)
 from contextunity.core.tokens import TokenBuilder
 from contextunity.core.types import is_json_dict
 from pydantic import ValidationError
 
 from contextunity.router.core import RouterConfig
-from contextunity.router.core.config.providers import JevAIConfig
+from contextunity.router.core.config.providers import TypeSafeConfig
 from contextunity.router.cortex.compiler.node_executors.platform import make_platform_node
 from contextunity.router.cortex.compiler.platform_registry import PlatformToolRegistry
-from contextunity.router.cortex.compiler.platform_tools import jev_classify
-from contextunity.router.cortex.compiler.platform_tools.jev_classify import (
-    JevClassifyConfig,
-    register_jev_classify_tool,
+from contextunity.router.cortex.compiler.platform_tools import classify
+from contextunity.router.cortex.compiler.platform_tools.classify import (
+    ClassifyConfig,
+    register_classify_tool,
 )
 from contextunity.router.cortex.compiler.types import CompilerNodeSpec, ProjectManifest
 from contextunity.router.cortex.router_censor import GraphRunControlPolicy
 from contextunity.router.cortex.router_censor_runtime import RouterCensorRuntime
 from contextunity.router.cortex.types import GraphState, require_graph_state
 from contextunity.router.modules.models.llm import jevai
+from contextunity.router.modules.models.types import ModelError
 from contextunity.router.modules.observability.run_evidence import (
     CorrelationContext,
     EvidenceHash,
@@ -43,8 +44,8 @@ pytestmark = pytest.mark.unit
 _HTTPX_ASYNC_CLIENT = httpx.AsyncClient
 
 
-def _request() -> JevClassificationRequest:
-    return JevClassificationRequest.model_validate(
+def _request() -> ClassificationRequest:
+    return ClassificationRequest.model_validate(
         {
             "subject": "Outdoor stove, brand Acme, coyote, size small",
             "options": [
@@ -56,7 +57,7 @@ def _request() -> JevClassificationRequest:
 
 
 def _state(
-    request: JevClassificationRequest,
+    request: ClassificationRequest,
     *,
     permissions: list[str] | None = None,
 ) -> GraphState:
@@ -88,23 +89,24 @@ def _state(
     )
 
 
-def _registered_executor() -> tuple[PlatformToolRegistry, JevClassifyConfig]:
+def _registered_executor() -> tuple[PlatformToolRegistry, ClassifyConfig]:
     registry = PlatformToolRegistry()
-    register_jev_classify_tool(registry)
+    register_classify_tool(registry)
     validated = registry.validate_config(
-        "jev_classify",
+        "classify",
         {
             "instructions": "Choose the same item or no match.",
+            "model": "typesafe/jev-1.13.0",
             "input_key": "classification_request",
             "output_key": "classification_result",
         },
     )
-    assert isinstance(validated, JevClassifyConfig)
+    assert isinstance(validated, ClassifyConfig)
     return registry, validated
 
 
-def test_jev_config_requires_bounded_inline_instructions_and_rejects_profiles() -> None:
-    valid = JevClassifyConfig.model_validate({"instructions": "Choose the matching option."})
+def test_classify_config_requires_bounded_inline_instructions_and_rejects_profiles() -> None:
+    valid = ClassifyConfig.model_validate({"instructions": "Choose the matching option."})
     assert valid.instructions == "Choose the matching option."
     assert valid.input_key == "classification_request"
     assert valid.output_key == "classification_result"
@@ -116,15 +118,15 @@ def test_jev_config_requires_bounded_inline_instructions_and_rejects_profiles() 
         {"instructions": "Choose an option.", "profile_id": "commerce_matcher"},
     ):
         with pytest.raises(ValidationError):
-            JevClassifyConfig.model_validate(invalid)
+            ClassifyConfig.model_validate(invalid)
 
 
-def test_jev_platform_node_rejects_missing_node_instructions_during_compilation() -> None:
+def test_classify_platform_node_rejects_missing_node_instructions_during_compilation() -> None:
     node_spec: CompilerNodeSpec = {
         "name": "classify",
         "type": "tool",
-        "tool_binding": "platform:jev_classify",
-        "tool_name": "jev_classify",
+        "tool_binding": "platform:classify",
+        "tool_name": "classify",
         "config": {
             "tool_config": {
                 "input_key": "classification_request",
@@ -150,16 +152,9 @@ def _mock_system_one(
 
     monkeypatch.setattr(jevai.httpx, "AsyncClient", build_client)
     monkeypatch.setattr(
-        jev_classify,
+        classify,
         "get_core_config",
-        lambda: RouterConfig(
-            jevai=JevAIConfig(
-                api_key="test-system-one-key",
-                enabled=True,
-                max_concurrent_requests=2,
-                max_process_spend_micros=2_688_000,
-            )
-        ),
+        lambda: RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
     )
     run_id = uuid4()
     trace_id = uuid4()
@@ -228,9 +223,9 @@ async def test_platform_tool_calls_gateway_and_returns_profile_free_closed_resul
     state = _state(_request())
     token = state.get("__token__")
     assert token is not None
-    registry.check_scopes("jev_classify", token)
+    registry.check_scopes("classify", token)
 
-    result = await registry.get("jev_classify").executor(state, config)
+    result = await registry.get("classify").executor(state, config)
 
     decision = result["classification_result"]
     assert is_json_dict(decision)
@@ -257,14 +252,14 @@ async def test_platform_tool_calls_gateway_and_returns_profile_free_closed_resul
 async def test_empty_option_set_returns_no_match_without_provider_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    request = JevClassificationRequest(subject="unmatched offer", options=[])
+    request = ClassificationRequest(subject="unmatched offer", options=[])
     _mock_system_one(
         monkeypatch,
         httpx.MockTransport(lambda _request: pytest.fail("provider must not be called")),
     )
     registry, config = _registered_executor()
 
-    result = await registry.get("jev_classify").executor(_state(request), config)
+    result = await registry.get("classify").executor(_state(request), config)
 
     decision = result["classification_result"]
     assert is_json_dict(decision)
@@ -282,7 +277,7 @@ async def test_router_failure_returns_uncertain_without_local_selection(
     )
     registry, config = _registered_executor()
 
-    result = await registry.get("jev_classify").executor(_state(_request()), config)
+    result = await registry.get("classify").executor(_state(_request()), config)
 
     decision = result["classification_result"]
     assert is_json_dict(decision)
@@ -291,10 +286,40 @@ async def test_router_failure_returns_uncertain_without_local_selection(
 
 
 @pytest.mark.anyio
+async def test_classify_inherits_router_default_when_node_model_is_omitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    selected: list[str] = []
+    monkeypatch.setattr(
+        classify,
+        "get_core_config",
+        lambda: RouterConfig(),
+    )
+
+    def unavailable(key: str, **_kwargs: object) -> object:
+        selected.append(key)
+        raise ModelError("provider unavailable")
+
+    monkeypatch.setattr(classify.model_registry, "create_llm", unavailable)
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    config = registry.validate_config(
+        "classify", {"instructions": "Compare the submitted options."}
+    )
+    assert isinstance(config, ClassifyConfig)
+    result = await registry.get("classify").executor(_state(_request()), config)
+
+    assert selected == ["openai/gpt-5.6-luna"]
+    decision = result["classification_result"]
+    assert is_json_dict(decision)
+    assert decision["status"] == "uncertain"
+
+
+@pytest.mark.anyio
 async def test_node_local_config_needs_no_graph_profile_and_scope_denial_fails_closed() -> None:
     registry, config = _registered_executor()
-    no_options = JevClassificationRequest(subject="no canonical candidates", options=[])
-    result = await registry.get("jev_classify").executor(_state(no_options), config)
+    no_options = ClassificationRequest(subject="no canonical candidates", options=[])
+    result = await registry.get("classify").executor(_state(no_options), config)
     decision = result["classification_result"]
     assert is_json_dict(decision)
     assert decision["status"] == "no_match"
@@ -303,7 +328,7 @@ async def test_node_local_config_needs_no_graph_profile_and_scope_denial_fails_c
     token = denied.get("__token__")
     assert token is not None
     with pytest.raises(SecurityError):
-        registry.check_scopes("jev_classify", token)
+        registry.check_scopes("classify", token)
 
 
 @pytest.mark.anyio
@@ -313,10 +338,10 @@ async def test_selected_id_is_revalidated_against_original_request(
     _mock_system_one(monkeypatch, httpx.MockTransport(lambda _request: httpx.Response(503)))
     registry, config = _registered_executor()
     monkeypatch.setattr(
-        jev_classify,
-        "_invoke_jev",
+        classify,
+        "_invoke_classification",
         AsyncMock(
-            return_value=JevClassificationResult(
+            return_value=ClassificationResult(
                 status="selected",
                 selected_option_id="foreign-sku",
                 reason_code="selected",
@@ -325,4 +350,4 @@ async def test_selected_id_is_revalidated_against_original_request(
     )
 
     with pytest.raises(PlatformServiceError, match="escaped the submitted option space"):
-        await registry.get("jev_classify").executor(_state(_request()), config)
+        await registry.get("classify").executor(_state(_request()), config)

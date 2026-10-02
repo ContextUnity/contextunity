@@ -37,6 +37,17 @@ def test_router_nested_env_overrides_do_not_wipe_siblings(monkeypatch: pytest.Mo
     assert cfg.models.fallback_llms == []
 
 
+def test_typesafe_credential_uses_only_typesafe_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The TypeSafe provider reads its own vendor credential variable."""
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    monkeypatch.setenv("JEV_API_KEY", "old-key")
+    assert get_core_config().typesafe.api_key == ""
+
+    reset_core_config()
+    monkeypatch.setenv("TYPESAFE_API_KEY", "new-key")
+    assert get_core_config().typesafe.api_key == "new-key"
+
+
 def test_router_default_llm_is_luna_without_an_explicit_override() -> None:
     """The C0 baseline resolves to Luna while explicit env remains authoritative."""
     assert ModelsConfig().default_llm == "openai/gpt-5.6-luna"

@@ -28,7 +28,7 @@ BUILTIN_LLMS: dict[str, str] = {
     "hf/*": "contextunity.router.modules.models.llm.huggingface.HuggingFaceLLM",
     # Perplexity Sonar: built-in search LLM
     "perplexity/*": "contextunity.router.modules.models.llm.perplexity.PerplexityLLM",
-    "jevai/*": "contextunity.router.modules.models.llm.jevai.JevAILLM",
+    "typesafe/*": "contextunity.router.modules.models.llm.jevai.JevAILLM",
     # Recursive Language Models: wraps any LLM with REPL-based recursive context processing
     # for handling massive contexts (50k+ items). Uses `rlm/<base_model>` format.
     # Example: "rlm/gpt-5.6-luna" for Luna with recursive capabilities.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from contextunity.core import ContextToken, ProjectBound
@@ -12,6 +12,8 @@ from contextunity.core.exceptions import SecurityError
 from contextunity.core.sdk.responses import SynapseRecord
 from contextunity.core.udb import DebugCase, UdbComparisonKey
 
+from contextunity.router.core import RouterConfig
+from contextunity.router.core.config.providers import TypeSafeConfig
 from contextunity.router.cortex.router_censor import (
     CensorFaultEvidence,
     GraphRunControlPolicy,
@@ -25,6 +27,17 @@ from contextunity.router.cortex.router_censor_runtime import (
     RouterCensorRuntime,
 )
 from contextunity.router.cortex.types import GraphState, require_graph_state
+from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+from contextunity.router.modules.models.registry import model_registry
+from contextunity.router.modules.models.runtime_gateway import (
+    create_runtime_model_invocation_gateway,
+)
+from contextunity.router.modules.models.types import (
+    ImagePart,
+    ModelBudgetExceededError,
+    ModelRequest,
+    TextPart,
+)
 from contextunity.router.modules.observability.run_evidence import (
     ChronosDecision,
     CorrelationContext,
@@ -119,6 +132,95 @@ def _runtime(reader: RecordingEvidenceReader) -> tuple[RouterCensorRuntime, InMe
         ),
         recorder,
     )
+
+
+@pytest.mark.anyio
+async def test_exhausted_graph_cost_rejects_provider_before_http(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A paid attempt cannot start after its GraphRun cost ceiling is spent."""
+    from contextunity.router.modules.models.llm.jevai import JevAILLM
+    from contextunity.router.service.mixins.execution import runtime_evidence_setup
+
+    runtime, recorder = _runtime(RecordingEvidenceReader(CensorEvidence()))
+    spent_attempt_id = uuid4()
+    recorder.record_model_start(spent_attempt_id, operation_name="typesafe/jev-1.13.0")
+    recorder.record_model_end(
+        spent_attempt_id,
+        status="succeeded",
+        cost_micros=runtime.policy.max_cost_micros,
+    )
+    monkeypatch.setattr(runtime_evidence_setup, "get_active_router_censor", lambda: runtime)
+    model = model_registry.create_llm(
+        "typesafe/jev-1.13.0",
+        config=RouterConfig(typesafe=TypeSafeConfig(api_key="test-key")),
+    )
+    assert isinstance(model, JevAILLM)
+    sent = False
+
+    async def post(_body: bytes) -> bytes:
+        nonlocal sent
+        sent = True
+        raise AssertionError("provider request sent after budget exhaustion")
+
+    monkeypatch.setattr(model, "_post", post)
+    with pytest.raises(ModelBudgetExceededError, match="GraphRun model budget exhausted"):
+        await create_runtime_model_invocation_gateway().generate(
+            model,
+            ModelRequest(parts=[TextPart(text="bounded request")]),
+            context=ModelInvocationContext.platform_classify(),
+        )
+    assert not sent
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("model_key", "model_request", "reason"),
+    [
+        (
+            "typesafe/jev-unpriced",
+            ModelRequest(parts=[TextPart(text="bounded request")]),
+            "GraphRun model price unavailable",
+        ),
+        (
+            "typesafe/jev-1.13.0",
+            ModelRequest(parts=[ImagePart(mime="image/png", data_b64="aGVsbG8=")]),
+            "GraphRun model input cannot be budgeted",
+        ),
+    ],
+)
+async def test_unbudgetable_graph_request_rejects_provider_before_http(
+    monkeypatch: pytest.MonkeyPatch,
+    model_key: str,
+    model_request: ModelRequest,
+    reason: str,
+) -> None:
+    """An unknown price or modality fails before the provider sends a request."""
+    from contextunity.router.modules.models.llm.jevai import JevAILLM
+    from contextunity.router.service.mixins.execution import runtime_evidence_setup
+
+    runtime, _ = _runtime(RecordingEvidenceReader(CensorEvidence()))
+    monkeypatch.setattr(runtime_evidence_setup, "get_active_router_censor", lambda: runtime)
+    model = model_registry.create_llm(
+        model_key,
+        config=RouterConfig(typesafe=TypeSafeConfig(api_key="test-key")),
+    )
+    assert isinstance(model, JevAILLM)
+    sent = False
+
+    async def post(_body: bytes) -> bytes:
+        nonlocal sent
+        sent = True
+        raise AssertionError("provider request sent without a budget estimate")
+
+    monkeypatch.setattr(model, "_post", post)
+    with pytest.raises(ModelBudgetExceededError, match=reason):
+        await create_runtime_model_invocation_gateway().generate(
+            model,
+            model_request,
+            context=ModelInvocationContext.platform_classify(),
+        )
+    assert not sent
 
 
 def _repeated_fault_evidence() -> CensorEvidence:

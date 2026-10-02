@@ -3,74 +3,89 @@ from __future__ import annotations
 from typing import Literal
 
 import pytest
+from contextunity.core.sdk import models
 from contextunity.core.sdk.types import (
-    JevClassificationOption,
-    JevClassificationRequest,
-    JevClassificationResult,
-    validate_jev_classification_result,
+    CLASSIFICATION_MAX_DESCRIPTION_CHARS,
+    CLASSIFICATION_MAX_OPTIONS,
+    CLASSIFICATION_MAX_SUBJECT_CHARS,
+    ClassificationOption,
+    ClassificationRequest,
+    ClassificationResult,
+    validate_classification_result,
 )
 from pydantic import ValidationError
 
 pytestmark = pytest.mark.unit
 
 
-def _request() -> JevClassificationRequest:
-    return JevClassificationRequest(
+def test_classification_models_are_owned_by_sdk_and_reexported_without_wrappers() -> None:
+    assert ClassificationOption is models.ClassificationOption
+    assert ClassificationRequest is models.ClassificationRequest
+    assert ClassificationResult is models.ClassificationResult
+    assert validate_classification_result is models.validate_classification_result
+    assert ClassificationRequest.__module__ == "contextunity.core.sdk.models"
+    assert CLASSIFICATION_MAX_OPTIONS == models.CLASSIFICATION_MAX_OPTIONS
+    assert CLASSIFICATION_MAX_SUBJECT_CHARS == models.CLASSIFICATION_MAX_SUBJECT_CHARS
+    assert CLASSIFICATION_MAX_DESCRIPTION_CHARS == models.CLASSIFICATION_MAX_DESCRIPTION_CHARS
+
+
+def _request() -> ClassificationRequest:
+    return ClassificationRequest(
         subject="supplier offer",
         options=[
-            JevClassificationOption(option_id="sku-1", description="Canonical item one"),
-            JevClassificationOption(option_id="sku-2", description="Canonical item two"),
+            ClassificationOption(option_id="sku-1", description="Canonical item one"),
+            ClassificationOption(option_id="sku-2", description="Canonical item two"),
         ],
     )
 
 
 def test_classification_request_is_bounded_and_has_unique_stable_options() -> None:
     with pytest.raises(ValidationError):
-        JevClassificationRequest(
+        ClassificationRequest(
             subject="offer",
-            options=[JevClassificationOption(option_id="sku-1", description="One")] * 11,
+            options=[ClassificationOption(option_id="sku-1", description="One")] * 11,
         )
 
 
 def test_empty_option_set_represents_no_match_without_provider_inference() -> None:
-    request = JevClassificationRequest(subject="unmatched supplier offer", options=[])
-    result = JevClassificationResult(
+    request = ClassificationRequest(subject="unmatched supplier offer", options=[])
+    result = ClassificationResult(
         status="no_match",
         selected_option_id=None,
         reason_code="no_match",
     )
 
-    assert validate_jev_classification_result(result, request) is result
+    assert validate_classification_result(result, request) is result
 
     with pytest.raises(ValidationError, match="unique"):
-        JevClassificationRequest(
+        ClassificationRequest(
             subject="offer",
             options=[
-                JevClassificationOption(option_id="sku-1", description="One"),
-                JevClassificationOption(option_id="sku-1", description="Duplicate"),
+                ClassificationOption(option_id="sku-1", description="One"),
+                ClassificationOption(option_id="sku-1", description="Duplicate"),
             ],
         )
 
 
 def test_classification_result_requires_one_authorized_selected_id() -> None:
     request = _request()
-    selected = JevClassificationResult(
+    selected = ClassificationResult(
         status="selected",
         selected_option_id="sku-2",
         reason_code="selected",
         confidence=0.72,
     )
-    assert validate_jev_classification_result(selected, request) is selected
+    assert validate_classification_result(selected, request) is selected
 
     with pytest.raises(ValidationError):
-        JevClassificationResult(
+        ClassificationResult(
             status="selected",
             selected_option_id=None,
             reason_code="selected",
         )
 
     with pytest.raises(ValueError, match="submitted options"):
-        validate_jev_classification_result(
+        validate_classification_result(
             selected.model_copy(update={"selected_option_id": "unauthorized"}),
             request,
         )
@@ -82,7 +97,7 @@ def test_non_selection_results_cannot_carry_an_option_id(
     reason: Literal["no_match", "uncertain"],
 ) -> None:
     with pytest.raises(ValidationError):
-        JevClassificationResult(
+        ClassificationResult(
             status=status,
             selected_option_id="sku-1",
             reason_code=reason,
@@ -91,10 +106,10 @@ def test_non_selection_results_cannot_carry_an_option_id(
 
 def test_classification_contract_rejects_unknown_fields() -> None:
     with pytest.raises(ValidationError):
-        JevClassificationRequest.model_validate({"subject": "offer", "options": [], "tenant_id": "attacker-selected"})
+        ClassificationRequest.model_validate({"subject": "offer", "options": [], "tenant_id": "attacker-selected"})
 
     with pytest.raises(ValidationError, match="profile_id"):
-        JevClassificationResult.model_validate(
+        ClassificationResult.model_validate(
             {
                 "status": "no_match",
                 "selected_option_id": None,

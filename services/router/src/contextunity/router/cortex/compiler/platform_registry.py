@@ -25,7 +25,7 @@ from contextunity.router.cortex.compiler.platform_tools.helpers.contracts import
 logger = get_contextunit_logger(__name__)
 
 # Known service prefixes for routing validation
-_KNOWN_PREFIXES = ("brain_", "shield_", "worker_", "language_", "router_", "jev_")
+_KNOWN_PREFIXES = ("brain_", "shield_", "worker_", "language_", "router_")
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ class PlatformToolRegistry:
             )
 
         # Extract service prefix
-        service_prefix = None
+        service_prefix = "router" if binding == "classify" else None
         for prefix in _KNOWN_PREFIXES:
             if binding.startswith(prefix):
                 service_prefix = prefix.rstrip("_")

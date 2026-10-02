@@ -56,7 +56,7 @@ ROUTER_GUIDANCE_ORIGIN_CALLSITES = {
     ),
     "services/router/src/contextunity/router/cortex/memory/auto_extract_extraction.py": frozenset({"auto_extract"}),
     "services/router/src/contextunity/router/cortex/consolidation/runner.py": frozenset({"platform_generation"}),
-    "services/router/src/contextunity/router/cortex/compiler/platform_tools/jev_classify.py": frozenset(
+    "services/router/src/contextunity/router/cortex/compiler/platform_tools/classify.py": frozenset(
         {"platform_classify"}
     ),
     "services/router/src/contextunity/router/cortex/compiler/platform_tools/content.py": frozenset(

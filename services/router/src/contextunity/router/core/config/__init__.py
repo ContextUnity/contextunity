@@ -36,12 +36,12 @@ from .providers import (
     AnthropicConfig,
     GoogleCSEConfig,
     InceptionConfig,
-    JevAIConfig,
     LocalOpenAIConfig,
     OpenAIConfig,
     OpenRouterConfig,
     PluginsConfig,
     PostgresConfig,
+    TypeSafeConfig,
     VertexConfig,
 )
 from .security import (
@@ -79,7 +79,7 @@ __all__ = [
     "AnthropicConfig",
     "OpenRouterConfig",
     "InceptionConfig",
-    "JevAIConfig",
+    "TypeSafeConfig",
     "LocalOpenAIConfig",
     "GoogleCSEConfig",
     "PluginsConfig",

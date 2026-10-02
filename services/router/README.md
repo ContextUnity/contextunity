@@ -218,7 +218,7 @@ graph:
 
 ### Recursive Language Models
 
-RLM wraps a base LLM with a Python REPL for recursive work over large inputs. Router callers can use `rlm/` models or the `router_rlm_process` platform tool. Commerce product matching uses its registered `commerce_jev_matcher` graph for typed, closed-option classification.
+RLM wraps a base LLM with a Python REPL for recursive work over large inputs. Router callers can use `rlm/` models or the `router_rlm_process` platform tool. Commerce product matching uses its registered `commerce_matcher` graph for typed, closed-option classification.
 
 ---
 
@@ -245,16 +245,13 @@ RLM wraps a base LLM with a Python REPL for recursive work over large inputs. Ro
 | `REDIS_URL` | — | Service discovery and persistence |
 | `CU_ROUTER_DEFAULT_LLM` | `openai/gpt-5.6-luna` | Baseline LLM |
 | `CU_ROUTER_FALLBACK_LLMS` | — | Comma-separated global fallback chain |
-| `JEV_API_KEY` | — | Credential for the pinned System One classification model |
-| `CU_ROUTER_JEV_ENABLED` | `false` | Enable paid System One calls after process and GraphRun admission |
-| `CU_ROUTER_JEV_MAX_CONCURRENT_REQUESTS` | `1` | Process-local concurrent request ceiling (maximum `4`) |
-| `CU_ROUTER_JEV_MAX_PROCESS_SPEND_MICROS` | `0` | Process-lifetime worst-case reservation ceiling in microdollars |
+| `TYPESAFE_API_KEY` | — | TypeSafe provider credential |
 | `CU_BRAIN_GRPC_URL` | — | Override for Brain host |
 | `CU_SHIELD_GRPC_URL` | — | Override for Shield host |
 
-System One admission supports the pinned `jev-1.13.0` model and makes one provider attempt per paid reservation. Router reserves the maximum documented request quote of 2,688 microdollars against the configured process ceiling and the active GraphRun budget before sending HTTPS. The per-process ceiling resets when that Router process restarts. An unknown provider outcome retains its reservation; concurrency releases when the request exits. GraphRun accounting records the provider-reported input-token charge through the normal model invocation recorder. Enablement requires a nonzero process ceiling and an active GraphRun with remaining cost budget. Router denies aliases and unpriced model versions. TypeSafe documents the model price on its [model page](https://docs.typesafe.ai/models) and the request token ceiling in its [API reference](https://docs.typesafe.ai/api).
+Select TypeSafe in a graph node as `typesafe/jevai` or `typesafe/jev-1.13.0`. The provider uses the configured key and reports provider token usage and cost through `UsageStats`. When a GraphRun has an active `RouterCensor` policy, `ModelInvocationGateway` checks remaining token and cost budgets before each provider attempt and rejects an unaffordable attempt before network I/O. TypeSafe documents model pricing on its [model page](https://docs.typesafe.ai/models).
 
-The Commerce `commerce_jev_matcher` graph binds its C1 verifier to `node:classify`. Keep Router runtime evidence enabled (the default), set `CU_ROUTER_TASK_DAG_LIFECYCLE_V1=true` and `CU_ROUTER_VERDICT_MID_EXEC_ENABLED=true`, set a bounded `CU_ROUTER_VERDICT_MAX_COST_MICROS`, and set `CU_BRAIN_UDB_ENABLED=true` so Censor evidence reads are available. The caller token needs `router:execute`, `memory:read`, and `trace:read`; execution evidence also needs `trace:write`. The classification node uses `privacy:anonymize`, `privacy:check_pii`, and `privacy:deanonymize` scopes. Secure nodes retain the Brain read scopes only while a Censor is active, and capability attenuation denies a caller that lacks them before the paid node executes.
+The Commerce `commerce_matcher` graph binds its C1 verifier to `node:classify`. Keep Router runtime evidence enabled (the default), set `CU_ROUTER_TASK_DAG_LIFECYCLE_V1=true` and `CU_ROUTER_VERDICT_MID_EXEC_ENABLED=true`, set a bounded `CU_ROUTER_VERDICT_MAX_COST_MICROS`, and set `CU_BRAIN_UDB_ENABLED=true` so Censor evidence reads are available. The caller token needs `router:execute`, `memory:read`, and `trace:read`; execution evidence also needs `trace:write`. The classification node uses `privacy:anonymize`, `privacy:check_pii`, and `privacy:deanonymize` scopes. Secure nodes retain the Brain read scopes only while a Censor is active, and capability attenuation denies a caller that lacks them before the paid node executes.
 
 ---
 

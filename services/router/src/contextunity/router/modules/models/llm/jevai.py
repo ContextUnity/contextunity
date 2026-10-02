@@ -8,17 +8,16 @@ from collections.abc import AsyncIterator
 from typing import ClassVar, override
 
 import httpx
-from contextunity.core.classification import (
-    JevClassificationRequest,
-    JevClassificationResult,
-    validate_jev_classification_result,
-)
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.sdk.types import (
+    ClassificationRequest,
+    ClassificationResult,
+    validate_classification_result,
+)
 from contextunity.core.types import is_json_dict
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from contextunity.router.core import RouterConfig
-from contextunity.router.core.config.providers import SYSTEM_ONE_INPUT_PRICE_MICROS_PER_MILLION
 
 from ..base import BaseLLM
 from ..registry import model_registry
@@ -36,9 +35,11 @@ from ..types import (
     UsageEvent,
     UsageStats,
 )
-from .jev_admission import MAX_JEV_INPUT_TOKENS, PINNED_JEV_MODEL, require_jev_admission
 
 SYSTEM_ONE_ENDPOINT = "https://api.typesafe.ai/v1/systemone"
+SYSTEM_ONE_INPUT_PRICE_MICROS_PER_MILLION = 42_000
+MAX_REQUEST_BYTES = 65_536
+MAX_RESPONSE_BYTES = 65_536
 _NO_MATCH_OPTION = "__no_match__"
 _QUESTION_ID = "classification"
 
@@ -51,15 +52,15 @@ class _ClassificationEnvelope(BaseModel):
     )
 
     instructions: str = Field(min_length=1, max_length=2_048)
-    request: JevClassificationRequest
+    request: ClassificationRequest
 
 
-@model_registry.register_llm("jevai", "*")
+@model_registry.register_llm("typesafe", "*")
 class JevAILLM(BaseLLM):
     """Send a closed option classification request to TypeSafe System One.
 
     The provider accepts a JSON ``_ClassificationEnvelope`` in a model request
-    and returns a validated ``JevClassificationResult`` as JSON. It performs
+    and returns a validated ``ClassificationResult`` as JSON. It performs
     one bounded HTTPS request to the fixed System One endpoint. Missing
     credentials, transport failures, oversized replies, and invalid choices
     raise a typed model error; no candidate ID is synthesized.
@@ -77,18 +78,15 @@ class JevAILLM(BaseLLM):
         api_key_arg = kwargs.pop("api_key", None)
         if kwargs:
             raise ConfigurationError(
-                "Unsupported Jev provider constructor options",
-                provider="jevai",
+                "Unsupported TypeSafe provider constructor options",
+                provider="typesafe",
                 invalid_kwargs=sorted(kwargs),
             )
-        provider_config = config.jevai
-        selected_model = (model_name or provider_config.model_name).strip()
-        if selected_model not in provider_config.allowed_models:
-            raise ConfigurationError(
-                "Jev model is not allowlisted by Router configuration", provider="jevai"
-            )
-        super().__init__(provider="jevai", model_name=selected_model)
-        self._provider_config = provider_config
+        provider_config = config.typesafe
+        selected_model = (model_name or provider_config.default_model).strip()
+        if not selected_model:
+            raise ConfigurationError("TypeSafe model name is empty", provider="typesafe")
+        super().__init__(provider="typesafe", model_name=selected_model)
         self._api_key = (
             api_key_arg if isinstance(api_key_arg, str) and api_key_arg else provider_config.api_key
         )
@@ -105,19 +103,18 @@ class JevAILLM(BaseLLM):
         """Invoke System One and return a closed, validated classification result."""
         if not self._api_key:
             raise ModelError(
-                "Jev provider credentials are unavailable",
+                "TypeSafe credentials unavailable",
                 provider_info=self._jev_provider_info(),
-                code="JEV_PROVIDER_UNAVAILABLE",
+                code="TYPESAFE_CREDENTIALS_UNAVAILABLE",
             )
         envelope = self._parse_envelope(request)
         payload = self._system_one_payload(envelope)
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        if len(body) > self._provider_config.max_request_bytes:
+        if len(body) > MAX_REQUEST_BYTES:
             raise ModelResponseFormatError(
                 "Jev request exceeds the Router byte limit", provider_info=self._jev_provider_info()
             )
 
-        require_jev_admission(self._model_name)
         try:
             response_body = await self._post(body)
         except httpx.TimeoutException as exc:
@@ -152,9 +149,9 @@ class JevAILLM(BaseLLM):
 
     def _jev_provider_info(self) -> ProviderInfo:
         return ProviderInfo(
-            provider="jevai",
+            provider="typesafe",
             model_name=self._model_name,
-            model_key=f"jevai/{self._model_name}",
+            model_key=f"typesafe/{self._model_name}",
         )
 
     @staticmethod
@@ -188,7 +185,7 @@ class JevAILLM(BaseLLM):
 
     async def _post(self, body: bytes) -> bytes:
         async with httpx.AsyncClient(
-            timeout=self._provider_config.timeout_sec,
+            timeout=8.0,
             follow_redirects=False,
         ) as client:
             async with client.stream(
@@ -219,7 +216,7 @@ class JevAILLM(BaseLLM):
                     )
                 content = bytearray()
                 async for chunk in response.aiter_bytes():
-                    if len(content) + len(chunk) > self._provider_config.max_response_bytes:
+                    if len(content) + len(chunk) > MAX_RESPONSE_BYTES:
                         raise ModelResponseFormatError(
                             "Jev response exceeds the Router byte limit",
                             provider_info=self._jev_provider_info(),
@@ -231,7 +228,7 @@ class JevAILLM(BaseLLM):
         self,
         body: bytes,
         envelope: _ClassificationEnvelope,
-    ) -> tuple[JevClassificationResult, UsageStats]:
+    ) -> tuple[ClassificationResult, UsageStats]:
         try:
             raw: object = json.loads(body)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -297,7 +294,7 @@ class JevAILLM(BaseLLM):
             6,
         )
         status = "no_match" if choice == _NO_MATCH_OPTION else "selected"
-        result = JevClassificationResult(
+        result = ClassificationResult(
             status=status,
             selected_option_id=None if status == "no_match" else choice,
             reason_code=status,
@@ -305,22 +302,24 @@ class JevAILLM(BaseLLM):
             margin=margin,
         )
         try:
-            validate_jev_classification_result(result, envelope.request)
+            validate_classification_result(result, envelope.request)
         except ValueError as exc:
             raise ModelResponseFormatError(
                 "Jev System One result failed answer-space validation",
                 provider_info=self._jev_provider_info(),
             ) from exc
-        if raw.get("model") != PINNED_JEV_MODEL:
+        resolved_model = raw.get("model")
+        if resolved_model != self._model_name and not (
+            self._model_name == "jevai" and resolved_model == "jev-1.13.0"
+        ):
             raise ModelResponseFormatError(
-                "Jev System One resolved an unpriced model version",
+                "TypeSafe returned a different model version",
                 provider_info=self._jev_provider_info(),
             )
         usage = _usage(raw.get("usage"))
-        if usage.input_tokens is None or usage.input_tokens > MAX_JEV_INPUT_TOKENS:
+        if usage.input_tokens is None:
             raise ModelResponseFormatError(
-                "Jev System One usage exceeds the priced request limit",
-                provider_info=self._jev_provider_info(),
+                "TypeSafe usage omitted input tokens", provider_info=self._jev_provider_info()
             )
         input_cost_micros = (
             usage.input_tokens * SYSTEM_ONE_INPUT_PRICE_MICROS_PER_MILLION + 999_999
@@ -331,6 +330,7 @@ class JevAILLM(BaseLLM):
                 "input_cost": input_cost,
                 "output_cost": 0.0,
                 "total_cost": input_cost,
+                "cost_micros": input_cost_micros,
             }
         )
 

@@ -26,12 +26,6 @@ from . import (  # isort:skip
     worker_pb2,
     worker_pb2_grpc,
 )
-from .classification import (
-    JevClassificationOption,
-    JevClassificationRequest,
-    JevClassificationResult,
-    validate_jev_classification_result,
-)
 from .config import (
     LogLevel,
     ServiceConfig,
@@ -125,7 +119,14 @@ from .sdk.prompt_integrity import (
     sign_prompt,
     verify_prompt,
 )
-from .sdk.types import BrainReadEvidenceWire, GraphFirstRetrievalExplanationWire
+from .sdk.types import (
+    BrainReadEvidenceWire,
+    ClassificationOption,
+    ClassificationRequest,
+    ClassificationResult,
+    GraphFirstRetrievalExplanationWire,
+    validate_classification_result,
+)
 
 # Keep this after ``.sdk``: CellEdge evidence references transitively import it.
 from .engram_resolution import (  # isort: skip
@@ -222,10 +223,10 @@ from .tokens import (
 )
 
 __all__ = [
-    "JevClassificationOption",
-    "JevClassificationRequest",
-    "JevClassificationResult",
-    "validate_jev_classification_result",
+    "ClassificationOption",
+    "ClassificationRequest",
+    "ClassificationResult",
+    "validate_classification_result",
     # Logging
     "setup_logging",
     "get_contextunit_logger",

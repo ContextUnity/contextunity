@@ -286,7 +286,7 @@ def test_platform_tools_accept_enabled_and_self_hosted_bindings() -> None:
         [
             _tool_node("router_tool", "router_sql"),
             _tool_node("language_tool", "language_detect"),
-            _tool_node("jev_tool", "platform:jev_classify"),
+            _tool_node("classify_tool", "platform:classify"),
         ]
     )
 

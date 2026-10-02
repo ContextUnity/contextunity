@@ -31,22 +31,22 @@ logger = get_contextunit_logger(__name__)
 _registry_initialized = False
 
 
-def _validate_jev_tool_config(
+def _validate_classify_tool_config(
     tool_name: str,
     node_config: dict[str, object],
 ) -> None:
-    """Reject Jev nodes whose inline tool config fails its closed schema."""
-    if tool_name != "jev_classify":
+    """Reject classification nodes whose inline tool config fails its closed schema."""
+    if tool_name != "classify":
         return
     from pydantic import ValidationError
 
-    from contextunity.router.cortex.compiler.platform_tools.jev_classify import JevClassifyConfig
+    from contextunity.router.cortex.compiler.platform_tools.classify import ClassifyConfig
 
     raw_tool_config = node_config.get("tool_config")
     try:
-        JevClassifyConfig.model_validate(raw_tool_config)
+        ClassifyConfig.model_validate(raw_tool_config)
     except (ValidationError, TypeError) as exc:
-        raise ConfigurationError(message="Jev classification tool config is invalid") from exc
+        raise ConfigurationError(message="Classification tool config is invalid") from exc
 
 
 def _get_platform_registry():
@@ -126,7 +126,7 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
     elif tool_name.startswith("federated:"):
         tool_name = tool_name[len("federated:") :]
 
-    _validate_jev_tool_config(tool_name, node_config)
+    _validate_classify_tool_config(tool_name, node_config)
     _ = config
 
     # Extract routing keys from config
