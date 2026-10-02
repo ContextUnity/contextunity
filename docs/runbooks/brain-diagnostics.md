@@ -1,3 +1,8 @@
+---
+title: "Brain diagnostics"
+doc_type: guide
+---
+
 # Brain diagnostics
 
 ## Start and verify
@@ -12,8 +17,8 @@ Brain process with the configured SQLite path.
 
 Check the effective `BRAIN_SCHEMA` before running SQL. With `psql`, set the
 schema explicitly for the diagnostic session and use current tables such as
-`cells`, `cell_edges`, `taxonomy_nodes`, `synapses`, `embedding_jobs`, and
-`execution_traces`; do not rely on table names copied from older phase notes.
+`cells`, `cell_edges`, `synapses`, `embedding_jobs`, and `execution_traces`; do
+not rely on table names copied from older phase notes.
 
 ```sql
 SET search_path TO brain, public;
@@ -52,11 +57,11 @@ migration owns those disposable View tables with the complete Brain catalog.
 
 Check `engram_view.enabled` with `BRAIN_ENGRAM_VIEW_ENABLED`. The gate defaults
 to `false`. If YAML and environment both set it, their boolean values must
-agree; a conflict fails Brain startup rather than selecting a precedence winner.
+agree; a conflict fails Brain startup.
 
 A valid View has exact parent revision, source-hash, and content-hash pins.
-Unavailable means Brain has no current valid JSON projection; it does not mean
-a stale or partial View is usable. A read never repairs a rejected derived row;
+Unavailable means Brain has no current valid JSON projection. Reads reject
+stale or partial Views and leave rejected derived rows unchanged;
 later permitted curation may replace it. Diagnose View reads through
 authenticated Brain RPCs. Router separately authorizes a fresh canonical
 Markdown read before its fallback and must not use stale content after a View
@@ -86,8 +91,8 @@ contextunity-forge debug-case <case-uuid> --tenant <tenant> --history-limit 20 -
 Forge dashboard Trace detail links to the distinct tenant-scoped DebugCase view,
 and DebugCase occurrences link back by typed Trace references. Brain validates
 the exact tenant against the operator token. `status` is a canonical terminal
-Trace filter; `service` is intentionally rejected because Trace storage has no
-canonical service column. Brain unavailability is an error—there is no direct
+Trace filter. Trace storage accepts its canonical filters and rejects a
+`service` filter. Brain unavailability is an error—there is no direct
 storage, Redis, Langfuse, or OTel query fallback.
 
 ## Failure triage

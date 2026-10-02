@@ -1,8 +1,8 @@
 """gRPC invocation metadata normalization (L0 wire boundary).
 
-gRPC delivers ``invocation_metadata`` as a tuple of pairs, ``grpc.aio.Metadata``,
-or occasionally a mapping — never reliably as ``dict(...)``. Use these helpers
-at every read site instead of ``dict(context.invocation_metadata())``.
+gRPC delivers ``invocation_metadata`` as a tuple of pairs,
+``grpc.aio.Metadata``, or a mapping. These helpers normalize each shape before
+handlers read metadata values.
 """
 
 from __future__ import annotations

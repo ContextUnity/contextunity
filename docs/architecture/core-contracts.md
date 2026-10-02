@@ -1,7 +1,16 @@
+---
+title: "Core contracts"
+doc_type: architecture
+---
+
 # Core contracts
 
 `packages/core` is the shared contract kernel. It must remain independent of
 service implementations and extensions.
+
+> [!IMPORTANT]
+> Invariant: Services and extensions consume shared Core contracts; Core does
+> not import service implementations or optional extensions.
 
 ## Owned surfaces
 

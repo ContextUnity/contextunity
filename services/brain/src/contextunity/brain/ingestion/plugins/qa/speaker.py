@@ -13,27 +13,27 @@ logger = get_contextunit_logger(__name__)
 
 
 class SpeakerProcessor:
-    """Handles speaker detection and conversation segmentation."""
+    """Request speaker tags and merge short parsed turns."""
 
     def __init__(self, core_cfg: BrainConfig) -> None:
-        """Initialize a new instance of SpeakerProcessor.
+        """Store the Brain configuration used for speaker detection.
 
         Args:
-            core_cfg (BrainConfig): The core cfg parameter.
+            core_cfg (BrainConfig): Brain model and ingestion settings.
         """
         self.core_cfg: BrainConfig = core_cfg
 
     def split_by_speakers_llm(self, content: str) -> list[dict[str, str]]:
-        """Use LLM to split conversation by speakers.
+        """Ask the model for speaker lines and parse bracketed labels.
 
         Args:
-            content (str): The content parameter.
+            content (str): Conversation transcript sent to the model.
 
         Returns:
-            list[dict[str, str]]: A list of list[dict[str, str]].
+            list[dict[str, str]]: Parsed speaker and text pairs.
 
         Raises:
-            BrainIngestionError: If a validation error occurs.
+            BrainIngestionError: If model generation or parsing raises.
         """
         try:
             # Import here to avoid circular imports
@@ -54,13 +54,13 @@ class SpeakerProcessor:
             raise BrainIngestionError(f"Speaker detection failed: {e}") from e
 
     def _parse_speaker_output(self, text: str) -> list[dict[str, str]]:
-        """Parse LLM output into speaker segments.
+        """Parse lines beginning with ``[`` and containing a closing bracket.
 
         Args:
-            text (str): The text parameter.
+            text (str): Model output with bracketed speaker labels.
 
         Returns:
-            list[dict[str, str]]: A list of list[dict[str, str]].
+            list[dict[str, str]]: Segments with nonempty speaker and text.
         """
         interactions: list[dict[str, str]] = []
 
@@ -85,13 +85,13 @@ class SpeakerProcessor:
         return interactions
 
     def merge_interruptions(self, interactions: list[dict[str, str]]) -> list[dict[str, str]]:
-        """Merge short interruptions with previous speaker turns.
+        """Append turns under five words to the preceding turn in place.
 
         Args:
-            interactions (list[dict[str, str]]): The interactions parameter.
+            interactions (list[dict[str, str]]): Parsed turns in conversation order.
 
         Returns:
-            list[dict[str, str]]: A list of list[dict[str, str]].
+            list[dict[str, str]]: Merged turns; retained input dictionaries are mutated.
         """
         if not interactions:
             return interactions
@@ -117,28 +117,26 @@ class SpeakerProcessor:
         return merged
 
     def _split_by_speakers_llm_chunk(self, _chunk: str, _context: str = "") -> list[dict[str, str]]:
-        """Split a chunk of text by speakers using LLM.
+        """Log a warning and return an empty speaker-turn list.
 
         Args:
-            _chunk (str): The chunk parameter.
-            _context (str): The request context payload.
+            _chunk (str): Chunk text supplied by the caller.
+            _context (str): Prior conversation context supplied by the caller.
 
         Returns:
-            list[dict[str, str]]: A list of list[dict[str, str]].
+            list[dict[str, str]]: Always an empty list.
         """
-        # This is a simplified version - full implementation would use LLM
-        # For now, return empty list to be implemented
         logger.warning("Chunk speaker splitting not fully implemented")
         return []
 
     def _is_speaker_name(self, text: str) -> bool:
-        """Check if text looks like a speaker name.
+        """Accept nonempty labels containing a colon or using title case.
 
         Args:
-            text (str): The text parameter.
+            text (str): Candidate speaker label.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            bool: Whether the label matches either heuristic.
         """
         # Simple heuristic - can be enhanced
         text = text.strip()

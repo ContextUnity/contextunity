@@ -25,7 +25,7 @@ from contextunity.router.cortex.compiler.platform_tools.helpers.contracts import
 logger = get_contextunit_logger(__name__)
 
 # Known service prefixes for routing validation
-_KNOWN_PREFIXES = ("brain_", "shield_", "worker_", "language_", "router_")
+_KNOWN_PREFIXES = ("brain_", "shield_", "worker_", "language_", "router_", "jev_")
 
 
 @dataclass(frozen=True)

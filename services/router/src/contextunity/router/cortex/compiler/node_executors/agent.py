@@ -46,6 +46,8 @@ def make_agent_node(
     Args:
         node_spec: Compiled node specification (model, tools, goal, config).
         manifest_config: Full project manifest for prompt / tool resolution.
+        registry: Optional model registry used by the returned executor;
+            omitted values use the module registry.
 
     Returns:
         Async ``NodeFunc`` closure suitable for LangGraph node registration.

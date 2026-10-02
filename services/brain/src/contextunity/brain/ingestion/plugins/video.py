@@ -67,13 +67,13 @@ def extract_youtube_id_from_filename(filename: str) -> tuple[str | None, str]:
 
 
 def smart_glue_words(words: list[JsonDict]) -> list[JsonDict]:
-    """Combine words into sentences using smart gluing logic.
+    """Group timed words at pauses over 0.8 seconds or terminal punctuation.
 
     Args:
-        words (list[dict]): The words parameter.
+        words (list[JsonDict]): Word, start, and end data in transcript order.
 
     Returns:
-        list[dict]: A list of list[dict].
+        list[JsonDict]: Sentence text and start/end times.
     """
     sentences: list[JsonDict] = []
     current: list[JsonDict] = []
@@ -141,10 +141,15 @@ def _generate_video_summaries(
     max_sentences: int,
     persona_name: str = "",
 ) -> None:
-    """Generate LLM summaries for video chunks in batches.
+    """Populate video chunk summaries in batches, including retry attempts.
 
     Args:
-        records (list[ShadowRecord]): The records parameter.
+        records: Mutable video records whose summary fields are updated.
+        core_cfg: Brain configuration for the preprocessing model.
+        batch_size: Maximum records sent in one summary request.
+        max_sentences: Requested upper bound per generated summary.
+        persona_name: Speaker name for prompt grounding; empty uses a generic
+            speaker label.
     """
     if not records:
         return
@@ -337,13 +342,15 @@ def _validate_video_segments(
     core_cfg: BrainConfig,
     batch_size: int = 50,
 ) -> list[ShadowRecord]:
-    """Validate video segments using LLM to filter out non-valuable content.
+    """Retain valuable video segments, keeping a batch on model failure.
 
     Args:
-        records (list[ShadowRecord]): The records parameter.
+        records: Candidate video segments.
+        core_cfg: Brain configuration for the preprocessing model.
+        batch_size: Maximum segments per validation request.
 
     Returns:
-        list[ShadowRecord]: A list of list[ShadowRecord].
+        Segments selected for indexing in their original order.
     """
     if not records:
         return records
@@ -351,13 +358,13 @@ def _validate_video_segments(
     from ..core.batch import batch_validate, filter_by_indices
 
     def build_prompt(batch: list[tuple[int, ShadowRecord]]) -> str:
-        """Build prompt.
+        """List indexed video excerpts for a value-filtering model request.
 
         Args:
-            batch (list[tuple[int, ShadowRecord]]): The batch parameter.
+            batch (list[tuple[int, ShadowRecord]]): Segment indices and records.
 
         Returns:
-            str: The resulting string value.
+            str: Prompt with excerpts and selection instructions.
         """
         items = "\n".join(
             (
@@ -413,10 +420,10 @@ class VideoPlugin(IngestionPlugin):
     @property
     @override
     def source_type(self) -> str:
-        """Source type.
+        """Return the video source type.
 
         Returns:
-            str: The resulting string value.
+            str: Always ``video``.
         """
         return "video"
 
@@ -425,10 +432,10 @@ class VideoPlugin(IngestionPlugin):
         """Load video transcripts from JSON files or youtube_transcript_api format.
 
         Args:
-            assets_path (str): The assets path parameter.
+            assets_path (str): Directory containing transcript JSON files.
 
         Returns:
-            list[RawData]: A list of list[RawData].
+            list[RawData]: Parsed transcript records from readable files.
         """
         source_dir = Path(assets_path)
         if not source_dir.exists():
@@ -508,17 +515,18 @@ class VideoPlugin(IngestionPlugin):
         """Transform video data using sliding window chunking.
 
         Args:
-            data (list[RawData]): The raw data dictionary or object.
-            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): The enrichment func parameter.
-            taxonomy_path (Path | None): The taxonomy path parameter.
-            config (IngestionConfig | None): The configuration settings dict or object.
-            core_cfg (BrainConfig | None): The core cfg parameter.
+            data (list[RawData]): Loaded video transcripts.
+            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): Taxonomy enrichment callback.
+            taxonomy_path (Path | None): Taxonomy path supplied by the pipeline.
+            config (IngestionConfig | None): Optional video chunking and model settings.
+            core_cfg (BrainConfig | None): Required Brain settings for model calls.
+            kwargs: Extra options supplied through the common plugin interface.
 
         Returns:
-            list[ShadowRecord]: A list of list[ShadowRecord].
+            list[ShadowRecord]: Search records built from transcript windows.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ConfigurationError: If Brain configuration is not supplied.
         """
         _ = taxonomy_path, kwargs
         if core_cfg is None:

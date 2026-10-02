@@ -81,7 +81,7 @@ def _str_dict(value: object) -> dict[str, str]:
 class SqliteSecretStore:
     """SQLite-backed secret store with Fernet encryption at rest.
 
-    - Persistent (survives restart), unlike ``EnvSecretStore``.
+    - Persists secrets across process restarts.
     - Encrypted at rest with ``SHIELD_MASTER_KEY`` (fail-closed outside dev mode).
     - Per-(path, tenant) monotonic versioning; soft-delete only.
     """

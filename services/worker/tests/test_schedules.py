@@ -33,7 +33,7 @@ class _ObservableScheduleHandle:
 
 @pytest.mark.asyncio
 async def test_existing_running_schedule_is_reconciled() -> None:
-    """Worker restart updates cron/args instead of retaining stale definitions."""
+    """Worker restart updates cron and arguments from current definitions."""
     handle = _ObservableScheduleHandle()
 
     async def reject_existing_schedule(_schedule_id: str, _schedule: Schedule) -> None:

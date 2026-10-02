@@ -252,7 +252,11 @@ def validate_source_lifecycle_bounds(
 
 
 class SourceLifecycleUseCase:
-    """Single Brain owner for accepted source lifecycle transitions."""
+    """Apply source transitions through one Brain storage authority.
+
+    Configuration bounds and the graph-enrichment gate are captured at
+    construction. Storage performs the durable compare-and-swap transition.
+    """
 
     def __init__(
         self,
@@ -260,6 +264,13 @@ class SourceLifecycleUseCase:
         *,
         purge_policy: SourcePurgePolicy | None = None,
     ) -> None:
+        """Bind storage and the optional policy that authorizes physical purge.
+
+        Args:
+            storage: Brain store that owns source receipts and revisions.
+            purge_policy: Additional purge decision owner. Without one,
+                physical purge is denied even when its config gate is enabled.
+        """
         self._storage = storage
         config = get_core_config()
         self._max_records = config.source_lifecycle.max_records
@@ -277,6 +288,25 @@ class SourceLifecycleUseCase:
         command: CellSourceCommand,
         producer_source_type: str,
     ) -> CellSourceResult:
+        """Accept or replay one complete normalized source revision.
+
+        The normalization profile is checked first. A matching operation replay
+        returns its stored result before size bounds or graph enqueue are
+        evaluated. New work checks size bounds, then delegates its atomic
+        transition to storage.
+
+        Args:
+            command: Complete source revision with subject and operation ID.
+            producer_source_type: Source type established by verified producer
+                authority, not by document content.
+
+        Returns:
+            The stored replay result or the newly accepted source receipt.
+
+        Raises:
+            BrainValidationError: If the profile or revision exceeds its
+                configured validation bounds.
+        """
         validate_normalization_profile(command)
         replay = await self._storage.get_cell_source_replay(
             tenant_id=command.subject.tenant_id,
@@ -310,6 +340,24 @@ class SourceLifecycleUseCase:
         command: DeleteCellSourceCommand,
         producer_source_type: str,
     ) -> CellSourceResult:
+        """Logically delete a source or request policy-gated physical purge.
+
+        Logical deletion delegates to storage. A purge first checks for an
+        identical operation replay, then requires both the captured config gate
+        and an affirmative purge-policy decision.
+
+        Args:
+            command: Delete or purge command with the expected source revision.
+            producer_source_type: Source type established by verified producer
+                authority.
+
+        Returns:
+            The replayed or newly stored source transition receipt.
+
+        Raises:
+            SourceLifecycleStateError: If a new purge is disabled or its policy
+                does not authorize cleanup.
+        """
         if not command.purge:
             return await self._storage.delete_cell_source(
                 command=command,
@@ -342,7 +390,14 @@ class SourceLifecycleUseCase:
 
 
 def compose_source_lifecycle_use_case(storage: BrainStorageProtocol) -> SourceLifecycleUseCase:
-    """Build the single graph-aware source-lifecycle application for a composition root."""
+    """Build the source-lifecycle application with the operator purge gate.
+
+    Args:
+        storage: Brain store that owns source revisions and receipts.
+
+    Returns:
+        A use case with the configured graph and purge policies captured.
+    """
     return SourceLifecycleUseCase(
         storage,
         purge_policy=OperatorGateSourcePurgePolicy(

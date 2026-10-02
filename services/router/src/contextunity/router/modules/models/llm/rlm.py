@@ -91,6 +91,12 @@ class RLMLLM(BaseModel):
             environment_kwargs: Additional environment configuration
             verbose: Enable rich console output
             log_dir: Directory for trajectory logs (for visualization)
+            custom_tools: Optional tool mapping passed to the RLM engine.
+            kwargs: Optional ``api_key`` forwarded to the selected model
+                backend; other keyword values are not used.
+
+        Raises:
+            ConfigurationError: If the optional RLM package is unavailable.
         """
         try:
             ensure_rlm_installed()

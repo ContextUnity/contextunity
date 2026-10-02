@@ -130,19 +130,30 @@ class SubAgentSpawner:
         parent_trace_id: str | None = None,
         token: ContextToken | None = None,
     ) -> str:
-        """Spawn a new sub-agent.
+        """Create a tenant-scoped sub-agent request and dispatch it to Worker.
+
+        The explicit token or current access token authorizes the tenant
+        selector. Prompt generation may fail without preventing dispatch.
 
         Args:
-            parent_agent_id: ID of parent agent
-            task: Task to execute
-            tenant_id: Tenant isolation
-            session_id: Session isolation
-            trace_id: Trace ID for distributed tracing
-            agent_type: Type of agent (task_executor, parallel_worker, etc.)
-            config: Agent configuration
+            parent_agent_id: Parent identity used to derive the child ID.
+            task: Work assigned to the child.
+            tenant_id: Requested tenant; omitted only for an unambiguous
+                single-tenant token.
+            session_id: Session identity copied to the isolation context.
+            trace_id: Trace identity used when no parent trace is supplied.
+            agent_type: Worker agent type for the spawn request.
+            config: Mutable child configuration; a generated system prompt is
+                inserted into it when available.
+            parent_trace_id: Preferred parent trace identity.
+            token: Explicit caller token; defaults to the current access token.
 
         Returns:
-            Sub-agent ID
+            Generated child ID after Worker accepts the spawn request.
+
+        Raises:
+            SecurityError: If a token is missing or the requested tenant is
+                outside its scope.
         """
         from contextunity.core.authz import resolve_token_tenant
 

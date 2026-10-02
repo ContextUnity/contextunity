@@ -24,15 +24,17 @@ def fetch_project_public_key_sync(
     """Synchronously fetch a project's public key from Shield.
 
     Args:
-        project_id (str): The identifier of the project.
-        kid (str): The kid parameter.
-        shield_url (str): The shield url parameter.
+        project_id: Project whose signing key is requested.
+        kid: Requested key identifier, used if the response omits one.
+        shield_url: Shield gRPC endpoint.
+        provenance: Source label included in the ContextUnit request.
+        config: Optional shared configuration for channel creation.
 
     Returns:
-        tuple[str, str]: An instance of tuple[str, str].
+        Base64 public key and the returned or requested key identifier.
 
     Raises:
-        RuntimeError: If a validation error occurs.
+        SecurityError: If Shield returns no public key.
     """
     from .. import contextunit_pb2, shield_pb2_grpc
     from ..grpc_utils import create_channel_sync
@@ -70,15 +72,17 @@ async def fetch_project_public_key_async(
     """Asynchronously fetch a project's public key from Shield.
 
     Args:
-        project_id (str): The identifier of the project.
-        kid (str): The kid parameter.
-        shield_url (str): The shield url parameter.
+        project_id: Project whose signing key is requested.
+        kid: Requested key identifier, used if the response omits one.
+        shield_url: Shield gRPC endpoint.
+        provenance: Source label included in the ContextUnit request.
+        config: Optional shared configuration for channel creation.
 
     Returns:
-        tuple[str, str]: An instance of tuple[str, str].
+        Base64 public key and the returned or requested key identifier.
 
     Raises:
-        RuntimeError: If a validation error occurs.
+        SecurityError: If Shield returns no public key.
     """
     from .. import contextunit_pb2, shield_pb2_grpc
     from ..grpc_utils import create_channel

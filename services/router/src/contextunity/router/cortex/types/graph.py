@@ -156,8 +156,7 @@ class NodeAction(Protocol):
 class NodeFunc(Protocol):
     """Async graph node executor emitted by secure graph-node composition.
 
-    Using a Protocol instead of ``Callable`` avoids positional-only argument
-    resolution in Pyright, which perfectly satisfies LangGraph's node bounds.
+    The protocol specifies the callable arguments expected by LangGraph nodes.
     """
 
     async def __call__(self, state: GraphState, config: RunnableConfig) -> StateUpdate:

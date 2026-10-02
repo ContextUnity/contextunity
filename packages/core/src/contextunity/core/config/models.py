@@ -284,8 +284,7 @@ class ServiceConfig(SharedConfig):
     Extends SharedConfig with ``extra = "ignore"`` so services can
     freely add their own fields via subclassing.
 
-    All services (Shield, Worker, Workshop, etc.) SHOULD inherit
-    from this class rather than from SharedConfig directly.
+    Service-specific config models inherit this class for shared bind settings.
     """
 
     # gRPC server bind settings — each service overrides port default.

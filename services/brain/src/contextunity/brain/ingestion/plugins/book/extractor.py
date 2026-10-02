@@ -21,20 +21,20 @@ logger = get_contextunit_logger(__name__)
 
 
 class PDFExtractor:
-    """Handles PDF parsing and table of contents extraction."""
+    """Extract PDF text, table of contents, and page counts via optional tools."""
 
     def __init__(self) -> None:
-        """Initialize a new instance of PDFExtractor."""
+        """Record whether the basic PyMuPDF adapter is available."""
         self._fitz_available: bool = fitz_is_available()
 
     def extract_toc(self, pdf_path: Path) -> list[JsonDict]:
-        """Extract table of contents from PDF.
+        """Extract table-of-contents entries, returning an empty list on failure.
 
         Args:
-            pdf_path (Path): The pdf path parameter.
+            pdf_path (Path): PDF file to inspect.
 
         Returns:
-            list[JsonDict]: A list of list[JsonDict].
+            list[JsonDict]: Entries containing level, title, and page data.
         """
         if not self._fitz_available:
             return []
@@ -50,13 +50,13 @@ class PDFExtractor:
             return []
 
     def extract_text_with_pymupdf4llm(self, pdf_path: Path) -> str:
-        """Extract text using pymupdf4llm for better formatting.
+        """Extract Markdown text, falling back to basic text on ImportError.
 
         Args:
-            pdf_path (Path): The pdf path parameter.
+            pdf_path (Path): PDF file to read.
 
         Returns:
-            str: The resulting string value.
+            str: Extracted text, or an empty string after other failures.
         """
         try:
             return pymupdf4llm_to_markdown(pdf_path)
@@ -69,13 +69,13 @@ class PDFExtractor:
             return ""
 
     def _extract_text_basic(self, pdf_path: Path) -> str:
-        """Basic text extraction fallback.
+        """Join text from every PDF page when the PyMuPDF adapter is available.
 
         Args:
-            pdf_path (Path): The pdf path parameter.
+            pdf_path (Path): PDF file to read.
 
         Returns:
-            str: The resulting string value.
+            str: Page text separated by newlines, or empty on failure.
         """
         if not self._fitz_available:
             return ""
@@ -95,13 +95,13 @@ class PDFExtractor:
             return ""
 
     def get_page_count(self, pdf_path: Path) -> int:
-        """Get total page count of PDF.
+        """Return the PDF page count, or zero if unavailable or unreadable.
 
         Args:
-            pdf_path (Path): The pdf path parameter.
+            pdf_path (Path): PDF file to inspect.
 
         Returns:
-            int: The resulting integer value.
+            int: Number of pages, or zero on failure.
         """
         if not self._fitz_available:
             return 0

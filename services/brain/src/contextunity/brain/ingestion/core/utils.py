@@ -70,6 +70,7 @@ def llm_generate_tsv(
     """LLM call with retry, returns raw text (for TSV parsing).
 
     Args:
+        core_cfg: Brain configuration passed to the model invocation helper.
         prompt: The prompt to send to the LLM
         model: Model identifier (e.g., "vertex/gemini-2.5-flash")
         max_tokens: Maximum tokens in response

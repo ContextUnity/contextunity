@@ -79,6 +79,10 @@ class ModelCallbackMixin:
 
         Args:
             response: The response payload containing results.
+            run_id: Completed model run whose active span is updated.
+            parent_run_id: Optional parent span that receives cumulative usage.
+            kwargs: Optional invocation parameters used to identify the model
+                when estimating cost from token usage.
         """
         span = self.spans.get(run_key(run_id))
         if not span:

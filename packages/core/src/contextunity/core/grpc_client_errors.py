@@ -1,8 +1,7 @@
 """Client-side gRPC error humanization for SDK callers.
 
 Used by Router client, Brain client, and other outbound gRPC stubs so
-``PlatformServiceError`` carries a single-line message instead of raw
-``AioRpcError`` repr dumps.
+``PlatformServiceError`` carries a single-line message derived from the RPC error.
 """
 
 from __future__ import annotations

@@ -245,6 +245,8 @@ class DispatcherRuntimeMixin[GraphT: _DispatcherRuntimeGraph]:
             max_iterations: Maximum number of agent iterations
             allowed_tools: Explicit tool allowlist. ``None`` derives from token; empty denies all.
             denied_tools: List of denied tool names (blacklist)
+            trace_id: Optional distributed trace identity; a new value is
+                generated when omitted.
 
         Yields:
             Events from graph execution

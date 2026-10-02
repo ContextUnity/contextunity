@@ -98,13 +98,15 @@ def _derive_permissions(manifest_dict: Mapping[str, object]) -> list[str]:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    """Execute the manifest validation routine.
+    """Validate a manifest and its runtime bundles unless quiet mode is set.
 
     Args:
-        args (argparse.Namespace): Positional arguments.
+        args: Parsed manifest path and ``quiet`` flag.
 
     Returns:
-        int: The resulting integer value.
+        ``0`` on success or ``1`` for a configuration, manifest, secret,
+        or bundle compilation failure. Quiet mode prints permissions and
+        skips secret resolution and bundle compilation.
     """
     manifest_path = getattr(args, "manifest_path", "contextunity.project.yaml")
     quiet = getattr(args, "quiet", False)
@@ -179,13 +181,13 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entry point for the manifest validation CLI script.
+    """Parse validation CLI arguments and return the command status.
 
     Args:
-        argv (list[str] | None): The argv parameter.
+        argv: Arguments to parse; ``None`` uses process arguments.
 
     Returns:
-        int: The resulting integer value.
+        ``0`` on successful validation, otherwise ``1``.
     """
     parser = argparse.ArgumentParser(
         prog="contextunity-core validate",

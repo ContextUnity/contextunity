@@ -110,9 +110,9 @@ def _validate_all_variables_provided(
 
 
 class _SafeFormatMap(dict[str, object]):
-    """Format map that raises on missing keys instead of returning empty string.
+    """Format map that raises ``ConfigurationError`` for missing keys.
 
-    Used by str.format_map() to fail-closed rather than silently dropping vars.
+    Used by ``str.format_map`` during prompt resolution.
     """
 
     _ref: str
@@ -123,7 +123,7 @@ class _SafeFormatMap(dict[str, object]):
         self._ref = ref
 
     def __missing__(self, key: str) -> str:
-        """Raise ``ConfigurationError`` instead of returning an empty string for undefined keys."""
+        """Raise ``ConfigurationError`` for an undefined format key."""
         raise ConfigurationError(
             message=f"Prompt '{self._ref}' references {{{{key}}}} but no value provided",
         )

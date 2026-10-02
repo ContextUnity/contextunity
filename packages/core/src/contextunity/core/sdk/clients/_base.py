@@ -65,15 +65,17 @@ class BaseServiceClient(Generic[StubT]):
         *,
         _channel_stub: tuple[grpc.aio.Channel, StubT] | None = None,
     ) -> None:
-        """Initialize a new instance of BaseServiceClient.
+        """Resolve a service endpoint and bind its authentication source.
 
         Args:
-            host (str | None): The host address of the service.
-            token (ContextToken | TokenProviderFactory | None): The security token for authentication.
-            tenant_id (str | None): The tenant id parameter.
+            host: Explicit service endpoint, bypassing discovery when supplied.
+            token: Caller token or lazy token provider for request authentication.
+            tenant_id: Optional tenant selector for service discovery; an
+                explicit token must authorize the selected tenant.
             auth_backend: Optional client-owned signing backend. Autonomous
                 services should pass this explicitly in shared-process runtimes.
-            _channel_stub: Optional borrowed channel and generated stub pair.
+            _channel_stub: Optional prebuilt channel and generated stub pair
+                supplied by an in-process caller.
         """
         from contextunity.core import contextunit_pb2
         from contextunity.core.config import get_core_config

@@ -42,9 +42,8 @@ def resolve_tenant_from_state(state: GraphState, *, binding: str = "") -> str:
     have narrowed scope to one tenant) resolves unambiguously. A token that
     still carries more than one tenant at this point has no explicit
     execution tenant to disambiguate it (v1alpha7 Phase E4 / OQ #2)
-    — fail closed rather than pick ``allowed_tenants[0]`` by list order,
-    which silently made Brain data-memory reads/writes order-dependent
-    for genuinely multi-tenant projects.
+    and fails closed. Brain data-memory reads and writes therefore require an
+    unambiguous execution tenant for multi-tenant projects.
 
     Raises:
         SecurityError: If no token is present, it carries no
@@ -108,8 +107,7 @@ def inject_config_into_state(state: GraphState, config: BaseModel) -> StateUpdat
 def inject_sql_config_into_state(state: GraphState, config: BaseModel) -> StateUpdate:
     """Inject Pydantic config fields directly into state for SQL node consumption.
 
-    Unlike RAG tools which use ``__manifest_node_config__``, SQL nodes
-    read config from top-level state keys.
+    SQL nodes read config from top-level state keys.
 
     Defense-in-depth: rejects ``__``-prefixed keys to prevent dunder collision.
 

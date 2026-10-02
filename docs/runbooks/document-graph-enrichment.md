@@ -1,6 +1,11 @@
+---
+title: "Document graph enrichment operations"
+doc_type: guide
+---
+
 # Document graph enrichment operations
 
-This runbook is for Brain operators diagnosing the private CU-489 document
+This runbook is for Brain operators diagnosing the private document
 graph path. It supplies no public graph API, manual publisher, or recovery
 writer. The architecture contract is
 [document graph enrichment](../architecture/document-graph-enrichment.md).
@@ -56,10 +61,9 @@ read or write.
    replaying or copying an old graph.
 4. If retry is exhausted, investigate offline. Increasing retries beyond the
    C0 bound, extending an expired lease, or manually publishing is unsupported.
-Migration `0034_document_graph_strict_fail_closed` is terminal. Do not attempt
-to downgrade it or recreate removed stale/model/provider/policy/token delivery
-surfaces. Keep the service fail-closed and resolve migration failures before
-resuming normal operation.
+The document-graph schema is fail-closed. Resolve schema initialization
+failures through the owning deployment path before resuming normal operation;
+do not repair graph job or publication rows directly.
 
 ## Focused validation
 

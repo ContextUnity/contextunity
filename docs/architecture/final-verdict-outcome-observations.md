@@ -1,6 +1,14 @@
+---
+title: "FinalVerdict and OutcomeObservation"
+doc_type: architecture
+---
+
 # FinalVerdict and OutcomeObservation
 
-ContextRouter may add a closed `FinalVerdict` to terminal Execution Trace v6 when
+## Terminal verdict
+
+ContextRouter may add a closed `FinalVerdict` to canonical terminal Execution
+Trace v1 when
 `verdict.final_enabled` is enabled. The flag defaults off; C0 rejects enabling
 it without `verdict.mid_exec_enabled`, and the path requires the secured
 RouterCensor policy and independent verifier progress evidence. Missing
@@ -10,6 +18,8 @@ behavior.
 `FinalVerdict` records terminal status/reason, verifier and policy refs, bounded
 accounting totals, final fault class, and attribution candidates. It contains no
 Q-value or mutation instruction.
+
+## Outcome observation submission
 
 Delayed facts use Brain's `ReportOutcomeObservation` ContextUnit RPC or:
 
@@ -26,12 +36,13 @@ The caller cannot provide a Synapse id, Q value, policy version, or formula.
 Brain resolves the immutable Trace/FinalVerdict under the verified token tenant,
 stores the observation, and applies eligible canonical Synapse updates in the
 same SQLite/Postgres transaction. Applied effects use the normalized,
-tenant-scoped `outcome_synapse_effects` ledger rather than growing Synapse
-metadata. Composite database constraints bind every effect to an Observation,
+tenant-scoped `outcome_synapse_effects` ledger. Composite database constraints bind every effect to an Observation,
 Trace and Synapse in the same tenant. `neutral` is always `no_change`; timestamps canonicalize to UTC before
 idempotency hashing. Identical replay returns `duplicate`;
 conflicting replay, cross-tenant refs, missing/mismatched verdicts, disabled
 gates, and non-agent failures fail closed or produce `no_change`.
+
+## Configuration and replay behavior
 
 Configuration:
 

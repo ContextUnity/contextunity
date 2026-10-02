@@ -5,11 +5,11 @@ description: "Use this skill to implement, modify, and verify gRPC service autho
 
 # Security Verification Skill (Procedural Workflow)
 
-Use this skill when implementing or modifying service authorization logic, handling credentials/tokens, or writing integrations with Shield. Follow the invariants defined in [security-model.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/security-model.md).
+Use this skill when implementing or modifying service authorization logic, handling credentials/tokens, or writing integrations with Shield. Follow the invariants defined in [security-model.md](../../../docs/architecture/security-model.md).
 
-## 0. Architecture DoD for security seams
+## 0. Security completion criteria
 
-Per [TASK_DEFINITION_OF_DONE.md](../../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md): a feature that opens files, accepts paths, or emits events is **not done** until fail-closed security is in the **runtime path** (not “later”).
+Apply [delivery readiness](../../../docs/architecture/delivery-readiness.md): a feature that opens files, accepts paths, or emits events requires fail-closed security in its runtime path.
 
 Minimum for path/file/config catalogs:
 - Allowlist of roots (operator-controlled); reject traversal / out-of-root

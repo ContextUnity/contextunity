@@ -54,10 +54,15 @@ class KnowledgeStorageProtocol(Protocol):
             cell_kinds: Optional canonical cell kinds to include; ``None`` searches all kinds.
             source_types: Optional list of entity/record types to include.
             user_id: Optional user filter for personalized search.
+            metadata_filter: Exact metadata key/value restrictions.
+            source_key_prefix: Restrict matches to source keys with this prefix.
             fusion: Scoring strategy, e.g. "weighted" or "rrf". Defaults to "weighted".
             rrf_k: Reciprocal Rank Fusion constant parameter. Defaults to 60.
             vector_weight: Weight applied to semantic similarity. Defaults to 0.8.
             text_weight: Weight applied to text match scores. Defaults to 0.2.
+            current_only: Compatibility flag; both current backends always
+                exclude superseded source revisions.
+            _: Extra backend-specific search options.
 
         Returns:
             A list of matched documents/records sorted by combined rank.

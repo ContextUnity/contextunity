@@ -1,3 +1,8 @@
+---
+title: "ADR-0003: Inversion of Control / Federated Execution"
+doc_type: adr
+---
+
 # ADR-0003: Inversion of Control / Federated Execution
 
 ## Status

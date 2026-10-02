@@ -1,3 +1,8 @@
+---
+title: "ADR-0013: Extensions do not block core phases"
+doc_type: adr
+---
+
 # ADR-0013: Extensions do not block core phases
 
 ## Status

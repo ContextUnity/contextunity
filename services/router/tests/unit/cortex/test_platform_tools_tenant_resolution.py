@@ -2,9 +2,8 @@
 
 ``resolve_tenant_from_state`` is the single choke point every platform tool
 (Brain, Shield, worker, reflect, sql_visualizer) uses to derive the execution
-tenant from the node-scoped ``ContextToken``. It must never silently pick
-``allowed_tenants[0]`` for a genuinely multi-tenant token — that made data-memory
-reads/writes order-dependent rather than explicit.
+tenant from the node-scoped ``ContextToken``. Multi-tenant tokens require an
+explicit, unambiguous execution tenant for data-memory reads and writes.
 """
 
 from __future__ import annotations

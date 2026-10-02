@@ -1,8 +1,15 @@
+---
+title: "Delivery Readiness"
+doc_type: architecture
+---
+
 # Delivery Readiness
 
+## Completion authority
+
 ContextUnity work is complete only when an approved architecture slice reaches a
-real production path. The canonical completion criteria are in the active
-Planner task and `../planner/roadmap/TASK_DEFINITION_OF_DONE.md`.
+real production path. The active task records its scope and evidence; this page
+states the repository completion checks.
 
 ## Required Slice
 
@@ -16,6 +23,8 @@ Planner task and `../planner/roadmap/TASK_DEFINITION_OF_DONE.md`.
 5. Test success, gate-off, rejection, missing evidence, failure propagation,
    and durable readback where applicable.
 6. Update the owned operator and developer documentation.
+
+## Completion evidence boundary
 
 A schema, helper, fixture, reader, or configuration key without a production
 caller or an explicitly owned defer is not a completed product slice. A green

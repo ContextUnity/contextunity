@@ -246,12 +246,17 @@ class BrainCapture:
 
 
 def execution_ports(
-    *, graph: RunnableGraph, capture: BrainCapture, denied: bool = False
+    *,
+    graph: RunnableGraph,
+    capture: BrainCapture,
+    denied: bool = False,
+    permissions: tuple[str, ...] = (),
 ) -> DispatcherExecutionPorts:
     """Create explicit public Router execution collaborators for one scenario."""
     token = ContextToken(
         token_id="token-1",
         user_id="user-1",
+        permissions=permissions,
         project_binding=ProjectBound(PROJECT_ID),
         allowed_tenants=(TENANT_ID,),
     )

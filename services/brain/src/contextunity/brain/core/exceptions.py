@@ -215,8 +215,7 @@ class BrainEngramOperationNotFoundError(ContextbrainError):
 class SynapseDecayDisabledError(ContextbrainError):
     """``decay_synapses`` was called while ``brain.yml: synapses.decay_enabled`` is off.
 
-    The method exists as a stable future call site for Q-decay, but it must
-    fail loudly rather than silently no-op while disabled or unimplemented.
+    ``decay_synapses`` raises this error when the decay gate is disabled.
     """
 
     code: str = "BRAIN_SYNAPSE_DECAY_DISABLED"

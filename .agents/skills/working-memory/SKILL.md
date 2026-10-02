@@ -7,7 +7,7 @@ description: "Use at ContextUnity task orientation and significant-session hando
 
 MemPalace is the agent's **durable working memory**, not a source mirror or
 runtime authority. Live code/tests answer what runs, ADRs answer accepted
-architecture, and Planner tasks answer scope/status. This skill supplies the
+architecture, and the current work record answers scope/status. This skill supplies the
 small set of conclusions, decisions, and constraints that would otherwise be
 lost between sessions.
 
@@ -24,18 +24,17 @@ At task orientation, decide whether prior context could affect the plan:
 
 If yes, retrieve narrowly before planning or code:
 
-1. Read current Planner authority and live source first.
+1. Read current task scope, accepted ADRs, and live source first.
 2. Search the `contextunity` wing with `verify_authority=true` using
    `<phase/task> <subsystem> <decision|invariant|blocker|incident>`.
 3. Read this agent's recent diary with
    `mempalace_diary_read(agent_name="contextunity", last_n=<small bound>)` only
    when an earlier session's context is relevant.
 4. Treat every hit as a candidate: reject stale/superseded entries and verify
-   current/unverified claims in Planner, ADRs, and live code before acting.
+   current/unverified claims in ADRs and live code before acting.
 
-The non-trivial pre-code evidence gate still requires Planner MemPalace
-rationale. This skill adds cross-session recall and deliberate closeout; it
-never replaces that gate.
+This skill adds cross-session recall and deliberate closeout after current
+source and architecture inspection.
 
 ## 2. Admission: what is worth retaining
 
@@ -56,7 +55,7 @@ and conversation disappear:
 Never retain routine progress, changed-file lists, test counts, raw source/docs,
 tool traces, reviewer reports, generated index nodes, temporary code details,
 credentials, or claims that are already cheaply recoverable from current
-Planner/code/Forge. A diary is a concise conclusion, not a work log.
+code, ADRs, or Forge. A diary is a concise conclusion, not a work log.
 
 ## 3. Write one distilled end-of-session memory
 
@@ -73,7 +72,7 @@ Prefer this diary shape (AAAK is compact, but clarity wins):
 
 ```text
 CTX:<phase/task or subsystem>|DEC|FACT|BLOCKER:<durable conclusion>; WHY:<reason>;
-AUTH:<canonical planner/ADR/code path>; VALID:<scope or expiry>; NEXT:<required action>
+AUTH:<canonical ADR/code path>; VALID:<scope or expiry>; NEXT:<required action>
 ```
 
 For a structured checkpoint, use `wing=contextunity`, room
@@ -81,18 +80,18 @@ For a structured checkpoint, use `wing=contextunity`, room
 stable `decision_key` for decisions. If replacing a prior decision, explicitly
 supersede it; never rely on semantic similarity.
 
-Record the returned diary/checkpoint receipt in the handoff and the owning
-Planner task when it is a cross-plan decision or blocker. Do not write raw
+Record the returned diary/checkpoint receipt in the handoff and current work
+record when it is a cross-component decision or blocker. Do not write raw
 review output to MemPalace.
 
 ## 4. Handoff and conflict rules
 
 Run this skill before the final response of every significant session and before
 claiming a significant task handoff complete. The
-[`handoff`](../handoff/SKILL.md) skill owns the release/Planner/derived-surface
+[`handoff`](../handoff/SKILL.md) skill owns the release and derived-surface
 checks; this skill owns recall and memory admission.
 
-When diary memory conflicts with current Planner, ADR, architecture docs, or
+When diary memory conflicts with current ADRs, architecture docs, or
 live source, current authority wins. Mark the diary candidate stale or
 supersede it only after verification; do not alter code because of an
 unverified memory hit.

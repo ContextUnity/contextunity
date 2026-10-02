@@ -27,13 +27,14 @@ from contextunity.core.tenant_policy import (
 
 # Fetch from verified auth context instead of re-parsing metadata
 def extract_token_from_context(_context: object | None = None) -> ContextToken | None:
-    """Extract token from context.
+    """Return the interceptor-verified token from the active auth context.
 
     Args:
-        context (object | None): The request context payload.
+        _context: Handler context retained in the call signature; token
+            verification uses the active authentication context.
 
     Returns:
-        ContextToken | None: Token from verified auth context, if any.
+        The verified token, or None when no auth context is active.
     """
     from contextunity.core.authz.context import get_auth_context
 
@@ -50,18 +51,18 @@ def validate_token_for_read(
 ) -> None:
     """Validate ContextToken for read operations.
 
-    Prefers ``VerifiedAuthContext`` from interceptor when available.
-    Falls back to provided token for backward compatibility.
+    Prefer the interceptor's ``VerifiedAuthContext`` when present. The supplied
+    token is used only when no verified auth context is active.
 
     Args:
-        unit: The ContextUnit being read.
-        token: The ContextToken to validate (legacy path).
-        context: gRPC servicer context.
-        required_permission: Specific permission to check (e.g. ``memory:read``).
-            Defaults to ``brain:read``.
+        _request: Request passed through the handler authorization interface.
+        token: Fallback token when no verified auth context is active.
+        _context: gRPC context passed through the handler authorization interface.
+        required_permission: Permission to check; defaults to ``brain:read``.
 
     Raises:
-        ContextUnityError: If token is invalid or missing required permissions.
+        ContextUnityError: If the effective token is missing or expired.
+        SecurityError: If authorization denies the required permission.
     """
     from contextunity.core.authz import authorize, get_auth_context
 
@@ -95,18 +96,18 @@ def validate_token_for_write(
 ) -> None:
     """Validate ContextToken for write operations.
 
-    Prefers ``VerifiedAuthContext`` from interceptor when available.
-    Falls back to provided token for backward compatibility.
+    Prefer the interceptor's ``VerifiedAuthContext`` when present. The supplied
+    token is used only when no verified auth context is active.
 
     Args:
-        unit: The ContextUnit being written.
-        token: The ContextToken to validate (legacy path).
-        context: gRPC servicer context.
-        required_permission: Specific permission to check (e.g. ``memory:write``).
-            Defaults to ``brain:write``.
+        _request: Request passed through the handler authorization interface.
+        token: Fallback token when no verified auth context is active.
+        _context: gRPC context passed through the handler authorization interface.
+        required_permission: Permission to check; defaults to ``brain:write``.
 
     Raises:
-        ContextUnityError: If token is invalid or missing required permissions.
+        ContextUnityError: If the effective token is missing or expired.
+        SecurityError: If authorization denies the required permission.
     """
     from contextunity.core.authz import authorize, get_auth_context
 
@@ -142,15 +143,18 @@ def validate_tenant_access(
     """Validate the token grants access to the specified tenant.
 
     Args:
-        token: The ContextToken to validate (SPOT for tenant identity).
-        tenant_id: Legacy tenant identifier from the request payload. MUST
-            be empty OR match the token's ``allowed_tenants`` — new
-            callers SHOULD omit it and let the token decide.
-        context: gRPC servicer context.
+        token: Effective caller token. A missing token is handled by the
+            caller's token-validation boundary.
+        tenant_id: Target tenant selector. An empty value leaves tenant
+            resolution to the caller.
+        _context: gRPC context passed through the handler authorization interface.
+        operation: Read or write operation; selects the ``_doc`` scope and
+            ``_system`` write rules.
+        record_kind: Record classification checked for ``_system`` writes.
 
     Raises:
-        ContextUnityError: If tenant access is denied or payload tenant_id
-            contradicts the token.
+        ConfigurationError: If the supplied tenant identifier is invalid.
+        SecurityError: If the token lacks tenant or reserved-tenant authority.
     """
 
     if not tenant_id:
@@ -238,7 +242,7 @@ def resolve_tenant_id(
 
     Args:
         token (ContextToken | None): The security token for authentication.
-        payload_tenant_id (str | None): The payload tenant id parameter (explicit).
+        payload_tenant_id (str | None): Explicit tenant selector from the RPC payload.
 
     Returns:
         str: The resolved tenant_id.
@@ -260,15 +264,17 @@ def validate_user_access(
     user_id: str | None,
     _context: grpc.ServicerContext,
 ) -> None:
-    """Validate the token grants access to the specified user_id.
+    """Reject a user selector that exceeds the token's user scope.
 
     Args:
-        token: The ContextToken to validate.
-        user_id: Target user_id from the request payload.
-        context: gRPC servicer context.
+        token: Effective caller token; missing-token rejection occurs earlier.
+        user_id: Requested user identifier. A user-bound token requires its
+            exact identifier; a token without user identity permits only
+            ``platform`` or ``anonym`` when a selector is supplied.
+        _context: gRPC context passed through the handler authorization interface.
 
     Raises:
-        grpc.RpcError: If cross-user access is attempted.
+        SecurityError: If the requested user scope exceeds token authority.
     """
     # Security is always enforced.
 

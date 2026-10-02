@@ -1,3 +1,8 @@
+---
+title: "Cell-source lifecycle"
+doc_type: architecture
+---
+
 # Cell-source lifecycle
 
 The Brain source aggregate is the only authority for source-managed Cells. A
@@ -37,6 +42,11 @@ Reference fields are materialized for current RAG reads; private detail remains
 revision-manifest evidence and is not Cell metadata.
 
 ## Revisions, CAS, and replay
+
+`SourceLifecycleUseCase` validates the normalization profile, checks operation
+replay, and applies size bounds before asking Brain storage to commit a new
+revision. `compose_source_lifecycle_use_case` binds the configured graph and
+purge policies at the service composition boundary.
 
 Persistence has exactly three aggregate authority tables:
 

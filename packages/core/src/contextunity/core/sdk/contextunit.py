@@ -28,8 +28,7 @@ class ContextUnitProtoModule(Protocol):
     """Structural contract for the generated ``contextunit_pb2`` module.
 
     Declaring the subset of the module the SDK uses lets ``to_protobuf``
-    accept the module as a fully-typed value instead of an opaque
-    ``ModuleType`` whose attributes resolve to ``Any``.
+    accept the module as a fully typed value with declared attributes.
     """
 
     TEXT: _cu_pb2.Modality.ValueType

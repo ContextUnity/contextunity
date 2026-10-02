@@ -33,7 +33,11 @@ type TerminalStatus = Literal["succeeded", "failed", "cancelled"]
 
 @runtime_checkable
 class RunRecorder(Protocol):
-    """Closed application port for one run's mutable in-memory evidence."""
+    """Bounded in-memory evidence port for one secured graph run.
+
+    Callers open and close attempt records through this port. The terminal
+    snapshot is produced once; Brain owns its durable persistence separately.
+    """
 
     def record_node_start(
         self,
@@ -151,15 +155,41 @@ class RunRecorder(Protocol):
         ...
 
     def reserve_tool_receipt(self, *, operation_id: UUID) -> None:
-        """Reserve bounded receipt capacity before the external operation starts."""
+        """Reserve receipt capacity before an external operation begins.
+
+        Args:
+            operation_id: Identity of the operation expected to produce a
+                terminal effect receipt.
+
+        Raises:
+            ValueError: If the operation is already reserved or recorded, or
+                the bounded receipt capacity is exhausted.
+            RuntimeError: If the recorder is already closed.
+        """
         ...
 
     def release_tool_receipt_reservation(self, *, operation_id: UUID) -> None:
-        """Release an unused pre-invocation receipt reservation."""
+        """Release an unused receipt reservation after setup failure.
+
+        Args:
+            operation_id: Operation whose unused reservation is discarded.
+        """
         ...
 
     def record_tool_receipt(self, receipt: ToolEffectReceipt) -> None:
-        """Record one closed adapter-owned tool-effect receipt."""
+        """Retain a closed tool-effect receipt and consume its reservation.
+
+        An identical receipt ID replay is accepted; a conflicting receipt ID
+        or idempotency key is rejected. An unreserved receipt may still be
+        accepted while bounded capacity remains.
+
+        Args:
+            receipt: Adapter-owned terminal effect evidence.
+
+        Raises:
+            ValueError: If receipt identity conflicts or capacity is exhausted.
+            RuntimeError: If the recorder is already closed.
+        """
         ...
 
     def record_contribution(
@@ -193,7 +223,28 @@ class RunRecorder(Protocol):
         provenance: tuple[str, ...] = (),
         security_flags: tuple[str, ...] = (),
     ) -> TerminalTraceSnapshot:
-        """Close exactly once, accepting only an identical duplicate."""
+        """Return one immutable terminal snapshot for this run.
+
+        A repeated close with the same terminal status and reason returns the
+        original snapshot. A different terminal outcome conflicts. Successful
+        closure requires all node, model, and tool attempts to be closed.
+
+        Args:
+            terminal_status: Closed success, failure, or cancellation status.
+            terminal_reason: Typed reason compatible with the status.
+            duration_ms: Bounded run duration in milliseconds.
+            prompt_evidence: Bounded prompt references without raw prompt text.
+            provenance: Bounded source provenance for the terminal record.
+            security_flags: Bounded security decisions carried to the record.
+
+        Returns:
+            The original or newly built terminal trace snapshot.
+
+        Raises:
+            ValueError: If the terminal outcome is invalid or conflicts with a
+                previous close.
+            RuntimeError: If success is requested with active attempts.
+        """
         ...
 
 

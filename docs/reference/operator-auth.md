@@ -1,7 +1,12 @@
+---
+title: "Operator authentication"
+doc_type: guide
+---
+
 # Operator authentication
 
-This document is the canonical contract for ContextUnity **operator credentials** —
-how local and remote CLI and Forge clients authenticate against Brain admin RPCs.
+This document describes current ContextUnity **operator credentials** — how
+local and remote CLI and Forge clients authenticate against Brain admin RPCs.
 
 ## Overview
 
@@ -123,7 +128,7 @@ contextunity local up           # ensure/reuse/renew profile, then start the sta
 
 **What `local up` does for Forge:**
 
-1. `ensure_local_auth_ready()` — reuse a valid profile or renew it on loopback Local only
+1. `ensure_local_auth_ready` — reuse a valid profile or renew it on loopback Local only
 2. CLI reads bearer from `credentials.json` (profile `local`)
 3. CLI activates Forge through its local process assembly and passes `CU_FORGE_BOOTSTRAP_BEARER` and `CU_PLATFORM_SECRET`
 4. Browser users explicitly paste an authorized bearer into `/login/`; Forge does not turn the process bearer into an HTTP session
@@ -131,9 +136,8 @@ contextunity local up           # ensure/reuse/renew profile, then start the sta
 `CU_PLATFORM_SECRET` verifies the CLI-minted local platform bearer. In Shield
 posture, `CU_PROJECT_SECRET` is propagated separately only for project bootstrap.
 
-Local readiness exists only under `contextunity local ...` and fails closed
-rather than auto-minting when the target is non-loopback or lacks
-`CU_PLATFORM_SECRET`:
+Local readiness exists under `contextunity local ...` and fails closed when the
+target is non-loopback or `CU_PLATFORM_SECRET` is absent:
 
 ```
 Local credential auto-mint requires a loopback Brain target.
@@ -219,13 +223,16 @@ Brain `_require_admin_tenant_scope`: `admin:all` + omitted RPC tenant → all te
 
 ## Security invariants
 
-1. Local `admin:all` mint is **never** a production auth path.
-2. Credentials file is operator-local state, not checked into git.
-3. Forge never reads `credentials.json`: `local up` passes an operator bearer
-   only to the Forge service process.
-4. CLI validates `brain_url` / `target` before using a stored profile remotely.
-5. TTL is explicit: 24h platform admin, 7d scoped local, Shield TTL for remote.
-6. Local posture has no ENV/YAML switch; only CLI-owned process assembly may set it.
+> [!IMPORTANT]
+> Invariant: Local `admin:all` credentials never authorize production requests, and the credentials file remains operator-local.
+>
+> Invariant: Forge receives an operator bearer from the CLI process and never reads `credentials.json` itself.
+>
+> Invariant: The CLI validates a stored profile's `brain_url` and `target` before remote use, and only CLI-owned process assembly selects local posture.
+
+Credential lifetimes remain explicit: 24 hours for local platform admin, seven
+days for local scoped profiles, and the configured Shield lifetime for remote
+sessions.
 
 ## Related docs
 

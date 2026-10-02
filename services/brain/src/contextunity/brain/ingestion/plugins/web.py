@@ -51,14 +51,13 @@ logger = get_contextunit_logger(__name__)
 
 
 def _normalize_text(s: str) -> str:
-    # Remove Unicode line/paragraph separators that break some editors/JSONL viewers.
-    """normalize text.
+    """Replace Unicode line and paragraph separators with newlines.
 
     Args:
-        s (str): The s parameter.
+        s (str): Text that may contain Unicode separators.
 
     Returns:
-        str: The resulting string value.
+        str: Text safe for line-oriented output.
     """
     return (s or "").replace("\u2028", "\n").replace("\u2029", "\n")
 
@@ -70,10 +69,10 @@ class WebPlugin(IngestionPlugin):
     @property
     @override
     def source_type(self) -> str:
-        """Source type.
+        """Return the web source type.
 
         Returns:
-            str: The resulting string value.
+            str: Always ``web``.
         """
         return "web"
 
@@ -82,11 +81,11 @@ class WebPlugin(IngestionPlugin):
         """Load web content from multiple supported formats.
 
         Args:
-            assets_path (str): The assets path parameter.
-            config (IngestionConfig | None): The configuration settings dict or object.
+            assets_path (str): Directory containing configured web sources.
+            config (IngestionConfig | None): Optional web crawl and URL settings.
 
         Returns:
-            list[RawData]: A list of list[RawData].
+            list[RawData]: Successfully loaded web source records.
         """
         source_dir = Path(assets_path)
         if not source_dir.exists():
@@ -254,10 +253,21 @@ class WebPlugin(IngestionPlugin):
         timeout_s: float,
         skip_url_substrings: list[str],
     ) -> list[str]:
-        """Bounded crawl starting from a seed URL, returning a list of page URLs.
+        """Crawl allowed links from a seed under page and depth limits.
+
+        Args:
+            seed_url: Initial page URL.
+            user_agent: User-Agent for page requests.
+            max_pages: Maximum visited pages to return.
+            max_depth: Maximum link depth from the seed.
+            include_subdomains: Whether subdomains of the seed host are allowed.
+            concurrency: Maximum concurrent fetches.
+            timeout_s: Per-request timeout in seconds.
+            skip_url_substrings: URL substrings excluded from the crawl.
 
         Returns:
-            list[str]: A list of list[str].
+            list[str]: Successful final URLs in batch completion order; a
+                hostless seed is returned directly.
         """
         seed = self._normalize_url(seed_url)
         if not seed:
@@ -269,13 +279,13 @@ class WebPlugin(IngestionPlugin):
             return [seed]
 
         def host_allowed(url: str) -> bool:
-            """Host allowed.
+            """Check whether a URL stays on the seed host or allowed subdomain.
 
             Args:
                 url (str): The remote endpoint URL.
 
             Returns:
-                bool: True if the operation was successful, False otherwise.
+                bool: Whether the URL host meets the crawl restriction.
             """
             h = urlparse(url).netloc.lower()
             if not h:
@@ -369,7 +379,7 @@ class WebPlugin(IngestionPlugin):
             url (str): The remote endpoint URL.
 
         Returns:
-            str: The resulting string value.
+            str: Normalized URL without its fragment, or empty for blank input.
         """
         url = (url or "").strip()
         if not url:
@@ -405,13 +415,14 @@ class WebPlugin(IngestionPlugin):
 
     @staticmethod
     def _should_skip_url(url: str, *, skip_url_substrings: list[str]) -> bool:
-        """should skip url.
+        """Skip configured URL substrings and common non-HTML asset suffixes.
 
         Args:
-            url (str): The remote endpoint URL.
+            url: Candidate URL; substring checks are case-insensitive.
+            skip_url_substrings: Configured substrings that exclude a URL.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            True when the URL is excluded from crawling.
         """
         path = urlparse(url).path.lower()
         url_l = url.lower()
@@ -440,13 +451,14 @@ class WebPlugin(IngestionPlugin):
 
     @staticmethod
     def _extract_links(html: str, *, base_url: str) -> list[str]:
-        """extract links.
+        """Resolve anchors while skipping mail, telephone, and script links.
 
         Args:
-            html (str): The html parameter.
+            html: HTML document containing anchors.
+            base_url: Base used to resolve relative links.
 
         Returns:
-            list[str]: A list of list[str].
+            Resolved links, or an empty list if parsing fails.
         """
         try:
             soup = bs4_parse(html)
@@ -470,7 +482,7 @@ class WebPlugin(IngestionPlugin):
             web_config: The typed web configuration.
 
         Returns:
-            str: The resulting string value.
+            str: Configured user agent, or the default ingestion bot agent.
         """
         ua = web_config.user_agent.strip()
         if ua:
@@ -480,16 +492,19 @@ class WebPlugin(IngestionPlugin):
 
     @staticmethod
     def _download_html(url: str, *, user_agent: str, timeout_s: float = 20.0) -> tuple[str, str]:
-        """Download HTML and return (html_content, final_url_after_redirects).
+        """Fetch UTF-8 HTML through the safe URL client.
 
         Args:
-            url (str): The remote endpoint URL.
+            url: Requested HTTP or HTTPS URL.
+            user_agent: Value sent in the User-Agent header.
+            timeout_s: Bound for the safe URL fetch.
 
         Returns:
-            tuple[str, str]: An instance of tuple[str, str].
+            Decoded HTML and normalized requested URL.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            BrainValidationError: If the scheme is unsupported or the response
+                is not valid UTF-8.
         """
         # Validate URL scheme for security - only allow HTTP/HTTPS
         parsed_url = urlparse(url)
@@ -513,14 +528,14 @@ class WebPlugin(IngestionPlugin):
 
     @staticmethod
     def _extract_basic_metadata(html: str, url: str) -> tuple[str, str]:
-        """extract basic metadata.
+        """Read HTML title and description, falling back to the URL path.
 
         Args:
-            html (str): The html parameter.
+            html (str): HTML document to parse.
             url (str): The remote endpoint URL.
 
         Returns:
-            tuple[str, str]: An instance of tuple[str, str].
+            tuple[str, str]: Page title and description, which may be empty.
         """
         try:
             soup = bs4_parse(html)
@@ -538,13 +553,16 @@ class WebPlugin(IngestionPlugin):
     def _fetch_web_content(
         self, url: str, *, user_agent: str, timeout_s: float
     ) -> tuple[str, str, str, str]:
-        """Fetch and clean web content, always sending a User-Agent.
+        """Fetch and clean web content, returning empty fields on failure.
 
         Args:
-            url (str): The remote endpoint URL.
+            url: Requested web page URL.
+            user_agent: Value sent in the User-Agent header.
+            timeout_s: Bound for the safe URL fetch.
 
         Returns:
-            tuple[str, str, str, str]: An instance of tuple[str, str, str, str].
+            Cleaned content, title, summary, and normalized requested URL.
+            Failed downloads return empty text fields and the original URL.
         """
         try:
             html, final_url = self._download_html(url, user_agent=user_agent, timeout_s=timeout_s)
@@ -596,14 +614,15 @@ class WebPlugin(IngestionPlugin):
         """Transform web data using standard text splitting with taxonomy keywords.
 
         Args:
-            data (list[RawData]): The raw data dictionary or object.
-            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): The enrichment func parameter.
-            taxonomy_path (Path | None): The taxonomy path parameter.
-            config (IngestionConfig | None): The configuration settings dict or object.
-            core_cfg (BrainConfig | None): The core cfg parameter.
+            data (list[RawData]): Loaded web page records.
+            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): Taxonomy enrichment callback.
+            taxonomy_path (Path | None): Required taxonomy file for keyword matching.
+            config (IngestionConfig | None): Passed to record creation for compatibility.
+            core_cfg (BrainConfig | None): Brain settings for missing long-text summaries.
+            kwargs: Extra options supplied through the common plugin interface.
 
         Returns:
-            list[ShadowRecord]: A list of list[ShadowRecord].
+            list[ShadowRecord]: Enriched records for paragraph groups.
         """
         shadow_records: list[ShadowRecord] = []
 
@@ -675,16 +694,19 @@ class WebPlugin(IngestionPlugin):
         """Create a ShadowRecord for a web content chunk.
 
         Args:
-            chunk (str): The chunk parameter.
+            chunk (str): Grouped paragraph text.
             url (str): The remote endpoint URL.
-            title (str): The title parameter.
-            base_summary (str): The base summary parameter.
-            initial_keywords (list[str]): The initial keywords parameter.
-            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): The enrichment func parameter.
-            taxonomy (StructData | None): The taxonomy parameter.
+            title (str): Source page title.
+            base_summary (str): Source description, when provided.
+            initial_keywords (list[str]): Existing source keywords.
+            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): Taxonomy enrichment callback.
+            taxonomy (StructData | None): Loaded taxonomy for direct keyword matches.
+            config: Ingestion settings supplied by the plugin interface.
+            core_cfg: Optional Brain configuration required if a missing
+                summary must be generated for a long chunk.
 
         Returns:
-            ShadowRecord: An instance of ShadowRecord.
+            ShadowRecord: Enriched input with page title, URL, summary, and quote.
         """
         _ = config
 
@@ -744,12 +766,12 @@ class WebPlugin(IngestionPlugin):
         """Identify top taxonomy keywords from content.
 
         Args:
-            content (str): The content parameter.
-            taxonomy (StructData | None): The taxonomy parameter.
-            max_keywords (int): The max keywords parameter.
+            content (str): Chunk text to scan, case insensitively.
+            taxonomy (StructData | None): Mapping containing ``all_keywords``.
+            max_keywords (int): Maximum number of matching terms to return.
 
         Returns:
-            list[str]: A list of list[str].
+            list[str]: Matching terms ordered by substring frequency.
         """
         if not taxonomy:
             return []
@@ -781,17 +803,19 @@ class WebPlugin(IngestionPlugin):
         *,
         core_cfg: BrainConfig | None,
     ) -> str:
-        """Generate taxonomy-aligned summary using LLM.
+        """Generate a short taxonomy-aligned summary for long content.
 
         Args:
-            content (str): The content parameter.
-            taxonomy (StructData | None): The taxonomy parameter.
+            content: Source text; fewer than 200 characters yields no summary.
+            taxonomy: Optional categories included in the summary prompt.
+            core_cfg: Brain model configuration required for long content.
 
         Returns:
-            str: The resulting string value.
+            Generated summary, or empty text when generation fails.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ConfigurationError: If long content needs a summary and no Brain
+                configuration was supplied.
         """
         if len(content) < 200:
             return ""

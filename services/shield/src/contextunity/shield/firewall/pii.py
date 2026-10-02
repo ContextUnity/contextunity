@@ -1,7 +1,4 @@
-"""PII detection validator — detect PII in prompts before LLM processing.
-Unlike contextunity.router's cortex/shadower (which masks/replaces PII), this validator
-DETECTS PII and produces a block/allow decision. It answers the question:
-"Should this request be allowed to proceed?"
+"""Detect PII in prompts before LLM processing and return a block/allow decision.
 Two strategies:
 1. Pattern-based: fast regex matching (~0.1ms)
 2. Presidio-based: ML entity recognition (requires presidio, ~5ms)
@@ -40,13 +37,15 @@ class _PresidioAnalyzerLike(Protocol):
     """Represent and manage Presidio Analyzer Like logic within the system."""
 
     def analyze(self, text: str, *, language: str, score_threshold: float) -> list[_PresidioResultLike]:
-        """Analyze.
+        """Return recognized PII entities above the score threshold.
 
         Args:
-            text (str): The text parameter.
+            text: Input to inspect for PII.
+            language: Language code passed to the analyzer.
+            score_threshold: Minimum entity confidence to include.
 
         Returns:
-            list[_PresidioResultLike]: A list of list[_PresidioResultLike].
+            Recognized entity types with their confidence scores.
         """
         ...
 
@@ -64,13 +63,14 @@ class _PIIDetection(TypedDict):
 
 
 def load_pii_rules(yaml_path: str | Path | None = None) -> list[tuple[re.Pattern[str], str, Severity]]:
-    """Load PII patterns from a YAML file.
+    """Compile configured PII regexes from a YAML rules file.
 
     Args:
-        yaml_path (str | Path | None): The yaml path parameter.
+        yaml_path: Optional rules file; defaults to the bundled ``rules/pii.yaml``.
 
     Returns:
-        list[tuple[re.Pattern[str], str, Severity]]: A list of list[tuple[re.Pattern[str], str, Severity]].
+        Successfully compiled ``(pattern, name, severity)`` entries. Invalid
+        files or read errors return an empty or partially compiled list.
     """
     if not yaml_path:
         yaml_path = Path(__file__).parent / "rules" / "pii.yaml"
@@ -115,13 +115,13 @@ _COMPILED_PII = load_pii_rules()
 
 
 class PIIValidator:
-    """Detect PII in user input.
+    """Detect PII in user input and optionally block it.
 
-    This is a firewall validator that blocks requests containing PII.
+    Blocking depends on ``block_on_detection`` and severity filters.
     For PII masking (replacement), use contextunity.router.cortex.shadower.
 
     Args:
-        strategy: Detection strategy — "pattern" (fast) or "presidio" (ML).
+        strategy: Detection strategy: ``pattern``, ``presidio``, or ``both``.
         language: Language for Presidio analysis.
         block_on_detection: If True, detection means block (passed=False).
         min_severity: Minimum severity to trigger detection.
@@ -151,7 +151,18 @@ class PIIValidator:
         entity_allowlist: set[str] | None = None,
         rules_path: str | Path | None = None,
     ) -> None:
-        """Initialize a new instance of PIIValidator."""
+        """Configure regex and optional Presidio PII checks.
+
+        Args:
+            strategy: ``pattern``, ``presidio``, or ``both``; missing Presidio
+                falls back to pattern-only mode.
+            language: Language passed to Presidio analysis.
+            block_on_detection: Whether qualifying PII produces a block.
+            min_severity: Lowest severity that counts as a detection.
+            entity_denylist: Optional set of PII entity types to consider.
+            entity_allowlist: Entity types excluded from blocking.
+            rules_path: Optional custom YAML rules file.
+        """
         self._strategy = strategy
         self._language = language
         self._block = block_on_detection
@@ -257,10 +268,10 @@ class PIIValidator:
         """Fast regex-based PII detection.
 
         Args:
-            text (str): The text parameter.
+            text: Input scanned with compiled regex rules.
 
         Returns:
-            list[_PIIDetection]: A list of list[_PIIDetection].
+            One finding per matching pattern, including match count.
         """
         results: list[_PIIDetection] = []
         for pattern, entity_name, severity in self._compiled_pii:
@@ -280,10 +291,10 @@ class PIIValidator:
         """ML-based PII detection via Presidio.
 
         Args:
-            text (str): The text parameter.
+            text: Input passed to the optional Presidio analyzer.
 
         Returns:
-            list[_PIIDetection]: A list of list[_PIIDetection].
+            Presidio findings, or an empty list when no analyzer is available.
         """
         if not self._presidio:
             return []

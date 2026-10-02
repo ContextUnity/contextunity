@@ -2,7 +2,7 @@
 
 ``VerifiedAuthContext`` is created by the service interceptor after cryptographic
 token verification. All downstream handlers and authorization decisions consume
-this object instead of re-parsing raw metadata.
+this verified context.
 
 Usage::
 

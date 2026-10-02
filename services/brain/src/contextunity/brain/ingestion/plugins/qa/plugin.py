@@ -65,25 +65,25 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
     @property
     @override
     def source_type(self) -> str:
-        """Source type.
+        """Return the QA source type.
 
         Returns:
-            str: The resulting string value.
+            str: Always ``qa``.
         """
         return "qa"
 
     @property
     @override
     def default_source_dir(self) -> str:
-        """Default source dir.
+        """Return the default QA assets subdirectory.
 
         Returns:
-            str: The resulting string value.
+            str: Always ``qa``.
         """
         return "qa"
 
     def __init__(self) -> None:
-        """Initialize a new instance of QAPlugin."""
+        """Initialize configuration and transformer state."""
         super().__init__()
         self._core_cfg: BrainConfig | None = None
         self._transformer: QATransformer | None = None
@@ -92,18 +92,18 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Configure the core cfg settings.
 
         Args:
-            core_cfg (BrainConfig): The core cfg parameter.
+            core_cfg (BrainConfig): Brain settings for model requests.
         """
         self._core_cfg = core_cfg
 
     def _require_core_cfg(self) -> BrainConfig:
-        """require core cfg.
+        """Return the configured Brain settings or reject an unset plugin.
 
         Returns:
-            BrainConfig: An instance of BrainConfig.
+            BrainConfig: Settings previously assigned to this plugin.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ConfigurationError: If no Brain configuration has been assigned.
         """
         if self._core_cfg is None:
             raise ConfigurationError(
@@ -115,7 +115,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Lazy initialization of transformer.
 
         Returns:
-            QATransformer: An instance of QATransformer.
+            QATransformer: Cached transformer, created on first access.
         """
         if self._transformer is None:
             from .transformer import QATransformer
@@ -128,10 +128,10 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Load Q&A transcripts from text files.
 
         Args:
-            assets_path (str): The assets path parameter.
+            assets_path (str): Assets root containing a ``qa`` or ``q&a`` directory.
 
         Returns:
-            list[RawData]: A list of list[RawData].
+            list[RawData]: Nonempty transcript files with filename-derived titles.
         """
         # Resolve directory with q&a fallback (supports both "qa" and "q&a" directory names)
         if not (source_dir := self._resolve_source_dir(assets_path, alternatives=("q&a",))):
@@ -205,7 +205,7 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             path (Path): The filesystem path.
 
         Returns:
-            str: The resulting string value.
+            str: Filename stem with separators and transcript suffixes removed.
         """
         title = re.sub(r"[_\-]+", " ", path.stem)
         title = re.sub(r"\s*transcript\s*[\d\s]*", "", title, flags=re.IGNORECASE)
@@ -226,14 +226,18 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Transform conversational transcripts into Q&A chunks.
 
         Args:
-            data (list[RawData]): The raw data dictionary or object.
-            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): The enrichment func parameter.
-            taxonomy_path (Path | None): The taxonomy path parameter.
-            config (IngestionConfig | None): The configuration settings dict or object.
-            core_cfg (BrainConfig | None): The core cfg parameter.
+            data (list[RawData]): Loaded transcript records.
+            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): Taxonomy enrichment callback.
+            taxonomy_path (Path | None): Optional taxonomy file for topic categories.
+            config (IngestionConfig | None): QA validation and speaker settings.
+            core_cfg (BrainConfig | None): Required Brain settings for model calls.
+            kwargs: Extra options supplied through the common plugin interface.
 
         Returns:
-            list[ShadowRecord]: A list of list[ShadowRecord].
+            list[ShadowRecord]: Generated QA records from the transcripts.
+
+        Raises:
+            ConfigurationError: If Brain configuration is not supplied.
         """
         _ = kwargs
         self._core_cfg = core_cfg
@@ -338,10 +342,10 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Extract category names from taxonomy for prompt.
 
         Args:
-            taxonomy (StructData): The taxonomy parameter.
+            taxonomy (StructData): Taxonomy mapping with a ``categories`` dictionary.
 
         Returns:
-            list[str]: A list of list[str].
+            list[str]: Display names derived from category keys.
         """
         categories = taxonomy.get("categories", {})
         if not isinstance(categories, dict):
@@ -400,14 +404,19 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Create a ShadowRecord from a chunk with analysis.
 
         Args:
-            chunk (JsonDict): The chunk parameter.
-            analysis (dict[str, str]): The analysis parameter.
-            session_title (str): The session title parameter.
+            chunk (JsonDict): Grouped interactions and combined transcript text.
+            analysis (dict[str, str]): Topic and speaker analysis for the chunk.
+            session_title (str): Display title for the source session.
             enrichment_func: The typed taxonomy enrichment callback.
-            _persona_name (str): The persona name parameter.
+            _persona_name (str): Persona label retained for compatibility.
+            session_host: Host identity used when synthesizing a fallback
+                question for a non-host answer speaker.
+            initial_keywords: Optional source metadata normalized to strings
+                before taxonomy enrichment.
+            config: Optional QA validation and speaker-correction settings.
 
         Returns:
-            ShadowRecord | None: An instance of ShadowRecord | None.
+            ShadowRecord | None: Enriched QA record, or none if validation rejects it.
         """
         combined_text = as_str(chunk.get("combined_text"))
         topic = as_str(analysis.get("topic"), default="Discussion")
@@ -422,13 +431,13 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
             corrections.update(config.qa.corrections)
 
         def apply_corrections(name: str) -> str:
-            """Apply corrections to speaker name.
+            """Replace configured name variants and strip whitespace.
 
             Args:
                 name (str): The name of the entity.
 
             Returns:
-                str: The resulting string value.
+                str: Corrected speaker name.
             """
             for wrong, correct in corrections.items():
                 if wrong.casefold() in name.casefold():
@@ -691,10 +700,10 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Check if text looks like a speaker name (e.g., 'Speaker A').
 
         Args:
-            text (str): The text parameter.
+            text (str): Candidate name with surrounding whitespace ignored.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            bool: Whether it matches two or three capitalized name words.
         """
         # Pattern: FirstName LastName (2-3 words, capitalized)
         pattern = r"^[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2}$"
@@ -704,10 +713,10 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Split content by speaker changes using LLM.
 
         Args:
-            content (str): The content parameter.
+            content (str): Transcript to split into model request chunks.
 
         Returns:
-            list[dict[str, str]]: A list of list[dict[str, str]].
+            list[dict[str, str]]: Parsed speaker turns, or empty on failure.
         """
         try:
             # Process in chunks if content is very long (to avoid token limits)
@@ -742,11 +751,11 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Process a single chunk of content for speaker detection.
 
         Args:
-            content (str): The content parameter.
-            is_full (bool): The is full parameter.
+            content (str): Transcript portion, truncated to 80000 characters.
+            is_full (bool): Whether this portion starts the transcript; used for logging.
 
         Returns:
-            list[dict[str, str]]: A list of list[dict[str, str]].
+            list[dict[str, str]]: TSV speaker turns with over ten text characters.
         """
         # Truncate to avoid token limits while preserving context
         truncated = content[:80000] if len(content) > 80000 else content
@@ -796,12 +805,12 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Group consecutive speaker interactions into logical chunks.
 
         Args:
-            interactions (list[dict[str, str]]): The interactions parameter.
-            min_chars (int): The min chars parameter.
-            max_chars (int): The max chars parameter.
+            interactions (list[dict[str, str]]): Parsed speaker turns in order.
+            min_chars (int): Minimum group size before a size-triggered flush.
+            max_chars (int): Target upper size when grouping turns.
 
         Returns:
-            list[JsonDict]: A list of list[JsonDict].
+            list[JsonDict]: Grouped transcript text and source interactions.
         """
         if not interactions:
             return []
@@ -897,10 +906,10 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Combine interactions into clean transcript format.
 
         Args:
-            interactions (list[dict[str, str]]): The interactions parameter.
+            interactions (list[dict[str, str]]): Speaker turns to concatenate.
 
         Returns:
-            str: The resulting string value.
+            str: ``Speaker: text`` blocks separated by blank lines.
         """
         parts: list[str] = []
         for inter in interactions:
@@ -920,11 +929,11 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Batch LLM processing to identify topic, primary speaker, and category for each chunk.
 
         Args:
-            chunks (list[JsonDict]): The chunks parameter.
-            taxonomy_categories (list[str] | None): The taxonomy categories parameter.
+            chunks (list[JsonDict]): Grouped conversation text to analyze.
+            taxonomy_categories (list[str] | None): Optional categories in the prompt.
 
         Returns:
-            dict[int, dict[str, str]]: A dictionary containing the results.
+            dict[int, dict[str, str]]: Per-chunk topic, speaker, and category data.
         """
         if not chunks:
             return {}
@@ -1008,10 +1017,10 @@ class QAPlugin(IngestionPlugin, FileLoaderMixin):
         """Fallback analysis when LLM fails - extract topic from first sentence.
 
         Args:
-            chunks (list[JsonDict]): The chunks parameter.
+            chunks (list[JsonDict]): Grouped conversation text to analyze.
 
         Returns:
-            dict[int, dict[str, str]]: A dictionary containing the results.
+            dict[int, dict[str, str]]: Topic from the first sentence and source speaker.
         """
         analyses: dict[int, dict[str, str]] = {}
         for i, chunk in enumerate(chunks):

@@ -80,10 +80,10 @@ class RAGCheckResult:
 
     @property
     def severity(self) -> Severity:
-        """Severity.
+        """Return the highest severity among flagged RAG findings.
 
         Returns:
-            Severity: An instance of Severity.
+            Highest finding severity, or ``Severity.LOW`` without flags.
         """
         if not self.flags:
             return Severity.LOW
@@ -91,10 +91,6 @@ class RAGCheckResult:
 
 
 class RAGContextValidator:
-    _check_injection: bool
-    _check_rag_specific: bool
-    _max_chunk_length: int
-    _injection_validator: InjectionValidator | None
     """Validate RAG-retrieved context chunks for security threats.
 
     Scans retrieved documents for injected instructions, hidden content,
@@ -104,8 +100,12 @@ class RAGContextValidator:
         check_injection: Run prompt injection patterns on context.
         check_rag_specific: Run RAG-specific poisoning patterns.
         max_chunk_length: Maximum chunk length (anomalously long = suspicious).
-        entropy_threshold: Minimum entropy ratio for suspicion.
     """
+
+    _check_injection: bool
+    _check_rag_specific: bool
+    _max_chunk_length: int
+    _injection_validator: InjectionValidator | None
 
     def __init__(
         self,
@@ -114,7 +114,13 @@ class RAGContextValidator:
         check_rag_specific: bool = True,
         max_chunk_length: int = 10_000,
     ) -> None:
-        """Initialize a new instance of RAGContextValidator."""
+        """Configure which checks run for each retrieved chunk.
+
+        Args:
+            check_injection: Enable prompt injection checks.
+            check_rag_specific: Enable RAG poisoning checks.
+            max_chunk_length: Flag chunks longer than this many characters.
+        """
         self._check_injection = check_injection
         self._check_rag_specific = check_rag_specific
         self._max_chunk_length = max_chunk_length

@@ -68,7 +68,7 @@ src/contextunity/router/
 
 ## Graph Compiler
 
-ContextRouter uses a **template-driven graph architecture**. Instead of writing imperative Python wiring for each pipeline, you describe the topology in YAML:
+ContextRouter uses a **template-driven graph architecture**. You describe each pipeline topology in YAML:
 
 ```yaml
 # cortex/templates/gardener.yaml
@@ -216,43 +216,9 @@ graph:
         model: rlm/gpt-5.6-luna               # RLM wraps Luna with REPL
 ```
 
-### RLM (Recursive Language Models)
+### Recursive Language Models
 
-RLM is a **task-agnostic** inference paradigm that wraps any base LLM with a Python REPL environment. Instead of cramming 50k items into a context window, RLM stores data as Python variables and lets the model programmatically examine, filter, and recursively call itself.
-
-The `rlm/` model prefix activates the wrapper: `rlm/gpt-5.6-luna`, `rlm/claude-sonnet`, `rlm/gemini-2.5-flash`.
-
-**How Commerce uses RLM for product matching:**
-
-```python
-# Inside commerce matcher node — resolve the model and invoke through Router's gateway
-from contextunity.router.modules.models.runtime_gateway import (
-    create_runtime_model_invocation_gateway,
-)
-
-model = model_registry.create_llm(
-    "rlm/gpt-5.6-luna",
-    config=config,
-    environment="docker",
-    custom_tools={
-        "supplier_products": supplier_list,  # 50k items as Python variables
-        "site_products": site_list,          # 10k items — NOT in prompt
-    },
-)
-
-result = (
-    await create_runtime_model_invocation_gateway().generate(
-        model,
-        ModelRequest(
-            system="You are a product matching expert...",
-            parts=[TextPart(text=matching_prompt)],
-            max_output_tokens=50000,
-        ),
-    )
-).response
-```
-
-The same capability is available as a platform tool (`router_rlm_process`) in YAML templates — no Python required.
+RLM wraps a base LLM with a Python REPL for recursive work over large inputs. Router callers can use `rlm/` models or the `router_rlm_process` platform tool. Commerce product matching uses its registered `commerce_jev_matcher` graph for typed, closed-option classification.
 
 ---
 
@@ -279,8 +245,16 @@ The same capability is available as a platform tool (`router_rlm_process`) in YA
 | `REDIS_URL` | — | Service discovery and persistence |
 | `CU_ROUTER_DEFAULT_LLM` | `openai/gpt-5.6-luna` | Baseline LLM |
 | `CU_ROUTER_FALLBACK_LLMS` | — | Comma-separated global fallback chain |
+| `JEV_API_KEY` | — | Credential for the pinned System One classification model |
+| `CU_ROUTER_JEV_ENABLED` | `false` | Enable paid System One calls after process and GraphRun admission |
+| `CU_ROUTER_JEV_MAX_CONCURRENT_REQUESTS` | `1` | Process-local concurrent request ceiling (maximum `4`) |
+| `CU_ROUTER_JEV_MAX_PROCESS_SPEND_MICROS` | `0` | Process-lifetime worst-case reservation ceiling in microdollars |
 | `CU_BRAIN_GRPC_URL` | — | Override for Brain host |
 | `CU_SHIELD_GRPC_URL` | — | Override for Shield host |
+
+System One admission supports the pinned `jev-1.13.0` model and makes one provider attempt per paid reservation. Router reserves the maximum documented request quote of 2,688 microdollars against the configured process ceiling and the active GraphRun budget before sending HTTPS. The per-process ceiling resets when that Router process restarts. An unknown provider outcome retains its reservation; concurrency releases when the request exits. GraphRun accounting records the provider-reported input-token charge through the normal model invocation recorder. Enablement requires a nonzero process ceiling and an active GraphRun with remaining cost budget. Router denies aliases and unpriced model versions. TypeSafe documents the model price on its [model page](https://docs.typesafe.ai/models) and the request token ceiling in its [API reference](https://docs.typesafe.ai/api).
+
+The Commerce `commerce_jev_matcher` graph binds its C1 verifier to `node:classify`. Keep Router runtime evidence enabled (the default), set `CU_ROUTER_TASK_DAG_LIFECYCLE_V1=true` and `CU_ROUTER_VERDICT_MID_EXEC_ENABLED=true`, set a bounded `CU_ROUTER_VERDICT_MAX_COST_MICROS`, and set `CU_BRAIN_UDB_ENABLED=true` so Censor evidence reads are available. The caller token needs `router:execute`, `memory:read`, and `trace:read`; execution evidence also needs `trace:write`. The classification node uses `privacy:anonymize`, `privacy:check_pii`, and `privacy:deanonymize` scopes. Secure nodes retain the Brain read scopes only while a Censor is active, and capability attenuation denies a caller that lacks them before the paid node executes.
 
 ---
 

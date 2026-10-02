@@ -12,27 +12,25 @@ logger = get_contextunit_logger(__name__)
 
 
 class BookAnalyzer:
-    """Handles batch analysis and chunking of book content."""
+    """Extract simple themes and topics and estimate book reading time."""
 
     def __init__(self, core_cfg: BrainConfig) -> None:
-        """Initialize a new instance of BookAnalyzer.
+        """Store the Brain configuration for this analyzer.
 
         Args:
-            core_cfg (BrainConfig): The core cfg parameter.
+            core_cfg (BrainConfig): Brain configuration retained on the instance.
         """
         self.core_cfg: BrainConfig = core_cfg
 
     def analyze_batch(self, chunks: list[str]) -> list[JsonDict]:
-        """Analyze book chunks in batch for themes and topics.
+        """Apply keyword and sentence heuristics to each chunk.
 
         Args:
-            chunks (list[str]): The chunks parameter.
+            chunks (list[str]): Book text chunks in output order.
 
         Returns:
-            list[JsonDict]: A list of list[JsonDict].
+            list[JsonDict]: Per-chunk content, themes, topics, and neutral sentiment.
         """
-        # This would use LLM to analyze book content
-        # For now, return basic analysis
         analyses: list[JsonDict] = []
 
         for i, chunk in enumerate(chunks):
@@ -41,20 +39,20 @@ class BookAnalyzer:
                 "content": chunk,
                 "themes": str_list_as_json(self._extract_themes_basic(chunk)),
                 "topics": str_list_as_json(self._extract_topics_basic(chunk)),
-                "sentiment": "neutral",  # placeholder
+                "sentiment": "neutral",
             }
             analyses.append(analysis)
 
         return analyses
 
     def _extract_themes_basic(self, text: str) -> list[str]:
-        """Basic theme extraction (can be enhanced with LLM).
+        """Match fixed keyword groups and return up to three themes.
 
         Args:
-            text (str): The text parameter.
+            text (str): Text to scan, case insensitively.
 
         Returns:
-            list[str]: A list of list[str].
+            list[str]: Matched theme names in keyword-group order.
         """
         # Simple keyword-based theme detection
         themes: list[str] = []
@@ -75,13 +73,13 @@ class BookAnalyzer:
         return themes[:3]  # Limit to top 3 themes
 
     def _extract_topics_basic(self, text: str) -> list[str]:
-        """Basic topic extraction.
+        """Use the first four words of qualifying early sentences as topics.
 
         Args:
-            text (str): The text parameter.
+            text (str): Text whose first five period-separated sentences are scanned.
 
         Returns:
-            list[str]: A list of list[str].
+            list[str]: Up to three topic phrases from sentences over 20 characters.
         """
         # Simple sentence start analysis
         topics: list[str] = []
@@ -98,30 +96,28 @@ class BookAnalyzer:
         return topics[:3]
 
     def chunk_by_chapters(self, content: str, chapters: list[JsonDict]) -> list[JsonDict]:
-        """Split content by chapter boundaries.
+        """Build one whole-book chunk starting at page one.
 
         Args:
-            content (str): The content parameter.
-            chapters (list[JsonDict]): The chapters parameter.
+            content (str): Full book text.
+            chapters (list[JsonDict]): Extracted chapter metadata supplied by the caller.
 
         Returns:
-            list[JsonDict]: A list of list[JsonDict].
+            list[JsonDict]: One ``Full Book`` chunk starting at page one.
         """
         if not chapters:
             return [{"content": content, "chapter": "Full Book", "start_page": 1}]
 
-        # This would require more sophisticated text splitting
-        # For now, return single chunk
         return [{"content": content, "chapter": "Full Book", "start_page": 1}]
 
     def estimate_reading_time(self, text: str) -> int:
-        """Estimate reading time in minutes.
+        """Estimate whole minutes at 225 words per minute, with a minimum of one.
 
         Args:
-            text (str): The text parameter.
+            text (str): Book text to count by whitespace-separated words.
 
         Returns:
-            int: The resulting integer value.
+            int: Truncated reading time in minutes, at least one.
         """
         words = len(text.split())
         # Average reading speed: 200-250 words per minute

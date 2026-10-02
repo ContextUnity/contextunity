@@ -220,9 +220,8 @@ class InvocationAttempt(BaseModel):
 class SafeModelTelemetryRecord(BaseModel):
     """Closed, raw-content-free outcome handed to product and exporter adapters.
 
-    Provider identity comes from the selected Router model, never from a
-    provider response. Persisted labels are bounded identifiers rather than
-    arbitrary text.
+    Provider identity comes from the selected Router model. Persisted labels
+    are bounded identifiers.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")

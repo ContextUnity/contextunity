@@ -9,6 +9,7 @@ Use ``contextunity.core.sdk.payload.get_*`` when reading keyed fields from
 from __future__ import annotations
 
 from collections.abc import Awaitable
+from functools import cache
 from typing import TypeGuard
 
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict, is_object_list
@@ -33,12 +34,19 @@ __all__ = [
 ]
 
 
+@cache
+def _object_adapter() -> object:
+    from pydantic import TypeAdapter
+
+    return TypeAdapter(object)
+
+
 async def await_object(value: object) -> object:
     """Await when *value* is awaitable; otherwise return it unchanged."""
     if isinstance(value, Awaitable):
-        from pydantic import TypeAdapter
-
-        return TypeAdapter(object).validate_python(await value)
+        adapter = _object_adapter()
+        validate = getattr(adapter, "validate_python")
+        return validate(await value)
     return value
 
 
@@ -48,9 +56,9 @@ def is_heterogeneous_tuple(value: object) -> TypeGuard[tuple[object, ...]]:
 
 def object_attr(obj: object, name: str) -> object:
     """Read an attribute without propagating ``getattr``'s ``Any``."""
-    from pydantic import TypeAdapter
-
-    bound: object = TypeAdapter(object).validate_python(getattr(obj, name))
+    adapter = _object_adapter()
+    validate = getattr(adapter, "validate_python")
+    bound: object = validate(getattr(obj, name))
     return bound
 
 
@@ -74,9 +82,9 @@ def tuple_item_at(value: object, index: int, *, default: object = "") -> object:
     if not is_heterogeneous_tuple(value):
         return default
     try:
-        from pydantic import TypeAdapter
-
-        return TypeAdapter(object).validate_python(value[index])
+        adapter = _object_adapter()
+        validate = getattr(adapter, "validate_python")
+        return validate(value[index])
     except IndexError:
         return default
 

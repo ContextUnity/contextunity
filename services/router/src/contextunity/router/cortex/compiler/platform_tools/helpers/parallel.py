@@ -1,8 +1,7 @@
 """Parallel LLM execution helpers for platform tools.
 
 Generic ``asyncio.gather``-based runner for concurrent LLM sub-calls.
-Used by ``sql_visualizer`` and available for future ``mode: "parallel"``
-implementations.
+Used by ``sql_visualizer``.
 """
 
 from __future__ import annotations
@@ -118,6 +117,9 @@ async def run_parallel_llm_calls(
         tasks: ``{name: (system_prompt, prompt_version)}`` mapping.
         data_context: Shared user context passed as HumanMessage.
         config: LangChain RunnableConfig for callbacks.
+        invoke_model_fn: Model invocation callback for each parallel task.
+        state: Optional graph state forwarded to that callback.
+        node_name: Optional node identity forwarded to that callback.
 
     Returns:
         ``{name: (parsed_components, usage)}`` for each successful call.

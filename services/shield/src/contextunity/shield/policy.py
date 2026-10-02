@@ -1,9 +1,10 @@
-"""Declarative policy engine for authorization decisions.
-Evaluates ordered rules against request context to produce
-allow/deny decisions with full audit trails.
-Works on top of ContextToken — adds context-aware conditions
-(time, resource, tenant, rate limits) beyond simple has_permission().
-Usage:
+"""Evaluate ordered token and request-context conditions for allow/deny decisions.
+
+The engine evaluates permission, tenant, operation, local-time, and context
+conditions in policy order, returning decision metadata.
+
+Example::
+
     engine = PolicyEngine([
         Policy(name="admin-all", effect="allow",
                conditions=[PermissionCondition("admin:*")]),
@@ -42,14 +43,15 @@ class PermissionCondition:
     permission: str
 
     def evaluate(self, token: ContextToken, _context: ContextValues) -> bool:
-        """Evaluate.
+        """Match the required permission against the token.
 
         Args:
-            token (ContextToken): The security token for authentication.
-            _context (ContextValues): The request context payload.
+            token: Caller token whose permissions are checked.
+            _context: Request context supplied to the condition interface.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` when a literal permission is granted, or a ``:*`` rule
+            matches the prefix of any token permission.
         """
         if self.permission.endswith(":*"):
             prefix = self.permission[:-1]  # "admin:" from "admin:*"
@@ -62,21 +64,25 @@ class TenantCondition:
     """Match if token can access the specified tenant.
 
     tenant can be:
-    - A literal tenant ID: "traverse"
+    - A literal tenant ID: "tenant_a"
     - A context reference: "context.tenant_id" (resolved at evaluation)
+
+    An empty token tenant scope is treated as unrestricted when any permission
+    starts with ``admin:``; otherwise ``ContextToken.can_access_tenant`` decides.
     """
 
     tenant: str
 
     def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
-        """Evaluate.
+        """Resolve a tenant and check token access to it.
 
         Args:
-            token (ContextToken): The security token for authentication.
-            context (ContextValues): The request context payload.
+            token: Caller token whose tenant scope is checked.
+            context: Values used by ``context.<field>`` tenant references.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``False`` for a missing or non-string tenant; otherwise the token's
+            tenant decision, including the empty-scope admin shortcut.
         """
         tenant_id = self.tenant
         if tenant_id.startswith("context."):
@@ -97,21 +103,21 @@ class OperationCondition:
     operation: str  # "read", "write", etc.
 
     def evaluate(self, _token: ContextToken, context: ContextValues) -> bool:
-        """Evaluate.
+        """Compare the request's ``operation`` field with this condition.
 
         Args:
-            _token (ContextToken): The security token for authentication.
-            context (ContextValues): The request context payload.
+            _token: Caller token supplied to the condition interface.
+            context: Request fields containing an optional operation.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` when the operation values are equal.
         """
         return context.get("operation") == self.operation
 
 
 @dataclass(frozen=True)
 class TimeCondition:
-    """Match if current time is within the specified window.
+    """Match if the host's local clock hour is within the specified window.
 
     Useful for deny rules: "deny writes after 18:00 and before 09:00".
 
@@ -123,14 +129,15 @@ class TimeCondition:
     before_hour: int = 24  # Hour (0-23) — end of window
 
     def evaluate(self, _token: ContextToken, _context: ContextValues) -> bool:
-        """Evaluate.
+        """Check the current local hour against the configured window.
 
         Args:
-            _token (ContextToken): The security token for authentication.
-            _context (ContextValues): The request context payload.
+            _token: Caller token supplied to the condition interface.
+            _context: Request context supplied to the condition interface.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` when the hour falls in the half-open window, including
+            windows that wrap midnight.
         """
         import datetime
 
@@ -152,14 +159,15 @@ class ContextCondition:
     in_list: tuple[str, ...] | None = None
 
     def evaluate(self, token: ContextToken, context: ContextValues) -> bool:
-        """Evaluate.
+        """Compare a context field with a literal, list, or token field.
 
         Args:
-            token (ContextToken): The security token for authentication.
-            context (ContextValues): The request context payload.
+            token: Source of values for ``token.<field>`` comparisons.
+            context: Request fields containing the value to check.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` when the field exists and the configured comparison
+            succeeds; ``False`` when no comparison is configured.
         """
         value = context.get(self.field)
         if value is None:
@@ -209,11 +217,11 @@ class Policy:
         """Check if ALL conditions match.
 
         Args:
-            token (ContextToken): The security token for authentication.
-            context (ContextValues): The request context payload.
+            token: Caller token passed to each condition.
+            context: Request fields passed to each condition.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` when every condition matches, including an empty set.
         """
         return all(c.evaluate(token, context) for c in self.conditions)
 
@@ -227,8 +235,7 @@ class Policy:
 class PolicyResult:
     """Result of a policy evaluation.
 
-    Provides full audit information: which policy matched,
-    why, and what the decision was.
+    Carries the decision, matched policy name, reason, and elapsed time.
     """
 
     allowed: bool
@@ -243,14 +250,12 @@ class PolicyResult:
 
 
 class PolicyEngine:
-    _policies: list[Policy]
-    _default_effect: Literal["allow", "deny"]
     """Declarative policy engine.
 
     Evaluates ordered policies against token + context.
     First matching policy determines the outcome (allow/deny).
 
-    If no policy matches, default is DENY (secure by default).
+    If no policy matches, the configured default effect applies (DENY by default).
 
     Args:
         policies: Ordered list of policies. Higher priority first,
@@ -258,16 +263,20 @@ class PolicyEngine:
         default_effect: Effect when no policy matches ("deny" or "allow").
     """
 
+    _policies: list[Policy]
+    _default_effect: Literal["allow", "deny"]
+
     def __init__(
         self,
         policies: list[Policy],
         *,
         default_effect: Literal["allow", "deny"] = "deny",
     ) -> None:
-        """Initialize a new instance of PolicyEngine.
+        """Order policies by priority and set the unmatched-request decision.
 
         Args:
-            policies (list[Policy]): The policies parameter.
+            policies: Policies to evaluate; equal priorities preserve input order.
+            default_effect: Decision when no policy matches, defaulting to deny.
         """
         # Sort by priority (descending), stable sort preserves insertion order
         self._policies = sorted(policies, key=lambda p: -p.priority)
@@ -275,10 +284,11 @@ class PolicyEngine:
 
     @property
     def policies(self) -> list[Policy]:
-        """Read-only access to policies.
+        """Return a copy of policies in evaluation order.
 
         Returns:
-            list[Policy]: A list of list[Policy].
+            New list sorted by descending priority; equal priorities retain
+            their input order.
         """
         return list(self._policies)
 

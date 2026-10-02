@@ -1,7 +1,7 @@
 """State Routing for the Graph Compiler.
 
-Provides helpers for node executors to read/write state via configurable keys
-instead of hardcoded GraphState fields.
+Provides helpers for node executors to read and write state via configurable
+keys.
 
 State layout:
     state["dynamic"][key] — all node I/O goes through the dynamic bucket
@@ -95,8 +95,8 @@ def write_state_output(
         output_key: Where to write the value.
         value: The value to write.
         append: If True, wrap value in list for append semantics.
-        legacy_keys: Keys that should be written to top-level instead of
-                     dynamic. Defaults to _TOP_LEVEL_KEYS.
+        legacy_keys: Keys written at the top level. Other keys use the
+            ``dynamic`` bucket. Defaults to ``_TOP_LEVEL_KEYS``.
 
     Returns:
         State update dict suitable for returning from a LangGraph node.

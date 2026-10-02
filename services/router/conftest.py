@@ -31,7 +31,7 @@ def pytest_configure(config: pytest.Config) -> None:
     """Pin catalog allowlist for the whole test process (env-only roots).
 
     Module-scoped fixtures load the catalog before function-scoped monkeypatch
-    autouse runs, so setdefault here — not only in a function fixture.
+    autouse runs, so configure the default at this fixture scope.
     """
     os.environ.setdefault("CU_ROUTER_CONDUCTOR_CATALOG_ROOTS", str(_ROUTER_PACKAGE_ROOT))
     # Unit collection imports a few Router modules before function fixtures.

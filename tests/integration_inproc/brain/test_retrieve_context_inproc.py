@@ -381,8 +381,8 @@ async def test_retrieve_context_packs_utf8_canonical_exact_and_over_cap(
 ) -> None:
     """Guarantee: UTF-8 canonical bytes, including Unicode and escapes, are a hard cap.
 
-    Sensitivity: counting characters or escaped ASCII rather than canonical
-    UTF-8 changes the exact/over-cap item result.
+    Sensitivity: the exact/over-cap item result depends on canonical UTF-8
+    byte counts.
     """
     store = SqliteBrainStore(str(tmp_path / "bytes.sqlite3"), vector_dim=8)
     markdown = '# café \\\\ quoted "value"\n' * 120
@@ -474,8 +474,8 @@ async def test_retrieve_context_projects_facts_from_metadata_not_raw_cell_conten
 ) -> None:
     """Guarantee: fact results contain only the explicit metadata projection.
 
-    Sensitivity: promoting cell content instead of `fact_key`/`fact_value`
-    exposes the sentinel and fails the serialized public-result assertion.
+    Sensitivity: the public result projects `fact_key` and `fact_value`; raw
+    cell content would expose the sentinel.
     """
     store = SqliteBrainStore(str(tmp_path / "facts.sqlite3"), vector_dim=8)
     sentinel = "RAW-CELL-CONTENT-MUST-NOT-LEAK"
@@ -504,8 +504,8 @@ async def test_retrieve_context_falls_back_when_persisted_view_digest_is_corrupt
 ) -> None:
     """Guarantee: corrupted persisted derived data is not served as context.
 
-    Sensitivity: ignoring the View digest serves `kind=view` instead of the
-    independently authorized parent Markdown.
+    Sensitivity: the View digest selects the authorized parent Markdown when
+    the persisted View is corrupt.
     """
     store = SqliteBrainStore(str(tmp_path / "corrupt.sqlite3"), vector_dim=8)
     async with _server(store, retrieve_config) as host:

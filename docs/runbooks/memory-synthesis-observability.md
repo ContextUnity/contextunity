@@ -1,3 +1,8 @@
+---
+title: "Memory Synthesis observability runbook"
+doc_type: guide
+---
+
 # Memory Synthesis observability runbook
 
 Memory Synthesis is Worker-owned maintenance over admitted Conversation History.

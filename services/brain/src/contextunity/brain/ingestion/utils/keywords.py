@@ -11,18 +11,19 @@ from contextunity.core.types import JsonDict, is_json_dict
 
 logger = get_contextunit_logger(__name__)
 
-# Default relative to package root (packages/contextunity.brain/)
+# Default relative to the process working directory.
 DEFAULT_KEYWORDS_PATH = Path("assets/taxonomy.json")
 
 
 def load_keyword_taxonomy(path: Path | None = None) -> JsonDict | None:
-    """Load keyword taxonomy.
+    """Read a taxonomy JSON object from disk.
 
     Args:
-        path (Path | None): The filesystem path.
+        path: Optional file path; defaults to ``assets/taxonomy.json``.
 
     Returns:
-        dict | None: An instance of dict | None.
+        Parsed JSON object, or ``None`` if the file is absent, malformed, or
+        unreadable.
     """
     taxonomy_path = path or DEFAULT_KEYWORDS_PATH
     if not taxonomy_path.exists():
@@ -42,13 +43,15 @@ def load_keyword_taxonomy(path: Path | None = None) -> JsonDict | None:
 
 
 def get_taxonomy_keywords(taxonomy: JsonDict | None) -> list[str]:
-    """Retrieve the taxonomy keywords information.
+    """Extract keywords from a taxonomy's flat or category form.
 
     Args:
-        taxonomy (dict | None): The taxonomy parameter.
+        taxonomy: Parsed taxonomy object, or ``None``.
 
     Returns:
-        list[str]: A list of list[str].
+        ``all_keywords`` strings when that list exists; otherwise keyword
+        values from each category, converted to strings. Empty input returns
+        an empty list.
     """
     if not taxonomy:
         return []

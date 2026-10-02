@@ -113,10 +113,10 @@ class SecretsHandler:
     _backend: SecretBackend
 
     def __init__(self, backend: SecretBackend) -> None:
-        """Initialize a new instance of SecretsHandler.
+        """Bind the backend used after request-level secret authorization.
 
         Args:
-            backend (SecretBackend): The backend parameter.
+            backend: Store that owns secret reads, writes, and metadata.
         """
         self._backend = backend
 

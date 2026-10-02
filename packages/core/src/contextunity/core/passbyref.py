@@ -1,8 +1,7 @@
 """PassByRef reference envelope helpers for large ContextUnit payloads.
 
-ContextUnit payloads over a size threshold are written to Blackboard and
-replaced with a small reference envelope instead of being duplicated at every
-graph hop:
+ContextUnit payloads over a size threshold are written to Blackboard. Graph
+hops carry a small reference envelope:
 
     {
         "memory_ref": "<blackboard uuid>",
@@ -11,12 +10,9 @@ graph hop:
         "expires_at": "<ISO timestamp>" | None,
     }
 
-``origin_tenant_id`` is carried alongside the four documented fields (not
-part of the spec's shown JSON shape, but not excluded by it either) so
-``resolve_pass_by_ref`` can reject a cross-tenant resolve attempt locally,
-before ever touching Brain — RLS already blocks the read itself, but a local
-check gives a distinct, fast, non-Brain-round-trip typed error instead of a
-generic "missing" result indistinguishable from "never existed".
+``origin_tenant_id`` accompanies the reference fields. During resolution,
+``resolve_pass_by_ref`` checks tenant identity locally and raises a typed
+cross-tenant error before reading from Brain.
 
 Resolution errors are typed and can be converted into a stable event payload
 with ``to_debugbus_event`` for whichever diagnostic sink is active.
@@ -114,7 +110,7 @@ def content_hash_of(content: Mapping[str, object]) -> str:
 
 
 def is_pass_by_ref(payload: object) -> bool:
-    """True if ``payload`` is a PassByRef envelope rather than inline content."""
+    """Return whether ``payload`` has the PassByRef envelope shape."""
     if not is_object_dict(payload):
         return False
     return isinstance(payload.get("memory_ref"), str) and payload.get("ref_kind") == "blackboard"

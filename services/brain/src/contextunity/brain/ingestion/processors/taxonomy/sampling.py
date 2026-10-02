@@ -26,10 +26,15 @@ logger = get_contextunit_logger(__name__)
 def collect_clean_text_samples_from_dir(
     *, clean_text_dir: Path, config: IngestionConfig, max_samples: int
 ) -> list[TaxonomySample]:
-    """Pass A: deterministic, doc-aware sampling from CleanText JSONL files.
+    """Sample CleanText JSONL files in a deterministic, document-aware pass.
+
+    Args:
+        clean_text_dir: Directory containing CleanText JSONL files.
+        config: Taxonomy source-type and sampling settings.
+        max_samples: Maximum samples to return.
 
     Returns:
-        list[TaxonomySample]: A list of list[TaxonomySample].
+        Selected samples, or an empty list when no source files exist.
     """
     include_types = config.taxonomy.include_types
     if not include_types:
@@ -48,15 +53,16 @@ def collect_clean_text_samples_from_dir(
     per_type_pool = max(50, min(per_type_pool, 20000))
 
     def _doc_key(t: str, meta: StructData, content: str) -> str:
-        """doc key.
+        """Select a stable document identity from source-specific metadata.
 
         Args:
-            t (str): The t parameter.
-            meta (StructData): The meta parameter.
-            content (str): The content parameter.
+            t: Source type used to choose metadata keys.
+            meta: Parsed item metadata.
+            content: Fallback text when no metadata identity exists.
 
         Returns:
-            str: The resulting string value.
+            First matching source identifier, or a hash of the first 400
+            content characters prefixed with ``anon:``.
         """
         if t == "book":
             v = (
@@ -201,11 +207,11 @@ def collect_clean_text_samples_from_dir(
         used_prefixes: set[str] = set()
 
         def _maybe_add(dk: str, snippet: str) -> None:
-            """maybe add.
+            """Append a sample unless its lowercase prefix was already used.
 
             Args:
-                dk (str): The dk parameter.
-                snippet (str): The snippet parameter.
+                dk: Document identity attached to the sample.
+                snippet: Candidate sample text.
             """
             k = snippet[:DEDUP_PREFIX_CHARS].lower()
             if k in used_prefixes:

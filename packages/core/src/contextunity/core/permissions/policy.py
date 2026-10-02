@@ -86,7 +86,7 @@ class ToolPolicy:
         scope_risk: dict[str, str] | None = None,
         denied_patterns: tuple[str, ...] = (),
     ) -> None:
-        """Initialize a new instance of ToolPolicy.
+        """Set risk by scope and optional unconditional denial patterns.
 
         Args:
             tool_name: Name of the tool this policy applies to.

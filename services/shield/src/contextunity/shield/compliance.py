@@ -20,10 +20,9 @@ from contextunity.shield.compliance_tls import check_tls_config
 
 
 class ComplianceChecker:
-    """Automated compliance posture checker.
+    """Run configuration checks grouped by compliance standard.
 
-    Verifies that contextunity.shield configuration meets the requirements
-    of specified compliance standards.
+    Findings describe the configured controls covered by each check group.
 
     Args:
         standards: List of standards to check against.
@@ -33,18 +32,22 @@ class ComplianceChecker:
         self,
         standards: list[str] | None = None,
     ) -> None:
-        """Initialize a new instance of ComplianceChecker.
+        """Select the standard-specific check groups to run.
 
         Args:
-            standards (list[str] | None): The standards parameter.
+            standards: Standard identifiers; defaults to SOC 2 and GDPR.
+
+        Raises:
+            ValueError: If a name is not a ``ComplianceStandard`` value.
         """
         self._standards: list[ComplianceStandard] = [ComplianceStandard(s) for s in (standards or ["soc2", "gdpr"])]
 
     def check(self) -> ComplianceReport:
-        """Run all compliance checks.
+        """Collect findings and score the selected checks.
 
         Returns:
-            ComplianceReport: An instance of ComplianceReport.
+            Report with per-control findings and a pass fraction. An empty
+            finding set receives a score of ``1.0``.
         """
         findings: list[ComplianceFinding] = []
 
@@ -73,10 +76,10 @@ class ComplianceChecker:
     # ── SOC 2 Checks ─────────────────────────────────────────────
 
     def _check_soc2(self) -> list[ComplianceFinding]:
-        """SOC 2 Type II compliance checks.
+        """Collect SOC 2 configuration capability findings.
 
         Returns:
-            list[ComplianceFinding]: A list of list[ComplianceFinding].
+            list[ComplianceFinding]: Encryption, signing, audit, key, and policy findings.
         """
         findings: list[ComplianceFinding] = []
 
@@ -99,10 +102,10 @@ class ComplianceChecker:
     # ── GDPR Checks ──────────────────────────────────────────────
 
     def _check_gdpr(self) -> list[ComplianceFinding]:
-        """GDPR compliance checks.
+        """Collect GDPR-related configuration capability findings.
 
         Returns:
-            list[ComplianceFinding]: A list of list[ComplianceFinding].
+            list[ComplianceFinding]: PII, encryption, audit, and erasure capability findings.
         """
         findings: list[ComplianceFinding] = []
 
@@ -149,10 +152,10 @@ class ComplianceChecker:
     # ── HIPAA Checks ─────────────────────────────────────────────
 
     def _check_hipaa(self) -> list[ComplianceFinding]:
-        """HIPAA compliance checks.
+        """Collect HIPAA-related configuration capability findings.
 
         Returns:
-            list[ComplianceFinding]: A list of list[ComplianceFinding].
+            list[ComplianceFinding]: Encryption, policy, audit, TLS, and PII findings.
         """
         findings: list[ComplianceFinding] = []
 
@@ -184,10 +187,10 @@ class ComplianceChecker:
     # ── PCI DSS Checks ───────────────────────────────────────────
 
     def _check_pci_dss(self) -> list[ComplianceFinding]:
-        """PCI DSS compliance checks.
+        """Collect PCI DSS-related configuration capability findings.
 
         Returns:
-            list[ComplianceFinding]: A list of list[ComplianceFinding].
+            list[ComplianceFinding]: Card data, cryptography, audit, and detection findings.
         """
         findings: list[ComplianceFinding] = []
 

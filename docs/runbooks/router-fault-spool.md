@@ -1,3 +1,8 @@
+---
+title: "Router FaultSpool runbook"
+doc_type: guide
+---
+
 # Router FaultSpool runbook
 
 `FaultSpool` is Router-instance-local SQLite/WAL delivery durability for typed
@@ -69,7 +74,7 @@ If status is `near_limit` or `full`, first restore Brain UDB availability and
 replay safely. Do not delete SQLite, WAL, SHM, or JSONL files manually. If an
 item is truly non-replayable, use the explicit authorized `discard` operation;
 only then can normal terminal retention remove it. A full spool fails a new
-append closed rather than overwriting a prior delivery.
+append closed and preserves prior deliveries.
 
 ## Rollback and incident handling
 

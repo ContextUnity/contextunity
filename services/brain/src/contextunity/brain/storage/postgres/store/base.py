@@ -33,10 +33,8 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
 
     Supports schema isolation for unified database deployments where
     multiple services (Brain, Commerce) share the same PostgreSQL instance.
-
-    Environment:
-        BRAIN_SCHEMA: Schema name (default: 'brain')
-        PGVECTOR_DIM: Embedding dimension (default: 768)
+    The constructor receives the schema and pool settings. Vector dimension
+    starts at ``DEFAULT_EMBEDDING_DIMENSION`` until runtime initialization.
     """
 
     def __init__(
@@ -47,7 +45,14 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
         pool_max_size: int = 20,
         schema: str = "brain",
     ):
-        """Initialize a new instance of PostgresStoreBase."""
+        """Store pool settings and defer opening connections until first use.
+
+        Args:
+            dsn: PostgreSQL connection string.
+            pool_min_size: Minimum pool size.
+            pool_max_size: Maximum pool size.
+            schema: Search-path schema applied to each pooled connection.
+        """
         self._dsn: str = dsn
         self._pool_min_size: int = pool_min_size
         self._pool_max_size: int = pool_max_size
@@ -61,10 +66,13 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
         return True
 
     async def _get_pool(self) -> AsyncConnectionPool:
-        """Get or create async connection pool.
+        """Create or reopen the asynchronous PostgreSQL connection pool.
 
         Returns:
-            AsyncConnectionPool: An instance of AsyncConnectionPool.
+            Open pool configured with this store's schema search path.
+
+        Raises:
+            BrainStorageError: If the store has already been closed.
         """
         if self._closed:
             raise BrainStorageError("PostgreSQL store is closed")
@@ -242,10 +250,10 @@ class PostgresStoreBase(BrainStorageInterface, ABC):
 
     @property
     def schema(self) -> str:
-        """Current schema name.
+        """Return the PostgreSQL schema configured for this store.
 
         Returns:
-            str: The resulting string value.
+            str: Schema name supplied at construction.
         """
         return self._schema
 

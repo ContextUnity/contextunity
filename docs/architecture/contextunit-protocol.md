@@ -1,4 +1,11 @@
+---
+title: "ContextUnit protocol"
+doc_type: architecture
+---
+
 # ContextUnit protocol
+
+## Envelope and provenance
 
 `ContextUnit` is the canonical context envelope shared by service SDKs. Its
 Pydantic model is
@@ -13,8 +20,12 @@ non-empty chain for raw local construction.
 
 ## Boundary rule
 
+> [!IMPORTANT]
+> Invariant: Protobuf messages cross into typed SDK/domain models only at an
+> explicit adapter boundary; domain code does not rely on implicit conversion.
+
 Application code uses the Pydantic model. gRPC adapters convert explicitly at
-the wire boundary with `to_protobuf()` and `from_protobuf()`. Do not pass protobuf
+the wire boundary with `to_protobuf` and `from_protobuf`. Do not pass protobuf
 messages through domain code or rely on implicit conversion.
 
 Tests must cover round-trip conversion, tenant preservation, metadata and

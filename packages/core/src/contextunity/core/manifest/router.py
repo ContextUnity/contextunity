@@ -18,16 +18,16 @@ class RouterStrictModel(BaseModel):
 
 
 def _validate_provider_qualified(value: str) -> str:
-    """Ensure AI model names are provider-qualified.
+    """Validate and trim an executable ``provider/model`` reference.
 
     Args:
-        value (str): The value to store or update.
+        value: Model reference to validate.
 
     Returns:
-        str: The resulting string value.
+        Trimmed provider-qualified reference.
 
     Raises:
-        ValueError: If parameter values are invalid.
+        ValueError: If either provider or model name is missing or malformed.
     """
     from contextunity.core.model_reference import validate_model_reference
 
@@ -130,16 +130,18 @@ class RouterNode(RouterManifestModel):
     @field_validator("tool_binding", mode="before")
     @classmethod
     def validate_tool_binding(cls, v: str | list[str] | None) -> str | list[str] | None:
-        """Validate tool_binding format.
+        """Check each tool binding against platform and federated name formats.
 
         Args:
-            v (str | list[str] | None): The v parameter.
+            v: One binding, a list of bindings, or ``None``. Names are checked
+                after trimming surrounding whitespace.
 
         Returns:
-            str | list[str] | None: A list of str | list[str] | None.
+            Original input value with its spelling preserved.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ValueError: If a binding is not a bare platform name or a
+                ``platform:`` or ``federated:`` reference.
         """
         if v is None:
             return v
@@ -158,16 +160,17 @@ class RouterNode(RouterManifestModel):
     @field_validator("tools", mode="before")
     @classmethod
     def validate_tool_refs(cls, v: list[str] | None) -> list[str] | None:
-        """Validate tool ref format: required namespace prefix + identifier.
+        """Require explicit namespaces on node tool references.
 
         Args:
-            v (list[str] | None): The v parameter.
+            v: Tool references or ``None``.
 
         Returns:
-            list[str] | None: A list of list[str] | None.
+            Original list or ``None`` after validation.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ValueError: If a reference lacks a ``platform:`` or
+                ``federated:`` prefix and snake-case tool name.
         """
         if v is None:
             return v
@@ -180,10 +183,11 @@ class RouterNode(RouterManifestModel):
 
     @model_validator(mode="after")
     def infer_node_type(self) -> Self:
-        """Infer node type when omitted in manifest for better DX.
+        """Set an omitted node type to ``tool`` or ``llm``.
 
         Returns:
-            Self: An instance of Self.
+            This node, with ``tool`` selected when a tool binding exists and
+            ``llm`` otherwise; an explicit type stays unchanged.
         """
         if self.type is not None:
             return self
@@ -204,13 +208,14 @@ class RouterEdge(RouterManifestModel):
 
     @model_validator(mode="after")
     def validate_edge(self) -> Self:
-        """Validate that the edge has a valid destination or condition.
+        """Require a static destination or a condition with a branch map.
 
         Returns:
-            Self: An instance of Self.
+            This edge when its routing fields are valid.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ValueError: If neither destination nor condition is present, or
+                if a condition has no mapping.
         """
         if not self.to_node and not self.condition_key:
             raise ValueError(
@@ -297,10 +302,14 @@ class RouterGraph(RouterManifestModel):
 
     @model_validator(mode="after")
     def validate_graph(self) -> Self:
-        """Validate the structural shape and source configuration of the graph.
+        """Require exactly one valid inline, template, or built-in source.
 
         Returns:
-            Self: An instance of Self.
+            This graph after source-shape validation.
+
+        Raises:
+            ValueError: If sources conflict, inline nodes or edges are empty,
+                or a source declares unsupported overrides or template form.
         """
         from contextunity.core.manifest.helpers import validate_graph_source_shape
 
@@ -384,10 +393,10 @@ class RetryPolicy(RouterManifestModel):
         """Ensure max_delay_ms is greater than or equal to base_delay_ms.
 
         Returns:
-            Self: An instance of Self.
+            This retry policy when the delay bounds are ordered.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ValueError: If ``max_delay_ms`` is less than ``base_delay_ms``.
         """
         if self.max_delay_ms < self.base_delay_ms:
             raise ValueError(f"max_delay_ms ({self.max_delay_ms}) must be >= base_delay_ms ({self.base_delay_ms})")
@@ -414,20 +423,33 @@ class ModelsLLMPolicy(RouterManifestModel):
     @field_validator("default", mode="after")
     @classmethod
     def val_default(cls, value: str) -> str:
-        """Validate that the default model is provider-qualified.
+        """Validate and trim the default LLM model reference.
 
         Args:
-            value (str): The value to store or update.
+            value: Required ``provider/model`` reference.
 
         Returns:
-            str: The resulting string value.
+            Trimmed model reference.
+
+        Raises:
+            ValueError: If the provider or model name is missing or malformed.
         """
         return _validate_provider_qualified(value)
 
     @field_validator("pinned_model", mode="after")
     @classmethod
     def val_pinned_model(cls, value: str | None) -> str | None:
-        """Require an executable catalog/model-registry key for explicit pins."""
+        """Validate and trim an optional pinned LLM model reference.
+
+        Args:
+            value: Optional ``provider/model`` reference.
+
+        Returns:
+            Trimmed reference, or ``None`` when no pin is configured.
+
+        Raises:
+            ValueError: If a supplied provider or model name is malformed.
+        """
         return _validate_provider_qualified(value) if value is not None else None
 
     @field_validator("fallback", mode="after")
@@ -436,10 +458,13 @@ class ModelsLLMPolicy(RouterManifestModel):
         """Validate that all fallback models are provider-qualified.
 
         Args:
-            value (list[str] | None): The value to store or update.
+            value: Optional fallback model references.
 
         Returns:
-            list[str] | None: A list of list[str] | None.
+            Validated references in their original spelling, or ``None``.
+
+        Raises:
+            ValueError: If any entry is not a valid ``provider/model`` reference.
         """
         if value:
             for item in value:
@@ -451,10 +476,11 @@ class ModelsLLMPolicy(RouterManifestModel):
         """Ensure fallback and fallback_secret_refs have the same length if both are provided.
 
         Returns:
-            Self: An instance of Self.
+            This model policy when fallback arrays have compatible lengths.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ValueError: If both fallback lists are nonempty but have
+                different lengths.
         """
         if self.fallback and self.fallback_secret_refs:
             if len(self.fallback) != len(self.fallback_secret_refs):
@@ -476,13 +502,16 @@ class ModelsEmbeddingsPolicy(RouterManifestModel):
     @field_validator("default", mode="after")
     @classmethod
     def val_default(cls, value: str) -> str:
-        """Validate that the default embeddings model is provider-qualified.
+        """Validate and trim the default embeddings model reference.
 
         Args:
-            value (str): The value to store or update.
+            value: Required ``provider/model`` reference.
 
         Returns:
-            str: The resulting string value.
+            Trimmed model reference.
+
+        Raises:
+            ValueError: If the provider or model name is missing or malformed.
         """
         return _validate_provider_qualified(value)
 
@@ -534,13 +563,14 @@ class RouterPolicy(RouterManifestModel):
 
     @model_validator(mode="after")
     def check_models_policy_mutually_exclusive(self) -> Self:
-        """Ensure only one of models_ref or models is specified.
+        """Require exactly one inline or referenced model policy.
 
         Returns:
-            Self: An instance of Self.
+            This Router policy when one model policy source is configured.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ValueError: If both ``models_ref`` and ``models`` are present, or
+                if neither is present.
         """
         if self.models_ref and self.models:
             raise ValueError("models_ref and models are mutually exclusive")
@@ -684,7 +714,6 @@ class RouterConductorConfig(RouterManifestModel):
     owns CheapestViable gates, budget/quality floors, and token estimates.
     Catalog path is **C0-only** (``router.yml`` / ``CU_ROUTER_CONDUCTOR_MODELS_CATALOG_PATH``);
     it must not appear on project manifests (``extra=forbid`` rejects it).
-    Phase 5 may extend with Engram/Dream signals without moving pins here.
     """
 
     cost_aware_enabled: bool = False
@@ -737,10 +766,10 @@ class RouterSection(RouterManifestModel):
 
     @model_validator(mode="after")
     def auto_populate_graph_ids(self) -> Self:
-        """Auto-set RouterGraph.id from its map key if omitted.
+        """Copy each unnamed graph with an ID from its map key.
 
         Returns:
-            Self: An instance of Self.
+            This section with missing graph IDs filled; explicit IDs remain.
         """
         for key, graph in self.graph.items():
             if graph.id is None:

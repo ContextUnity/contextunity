@@ -50,7 +50,7 @@ class AuditEventType(str, Enum):
 class AuditEvent:
     """A single audit trail event.
 
-    All security-relevant operations produce these events.
+    Carries details for a recorded security operation.
     """
 
     event_type: AuditEventType
@@ -64,15 +64,16 @@ class AuditEvent:
     duration_ms: float = 0.0
 
     def __post_init__(self) -> None:
-        """post init  ."""
+        """Fill an omitted event timestamp with the current UTC time."""
         if not self.timestamp:
             self.timestamp = datetime.now(timezone.utc).isoformat()
 
     def to_dict(self) -> AuditEventDict:
-        """Serialize to dict for JSON export.
+        """Serialize event fields while redacting an input preview.
 
         Returns:
-            AuditEventDict: An instance of AuditEventDict.
+            Event dictionary with a copied ``details`` map. A nonempty
+            ``input_preview`` is replaced by the redacted marker.
         """
         details = self.details.copy()
         if "input_preview" in details:
@@ -91,29 +92,28 @@ class AuditEvent:
         }
 
     def to_json(self) -> str:
-        """Serialize to JSON string.
+        """Serialize the redacted event dictionary as JSON.
 
         Returns:
-            str: The resulting string value.
+            JSON event string; unsupported detail values use ``str``.
         """
         return json.dumps(self.to_dict(), default=str)
 
 
 class AuditTrail:
-    _enabled: bool
-    _logger: ContextUnitLoggerAdapter
-    _log_path: Path | None
     """Structured audit trail for security events.
 
-    Writes JSON-lines to a log file. Each line is a self-contained JSON
-    object that can be ingested by ClickHouse, Loki, or any JSON-capable
-    log aggregator.
+    Emits structured log entries and optionally appends JSON lines to a file.
 
     Args:
         log_path: Path to audit log file (JSON-lines format).
         logger_name: Python logger name for fallback.
         enabled: Whether to write audit events.
     """
+
+    _enabled: bool
+    _logger: ContextUnitLoggerAdapter
+    _log_path: Path | None
 
     def __init__(
         self,
@@ -122,7 +122,13 @@ class AuditTrail:
         logger_name: str = "contextunity.shield.audit",
         enabled: bool = True,
     ) -> None:
-        """Initialize a new instance of AuditTrail."""
+        """Configure structured logging and optional JSON-lines output.
+
+        Args:
+            log_path: Optional audit file; parent directories are created.
+            logger_name: Structured logger name.
+            enabled: Whether ``record`` emits events.
+        """
         self._enabled = enabled
         self._logger = get_contextunit_logger(logger_name)
         self._log_path = Path(log_path) if log_path else None
@@ -131,10 +137,10 @@ class AuditTrail:
             self._log_path.parent.mkdir(parents=True, exist_ok=True)
 
     def record(self, event: AuditEvent) -> None:
-        """Record an audit event.
+        """Log an event and append it to the configured audit file.
 
         Args:
-            event (AuditEvent): The event parameter.
+            event: Event to serialize; no output is written when disabled.
         """
         if not self._enabled:
             return
@@ -196,10 +202,17 @@ class AuditTrail:
         request_id: str = "",
         details: dict[str, object] | None = None,
     ) -> None:
-        """Log token operations (mint, verify, revoke).
+        """Record a token operation through the Shield audit trail.
 
         Args:
-            operation (str): The operation parameter.
+            operation: ``mint``, ``verify``, ``verify_fail``, or ``revoke``;
+                unknown values use the verify event type.
+            token_id: Token identifier used in the event and truncated summary.
+            actor: Identity attributed to the operation.
+            tenant: Tenant associated with the operation.
+            request_id: Correlation identifier for the audit event.
+            details: Additional event fields; supplied keys can override the
+                default operation, token ID, and summary fields.
         """
         type_map = {
             "mint": AuditEventType.TOKEN_MINT,
@@ -261,10 +274,15 @@ def get_audit_trail(
     logger_name: str = "contextunity.shield.audit",
     enabled: bool = True,
 ) -> AuditTrail:
-    """Get or create the global audit trail instance.
+    """Get the process-wide audit trail, creating it on first access.
+
+    Args:
+        log_path: Audit file path used only on first access.
+        logger_name: Logger name used only on first access.
+        enabled: Output toggle used only on first access.
 
     Returns:
-        AuditTrail: An instance of AuditTrail.
+        Shared trail; later calls do not reconfigure it.
     """
     global _default_audit
     if _default_audit is None:

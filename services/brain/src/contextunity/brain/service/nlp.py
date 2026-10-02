@@ -1,10 +1,7 @@
-"""NLP enrichment pipeline for document ingestion.
-Provides entity extraction (spaCy NER) and topic/keyword extraction (KeyBERT)
-to enrich documents during ingestion. Both are optional — gracefully degrade
-if dependencies are not installed.
-Usage:
-    enricher = NLPEnricher()
-    result = enricher.enrich(text)
+"""Optional entity, keyword, and embedding-based category enrichment.
+
+Models load on first use. Entity extraction may try to download a missing spaCy
+model; unavailable models produce empty results for their respective stages.
 """
 
 from __future__ import annotations
@@ -265,10 +262,10 @@ class EnrichmentResult:
 
     @property
     def entity_map(self) -> dict[str, list[str]]:
-        """Group entities by label. E.g., {"ORG": ["Traverse", "Abris"]}.
+        """Group extracted entity text by label, preserving repeated mentions.
 
         Returns:
-            dict[str, list[str]]: A list of dict[str, list[str]].
+            Mapping from labels to entity text values.
         """
         groups: dict[str, list[str]] = {}
         for e in self.entities:
@@ -277,18 +274,19 @@ class EnrichmentResult:
 
     @property
     def top_category(self) -> str | None:
-        """Return highest-scoring category label.
+        """Return the first category label in the stored category list.
 
         Returns:
-            str | None: An instance of str | None.
+            First label, or ``None`` when no categories were assigned.
         """
         return self.categories[0][0] if self.categories else None
 
     def to_metadata(self) -> JsonDict:
-        """Convert to flat metadata dict for storage.
+        """Flatten nonempty enrichment fields into storage metadata.
 
         Returns:
-            dict: The dictionary payload containing results.
+            Topics, first category, rounded category scores, language, and
+            entity lists keyed by label when those values exist.
         """
         meta: JsonDict = {}
         if self.topics:
@@ -320,7 +318,12 @@ class EntityExtractor:
     }
 
     def __init__(self, language: str = "en") -> None:
-        """Initialize a new instance of EntityExtractor."""
+        """Select a spaCy model for lazy entity extraction.
+
+        Args:
+            language: ``en`` or ``uk`` model selector; other values use the
+                English model.
+        """
         self._language: str = language
         self._nlp: _SpacyLanguage | None = None
         self._available: bool = True
@@ -399,10 +402,10 @@ class EntityExtractor:
 
     @property
     def is_available(self) -> bool:
-        """Check if the available condition is satisfied.
+        """Report whether model initialization has not failed.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            Availability flag, initially ``True`` before lazy loading.
         """
         return self._available
 
@@ -413,12 +416,16 @@ class EntityExtractor:
 class TopicExtractor:
     """Keyword/topic extraction using KeyBERT.
 
-    Can optionally reuse Brain's existing embedder for consistency.
-    Falls back gracefully if KeyBERT is not installed.
+    Passes an optional embedding model to KeyBERT and returns no topics when
+    loading or extraction fails.
     """
 
     def __init__(self, embedding_model: object | None = None) -> None:
-        """Initialize topic extractor."""
+        """Configure the embedding model passed to KeyBERT on first use.
+
+        Args:
+            embedding_model: Optional model object or identifier for KeyBERT.
+        """
         self._kw_model: _KeyBERTModel | None = None
         self._embedding_model: object | None = embedding_model
         self._available: bool = True
@@ -482,10 +489,10 @@ class TopicExtractor:
 
     @property
     def is_available(self) -> bool:
-        """Check if the available condition is satisfied.
+        """Report whether KeyBERT initialization has not failed.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            Availability flag, initially ``True`` before lazy loading.
         """
         return self._available
 
@@ -497,8 +504,8 @@ class ZeroShotClassifier:
     """Classify documents against predefined labels using embedding similarity.
 
     Uses cosine similarity between document embedding and label embeddings.
-    Reuses Brain's existing embedding model — zero additional API calls
-    if embeddings are already cached.
+    Loads a sentence-transformer model on first use and embeds the configured
+    labels once for this classifier instance.
 
     Default labels cover ContextUnity service domains.
     """
@@ -523,7 +530,14 @@ class ZeroShotClassifier:
         labels: list[str] | None = None,
         embedding_model: object | None = None,
     ) -> None:
-        """Initialize a new instance of ZeroShotClassifier."""
+        """Configure labels and the model name used for similarity scoring.
+
+        Args:
+            labels: Candidate labels; defaults to ``DEFAULT_LABELS`` when
+                omitted or empty.
+            embedding_model: String model name. Non-string values select the
+                default ``all-MiniLM-L6-v2`` sentence-transformer model.
+        """
         self._labels: list[str] = labels or list(self.DEFAULT_LABELS)
         self._model: _SentenceTransformer | None = None
         self._embedding_model: object | None = embedding_model
@@ -564,14 +578,15 @@ class ZeroShotClassifier:
 
     @staticmethod
     def _cosine_similarity(a: list[float], b: list[float]) -> float:
-        """Compute cosine similarity between two vectors.
+        """Compute cosine similarity, returning zero for a zero-length vector.
 
         Args:
-            a (list[float]): The a parameter.
-            b (list[float]): The b parameter.
+            a: First embedding vector.
+            b: Second embedding vector.
 
         Returns:
-            float: An instance of float.
+            Dot product divided by vector norms, or ``0.0`` if either norm
+            is zero. Dot product pairs values only through the shorter vector.
         """
         dot = sum(x * y for x, y in zip(a, b, strict=False))
         norm_a = math.sqrt(sum(x * x for x in a))
@@ -614,10 +629,10 @@ class ZeroShotClassifier:
 
     @property
     def is_available(self) -> bool:
-        """Check if the available condition is satisfied.
+        """Report whether classifier initialization has not failed.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            Availability flag, initially ``True`` before lazy loading.
         """
         return self._available
 
@@ -628,8 +643,9 @@ class ZeroShotClassifier:
 class NLPEnricher:
     """Combined NLP enrichment: NER + topic extraction + zero-shot classification.
 
-    Runs all pipelines and returns a unified EnrichmentResult.
-    Gracefully degrades if any dependency is missing.
+    Runs entity and keyword extraction, with optional classification, and
+    returns an ``EnrichmentResult``. Unavailable models produce empty stage
+    results.
     """
 
     _instance: NLPEnricher | None = None
@@ -640,7 +656,14 @@ class NLPEnricher:
         embedding_model: object | None = None,
         category_labels: list[str] | None = None,
     ) -> None:
-        """Initialize a new instance of NLPEnricher."""
+        """Configure lazy entity, keyword, and category extractors.
+
+        Args:
+            language: Entity model selector and language stored in results.
+            embedding_model: Model passed to KeyBERT; a string also selects
+                the sentence-transformer model for category classification.
+            category_labels: Optional category labels for classification.
+        """
         self._ner: EntityExtractor = EntityExtractor(language=language)
         self._topics: TopicExtractor = TopicExtractor(embedding_model=embedding_model)
         self._classifier: ZeroShotClassifier = ZeroShotClassifier(
@@ -650,13 +673,14 @@ class NLPEnricher:
 
     @classmethod
     def get_instance(cls, language: str = "en") -> NLPEnricher:
-        """Retrieve the instance information.
+        """Get the process-wide enricher, creating it on first access.
 
         Args:
-            language (str): The language parameter.
+            language: Language used only when constructing the first instance;
+                later calls reuse that instance regardless of this argument.
 
         Returns:
-            NLPEnricher: An instance of NLPEnricher.
+            Shared enricher instance.
         """
         if cls._instance is None:
             cls._instance = cls(language=language)
@@ -691,10 +715,12 @@ class NLPEnricher:
 
     @property
     def capabilities(self) -> dict[str, bool]:
-        """Report which NLP capabilities are available.
+        """Return each extractor's current initialization status.
 
         Returns:
-            dict[str, bool]: A dictionary containing the results.
+            ``ner``, ``topics``, and ``zero_shot`` flags. All begin as
+            ``True`` before models are loaded, so they are not a dependency
+            readiness check until the corresponding extractor has run.
         """
         return {
             "ner": self._ner.is_available,

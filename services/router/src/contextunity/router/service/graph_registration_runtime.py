@@ -34,7 +34,7 @@ class _CompilableWorkflow(Protocol):
 
 
 def _compile_workflow(workflow: _CompilableWorkflow) -> GraphFactoryProduct:
-    """Compile through a narrow protocol instead of exposing vendor type details."""
+    """Compile a workflow through its declared protocol."""
     return workflow.compile()
 
 

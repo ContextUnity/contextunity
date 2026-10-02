@@ -283,7 +283,11 @@ def test_platform_tools_accept_enabled_and_self_hosted_bindings() -> None:
         manifest=_manifest(services={"brain": {"enabled": True}}),
     )
     _validate(
-        [_tool_node("router_tool", "router_sql"), _tool_node("language_tool", "language_detect")]
+        [
+            _tool_node("router_tool", "router_sql"),
+            _tool_node("language_tool", "language_detect"),
+            _tool_node("jev_tool", "platform:jev_classify"),
+        ]
     )
 
 

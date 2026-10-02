@@ -18,6 +18,7 @@ from typing import Annotated, TypedDict
 import typer
 from contextunity.core import get_contextunit_logger
 from contextunity.core.types import is_object_list
+from contextunity.shield.exceptions import ContextshieldError
 
 logger = get_contextunit_logger(__name__)
 
@@ -355,7 +356,7 @@ def project_policy(
         print(f"   Max TTL:         {local_policy.max_ttl_seconds} seconds")
         print(f"   Allowed:         {', '.join(local_policy.allowed_permissions) or '(none)'}")
         print(f"   Tenants:         {', '.join(local_policy.allowed_tenants) or '(project only)'}")
-    except ValueError as e:
+    except (ValueError, ContextshieldError) as e:
         print(f"❌ Error: {e}")
         raise typer.Exit(1)
 

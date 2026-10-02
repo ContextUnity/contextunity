@@ -60,10 +60,14 @@ class SqliteConnectionMixin:
     vector_dim: int = 0
 
     def _get_connection(self, *, load_vector: bool = True) -> sqlite3.Connection:
-        """get connection.
+        """Open a SQLite connection with foreign keys and optional vector load.
+
+        Args:
+            load_vector: Enable extension loading and load ``sqlite_vec`` when
+                its module is available.
 
         Returns:
-            sqlite3.Connection: An instance of sqlite3.Connection.
+            Connection with named-column rows; callers close it.
         """
         db = sqlite3.connect(
             str(self.db_path),
@@ -94,10 +98,10 @@ class SqliteConnectionMixin:
 
     @staticmethod
     def has_sqlite_vec() -> bool:
-        """Check if the sqlite vec condition is satisfied.
+        """Report whether the optional ``sqlite_vec`` module imported.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` when the module is available for extension loading.
         """
         return _sqlite_vec_module is not None
 

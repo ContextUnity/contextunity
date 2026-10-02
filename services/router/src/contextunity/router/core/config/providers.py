@@ -1,8 +1,16 @@
 """Provider configurations for external services."""
 
+from __future__ import annotations
+
 from typing import ClassVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+SYSTEM_ONE_PINNED_MODEL = "jev-1.13.0"
+SYSTEM_ONE_INPUT_PRICE_MICROS_PER_MILLION = 42_000
+SYSTEM_ONE_MAX_CALL_COST_MICROS = 2_688
+SYSTEM_ONE_MAX_PROCESS_SPEND_MICROS = 2_688_000
+SYSTEM_ONE_MAX_CONCURRENT_REQUESTS = 4
 
 
 class VertexConfig(BaseModel):
@@ -79,6 +87,41 @@ class PerplexityConfig(BaseModel):
 
     api_key: str = ""
     default_model: str = "sonar"
+
+
+class JevAIConfig(BaseModel):
+    """Router-owned System One credentials, admission gate, and hard request bounds."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    api_key: str = Field(default="", repr=False)
+    model_name: str = Field(
+        default=SYSTEM_ONE_PINNED_MODEL,
+        min_length=1,
+        max_length=64,
+        pattern=r"^jev-[A-Za-z0-9._-]+$",
+    )
+    allowed_models: tuple[str, ...] = (SYSTEM_ONE_PINNED_MODEL,)
+    enabled: bool = False
+    max_concurrent_requests: int = Field(default=1, ge=1, le=SYSTEM_ONE_MAX_CONCURRENT_REQUESTS)
+    max_process_spend_micros: int = Field(
+        default=0,
+        ge=0,
+        le=SYSTEM_ONE_MAX_PROCESS_SPEND_MICROS,
+    )
+    timeout_sec: float = Field(default=8.0, gt=0.0, le=30.0)
+    max_request_bytes: int = Field(default=16_384, ge=1_024, le=65_536)
+    max_response_bytes: int = Field(default=32_768, ge=1_024, le=65_536)
+
+    @model_validator(mode="after")
+    def _model_is_allowlisted(self) -> JevAIConfig:
+        if self.model_name != SYSTEM_ONE_PINNED_MODEL or self.allowed_models != (
+            SYSTEM_ONE_PINNED_MODEL,
+        ):
+            raise ValueError("Jev paid admission requires the priced, pinned System One model")
+        if self.enabled and self.max_process_spend_micros < SYSTEM_ONE_MAX_CALL_COST_MICROS:
+            raise ValueError("Enabled Jev requires a process spend limit covering one maximum call")
+        return self
 
 
 class SerperConfig(BaseModel):

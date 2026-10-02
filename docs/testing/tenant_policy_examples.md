@@ -1,7 +1,14 @@
+---
+title: "Tenant policy test examples"
+doc_type: contract
+---
+
 # Tenant policy test examples
 
 These examples complement `../policy/tenant_policy.md`. Executable assertions
 belong in core and service test suites.
+
+## Authorization examples
 
 | Case | Expected result |
 |---|---|
@@ -13,12 +20,15 @@ belong in core and service test suites.
 | `_doc` read without documentation scope | rejected |
 | `_doc` write with only `docs:read` | rejected |
 | `_system` write with an unlisted record/source kind | rejected |
-| `_test` enters production learning/export | rejected/excluded by the relevant gate |
+| `_test` enters production learning | excluded by the learning gate |
 
-Metadata `visibility` and `lifecycle` are currently stored but are not an
-authorization tier. Do not write tests that imply cross-project documentation
-access is decided by matching a visibility string; current enforcement is the
-reserved tenant plus documentation scopes and record kinds.
+## Reserved metadata and authorization
+
+Metadata `visibility` and `lifecycle` are stored with records. Cross-project
+documentation access is enforced by the reserved tenant, documentation scopes,
+and record kinds. Tests should exercise those controls.
+
+## Isolation verification
 
 Isolation is layered: token verification, shared tenant validation, service
 filters, and Postgres RLS where configured. Avoid claims that isolation is

@@ -31,10 +31,12 @@ def generate_persona_profile(
     Args:
         all_data: List of all RawData objects
         output_path: Path to save the persona.txt file
+        core_cfg: Brain configuration used for persona model invocation.
         persona_name: Explicit persona name to use (prevents wrong-name inference)
         bio_text: Optional full bio text to include (high-signal grounding)
         sample_count: Number of random samples to use for tone
         max_chars_per_sample: Max chars per sample
+        max_output_tokens: Upper bound for the generated persona response.
     """
     # Filter to spoken content
     filtered = [d for d in all_data if d.source_type in ["video", "qa", "knowledge"]]

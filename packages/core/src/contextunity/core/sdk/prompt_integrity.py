@@ -43,8 +43,8 @@ def compute_prompt_version(prompt_text: str) -> str:
 def sign_prompt(prompt_text: str, backend: HmacBackend) -> str:
     """Sign a SHA-256 digest of the prompt text with the project's HMAC backend.
 
-    Signs ``SHA-256(prompt)`` instead of the raw text to keep the serialized
-    signature compact (~120 bytes) regardless of prompt length.
+    Signs ``SHA-256(prompt)`` to keep the serialized signature compact
+    (~120 bytes) regardless of prompt length.
 
     Args:
         prompt_text: The prompt text to sign.

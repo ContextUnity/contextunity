@@ -34,11 +34,11 @@ class PKIHandler:
         *,
         redis_url: str = "redis://localhost:6379/0",
     ) -> None:
-        """Initialize a new instance of PKIHandler.
+        """Bind project-key storage and lazy token-revocation access.
 
         Args:
-            db ('ShieldDB'): The database connection or session instance.
-            make_response (Callable[[Mapping[str, object]], ContextUnit]): The make response parameter.
+            db: Shield database owner for project keys and policy.
+            make_response: Factory for the shared ContextUnit response envelope.
             redis_url: Redis URL backing the revoke_token/revoke_all actions
                 (lazily connected on first use — see ``_get_revocation_store``).
         """

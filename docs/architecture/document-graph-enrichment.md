@@ -1,11 +1,21 @@
+---
+title: "Revision-bound document graph enrichment"
+doc_type: architecture
+---
+
 # Revision-bound document graph enrichment
 
-CU-489 is a Brain-private, revision-bound `document_graph/v1` derived-graph
-slice. It owns no public RPC, Core contract, SDK surface, generic Cell reader,
+Brain owns a private, revision-bound `document_graph/v1` derived-graph path.
+It owns no public RPC, Core contract, SDK surface, generic Cell reader,
 or graph writer. The source lifecycle remains the authority for source identity,
 revision, currentness, deletion, and purge.
 
 ## Ownership and flow
+
+> [!IMPORTANT]
+> Invariant: Brain is the sole owner of document-graph publication; accepted
+> source revision, lease, derived Cells, CellEdges, and job state commit through
+> its bounded transaction boundary.
 
 Only an enabled, non-replayed accepted result from
 `SourceLifecycleUseCase.ingest` enqueues work. The enqueue is bound to an exact
@@ -47,7 +57,7 @@ empty snapshots reject.
 Nodes and edges have canonical sorted order. The batch carries canonical byte
 length and SHA-256 digest, both strictly recomputed. Unknown fields, changed
 identity, non-adjacent topology, invalid provenance, and output over a C0 bound
-reject rather than truncate.
+reject the request.
 
 ## C0 configuration
 
@@ -87,36 +97,32 @@ exact state, claimant, epoch, and unexpired lease. Expired claimed or publishing
 work is reaped to queued with an incremented attempt, or to failed when the
 retry limit is exhausted. Terminal work never resumes.
 
-`DocumentGraphStoragePort.publish_fenced_in_transaction` owns the one outer
-SQLite or PostgreSQL transaction. It rechecks the active source head and lease,
-then composes only source-lifecycle derived-Cell persistence and
-`CellEdgeUseCase.create_in_transaction_for_document_graph`. The latter accepts
-only resolver-derived source-owner authority, the locked snapshot, a validated
-v1 batch, and the caller-supplied transaction. It is not a public or general
-bypass. Job state, batch/head, derived Cells, and CellEdges commit together;
-any rejection or exception rolls all of them back.
+The `DocumentGraphStoragePort` protocol defines the fenced publication seam.
+Its `publish_fenced_in_transaction` operation owns the one outer SQLite or
+PostgreSQL transaction. It rechecks the active source head and lease,
+then composes source-lifecycle derived-Cell persistence with the prepared edge
+command returned by `CellEdgeUseCase.prepare_document_graph_create`. The
+publication port derives authority from the locked snapshot and sends the
+prepared command through the same storage transaction. This is not a public or
+general bypass. Job state, batch/head, derived Cells, and CellEdges commit
+together; any rejection or exception rolls all of them back.
 
-## Lifecycle and deferred reads
+## Lifecycle and reads
 
-CU-489 persists immutable batches, mappings, and heads as durable publication
-evidence and future-successor input. Source replacement, logical delete, and
-purge retain their existing currentness-hiding behavior. CU-489 exposes no graph
-reader, authenticated subject contract, availability result, or production
-consumer. The first reader is deferred to the named BrainEngram / Graph-First
-successor, which must define those contracts before consuming persisted records.
+Brain persists immutable batches, mappings, and heads as durable publication
+evidence. Source replacement, logical delete, and purge retain their
+currentness-hiding behavior. The current path exposes no graph reader,
+authenticated subject contract, availability result, or production consumer.
 
 ## Explicit exclusions
 
-CU-489 forbids `serve-last-good`, stale result types or flags, refresh policy,
+The private path excludes `serve-last-good`, stale result types or flags, refresh policy,
 model/profile/provider/token or policy-digest fields, direct graph SQL, and an
 alternate Cell or CellEdge writer. It adds no public SDK/RPC, generic retrieval,
 or worker/router/forge graph path.
 
-Migrations `0032_graph_enrichment_jobs` and `0033_graph_enrichment_batches`
-are historical inputs. `0034_document_graph_strict_fail_closed` is terminal: it
-removes rejected legacy model and policy fields, installs strict state, lease,
-error, and semantic-identity constraints, and refuses downgrade because removed
-delivery semantics cannot be safely reconstructed.
+The canonical Brain schema enforces strict state, lease, error, and
+semantic-identity constraints for document-graph jobs.
 
 Runtime authority: `services/brain/src/contextunity/brain/graph_enrichment/`,
 `services/brain/src/contextunity/brain/storage/protocols/document_graph.py`,

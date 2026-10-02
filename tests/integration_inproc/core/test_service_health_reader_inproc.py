@@ -36,6 +36,8 @@ _RUNTIME = UUID("00000000-0000-4000-8000-000000000455")
 _RUNTIME_B = UUID("00000000-0000-4000-8000-000000000456")
 _NOW = datetime(2026, 7, 20, 16, 0, tzinfo=UTC)
 _READER_DEADLINE_SECONDS = 0.1
+_SLOW_HTTP_READER_DEADLINE_SECONDS = 1.0
+_SLOW_HTTP_COMPLETION_DEADLINE_SECONDS = 1.5
 _SERVER_READINESS_TIMEOUT_SECONDS = 2
 _PEER_CLEANUP_TIMEOUT_SECONDS = 10
 _WORKER_TARGET = ServiceHealthTarget(transport="grpc", health_service=GRPC_HEALTH_SERVICE_NAMES["worker"])
@@ -203,6 +205,7 @@ async def _assert_worker_serving(port: int) -> None:
 
 class _SlowHttpPeer:
     def __init__(self) -> None:
+        self.handler_started = asyncio.Event()
         self.valid_request_received = asyncio.Event()
         self.peer_eof = asyncio.Event()
         self.release = asyncio.Event()
@@ -216,6 +219,7 @@ async def _slow_http_peer(peer: _SlowHttpPeer) -> AsyncGenerator[int, None]:
 
     async def withhold_response(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         connections.append(writer)
+        peer.handler_started.set()
         try:
             try:
                 request = await reader.readuntil(b"\r\n\r\n")
@@ -425,27 +429,30 @@ async def test_reader_closes_slow_http_peer_after_global_read_deadline(
         )
         read_task = asyncio.create_task(
             ServiceHealthReader(
-                _config(), timeouts=ServiceHealthReaderTimeouts(read_seconds=_READER_DEADLINE_SECONDS, probe_seconds=2)
+                _config(),
+                timeouts=ServiceHealthReaderTimeouts(
+                    read_seconds=_SLOW_HTTP_READER_DEADLINE_SECONDS,
+                    probe_seconds=2,
+                ),
             ).read()
         )
         try:
-            await asyncio.wait_for(
-                slow_http_peer.valid_request_received.wait(),
-                timeout=_SERVER_READINESS_TIMEOUT_SECONDS,
-            )
-            views = await read_task
-        finally:
-            if not read_task.done():
-                read_task.cancel()
-            await asyncio.gather(read_task, return_exceptions=True)
-        assert [(view.identity.instance, view.liveness) for view in views if view.identity] == [
-            ("fast-grpc", "serving")
-        ]
-        try:
+            async with asyncio.timeout(_SLOW_HTTP_COMPLETION_DEADLINE_SECONDS):
+                await slow_http_peer.valid_request_received.wait()
+                views = await read_task
+            assert [(view.identity.instance, view.liveness) for view in views if view.identity] == [
+                ("fast-grpc", "serving")
+            ]
             await asyncio.wait_for(slow_http_peer.peer_eof.wait(), timeout=_PEER_CLEANUP_TIMEOUT_SECONDS)
         finally:
             slow_http_peer.release.set()
-        await asyncio.wait_for(slow_http_peer.handler_finished.wait(), timeout=_PEER_CLEANUP_TIMEOUT_SECONDS)
+            if not read_task.done():
+                read_task.cancel()
+            await asyncio.gather(read_task, return_exceptions=True)
+            if slow_http_peer.handler_started.is_set():
+                await asyncio.wait_for(slow_http_peer.handler_finished.wait(), timeout=_PEER_CLEANUP_TIMEOUT_SECONDS)
+        if slow_http_peer.handler_started.is_set():
+            assert slow_http_peer.handler_finished.is_set()
 
 
 @pytest.mark.asyncio

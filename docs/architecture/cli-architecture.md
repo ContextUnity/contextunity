@@ -31,5 +31,9 @@ including Forge when installed. `contextunity tui` attaches the local
 operations view. `LocalSupervisor` owns only the services and process groups
 it starts; it preserves externally started services on shutdown.
 
+> [!IMPORTANT]
+> Invariant: Local shutdown stops only process groups owned by that
+> `LocalSupervisor`; it does not stop externally started services.
+
 Use `contextunity status` to inspect configured-service reachability. Use
 each command's `--help` output as the argument authority.

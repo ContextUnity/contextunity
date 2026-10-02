@@ -3,7 +3,7 @@
 Contract-compatible with ``postgres/store/synapses.py``. SQLite has no
 generated-column support in this codepath, so ``q_composite`` is computed in
 Python via the shared ``reward_constants.q_composite`` formula and stored
-alongside the three inputs, instead of being derived by the database.
+alongside the three inputs.
 """
 
 from __future__ import annotations
@@ -254,7 +254,7 @@ class SynapsesMixin(SqliteConnectionMixin):
         ``idempotency_key`` (a ``review_id`` or ``event_id``) makes replay
         safe: if this key was already applied to this Synapse (recorded in
         ``metadata.processed_reward_events``), the call is a no-op that
-        returns the *current* unchanged values instead of re-applying.
+        returns the current values from the stored Synapse.
         """
         now = datetime.now(timezone.utc).isoformat()
 

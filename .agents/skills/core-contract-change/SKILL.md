@@ -5,13 +5,13 @@ description: "Use this skill to modify files in packages/core, update configurat
 
 # Core Contract Change Skill (Procedural Workflow)
 
-Use this skill when editing files in `packages/core` or modifying global config/exception registries. Refer to the invariants defined in [core-contracts.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/core-contracts.md) and [type-boundaries.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/type-boundaries.md).
+Use this skill when editing files in `packages/core` or modifying global config/exception registries. Refer to the invariants defined in [core-contracts.md](../../../docs/architecture/core-contracts.md) and [type-boundaries.md](../../../docs/architecture/type-boundaries.md).
 
 ## Steps
 
 0. **Pre-code evidence gate (Mandatory):**
    - Before a Core source, test, SDK, config, or proto edit, inspect current
-     contracts, callers, tests, verified Planner rationale, and live source.
+     contracts, callers, tests, relevant ADRs, and live source.
    - If these sources disagree, resolve the ownership and behavior against
      live source before changing the Core contract. Load
      [`working-memory`](../working-memory/SKILL.md) if a prior Core decision,

@@ -35,43 +35,42 @@ logger = get_contextunit_logger(__name__)
 
 @register_plugin("knowledge")
 class TextPlugin(IngestionPlugin, FileLoaderMixin):
-    """Plugin for processing generic text/knowledge files.
+    """Load text files into knowledge records with retrieval enrichment.
 
-    This content is for private retrieval context only, not UI citations.
-        struct_data will be empty to prevent citation card rendering.
+    Each record includes filename and description in ``struct_data``.
     """
 
     @property
     @override
     def source_type(self) -> str:
-        """Source type.
+        """Return the knowledge source type.
 
         Returns:
-            str: The resulting string value.
+            str: Always ``knowledge``.
         """
         return "knowledge"
 
     @override
     def load(self, assets_path: str) -> list[RawData]:
-        """Load .txt or .md files as-is.
+        """Load text and Markdown files, normalizing ambiguous Unicode.
 
         Args:
-            assets_path (str): The assets path parameter.
+            assets_path (str): Assets root resolved to this plugin's source directory.
 
         Returns:
-            list[RawData]: A list of list[RawData].
+            list[RawData]: Loaded content with filename stems as titles.
         """
         if not (source_dir := self._resolve_source_dir(assets_path)):
             return []
 
         def to_raw_data(loaded: LoadedFile) -> RawData:
-            """To raw data.
+            """Turn one loaded file into a knowledge source record.
 
             Args:
-                loaded (LoadedFile): The loaded parameter.
+                loaded (LoadedFile): File content and path.
 
             Returns:
-                RawData: An instance of RawData.
+                RawData: Normalized content with a title metadata field.
             """
             return RawData(
                 content=normalize_ambiguous_unicode(loaded.content),
@@ -92,16 +91,22 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
         config: IngestionConfig | None = None,
         **kwargs: object,
     ) -> list[ShadowRecord]:
-        """Transform text data with taxonomy term matching for enhanced retrieval.
+        """Group paragraphs near 1000 characters and enrich each group.
+
+        An individual paragraph may exceed the target size.
 
         Args:
-            data (list[RawData]): The raw data dictionary or object.
-            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): The enrichment func parameter.
-            taxonomy_path (Path | None): The taxonomy path parameter.
-            config (IngestionConfig | None): The configuration settings dict or object.
+            data (list[RawData]): Loaded knowledge source records.
+            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): Taxonomy enrichment callback.
+            taxonomy_path (Path | None): Required taxonomy file to load.
+            config (IngestionConfig | None): Ingestion settings supplied by the pipeline.
+            kwargs: Extra options supplied through the common plugin interface.
 
         Returns:
-            list[ShadowRecord]: A list of list[ShadowRecord].
+            list[ShadowRecord]: Enriched records in file and paragraph order.
+
+        Raises:
+            BrainValidationError: If a taxonomy path is not supplied.
         """
         shadow_records: list[ShadowRecord] = []
 
@@ -155,16 +160,18 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
         *,
         initial_keywords: list[str] | object | None = None,
     ) -> ShadowRecord:
-        """Create a ShadowRecord for a knowledge chunk.
+        """Build an enriched knowledge record and short description.
 
         Args:
-            chunk (str): The chunk parameter.
-            title (str): The title parameter.
-            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): The enrichment func parameter.
-            taxonomy (StructData | None): The taxonomy parameter.
+            chunk (str): Grouped paragraph text.
+            title (str): Source filename stem.
+            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): Taxonomy enrichment callback.
+            taxonomy (StructData | None): Loaded taxonomy for direct keyword matches.
+            initial_keywords: Optional source metadata normalized to a string
+                list before it is combined with taxonomy keywords.
 
         Returns:
-            ShadowRecord: An instance of ShadowRecord.
+            ShadowRecord: Record with enriched input and filename metadata.
         """
         # Taxonomy enrichment
         taxonomy_keywords, summary, parent_categories = get_taxonomy_enrichment(
@@ -226,14 +233,14 @@ class TextPlugin(IngestionPlugin, FileLoaderMixin):
         content: str,
         taxonomy: StructData | None,
     ) -> list[str]:
-        """Extract matching taxonomy terms from content.
+        """Rank taxonomy ``all_keywords`` by substring frequency.
 
         Args:
-            content (str): The content parameter.
-            taxonomy (StructData | None): The taxonomy parameter.
+            content (str): Chunk text to search, case insensitively.
+            taxonomy (StructData | None): Mapping containing ``all_keywords``.
 
         Returns:
-            list[str]: A list of list[str].
+            list[str]: Up to ten matching keywords ordered by frequency.
         """
         if not taxonomy:
             return []

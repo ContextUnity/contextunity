@@ -83,7 +83,7 @@ def _resolve_tenant_id(state: GraphState, token: ContextToken) -> str:
     and never silently re-attributed to a different tenant than the state
     names: both would corrupt per-tenant learning. When the state names no
     tenant and the token allows several (or none), attribution is ambiguous
-    and recording is refused rather than guessed.
+    and recording is refused.
     """
     state_tenant = _state_str(state, "tenant_id") or _metadata_str(state, "tenant_id")
     return resolve_token_tenant(

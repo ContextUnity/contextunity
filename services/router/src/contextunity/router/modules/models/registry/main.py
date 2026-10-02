@@ -317,6 +317,7 @@ class ModelRegistry:
             fallback_keys: List of fallback model keys
             strategy: Fallback strategy ("fallback", "parallel", "cost-priority")
             config: Configuration object
+            budget_usd: Optional cost ceiling passed to budget-aware selection.
 
         Returns:
             Model instance with fallback capabilities

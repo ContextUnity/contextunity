@@ -163,7 +163,7 @@ async def test_generation_uses_json_evidence_sections(
 async def test_generation_addresses_logical_reflow_independent_items(
     tmp_path: Path, engram_subject: EngramVerifiedSubject
 ) -> None:
-    """Logical item IDs survive source line reflow rather than tracking offsets."""
+    """Logical item IDs survive source line reflow."""
     record = await _record(
         SqliteBrainStore(str(tmp_path / "brain.sqlite3")), subject=engram_subject
     )

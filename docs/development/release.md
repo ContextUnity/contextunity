@@ -1,3 +1,8 @@
+---
+title: "Release & mirror workflow"
+doc_type: guide
+---
+
 # Release & mirror workflow
 
 ContextUnity is developed in the **monorepo** (`contextunity`). Open-source packages are mirrored to standalone GitHub repositories and published to PyPI **per service**, with independent versions.

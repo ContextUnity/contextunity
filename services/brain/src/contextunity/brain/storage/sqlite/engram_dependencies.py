@@ -207,7 +207,7 @@ class EngramDependenciesMixin(SqliteConnectionMixin):
 
 
 def _view_receipt_json(receipt_json: str) -> object:
-    """Reject a pre-P3 receipt rather than defaulting a missing CellEdge relation."""
+    """Parse a receipt and require its CellEdge relation field."""
     raw = json_loads(receipt_json)
     if not is_object_dict(raw) or not isinstance(raw.get("relation"), str):
         raise ValueError("relation")

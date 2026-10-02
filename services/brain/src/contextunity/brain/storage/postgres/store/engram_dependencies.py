@@ -229,7 +229,7 @@ class EngramDependenciesMixin(PostgresStoreBase, ABC):
 
 
 def _view_receipt_json(row: dict[str, object]) -> object:
-    """Reject a pre-P3 receipt rather than defaulting a missing CellEdge relation."""
+    """Parse a receipt row and require its CellEdge relation field."""
     raw = row.get("receipt_json")
     if not is_object_dict(raw) or not isinstance(raw.get("relation"), str):
         raise ValueError("relation")

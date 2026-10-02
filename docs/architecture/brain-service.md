@@ -1,3 +1,8 @@
+---
+title: "ContextBrain architecture"
+doc_type: architecture
+---
+
 # ContextBrain architecture
 
 ContextBrain is the tenant-scoped persistence, retrieval, graph, trace, and
@@ -18,9 +23,23 @@ memory service. Its public boundary is the Brain gRPC contract in
 | configuration | `core/config/` | pure parse/validation followed by runtime endpoint resolution |
 
 Production startup requires `POSTGRES_DSN`. Local CLI startup uses
-`create_local_brain()` with `SqliteBrainStore` and the configured
+`create_local_brain` with `SqliteBrainStore` and the configured
 `CU_BRAIN_SQLITE_PATH` (default `~/.contextunity/brain_local.sqlite3`). Clients
 never open that SQLite file; the Brain process owns storage and exposes gRPC.
+
+> [!IMPORTANT]
+> Invariant: Brain owns its persistence connection and durable record lifecycle;
+> clients access Brain data through the authenticated service boundary.
+
+## Text knowledge ingestion
+
+`TextPlugin` loads `.txt` and `.md` files as knowledge sources. Its `transform`
+method requires a taxonomy path, groups paragraphs near 1000 characters, and
+creates one `ShadowRecord` per group. A long paragraph remains intact and can
+exceed that target size. Each record carries enriched retrieval text plus
+`struct_data` containing the source filename and a short description. Its
+`_extract_taxonomy_terms` helper ranks matching `all_keywords` entries by
+substring frequency, returning at most ten.
 
 ## RPC families
 
@@ -28,9 +47,9 @@ never open that SQLite file; the Brain process owns storage and exposes gRPC.
 families include:
 
 - semantic and graph search, KG relation creation, and general upsert;
-- memory query/write, episodes, typed cells, and synapses;
+- memory query/write, typed cells, conversation history, and synapses;
 - embedding capability, durable embedding jobs, and enrichment support;
-- traces/event journal and admin observability;
+- terminal Execution Trace, protected trace-artifact lifecycle, and admin observability;
 - taxonomy, blackboard, commerce matching, and DuckDB matching.
 
 Do not document an RPC by an old helper name. Verify it in `brain.proto`, then
@@ -146,16 +165,15 @@ Brain-unavailable failures retain the existing infrastructure recovery path.
 
 ## Storage and isolation
 
-Postgres is the production store and applies transaction-scoped tenant context
-and RLS when enabled. SQLite is the local parity store and applies tenant filters
-in service/store logic. `BRAIN_SCHEMA` selects the Postgres schema; the server
+`PostgresBrainStore` is the production store and applies transaction-scoped tenant
+context and RLS when enabled. `SqliteBrainStore` is the local parity store and
+applies tenant filters in service/store logic. `BRAIN_SCHEMA` selects the Postgres schema; the server
 ensures the current schema at startup, including enabled commerce structures.
 
 The embedding dimension is a contract: the canonical PostgreSQL migration fixes
 the vector dimension at 768, and the configured provider dimension must agree.
 The default provider profile is defined in `core/config/providers.py`; operators
-should inspect effective configuration rather than copying model names from
-prose.
+should inspect effective configuration for the selected model names.
 
 `0001_brain_v1_canonical` is the only Alembic root and installs the complete
 Brain schema and RLS catalog, including Engram and operation-receipt tables,
@@ -172,7 +190,7 @@ independent authorization system.
 
 ## Configuration authority
 
-Canonical settings and environment mappings live in `core/config/`. Important
+`BrainConfig` and its environment mappings live in `core/config/`. Important
 production inputs include `POSTGRES_DSN`, pool and RLS settings, `PGVECTOR_DIM`,
 embedding provider/model/dimension settings, `BRAIN_SCHEMA`,
 `CU_BRAIN_SEARCH_CELLS_ENABLED`,

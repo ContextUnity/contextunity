@@ -1,26 +1,43 @@
-# Source Authority Stack
+---
+title: "Runtime and Documentation Authority"
+doc_type: architecture
+---
 
-In the ContextUnity ecosystem, multiple sources of truth exist: architecture documents, planning checklists, legacy code, and protobuf contracts. When these sources disagree, this **Source Authority Stack** dictates which source wins.
+# Runtime and Documentation Authority
 
-## 1. The Stack (Highest to Lowest Priority)
+This document defines which source owns runtime truth and
+documentation in the ContextUnity monorepository.
 
-1. **The Ecosystem Manifesto & Canonical Vocabulary** (`docs/naming/canonical_vocabulary.md`, `docs/architecture/legacy_to_canonical_bridge.md`)
-   * *Why:* This is the final agreed-upon target state. If code or old plans contradict the canonical vocabulary, the canonical vocabulary wins.
+## Runtime behavior
 
-2. **Phase Documents & Milestones** (`planner/roadmap/phase-XX/phase-XX.md`, `planner/roadmap/phase-XX/milestone.md`)
-   * *Why:* These define the scope and hard boundaries of the current execution phase.
+> [!IMPORTANT]
+> Invariant: Live source code, contracts, configuration, and active tests define current runtime behavior, types, commands, and interfaces.
 
-3. **Active Plans** (`planner/plans/active/`)
-   * *Why:* These contain the agreed-upon technical execution steps for the current feature or refactor.
+Use `packages/`, `services/`, and `extensions/` to verify implementation.
+Use `packages/core/protos/` and owning schemas for wire contracts. Use `tests/`
+to verify observable behavior and failure handling. A prose target or roadmap
+does not override those runtime facts.
 
-4. **gRPC Protobuf Contracts** (`packages/core/protos/`)
-   * *Why:* The `.proto` files define the strict boundaries between microservices. If Python code disagrees with a `.proto` file, the `.proto` file wins until formally updated.
+When documentation conflicts with source, update the documentation to match
+the current implementation or label unimplemented behavior as planned. When a
+wire contract and its implementation disagree, report the mismatch to the
+contract owner; do not treat either side as proof that the other is current.
 
-5. **Current Code Implementation** (`packages/`, `services/`, `extensions/`)
-   * *Why:* The actual code is the ground truth of what *is*, but it is the least authoritative on what *should be* (due to legacy debt).
+## Documentation state
 
-## 2. Conflict Resolution Rule
+`docs/` describes current architecture, runtime contracts, and operator
+procedures. Generated context dumps are derived output.
+Historical audit and handoff records retain their stated date and status.
 
-If you discover a conflict while working:
-1. **Stop and Escalate:** Do not guess. If an active plan contradicts a Phase milestone, ask the user for clarification.
-2. **Never blindly trust legacy code:** If the code uses a term like `knowledge_nodes`, but the bridge document says `BrainCell`, the bridge document wins. Do not propagate legacy terms.
+## Conflict resolution
+
+1. Verify runtime claims against live implementation, contracts, configuration,
+   and active tests.
+2. Update stale documentation at its owning page and preserve explicit planned
+   or historical status where applicable.
+3. Route disagreements between implementation and public contracts to their
+   owning maintainers; do not resolve them by promoting a prose document.
+
+See [documentation overview](../README.md),
+[canonical vocabulary](../naming/canonical_vocabulary.md), and
+[ContextUnity code quality](code-quality.md).

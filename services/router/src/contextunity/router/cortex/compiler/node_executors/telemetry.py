@@ -85,16 +85,25 @@ async def tool_telemetry(
         node_name: Logical node identifier for trace display.
         tool_binding: Tool binding string (e.g., ``federated:sql``).
         tool_kind: Tool category (``platform``, ``federated``).
-        node_meta: Optional metadata dict from the node spec.
+        node_meta: Metadata from the compiled node spec.
         state: Current graph execution state.
         execute_fn: Zero-arg async callable that performs the actual work.
-        tool_args: Optional args dict included in the telemetry payload.
+        tool_args: Arbitrary tool input projected to a type and digest in
+            telemetry; raw values are not emitted.
+        operation_id: Optional identity passed to the tool invocation gateway.
+        idempotency_key: Optional key passed to the gateway for effect handling.
+        effect_policy: ``read_only`` or ``effectful``; selects the gateway's
+            read-only or unknown-effect policy.
 
     Returns:
         The result of ``execute_fn()``.
 
     Raises:
-        PlatformServiceError: Wraps unhandled exceptions with context.
+        asyncio.TimeoutError: If tool execution times out.
+        RouterToolTimeout: If a federated tool reports a timeout.
+        ContextUnityError: If a typed platform or policy error occurs.
+        ToolAdapterTerminalError: If an adapter reports terminal effect evidence.
+        PlatformServiceError: Wraps unhandled execution exceptions with context.
     """
     _ = state
     started_at = time.perf_counter()

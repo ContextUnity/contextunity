@@ -98,7 +98,7 @@ class ContextUnityError(Exception):
         Args:
             message: Optional override for the default error message.
             code: Optional override for the default error code.
-            **kwargs: Additional key-value pairs stored in `details` for context.
+            kwargs: Additional key-value pairs stored in ``details`` for context.
         """
         self.message = message or self.message
         self.code = code or self.code
@@ -209,8 +209,12 @@ class RedisConnectionError(StorageError):
 
         Args:
             cause: The underlying exception raised by the Redis client.
-            url: The attempted connection URL (sensitive parts are masked automatically).
-            **kwargs: Additional error context.
+            url: The attempted connection URL; only its host and port may
+                appear in the generated message.
+            message: Optional caller message, with Redis URLs and secrets redacted.
+            code: Optional stable error-code override.
+            kwargs: Additional diagnostic fields; URL and cause keys are
+                discarded and string values are redacted.
         """
         hint = ""
         safe_url = ""
@@ -284,12 +288,12 @@ class ErrorRegistry:
         Args:
             code: The string error code identifying the target exception subclass.
             message: The human-readable message for the exception instance.
-            **details: Additional keyword arguments stored in the exception's
+            details: Additional keyword arguments stored in the exception's
                 details dictionary.
 
         Returns:
-            ContextUnityError: An instance of the mapped exception class. If the
-                code is unregistered, defaults to a base ContextUnityError.
+            Exception of the registered class, or ``ContextUnityError`` when
+            the code has no registration.
         """
         exc_class = cls._registry.get(code, ContextUnityError)
         return exc_class(message=message, code=code, **details)

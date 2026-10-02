@@ -1,7 +1,6 @@
 """Shared gRPC service helpers — parse_unit / make_response.
 
-Canonical implementations used by all services. Import from here
-instead of duplicating in each service.
+Services import the canonical ``parse_unit`` and ``make_response`` helpers.
 """
 
 from __future__ import annotations
@@ -68,8 +67,8 @@ def contextunit_error_response_factory(
 ) -> contextunit_pb2.ContextUnit:
     """Build a standardized ContextUnit error response for unary gRPC handlers.
 
-    Used with ``@grpc_error_handler(response_factory=...)`` so clients receive a
-    structured error payload instead of an aborted RPC. Security-sensitive
+    Used with ``@grpc_error_handler(response_factory=...)`` to return a
+    structured error payload to clients. Security-sensitive
     exceptions return a generic message; details remain in logs and trailing
     metadata.
     """

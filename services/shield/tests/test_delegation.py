@@ -165,13 +165,13 @@ class TestDelegationChain:
         assert chain.verify(restored, verifier=verifier) is True
 
     def test_tampered_chain_rejected(self, signer: Ed25519Backend, verifier: Ed25519Backend) -> None:
-        """Tampering with a block's permissions invalidates the chain."""
+        """Tampering with a block's permissions invalidates the chain even with valid payload_b64."""
         chain = DelegationChain(signer=signer)
         root = chain.mint_root(
             permissions=["brain:read"],
             ttl=3600,
         )
-        # Tamper: replace block with different permissions
+        # Tamper: replace block with different permissions while keeping valid payload_b64 and signature
         tampered_block = AttenuationBlock(
             index=0,
             permissions=("admin:write",),  # CHANGED!
@@ -179,6 +179,76 @@ class TestDelegationChain:
             exp_unix=root.chain[0].exp_unix,
             kid=root.chain[0].kid,
             signature=root.chain[0].signature,
+            payload_b64=root.chain[0].payload_b64,
+        )
+        tampered = ChainToken(
+            token_id=root.token_id,
+            chain=(tampered_block,),
+        )
+        assert chain.verify(tampered, verifier=verifier) is False
+
+    def test_tampered_chain_empty_payload_rejected(self, signer: Ed25519Backend, verifier: Ed25519Backend) -> None:
+        """A block with an empty or missing payload_b64 fails signature verification."""
+        chain = DelegationChain(signer=signer)
+        root = chain.mint_root(
+            permissions=["brain:read"],
+            ttl=3600,
+        )
+        assert root.chain[0].exp_unix is not None
+        tampered_block = AttenuationBlock(
+            index=0,
+            permissions=("admin:write",),
+            allowed_tenants=root.chain[0].allowed_tenants,
+            exp_unix=root.chain[0].exp_unix,
+            kid=root.chain[0].kid,
+            signature=root.chain[0].signature,
+            payload_b64="",
+        )
+        tampered = ChainToken(
+            token_id=root.token_id,
+            chain=(tampered_block,),
+        )
+        assert chain.verify(tampered, verifier=verifier) is False
+
+    def test_tampered_chain_tenants_rejected(self, signer: Ed25519Backend, verifier: Ed25519Backend) -> None:
+        """Tampering with allowed_tenants while keeping valid payload_b64 is rejected."""
+        chain = DelegationChain(signer=signer)
+        root = chain.mint_root(
+            permissions=["brain:read"],
+            allowed_tenants=["tenant_a"],
+            ttl=3600,
+        )
+        tampered_block = AttenuationBlock(
+            index=0,
+            permissions=root.chain[0].permissions,
+            allowed_tenants=("tenant_a", "tenant_forged"),  # CHANGED!
+            exp_unix=root.chain[0].exp_unix,
+            kid=root.chain[0].kid,
+            signature=root.chain[0].signature,
+            payload_b64=root.chain[0].payload_b64,
+        )
+        tampered = ChainToken(
+            token_id=root.token_id,
+            chain=(tampered_block,),
+        )
+        assert chain.verify(tampered, verifier=verifier) is False
+
+    def test_tampered_chain_exp_unix_rejected(self, signer: Ed25519Backend, verifier: Ed25519Backend) -> None:
+        """Tampering with exp_unix while keeping valid payload_b64 is rejected."""
+        chain = DelegationChain(signer=signer)
+        root = chain.mint_root(
+            permissions=["brain:read"],
+            ttl=3600,
+        )
+        assert root.chain[0].exp_unix is not None
+        tampered_block = AttenuationBlock(
+            index=0,
+            permissions=root.chain[0].permissions,
+            allowed_tenants=root.chain[0].allowed_tenants,
+            exp_unix=root.chain[0].exp_unix + 7200,  # CHANGED!
+            kid=root.chain[0].kid,
+            signature=root.chain[0].signature,
+            payload_b64=root.chain[0].payload_b64,
         )
         tampered = ChainToken(
             token_id=root.token_id,
@@ -258,7 +328,7 @@ class TestTenantAttenuationSemantics:
         assert chain.verify(attenuated, verifier=verifier) is True
 
     def test_tenant_expansion_rejected_not_silently_clamped(self, signer: Ed25519Backend) -> None:
-        """Requesting tenants beyond a non-empty parent raises instead of intersecting."""
+        """Requesting tenants beyond a non-empty parent raises an error."""
         chain = DelegationChain(signer=signer)
         root = chain.mint_root(
             permissions=["brain:read"],

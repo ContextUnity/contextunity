@@ -26,8 +26,8 @@ JsonPrimitive: TypeAlias = str | int | float | bool | None
 type JsonValue = JsonPrimitive | list[JsonValue] | dict[str, JsonValue]
 """Recursive JSON-compatible value.
 
-Defined as a PEP 695 ``type`` alias (``TypeAliasType``) rather than a plain
-``TypeAlias`` so that the recursive self-reference resolves against this
+Defined as a PEP 695 ``type`` alias (``TypeAliasType``) so the recursive
+self-reference resolves against this
 module's namespace. This lets Pydantic models declared in *other* modules
 (e.g. router ``ModelRequest``) rebuild fields typed as ``JsonValue`` /
 ``StructDataValue`` without needing ``JsonValue`` imported at the use site.
@@ -204,8 +204,8 @@ class GrpcServiceInterceptorContinuation(Protocol):
 class GrpcUnaryErrorResponseFactory(Protocol[R_co]):
     """Build a fallback unary RPC response when an error decorator catches an exception.
 
-    Used by ``@grpc_error_handler`` and ``@grpc_sync_error_handler`` instead of aborting
-    the RPC when the servicer can still return a structured error payload.
+    Used by ``@grpc_error_handler`` and ``@grpc_sync_error_handler`` to return
+    a structured error payload when the servicer can still produce a response.
     """
 
     def __call__(

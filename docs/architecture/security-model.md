@@ -1,3 +1,8 @@
+---
+title: "ContextUnity Security Model"
+doc_type: architecture
+---
+
 # ContextUnity Security Model
 
 This document describes the design, architecture, and configuration of the ContextUnity security model, including per-project isolation, HMAC vs Shield signing, Shield secret access, and prompt integrity.
@@ -5,6 +10,9 @@ This document describes the design, architecture, and configuration of the Conte
 **Runtime posture:** Local/Production and Shield disabled/enabled form four
 explicit postures with the same RPC shapes and different admitted authorities.
 See [ADR-0017](../adr/0017-auth-runtime-postures-and-signed-project-binding.md).
+
+> [!IMPORTANT]
+> Invariant: Every service boundary verifies the caller and enforces its required permission and tenant or project scope before the protected operation.
 
 ## Authentication Postures (Always On)
 Security is **always enforced** across the ecosystem. There is no toggle to disable authentication or verification.
@@ -49,28 +57,13 @@ ContextUnity distinguishes **three auth paths**. Do not conflate them.
 
 | Path | Mechanism | Allowed in |
 |------|-----------|------------|
-| **Bootstrap project auth** | `AuthBackend.get_auth_metadata()` → `TokenBuilder.mint_root()` signed by project HMAC/Shield | SDK clients with `token=None` (extensions, Temporal activities, CLI after bootstrap) |
-| **Verified caller token** | HTTP/gRPC metadata → `extract_and_verify_token_*` | Django views, authenticated API handlers |
-| **Platform service identity** | `get_brain_service_token(caller)` in `core/tokens.py` (wraps cached `mint_service_token` with least-privilege map) | Router, Worker, Commerce calling Brain only |
+| **Bootstrap project auth** | `AuthBackend.get_auth_metadata` and `TokenBuilder.mint_root` | SDK clients that bootstrap before making service calls |
+| **Verified caller token** | `extract_and_verify_token_from_http_request` or `extract_and_verify_token_from_grpc_metadata` | Authenticated HTTP and gRPC handlers |
+| **Platform service identity** | `get_brain_service_token` applies the service permission map | Router, Worker, and Commerce calls to Brain |
 
-### Removed / forbidden in project code
+### Token minting boundaries
 
-- **`mint_client_token`** — removed from SDK (commit `b466a5aa`). Extensions and
-  commerce modules must **not** mint ad-hoc client tokens; use bootstrap auth or a
-  verified request token.
-- **Direct `mint_service_token` in extensions** — forbidden. CLI dev utilities
-  (`packages/cli`) may mint short-lived tokens for local Router introspection only.
-- **Direct `mint_service_token` in Forge** — forbidden. Forge forwards operator bearer
-  (`CU_FORGE_BOOTSTRAP_BEARER` / credentials from `contextunity local auth login`).
-
-### Outliers (tech debt — migrate to bootstrap or centralized factories)
-
-Legacy View/Workshop call sites were removed with the `services/forge` merge. Remaining direct mint usage is limited to core/Router/Worker paths scheduled for session-token migration.
-
-Router ``shield_client`` now fail-closes without a caller token (no ``mint_service_token`` fallback).
-Router ``core/brain_token.get_brain_service_token`` requires non-empty ``allowed_tenants``.
-
-New code must not add more direct mint call sites.
+Extensions and Commerce use SDK bootstrap or the verified token attached to an authenticated request. Forge forwards the operator bearer from its authenticated CLI flow. Router and Commerce Brain clients use their tenant-scoped service-token helpers; callers must not construct a less-scoped replacement token.
 
 ---
 
@@ -92,23 +85,16 @@ Layer 1: REGISTRATION ─ Three-Layer project ownership (token + granular perm +
 ---
 
 ## Token Basics & Canonical Permissions
-Service tokens scope identity, authorized tenants, and allowed permissions.
+`ContextToken` carries caller identity, authorized tenants, and permissions.
+`TokenBuilder` and the SDK bootstrap path mint tokens; authenticated handlers
+use `extract_and_verify_token_from_http_request` or
+`extract_and_verify_token_from_grpc_metadata` to verify the caller. Service
+callers use their tenant-scoped service-token helpers. The current Router and
+Worker execution permissions are `Permissions.ROUTER_EXECUTE` and
+`Permissions.WORKER_EXECUTE`.
 
-```python
-import time
-from contextunity.core.tokens import ContextToken
-from contextunity.core.permissions import Permissions
-from contextunity.core.sdk.identity import get_allowed_tenants, get_project_id
-
-token = ContextToken(
-    token_id=f"{get_project_id()}-service",
-    permissions=(Permissions.ROUTER_INVOKE, Permissions.DISPATCHER_EXECUTE),
-    allowed_tenants=get_allowed_tenants() or (get_project_id(),),
-    exp_unix=time.time() + 3600,
-)
-```
-
-Registration and tenant scope: see `docs/architecture/project-tenant-registration.md`.
+See [Project and tenant registration](project-tenant-registration.md) for the
+registration and tenant-scope rules.
 
 ### Revocation vs Key Resolution
 
@@ -120,7 +106,7 @@ failure semantics:
   transport errors all treat the token as revoked. The only exception is
   explicit `local_mode` without Redis, where revocation is skipped for local
   development.
-- **Two independent revocation checks share the same Redis round trip**
+- **Two independent revocation checks use the same Redis client session**
   (`contextunity.core.security.backend_resolver.is_token_revoked`):
   1. **Explicit per-token revocation** — if a token has a `revocation_id`, its
      denylist entry (`contextunity:revoked:{revocation_id}`) is checked.
@@ -131,7 +117,8 @@ failure semantics:
      `contextunity:epoch:{project_id}` watermark. This gives an O(1) "revoke all
      outstanding session tokens for this project" without enumerating tokens or
      rotating keys. Bumped via the `revoke_all` action on `SyncProjectPolicy`
-     (see `docs/runbooks/shield-policy-sync.md`).
+     (see [Shield policy sync](../runbooks/shield-policy-sync.md)).
+  When both checks apply, the code awaits separate `EXISTS` and `GET` commands.
   Tokens with neither a `revocation_id` nor a session `token_id` + `iat` pair are
   non-revocable by this mechanism and skip Redis entirely (no per-request cost).
 - **No-Shield RegisterManifest and prompt integrity use `CU_PLATFORM_SECRET`
@@ -148,12 +135,12 @@ failure semantics:
 ### Canonical Permissions Table
 | Permission | Who uses it | Grants |
 |-----------|-------------|--------|
-| `dispatcher:execute` | Project → Router | Call `ExecuteDispatcher` RPC |
+| `router:execute` | Project → Router | Execute an authorized Router request |
 | `tools:register:{project_id}` | Project → Router startup | Register tools for THIS project |
-| `tool:execute_my_sql` | Project dispatch token | Execute specific tool by name |
+| `tool:{name}` or `tool:{name}:{scope}` | Project tool token | Grant access to one named tool, optionally with a scope |
 | `tool:*` | ⚠️ Avoid in prod | All tools (logs warning) |
 | `brain:read` | Any service reading Brain | Read knowledge/traces |
-| `stream:executor` | Project stream token | Open ToolExecutorStream |
+| `trace:read` / `trace:write` | Trace readers / writers | Read or write tenant-scoped Execution Trace records |
 
 ---
 
@@ -180,14 +167,15 @@ API-key reads remain stricter than prompt reads: Shield requires `shield:secrets
 
 ---
 
-## Key Files & Key Paths
-- `contextunity.core/signing.py`: AuthBackend, HmacBackend, SessionTokenBackend, get_signing_backend
-- `contextunity.core/tokens.py`: ContextToken, TokenBuilder
-- `contextunity.core/permissions/`: has_tool_access, Permissions constants
-- `contextunity.core/token_utils/`: serialize_token, parse_token_string, verify_token_string
-- `contextunity.core/security/interceptors.py`: ServicePermissionInterceptor (per-project verification)
-- `contextunity.core/sdk/bootstrap/`: register_and_start, set_signing_backend, sign_prompt_integrity, Shield prompt publication
-- `contextunity.core/sdk/prompt_integrity.py`: compute_prompt_version, sign_prompt, verify_prompt
-- `contextunity.router/cortex/prompt_source.py`: Shield prompt fetch + `prompt_version` validation
-- `contextunity.router/cortex/secure_node.py`: capability stripping, OSS prompt verification, Shield prompt token attenuation
-- `contextunity.shield/service/handlers/secrets.py`: Shield secret namespace authorization
+## Key Modules
+
+- `contextunity.core.signing` owns signing backend protocols and implementations.
+- `contextunity.core.tokens` defines `ContextToken`, `TokenBuilder`, and service token helpers.
+- `contextunity.core.permissions` defines permission constants, scope checks, and service permission maps.
+- `contextunity.core.token_utils` exposes HTTP and gRPC token extraction and verification helpers.
+- `contextunity.core.security` owns the shared service permission interceptor.
+- `contextunity.core.sdk.bootstrap` owns project registration and session bootstrap.
+- `contextunity.core.sdk.prompt_integrity` owns prompt version and signature helpers.
+- `contextunity.router.cortex.prompt_source` resolves Shield-backed prompts and checks `prompt_version`.
+- `contextunity.router.cortex.secure_node` attenuates node tokens and verifies prompt integrity.
+- `contextunity.shield.service.handlers.secrets` enforces Shield secret path and tenant access.

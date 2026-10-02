@@ -109,7 +109,7 @@ def format_memory_context_for_prompt(state: GraphState) -> str | None:
     from ``_memory_load`` (``state["memory"]``), the depth-tier BrainSynapse
     query (``state["memory_synapses"]``), and the per-node
     ``synapse_lookup`` query (``state["dynamic"]["synapses"]``) — kept in
-    clearly labeled, separate sections rather than one blended blob, and
+    clearly labeled, separate sections, and
     capped at a fixed item count regardless of how many the underlying
     query actually fetched. Each line carries a short provenance tag.
     Returns ``None`` when nothing was injected.

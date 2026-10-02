@@ -1,9 +1,13 @@
+---
+title: "Architecture Delivery Method"
+doc_type: contract
+---
+
 # Architecture Delivery Method
 
 ContextUnity work is complete only when an architecture slice works through a
-real production path. The canonical Definition of Done is
-`../../planner/roadmap/TASK_DEFINITION_OF_DONE.md`; this page summarizes the
-engineering loop and does not override it.
+real production path. This page summarizes the engineering loop and its
+required evidence.
 
 ## Required slice
 
@@ -13,7 +17,7 @@ engineering loop and does not override it.
 3. Wire a real caller to the implementation.
 4. Enforce the feature gate, security boundary, and payload/path constraints.
 5. Test success, gate-off, rejection, missing evidence, and failure propagation.
-6. Update operator/developer docs and the planner task journal.
+6. Update operator/developer docs and the current work record.
 
 A schema, Pydantic model, helper, fixture, or config key without a production
 reader/caller is not a delivered slice. Compatibility wrappers do not replace
@@ -24,7 +28,7 @@ updating the actual call site.
 Use the interface required by the product flow: gRPC and/or CLI are primary;
 MCP is added when an agent workflow needs it. An agent skill is not mandatory
 for every internal function. When a skill or MCP tool is part of the feature,
-it must call the same typed/runtime contract rather than reimplementing it.
+it must call the same typed/runtime contract.
 
 ## Test matrix
 
@@ -50,4 +54,4 @@ before handoff. Passing only the happy path is insufficient.
 - What prevents tenant, scope, path, or payload widening?
 - What happens when the gate is off or evidence is missing?
 - Are docs describing implemented behavior or a target?
-- Are blockers empty before planner status is changed to done?
+- Are blockers resolved before the work is reported complete?

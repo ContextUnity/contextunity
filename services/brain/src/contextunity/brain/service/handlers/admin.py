@@ -124,7 +124,7 @@ class AdminHandlersMixin(BrainHandlerBase):
         """Cross-tenant trace search using canonical storage-backed filters.
 
         ``status`` maps to ``terminal_status``; strict payload validation rejects
-        the unsupported ``service`` field instead of silently ignoring it.
+        the unsupported ``service`` field.
         """
         unit = parse_unit(request)
         token = extract_token_from_context(context)

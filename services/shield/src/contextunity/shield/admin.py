@@ -173,10 +173,10 @@ class AdminClient:
     grpc_url: str
 
     def __init__(self, admin_token: str) -> None:
-        """Initialize a new instance of AdminClient.
+        """Resolve the Shield endpoint for authenticated admin RPCs.
 
         Args:
-            admin_token (str): The admin token parameter.
+            admin_token: Bearer token sent with policy management requests.
         """
         self.admin_token = admin_token
         from contextunity.shield.config import load_shield_config
@@ -195,13 +195,28 @@ class AdminClient:
         ttl_seconds: int | None = None,
         hmac_secret: str | None = None,
     ) -> dict[str, object]:
-        """Manage policy via SyncProjectPolicy RPC.
+        """Send a policy or revocation action through ``SyncProjectPolicy``.
 
         ``revocation_id``/``ttl_seconds`` are only used by the ``revoke_token``
         action; ``revoke_all`` needs no extra fields; ``hmac_secret`` is only
-        used by ``reset_hmac`` to request a specific secret instead of a
-        randomly generated one (see the Token Revocation Model plan and
-        ``PKIHandler.sync_project_policy``).
+        used by ``reset_hmac`` to request a specific secret. Otherwise,
+        ``reset_hmac`` generates a random secret.
+
+        Args:
+            project_id: Project whose policy or credentials are managed.
+            action: Shield policy action name.
+            permissions: Optional replacement or incremental permission list.
+            allowed_tenants: Optional tenant scope for policy updates.
+            revocation_id: Token revocation identifier for ``revoke_token``.
+            ttl_seconds: Revocation lifetime for ``revoke_token``.
+            hmac_secret: Optional replacement secret for ``reset_hmac``.
+
+        Returns:
+            Parsed response payload from Shield.
+
+        Raises:
+            ContextUnityError: If the RPC fails or Shield returns an invalid
+                or error response payload.
         """
         import grpc
         from contextunity.core import contextunit_pb2, shield_pb2_grpc

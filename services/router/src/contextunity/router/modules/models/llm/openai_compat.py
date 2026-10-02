@@ -31,7 +31,8 @@ def build_native_openai_messages(
 
     Args:
         request: The model request containing parts and system prompt.
-        is_reasoning_model: If True, uses 'developer' role instead of 'system'.
+        is_reasoning_model: Selects the 'developer' role when true and the
+            'system' role when false.
 
     Returns:
         List of dict message objects ready for OpenAI SDK context arrays.
@@ -107,6 +108,8 @@ def build_openai_messages(
 
     Args:
         request: The model request containing parts and system prompt.
+        is_reasoning_model: Place the system prompt in user content rather
+            than a separate system message.
 
     Returns:
         List of LangChain message objects ready for ainvoke/astream.

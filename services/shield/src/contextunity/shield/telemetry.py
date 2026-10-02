@@ -1,10 +1,8 @@
-"""OpenTelemetry integration for contextunity.shield.
+"""OpenTelemetry helpers and an instrumented Shield firewall wrapper.
 
-Instruments Shield operations (firewall checks, token operations,
-policy decisions) as OTEL spans with security-specific attributes.
-
-Graceful degradation: if opentelemetry is not installed, all
-instrumentation becomes a no-op.
+``shield_span`` and ``record_security_event`` support explicit instrumentation.
+``InstrumentedShield`` traces firewall checks. When OpenTelemetry is unavailable,
+the helpers yield a no-op span and skip event recording.
 
 Usage:
     from contextunity.shield.telemetry import shield_span, record_security_event
@@ -32,197 +30,208 @@ TraceAttributes = dict[str, TraceAttributeValue]
 
 
 class _SpanLike(Protocol):
+    """Span operations used by the Shield telemetry helpers."""
+
     def set_attribute(self, key: str, value: TraceAttributeValue) -> None:
-        """Set and configure the attribute.
+        """Attach a scalar attribute to the active span.
 
         Args:
-            key (str): The database or cache lookup key.
-            value (TraceAttributeValue): The value to store or update.
+            key: Attribute name.
+            value: String, boolean, integer, or float value.
         """
         ...
 
     def is_recording(self) -> bool:
-        """Check if the recording condition is satisfied.
+        """Report whether this span accepts recorded events.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` when the span is recording.
         """
         ...
 
     def add_event(self, name: str, attributes: TraceAttributes | None = None) -> None:
-        """Add event.
+        """Record a named event on the span.
 
         Args:
-            name (str): The name of the entity.
-            attributes (TraceAttributes | None): The attributes parameter.
+            name: Event name.
+            attributes: Optional scalar event attributes.
         """
         ...
 
 
 class _SpanContextManager(Protocol):
+    """Context manager returned by the tracer when starting a span."""
+
     def __enter__(self) -> _SpanLike:
-        """enter  .
+        """Activate and return the span.
 
         Returns:
-            _SpanLike: An instance of _SpanLike.
+            Span active inside the context.
         """
         ...
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> bool | None:
-        """exit  .
+        """Close the span when leaving its context.
 
         Args:
-            exc_type (object): The exc type parameter.
-            exc (object): The exc parameter.
-            tb (object): The tb parameter.
+            exc_type: Exception type, if the body raised.
+            exc: Raised exception, if any.
+            tb: Exception traceback, if any.
 
         Returns:
-            bool | None: An instance of bool | None.
+            Whether an exception is suppressed, or ``None`` to propagate it.
         """
         ...
 
 
 class _TracerLike(Protocol):
+    """Tracer operation needed to create Shield spans."""
+
     def start_as_current_span(self, name: str, *, attributes: TraceAttributes) -> _SpanContextManager:
-        """Start as current span.
+        """Start a span with the supplied security attributes.
 
         Args:
-            name (str): The name of the entity.
+            name: Operation name for the span.
+            attributes: Safe attributes attached at span creation.
 
         Returns:
-            _SpanContextManager: An instance of _SpanContextManager.
+            A context manager that yields the active span.
         """
         ...
 
 
 class _TraceApiLike(Protocol):
+    """OpenTelemetry trace operations used by this module."""
+
     def get_tracer(self, instrumenting_module_name: str, instrumenting_library_version: str) -> _TracerLike:
-        """Retrieve the requested tracer.
+        """Get a tracer for Shield's instrumentation scope.
 
         Args:
-            instrumenting_module_name (str): The instrumenting module name parameter.
-            instrumenting_library_version (str): The instrumenting library version parameter.
+            instrumenting_module_name: Module scope name.
+            instrumenting_library_version: Scope version.
 
         Returns:
-            _TracerLike: An instance of _TracerLike.
+            Tracer that creates current-span contexts.
         """
         ...
 
     def get_current_span(self) -> _SpanLike:
-        """Retrieve the requested current span.
+        """Return the span active in the current execution context.
 
         Returns:
-            _SpanLike: An instance of _SpanLike.
+            Active span, if one is available from the trace API.
         """
         ...
 
 
 class _FlagLike(Protocol):
-    """Represent and manage Flag Like logic within the system."""
+    """Security finding with the validator name used in trace attributes."""
 
     @property
     def validator(self) -> str:
-        """Validator.
+        """Return the validator that produced the finding.
 
         Returns:
-            str: The resulting string value.
+            Validator name.
         """
         ...
 
 
 class _SeverityLike(Protocol):
-    """Represent and manage Severity Like logic within the system."""
+    """Severity value exposed through its name for tracing."""
 
     @property
     def name(self) -> str:
-        """Name.
+        """Return the severity label.
 
         Returns:
-            str: The resulting string value.
+            Severity label.
         """
         ...
 
 
 class _ShieldResultLike(Protocol):
-    """Represent and manage Shield Result Like logic within the system."""
+    """Firewall result fields consumed by ``InstrumentedShield``."""
 
     @property
     def allowed(self) -> bool:
-        """Allowed.
+        """Report the firewall allow decision.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` when the input is allowed.
         """
         ...
 
     @property
     def severity(self) -> _SeverityLike:
-        """Severity.
+        """Return the highest severity found during the check.
 
         Returns:
-            _SeverityLike: An instance of _SeverityLike.
+            Severity value with a traceable name.
         """
         ...
 
     @property
     def flags(self) -> Iterable[_FlagLike]:
-        """Flags.
+        """Return validator findings.
 
         Returns:
-            Iterable[_FlagLike]: An instance of Iterable[_FlagLike].
+            Findings whose validator names are recorded on the span.
         """
         ...
 
     @property
     def latency_ms(self) -> float:
-        """Latency ms.
+        """Return firewall processing time in milliseconds.
 
         Returns:
-            float: An instance of float.
+            Elapsed processing time.
         """
         ...
 
     @property
     def reason(self) -> str:
-        """Reason.
+        """Return the firewall decision reason.
 
         Returns:
-            str: The resulting string value.
+            Reason text, used in a blocked-request event.
         """
         ...
 
 
 class _ShieldLike(Protocol):
+    """Firewall operations wrapped with tracing."""
+
     def check(self, user_input: str, context: str = "") -> _ShieldResultLike:
-        """Check if the operation condition is satisfied.
+        """Evaluate input and return a firewall decision.
 
         Args:
-            user_input (str): The user input parameter.
-            context (str): The request context payload.
+            user_input: Prompt text to scan.
+            context: Additional text included in the scan.
 
         Returns:
-            _ShieldResultLike: An instance of _ShieldResultLike.
+            Allow/block decision and findings.
         """
         ...
 
     def filter_or_raise(self, user_input: str, context: str = "") -> _ShieldResultLike:
-        """Filter or raise.
+        """Return an allowed result or raise when the firewall blocks input.
 
         Args:
-            user_input (str): The user input parameter.
-            context (str): The request context payload.
+            user_input: Prompt text to scan.
+            context: Additional text included in the scan.
 
         Returns:
-            _ShieldResultLike: An instance of _ShieldResultLike.
+            Allowed firewall result.
         """
         ...
 
 
 def _load_trace() -> _TraceApiLike | None:
-    """load trace.
+    """Load OpenTelemetry's trace API when installed.
 
     Returns:
-        _TraceApiLike | None: An instance of _TraceApiLike | None.
+        Trace API object, or ``None`` if OpenTelemetry cannot be imported.
     """
     try:
         opentelemetry = import_module("opentelemetry")
@@ -246,13 +255,15 @@ def shield_span(
     *,
     attributes: TraceAttributes | None = None,
 ) -> Generator[_SpanLike, None, None]:
-    """Create a traced span for a Shield operation.
+    """Yield a Shield span or a no-op span when tracing is unavailable.
 
     Args:
-        name (str): The name of the entity.
+        name: Operation suffix appended to ``contextunity.shield``.
+        attributes: Optional safe span attributes; omitted values produce an
+            empty attribute map.
 
-    Returns:
-        Generator[_SpanLike, None, None]: An instance of Generator[_SpanLike, None, None].
+    Yields:
+        The active or no-op span.
     """
     if _tracer is not None:
         with _tracer.start_as_current_span(
@@ -265,30 +276,49 @@ def shield_span(
 
 
 class _NoOpSpan:
-    """No-op span when OpenTelemetry is not available."""
+    """Discard attributes and events when OpenTelemetry is unavailable."""
 
     def set_attribute(self, key: str, value: TraceAttributeValue) -> None:
-        """Set and configure the attribute."""
+        """Accept and discard a span attribute.
+
+        Args:
+            key: Attribute name.
+            value: Scalar attribute value.
+        """
         _ = (key, value)
 
     def is_recording(self) -> bool:
-        """Check if the recording condition is satisfied.
+        """Report that the no-op span records nothing.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            Always ``False``.
         """
         return False
 
     def set_status(self, status: object, description: str = "") -> None:
-        """Set and configure the status."""
+        """Accept and discard a span status.
+
+        Args:
+            status: Status value.
+            description: Optional status description.
+        """
         _ = (status, description)
 
     def add_event(self, name: str, attributes: TraceAttributes | None = None) -> None:
-        """Add event."""
+        """Accept and discard a span event.
+
+        Args:
+            name: Event name.
+            attributes: Optional event attributes.
+        """
         _ = (name, attributes)
 
     def record_exception(self, exception: Exception) -> None:
-        """Record exception."""
+        """Accept and discard an exception event.
+
+        Args:
+            exception: Exception supplied by the caller.
+        """
         _ = exception
 
 
@@ -350,36 +380,39 @@ def set_shield_attributes(
 
 
 class InstrumentedShield:
-    _shield: _ShieldLike
     """Shield wrapper that adds OpenTelemetry tracing.
 
-    Drop-in replacement for Shield with automatic span creation.
+    Wraps the firewall's ``check`` and ``filter_or_raise`` operations.
 
-    Usage:
+    Example::
+
         from contextunity.shield.firewall import Shield
         from contextunity.shield.telemetry import InstrumentedShield
 
         shield = InstrumentedShield(Shield())
-        result = shield.check("user input")  # Creates OTEL span
+        result = shield.check("user input")
     """
 
+    _shield: _ShieldLike
+
     def __init__(self, shield: _ShieldLike) -> None:
-        """Initialize a new instance of InstrumentedShield.
+        """Wrap a firewall implementation with tracing.
 
         Args:
-            shield (_ShieldLike): The shield parameter.
+            shield: Firewall implementing ``check`` and ``filter_or_raise``.
         """
         self._shield = shield
 
     def check(self, user_input: str, context: str = "") -> _ShieldResultLike:
-        """Check with OTEL instrumentation.
+        """Trace a firewall check and emit an event when it blocks input.
 
         Args:
-            user_input (str): The user input parameter.
-            context (str): The request context payload.
+            user_input: Prompt text passed to the firewall.
+            context: Additional text included in the firewall scan.
 
         Returns:
-            _ShieldResultLike: An instance of _ShieldResultLike.
+            Firewall decision; the span records the decision, severity,
+            validator names, and processing time.
         """
         with shield_span(
             "firewall.check",
@@ -410,14 +443,17 @@ class InstrumentedShield:
             return result
 
     def filter_or_raise(self, user_input: str, context: str = "") -> _ShieldResultLike:
-        """Filter with OTEL instrumentation.
+        """Trace a firewall filter that raises on blocked input.
 
         Args:
-            user_input (str): The user input parameter.
-            context (str): The request context payload.
+            user_input: Prompt text passed to the firewall.
+            context: Additional text included in the firewall scan.
 
         Returns:
-            _ShieldResultLike: An instance of _ShieldResultLike.
+            Allowed firewall result; the span records its allow decision.
+
+        Raises:
+            ShieldBlockedError: If the wrapped ``Shield`` blocks the input.
         """
         with shield_span("firewall.filter") as span:
             result = self._shield.filter_or_raise(user_input, context)
@@ -426,10 +462,10 @@ class InstrumentedShield:
 
 
 def is_available() -> bool:
-    """Check if OpenTelemetry is available.
+    """Report whether the trace API loaded at module import.
 
     Returns:
-        bool: True if the operation was successful, False otherwise.
+        ``True`` when the trace API object was found at module import.
     """
     return _trace is not None
 

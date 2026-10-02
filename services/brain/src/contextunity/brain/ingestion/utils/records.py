@@ -7,24 +7,27 @@ import re
 
 
 def generate_id(*parts: str) -> str:
-    """Generate a stable SHA-256 identifier from string parts.
+    """Hash underscore-joined parts into a stable SHA-256 identifier.
+
+    Args:
+        *parts: Identifier components, converted to strings before joining.
 
     Returns:
-        str: The resulting string value.
+        Lowercase hexadecimal digest.
     """
     combined = "_".join(str(p) for p in parts)
     return hashlib.sha256(combined.encode("utf-8")).hexdigest()
 
 
 def slugify(value: str, max_length: int = 50) -> str:
-    """Convert string to URL-safe slug.
+    """Reduce text to lowercase ASCII letters, digits, and underscores.
 
     Args:
-        value (str): The value to store or update.
-        max_length (int): The max length parameter.
+        value: Source text for the slug.
+        max_length: Truncation length; zero disables truncation.
 
     Returns:
-        str: The resulting string value.
+        Normalized slug, or ``item`` when no characters remain.
     """
     value = value.lower()
     value = re.sub(r"[^a-z0-9]+", "_", value)
@@ -35,13 +38,13 @@ def slugify(value: str, max_length: int = 50) -> str:
 
 
 def format_timestamp(seconds: float) -> str:
-    """Format timestamp.
+    """Format a duration as zero-padded minutes and seconds.
 
     Args:
-        seconds (float): The seconds parameter.
+        seconds: Duration to truncate into integer minutes and seconds.
 
     Returns:
-        str: The resulting string value.
+        ``MM:SS``-style string; minutes can exceed two digits.
     """
     minutes = int(seconds // 60)
     secs = int(seconds % 60)

@@ -1,3 +1,8 @@
+---
+title: "Local TUI and user-service lifecycle"
+doc_type: guide
+---
+
 # Local TUI and user-service lifecycle
 
 ## Scope and prerequisites

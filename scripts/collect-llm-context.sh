@@ -36,7 +36,7 @@ compile_files() {
 }
 
 # 1. Documentation
-mapfile -t docs_files < <(find docs -path docs/contextunity-llm-context -prune -o -path docs/plans -prune -o -name '*.md' -type f -print | sort || true)
+mapfile -t docs_files < <(find docs -path docs/contextunity-llm-context -prune -o -path docs/audit -prune -o -path docs/handoff -prune -o -path docs/plans -prune -o -name '*.md' -type f -print | sort || true)
 compile_files "01_docs.md" "${docs_files[@]}"
 
 # 2. Website Docs

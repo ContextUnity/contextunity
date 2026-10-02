@@ -12,24 +12,24 @@ logger = get_contextunit_logger(__name__)
 
 
 class TaxonomyMapper:
-    """Handles mapping of content to taxonomy categories."""
+    """Match taxonomy category words against content text."""
 
     def __init__(self, taxonomy: StructData | None = None) -> None:
-        """Initialize a new instance of TaxonomyMapper.
+        """Store the initial taxonomy, using an empty mapping when absent.
 
         Args:
-            taxonomy (StructData | None): The taxonomy parameter.
+            taxonomy (StructData | None): Default category, topic, and subject lists.
         """
         self.taxonomy: StructData = taxonomy or {}
 
     def _get_taxonomy_categories(self, taxonomy: StructData) -> list[str]:
-        """Extract category names from taxonomy.
+        """Collect string values from categories, topics, and subjects lists.
 
         Args:
-            taxonomy (StructData): The taxonomy parameter.
+            taxonomy (StructData): Taxonomy mapping to inspect.
 
         Returns:
-            list[str]: A list of list[str].
+            list[str]: String names in key and input order.
         """
         categories: list[str] = []
 
@@ -41,14 +41,14 @@ class TaxonomyMapper:
         return categories
 
     def map_to_taxonomy(self, content: str, taxonomy: StructData | None = None) -> list[str]:
-        """Map content to relevant taxonomy categories.
+        """Match when any word of a category name occurs in the content.
 
         Args:
-            content (str): The content parameter.
-            taxonomy (StructData | None): The taxonomy parameter.
+            content (str): Text to search, case insensitively.
+            taxonomy (StructData | None): Optional override of the stored taxonomy.
 
         Returns:
-            list[str]: A list of list[str].
+            list[str]: Matching category names in taxonomy order.
         """
         if not taxonomy and not self.taxonomy:
             return []
@@ -72,9 +72,9 @@ class TaxonomyMapper:
         return matched_categories
 
     def update_taxonomy(self, new_taxonomy: StructData) -> None:
-        """Update the taxonomy data.
+        """Replace the stored taxonomy for later mappings.
 
         Args:
-            new_taxonomy (StructData): The new taxonomy parameter.
+            new_taxonomy (StructData): New default taxonomy mapping.
         """
         self.taxonomy = new_taxonomy

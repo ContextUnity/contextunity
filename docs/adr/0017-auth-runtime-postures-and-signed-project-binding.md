@@ -1,3 +1,8 @@
+---
+title: "ADR-0017: Auth Runtime Postures and Signed Project Binding"
+doc_type: adr
+---
+
 # ADR-0017: Auth Runtime Postures and Signed Project Binding
 
 ## Status
@@ -6,12 +11,10 @@ Accepted
 
 ## Context
 
-ContextUnity currently overloads `CU_PROJECT_SECRET` across two different trust
-relationships: shared no-Shield HMAC verification and per-project bootstrap to
-Shield. Core also derives the verified request project from the composite token
-`kid` (`{project-like-prefix}:{key-version}`), even though `kid` is untrusted
-before signature verification and should identify verifier material rather than
-carry semantic request authority.
+ContextUnity supports local and production deployments with and without Shield.
+The selected verifier and the signed project binding jointly determine request
+authority. A token `kid` selects verifier material; it does not supply semantic
+project authority before signature verification.
 
 The platform must support local and production deployment both with and without
 Shield. These are four concrete runtime postures, not one `dev|enterprise`
@@ -20,10 +23,9 @@ requirement: a no-Shield deployment intentionally forms one shared HMAC trust
 domain. At the same time, no missing or nullable project value may become a
 wildcard or skip a project authorization check.
 
-Local development also needs bounded convenience. Requiring an operator to run
-`contextunity local auth login` again whenever the local profile is missing or
-expired adds ceremony without adding authority because the same local platform
-already owns the HMAC root.
+Local development also needs bounded convenience. The local platform owns the
+HMAC root and can refresh a missing or expired local operator profile through
+the local auth flow.
 
 ## Decision
 
@@ -58,8 +60,7 @@ it does not create isolation from another holder of the shared root.
 and Router routing identity. It is never projected into a local project-id
 environment variable.
 
-The signed token contract gains a closed project binding rather than treating a
-nullable project string as authority:
+The signed token contract uses a closed project binding:
 
 ```text
 ProjectBinding = ProjectBound(project_id: non-empty string)
@@ -68,7 +69,7 @@ ProjectBinding = ProjectBound(project_id: non-empty string)
 
 If the wire representation uses `project_id: null` for `PlatformBound`, the
 signed discriminator is still mandatory. A missing binding, an unknown binding
-kind, `ProjectBound(null)`, or a legacy token with no binding is not
+kind, a `ProjectBound` value with a null project, or a legacy token with no binding is not
 `PlatformBound` and fails closed unless an explicitly bounded legacy
 project-token migration rule applies.
 
@@ -87,10 +88,10 @@ The authorization rules are:
 7. Router registration requires the verified token project to equal
    `manifest.project.id`.
 
-During migration the existing composite `kid` may retain its project prefix as
-a lookup hint. Newly minted tokens carry the signed binding and verifiers compare
-the hint/key ownership with it after verification. A legacy token without the
-new binding can only be admitted by a documented compatibility gate as a
+The composite `kid` retains its project prefix as a lookup hint. Minted tokens
+carry the signed binding, and verifiers compare the hint/key ownership with it
+after verification. A legacy token without the binding is admitted only by the
+code-owned `LEGACY_PROJECT_BINDING_MIGRATION_ENABLED` compatibility gate as a
 project-bound token derived from its existing verifier/key relationship; it is
 never upgraded to `PlatformBound`. Making `kid` globally opaque is deferred.
 
@@ -108,7 +109,7 @@ Worker, Forge, or Shield protected RPCs.
 For one bounded migration window, a no-Shield posture may use
 `CU_PROJECT_SECRET` as the legacy alias only when `CU_PLATFORM_SECRET` is absent,
 and must emit a deprecation warning. If both are configured with conflicting
-values, resolution fails rather than guessing. In a Shield posture,
+values, resolution fails with a configuration error. In a Shield posture,
 `CU_PROJECT_SECRET` retains only its bootstrap meaning.
 
 `CU_PLATFORM` remains execution/observability metadata. `CU_LOCAL_PROJECT_ID`
@@ -119,8 +120,7 @@ is not introduced.
 Shield verifies project sessions directly from its local project public-key
 database. Bootstrap and project-policy endpoints that already own their
 DB-backed HMAC/admin-token checks continue to bypass the generic interceptor.
-The dead generic `system + SHIELD_MASTER_KEY` HMAC verifier branch is removed
-after a characterization test proves the intended Production-with-Shield path.
+Shield does not use `SHIELD_MASTER_KEY` as a generic bearer-token verifier.
 
 `SHIELD_MASTER_KEY` itself remains Shield's encryption-at-rest key for private
 keys, secrets, and policy records. It is not a generic bearer-signing secret.
@@ -178,9 +178,8 @@ has no production minter/caller in the current repository.
 
 ## Consequences
 
-- Phase 4 changes the signed ContextToken contract and every affected mint,
-  serialization, verification, auth-context, registration, and service-caller
-  path; a schema-only field cannot satisfy the decision.
+- The signed ContextToken binding is consumed by minting, serialization,
+  verification, auth context, registration, and project-bound service callers.
 - Project-bound handlers must declare and test exact project requirements.
   Missing project evidence and `PlatformBound` on those handlers reject before
   tenant or permission-sensitive code.
@@ -202,5 +201,4 @@ has no production minter/caller in the current repository.
 - Adding a project `security.mode`, generic `dev|oss|enterprise` flag, auth
   service, OIDC/SAML, or new MCP login surface.
 - Changing tenant-selector payload contracts, Shield prompt namespaces, Redis
-  security, mTLS service roles, or certificate lifecycle in the Phase 4 auth
-  slice.
+  security, mTLS service roles, or certificate lifecycle.

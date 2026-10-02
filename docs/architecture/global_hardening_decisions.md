@@ -1,57 +1,39 @@
-# Global Hardening Decisions Register
+---
+title: "Current Security and Architecture Boundaries"
+doc_type: architecture
+---
 
-This register records the irreversible security and architectural hardening decisions that bind all phases.
+# Current Security and Architecture Boundaries
 
-## 1. Token as Single Point of Truth (SPOT)
-- **Constraint:** All authentication and authorization MUST flow through the `ContextToken`.
-- **Affected:** Shield, Router, Brain, Worker.
+This page summarizes boundaries that the current service contracts enforce. A design decision or configuration field alone is not evidence that a runtime path exists.
 
-## 2. No Autonomous Production Writes
-- **Constraint:** AI Agents cannot write to production DBs without explicit CI/human gates.
+## Authentication and authorization
 
-## 3. Strict Project Boundary
-- **Constraint:** Domain logic (`projects/`) MUST NOT leak into the platform (`packages/`, `services/`).
+Service handlers use verified token context and enforce their RPC permission and resource scope before protected work. Permission strings and builders are owned by `contextunity.core.permissions`; service interception is owned by `contextunity.core.security`.
 
-## 4. Universal gRPC Stream Errors
-- **Constraint:** All stream errors must be wrapped by the centralized `grpc_error_handler` using `PlatformServiceError`.
+> [!IMPORTANT]
+> Invariant: A caller-supplied tenant, project, or resource identifier cannot widen the authority carried by its verified token.
 
-## 5. Ed25519 Token Signatures
-- **Constraint:** Enterprise deployments must use Ed25519 keypairs via Shield. `HmacBackend` is restricted to open-source or local dev.
+See [ContextUnity Security Model](security-model.md), [Project and tenant registration](project-tenant-registration.md), and [ADR-0017](../adr/0017-auth-runtime-postures-and-signed-project-binding.md).
 
-## 6. Storage Backend Immutability
-- **Constraint:** External object storage paths (S3/R2) must receive immutable
-  ciphertext objects only. Version selection is represented by a signed
-  metadata ref/receipt and a logical pointer owned by the originating domain;
-  the object store is not pointer or policy authority.
-- **Atomic replacement:** Worker performs bounded streaming/I/O, Shield owns
-  keys and crypto approval, and only the domain owner may commit the logical
-  pointer compare-and-swap after protection evidence verifies.
+## Service ownership
 
-## 7. ContextUnit Provenance
-- **Constraint:** Every executed `ContextUnit` must carry an unforgeable cryptographic trace of the originating tenant and workflow.
+Brain owns its tenant-scoped memory, conversation, trace, CellEdge, and UDB records. Router owns graph execution and its bounded run evidence. Worker owns workflow execution. Shield owns project key operations, secret access checks, firewall decisions, and typed execution trace artifact protection.
 
-## 8. Consolidation Cycle Ownership
-- **Constraint:** Autonomous background tasks (Consolidation Cycles) must execute under dedicated, scope-restricted service accounts, never user accounts.
+> [!IMPORTANT]
+> Invariant: A service does not become the durable owner of another service's record through a UI, telemetry stream, or cross-service reference.
 
-## 9. LoRA Pipeline Deferral
-- **Constraint:** The Teacher-Student LoRA distillation pipeline is deferred to Phase 10. No shadow implementations are allowed earlier.
+See [ADR-0014](../adr/0014-execution-trace-udb-observability-boundary.md), [ContextShield Service Architecture](shield-service.md), and [Type and contract boundaries](type-boundaries.md).
 
-## 10. Zero-Trust Egress
-- **Constraint:** All outbound network calls by LLMs or agents must route through the ContextNet proxy.
+## Shield protection and configuration
 
-## 11. DB Connection Pooling
-- **Constraint:** All PostgreSQL connections must enforce TCP Keepalives and PgBouncer transaction pooling.
+Shield's `Encrypt` and `Decrypt` RPCs protect typed execution trace artifacts. They require a verified tenant and an exact project-bound token. Outside dev mode, Shield requires `SHIELD_MASTER_KEY` to encrypt project private keys at rest.
 
-## 12. PII Data Masking
-- **Constraint:** PII must be masked *before* leaving the ContextShield perimeter.
+The secret backend factory implements `env` and `sqlite`. Configuration values for PostgreSQL and Vault do not make those backends available; selecting either currently fails.
 
-## 13. External-Object-Only Payload Encryption
-- **Constraint:** Application-level payload encryption is mandatory before
-  bytes cross into external S3/R2-compatible storage, as defined by
-  [ADR-0015](../adr/0015-encrypted-external-object-offload.md). The durable
-  external reference and protection receipt are signed metadata-only records.
-- **Boundary:** Phase 5 may create trusted-local refs and typed offload
-  candidates. Phase 6 owns the encrypted external-object vertical slice.
-- **Non-scope:** This decision does not mandate blanket encryption of Flat
-  Memory/Postgres rows and does not create a special Engram View encryption
-  lifecycle.
+> [!IMPORTANT]
+> Invariant: When the trace artifact protector is unavailable, Shield fails the protection request and withholds the artifact.
+
+## External object storage status
+
+[ADR-0015](../adr/0015-encrypted-external-object-offload.md) records the design boundary for general-purpose external object offload. The current source has no general-purpose placement caller or reference contract. Worker's `S3TraceArtifactArchive` places protected execution trace artifacts through their separate typed lifecycle.

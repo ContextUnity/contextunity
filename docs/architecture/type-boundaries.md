@@ -1,6 +1,11 @@
+---
+title: "Type & Contract Boundaries (Canonical)"
+doc_type: architecture
+---
+
 # Type & Contract Boundaries (Canonical)
 
-This document is the **single source of truth** for how ContextUnity layers wire data,
+This document records the current boundary rules for how ContextUnity layers wire data,
 JSON trees, gRPC payloads, and Pydantic domain models. It captures lessons from the
 `packages/core` strict-typing sweep (basedpyright 0/0, honest guards, no `Any`/`cast`/`# type: ignore` theater).
 
@@ -9,6 +14,9 @@ JSON trees, gRPC payloads, and Pydantic domain models. It captures lessons from 
 **Delivery:** [delivery-readiness.md](delivery-readiness.md) ·
 [`TESTS.md`](../../TESTS.md)
 
+> [!IMPORTANT]
+> Invariant: Values cross representation layers only through explicit validators; data that claims JSON passes recursive L2 validation before it enters a JSON contract.
+
 ---
 
 ## 1. Layer Model (L0 → L4)
@@ -16,7 +24,7 @@ JSON trees, gRPC payloads, and Pydantic domain models. It captures lessons from 
 | Layer | Name | Canonical type | Produced by | Consumed by |
 |-------|------|----------------|-------------|-------------|
 | **L0** | Bytes / text | `str`, `bytes` | network, disk | `parsing.py` only |
-| **L1** | Wire tree | `WireValue` (`object`) | `json_loads`, `yaml_load`, `tomllib` via `TypeAdapter(object)` | L2 guards, Pydantic `WireValue` fields |
+| **L1** | Wire tree | `WireValue` (`object`) | `json_loads`, `yaml_load`, `tomllib` via `TypeAdapter` | L2 guards, Pydantic `WireValue` fields |
 | **L2** | JSON tree | `JsonValue` (PEP 695 `type` alias), `JsonDict` | `is_json_value`, `is_json_dict` | config load, manifest load, discovery JSON, Pydantic fields via `StructDataValue` |
 | **L3** | Open gRPC map | `ContextUnitPayload` | SDK clients, service handlers (pre-sanitize) | `ContextUnit`, `_call_unary`, protobuf Struct |
 | **L4** | Domain model | Pydantic / TypedDict | `model_validate`, bundle generators | business logic, tests |
@@ -79,13 +87,13 @@ JsonValue = str | int | ...  # local redefinition
 from contextunity.core.parsing import json_loads, json_dumps, yaml_load
 ```
 
-### Why `WireValue = object` and `TypeAdapter(object)`?
+### Why `WireValue = object` and `TypeAdapter`?
 
 - **Pyright goal:** keep stdlib/PyYAML `Any` out of application code without vendored stubs.
 - **Runtime goal:** decode bytes/YAML into Python values — **not** validate JSON Schema.
 - L1 accepts YAML tags (`!!timestamp`), `Decimal`, etc.; **L2 rejects them** via `is_json_value`.
 
-Do **not** replace L1 with `TypeAdapter(JsonValue)` — Pydantic raises `RecursionError`
+Do **not** replace L1 with a `TypeAdapter` for `JsonValue` — Pydantic raises `RecursionError`
 on recursive type aliases in model fields (see `WorkerBindingsBundle` lesson below).
 
 ---
@@ -112,7 +120,6 @@ def is_json_dict(value: object) -> TypeGuard[JsonDict]:
 |----------|-------|------------|
 | `load_config_file` | `is_json_dict` | `ConfigurationError` |
 | `load_manifest` | `is_json_dict` | return `None` / error path |
-| `parse_json_object` (discovery) | `is_json_dict` | `{}` |
 | `factory._deep_merge` | `is_json_value` per key | skip non-JSON overlay keys |
 
 ---
@@ -144,10 +151,10 @@ concrete type for pyright — without `cast`, `Any`, or `# type: ignore`:
 
 | Source | Typical helpers |
 |--------|-----------------|
-| `state.get("key")`, graph / LangGraph dicts | `as_str`, `as_json_dict`, `as_str_list` |
+| `dict.get`, graph / LangGraph dicts | `as_str`, `as_json_dict`, `as_str_list` |
 | SQLite / Postgres row cells, driver tuples | `as_str`, `as_int`, `as_float`, `tuple_item_at` |
-| `getattr(third_party_obj, "field")` | `object_attr` then `as_*` |
-| ORM / pandas / DuckDB `fetchdf().to_dict("records")` | `as_json_dict_list` (or a **local** one-off helper in the sole consumer) |
+| `getattr` on a third-party object | `object_attr` then `as_*` |
+| ORM / pandas / DuckDB result rows | `as_json_dict_list` (or a **local** one-off helper in the sole consumer) |
 | Optional string field inside a loose dict | `optional_str_field` |
 | Packing Python lists back into L2 JSON trees | `str_list_as_json`, `json_dict_list_as_json` |
 
@@ -162,7 +169,7 @@ where missing or mistyped keys are common.
 | SDK client mapping a gRPC response field | `get_str`, `get_json_dict`, … from `sdk.payload` |
 | Config / manifest load — bad file must fail | `is_json_dict` → `ConfigurationError` |
 | Fixed key set at ingress | L4 `TypedDict` + one coerce (`model_validate`, dedicated coerce fn) |
-| Pydantic domain model | `Model.model_validate(...)` |
+| Pydantic domain model | `model_validate` |
 | Must distinguish absent vs empty scalar on wire | `get_optional_str` / inspect raw payload — getters with defaults erase absence |
 
 ### Examples
@@ -193,7 +200,7 @@ if not is_json_dict(raw):
   add service-local `narrow.py` re-exports.
 - **No duplicate helpers** — prefer one core `as_*` over repeated inline
   `isinstance` blocks (same rule as no inline `cast`).
-- **Domain-only one-offs** — e.g. DuckDB `fetchdf()` row parsing used in a single
+- **Domain-only one-offs** — e.g. DuckDB result-row parsing used in a single
   handler — keep a private `_helper` in that module, built on `as_json_dict_list`.
 - **Match strictness to contract** — using `as_json_dict` where the contract says
   “invalid shape is a client error” is a semantic bug; use `is_json_dict` + fail.
@@ -212,7 +219,7 @@ Open dict carried by protobuf Struct **before** `_sanitize_mapping`:
 ContextUnitPayload: TypeAlias = dict[str, object]
 ```
 
-**Every** SDK client call site must use the alias — not only `BaseServiceClient._call_unary`:
+**Every** SDK client call site, including `BaseServiceClient._call_unary`, must use the alias:
 
 ```python
 # ✅
@@ -269,7 +276,7 @@ fields; callers inspect ``error`` / ``message`` envelope keys when present.
 
 ### Router stream wire (`StreamPayload`)
 
-``RouterClient.stream_agent()`` yields open graph state — **not** a closed per-domain schema:
+``RouterClient.stream_agent`` yields open graph state — **not** a closed per-domain schema:
 
 ```python
 StreamPayload = ContextUnitPayload  # discriminant: payload["event_type"]
@@ -293,7 +300,7 @@ No separate ``TransformerConfigureParams`` alias — the open bag **is** ``BaseT
 JSON-only flow/YAML transformers use ``JsonConfigurableTransformer``; domain objects in
 configure values stay in service ``BaseTransformer`` overrides (e.g. router ``GraphTransformer``).
 
-``FlowManager`` must call ``transformer.configure(params)`` after ``create_transformer(name)``,
+``FlowManager`` must call ``transformer.configure`` after ``create_transformer``,
 not pass config as ``**kwargs`` to ``__init__``.
 
 ### Introspection seams (stdlib / reflection)
@@ -304,7 +311,7 @@ store as ``dict[str, object]`` before ``TypeGuard`` narrowing:
 | Helper | Module | Source |
 |--------|--------|--------|
 | ``_class_namespace_members`` | ``sdk/toolkit.py`` | ``type.__dict__`` |
-| ``_record_fields`` | ``logging.py`` | ``vars(LogRecord)`` |
+| ``_record_fields`` | ``logging.py`` | ``vars`` on `LogRecord` |
 | ``_metadata_as_dict`` | ``security/interceptors.py`` | gRPC metadata |
 
 Do **not** pretend these are ``JsonDict`` or ``ContextUnitPayload``.
@@ -400,21 +407,21 @@ These were tried during the core sweep and **rejected**:
 | Hand-written `typings/yaml/__init__.pyi` | Fragile, wrong `stubPath` |
 | `UnaryContextUnitRpc` custom Protocol | Incompatible with grpc stub types |
 | `# type: ignore`, `--level warning` downgrade | Hides real regressions |
-| `cast(...)`, `Any` | Bypasses honest contracts |
-| `TypeAdapter(JsonValue)` at L1 | RecursionError / over-validation at wrong layer |
+| `cast`, `Any` | Bypasses honest contracts |
+| `TypeAdapter` with `JsonValue` at L1 | RecursionError / over-validation at wrong layer |
 | `WorkerBindingsBundle` with `JsonValue` fields | Pydantic RecursionError |
-| Shallow `isinstance(dict)` as `is_json_dict` | Accepts YAML dates at runtime |
+| Shallow `isinstance` as `is_json_dict` | Accepts YAML dates at runtime |
 | Typing only `_call_unary` without call sites | Pyright green, semantics unchanged |
 | `get_dict` for TypedDict `JsonDict` fields | Invariant lie — use `get_json_dict` / `get_json_dict_list` |
-| Closed `StreamResultEvent` TypedDict in core | Router sends open graph state — use `StreamPayload` + discriminant guards |
-| Domain types in core transformer API | e.g. `RagIngestionConfig` belongs in router/brain, not `configure_runtime` in core |
-| Extra type alias for transformer params | `BaseTransformer.params` is the open bag; `JsonConfigurableTransformer.configure(JsonDict)` is the L2 seam |
+| Closed result `TypedDict` in core | Router sends open graph state — use `StreamPayload` + discriminant guards |
+| Domain-specific settings in a shared transformer API | Keep service-owned settings in the owning service; the shared transformer boundary accepts JSON configuration |
+| Extra type alias for transformer params | `BaseTransformer.params` is the open bag; `JsonConfigurableTransformer.configure` is the L2 seam |
 | Plain recursive `TypeAlias` for `JsonValue` in Pydantic consumer fields | Cross-module models (e.g. router `ModelRequest` with `dict[str, StructDataValue]`) fail at runtime with `PydanticUserError: ... not fully defined; define JsonValue` — pyright can still be green |
 | `TYPE_CHECKING`-only imports in **runtime-evaluated** annotations | `NameError: name 'RedisHuey' is not defined` at import (worker engines) when `from __future__ import annotations` is missing |
-| `is_object_list()` for gRPC `invocation_metadata` | Real metadata is `tuple` / `grpc.aio.Metadata`, not `list` → empty dict → every RPC denied as `no token` |
+| `is_object_list` for gRPC `invocation_metadata` | Real metadata is `tuple` / `grpc.aio.Metadata`, not `list` → empty dict → every RPC denied as `no token` |
 | `Mapping[str, object]` + coerce at every read | Masks weak contracts; readers should use L4 typed store (`RegisteredProjectConfig`) after one choke-point coerce |
 | `dict[str, object]` for a known field set | Implicit contract — define a `TypedDict` (e.g. `GraphRunConfigInput`) and coerce once at L3 ingress; readers take the L4 type, not an open dict |
-| `cast(...)` / `# type: ignore` / `Any` at service boundaries | Bypasses guards; use `TypeGuard`, `model_validate`, `contextunity.core.narrowing`, or explicit `isinstance` |
+| `cast` / `# type: ignore` / `Any` at service boundaries | Bypasses guards; use `TypeGuard`, `model_validate`, `contextunity.core.narrowing`, or explicit `isinstance` |
 | Service-local `narrow.py` re-exporting core helpers | Drift and duplicate import paths — import `contextunity.core.narrowing` directly (§4.5) |
 | `as_json_dict` where invalid shape must fail | Defaults hide errors — use `is_json_dict` + raise at hard boundaries |
 | `JsonMetadata` Protocol vs SDK `JsonDict` on Brain | Protocol parameter types must match SDK (`JsonDict`), not a wider local alias |
@@ -426,7 +433,7 @@ These were tried during the core sweep and **rejected**:
 |-----------|---------|---------------|
 | **Coerce** | Best-effort normalize unknown wire → typed shape at a boundary | **Only** at true choke points: e.g. `registration_projection.py` (`registered_project_config_from_bundle`), `coerce_struct_data` for foreign SDK values |
 | **Validate** | `model_validate`, `is_json_dict` — reject or fail on bad shape | Config/manifest load, gRPC ingress before L4 |
-| **Typed store (L4)** | After validate/coerce once, all readers use the model | e.g. `RegisteredProjectConfig` in `_project_configs`; `get_node_config(project_config, …)` reads without re-coerce |
+| **Typed store (L4)** | After validate/coerce once, all readers use the model | e.g. `RegisteredProjectConfig` in `_project_configs`; `get_node_config` reads without re-coerce |
 
 **Anti-pattern:** `Mapping[str, object]` (or `dict[str, object]`) plus per-read coercion — weak contract that pyright cannot enforce. Router example: `get_node_config` must take `RegisteredProjectConfig`, not `Mapping[str, object]` with inline `coerce_compiler_node_spec` on every call.
 
@@ -441,10 +448,10 @@ These were tried during the core sweep and **rejected**:
 
 ### Forbidden / discouraged at service boundaries
 
-- **No `cast(...)`** — use `TypeGuard`, `model_validate`, `contextunity.core.narrowing`, or explicit `isinstance` + narrowing (§4.5).
+- **No `cast`** — use `TypeGuard`, `model_validate`, `contextunity.core.narrowing`, or explicit `isinstance` + narrowing (§4.5).
 - **No `# type: ignore`** or pyright rule downgrades.
 - **No `Any`** (including `reportAny` leakage from untyped third-party returns — narrow at the boundary).
-- **`Mapping[...]` / `Callable[...]`** — only when a stdlib or third-party API requires it; prefer concrete `dict`, `JsonDict`, `ContextUnitPayload`, `RegisteredProjectConfig`, or a `Protocol` with named methods (e.g. `NodeFunc`, `_BrainClientProtocol` aligned to SDK signatures).
+- **`Mapping[...]` / `Callable[...]`** — only when a stdlib or third-party API requires it; prefer concrete `dict`, `JsonDict`, `ContextUnitPayload`, `RegisteredProjectConfig`, or a `Protocol` with named methods aligned to the current SDK signatures.
 - **Named TypedDict over open `dict[str, object]`** — when a wire/payload map has a fixed key set (e.g. RunnableConfig subset), define L4 `TypedDict` + one coerce at ingress; business functions take the typed alias, not `dict[str, object] | None`.
 
 ### Protocol vs `Callable` (domain factories and hooks)
@@ -462,7 +469,7 @@ Prefer a **`Protocol` with named methods** when the callable carries domain mean
 
 **Do not conflate names:** Brain `GraphBuilder`, router `RouterGraphBuilderError`, and registry `RunnableGraphFactory` are different concepts — avoid a shared `GraphBuilder` type alias.
 
-**Legacy override path:** `router.override_path` may still expose `build_graph() -> StateGraph` or a bare callable; [cortex/builder.py](../../services/router/src/contextunity/router/cortex/builder.py) checks `RunnableGraphFactory.build()` first, then `build_graph()`, then callable — prefer registering via `graph_registry` and `RunnableGraphFactory` for new code.
+**Legacy override path:** `router.override_path` may still expose `build_graph` or a bare callable; [cortex/builder.py](../../services/router/src/contextunity/router/cortex/builder.py) checks `RunnableGraphFactory.build` first, then `build_graph`, then callable — prefer registering via `graph_registry` and `RunnableGraphFactory` for new code.
 
 ### 8.1 Runtime regression guards (typing refactors)
 
@@ -484,7 +491,7 @@ uv run --package contextunity-worker pytest services/worker/tests/test_engine_im
 |---------|-----|
 | `PydanticUserError` / `define JsonValue` on `ModelRequest`-like models | Keep `JsonValue` as PEP 695 `type JsonValue = ...` in `core/types.py` (not plain `TypeAlias` with quoted forward refs) |
 | `NameError` for `RedisHuey`, `SqliteHuey`, etc. at import | Add `from __future__ import annotations` to the module, or import the symbol at runtime |
-| Shield/Router `DENIED` / `no token` with valid client metadata | Normalize gRPC metadata with **any iterable of `(key, value)` pairs** — test with `tuple` and `grpc.aio.Metadata`, not only `list` |
+| Shield/Router `DENIED` / `no token` with valid client metadata | Normalize gRPC metadata with **any iterable of `(key, value)` pairs** — test with `tuple`, `grpc.aio.Metadata`, and `list` |
 
 **Regression tests (do not weaken):**
 
@@ -494,7 +501,7 @@ uv run --package contextunity-worker pytest services/worker/tests/test_engine_im
 | `packages/core/tests/test_contract_boundaries.py` | `JsonValue` is `TypeAliasType`; synthetic cross-module Pydantic probe; router `ModelRequest` |
 | `services/worker/tests/test_engine_imports.py` | Engine modules import without `NameError` |
 | `extensions/commerce/tests/test_orm_contracts.py` | Tier B: all 9 pyright guard modules — ORM JSON, views, admin forms |
-| `extensions/commerce/tests/test_django_imports.py` | Tier A: guard modules import after `django.setup()` |
+| `extensions/commerce/tests/test_django_imports.py` | Tier A: guard modules import after `django.setup` |
 | `tests/test_commerce_contract_boundaries.py` | L2/L3 JSON guards without Django (TypedDict samples, static bypass) |
 
 When adding interceptor or auth tests, **never** pass metadata only as `list` — parametrize
@@ -541,5 +548,5 @@ When touching types or contracts:
 5. Declare `ContextUnitPayload` / `JsonDict` at **every** call site
 6. Coerce **once** at registration/ingress choke points; store L4 (`RegisteredProjectConfig`); no `cast`/`Any`/`Mapping` read-site coercion (§8)
 7. Run verification commands (§9), including §8.1 runtime guards when applicable
-8. If public API changed → `griffe-api-docs` skill
-9. After security/interceptor changes: metadata tests must cover `tuple` and `grpc.aio.Metadata`, not only `list`
+8. If a public API changes, update its owning contract and the affected documentation; verify the published call path against live source.
+9. After security/interceptor changes: metadata tests must cover `tuple`, `grpc.aio.Metadata`, and `list`

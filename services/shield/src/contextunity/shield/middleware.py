@@ -1,15 +1,7 @@
-"""contextunity.router middleware — Shield integration for the Router dispatcher.
-Provides a middleware layer that checks all incoming requests through
-Shield (prompt injection, jailbreak, PII detection) before processing.
-Integration:
-    The middleware hooks into the Router's dispatcher graph as a
-    pre-LLM guard layer. Controlled by CU_SHIELD_ENABLED config.
-Usage:
-    from contextunity.shield.middleware import ShieldMiddleware
-    middleware = ShieldMiddleware()
-    result = await middleware.pre_llm_guard(user_input, context=rag_chunks)
-    if result.blocked:
-        return error_response(result.reason)
+"""Reusable Shield pre-LLM guard API.
+
+Callers invoke ``ShieldMiddleware.pre_llm_guard`` with a verified
+``ContextToken``. ``MiddlewareConfig`` controls the local checks.
 """
 
 from __future__ import annotations
@@ -64,20 +56,16 @@ class MiddlewareResult:
 
     @property
     def blocked(self) -> bool:
-        """Blocked.
+        """Report whether the middleware denied the request.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` when ``allowed`` is false.
         """
         return not self.allowed
 
 
 class ShieldMiddleware:
-    _config: MiddlewareConfig
-    _shield: Shield
-    _pii_validator: PIIValidator | None
-    _rag_validator: RAGContextValidator | None
-    """Pre-LLM guard layer for contextunity.router.
+    """Run tenant, size, firewall, PII, and RAG checks on a caller's input.
 
     Checks:
     1. Prompt injection / jailbreak detection
@@ -90,16 +78,21 @@ class ShieldMiddleware:
         shield: Optional pre-configured Shield instance.
     """
 
+    _config: MiddlewareConfig
+    _shield: Shield
+    _pii_validator: PIIValidator | None
+    _rag_validator: RAGContextValidator | None
+
     def __init__(
         self,
         config: MiddlewareConfig | None = None,
         shield: Shield | None = None,
     ) -> None:
-        """Initialize a new instance of ShieldMiddleware.
+        """Prepare a guard with optional PII and RAG validators.
 
         Args:
-            config (MiddlewareConfig | None): The configuration settings dict or object.
-            shield (Shield | None): The shield parameter.
+            config: Local check settings; defaults to ``MiddlewareConfig``.
+            shield: Firewall instance; constructed when omitted.
         """
         self._config = config or MiddlewareConfig()
         self._shield = shield or Shield()
@@ -142,13 +135,14 @@ class ShieldMiddleware:
             tenant: Tenant identifier the request is being processed for. If
                 omitted, resolved from ``token.allowed_tenants`` when it names
                 exactly one tenant.
-            token: Verified/attenuated caller token (v1alpha7 Phase E2). When
-                present, the tenant guard (check 0) enforces the request's
-                tenant is within the token's scope. A missing token, empty
-                scope, or ambiguous multi-tenant scope fails closed.
+            token: Verified caller token. The tenant guard requires its scope
+                to cover the requested tenant; missing or ambiguous scope
+                blocks the request.
 
         Returns:
-            MiddlewareResult with allow/block decision.
+            Allow/block decision, optional flagged RAG chunks, and elapsed time.
+            When ``shield_enabled`` is false, checks are skipped. Unexpected
+            check errors block unless ``fail_open`` is enabled.
         """
         start = time.monotonic()
         result = MiddlewareResult()

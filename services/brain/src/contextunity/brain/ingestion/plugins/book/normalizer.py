@@ -10,10 +10,10 @@ logger = get_contextunit_logger(__name__)
 
 
 class ContentNormalizer:
-    """Handles text cleaning and normalization for book content."""
+    """Clean extracted book text with fixed line and character replacements."""
 
     def __init__(self) -> None:
-        """Initialize a new instance of ContentNormalizer."""
+        """Set the regular expressions used to discard page furniture."""
         # Common patterns to clean
         self._header_patterns: list[str] = [
             r"^Chapter\s+\d+.*$",  # Chapter headers
@@ -27,13 +27,13 @@ class ContentNormalizer:
         ]
 
     def clean_text(self, text: str) -> str:
-        """Clean and normalize extracted text.
+        """Drop empty lines and matching headers or footers, then clean lines.
 
         Args:
-            text (str): The text parameter.
+            text (str): Extracted text to process line by line.
 
         Returns:
-            str: The resulting string value.
+            str: Retained lines joined by newlines, or empty text.
         """
         if not text:
             return ""
@@ -62,13 +62,13 @@ class ContentNormalizer:
         return "\n".join(cleaned_lines)
 
     def _is_header_footer(self, line: str) -> bool:
-        """Check if line is a header or footer to be removed.
+        """Match a line against configured header and footer patterns.
 
         Args:
-            line (str): The line parameter.
+            line (str): Stripped line to inspect.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            bool: Whether any removal pattern matches the line.
         """
         # Check header patterns
         for pattern in self._header_patterns:
@@ -83,13 +83,13 @@ class ContentNormalizer:
         return False
 
     def _clean_line(self, line: str) -> str:
-        """Clean individual line.
+        """Collapse whitespace and remove bracketed or leading page numbers.
 
         Args:
-            line (str): The line parameter.
+            line (str): Retained line to clean.
 
         Returns:
-            str: The resulting string value.
+            str: Line stripped of surrounding spaces and selected punctuation.
         """
         # Remove extra whitespace
         line = re.sub(r"\s+", " ", line)
@@ -106,13 +106,13 @@ class ContentNormalizer:
         return line.strip()
 
     def normalize_unicode(self, text: str) -> str:
-        """Normalize problematic Unicode characters.
+        """Replace selected ligatures, quotation marks, and punctuation.
 
         Args:
-            text (str): The text parameter.
+            text (str): Text with extracted Unicode characters.
 
         Returns:
-            str: The resulting string value.
+            str: Text after fixed character substitutions.
         """
         # Common PDF extraction issues
         replacements = {
@@ -135,14 +135,14 @@ class ContentNormalizer:
         return text
 
     def split_into_chunks(self, text: str, max_chunk_size: int = 2000) -> list[str]:
-        """Split text into manageable chunks.
+        """Group intact paragraphs up to a target size.
 
         Args:
-            text (str): The text parameter.
-            max_chunk_size (int): The max chunk size parameter.
+            text (str): Text separated into paragraphs by blank lines.
+            max_chunk_size (int): Target chunk length; one paragraph may exceed it.
 
         Returns:
-            list[str]: A list of list[str].
+            list[str]: Paragraph groups in input order; short input stays intact.
         """
         if len(text) <= max_chunk_size:
             return [text]

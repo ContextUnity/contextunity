@@ -100,12 +100,8 @@ def graph_requires_synapse_lookup(
 def _make_memory_synapse_query_node(graph_config: ProjectManifest) -> CompilerNodeSpec:
     """Build the ``_memory_synapse_query`` node bound to ``brain_synapse_query``.
 
-    Only injected for depth tiers with ``include_synapses: True``
-    (``deep``/``research``) — the bounded ``synapses_limit`` for the tier
-    becomes the query's ``limit``. Uses its own dedicated
-    ``state_output_key`` (not ``"dynamic"``) since exactly one of these
-    nodes ever runs per graph — no cross-node cache is needed here, unlike
-    the per-node ``synapse_lookup`` injection in ``inject_synapse_query_nodes``.
+    Resolve the tier's ``synapses_limit`` and query filters from the manifest.
+    Write the query result to the ``memory_synapses`` state key.
     """
     settings = resolve_graph_memory_settings(graph_config)
     retrieval_params = get_retrieval_params(settings.depth)
@@ -130,10 +126,7 @@ def _make_memory_synapse_query_node(graph_config: ProjectManifest) -> CompilerNo
 
 
 def _make_memory_save_node() -> CompilerNodeSpec:
-    """Create the _memory_save platform node spec.
-
-    The compiler emits no PII-specific configuration and imposes no PII policy.
-    """
+    """Create the ``_memory_save`` node that reads ``messages`` state."""
     save_cfg = NodeConfig(state_input_key="messages")
     return {
         "name": "_memory_save",
@@ -161,14 +154,15 @@ def inject_memory_nodes(
     For depth tiers with ``include_synapses: True`` (``deep``/``research``),
     a ``_memory_synapse_query`` node is chained in between ``_memory_load``
     and ``first_node`` — BrainCell/conversation_record reads (``_memory_load``) and
-    BrainSynapse reads (``_memory_synapse_query``) stay on separate nodes and
-    separate state keys (``memory`` vs. ``memory_synapses``) rather than one
-    node conflating both.
+    BrainSynapse reads (``_memory_synapse_query``) use the ``memory_synapses``
+    state key; BrainCell/conversation reads use ``memory``.
 
     Args:
         nodes: Original node list (not modified in-place).
         edges: Original edge list (not modified in-place).
-        graph_config: Graph-level config dict.
+        graph_config: Project manifest with graph memory settings.
+        synapse_lookup_enabled: Allow the deep/research memory path to insert
+            its separate Synapse query node.
 
     Returns:
         (new_nodes, new_edges) — copies with injected memory nodes.
@@ -230,10 +224,8 @@ def _synapse_query_node_name(node_name: str) -> str:
 def _make_synapse_query_node(node_name: str, node_config: dict[str, object]) -> CompilerNodeSpec:
     """Build a ``_<node_name>_synapse_query`` node bound to ``brain_synapse_query``.
 
-    ``state_output_key`` is pinned to ``"dynamic"`` (rather than the tool's
-    default ``"final_output"``) so results — and the per-run query cache —
-    land in the one state field every node in the run shares, instead of
-    being overwritten by whichever node executes next.
+    Write the query result and its per-run cache to the shared ``dynamic``
+    state key.
     """
     lookup = build_synapse_lookup_config(node_config)
     tool_config: dict[str, object] = {
@@ -262,17 +254,16 @@ def inject_synapse_query_nodes(
 ) -> tuple[list[CompilerNodeSpec], list[CompilerEdgeSpec]]:
     """Auto-inject a Synapse-query node before every node with ``synapse_lookup: true``.
 
-    Rewires every edge or conditional target that targets such a node to instead target the
-    injected ``_<node>_synapse_query`` node, then connects that node onward
-    to the original target — the same rewiring shape ``inject_memory_nodes``
-    uses for ``_memory_load``, applied per-node instead of once for the
-    whole graph.
+    Rewire each matching edge or conditional target through its injected
+    ``_<node>_synapse_query`` node and connect that query node to the original
+    target.
 
     Args:
         nodes: Original node list (not modified in-place).
         edges: Original edge list (not modified in-place).
-        graph_config: Graph-level config dict (unused today, kept for
-            signature parity with ``inject_memory_nodes``).
+        graph_config: Project manifest associated with the compiled graph.
+        synapse_lookup_enabled: Gate per-node Synapse query injection; false
+            returns the original nodes and edges unchanged.
 
     Returns:
         (new_nodes, new_edges) — copies with injected query nodes. If no

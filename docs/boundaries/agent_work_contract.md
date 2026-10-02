@@ -1,11 +1,21 @@
+---
+title: "Agent Work Contract"
+doc_type: contract
+---
+
 # Agent Work Contract
 
 This document defines the overarching work contract and behavioral expectations for autonomous and semi-autonomous AI agents operating within the ContextUnity ecosystem.
 
+> [!IMPORTANT]
+> Invariant: An agent does not write production state or change production
+> infrastructure without the applicable human authorization or verified CI
+> gate.
+
 ## 1. Core Principles
 
 - **No Autonomous Production Writes:** Agents must never write to production systems or execute production state changes without explicit human approval or fully verified and sandboxed CI gates.
-- **Manifest-First:** Agents must adhere strictly to the `ContextUnity_Manifest` principles. Code is generated to fulfill documented intent; it does not supersede intent.
+- **Manifest-First:** Agents follow the typed project-manifest contract owned by `contextunity.core.manifest`. Generated code does not supersede that contract.
 - **Token as Single Point of Truth (SPOT):** All agent actions, memory access, and tool usage are strictly bounded by `ContextToken` scope rules.
 - **Traceability:** Every action an agent takes must be observable, deterministic, and traceable. 
 

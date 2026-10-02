@@ -113,7 +113,7 @@ class MemoryStorageProtocol(Protocol):
             agent_id: Agent/actor/node owner.
             action_type: e.g. ``"plan"``, ``"tool_call"``, ``"llm_prompt"``, ``"route"``.
             action_data: Small structured action payload, stored inline.
-            action_data_ref: PassByRef pointer, used instead of ``action_data`` for large payloads.
+            action_data_ref: PassByRef pointer to a large action payload.
             thought_trace_ref: Optional reasoning/provenance PassByRef pointer.
             content_hash: Content hash of the referenced data, when a ref is used.
             graph_name: Graph/manifest name.
@@ -197,8 +197,7 @@ class MemoryStorageProtocol(Protocol):
             idempotency_key: A ``review_id`` or ``event_id``. When given and
                 already recorded in ``metadata.processed_reward_events``, the
                 call is a no-op that returns the current unchanged values
-                instead of re-applying — guards against duplicate reward
-                delivery on replay.
+                and prevents duplicate reward delivery on replay.
 
         Returns:
             The updated row (``{id, q_action, q_hypothesis, q_relevance, q_composite, updated_at}``),

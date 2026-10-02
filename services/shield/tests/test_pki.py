@@ -12,7 +12,7 @@ import pytest
 from contextunity.core.ed25519 import Ed25519Backend
 from contextunity.core.exceptions import SecurityError
 from contextunity.shield.db import ShieldDB
-from contextunity.shield.exceptions import ContextshieldError
+from contextunity.shield.exceptions import ContextshieldError, ShieldNotFoundError, ShieldPolicyError
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -222,6 +222,108 @@ class TestShieldDB:
 
         with pytest.raises(SecurityError, match="reserved administrative"):
             db.update_policy("sec-project", only_permissions=["shield:project_key:rotate"])
+
+    def test_update_policy_overwrites_corrupted_permissions(self, db: ShieldDB) -> None:
+        """Test that only_permissions can overwrite a corrupted permissions array."""
+        db.create_project("corrupt-perms")
+
+        # Corrupt the permissions column in SQLite directly
+        conn = db.open_connection()
+        conn.execute(
+            "UPDATE project_policies SET allowed_permissions = 'corrupted_json' WHERE project_id = 'corrupt-perms'"
+        )
+        conn.commit()
+        conn.close()
+
+        # get_policy raises ShieldPolicyError due to corrupted permissions
+        with pytest.raises(ShieldPolicyError, match="Corrupted permissions array"):
+            db.get_policy("corrupt-perms")
+
+        # Incremental update cannot proceed with corrupted policy
+        with pytest.raises(ShieldPolicyError, match="Cannot update policy incrementally"):
+            db.update_policy("corrupt-perms", add_allow=["brain:read"])
+
+        # Full overwrite with only_permissions replaces corrupted data
+        updated = db.update_policy("corrupt-perms", only_permissions=["brain:read"])
+        assert updated.allowed_permissions == ("brain:read",)
+
+        # Subsequent get_policy succeeds
+        read_back = db.get_policy("corrupt-perms")
+        assert read_back is not None
+        assert read_back.allowed_permissions == ("brain:read",)
+
+    def test_update_policy_overwrites_corrupted_tenants(self, db: ShieldDB) -> None:
+        """Test that only_tenants can overwrite a corrupted allowed_tenants column."""
+        db.create_project("corrupt-tenants")
+
+        conn = db.open_connection()
+        conn.execute(
+            "UPDATE project_policies SET allowed_tenants = 'invalid[json' WHERE project_id = 'corrupt-tenants'"
+        )
+        conn.commit()
+        conn.close()
+
+        with pytest.raises(ShieldPolicyError, match="Corrupted allowed_tenants array"):
+            db.get_policy("corrupt-tenants")
+
+        # Full overwrite with only_tenants succeeds
+        updated = db.update_policy("corrupt-tenants", only_tenants=["tenant_a", "tenant_b"])
+        assert updated.allowed_tenants == ("tenant_a", "tenant_b")
+
+        read_back = db.get_policy("corrupt-tenants")
+        assert read_back is not None
+        assert read_back.allowed_tenants == ("tenant_a", "tenant_b")
+
+    @pytest.mark.parametrize(
+        ("corrupt_column", "replacement_axis"),
+        (
+            ("allowed_permissions", "tenants"),
+            ("allowed_tenants", "permissions"),
+        ),
+    )
+    def test_update_policy_rolls_back_when_other_axis_is_corrupt(
+        self, db: ShieldDB, corrupt_column: str, replacement_axis: str
+    ) -> None:
+        """A replacement cannot commit while the other policy axis remains unreadable."""
+        project_id = f"cross-corrupt-{corrupt_column}"
+        db.create_project(project_id)
+        conn = db.open_connection()
+        conn.execute(
+            f"UPDATE project_policies SET {corrupt_column} = ? WHERE project_id = ?",
+            ("invalid[json", project_id),
+        )
+        conn.commit()
+        before = conn.execute(
+            "SELECT max_ttl_seconds, allowed_permissions, allowed_tenants, updated_at "
+            "FROM project_policies WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()
+        conn.close()
+        assert before is not None
+
+        with pytest.raises(ShieldPolicyError):
+            if replacement_axis == "tenants":
+                db.update_policy(project_id, only_tenants=["tenant_a"])
+            else:
+                db.update_policy(project_id, only_permissions=["brain:read"])
+
+        conn = db.open_connection()
+        after = conn.execute(
+            "SELECT max_ttl_seconds, allowed_permissions, allowed_tenants, updated_at "
+            "FROM project_policies WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()
+        conn.close()
+        assert after is not None
+        assert tuple(after) == tuple(before)
+
+    def test_update_policy_nonexistent_project_raises_not_found(self, db: ShieldDB) -> None:
+        """Test that update_policy raises ShieldNotFoundError when the policy row is absent."""
+        with pytest.raises(ShieldNotFoundError, match="No readable policy found"):
+            db.update_policy("absent-project", only_permissions=["brain:read"])
+
+        with pytest.raises(ShieldNotFoundError, match="No readable policy found"):
+            db.update_policy("absent-project", max_ttl_seconds=1800)
 
 
 # ── Ed25519Backend Verify Mode Tests ────────────────────────────

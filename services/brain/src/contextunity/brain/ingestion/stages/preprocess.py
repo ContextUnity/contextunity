@@ -35,13 +35,13 @@ logger = get_contextunit_logger(__name__)
 
 
 def _resolve_preprocess_model(core_cfg: BrainConfig) -> str:
-    """resolve preprocess model.
+    """Read the configured ingestion preprocess model reference.
 
     Args:
-        core_cfg (BrainConfig): The core cfg parameter.
+        core_cfg: Brain configuration owning ingestion model choices.
 
     Returns:
-        str: The resulting string value.
+        Trimmed preprocess model reference.
     """
     return core_cfg.models.ingestion.preprocess.model.strip()
 
@@ -54,10 +54,18 @@ def preprocess_to_clean_text(
     overwrite: bool = True,
     workers: int = 1,
 ) -> dict[str, Path]:
-    """Preprocess raw sources into clean_text JSONL per type.
+    """Write per-source clean-text JSONL files from raw ingestion sources.
+
+    Args:
+        core_cfg: Brain configuration selecting the preprocess model.
+        config: Ingestion paths and plugin behavior.
+        only_types: Source types to process.
+        overwrite: Whether the JSONL writer replaces existing output.
+        workers: Requested parallel worker count.
 
     Returns:
-        dict[str, Path]: A dictionary containing the results.
+        Output path by requested source type. Unknown types are logged and
+        included with a path even though no file is written for them.
     """
     paths = get_assets_paths(config)
     preprocess_model = _resolve_preprocess_model(core_cfg)
@@ -65,13 +73,14 @@ def preprocess_to_clean_text(
     outputs: dict[str, Path] = {}
 
     def _run_one(t: str) -> tuple[str, Path, int]:
-        """run one.
+        """Load one source type and write its preprocessed JSONL file.
 
         Args:
-            t (str): The t parameter.
+            t: Source type to process.
 
         Returns:
-            tuple[str, Path, int]: An instance of tuple[str, Path, int].
+            Source type, output path, and number of written records; unknown
+            types return zero without writing a file.
         """
         import time
 
@@ -136,10 +145,15 @@ def preprocess_to_clean_text(
 def _preprocess_book(
     *, source_dir: Path, config: IngestionConfig, core_cfg: BrainConfig
 ) -> list[RawData]:
-    """Book preprocessing using BookPlugin for PDF extraction and chapter detection.
+    """Load PDF books with the registered book plugin.
+
+    Args:
+        source_dir: Directory containing PDF files.
+        config: Ingestion settings supplied by the pipeline.
+        core_cfg: Brain settings supplied by the pipeline.
 
     Returns:
-        list[RawData]: A list of list[RawData].
+        Loaded book records.
     """
     _ = config, core_cfg
     plugin = BookPlugin()
@@ -150,13 +164,15 @@ def _preprocess_book(
 def _preprocess_qa(
     *, source_dir: Path, config: IngestionConfig, core_cfg: BrainConfig
 ) -> list[RawData]:
-    """QA preprocessing (optional LLM speaker detection + interruption merge + question filtering).
+    """Load QA transcripts and optionally detect, merge, and filter turns.
+
+    Args:
+        source_dir: Directory containing QA transcript files.
+        config: Speaker detection and question filtering settings.
+        core_cfg: Brain settings used for optional model calls.
 
     Returns:
-        list[RawData]: A list of list[RawData].
-
-    Raises:
-        RuntimeError: If a validation error occurs.
+        Loaded QA records with optional interaction and host metadata.
     """
     speaker_enabled = bool(config.qa.llm_speaker_detect_enabled)
     question_filter_enabled = bool(config.qa.llm_question_filter_enabled)
@@ -223,6 +239,7 @@ def _identify_session_host(
     Args:
         interactions: List of {speaker, text} dicts for the session
         config: Ingestion config with persona and corrections
+        core_cfg: Brain configuration for host identification by the model.
 
     Returns:
         Host/interviewer name (corrected), or None if can't determine
@@ -238,13 +255,13 @@ def _identify_session_host(
     corrections.update(config.qa.corrections)
 
     def apply_corrections(name: str) -> str:
-        """Apply corrections.
+        """Replace configured speaker-name substrings and trim whitespace.
 
         Args:
             name (str): The name of the entity.
 
         Returns:
-            str: The resulting string value.
+            str: Corrected speaker name.
         """
         for wrong, correct in corrections.items():
             if wrong.casefold() in name.casefold():
@@ -335,13 +352,14 @@ def _identify_host_llm(
     """Use LLM to identify the host from multiple speaker candidates.
 
     Args:
-        interactions (list[dict[str, str]]): The interactions parameter.
-        candidates (list[str]): The candidates parameter.
-        norm_to_corrected (dict[str, str]): The norm to corrected parameter.
-        persona_norm (str): The persona norm parameter.
+        interactions: Speaker turns sampled for the model prompt.
+        candidates: Candidate host names eligible for the result.
+        norm_to_corrected: Normalized names mapped to corrected display names.
+        _persona_norm: Persona identifier supplied by the preprocessing caller.
+        core_cfg: Brain configuration for the preprocessing model.
 
     Returns:
-        str | None: An instance of str | None.
+        Corrected host name, or None if the model cannot select a candidate.
     """
 
     sample_lines: list[str] = []
@@ -420,6 +438,7 @@ def _filter_meaningless_interactions(
 
     Args:
         interactions: List of {speaker, text} dicts
+        core_cfg: Brain configuration for the validation model.
 
     Returns:
         Filtered list with only meaningful interactions
@@ -580,7 +599,9 @@ def _populate_web_llm_summaries(
     """Ensure each web RawData has a short summary in metadata for citations/UI.
 
     Args:
-        items (list[RawData]): The items parameter.
+        items: Mutable raw web items; missing summaries are written to metadata.
+        config: Web summary gate and input/output size limits.
+        core_cfg: Brain configuration used for model selection and generation.
     """
     if not config.web.llm_summary_enabled:
         logger.info("preprocess(web): llm_summary_enabled=false (skipping)")
@@ -633,10 +654,15 @@ def _populate_web_llm_summaries(
 def _preprocess_video(
     *, source_dir: Path, config: IngestionConfig, core_cfg: BrainConfig
 ) -> list[RawData]:
-    """Video preprocessing that preserves timing information.
+    """Load video transcript JSON and preserve sentence timing metadata.
+
+    Args:
+        source_dir: Directory containing video transcript JSON files.
+        config: Correction and optional model-cleaning settings.
+        core_cfg: Brain settings used for optional model calls.
 
     Returns:
-        list[RawData]: A list of list[RawData].
+        Video records from readable transcripts with nonempty word data.
     """
     if not source_dir.exists():
         logger.warning("Video source directory does not exist: %s", source_dir)
@@ -917,11 +943,12 @@ def _apply_deterministic_corrections(text: str, corrections: dict[str, str]) -> 
     """Apply configured string replacements deterministically (exact substring matches).
 
     Args:
-        text (str): The text parameter.
-        corrections (dict[str, str]): The corrections parameter.
+        text: Input text to correct.
+        corrections: Original-to-replacement substrings applied in mapping
+            order; empty originals are ignored.
 
     Returns:
-        str: The resulting string value.
+        Text after all configured replacements.
     """
     out = text
     for orig, repl in corrections.items():

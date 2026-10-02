@@ -1,3 +1,8 @@
+---
+title: "Worker operations"
+doc_type: guide
+---
+
 # Worker operations
 
 ## Service modes
@@ -27,9 +32,20 @@ production job tenants.
 ## Temporal schedules
 
 Schedule registration is an authenticated `RegisterSchedules` Worker RPC used
-by the manifest/runtime path. There is no `python -m contextunity.worker.schedules`
-operator CLI. Inspect, pause, trigger, or delete Temporal schedules with the
-Temporal CLI/UI against the configured namespace.
+by the manifest/runtime path. The `contextunity.worker.schedules` module manages
+schedules in the configured Temporal namespace:
+
+```bash
+python -m contextunity.worker.schedules list
+python -m contextunity.worker.schedules pause <schedule_id>
+python -m contextunity.worker.schedules unpause <schedule_id>
+python -m contextunity.worker.schedules delete <schedule_id>
+```
+
+The module lists schedule IDs. Its mutation helpers log Temporal errors and
+return `False` without making the command runner exit nonzero; verify the
+result in Temporal after `pause`, `unpause`, or `delete`. Use the Temporal CLI/UI
+to trigger a schedule.
 
 ## Checks
 

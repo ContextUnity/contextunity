@@ -1,3 +1,8 @@
+---
+title: "ADR-0011: Graph-First, Vector-Fallback"
+doc_type: adr
+---
+
 # ADR-0011: Graph-First, Vector-Fallback
 
 ## Status
@@ -7,15 +12,16 @@ Accepted
 Vector search (e.g., pgvector) is often treated as a silver bullet for retrieval. However, it struggles with precise entity relationships, hierarchical scope boundaries, and explicit access controls, leading to irrelevant or out-of-scope results.
 
 ## Decision
-**Graph-First, Vector-Fallback**. Vector search is a fallback mechanism, not the default retrieval path.
+**Graph-First, Vector-Fallback** governs the Router graph-first memory read
+path. Its `graph_first_retrieval.enabled` C0 gate is off by default. When the
+gate is enabled, vector search is a fallback within that path.
 
 Graph-First includes Engram discovery. After bounded seed selection, CellEdges
 expansion discovers related BrainCells and edges; a Brain-owned typed reverse
 lookup resolves the active BrainEngrams whose closed source refs contain that
 evidence. The Router then ranks and deduplicates the graph-expanded Engram set
 under its context budget. Implementations must batch this lookup and bound
-cycles, hops, relations, cells, Engrams, and tokens rather than issuing one
-query per traversed record.
+cycles, hops, relations, cells, Engrams, tokens, and query count.
 
 When exact/structured/keyword seeding is insufficient, bounded vector search
 may produce fallback BrainCell seeds. Those candidates pass through the same
@@ -28,7 +34,7 @@ pass.
 * Pure vector-based semantic search for all retrieval. (Rejected: inaccurate for structured queries, harder to enforce strict tenant and graph boundaries).
 
 ## Consequences
-* Retrieval enforces token-derived tenant and hierarchical `scope_path` first,
+* The enabled graph-first path enforces token-derived tenant and hierarchical `scope_path` first,
   uses structured/exact candidates to seed CellEdges traversal, resolves all
   related active BrainEngrams, and prefers their canonical/verified views over
   raw evidence before invoking pgvector.

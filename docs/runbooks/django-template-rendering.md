@@ -1,3 +1,8 @@
+---
+title: "Django template rendering"
+doc_type: guide
+---
+
 # Django template rendering
 
 This runbook applies to the optional Commerce extension. ContextForge does not

@@ -1,16 +1,27 @@
+---
+title: "Phase Readiness Contract"
+doc_type: contract
+---
+
 # Phase Readiness Contract
+
+## Completion evidence authority
 
 Every implementation phase in ContextUnity (Phases 1–10) MUST prove readiness
 before completion through an approved architecture plan, implementation, focused
 proof, independent review, and repository gates. Phase 0 doctrine/governance
-outputs use an explicit retrospective evidence map rather than inventing runtime
-callers. This prevents half-wired work from being merged or handed to the next phase.
+outputs use an explicit retrospective evidence map. Runtime callers require
+separate evidence before merge or handoff to the next phase.
+
+> [!IMPORTANT]
+> Invariant: A completion claim requires evidence for the production path and
+> its negative behavior; a passing isolated helper test does not establish
+> runtime readiness.
 
 **Enforcement (implementation + tasks):**
 
 | Artifact | Path |
 |----------|------|
-| Task shape + DoD | `planner/roadmap/TASK_DEFINITION_OF_DONE.md` |
 | Architecture completeness | [delivery readiness](../architecture/delivery-readiness.md) |
 | Test and gate selection | [`TESTS.md`](../../TESTS.md) |
 | Independent review | [independent review](independent-review.md) |

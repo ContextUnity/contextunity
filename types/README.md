@@ -1,6 +1,6 @@
 # ContextUnity dev typing (`types/`)
 
-Dev-only pyright assets (baselines, third-party stubs, guard scripts). **Not runtime packages** — unlike `packages/core` or `packages/cli`.
+Development-only pyright assets: baselines, third-party stubs, and guard scripts.
 
 | Path | Purpose |
 |------|---------|

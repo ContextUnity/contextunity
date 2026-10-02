@@ -80,7 +80,7 @@ def _require_uncompiled_graph(value: object, context: str) -> _AnyGraph:
 
 
 def _compile_workflow(workflow: _CompilableWorkflow) -> _AnyCompiled:
-    """Compile through a structural boundary instead of vendor overloads."""
+    """Compile a workflow through its structural interface."""
     return workflow.compile()
 
 

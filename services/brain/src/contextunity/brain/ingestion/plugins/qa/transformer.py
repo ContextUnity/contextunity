@@ -18,14 +18,14 @@ logger = get_contextunit_logger(__name__)
 
 
 class QATransformer:
-    """Main QA transformer that orchestrates all QA processing."""
+    """Build question/answer records from detected speaker turns."""
 
     def __init__(self, core_cfg: BrainConfig, taxonomy: StructData | None = None) -> None:
-        """Initialize a new instance of QATransformer.
+        """Create speaker, question, and taxonomy processors.
 
         Args:
-            core_cfg (BrainConfig): The core cfg parameter.
-            taxonomy (StructData | None): The taxonomy parameter.
+            core_cfg (BrainConfig): Brain model and ingestion settings.
+            taxonomy (StructData | None): Default taxonomy for category matching.
         """
         self.core_cfg: BrainConfig = core_cfg
         self.speaker_processor: SpeakerProcessor = SpeakerProcessor(core_cfg)
@@ -42,11 +42,12 @@ class QATransformer:
         """Transform raw QA content into structured Q&A pairs.
 
         Args:
-            content (str): The content parameter.
-            taxonomy (StructData | None): The taxonomy parameter.
+            content: Raw conversation content to split into speaker turns.
+            taxonomy: Optional category map for structured records.
+            session_title: Source title copied to each generated Q&A record.
 
         Returns:
-            list[JsonDict]: A list of list[JsonDict].
+            Structured Q&A records, or an empty list if analysis fails.
         """
         try:
             # Step 1: Split by speakers
@@ -93,13 +94,13 @@ class QATransformer:
         return []
 
     def _combine_interactions(self, interactions: list[dict[str, str]]) -> str:
-        """Combine interactions back into text format.
+        """Join turns with nonempty speaker and text fields.
 
         Args:
-            interactions (list[dict[str, str]]): The interactions parameter.
+            interactions (list[dict[str, str]]): Speaker turns in input order.
 
         Returns:
-            str: The resulting string value.
+            str: Bracketed speaker lines separated by newlines.
         """
         parts: list[str] = []
         for interaction in interactions:
@@ -113,14 +114,14 @@ class QATransformer:
     def _build_input_text(
         self, shadow_records: list[object], taxonomy: StructData | None = None
     ) -> str:
-        """Build input text from shadow records for processing.
+        """Join supported records, optionally prefixing matched topics.
 
         Args:
-            shadow_records (list[object]): The shadow records parameter.
-            taxonomy (StructData | None): The taxonomy parameter.
+            shadow_records (list[object]): ShadowRecord instances or JSON mappings.
+            taxonomy (StructData | None): Optional taxonomy for topic prefixes.
 
         Returns:
-            str: The resulting string value.
+            str: Record contents separated by blank lines.
         """
         texts: list[str] = []
 

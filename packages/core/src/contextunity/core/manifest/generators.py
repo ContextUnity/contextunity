@@ -1,12 +1,8 @@
-"""ContextUnity Manifest — ArtifactGenerator.
-Projection Layer Builder: transforms a validated ContextUnityProject
-into runtime bundles for individual services (Router, Worker, etc.).
-Lives in Core because:
-  - Zero Router dependencies (only uses contextunity.core.manifest models)
-  - Project needs to compile bundles locally
-  - Router receives ready bundles — doesn't need to compile
-Secret resolution is NOT done here — use ProjectBootstrapConfig.resolve_secrets()
-and pass the result via resolved_secrets parameter.
+"""Compile validated project manifests into Router and Worker bundles.
+
+``ArtifactGenerator`` projects service configuration from
+``ContextUnityProject`` into registration payloads. Bootstrap resolves
+secrets through ``ProjectBootstrapConfig.resolve_secrets``.
 """
 
 from __future__ import annotations
@@ -59,10 +55,13 @@ def _graph_runtime_config(runtime: object) -> dict[str, WireValue]:
 
 
 def _iter_bindings(value: str | list[str] | None):
-    """iter bindings.
+    """Yield each declared tool binding in its original spelling.
 
     Args:
-        value (str | list[str] | None): The value to store or update.
+        value: One binding, a list of bindings, or ``None``.
+
+    Yields:
+        Each binding string, in list order when multiple are supplied.
     """
     if isinstance(value, str):
         yield value
@@ -80,7 +79,7 @@ class ArtifactGenerator:
         """Initialize the ArtifactGenerator with a validated ContextUnityProject manifest.
 
         Args:
-            project_manifest (ContextUnityProject): The project manifest parameter.
+            project_manifest: Parsed project manifest used for bundle generation.
         """
         self.manifest = project_manifest
 
@@ -94,8 +93,8 @@ class ArtifactGenerator:
         pii_masking) into the flat config dict that graph builders expect.
 
         Args:
-            resolved_secrets: Deprecated. Registration bundles no longer carry
-                inline secrets; Shield/env are the runtime secret sources.
+            resolved_secrets: Deprecated compatibility argument. Runtime
+                secrets resolve through Shield or environment configuration.
 
         Returns:
             RouterRegistrationBundle: Compiled router registration payload.

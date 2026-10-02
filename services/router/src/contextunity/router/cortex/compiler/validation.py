@@ -65,9 +65,8 @@ _SERVICE_PREFIX_MAP: dict[str, str] = {
     "worker_": "worker",
 }
 
-# Self-hosted prefixes — tools that run inside the Router process itself.
-# No external service dependency required.
-_SELF_HOSTED_PREFIXES: frozenset[str] = frozenset({"router_", "language_"})
+# Self-hosted prefixes — platform executors run within the Router process.
+_SELF_HOSTED_PREFIXES: frozenset[str] = frozenset({"jev_", "router_", "language_"})
 
 
 def validate_manifest_security(

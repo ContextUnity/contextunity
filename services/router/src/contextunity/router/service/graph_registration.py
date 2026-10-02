@@ -67,6 +67,8 @@ def _validate_template_federated_tools(
         template_name: YAML template identifier to load and inspect.
         available_tools: Tool names currently registered for the project.
         resolved_tools: Optional logical-to-actual name mapping for aliased tools.
+        config: Project manifest used to determine whether the retrieval
+            template requires its SQL tool binding.
 
     Raises:
         ConfigurationError: If required federated tools are missing.
@@ -307,6 +309,7 @@ def deregister_project_graphs(
         project_tools: Per-project registered tool names.
         project_graphs: Per-project graph registry map.
         project_router_callbacks: Per-project router callback map.
+        project_configs: Optional per-project config map to clear.
         project_id: Project to deregister.
 
     Returns:

@@ -1,7 +1,12 @@
+---
+title: "Phase 0 Documentation Quality Baselines"
+doc_type: guide
+---
+
 # Phase 0 Documentation Quality Baselines
 
 > Historical Phase 0 baseline. Current documentation rules are in
-> `docs/README.md`.
+> [docs/AGENTS.md](../AGENTS.md).
 
 Even though Phase 0 does not ship runtime code, its documentation must meet strict quality gates. Future phases will inherit this baseline.
 
@@ -18,7 +23,7 @@ Documentation changes must be inherently "testable":
 
 ## 3. Review Checklists
 ### Naming Search
-- [ ] Have you verified that no legacy terms (e.g., `Plugin`, `VectorDB`) slipped into the text?
+- [ ] Have you verified that no legacy terms (e.g., Plugin or VectorDB) slipped into the text?
 ### Navigation Check
 - [ ] Do all markdown links resolve correctly?
 ### Rescan Trace

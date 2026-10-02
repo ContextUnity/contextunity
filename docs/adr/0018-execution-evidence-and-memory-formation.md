@@ -1,3 +1,8 @@
+---
+title: "ADR-0018: Execution Evidence and Cognitive Memory Formation Are Separate Pipelines"
+doc_type: adr
+---
+
 # ADR-0018: Execution Evidence and Cognitive Memory Formation Are Separate Pipelines
 
 ## Status
@@ -6,10 +11,9 @@ Accepted — 2026-07-18.
 
 ## Context
 
-[ADR-0004](0004-flat-memory-as-medium.md) says that memory is a native medium
-rather than only an agent-invoked tool. That does **not** mean every graph node,
-message, model request/response, tool payload, Execution Trace step, or external
-telemetry span automatically becomes durable cognitive memory.
+[ADR-0004](0004-flat-memory-as-medium.md) establishes memory as a native
+medium. Durable cognitive memory forms through the explicit admission and
+promotion path described here.
 
 The platform has several superficially similar but semantically different data
 classes:
@@ -31,16 +35,15 @@ trace capture itself a memory-authoring decision.
 Execution evidence and cognitive-memory formation are separate typed pipelines
 with explicit bridges and provenance.
 
-### 1. Execution does not imply memory
+### 1. Memory formation requires admission
 
-Data passing through a graph node is not automatically persisted as a BrainCell.
+BrainCell persistence requires the explicit memory formation path.
 A secured run records bounded node/model/tool/control evidence in its Router-owned
 `RunRecorder`; terminal finalization writes one Brain-owned Execution Trace under
 [ADR-0014](0014-execution-trace-udb-observability-boundary.md).
 
-Execution Trace is journey, correlation and accounting authority. It is not a
-BrainCell producer, semantic-memory corpus, training dataset or generic event
-journal.
+Execution Trace owns journey, correlation, and accounting evidence. BrainCell
+formation and dataset promotion have separate authorized producers.
 
 ### 2. Protected trace content remains execution evidence
 
@@ -49,10 +52,9 @@ attached to one Trace attempt but physically outside immutable Trace JSON. The
 initial closed `artifact_kind` is `model_io`, whose payload schema preserves an
 admitted bounded provider-bound request and visible response/tool-call envelope.
 
-A trace step carries only artifact ref, keyed digest, capture/storage state and
-safe sizes. The artifact does not become Conversation History, BrainCell,
-BrainSynapse, BrainEngram, evaluation corpus or training data merely because it
-was captured.
+A trace step carries artifact ref, keyed digest, capture/storage state, and
+safe sizes. Conversation History, knowledge, evaluation, and training records
+require their own governed production paths.
 
 Artifact identity is deterministic and unique by tenant, project, graph run,
 provider attempt and artifact kind. Same identity plus the same canonical keyed
@@ -68,9 +70,9 @@ user-turn auto-extract may first append a durable user record, while an assistan
 record requires an explicit memory-write, reflection or equivalent admitted
 caller.
 
-Conversation History is not implicitly synthesized from Trace, and Trace does
-not copy conversation content. A conversation record is evidence available to a
-later extraction decision, not already a BrainCell.
+Conversation History receives writes through its append contract. Trace stores
+bounded execution evidence. A conversation record can serve as source evidence
+for a later BrainCell extraction decision.
 
 ### 4. BrainCell formation requires an admitted producer
 
@@ -123,9 +125,9 @@ content digest. It never mutates the source into a BrainCell in place. Hidden
 reasoning, credentials, unrestricted provider payloads and content lacking the
 required consent/policy classification are ineligible.
 
-Phase 5 consolidation may correlate artifact refs but cannot silently ingest
-model-I/O into BrainCells, Synapses or Engrams. Later evaluation/training plans
-must define their own producer, consumer, consent, retention and promotion gates.
+Artifact correlation cannot silently ingest model I/O into BrainCells,
+Synapses or Engrams. Evaluation or training derivation requires its own
+producer, consumer, consent, retention and promotion gates.
 
 ### 6. Artifact lifecycle is storage policy, not memory promotion
 
@@ -134,17 +136,17 @@ C0 allowlisted lifecycle profiles govern protected Trace artifacts:
 ```text
 hot Brain payload
   -> optional archiving
-  -> encrypted external object ref
   -> authorized restore/read
   -> optional purge/tombstone
 ```
 
+Worker's `S3TraceArtifactArchive` implements the protected trace-artifact
+archive. General-purpose external object placement remains design-only under
+[ADR-0015](0015-encrypted-external-object-offload.md).
+
 There is no universal 24–168 hour deletion rule. A profile may retain content
 long-term (`purge_after_days: null`) or purge it under explicit tenant/compliance
-policy. Cold offload follows [ADR-0015](0015-encrypted-external-object-offload.md):
-Brain owns policy and the logical pointer, Worker performs bounded streaming,
-Shield owns cryptographic policy/receipts, and S3/R2/MinIO stores ciphertext.
-Archiving changes storage state, not cognitive-memory classification.
+policy. Archiving changes storage state, not cognitive-memory classification.
 
 ## Authority and idempotency summary
 

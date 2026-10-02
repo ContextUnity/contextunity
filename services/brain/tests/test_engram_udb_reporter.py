@@ -18,6 +18,7 @@ from contextunity.core.engrams import (
     EngramHistoryQuery,
     EngramKind,
     EngramQuery,
+    EngramRecord,
     ProposeEngramInput,
 )
 from contextunity.core.search_cells import SearchScope
@@ -27,6 +28,7 @@ from tests.integration.brain.engram_test_support import TENANT_ID, USER_ID, sour
 from contextunity.brain.core.exceptions import BrainValidationError
 from contextunity.brain.engrams import EngramCurator, EngramPolicySettings
 from contextunity.brain.engrams.edge_evidence_receipts import EngramVerifiedSubject
+from contextunity.brain.engrams.owner import EngramOperationCommit, EngramOwner
 from contextunity.brain.storage.sqlite import SqliteBrainStore
 from contextunity.brain.udb_application import UdbApplication
 from contextunity.brain.udb_reporter import BrainUdbReporter
@@ -48,6 +50,28 @@ class _FailingCurationStorage:
         command: EngramCommand,
     ) -> NoReturn:
         raise self._failure
+
+    async def curate_owned_engram(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        command: EngramCommand,
+        operation_commit: EngramOperationCommit,
+    ) -> EngramRecord:
+        del subject, owner, command, operation_commit
+        raise AssertionError("owned curation path is outside this test")
+
+    async def get_owned_engram(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        engram_id: str,
+        scope: SearchScope | None = None,
+    ) -> EngramRecord | None:
+        del subject, owner, engram_id, scope
+        raise AssertionError("owned read path is outside this test")
 
     async def propose_engram(
         self,
@@ -94,6 +118,16 @@ class _FailingCurationStorage:
         request: ResolveEngramsByEvidenceRefsRequest,
     ) -> ResolveEngramsByEvidenceRefsResult:
         raise AssertionError("evidence resolution path is outside this test")
+
+    async def resolve_owned_engrams_by_evidence_refs(
+        self,
+        *,
+        subject: EngramVerifiedSubject,
+        owner: EngramOwner,
+        request: ResolveEngramsByEvidenceRefsRequest,
+    ) -> ResolveEngramsByEvidenceRefsResult:
+        del subject, owner, request
+        raise AssertionError("owned evidence resolution path is outside this test")
 
     async def get_engram_history(
         self,

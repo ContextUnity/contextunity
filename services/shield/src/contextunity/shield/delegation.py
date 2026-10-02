@@ -1,10 +1,9 @@
-"""Delegation chain — cryptographic attenuation trail.
-Each attenuation step creates a signed block that is appended to the chain.
-Verifiers check ALL blocks to ensure:
-1. The root block is signed by a trusted authority
-2. Each subsequent block only RESTRICTS (never expands) rights
-3. All signatures in the chain are valid
-Wire format: base64(JSON array of blocks)
+"""Create and verify serialized delegation chains.
+
+Each block stores permissions, tenant scope, expiry, and a signed payload.
+Verification checks stored payload signatures and independently checks exposed
+block order, expiry, and narrowing.
+Wire format: base64-encoded JSON object containing the blocks.
 Usage:
     chain = DelegationChain(signer=Ed25519Backend(...))
     root = chain.mint_root(permissions=["admin:*"], tenants=["tenant-id"], ttl=3600)
@@ -22,6 +21,7 @@ from typing import Protocol
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.parsing import json_loads
 from contextunity.core.signing import SignedPayload, VerifierBackend
 from contextunity.core.types import is_json_dict, is_object_list
 
@@ -29,16 +29,16 @@ logger = get_contextunit_logger(__name__)
 
 
 class _SignerBackend(Protocol):
-    """Represent and manage Signer Backend logic within the system."""
+    """Sign canonical block bytes and return their encoded payload and signature."""
 
     def sign(self, payload: bytes) -> SignedPayload:
-        """Sign.
+        """Sign the canonical JSON bytes of a delegation block.
 
         Args:
-            payload (bytes): The payload dictionary to process.
+            payload: Canonical JSON bytes to sign.
 
         Returns:
-            SignedPayload: An instance of SignedPayload.
+            Encoded payload, key identifier, and signature.
         """
         ...
 
@@ -50,11 +50,9 @@ class AttenuationBlock:
     Block 0 = AUTHORITY (root, signed by trusted key).
     Block N = ATTENUATION (restricts Block N-1).
 
-    The signature covers the block's content + index,
-    ensuring blocks cannot be reordered or removed.
-
-    payload_b64: the base64-encoded content as signed by the backend.
-                 Needed for verification (backend signs payload_b64.encode()).
+    The signer receives canonical JSON containing the index and scope fields.
+    Verification validates ``payload_b64`` with the signature and checks the
+    exposed scope fields independently.
     """
 
     index: int
@@ -66,10 +64,10 @@ class AttenuationBlock:
     payload_b64: str = ""  # Base64 payload as produced by sign()
 
     def to_dict(self) -> dict[str, object]:
-        """To dict.
+        """Encode block fields for JSON serialization.
 
         Returns:
-            dict[str, object]: A dictionary containing the results.
+            Block fields, including the signed payload and signature.
         """
         return {
             "index": self.index,
@@ -83,13 +81,16 @@ class AttenuationBlock:
 
     @classmethod
     def from_dict(cls, d: dict[str, object]) -> AttenuationBlock:
-        """From dict.
+        """Parse serialized block fields and validate their basic types.
 
         Args:
-            d (dict[str, object]): The d parameter.
+            d: Serialized block fields.
 
         Returns:
-            AttenuationBlock: An instance of AttenuationBlock.
+            Parsed block.
+
+        Raises:
+            ValueError: If a required field has an invalid type.
         """
         index_raw = d.get("index")
         if not isinstance(index_raw, int) or isinstance(index_raw, bool):
@@ -146,7 +147,7 @@ class ChainToken:
         """Compute effective permissions (intersection of all blocks).
 
         Returns:
-            tuple[str, ...]: An instance of tuple[str, ...].
+            Sorted permissions common to every block, or empty for no blocks.
         """
         if not self.chain:
             return ()
@@ -157,10 +158,10 @@ class ChainToken:
 
     @property
     def effective_tenants(self) -> tuple[str, ...]:
-        """Compute effective tenants (intersection; empty grants no tenant access unless admin:all).
+        """Intersect nonempty tenant scopes across the chain.
 
         Returns:
-            tuple[str, ...]: An instance of tuple[str, ...].
+            Sorted tenant identifiers, or empty when no scope remains.
         """
         if not self.chain:
             return ()
@@ -178,16 +179,19 @@ class ChainToken:
         """Compute effective expiry (earliest across all blocks).
 
         Returns:
-            float | None: An instance of float | None.
+            Earliest block expiry, or ``None`` if every block lacks one.
         """
         exps = [b.exp_unix for b in self.chain if b.exp_unix is not None]
         return min(exps) if exps else None
 
     def is_expired(self, *, now: float | None = None) -> bool:
-        """Check if the expired condition is satisfied.
+        """Check whether the earliest block expiry has passed.
+
+        Args:
+            now: Timestamp override; current Unix time is used when omitted.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` if an expiry exists and is at or before ``now``.
         """
         exp = self.effective_expiry
         if exp is None:
@@ -196,10 +200,10 @@ class ChainToken:
         return t >= exp
 
     def serialize(self) -> str:
-        """Serialize chain to wire format.
+        """Encode the chain and its identifiers as base64 JSON.
 
         Returns:
-            str: The resulting string value.
+            str: Base64 representation of sorted-key JSON.
         """
         data = {
             "token_id": self.token_id,
@@ -210,13 +214,16 @@ class ChainToken:
 
     @classmethod
     def deserialize(cls, raw: str) -> ChainToken:
-        """Deserialize chain from wire format.
+        """Decode a base64 JSON chain without verifying its signatures.
 
         Args:
-            raw (str): The raw parameter.
+            raw: Serialized chain string.
 
         Returns:
-            ChainToken: An instance of ChainToken.
+            Parsed token and blocks.
+
+        Raises:
+            ValueError: If required JSON fields have invalid types.
         """
         from contextunity.core.parsing import json_loads
 
@@ -243,7 +250,6 @@ class ChainToken:
 
 
 class DelegationChain:
-    _signer: _SignerBackend | None
     """Creates and validates cryptographic delegation chains.
 
     Signer mode: can create root blocks and attenuate.
@@ -253,11 +259,13 @@ class DelegationChain:
         signer: SigningBackend for creating blocks (optional for verification only).
     """
 
+    _signer: _SignerBackend | None
+
     def __init__(self, signer: _SignerBackend | None = None) -> None:
-        """Initialize a new instance of DelegationChain.
+        """Configure signing for root creation and attenuation.
 
         Args:
-            signer (_SignerBackend | None): The signer parameter.
+            signer: Optional backend; verification accepts a separate verifier.
         """
         self._signer = signer
 
@@ -270,13 +278,20 @@ class DelegationChain:
         ttl: float = 3600,
         revocation_id: str | None = None,
     ) -> ChainToken:
-        """Create a root chain token (AUTHORITY block).
+        """Sign the initial authority block and assign token identities.
+
+        Args:
+            token_id: Optional token identity; generated when omitted.
+            permissions: Initial permission scope.
+            allowed_tenants: Initial tenant scope.
+            ttl: Lifetime in seconds from the current time.
+            revocation_id: Optional revocation identity; generated when omitted.
 
         Returns:
-            ChainToken: An instance of ChainToken.
+            Token containing one signed root block.
 
         Raises:
-            ConfigurationError: If configuration parameters are invalid.
+            ConfigurationError: If this instance has no signer.
         """
         import secrets
 
@@ -308,16 +323,23 @@ class DelegationChain:
         allowed_tenants: list[str] | None = None,
         ttl: float | None = None,
     ) -> ChainToken:
-        """Add an attenuation block to the chain.
+        """Append a signed block without widening the parent authority.
 
         Args:
-            chain_token (ChainToken): The chain token parameter.
+            chain_token: Existing delegation chain to narrow.
+            permissions: Optional child permission set, validated against the
+                final parent block.
+            allowed_tenants: Optional child tenant set. An empty parent scope
+                can expand only when it has ``admin:all`` authority.
+            ttl: Optional lifetime whose expiry is clamped to the parent's.
 
         Returns:
-            ChainToken: An instance of ChainToken.
+            A new chain retaining the token and revocation identities.
 
         Raises:
-            ConfigurationError: If configuration parameters are invalid.
+            ConfigurationError: If no signer is configured.
+            SecurityError: If requested permissions or tenants exceed the
+                parent block's authority.
         """
         if self._signer is None:
             raise ConfigurationError("Cannot attenuate: no signer configured")
@@ -376,13 +398,18 @@ class DelegationChain:
         *,
         verifier: VerifierBackend,
     ) -> bool:
-        """Verify all blocks in the delegation chain.
+        """Check expiry, stored signatures, sequence, and exposed block scopes.
+
+        It validates stored payload signatures, verifies that the exposed block
+        fields (index, permissions, allowed_tenants, exp_unix) match the
+        cryptographically signed payload, and checks attenuation continuity.
 
         Args:
-            chain_token (ChainToken): The chain token parameter.
+            chain_token: Delegation chain to verify.
+            verifier: Backend that validates each stored signed payload.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            True only when every block passes validation.
         """
         if not chain_token.chain:
             return False
@@ -407,9 +434,79 @@ class DelegationChain:
             # The backend signed payload_b64.encode() and returned sig_b64.
             # To verify, reconstruct kid.payload_b64.sig_b64 format.
             token_str = f"{block.kid}.{block.payload_b64}.{block.signature}"
-            if verifier.verify(token_str) is None:
+            payload_bytes = verifier.verify(token_str)
+            if payload_bytes is None:
                 logger.warning("Block %d signature verification failed", block.index)
                 return False
+
+            # Verify exposed block fields match the cryptographically signed payload
+            try:
+                payload_data_raw: object = json_loads(payload_bytes.decode("utf-8"))
+            except ValueError:
+                logger.warning("Block %d payload is not valid UTF-8 JSON", block.index)
+                return False
+
+            if not is_json_dict(payload_data_raw):
+                logger.warning("Block %d payload is not a JSON object", block.index)
+                return False
+
+            payload_data: dict[str, object] = dict(payload_data_raw)
+            payload_index: object = payload_data.get("index")
+            payload_permissions: object = payload_data.get("permissions")
+            payload_allowed_tenants: object = payload_data.get("allowed_tenants")
+            payload_exp_unix: object = payload_data.get("exp_unix")
+
+            if payload_index != block.index:
+                logger.warning(
+                    "Block %d index mismatch with signed payload: expected %d, got %s",
+                    block.index,
+                    block.index,
+                    str(payload_index),
+                )
+                return False
+
+            if not is_object_list(payload_permissions) or not all(isinstance(p, str) for p in payload_permissions):
+                logger.warning("Block %d permissions must be list of strings", block.index)
+                return False
+
+            parsed_perms: list[str] = [p for p in payload_permissions if isinstance(p, str)]
+            if sorted(parsed_perms) != sorted(block.permissions):
+                logger.warning(
+                    "Block %d permissions mismatch with signed payload: %s vs %s",
+                    block.index,
+                    str(block.permissions),
+                    str(parsed_perms),
+                )
+                return False
+
+            if not is_object_list(payload_allowed_tenants) or not all(
+                isinstance(t, str) for t in payload_allowed_tenants
+            ):
+                logger.warning("Block %d allowed_tenants must be list of strings", block.index)
+                return False
+
+            parsed_tenants: list[str] = [t for t in payload_allowed_tenants if isinstance(t, str)]
+            if sorted(parsed_tenants) != sorted(block.allowed_tenants):
+                logger.warning(
+                    "Block %d allowed_tenants mismatch with signed payload: %s vs %s",
+                    block.index,
+                    str(block.allowed_tenants),
+                    str(parsed_tenants),
+                )
+                return False
+
+            if block.exp_unix is None:
+                if payload_exp_unix is not None:
+                    logger.warning("Block %d exp_unix mismatch with signed payload", block.index)
+                    return False
+            else:
+                if (
+                    payload_exp_unix is None
+                    or not isinstance(payload_exp_unix, (int, float))
+                    or abs(float(payload_exp_unix) - float(block.exp_unix)) > 1e-4
+                ):
+                    logger.warning("Block %d exp_unix mismatch with signed payload", block.index)
+                    return False
 
             # Check attenuation (block N must not expand block N-1)
             if prev is not None:
@@ -433,13 +530,19 @@ class DelegationChain:
         allowed_tenants: tuple[str, ...],
         exp_unix: float | None,
     ) -> AttenuationBlock:
-        """Create and sign an attenuation block.
+        """Sign canonical block content and retain the exposed scope fields.
+
+        Args:
+            index: Position in the chain.
+            permissions: Permission scope for the block.
+            allowed_tenants: Tenant scope for the block.
+            exp_unix: Optional Unix expiry timestamp.
 
         Returns:
-            AttenuationBlock: An instance of AttenuationBlock.
+            Block with signed payload and signature.
 
         Raises:
-            ConfigurationError: If configuration parameters are invalid.
+            ConfigurationError: If this instance has no signer.
         """
         signer = self._signer
         if signer is None:
@@ -470,10 +573,16 @@ class DelegationChain:
         allowed_tenants: tuple[str, ...],
         exp_unix: float | None,
     ) -> bytes:
-        """Canonical content bytes for signing (raw JSON).
+        """Serialize sorted scope fields and index to bytes for signing.
+
+        Args:
+            index: Position in the chain.
+            permissions: Permission scope to sort.
+            allowed_tenants: Tenant scope to sort.
+            exp_unix: Optional Unix expiry timestamp.
 
         Returns:
-            bytes: An instance of bytes.
+            JSON bytes with stable key and scope ordering.
         """
         data = {
             "index": index,
@@ -485,14 +594,16 @@ class DelegationChain:
 
     @staticmethod
     def _is_attenuated(parent: AttenuationBlock, child: AttenuationBlock) -> bool:
-        """Check that child only restricts (never expands) parent.
+        """Check exposed child scope fields against the preceding block.
 
         Args:
-            parent (AttenuationBlock): The parent parameter.
-            child (AttenuationBlock): The child parameter.
+            parent: Preceding block.
+            child: Candidate narrowed block.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` when permissions and tenants stay within the parent scope.
+            When both blocks set expiry, the child may be at most one second
+            later than the parent.
         """
         # Permissions: child must be subset of parent
         if not set(child.permissions).issubset(set(parent.permissions)):
@@ -509,7 +620,9 @@ class DelegationChain:
                 return False
 
         # TTL: child must not exceed parent
-        if parent.exp_unix is not None and child.exp_unix is not None:
+        if parent.exp_unix is not None:
+            if child.exp_unix is None:
+                return False
             if child.exp_unix > parent.exp_unix + 1:  # 1s tolerance
                 return False
 

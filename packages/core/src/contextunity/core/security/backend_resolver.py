@@ -81,7 +81,7 @@ async def is_token_revoked(
 ) -> bool:
     """Check token revocation against the shared Redis revocation store.
 
-    Two independent checks share the same Redis round trip:
+    Two independent checks use the same Redis client session:
 
     1. **Explicit revocation** — ``revocation_id`` denylist entry
        (``contextunity:revoked:{revocation_id}``).
@@ -92,13 +92,21 @@ async def is_token_revoked(
        minter of session tokens always sets both, so this check is simply
        skipped — not approximated — for anything that doesn't have them.
 
-    **Fail-closed semantics.** Once either check is needed, the revocation
-    store *must* be reachable. Any failure — Redis not configured, client
-    library missing, connection refused, timeout, or transport error —
-    causes the token to be treated as revoked.
+    Outside local mode, a missing Redis configuration or failed revocation
+    check treats the token as revoked. In local mode, a missing Redis URL skips
+    both checks; connection and transport failures still treat it as revoked.
 
     Tokens with neither a ``revocation_id`` nor a session ``token_id`` +
     ``iat`` pair are non-revocable by this mechanism and always pass.
+
+    Args:
+        token: Token whose revocation ID and session epoch are checked.
+        service_name: Service label used in diagnostic logs.
+        config: Shared runtime configuration; the active singleton is used
+            when omitted.
+
+    Returns:
+        ``True`` when the token is revoked or a required check fails closed.
     """
     session_project_id = _parse_session_project_id(token.token_id)
     needs_explicit_check = bool(token.revocation_id)

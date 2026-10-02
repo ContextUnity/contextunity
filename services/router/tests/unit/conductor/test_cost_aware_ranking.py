@@ -225,7 +225,7 @@ class TestCheapestViable:
     def test_safe_model_downgrades_when_viable_quality_is_over_budget(
         self, catalog: list[ModelCatalogEntry]
     ) -> None:
-        """A budget-compliant safe model is selected instead of rejecting the request."""
+        """A budget-compliant safe model is selected for the request."""
         result = select_cheapest_viable(
             selection_request(
                 quality_threshold=0.9,

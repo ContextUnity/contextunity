@@ -1,4 +1,4 @@
-"""Module providing Module docstring is missing capabilities."""
+"""Construct and run the Shield gRPC server with permission interception."""
 
 from concurrent import futures
 
@@ -12,11 +12,11 @@ logger = get_contextunit_logger(__name__)
 
 
 async def serve(port: int | None = None, max_workers: int = 10):
-    """Start the contextunity.shield gRPC server.
+    """Start Shield gRPC service and wait for graceful shutdown.
 
     Args:
-        port (int | None): The port number of the service.
-        max_workers (int): The max workers parameter.
+        port: Listening port; ``None`` or zero uses the configured port.
+        max_workers: Size of the thread pool supplied to gRPC.
     """
     # Load configuration
     config = load_shield_config()

@@ -1,3 +1,8 @@
+---
+title: "Codebase inspection checklist"
+doc_type: contract
+---
+
 # Codebase inspection checklist
 
 Use this checklist for a current source rescan. Do not rely on the historical
@@ -31,6 +36,5 @@ Phase 0 audit for present paths.
 
 - [ ] Locate unit, integration, live-infra, and pre-push lanes.
 - [ ] Compare documentation commands/paths with current entrypoints/source.
-- [ ] Compare roadmap claims with `../planner/roadmap/CURRENT_REALITY.md` and
-  active task journals.
-- [ ] Regenerate API and LLM-context artifacts only after source/docs settle.
+- [ ] Compare task claims with current source and the active work record.
+- [ ] Regenerate the LLM-context artifact only after source and docs settle.

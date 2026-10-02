@@ -15,8 +15,7 @@ This module provides reusable helpers for batch LLM calls during ingestion:
    TSV-style response parsing with index matching.
 2. Error handling is configurable: `on_error="keep"` preserves items on
    LLM failure (safe default), `on_error="drop"` removes them.
-3. Response parsing handles both real tabs and `<TAB>` literal markers
-   (some LLMs output these instead of actual tab characters).
+3. Response parsing handles both real tabs and `<TAB>` literal markers.
 **Example Usage**:
 ```python
 from contextunity.core import get_contextunit_logger
@@ -61,22 +60,22 @@ class BatchResult(Generic[T]):
 
     @property
     def success_indices(self) -> set[int]:
-        """Success indices.
+        """Collect original input indices with successful results.
 
         Returns:
-            set[int]: An instance of set[int].
+            Set of indices from ``successes``.
         """
         return {idx for idx, _ in self.successes}
 
     def get(self, idx: int, default: T | None = None) -> T | None:
-        """Get result by original index.
+        """Find the first successful result at an original input index.
 
         Args:
-            idx (int): The idx parameter.
-            default (T | None): The default parameter.
+            idx: Original input index to find.
+            default: Value returned when no success has that index.
 
         Returns:
-            T | None: An instance of T | None.
+            Matching result or ``default``.
         """
         for i, result in self.successes:
             if i == idx:
@@ -99,6 +98,7 @@ def batch_validate(
 
     Args:
         items: Sequence of items to validate
+        core_cfg: Brain configuration that selects the default preprocessing model.
         prompt_builder: Function that builds prompt from batch of (index, item) tuples
         batch_size: Items per LLM call
         model: LLM model to use
@@ -160,13 +160,14 @@ def _parse_validation_response(
     valid_indices: set[int],
     parse_decision: Callable[[str], bool],
 ) -> None:
-    """Parse TSV validation response and update valid_indices.
+    """Add approved numeric indices from a tab-delimited response.
 
     Args:
-        response (str): The response payload containing results.
-        batch: Indexed validation input values.
-        valid_indices (set[int]): The valid indices parameter.
-        parse_decision (Callable[[str], bool]): The parse decision parameter.
+        response: Lines containing an index and decision separated by a tab
+            or ``<TAB>`` marker; malformed lines are skipped.
+        _batch: Indexed input supplied by the batch caller.
+        valid_indices: Mutable set updated for approved decisions.
+        parse_decision: Predicate interpreting each decision string.
     """
     for line in response.strip().splitlines():
         line = line.strip()
@@ -201,6 +202,7 @@ def batch_transform(
 
     Args:
         items: Sequence of items to transform
+        core_cfg: Brain configuration that selects the default preprocessing model.
         prompt_builder: Function that builds prompt from batch of (index, item) tuples
         result_parser: Function that parses a single line into result (or None to skip)
         batch_size: Items per LLM call
@@ -263,14 +265,14 @@ def batch_transform(
 
 
 def chunked(iterable: Iterable[T], size: int) -> Iterable[list[T]]:
-    """Yield successive chunks of given size from iterable.
+    """Yield lists of items whenever the chunk size is reached.
 
     Args:
-        iterable (Iterable[T]): The iterable parameter.
-        size (int): The size parameter.
+        iterable: Input items in iteration order.
+        size: Target items per chunk; callers supply a positive size.
 
-    Returns:
-        Iterable[list[T]]: A list of Iterable[list[T]].
+    Yields:
+        Full chunks followed by a possible shorter final chunk.
     """
     chunk: list[T] = []
     for item in iterable:
@@ -286,10 +288,10 @@ def filter_by_indices(items: Sequence[T], valid_indices: set[int]) -> list[T]:
     """Filter sequence keeping only items at valid indices.
 
     Args:
-        items (Sequence[T]): The items parameter.
-        valid_indices (set[int]): The valid indices parameter.
+        items: Original ordered input sequence.
+        valid_indices: Zero-based positions to retain.
 
     Returns:
-        list[T]: A list of list[T].
+        Items whose indices are present in ``valid_indices``.
     """
     return [item for i, item in enumerate(items) if i in valid_indices]

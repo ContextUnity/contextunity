@@ -1,14 +1,15 @@
-"""Cloud KMS signing backend — Phase 2 (Enterprise).
+"""Google Cloud KMS signing backend.
 
-Uses cloud KMS (Google Cloud KMS, AWS KMS, Azure Key Vault) for
-hardware-backed signing. Private key NEVER leaves the HSM.
+Uses the Google Cloud KMS client for asymmetric signing. Private key material
+stays in the configured KMS key version; hardware protection depends on that
+key's provider configuration.
 
 Wire format: kid.payload_b64.signature_b64 (3 parts, same as Ed25519)
 
 Key rotation is managed by the cloud provider. The `kid` field
 identifies which key version was used for signing.
 
-Dependencies: google-cloud-kms (optional, loaded at runtime)
+Dependency: google-cloud-kms (optional, loaded at runtime).
 """
 
 from __future__ import annotations
@@ -25,62 +26,72 @@ logger = get_contextunit_logger(__name__)
 
 
 class _KmsSignResponseLike(Protocol):
-    """Represent and manage Kms Sign Response Like logic within the system."""
+    """KMS signing response exposing signature bytes."""
 
     signature: bytes
 
 
 class _KmsPublicKeyResponseLike(Protocol):
-    """Represent and manage Kms Public Key Response Like logic within the system."""
+    """KMS public-key response exposing PEM text."""
 
     pem: str
 
 
 class _KmsClientLike(Protocol):
+    """Google KMS client methods used for signing and verification."""
+
     def asymmetric_sign(self, *, request: object) -> _KmsSignResponseLike:
-        """Asymmetric sign.
+        """Ask KMS to sign the request's payload bytes.
+
+        Args:
+            request: Google KMS asymmetric-sign request object.
 
         Returns:
-            _KmsSignResponseLike: An instance of _KmsSignResponseLike.
+            Response containing signature bytes.
         """
         ...
 
     def get_public_key(self, *, request: dict[str, str]) -> _KmsPublicKeyResponseLike:
-        """Retrieve the requested public key.
+        """Retrieve PEM for the requested key version.
+
+        Args:
+            request: Mapping with the KMS resource ``name``.
 
         Returns:
-            _KmsPublicKeyResponseLike: An instance of _KmsPublicKeyResponseLike.
+            Response containing public-key PEM.
         """
         ...
 
 
 class _KmsModuleLike(Protocol):
+    """Google KMS constructors loaded at runtime."""
+
     def KeyManagementServiceClient(self) -> _KmsClientLike:
-        """Keymanagementserviceclient.
+        """Construct a KMS service client.
 
         Returns:
-            _KmsClientLike: An instance of _KmsClientLike.
+            Client implementing the signing and public-key methods.
         """
         ...
 
     def AsymmetricSignRequest(self, *, name: str, data: bytes) -> object:
-        """Asymmetricsignrequest.
+        """Construct a request to sign payload bytes with a key version.
+
+        Args:
+            name: KMS crypto-key-version resource path.
+            data: Payload bytes to sign.
 
         Returns:
-            object: An instance of object.
+            KMS request object accepted by ``asymmetric_sign``.
         """
         ...
 
 
 class KmsBackend:
-    _key_resource: str
-    _kid: str
-    _client: _KmsClientLike
-    _kms: _KmsModuleLike
-    """Cloud KMS signing backend.
+    """Google Cloud KMS signing and public-key verification backend.
 
-    Signing: delegates to cloud KMS API (private key never leaves HSM).
-    Verification: uses public key retrieved from KMS.
+    Signing delegates to the configured KMS key version. Verification retrieves
+    its public key and accepts an EC key with ECDSA/SHA-256 signatures.
 
     Args:
         key_resource: Cloud KMS key resource path.
@@ -88,16 +99,26 @@ class KmsBackend:
         kid: Key identifier for wire format.
     """
 
+    _key_resource: str
+    _kid: str
+    _client: _KmsClientLike
+    _kms: _KmsModuleLike
+
     def __init__(
         self,
         *,
         key_resource: str,
         kid: str = "kms-001",
     ) -> None:
-        """Initialize a new instance of KmsBackend.
+        """Load the Google Cloud KMS client for a configured key version.
+
+        Args:
+            key_resource: KMS crypto key version resource used for signing.
+            kid: Key identifier embedded in signed token wire format.
 
         Raises:
-            ConfigurationError: If configuration parameters are invalid.
+            ConfigurationError: If the Google KMS package or required client
+                APIs are unavailable.
         """
         self._key_resource = key_resource
         self._kid = kid
@@ -159,30 +180,30 @@ class KmsBackend:
 
     @property
     def algorithm(self) -> str:
-        """Algorithm.
+        """Identify this signing backend as KMS.
 
         Returns:
-            str: The resulting string value.
+            str: Always ``kms``.
         """
         return "kms"
 
     @property
     def active_kid(self) -> str:
-        """Active kid.
+        """Return the configured active key identifier.
 
         Returns:
-            str: The resulting string value.
+            str: Key identifier supplied when this backend was created.
         """
         return self._kid
 
     def sign(self, payload: bytes) -> SignedPayload:
-        """Sign payload using Cloud KMS.
+        """Sign the base64 payload bytes with the configured KMS key.
 
         Args:
-            payload (bytes): The payload dictionary to process.
+            payload: Raw bytes to encode and sign.
 
         Returns:
-            SignedPayload: An instance of SignedPayload.
+            Encoded payload, signature, key identifier, and algorithm label.
         """
         payload_b64 = base64.b64encode(payload).decode()
 
@@ -202,13 +223,14 @@ class KmsBackend:
         )
 
     def verify(self, token_str: str) -> bytes | None:
-        """Verify KMS signature using public key from KMS.
+        """Verify a three-part token using the KMS public EC key.
 
         Args:
-            token_str (str): The raw string representation of the token.
+            token_str: ``kid.payload.signature`` token to check.
 
         Returns:
-            bytes | None: An instance of bytes | None.
+            Decoded payload bytes if the key ID and ECDSA/SHA-256 signature
+            match; otherwise None.
         """
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import ec

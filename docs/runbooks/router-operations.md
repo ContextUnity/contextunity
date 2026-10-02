@@ -1,3 +1,8 @@
+---
+title: "Router operations"
+doc_type: guide
+---
+
 # Router operations
 
 ## Start

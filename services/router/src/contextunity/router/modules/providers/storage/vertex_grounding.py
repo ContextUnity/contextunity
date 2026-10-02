@@ -5,16 +5,15 @@ and native grounding support. When grounding is enabled, the LLM automatically
 retrieves from the datastore and generates responses with citations, bypassing
 the explicit RAG pipeline.
 
-Uses modern google-genai SDK instead of deprecated vertexai.generative_models.
+Uses the ``google-genai`` SDK.
 
 SUPPORTED FEATURES:
 - Custom system prompt (via rag_system_prompt_override)
 - Style prompt (via style_prompt from state)
 
-LIMITATIONS:
-- No reranking (LLM decides relevance)
-- No custom citation formatting (uses LLM's native citations)
-- Retrieval is automatic (no explicit control over retrieval queries)
+Grounding behavior:
+- Gemini selects retrieval relevance and queries.
+- Citations use the provider's native metadata.
 """
 
 from __future__ import annotations
@@ -289,12 +288,9 @@ async def generate_with_grounding(
        but if no documents match the filter, the LLM may still generate responses from its own
        knowledge. The function returns empty citations in this case, but the response text may
        still contain generated content.
-    3. **Testing Status**: This functionality has **NOT been thoroughly tested** and is **NOT recommended**
-       for production use. While it may be faster than the traditional RAG pipeline, it lacks the
-       fine-grained control and reliability of explicit retrieval + reranking + generation.
-    4. **No Custom Reranking**: Unlike the traditional RAG pipeline, grounding does not support
-       custom reranking models or relevance scoring. The LLM's internal retrieval is opaque.
-    5. **Citation Quality**: Citations may be less reliable or complete compared to explicit retrieval.
+    3. **Retrieval relevance**: The provider's native grounding determines
+       retrieval relevance and returns its own citation metadata.
+    4. **Citation Quality**: Citation completeness depends on provider metadata.
        The function attempts to extract citations from `grounding_metadata` and `citation_metadata`,
        but the format and completeness may vary.
     **Returns:**

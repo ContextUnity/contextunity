@@ -184,7 +184,7 @@ class SynapsesMixin(PostgresStoreBase, ABC):
         appended to that list on a successful apply. A 0-row result can mean
         either "not found" or "already applied" — the fallback SELECT
         disambiguates and returns the *current* unchanged values for the
-        latter instead of silently reporting not-found.
+        already-applied case.
         """
         async with await self.tenant_connection(tenant_id) as conn:
             rows = await fetch_all_normalized(

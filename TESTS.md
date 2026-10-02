@@ -94,8 +94,7 @@ lightweight tests, and type checking for every staged Python file.
 Pulumi files use their own project environment and BasedPyright configuration.
 Unknown or
 shared staged paths and malformed or unavailable ordinary push ranges fall back
-to all lightweight owners. Required-live pre-push rejects an unavailable range
-rather than silently omitting live resources.
+to all lightweight owners. Required-live pre-push fails on an unavailable range.
 
 Canonical entrypoints:
 
@@ -175,7 +174,7 @@ when infrastructure is absent or when required tests skip.
 
 Optional Router provider/evaluation modules carry `integration`,
 `integration_live`, and `slow`. They are excluded from the required Redis lane,
-so they are deselected rather than skipped without operator credentials. Run
+so they are deselected when operator credentials are absent. Run
 them only with their explicit opt-in requirements:
 
 ```bash
@@ -233,7 +232,7 @@ uv run --all-packages pytest services/brain/tests/test_postgres_catalog_artifact
 Run `python3 scripts/test_gate.py live brain` for live proof; it provisions
 PostgreSQL but does not regenerate the artifact or export a DSN to your shell.
 Keep stale-artifact checks enabled. Report concrete permission, bootstrap, or
-scope blockers instead of bypassing them.
+scope blockers explicitly.
 
 ## Supporting Procedures
 

@@ -221,13 +221,14 @@ class WorkerSection(ManifestModel):
 
     @model_validator(mode="after")
     def validate_worker_modes(self) -> Self:
-        """Validate that the declared worker mode aligns with the provided workflows and execution policies.
+        """Require workflow fields appropriate to the selected worker mode.
 
         Returns:
-            Self: An instance of Self.
+            This worker section when the mode-specific fields are valid.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ValueError: If trigger-only mode lacks workflows or triggers, or
+                durable mode lacks workflows, ownership, or execution policy.
         """
         if self.mode == "disabled":
             # Just ignore child fields if declared gracefully
@@ -403,13 +404,14 @@ class ContextUnityProject(ManifestModel):
 
     @model_validator(mode="after")
     def enforce_service_presences(self) -> Self:
-        """Ensure that if a service is marked as enabled in the services section, its corresponding config section is present.
+        """Require Router configuration when the Router service is enabled.
 
         Returns:
-            Self: An instance of Self.
+            This project manifest when Router configuration is present or
+            Router is disabled.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ValueError: If Router is enabled without a ``router`` section.
         """
         # Only router requires a config section — others work with defaults
         if self.services.router and self.services.router.enabled and not self.router:

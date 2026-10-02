@@ -1,3 +1,8 @@
+---
+title: "ADR-0008: Recovery is not Continuity"
+doc_type: adr
+---
+
 # ADR-0008: Recovery is not Continuity
 
 ## Status
@@ -13,9 +18,10 @@ When a service or agent session crashes and restarts, restoring its memory to lo
 * Transparent recovery where the session resumes identically without any marker. (Rejected: hides faults and breaks the UDB fault/recovery causal chain defined by ADR-0014).
 
 ## Consequences
-* The ContinuityLedger must mark recovered state honestly.
-* Agents resuming work after a crash or eviction must be aware they are in a recovered state.
-* UDB records explicit `RecoveryEvidence` linked to the fault case and execution trace rather than pretending that recovery was seamless. Routine successful events remain outside UDB.
+* Router records `RecoveryEvidence` for a comparable successful retry of a
+  recorded Brain-read fault; the evidence remains linked to the UDB case.
+* A general session-continuity ledger is not a current runtime contract.
+  Recovery paths must not present an interruption as uninterrupted execution.
 
 ## Non-goals
 * Preventing automatic recovery (recovery should still be automatic, but properly logged).

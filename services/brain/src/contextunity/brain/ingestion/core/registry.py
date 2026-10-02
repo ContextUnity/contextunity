@@ -19,7 +19,8 @@ def register_plugin(source_type: str):
     Args:
         source_type: The source type string (e.g., "video", "book")
 
-    Example:
+    Example::
+
         @register_plugin("video")
         class VideoPlugin(IngestionPlugin):
             ...
@@ -38,16 +39,16 @@ def register_plugin(source_type: str):
 
 
 def get_plugin_class(source_type: str) -> type[IngestionPlugin]:
-    """Retrieve a plugin class by source type.
+    """Return the registered ingestion plugin class for a source type.
 
     Args:
-        source_type (str): The source type parameter.
+        source_type: Key passed to ``register_plugin``.
 
     Returns:
-        Type[IngestionPlugin]: An instance of Type[IngestionPlugin].
+        Registered plugin class.
 
     Raises:
-        ValueError: If parameter values are invalid.
+        BrainRegistryError: If no plugin is registered under that key.
     """
     if source_type not in _PLUGINS:
         raise BrainRegistryError(f"No plugin registered for: {source_type}")

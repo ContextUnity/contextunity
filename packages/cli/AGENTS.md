@@ -35,4 +35,4 @@ Choose at most **1 primary skill** based on the target task:
 ## Workflow Routing Table (Slash Commands)
 
 - **Contract boundaries** → [type boundaries](../../docs/architecture/type-boundaries.md)
-- **Documentation Standards** → [docs policy](../../docs/README.md)
+- **Documentation Standards** → [docs rules](../../docs/AGENTS.md)

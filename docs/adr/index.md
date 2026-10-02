@@ -1,8 +1,36 @@
+---
+title: "Architecture Decision Records (ADR) Index"
+doc_type: adr
+---
+
 # Architecture Decision Records (ADR) Index
 
-This directory contains the core doctrine of ContextUnity, formalized as Architecture Decision Records (ADRs). These decisions form the non-negotiable architectural principles that govern the platform.
+This directory records the accepted architecture decisions that govern the current ContextUnity system.
 
-The 2026-07-14 Phase 0–10 alignment clarified the scope of accepted decisions: ADR-0002 defines configuration authority as C0 deployment, C1 project, C2 graph, and C3 node layers; Brain owns durable cognitive memory/evidence rather than every service's state; Wiki-First and Graph-First are complementary retrieval layers; AOT-before-autonomy applies to L3+ autonomous/generated execution; ADR-0014 separates bounded Execution Trace, UDB negative-experience memory, technical telemetry, and domain-owned evidence; ADR-0015 confines application-level payload encryption to external object offload rather than Flat Memory fields; ADR-0016 separates Router-owned bounded GraphRun control from future Worker-owned durable GoalWorkflow state; ADR-0017 fixes the four auth runtime postures, signed project binding, secret ownership, and fail-closed platform/project distinction; and ADR-0018 separates execution/trace evidence, Conversation History, protected Trace artifacts and policy-admitted cognitive-memory formation.
+## Current decision summary
+
+### Configuration and ownership
+
+`ADR-0002` defines configuration authority from deployment through project,
+graph, and node scope. Brain owns durable memory and evidence records; Router
+owns graph execution.
+### Compilation and retrieval
+
+Wiki-first compilation and graph-first retrieval work together under
+`ADR-0010` and `ADR-0011` when Router's default-off graph-first gate is enabled.
+
+### Evidence and authentication
+
+`ADR-0014` separates Execution Trace,
+UniversalDebugBus, technical telemetry, and domain evidence. `ADR-0015` records a
+design-only general-purpose external object protection boundary; it does not
+describe the separate trace-artifact archive or a general-purpose upload or
+download path. `ADR-0016` separates bounded Router graph-run control from durable
+workflow state. `ADR-0017` defines authentication postures and signed project
+binding. `ADR-0018` separates execution evidence from policy-admitted memory
+formation.
+
+## Accepted decision records
 
 * [ADR-0001: Agentic Swarm Ecosystem](0001-agentic-swarm-ecosystem.md)
 * [ADR-0002: Manifest-First Architecture](0002-manifest-first-architecture.md)
@@ -17,8 +45,8 @@ The 2026-07-14 Phase 0–10 alignment clarified the scope of accepted decisions:
 * [ADR-0011: Graph-First, Vector-Fallback](0011-graph-first-vector-fallback.md)
 * [ADR-0012: AOT before L3+ Autonomy](0012-aot-before-l3-autonomy.md)
 * [ADR-0013: Extensions do not block core phases](0013-extensions-do-not-block-core-phases.md)
-* [ADR-0014: Execution Trace, UniversalDebugBus, and Observability are Separate Authorities](0014-execution-trace-udb-observability-boundary.md)
-* [ADR-0015: Encrypt Payloads at the External Object-Offload Boundary](0015-encrypted-external-object-offload.md)
+* [ADR-0014: Execution Trace, UDB, and Observability Boundaries](0014-execution-trace-udb-observability-boundary.md)
+* [ADR-0015: Protect Payloads at the External Object Boundary](0015-encrypted-external-object-offload.md)
 * [ADR-0016: Bounded GraphRun and Durable GoalWorkflow Are Separate Control Authorities](0016-bounded-graph-run-and-durable-goal-workflow.md)
 * [ADR-0017: Auth Runtime Postures and Signed Project Binding](0017-auth-runtime-postures-and-signed-project-binding.md)
 * [ADR-0018: Execution Evidence and Cognitive Memory Formation Are Separate Pipelines](0018-execution-evidence-and-memory-formation.md)

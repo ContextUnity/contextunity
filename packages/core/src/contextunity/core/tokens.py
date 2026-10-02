@@ -206,7 +206,7 @@ class TokenBuilder:
         tenant boundaries.
 
         Args:
-            user_ctx: A dictionary containing user execution context details (reserved for future datalog facts).
+            user_ctx: Context mapping accepted by the root-token interface.
             permissions: Capability strings representing granted permissions (e.g., `["catalog:read", "product:write"]`).
             ttl_s: Time-to-live duration in seconds.
             project_binding: Signed project or platform authority carried by the token.
@@ -432,9 +432,8 @@ def mint_service_token(
 ) -> ContextToken:
     """Mint or return a cached service-to-service ContextToken.
 
-    Centralized factory for infrastructure tokens (Worker→Brain,
-    Router→Brain, View→Brain, etc.). Handles caching and automatic
-    TTL refresh — callers just declare WHAT they need.
+    The cache key includes token ID, permissions, tenant scope, and project
+    binding. An expired cached token is regenerated under the cache lock.
 
     Thread-safe. Token is regenerated when it expires.
 
@@ -444,6 +443,8 @@ def mint_service_token(
         ttl_s: Token lifetime in seconds (default: 3600 = 1 hour).
         allowed_tenants: Tenant restriction. Empty grants no tenant access unless
             ``permissions`` includes ``admin:all``.
+        project_binding: Explicit platform or project authority attached to the
+            token. A different binding creates a distinct cache entry.
 
     Returns:
         A valid, non-expired ContextToken.
@@ -490,15 +491,21 @@ def get_brain_service_token(
 ) -> ContextToken:
     """Return a cached service→Brain ContextToken with caller-appropriate permissions.
 
-    Replaces per-service ``core/brain_token.py`` files. Each caller gets
-    precisely the minimum permissions it needs.
+    The caller selects a registered Brain permission profile. When no project
+    binding is supplied, the verified auth context takes precedence over the
+    SDK project identity; neither source invents a tenant scope.
 
     Args:
-        caller: Service name (``"router"``, ``"worker"``, ``"view"``,
-                ``"commerce"``).
+        caller: Registered Brain caller profile: ``"router"``, ``"worker"``,
+            ``"view"`` (legacy profile), or ``"commerce"``.
         allowed_tenants: Explicit tenant scope for service-originated Brain
             calls. Empty grants no tenant access unless the permission set has
             ``admin:all``.
+        project_binding: Explicit project or platform binding. If omitted,
+            derive it from verified auth context or the SDK project identity.
+
+    Returns:
+        A cached or newly minted tenant-scoped ContextToken.
 
     Raises:
         ConfigurationError: If the `caller` service name is not recognized or not mapped to permissions.
@@ -507,7 +514,7 @@ def get_brain_service_token(
 
         from contextunity.core.tokens import get_brain_service_token
 
-        token = get_brain_service_token("router")
+        token = get_brain_service_token("router", allowed_tenants=("tenant-a",))
         client = BrainClient(host=endpoint, token=token)
     """
     from .permissions import brain_caller_permissions

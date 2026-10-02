@@ -126,6 +126,8 @@ async def set_tenant_context(
         tenant_id: The concrete tenant/project ID to scope queries to.
         user_id: Optional user identifier for intra-tenant isolation.
             If None, sets to '*' (bypasses user-level RLS).
+        search_path: Optional store-owned schema search path set for this
+            transaction alongside tenant and user settings.
 
     Raises:
         BrainValidationError: If tenant_id is not a concrete tenant identity.

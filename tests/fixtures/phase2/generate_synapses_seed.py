@@ -1,7 +1,7 @@
 """Deterministic BrainSynapse fixture generator (seed 42).
 
 Produces a synthetic Synapse / conversation_record / cell / PassByRef-reference fixture
-set for tests to load against instead of hand-rolling data. Every value is
+set for tests to load. Every value is
 derived from a single seeded ``random.Random`` instance walked in a fixed
 tenant/record order plus deterministic ``uuid5``-derived ids — re-running
 ``build_phase2_fixture_set(seed=42)`` reproduces byte-identical output.

@@ -122,7 +122,7 @@ class TestSeverityFiltering:
 
 
 class TestPresidioFailureHandling:
-    """Presidio analysis failures must block rather than allow uninspected text."""
+    """Presidio analysis failures block uninspected text."""
 
     @pytest.mark.parametrize("strategy", ["presidio", "both"])
     def test_invalid_analyzer_initialization_fails_closed(

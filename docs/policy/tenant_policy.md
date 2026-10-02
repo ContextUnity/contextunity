@@ -1,15 +1,25 @@
+---
+title: "Tenant policy"
+doc_type: contract
+---
+
 # Tenant policy
 
 The runtime authority for tenant classification is
 `packages/core/src/contextunity/core/tenant_policy.py`. Authentication and data
 stores add service-specific checks, but they may not redefine tenant classes.
 
+> [!IMPORTANT]
+> Invariant: Verified token authority bounds every tenant access. A requested
+> tenant cannot widen that authority, and reserved tenants require their
+> owner-defined scope and record-kind checks.
+
 ## Current tenant classes
 
 | Tenant | Class | Current purpose |
 |---|---|---|
 | `_doc` | documentation | Documentation cells and sources. Brain requires the `_doc` tenant plus `docs:read` or `docs:write` for documentation access. |
-| `_test` | test | Fixtures and validation data. It is excluded from production learning and production exports. |
+| `_test` | test | Fixtures and validation data. It is excluded from production learning. |
 | `_system` | system | Narrow platform-owned records. Allowed record, cell, and source kinds are explicitly whitelisted in core. |
 | any non-empty ID not starting with `_` | project | Normal tenant-owned data. No `project_` prefix is required. |
 
@@ -21,7 +31,7 @@ it as usable.
 
 ## Boundary rules
 
-- `validate_tenant_id(..., allow_reserved=False)` rejects every reserved tenant.
+- `validate_tenant_id` rejects every reserved tenant when `allow_reserved` is false.
 - A path accepting reserved tenants must opt in and still apply the policy for
   that tenant class.
 - Project paths reject IDs beginning with `_`; they do not silently normalize
@@ -52,7 +62,7 @@ filtering until a production caller and fail-path tests enforce it.
 - unknown underscore identifiers fail validation;
 - reserved tenants are rejected on ordinary project paths;
 - `_doc` read and write scopes are tested separately;
-- `_test` remains excluded from production learning/export paths.
+- `_test` remains excluded from production learning paths.
 
-See `packages/core/tests/test_tenant_policy.py` and service-level security tests
+See `packages/core/tests/test_tenant_boundaries.py` and service-level security tests
 for executable evidence.

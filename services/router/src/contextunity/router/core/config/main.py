@@ -29,6 +29,7 @@ from .providers import (
     GroqConfig,
     HuggingFaceHubConfig,
     InceptionConfig,
+    JevAIConfig,
     LocalOpenAIConfig,
     OpenAIConfig,
     OpenRouterConfig,
@@ -163,6 +164,7 @@ class RouterConfig(ServiceConfig):
     openrouter: OpenRouterConfig = Field(default_factory=OpenRouterConfig)
     groq: GroqConfig = Field(default_factory=GroqConfig)
     inception: InceptionConfig = Field(default_factory=InceptionConfig)
+    jevai: JevAIConfig = Field(default_factory=JevAIConfig)
     runpod: RunPodConfig = Field(default_factory=RunPodConfig)
     hf_hub: HuggingFaceHubConfig = Field(default_factory=HuggingFaceHubConfig)
     local: LocalOpenAIConfig = Field(default_factory=LocalOpenAIConfig)
@@ -348,6 +350,11 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "OPENAI_ORGANIZATION": "openai.organization",
         "OPENAI_REASONING_EFFORT": "openai.reasoning_effort",
         "ANTHROPIC_API_KEY": "anthropic.api_key",
+        "JEV_API_KEY": "jevai.api_key",
+        "CU_ROUTER_JEV_MODEL": "jevai.model_name",
+        "CU_ROUTER_JEV_ENABLED": "jevai.enabled",
+        "CU_ROUTER_JEV_MAX_CONCURRENT_REQUESTS": "jevai.max_concurrent_requests",
+        "CU_ROUTER_JEV_MAX_PROCESS_SPEND_MICROS": "jevai.max_process_spend_micros",
         "PERPLEXITY_API_KEY": "perplexity.api_key",
         "SERPER_API_KEY": "serper.api_key",
         "OPENROUTER_API_KEY": "openrouter.api_key",

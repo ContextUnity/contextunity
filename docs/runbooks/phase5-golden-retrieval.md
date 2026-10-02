@@ -1,3 +1,8 @@
+---
+title: "Phase 5 golden retrieval runbook"
+doc_type: guide
+---
+
 # Phase 5 golden retrieval runbook
 
 The Phase 5 golden path uses one exact tenant scope. It reads canonical
@@ -23,6 +28,8 @@ contextunity memory cells search \
   --limit 10
 ```
 
+### Search behavior and failure handling
+
 The command forwards one bounded canonical `SearchCells` request to Brain. It
 renders canonical Cells in order followed by exactly one terminal summary.
 Use `--json` when automation needs the same ordered Cells and summary in JSON.
@@ -45,7 +52,9 @@ contextunity memory retrieve \
   --scope-path project.release
 ```
 
+### Retrieval result
+
 Brain derives tenancy from the bearer token. The command renders the canonical
 redacted explanation: a graph-first result or at most one vector fallback. An
-unavailable result exits non-zero rather than becoming an empty success; a
+unavailable result exits non-zero; a
 degraded or `no_evidence` explanation remains distinct in the canonical output.

@@ -1,10 +1,19 @@
+---
+title: "Debug and Observability Baseline"
+doc_type: architecture
+---
+
 # Debug and Observability Baseline
 
 Canonical decision: [ADR-0014](../adr/0014-execution-trace-udb-observability-boundary.md).
 
-All future phases preserve four distinct lanes.
+The runtime preserves four distinct evidence lanes.
 
 ## Execution Trace
+
+> [!IMPORTANT]
+> Invariant: Brain owns the canonical terminal Execution Trace and its
+> idempotency; external telemetry does not replace or reconcile that record.
 
 - A secured Router run resolves one immutable `ExecutionIdentity` and one
   `CorrelationContext`, including the active registration hash when registration
@@ -20,16 +29,17 @@ All future phases preserve four distinct lanes.
   authority for control evidence and terminal status/reason; raw exception text
   is not copied into gate-on trace evidence. Durable Brain finalization, not a
   process-local claim, owns idempotency.
+
+### Finalization and retention
 - Router writes one bounded graph/run record through the typed
   `FinalizeExecutionTrace` application port over `LogTrace`. Brain persists and
   queries it through `GetTraces` and admin trace RPCs; Forge renders Graph
   Journey.
-- Success, failure, and cancellation are terminal trace states. Trace v2 added
-  Task-DAG control evidence and expanded terminal reasons; Router emits
-  `contextunity.execution-trace/v3` when model steps carry Agentic Ethos
-  applicability evidence. Brain accepts v1/v2/v3 during the ordered
-  Brain-before-Router rollout, while Forge renders every closed version from
-  root usage.
+- Router writes the canonical `contextunity.execution-trace/v1` terminal
+  schema, and Brain accepts that schema at the live finalization boundary. The
+  one-shot storage migration recognizes historic v1 through v8 inputs and
+  normalizes them to canonical v1; those historic forms are not current write
+  contracts.
 - Dispatcher reflection and `router_reflect` may use their characterized writer
   only on the temporary gate-off path. An active `RunRecorder` suppresses those
   duplicate writers; the shared finalizer is then the sole trace authority.
@@ -41,14 +51,15 @@ All future phases preserve four distinct lanes.
   ContextUnit RPC with an explicit age threshold and exact evidence hash. The
   caller needs both retention (`MEMORY_WRITE`) and trace (`TRACE_WRITE`)
   authority; SQLite and Postgres preserve recent and other-tenant records.
+
+### Evidence and display
 - Prompt evidence never contains raw prompt text. User evidence is a bounded
   redacted preview. Registered system prompt text is available only through the
   authorized exact tenant/project/ref/version Router owner lookup; denial,
   unavailability, or version mismatch leaves the preview and explicit status.
 - Trace storage is required product behavior and cannot depend on an external
-  exporter. Fresh schemas and runtime readers use `execution_traces`; the legacy
-  `event_journal` name exists only in reversible migration and historical
-  documentation.
+  exporter. Fresh schemas and runtime readers use `execution_traces`; no generic
+  event-journal table or RPC is part of the current Brain contract.
 - Forge reads list/detail data through Brain admin trace RPCs. For a closed
   `contextunity.execution-trace/v1` record, root `input_tokens`,
   `output_tokens`, and `cost_micros` are the sole accounting authority; display
@@ -60,7 +71,7 @@ All future phases preserve four distinct lanes.
 `task_dag_lifecycle_v1` is a default-off Router C0 enrichment gate resolved once
 at secured execution ingress.  Gate-on retains the same sole `RunRecorder` and
 adds no event store, scheduler, Blackboard controller or incremental Brain
-writer.  RouterChronos is process-local to one `GraphRun`: it resolves the C0
+writer.  RouterChronos is process-local to one graph run: it resolves the C0
 wall-time, node-attempt and graph-cycle bounds once, denies new work after a
 budget/deadline decision, and emits only closed, raw-content-free control
 records.  It is not a durable wait/resume or cross-run scheduling authority.
@@ -86,8 +97,8 @@ the runtime may select only a declared subset and gate-on branch state retains
 only its coordination frame and source binding, not branch payload bytes.
 RouterChronos derives each deterministic graph-cycle ID from a distinct
 LangGraph superstep at the secured node boundary, so cycle identities are
-distinct from node-attempt IDs; retries remain repeated attempts rather than a
-new scheduler state. Nested model/tool callbacks inherit their secured node
+distinct from node-attempt IDs; each retry records another attempt in the same
+scheduler state. Nested model/tool callbacks inherit their secured node
 attempt as their Trace parent. Federated final-result receipts are accepted only
 when Router recomputes the canonical result digest and the adapter receipt's
 operation and idempotency identities match the invocation. Terminal reasons are
@@ -116,7 +127,7 @@ attempts; digest failure never selects LKG implicitly. Auto-extraction has its
 own registered structured-extraction origin and therefore receives no guidance. Core owns the policy-v1
 origin/purpose registry, policy digest, and current/LKG artifact descriptors
 used by both Router resolution and Brain validation, so contradictory or
-untrusted release evidence fails instead of becoming trace authority.
+untrusted release evidence fails validation.
 
 Execution Trace model steps and the safe telemetry record carry only origin,
 derived purpose, applicability outcome, policy/artifact versions and digests.
@@ -142,6 +153,8 @@ denied, closing rebinding and redirect-based private-network egress. A project
 supplies only `profile_id` and may narrow
 `sample_ratio`; unknown or cross-project profiles reject before execution.
 
+### Export delivery
+
 Each OTLP profile has an immutable SDK provider, bounded asynchronous queue,
 retry/circuit state and client. A failed or full profile cannot block Brain
 persistence or receive another project's records. Router queues external export
@@ -152,6 +165,8 @@ allowlist and an authenticated connection envelope; its credential is removed
 from execution metadata before Trace persistence and discarded with its isolated
 pipeline.
 
+### Provider usage and protected model I/O
+
 `ProviderUsageDetails/v1` carries at most 32 non-negative unsigned 64-bit
 counters admitted by a versioned OpenAI, Anthropic or Google adapter schema.
 Stable input/output totals and cost stay first-class. Cache-read,
@@ -161,7 +176,11 @@ schema/key/namespace/subset relations and portable archives preserve the closed
 per-model-attempt dictionary. OTLP flattens only admitted counters beneath
 `contextunity.gen_ai.usage.provider.*`. Exact provider-bound request parts and
 visible response/tool-call envelopes may be stored only in a Shield-protected,
-Brain-owned per-attempt artifact. Immutable Trace v4 carries a URI-free ref.
+Brain-owned per-attempt artifact. The terminal Trace carries a bounded,
+URI-free `ExecutionTraceArtifactRef`.
+
+### Trace-artifact archive and projection
+
 Worker can cold-offload ciphertext to a C0 S3-compatible profile using
 identity-bound archive/restore CAS; Forge reads content only through Brain with
 both `trace:read` and `trace:artifacts:read`. Optional OTLP model content requires
@@ -170,7 +189,17 @@ both project `external_projection: redacted` and a C0 profile ceiling of
 Raw prompts, hidden reasoning, credentials, unrestricted provider/tool payloads,
 object locations and exception text never enter Trace or external telemetry.
 
+> [!IMPORTANT]
+> Invariant: Worker archives only opaque Shield-protected artifact envelopes;
+> the archive receipt carries no object URI or credential, and artifact reads
+> return through Brain's authorization checks.
+
 ## UniversalDebugBus
+
+> [!IMPORTANT]
+> Invariant: UDB keeps bounded typed fault and recovery evidence under Brain's
+> tenant-scoped contracts; it does not replace Execution Trace or store raw
+> prompt, response, or exception text.
 
 - UDB is negative-experience memory implemented through typed domain contracts,
   not another deployed service and not an alias for Execution Trace.
@@ -184,11 +213,13 @@ object locations and exception text never enter Trace or external telemetry.
   resolve/reopen, single-case and bounded case/recurrence queries. All use
   `trace:write` or `trace:read`, verified token tenancy, and the default-off
   `CU_BRAIN_UDB_ENABLED` C0 gate; `CU_BRAIN_UDB_MAX_QUERY_LIMIT` caps reads.
+
+### Router fault production and delivery
 - Router's real Brain-search path is enabled only by `CU_ROUTER_UDB_ENABLED`.
   `CU_ROUTER_UDB_COMPARABLE_RETRY_ENABLED` permits exactly one comparable
   infra/upstream retry after durable fault acknowledgement. Forge exposes the
   authorized `debug-case` CLI consumer; Brain-internal code uses
-  `UdbApplication` directly rather than self-gRPC.
+  `UdbApplication` directly.
 - A secured Router `ModelInvocationGateway` reports only failed provider
   attempts. The occurrence takes tenant, trace, graph-run and step IDs solely
   from the ingress-resolved `ExecutionIdentity`; its provider/model comparison

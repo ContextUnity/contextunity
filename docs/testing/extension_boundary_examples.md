@@ -1,3 +1,8 @@
+---
+title: "Extension Boundary Examples"
+doc_type: contract
+---
+
 # Extension Boundary Examples
 
 Extensions (`extensions/`) are vertical business integrations. They must never dictate platform behavior.

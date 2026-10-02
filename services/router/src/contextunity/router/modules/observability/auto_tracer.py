@@ -10,7 +10,7 @@ Tracing sources (provider-agnostic):
     ChatModel internally.  Not required for correct token accounting.
   • **Custom BrainEvents** — captured via on_custom_event from graph node
     executors (LLM, Federated, Platform) that use the platform model
-    registry instead of LangChain ChatModel directly.
+    registry.
 """
 
 from __future__ import annotations

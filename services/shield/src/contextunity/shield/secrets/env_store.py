@@ -34,47 +34,53 @@ def _secret_meta_from_value(sv: SecretValue) -> SecretMeta:
 class EnvSecretStore:
     """Environment variable + in-memory secret store for development.
 
-    - PutSecret writes to in-memory dict (survives until process restart)
-    - GetSecret checks in-memory first, then falls back to env var
-    - Env var name: path with / replaced by _ and uppercased
+    In-memory writes survive only until process restart. Reads fall back to an
+    environment variable whose name is the uppercased path with slashes replaced
+    by underscores. The environment fallback is process-shared across tenant
+    selectors, and values are stored as plaintext.
     """
 
     def __init__(self) -> None:
-        """Initialize a new instance of EnvSecretStore."""
+        """Create an empty process-local secret map for development."""
         self._store: dict[str, SecretValue] = {}  # (path, tenant_id) → SecretValue
         logger.info("EnvSecretStore initialized (dev mode)")
 
     def _env_key(self, path: str) -> str:
-        """Convert secret path to env var name.
+        """Convert a logical secret path to an environment variable name.
 
         Args:
-            path (str): The filesystem path.
+            path: Logical secret path, not a filesystem path.
 
         Returns:
-            str: The resulting string value.
+            Uppercase path with slashes replaced by underscores.
         """
         return path.replace("/", "_").upper()
 
     def _store_key(self, path: str, tenant_id: str) -> str:
-        """store key.
+        """Build the in-memory lookup key for a tenant and secret path.
 
         Args:
-            path (str): The filesystem path.
-            tenant_id (str): The tenant id parameter.
+            path: Logical secret path.
+            tenant_id: Tenant namespace; an empty value uses the path alone.
 
         Returns:
-            str: The resulting string value.
+            ``tenant_id:path`` when a tenant is supplied, otherwise ``path``.
         """
         return f"{tenant_id}:{path}" if tenant_id else path
 
     async def get(self, path: str, *, version: int = 0, tenant_id: str = "") -> SecretValue | None:
-        """Get a secret from memory or env var.
+        """Read an unexpired in-memory value or the shared environment fallback.
 
         Args:
-            path (str): The filesystem path.
+            path: Logical secret path used for lookup and environment mapping.
+            version: Accepted for store compatibility; version selection is not
+                supported by this backend.
+            tenant_id: Namespace for in-memory values. Environment fallback
+                uses the same variable for every tenant selector.
 
         Returns:
-            SecretValue | None: An instance of SecretValue | None.
+            The current value, or None if neither source has one. On expiry,
+            the in-memory entry is removed and that read returns None.
         """
         _ = version
         key = self._store_key(path, tenant_id)
@@ -115,14 +121,18 @@ class EnvSecretStore:
         tags: dict[str, str] | None = None,
         ttl_seconds: int = 0,
     ) -> SecretMeta:
-        """Store a secret in memory.
+        """Replace an in-memory secret and increment its version.
 
         Args:
-            path (str): The filesystem path.
-            value (str): The value to store or update.
+            path: Logical secret path.
+            value: Secret content held in process memory.
+            tenant_id: Namespace for the in-memory entry.
+            created_by: Actor label stored in metadata.
+            tags: Optional metadata attached to this version.
+            ttl_seconds: Positive lifetime in seconds; zero means no expiry.
 
         Returns:
-            SecretMeta: An instance of SecretMeta.
+            Metadata for the newly stored version.
         """
         key = self._store_key(path, tenant_id)
 
@@ -158,13 +168,18 @@ class EnvSecretStore:
         return _secret_meta_from_value(sv)
 
     async def list(self, prefix: str = "", *, tenant_id: str = "") -> builtins.list[SecretMeta]:
-        """List secrets matching prefix.
+        """List in-memory metadata whose paths match the prefix.
+
+        The list includes matching in-memory entries, including expired entries
+        until a read removes them.
 
         Args:
-            prefix (str): The prefix parameter.
+            prefix: Optional logical path prefix.
+            tenant_id: Optional in-memory namespace filter; empty lists all
+                namespaces.
 
         Returns:
-            builtins.list[SecretMeta]: A list of builtins.list[SecretMeta].
+            Matching in-memory secret metadata.
         """
         results: list[SecretMeta] = []
         for key, sv in self._store.items():
@@ -184,14 +199,18 @@ class EnvSecretStore:
         created_by: str = "",
         invalidate_previous: bool = False,
     ) -> tuple[int, int]:
-        """Rotate a secret. Returns (old_version, new_version).
+        """Replace an in-memory value and report its version transition.
 
         Args:
-            path (str): The filesystem path.
-            new_value (str): The new value parameter.
+            path: Logical secret path.
+            new_value: Replacement secret content.
+            tenant_id: Namespace for the in-memory entry.
+            created_by: Actor label for the new version.
+            invalidate_previous: Accepted for store compatibility; the backend
+                retains only one in-memory value per path and tenant.
 
         Returns:
-            tuple[int, int]: An instance of tuple[int, int].
+            Previous version (zero if absent) and new version.
         """
         _ = invalidate_previous
         key = self._store_key(path, tenant_id)
@@ -207,13 +226,15 @@ class EnvSecretStore:
         return old_version, meta.version
 
     async def delete(self, path: str, *, version: int = 0, tenant_id: str = "") -> bool:
-        """Delete a secret from memory.
+        """Remove a process-local secret entry for a path and tenant.
 
         Args:
-            path (str): The filesystem path.
+            path: Logical secret path.
+            version: Accepted for store compatibility; deletion is not versioned.
+            tenant_id: Namespace for the in-memory entry.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            True if an in-memory entry was removed, otherwise False.
         """
         _ = version
         key = self._store_key(path, tenant_id)

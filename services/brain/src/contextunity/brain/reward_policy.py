@@ -114,9 +114,7 @@ def pipeline_outcome_delta(*, success: bool) -> float:
 def explicit_review_absolute_q(verdict: Literal["verified", "rejected"]) -> float:
     """Reward source 3: explicit human/admin review.
 
-    An ABSOLUTE override, never a delta — a reviewer sets the Q-value
-    directly rather than nudging it, and the caller must record who/why in
-    the Synapse's metadata as provenance.
+    Return the absolute Q-value for a verified or rejected review verdict.
     """
     return REVIEW_VERIFIED_SET_Q if verdict == "verified" else REVIEW_REJECTED_SET_Q
 

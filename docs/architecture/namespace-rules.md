@@ -1,4 +1,14 @@
+---
+title: "Namespace and package rules"
+doc_type: architecture
+---
+
 # Namespace and package rules
+
+> [!IMPORTANT]
+> Invariant: Runtime modules use the `contextunity.*` namespace, and shared
+> platform packages do not import optional extensions to implement platform
+> behavior.
 
 ## Python and distributions
 
@@ -40,4 +50,4 @@ configuration must not be scattered through direct `os.getenv` calls in domain
 modules.
 
 Namespace changes require import, packaging, entrypoint, AppConfig, migration,
-generated API, and architecture-conformance verification.
+public-contract documentation, and architecture-conformance verification.

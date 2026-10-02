@@ -1,11 +1,9 @@
 """Shared fault taxonomy.
 
 Canonical classification for "who/what caused this failure", shared by Brain
-and Router so a failed run's Q-value consequences land on the right party:
-only genuine agent mistakes degrade a learned quality score. Infra, upstream,
-policy, and reference failures are recorded as evidence without poisoning
-that signal — the single place this decision is made, instead of every
-caller inventing its own attribution logic.
+and Router. ``agent_fault`` is eligible for automatic Q-value degradation.
+The other classes describe infrastructure, upstream, policy, and reference
+failures. This module supplies the shared fault classes and event envelope.
 """
 
 from __future__ import annotations
@@ -50,9 +48,7 @@ def penalizes_agent_q(fault_class: FaultClass | None) -> bool:
 
 @runtime_checkable
 class _DeclaresFaultClass(Protocol):
-    """Structural check for exceptions that already know their own class
-    (e.g. ``PassByRefError``, ``SynapseTenantMismatchError``) — trust them
-    directly instead of re-deriving from the exception type."""
+    """Expose the declared ``fault_class`` on typed exceptions."""
 
     fault_class: str
 
@@ -61,8 +57,7 @@ def _duck_typed_status_code(exc: BaseException) -> int | None:
     """Extract an HTTP-like status code from a third-party client exception
     without importing httpx/requests/grpc/etc. Most HTTP client libraries
     expose either ``.status_code`` or ``.response.status_code`` on their
-    exception types; this reads either shape and narrows immediately with
-    ``isinstance`` rather than trusting the dynamic attribute blindly.
+    exception types; this reads either shape and accepts integer values.
     """
     direct = getattr(exc, "status_code", None)
     if isinstance(direct, int):
@@ -81,26 +76,19 @@ def classify_exception(exc: BaseException) -> FaultClass:
 
     1. The exception already declares its own ``fault_class`` (typed
        ContextUnity errors like ``PassByRefError``/``SynapseTenantMismatchError``)
-       — trust it directly, no re-derivation.
+       — return that declared class.
     2. Duck-typed HTTP-like status code: 401/403 -> ``policy_fault`` (denied
        permissions); 429 or 5xx -> ``upstream_fault`` (rate-limit/external
        unavailable).
     3. ``PermissionError`` -> ``policy_fault``.
     4. ``TimeoutError`` / ``ConnectionError`` / ``MemoryError`` / other
        ``OSError`` -> ``infra_fault`` (DB unavailable, OOM, internal timeout).
-       A federated tool call failing with one of these bubbles up as
-       ``upstream_fault`` instead — federated call sites pass
-       ``fault_class="upstream_fault"`` explicitly to ``fault_event()``
-       rather than relying on this generic default, since the same
-       exception *type* means something different depending on whether the
-       failing service is ours or a third party's.
+       Federated call sites pass ``fault_class="upstream_fault"`` explicitly
+       to ``fault_event()`` when an external service causes the failure.
     5. ``ValueError`` / ``TypeError`` / pydantic ``ValidationError`` ->
        ``agent_fault`` (validation/model/tool-output errors).
-    6. Unknown exception types default to ``agent_fault`` — fail toward
-       attribution rather than silently exempting an unrecognized failure
-       from Q consequences; an unrecognized exception is far more likely to
-       be a genuine bug in agent/tool code than an infra/upstream condition
-       nobody has classified yet.
+    6. Unknown exception types default to ``agent_fault`` and therefore
+       remain eligible for the automatic Q-value penalty.
     """
     if isinstance(exc, _DeclaresFaultClass) and is_fault_class(exc.fault_class):
         return exc.fault_class
@@ -201,9 +189,8 @@ def fault_event(
         service: Owning service, e.g. ``"ContextBrain"``.
         component: Owning component, e.g. ``"synapses"``.
         phase: Optional numeric tag for grouping events by rollout stage.
-        metadata: Extensible bag for anything not in the fixed envelope
-            fields (e.g. model id, tool binding) — kept generic rather than
-            growing the envelope's fixed field list per caller.
+        metadata: Extensible bag for caller-specific details such as model id
+            or tool binding.
 
     Returns:
         A JSON-serializable dict matching the DLQ-0 envelope shape.

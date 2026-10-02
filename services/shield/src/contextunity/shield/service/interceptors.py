@@ -69,7 +69,12 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
     _db: ShieldDB | None
 
     def __init__(self, *, shield_url: str = "", config: ShieldConfig | None = None) -> None:
-        """Initialize a new instance of ShieldPermissionInterceptor."""
+        """Configure Shield RPC permissions and the shared token validator.
+
+        Args:
+            shield_url: Shield endpoint used by the shared interceptor.
+            config: Shield settings; loaded from the environment when omitted.
+        """
         if config is None:
             from contextunity.shield.config import load_shield_config
 
@@ -93,7 +98,7 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         self._db = None
 
     def _get_db(self) -> ShieldDB:
-        """get db."""
+        """Open the local Shield database on first access and reuse it."""
         if self._db is None:
             from contextunity.shield.db import ShieldDB
 
@@ -105,10 +110,14 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
 
     @override
     async def _build_verifier_backend(self, token_str: str):
-        """Override to query ShieldDB directly instead of gRPC self-fetch.
+        """Resolve a project signing key from the local Shield database.
 
         Args:
-            token_str (str): The raw string representation of the token.
+            token_str: Signed token whose key identifier names the project.
+
+        Returns:
+            Ed25519 verifier, or ``None`` for an invalid token identifier,
+            unknown project key, or unavailable backend import.
         """
         parts = token_str.rsplit(".", 2)
         if len(parts) != 3:
@@ -144,7 +153,17 @@ class ShieldPermissionInterceptor(ServicePermissionInterceptor):
         ],
         handler_call_details: grpc.HandlerCallDetails,
     ) -> grpc.RpcMethodHandler[_RequestT, _ResponseT] | None:
-        """Skip interceptor for PKI endpoints that do their own auth."""
+        """Route PKI RPCs to handlers with their own authentication checks.
+
+        Other RPCs use the shared permission interceptor.
+
+        Args:
+            continuation: gRPC handler resolver.
+            handler_call_details: Incoming RPC method metadata.
+
+        Returns:
+            Resolved handler or ``None`` when gRPC has no matching method.
+        """
         method = handler_call_details.method or ""
 
         # Shield's PKI endpoints verify authorization themselves against SQLite DB

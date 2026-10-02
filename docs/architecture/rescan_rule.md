@@ -1,3 +1,8 @@
+---
+title: "The Rescan Rule"
+doc_type: architecture
+---
+
 # The Rescan Rule
 
 To prevent AI hallucination, context drift, and executing "from memory", all agents must follow the **Rescan Rule** before starting any new phase, milestone, or significant task.
@@ -7,8 +12,8 @@ To prevent AI hallucination, context drift, and executing "from memory", all age
 Before writing any code or modifying architecture, you MUST:
 
 1. **[ ] Check the Source Authority Stack:** Review `docs/architecture/source_authority.md` to remember conflict resolution rules.
-2. **[ ] Re-read Target Phase Doc:** Scan `planner/roadmap/phase-XX/phase-XX.md` and the current `milestone.md`.
-3. **[ ] Re-read Active Plan:** If executing a specific plan, read the file in `planner/plans/active/` to ensure you understand the boundaries.
+2. **[ ] Re-read Task Scope:** Review the current task requirements and recorded constraints.
+3. **[ ] Re-read Architecture:** Check the relevant accepted ADRs and current architecture pages.
 4. **[ ] Re-read Original Documentation:** If touching a specific service (e.g., Router, Brain), read the relevant `.agents/skills/` or `docs/` reference.
 5. **[ ] Inspect the Code:** Use repository search/read tooling (for agent
    sessions, `lean-ctx -c`) on the actual target files. Never assume the
@@ -16,13 +21,12 @@ Before writing any code or modifying architecture, you MUST:
 
 ## Recording the rescan
 
-Record relevant findings in the active planner task/milestone journal. Do not
-create or rely on a global `progression.md` file.
+Record relevant findings in the current work record.
 
 ```markdown
 ### Rescan Trace: [Task ID / Date]
-- [x] Read Phase document (Phase XX)
-- [x] Read Active Plan (Plan Name)
+- [x] Read task requirements
+- [x] Read relevant ADRs and architecture pages
 - [x] Verified Canonical Vocabulary
 - [x] Inspected actual code state for: `[list of files/modules checked]`
 - **Findings:** `[Any discrepancies found between docs and code]`

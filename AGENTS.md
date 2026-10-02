@@ -1,14 +1,13 @@
 # ContextUnity — Agent Instructions
 
-Planning, roadmap, and portfolio-state requests load global `planner`, then
-[`.agents/skills/planner/ADDON.md`](.agents/skills/planner/ADDON.md). Linear is
-enabled only through this repository add-on.
+Keep task scope and completion evidence with the current work. Live source,
+contracts, and tests define runtime truth.
 
 ## Repository authority
 
 - Obtain explicit user approval before `git commit`, `git push`,
   `git checkout <file>`, or `git restore`.
-- Apply [`../planner/contextunity/roadmap/TASK_DEFINITION_OF_DONE.md`](../planner/contextunity/roadmap/TASK_DEFINITION_OF_DONE.md)
+- Apply [docs/architecture/delivery-readiness.md](docs/architecture/delivery-readiness.md)
   and [docs/architecture/code-quality.md](docs/architecture/code-quality.md).
   A completion claim requires a production caller, runtime gate, config
   resolution, fail-closed boundaries, and fail-path tests.
@@ -18,10 +17,23 @@ enabled only through this repository add-on.
   concrete constraints in the task plan or Contract. Recheck them when scope
   or ownership changes, and verify the change against them during review.
 - Load the `AGENTS.md` owned by every package/service being edited.
-- Use `../planner/` for roadmap scope, task state, evidence, and blockers. Use
-  live code, contracts, and tests for runtime truth.
+- Record task scope, evidence, and blockers in the current work record. Use live
+  code, contracts, and tests for runtime truth.
 - Update relevant docs with behavior, API, type, config, or workflow changes.
 - Commerce catalogue database uses clean-slate authority (`0001_initial`): agents do not maintain backwards migration chains or legacy data preservation for catalogue tables; data is re-imported from adapters.
+
+## Docstrings
+
+- MUST describe what the named class or callable actually does: its inputs,
+  effects, return value, and failure conditions. Verify each claim against live
+  implementation.
+- MUST NOT list components it never calls, absent integrations, or hypothetical
+  implementations. State a limitation only when it changes the caller contract
+  or a security boundary.
+- MUST use affirmative, direct wording in documentation and docstrings. Remove
+  rhetorical contrasts and explanations of absent behavior. Preserve explicit
+  validation failures, denials, and security boundaries where they define the
+  current contract.
 
 ## Tests
 
@@ -44,11 +56,11 @@ Author executable focused tests alongside production implementation (TDD / Devel
 never defer testing to an unverified post-review phase. The implementation and its
 tests form a single coherent deliverable.
 
-Start from the approved Planner architecture plan. Use Luna 6 xhigh for coding
+Start from the approved architecture and current task scope. Use Luna 6 xhigh for coding
 and test-authoring agents; use SOL 6 high for independent review agents. The
 direct `builder` implements the complete feature slice along with focused tests;
 direct read-only `reviewer` sessions inspect the stable diff once the slice is ready.
-Avoid micro-cycles: deliver comprehensive slices rather than fragmented 20-line edits.
+Avoid micro-cycles: deliver comprehensive slices with coherent review evidence.
 Use [delivery readiness](docs/architecture/delivery-readiness.md),
 [type boundaries](docs/architecture/type-boundaries.md),
 [`TESTS.md`](TESTS.md), and
@@ -67,12 +79,10 @@ For a non-trivial code, schema, configuration, or test change, load
 global `code-quality`, then
 [`.agents/skills/code-quality/ADDON.md`](.agents/skills/code-quality/ADDON.md).
 
-Planner status and gates follow the workspace Planner routine. Do not broad-grep
-Planner for orientation. Never mine or sync ContextUnity source/docs into
-MemPalace; Planner-only corpus sync uses the Planner `mempalace` skill.
+Never mine or sync ContextUnity source/docs into MemPalace.
 `mempalace-cu` is the repository-local ContextUnity palace view. Use search,
 KG queries, diary reads, and concise diary notes only. Treat retrieval as
-candidate historical/planning context and validate it against live Planner
+candidate historical context and validate it against current repository
 authority and source before relying on it. Do not treat it as Contract, review,
 or runtime evidence; do not mine, sync, mutate the KG, or add corpus drawers.
 

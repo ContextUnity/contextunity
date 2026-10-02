@@ -31,10 +31,6 @@ EPOCH_KEY_PREFIX = "contextunity:epoch"
 
 
 class RevocationStore:
-    _redis_url: str
-    _key_prefix: str
-    _socket_connect_timeout: int
-    _redis: Redis | None
     """Redis-backed token revocation store.
 
     Provides O(1) check for revoked tokens. Entries auto-expire
@@ -43,7 +39,13 @@ class RevocationStore:
     Args:
         redis_url: Redis connection URL.
         key_prefix: Redis key prefix (default: contextunity:revoked).
+        socket_connect_timeout: Connection timeout in seconds.
     """
+
+    _redis_url: str
+    _key_prefix: str
+    _socket_connect_timeout: int
+    _redis: Redis | None
 
     def __init__(
         self,
@@ -52,7 +54,13 @@ class RevocationStore:
         key_prefix: str = REVOCATION_KEY_PREFIX,
         socket_connect_timeout: int = 5,
     ) -> None:
-        """Initialize a new instance of RevocationStore."""
+        """Configure lazy Redis access for revocation and epoch keys.
+
+        Args:
+            redis_url: Redis connection URL.
+            key_prefix: Prefix for individual token revocation entries.
+            socket_connect_timeout: Connection timeout in seconds.
+        """
         self._redis_url = redis_url
         self._key_prefix = key_prefix
         self._socket_connect_timeout = socket_connect_timeout
@@ -202,10 +210,10 @@ class RevocationStore:
         """Get revocation reason (for audit).
 
         Args:
-            revocation_id (str): The revocation id parameter.
+            revocation_id: Identifier of the revoked token entry.
 
         Returns:
-            Optional[str]: An instance of Optional[str].
+            Stored reason text, or None if the key is absent or expired.
         """
         r = await self._get_redis()
         key = f"{self._key_prefix}:{revocation_id}"

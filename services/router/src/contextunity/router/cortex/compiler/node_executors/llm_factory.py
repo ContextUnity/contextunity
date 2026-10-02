@@ -40,6 +40,8 @@ def make_llm_node(
     Args:
         node_spec: Compiled node specification (model, mode, persona, config).
         manifest_config: Full project manifest for prompt and config lookup.
+        ports: Optional runtime dependencies for model invocation; omitted
+            values use the module's default ports.
 
     Returns:
         Async ``NodeFunc`` closure for LangGraph registration.

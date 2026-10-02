@@ -5,16 +5,16 @@ description: "Use when prior ContextUnity decisions, rationale, incidents, or cr
 
 # MemPalace Evidence Workflow
 
-MemPalace is a recall layer, not current truth. Planner, canonical docs, and
+MemPalace is a recall layer, not current truth. Canonical docs and
 runtime code remain authoritative. For significant-session recall and closeout,
 use [`working-memory`](../working-memory/SKILL.md); this skill supplies its
-Planner-aware retrieval and structured-checkpoint mechanics.
+repository-scoped retrieval and structured-checkpoint mechanics.
 
 ## Retrieve with intent
 
 Use MemPalace when the answer depends on *why*, prior alternatives, incidents,
 user preferences, or constraints spanning plans. Skip it for facts cheaply
-available in current code or planner files.
+available in current code or documentation.
 
 Before implementation, form a compact query from:
 
@@ -30,16 +30,16 @@ high-signal results rather than injecting a large wake-up dump.
 ## Verify before use
 
 Treat every hit as a candidate. Reject `stale` and `superseded`; independently
-verify `unverified` against live planner/code. A `current` result means its local
+verify `unverified` against live source and accepted ADRs. A `current` result means its local
 authority token matches, not that the architectural claim passed review. Record
-contradictions in the active task rather than silently following memory.
+contradictions in the current work record.
 
 For roadmap work, the order is:
 
-1. current phase/milestone task and `plans/active`;
+1. current task scope and accepted ADRs;
 2. scoped MemPalace recall for rationale and cross-phase constraints;
 3. verification in code/tests;
-4. planner journal update;
+4. current work record update;
 5. one optional durable checkpoint.
 
 ## Checkpoint admission
@@ -56,7 +56,7 @@ wing: contextunity
 room: decisions|findings|preferences
 content: <verbatim durable fact including why and validity boundary>
 memory_kind: decision|finding|preference|incident
-authority_uri: <absolute canonical planner/doc/code path>
+authority_uri: <absolute canonical doc/code path>
 authority_version: sha256:<hash>  # preferred; mtime_ns:<value> is acceptable
 decision_key: contextunity/<subsystem>/<stable-decision-slug>  # decisions only
 ```
@@ -67,7 +67,7 @@ a prior decision, call `mempalace_supersede_drawer` or checkpoint with the same
 semantic similarity. Preserve the old drawer as history.
 
 Do not store progress, changed files, test counts, completed checklists, code
-facts, secrets, or duplicated planner content. Prefer checkpoint deduplication;
+facts, secrets, or duplicated documentation. Prefer checkpoint deduplication;
 use a diary only when a narrative cross-phase explanation is genuinely clearer.
 
 ## Invalidate deliberately

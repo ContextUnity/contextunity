@@ -73,6 +73,6 @@ def test_manifest_payload_round_trips_typed_multi_graph_structure() -> None:
 
 @pytest.mark.ordinary
 def test_graph_entry_rejects_extra_fields() -> None:
-    """Graph entry validation rejects unknown fields rather than accepting injection."""
+    """Graph entry validation rejects unknown fields."""
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
         GraphEntry.model_validate({"template": "yaml:gardener", "unknown_field": "x"})

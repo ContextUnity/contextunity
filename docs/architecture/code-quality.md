@@ -1,14 +1,23 @@
+---
+title: "ContextUnity Code Quality, Static Typing, and Validation Invariants"
+doc_type: architecture
+---
+
 # ContextUnity Code Quality, Static Typing, and Validation Invariants
 
 This document establishes the canonical standards for Python static typing, linting, and Pydantic model configuration within the ContextUnity monorepo.
 
+> [!IMPORTANT]
+> Invariant: A feature is complete only when its public contract, resolved configuration, production caller, runtime gate, security boundary, failure-path tests, and current documentation are present where applicable.
+
 ---
 
-## 0. Definition of Done & architecture discipline (mandatory)
+## 0. Delivery completeness and architecture discipline
 
 **Anti-goal:** closing a milestone / issue checkbox without a production architecture slice.
 
-Full rules: [`planner/roadmap/TASK_DEFINITION_OF_DONE.md`](../../../planner/roadmap/TASK_DEFINITION_OF_DONE.md) (workspace-relative from monorepo root: `../planner/roadmap/TASK_DEFINITION_OF_DONE.md`).
+Use [delivery readiness](delivery-readiness.md) for the repository completion
+checks.
 
 ### Clean architecture over “done”
 
@@ -19,7 +28,7 @@ A change is **not** complete when only unit tests for a pure helper pass. Comple
 3. **Runtime caller** (node, workflow, RPC, CLI — whatever the product uses)
 4. **Gate** (default-off rollout when appropriate; documented env/yml)
 5. **Security** for path/file/token/event seams the feature introduces
-6. **Tests** for gate-off, reject, and missing-evidence — not only happy path
+6. **Tests** for success, gate-off, reject, and missing-evidence paths
 7. **Docs/registry** updated in the same task when public config/API changes
 
 ### Forbidden “done” shapes
@@ -37,7 +46,7 @@ A change is **not** complete when only unit tests for a pure helper pass. Comple
 - Prefer leaving a task **open** over a false green milestone.
 - The direct `builder`, `type-validation`, `security-implementation`, and
   `handoff` skills must treat the checklist above as part of their exit criteria.
-- Workspace and monorepo `AGENTS.md` restate this rule; if chat pressure conflicts with DoD, **DoD wins**.
+- Apply the checklist before recording task completion.
 
 ---
 
@@ -66,7 +75,7 @@ Modularity must serve readability, domain cohesion, and testability:
 
 - **Structure Guidelines:**
   - File organization reflects system architecture, not line counters.
-  - Group functions into domain-focused modules rather than generic dump drawers like `utils.py` or `helpers.py`.
+  - Group functions into domain-focused modules with clear ownership.
 
 ---
 
@@ -79,8 +88,8 @@ All Pydantic models defined or modified within ContextUnity must conform to thes
 | **Immutability** | `frozen=True` | Enforce read-only configurations, settings, and payload models to prevent side effects. |
 | **Strict Parsing** | `model_config = {"extra": "forbid"}` | Forbid unknown fields to catch typos and malformed payloads at the boundaries. |
 | **Enum Safety** | `Literal["value1", "value2"]` | Prefer literal types over raw string declarations for discrete state sets. |
-| **Bounded Numerics** | `Field(ge=x, le=y)` | Always constrain numerical inputs (timeouts, counts, sizes) to prevent resource exhaustion. |
-| **Directory Traversal** | `Field(pattern=r"^[a-zA-Z0-9_-]+$")` | Use regex pattern validation for user-supplied identifiers or filenames. |
+| **Bounded Numerics** | `Field` with `ge` and `le` constraints | Always constrain numerical inputs (timeouts, counts, sizes) to prevent resource exhaustion. |
+| **Directory Traversal** | `Field` with a restrictive `pattern` | Use regex pattern validation for user-supplied identifiers or filenames. |
 
 ---
 

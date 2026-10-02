@@ -26,7 +26,7 @@ class _SqliteConnectionOwner(Protocol):
 
 
 class EngramResolutionMixin:
-    """Resolve every input set in bounded SQL rather than one lookup per reference."""
+    """Resolve each input set through bounded SQL queries."""
 
     async def resolve_engrams_by_evidence_refs(
         self,

@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.manifest.helpers import parse_tool_ref
 from contextunity.core.types import is_json_dict, is_object_dict
 from langchain_core.runnables import RunnableConfig
@@ -28,6 +29,24 @@ from .passbyref_middleware import maybe_convert_result_to_ref
 logger = get_contextunit_logger(__name__)
 
 _registry_initialized = False
+
+
+def _validate_jev_tool_config(
+    tool_name: str,
+    node_config: dict[str, object],
+) -> None:
+    """Reject Jev nodes whose inline tool config fails its closed schema."""
+    if tool_name != "jev_classify":
+        return
+    from pydantic import ValidationError
+
+    from contextunity.router.cortex.compiler.platform_tools.jev_classify import JevClassifyConfig
+
+    raw_tool_config = node_config.get("tool_config")
+    try:
+        JevClassifyConfig.model_validate(raw_tool_config)
+    except (ValidationError, TypeError) as exc:
+        raise ConfigurationError(message="Jev classification tool config is invalid") from exc
 
 
 def _get_platform_registry():
@@ -96,7 +115,6 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
     """
     node_name = node_spec.get("name", "unnamed_platform")
     tool_binding = node_spec.get("tool_binding", "")
-    _ = config
     _kind, parsed_tool_name = parse_tool_ref(tool_binding)
     tool_name_value = node_spec.get("tool_name")
     tool_name = tool_name_value if isinstance(tool_name_value, str) else parsed_tool_name
@@ -107,6 +125,9 @@ def make_platform_node(node_spec: CompilerNodeSpec, config: ProjectManifest) -> 
         tool_name = tool_name[len("platform:") :]
     elif tool_name.startswith("federated:"):
         tool_name = tool_name[len("federated:") :]
+
+    _validate_jev_tool_config(tool_name, node_config)
+    _ = config
 
     # Extract routing keys from config
     state_output_key = node_config.get("state_output_key", "final_output")

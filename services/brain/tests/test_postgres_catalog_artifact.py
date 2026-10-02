@@ -71,7 +71,7 @@ def test_catalog_artifact_loader_rejects_malformed_data(replacement: str, messag
 
 
 def test_catalog_artifact_loader_rejects_content_tampering() -> None:
-    """The integrity digest covers every catalog row, not only the source DDL hash."""
+    """The integrity digest covers every catalog row and the source DDL hash."""
     resource = files("contextunity.brain.storage.postgres").joinpath(
         "_schema_v1_catalog_artifact.json"
     )

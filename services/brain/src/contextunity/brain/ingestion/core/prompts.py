@@ -22,10 +22,13 @@ from __future__ import annotations
 
 
 def qa_speaker_detection_prompt(*, transcript: str) -> str:
-    """Qa speaker detection prompt.
+    """Request chronological speaker turns in tab-separated format.
+
+    Args:
+        transcript: Conversation text to label.
 
     Returns:
-        str: The resulting string value.
+        Prompt requiring speaker names and exact spoken text.
     """
     return f"""Analyze this conversational transcript and identify all speaker segments.
 
@@ -56,10 +59,14 @@ Speaker A\tExactly. The first principle is..."""
 def qa_batch_analysis_prompt(
     *, items_text: str, taxonomy_categories: list[str] | None = None
 ) -> str:
-    """Qa batch analysis prompt.
+    """Request topic, speaker, and optional category for each QA chunk.
+
+    Args:
+        items_text: Indexed transcript chunks to analyze.
+        taxonomy_categories: Optional category choices for the model.
 
     Returns:
-        str: The resulting string value.
+        Prompt requiring one tab-separated row per chunk.
     """
     category_instruction = ""
     if taxonomy_categories:
@@ -89,10 +96,14 @@ Example:
 
 
 def web_summary_prompt(*, content: str, categories: list[str] | None = None) -> str:
-    """Web summary prompt.
+    """Request a one or two sentence summary of web content.
+
+    Args:
+        content: Page text to summarize.
+        categories: Optional topics to emphasize.
 
     Returns:
-        str: The resulting string value.
+        Prompt asking for summary text only.
     """
     taxonomy_context = ""
     if categories:
@@ -109,8 +120,12 @@ Return ONLY the summary text (no JSON, no quotes)."""
 def qa_validate_question_prompt(*, raw_text: str, answer_context: str) -> str:
     """Prompt to validate and extract meaningful questions from conversation text.
 
+    Args:
+        raw_text: Candidate question text.
+        answer_context: Answer excerpt, truncated to 500 characters.
+
     Returns:
-        str: The resulting string value.
+        Prompt with rejection criteria and response format.
     """
     return f"""Analyze this text and determine if it contains a GENUINE QUESTION worth indexing.
 
@@ -241,8 +256,12 @@ Example:
 def qa_validate_answer_prompt(*, answer_text: str, topic: str) -> str:
     """Prompt to validate if QA answer content is worth indexing.
 
+    Args:
+        answer_text: Candidate answer, truncated to 1500 characters.
+        topic: Topic shown with the answer.
+
     Returns:
-        str: The resulting string value.
+        Prompt requesting a value classification.
     """
     return f"""Evaluate if this answer content is WORTH INDEXING for search.
 
@@ -293,8 +312,12 @@ YOUR OUTPUT:"""
 def video_validate_segment_prompt(*, segment_text: str, video_title: str) -> str:
     """Prompt to validate if a video segment is worth indexing.
 
+    Args:
+        segment_text: Candidate excerpt, truncated to 1500 characters.
+        video_title: Source video title.
+
     Returns:
-        str: The resulting string value.
+        Prompt requesting a value classification.
     """
     return f"""Evaluate if this video segment is WORTH INDEXING for search.
 

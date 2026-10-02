@@ -5,7 +5,7 @@ description: "Use this skill to compile and verify gRPC protobuf stub definition
 
 # Proto Change Skill (Procedural Workflow)
 
-Use this skill immediately after modifying `.proto` files in the monorepo. Refer to the invariants in [contextunit-protocol.md](file:///home/oleksii/ContextUnity/contextunity/docs/architecture/contextunit-protocol.md).
+Use this skill immediately after modifying `.proto` files in the monorepo. Refer to the invariants in [contextunit-protocol.md](../../../docs/architecture/contextunit-protocol.md).
 
 ## Steps
 

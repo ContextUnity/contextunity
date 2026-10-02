@@ -94,11 +94,12 @@ class SqliteBrainStore(
         db_path: str = "~/.contextunity/brain_local.sqlite3",
         vector_dim: int = DEFAULT_EMBEDDING_DIMENSION,
     ):
-        """Initialize a new instance of SqliteBrainStore.
+        """Create the local SQLite database and initialize its schema.
 
         Args:
-            db_path (str): The db path parameter.
-            vector_dim (int): The vector dim parameter.
+            db_path: Database path; ``~`` is expanded and parent directories
+                are created.
+            vector_dim: Embedding dimension used by local vector tables.
         """
         self.db_path = Path(db_path).expanduser()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)

@@ -100,7 +100,7 @@ Domain extensions may also ship project-specific env examples, for example `exte
 
 ### Systemd Credentials (Production)
 
-In production, critical secrets can be encrypted via `systemd-creds` instead of `.env`. Services use `_read_credential()` from `contextunity.core.config`, which checks `CREDENTIALS_DIRECTORY` first and then falls back to env vars. See `website/src/content/docs/infra/systemd.md`.
+In production, critical secrets can be encrypted via `systemd-creds`. Services use `_read_credential()` from `contextunity.core.config`, which checks `CREDENTIALS_DIRECTORY` first and then falls back to env vars. See `website/src/content/docs/infra/systemd.md`.
 
 ## Infrastructure Directory
 
@@ -199,4 +199,3 @@ not retry against a partially diagnosed Stage database.
 - Architecture: `../architecture.md`
 - Security scope: `../website/src/content/docs/core/security-scope.md`
 - Website docs: `../website/src/content/docs/`
-- Plans: `../../planner/plans/`

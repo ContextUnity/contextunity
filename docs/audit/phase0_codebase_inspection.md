@@ -1,3 +1,8 @@
+---
+title: "Phase 0 Codebase Inspection Audit"
+doc_type: guide
+---
+
 # Phase 0 Codebase Inspection Audit
 
 > Historical snapshot from 2026-05-18. It records what the Phase 0 audit saw;
@@ -32,7 +37,7 @@ The codebase was scanned against the checklist that existed at the time.
 * Substantial anchors include security, token serialization, Cortex memory injection, and manifest validation.
 
 ### 1.5 Manifest Compiler Implementation
-* The `Cortex` component is physically located at `services/router/src/contextunity/router/cortex/`.
+* The Cortex component is physically located at `services/router/src/contextunity/router/cortex/`.
 * Test coverage for compiler features (fanout compiler, cycle detection, memory injection, manifest validation) is present under `services/router/tests/unit/cortex/`.
 
 ### 1.6 Local Bootstrap / CLI State
@@ -45,8 +50,8 @@ The codebase was scanned against the checklist that existed at the time.
 
 ## 2. Open Questions for Phase 1
 
-1. **Vault Transition**: Where will `PgSecretStore` migrations reside once implemented for Shield, since Shield currently lacks a database schema?
-2. **Cortex Boundaries**: Should `Cortex` manifest compilation be separated from the Router core as a standalone package inside `packages/`, or stay deeply coupled in `services/router/src/contextunity/router/cortex/`?
+1. **Vault Transition**: Where would a PostgreSQL secret-store migration belong?
+2. **Cortex Boundaries**: Should Cortex manifest compilation be separated from the Router core as a standalone package inside `packages/`, or stay in `services/router/src/contextunity/router/cortex/`?
 3. **View Expansion**: How will Forge/Workshop additions map to `services/view` vs independent services?
 
 ## 3. Conclusion

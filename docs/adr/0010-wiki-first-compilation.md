@@ -1,3 +1,8 @@
+---
+title: "ADR-0010: Wiki-First Compilation"
+doc_type: adr
+---
+
 # ADR-0010: Wiki-First Compilation
 
 ## Status
@@ -7,9 +12,10 @@ Accepted
 Raw memory (BrainCells) contains noise, contradictions, and fragmented facts. Exposing agents directly to raw memory for every query increases token costs, latency, and hallucination risks. We need a way to present consolidated, high-signal knowledge.
 
 ## Decision
-**Wiki-First Compilation**. Knowledge should be compiled into structured products (BrainEngrams) rather than relying solely on raw semantic search over atomic facts (BrainCells).
+**Wiki-First Compilation**. Knowledge is compiled into structured products (BrainEngrams); atomic facts (BrainCells) supply source evidence.
 
-Wiki-First and Graph-First address different layers. Retrieval first enforces
+Wiki-First and Graph-First address different layers. When Router's
+`graph_first_retrieval.enabled` C0 gate is on, retrieval first enforces
 token, tenant, `scope_path`, relation, hop, result, and context-budget bounds.
 It obtains a bounded seed set, traverses CellEdges, and uses a typed batched
 reverse lookup from the admitted BrainCell/CellEdge evidence refs to every
@@ -28,8 +34,8 @@ derived Engram View never outranks its parent BrainEngram or source evidence.
 
 ## Consequences
 * Engrams are compiled knowledge products; Cells are raw material.
-* Agents receive a budgeted set of graph-related valid BrainEngrams rather than
-  one independently matched Engram or every traversed raw cell.
+* The enabled graph-first path gives agents a budgeted set of graph-related
+  valid BrainEngrams.
 * EngramIndex is an addressable view over typed source refs, not an AAAK or
   other lossy compressed knowledge authority; source-hash, fidelity, redaction,
   or tenant failure forces fallback to canonical Markdown/source evidence.

@@ -1,8 +1,8 @@
 """ContextUnity SDK — Project Identity (Runtime Singleton).
 
 After SDK bootstrap reads the manifest, project identity is cached here.
-Any project code can import ``get_project_id()`` / ``get_allowed_tenants()``
-instead of reading env vars or Django settings.
+Project code reads the cached identity through ``get_project_id`` and
+``get_allowed_tenants``.
 
 Usage::
 

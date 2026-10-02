@@ -85,7 +85,10 @@ class RouterClient(_RouterBase):
 
         Args:
             host: Optional explicit gRPC host address.
-            token: Token object or lazy pre-signed bearer provider for Router access.
+            token: Caller token or lazy token provider for Router access.
+            tenant_id: Optional tenant selector used during endpoint discovery;
+                an explicit token must authorize it.
+            auth_backend: Optional client-owned backend for signing requests.
         """
         super().__init__(
             host=host,

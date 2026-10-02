@@ -1,3 +1,8 @@
+---
+title: "ADR-0005: Hybrid gRPC + Brain"
+doc_type: adr
+---
+
 # ADR-0005: Hybrid gRPC + Brain
 
 ## Status
@@ -9,11 +14,11 @@ Communication between microservices requires distinct channels for distinct purp
 ## Decision
 We adopt a **Hybrid gRPC + Brain** communication model. gRPC is reserved for bounded synchronous control and query contracts. ContextBrain owns durable shared memory, provenance, and evidence; large payloads cross service boundaries by a closed reference contract.
 
-Blackboard PassByRef remains inside the trusted Brain boundary. When protected
-payload bytes are offloaded to external S3/R2/S3-compatible object storage,
-the reference must use the encrypted-external variant defined by
-[ADR-0015](0015-encrypted-external-object-offload.md); large plaintext is never
-sent through unary ContextUnit RPCs or written directly to the external store.
+Blackboard pass-by-reference remains inside the trusted Brain boundary. Worker
+uses `S3TraceArtifactArchive` for protected execution trace artifacts. The
+general-purpose external object placement design in
+[ADR-0015](0015-encrypted-external-object-offload.md) has no runtime caller;
+large payloads do not become unbounded unary ContextUnit messages.
 
 This is not a claim that Brain owns every service's durable state. ContextWorker owns workflow/execution state, ContextShield owns secret and policy authority, and ContextForge owns its operational presentation state behind their public contracts.
 
@@ -22,12 +27,13 @@ This is not a claim that Brain owns every service's durable state. ContextWorker
 * Pushing all data through gRPC streams, including large memory dumps. (Rejected: clogs the transport layer, limits message sizes, increases latency).
 
 ## Consequences
-* Do not push large data payloads through unary gRPC; instead, pass closed
-  trusted-local or encrypted-external references and resolve them through the
-  owning service.
+* Do not push unbounded data payloads through unary gRPC. Use the current
+  owner-specific reference contracts; general-purpose external object
+  references require a production implementation before becoming a runtime
+  contract.
 * Do not replace immediate control flow with asynchronous memory writes. Use gRPC for control and Brain for durable cognitive memory/evidence; keep service-local operational state with its owning service.
-* Object storage is not another memory authority. The domain owner keeps the
-  logical pointer; Shield authorizes cryptography; Worker performs bounded I/O.
+* External object storage is not another memory authority. This remains a
+  design boundary under ADR-0015, not a current upload or download path.
 
 ## Non-goals
 * Replacing gRPC with Kafka/RabbitMQ for standard service-to-service synchronous calls.

@@ -5,6 +5,7 @@ from uuid import UUID
 
 import pytest
 from contextunity.core.exceptions import SecurityError
+from contextunity.core.permissions import Permissions
 from contextunity.core.sdk.responses import SynapseRecord
 from contextunity.core.signing import HmacBackend, reset_signing_backend, set_signing_backend
 from contextunity.core.tokens import ContextToken
@@ -335,7 +336,12 @@ async def test_secure_node_censor_submits_control_step(
 
     await run_success(
         await server(
-            execution_ports(graph=CensorGraph(failure=None), capture=capture), verdict_enabled=True
+            execution_ports(
+                graph=CensorGraph(failure=None),
+                capture=capture,
+                permissions=(Permissions.MEMORY_READ, Permissions.TRACE_READ),
+            ),
+            verdict_enabled=True,
         ),
         "execute_agent",
     )
@@ -385,7 +391,12 @@ async def test_execute_agent_runs_router_censor_and_submits_control_step(
     capture = BrainCapture()
     await run_success(
         await server(
-            execution_ports(graph=CensorGraph(failure=None), capture=capture), verdict_enabled=True
+            execution_ports(
+                graph=CensorGraph(failure=None),
+                capture=capture,
+                permissions=(Permissions.MEMORY_READ, Permissions.TRACE_READ),
+            ),
+            verdict_enabled=True,
         ),
         "execute_agent",
     )
@@ -425,6 +436,7 @@ async def test_execute_agent_retryable_failure_retries_at_secured_node_boundary(
                     occurrence_id=UUID("30000000-0000-4000-8000-000000000082"),
                 ),
                 capture=capture,
+                permissions=(Permissions.MEMORY_READ, Permissions.TRACE_READ),
             ),
             verdict_enabled=True,
         ),
@@ -480,6 +492,7 @@ async def test_execute_agent_repeated_fault_low_q_closes_as_replan_requested(
                     occurrence_id=UUID("30000000-0000-4000-8000-000000000093"),
                 ),
                 capture=capture,
+                permissions=(Permissions.MEMORY_READ, Permissions.TRACE_READ),
             ),
             verdict_enabled=True,
         ),

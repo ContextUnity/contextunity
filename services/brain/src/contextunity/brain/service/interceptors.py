@@ -121,7 +121,12 @@ class BrainPermissionInterceptor(ServicePermissionInterceptor):
     """
 
     def __init__(self, *, shield_url: str = "", config: "BrainConfig | None" = None) -> None:
-        """Initialize a new instance of BrainPermissionInterceptor."""
+        """Bind Brain RPC permissions to the shared authorization interceptor.
+
+        Args:
+            shield_url: Optional Shield endpoint for token verification.
+            config: Optional Brain configuration used to resolve auth posture.
+        """
         super().__init__(
             RPC_PERMISSION_MAP,
             service_name="Brain",

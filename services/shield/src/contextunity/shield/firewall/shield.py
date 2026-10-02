@@ -57,12 +57,13 @@ class ShieldResult:
 
 
 class Shield:
-    _fail_closed: bool
     """Unified AI firewall orchestrating security validators for prompt evaluation.
 
     Configurable security filter that processes user prompts and RAG contexts
     to prevent prompt injections and jailbreaks.
     """
+
+    _fail_closed: bool
 
     def __init__(
         self,
@@ -180,12 +181,13 @@ class Shield:
 
 
 class ShieldBlockedError(SecurityError):
-    result: ShieldResult
     """Raised when the AI Firewall determines a request is unsafe.
 
     Inherits from SecurityError, enabling gRPC interceptors to cleanly map
     this exception to a PERMISSION_DENIED gRPC status code.
     """
+
+    result: ShieldResult
 
     code: str = "SHIELD_BLOCKED"
 

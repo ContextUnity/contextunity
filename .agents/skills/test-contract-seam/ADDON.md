@@ -29,8 +29,7 @@ rather than relying on implementation assumptions.
   durable readback, and backend parity when applicable.
 - Run one named sensitivity break per accepted claim. A green suite without a
   detected deliberate break does not close coverage.
-- Do not sync source, tests, fixtures, or evidence into MemPalace. Planner stores
-  only task conclusions and immutable host evidence references.
+- Keep source, tests, fixtures, and evidence out of MemPalace corpus synchronization.
 
 ## Lane Selection
 

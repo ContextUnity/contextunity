@@ -1,3 +1,8 @@
+---
+title: "ContextUnity Testing Standards"
+doc_type: architecture
+---
+
 # ContextUnity Testing Standards
 
 This document establishes the canonical standards for writing, refactoring, and maintaining test suites within the ContextUnity monorepo.
@@ -23,7 +28,7 @@ To prevent fragile test suites and reduce test maintenance overhead:
 ## 2. High-Fidelity Fakes over MagicMock
 
 - **Minimize MagicMock**: Avoid generic `unittest.mock.MagicMock` or `pytest-mock` patches for complex components. MagicMock silently swallows typing mistakes and passes incorrect method invocations.
-- **In-Memory Fakes**: Prefer fast, type-safe, in-memory fakes (e.g., `FakeRedisDict`, in-memory SQLite databases, or in-process local gRPC test servers).
+- **In-Memory Fakes**: Prefer fast, type-safe fakes that implement the current storage or client protocol, in-memory SQLite databases, or in-process local gRPC test servers.
 - **Correctness**: Fakes must behave identically to real services under both success and failure states, verifying serialization and validation boundaries.
 
 ---

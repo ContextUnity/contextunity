@@ -71,6 +71,9 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
             rpc_permission_map: Mapping of RPC methods to their required permission string.
             service_name: Name of the service being intercepted.
             shield_url: Optional URL to the ContextShield service for key resolution.
+            config: Shared configuration used to resolve the auth posture when
+                no explicit posture is supplied.
+            posture: Explicit resolved authentication posture, if available.
             allow_local_platform_hmac: Explicitly admit the local platform
                 operator authority on this service surface. The default is
                 fail-closed; the flag has no effect outside Local-with-Shield.
@@ -98,13 +101,13 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         )
 
     async def _is_token_revoked(self, token: ContextToken) -> bool:
-        """Delegate to ``backend_resolver.is_token_revoked``.
+        """Ask the configured revocation backend whether a token is revoked.
 
         Args:
-            token (ContextToken): The security token for authentication.
+            token: Cryptographically verified caller token.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` when the token is revoked.
         """
         from .backend_resolver import is_token_revoked
 
@@ -115,10 +118,13 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         )
 
     async def _build_verifier_backend(self, token_str: str):
-        """Delegate to ``backend_resolver.build_verifier_backend``.
+        """Resolve a verifier under this service's authentication posture.
 
         Args:
-            token_str (str): The raw string representation of the token.
+            token_str: Encoded caller token used for bounded key lookup.
+
+        Returns:
+            Verifier backend, or ``None`` when no admissible backend exists.
         """
         from .backend_resolver import build_verifier_backend
 
@@ -140,14 +146,21 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         ],
         handler_call_details: grpc.HandlerCallDetails,
     ) -> grpc.RpcMethodHandler[_RequestT, _ResponseT] | None:
-        """Intercept incoming gRPC calls for permission validation.
+        """Authorize an RPC before resolving its handler.
+
+        Health and reflection methods bypass authorization. Other methods
+        require a mapped permission, a verified and unexpired token, a valid
+        project binding, and a non-revoked token. A successful check sets the
+        verified authentication context for the handler.
 
         Args:
-            continuation (Callable[[grpc.HandlerCallDetails], Awaitable[grpc.RpcMethodHandler[object, object]]]): The continuation parameter.
-            handler_call_details (grpc.HandlerCallDetails): The handler call details parameter.
+            continuation: gRPC resolver for the target handler.
+            handler_call_details: Incoming RPC method and metadata.
 
         Returns:
-            grpc.RpcMethodHandler[object, object]: An instance of grpc.RpcMethodHandler[object, object].
+            Resolved handler or a denial handler. Missing or invalid tokens
+            yield ``UNAUTHENTICATED``; unmapped or disallowed permissions yield
+            ``PERMISSION_DENIED``.
         """
         method: str = getattr(handler_call_details, "method", "") or ""
 
@@ -309,10 +322,11 @@ class ServicePermissionInterceptor(grpc.aio.ServerInterceptor):
         classification and never expose unverified token components.
 
         Args:
-            token_str (str): The raw string representation of the token.
+            token_str: Encoded session token to verify with a fresh Shield key.
 
         Returns:
-            ContextToken | None: An instance of ContextToken | None.
+            Verified token after a successful refresh, or ``None`` when the
+            token is ineligible, the fetch fails, or verification fails.
         """
         from ..token_utils import verify_token_string
 

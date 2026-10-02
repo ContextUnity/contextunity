@@ -25,9 +25,8 @@ replace-then-delete, or verification requirements.
 Default: owner `tests/`, package `tests_support/` used by that owner, and
 cluster-local fixtures.
 
-Do not edit production, migrations, generated `docs/reference/api/`, or
-`uv.lock` unless the user approved a bounded same-owner production fix under
-global section 8.
+Do not edit production, migrations, or `uv.lock` unless the user approved a
+bounded same-owner production fix under global section 8.
 
 Do not edit another owner's tests. Root integration belongs to its primary
 owner only.

@@ -26,13 +26,13 @@ logger = get_contextunit_logger(__name__)
 
 
 class BookTransformer:
-    """Main book transformer that orchestrates all book processing."""
+    """Combine PDF extraction, normalization, heuristic analysis, and records."""
 
     def __init__(self, core_cfg: BrainConfig) -> None:
-        """Initialize a new instance of BookTransformer.
+        """Create the extraction, normalization, and analysis components.
 
         Args:
-            core_cfg (BrainConfig): The core cfg parameter.
+            core_cfg (BrainConfig): Brain configuration passed to the analyzer.
         """
         self.core_cfg: BrainConfig = core_cfg
         self.extractor: PDFExtractor = PDFExtractor()
@@ -40,13 +40,14 @@ class BookTransformer:
         self.analyzer: BookAnalyzer = BookAnalyzer(core_cfg)
 
     def transform_pdf(self, pdf_path: Path) -> JsonDict:
-        """Transform a single PDF into processed content.
+        """Extract and analyze one PDF, returning an error payload on failure.
 
         Args:
-            pdf_path (Path): The pdf path parameter.
+            pdf_path (Path): PDF file to process.
 
         Returns:
-            JsonDict: A dictionary containing the results.
+            JsonDict: Text, chunks, analyses, table of contents, and metadata;
+                an empty result with ``error`` if processing raises.
         """
         try:
             # Extract TOC
@@ -67,7 +68,7 @@ class BookTransformer:
             # Analyze chunks
             analyses = self.analyzer.analyze_batch(chunks)
 
-            # Split by chapters if TOC available
+            # Chapter metadata is retained, but the analyzer emits one whole-book chunk.
             chapter_chunks = self.analyzer.chunk_by_chapters(normalized_text, toc)
 
             chapters_json: list[JsonValue] = list(toc)
@@ -99,13 +100,13 @@ class BookTransformer:
             }
 
     def transform_multiple_pdfs(self, pdf_paths: list[Path]) -> list[JsonDict]:
-        """Transform multiple PDFs.
+        """Transform each PDF and derive a display title from its filename.
 
         Args:
-            pdf_paths (list[Path]): The pdf paths parameter.
+            pdf_paths (list[Path]): PDF files to process in order.
 
         Returns:
-            list[JsonDict]: A list of list[JsonDict].
+            list[JsonDict]: One transformation result per file, each with ``book_title``.
         """
         results: list[JsonDict] = []
 
@@ -123,14 +124,14 @@ class BookTransformer:
     def create_structured_records(
         self, transformation_result: JsonDict, taxonomy: StructData | None = None
     ) -> list[JsonDict]:
-        """Create structured records from transformation result.
+        """Create one ingestion record per text chunk with analysis metadata.
 
         Args:
-            transformation_result (JsonDict): The transformation result parameter.
-            taxonomy (StructData | None): The taxonomy parameter.
+            transformation_result (JsonDict): Result of a book transformation.
+            taxonomy (StructData | None): Optional category list to match to chunks.
 
         Returns:
-            list[JsonDict]: A list of list[JsonDict].
+            list[JsonDict]: Records with content, chunk ID, source type, and metadata.
         """
         records: list[JsonDict] = []
 
@@ -162,14 +163,14 @@ class BookTransformer:
         return records
 
     def _map_to_taxonomy(self, content: str, taxonomy: StructData) -> list[str]:
-        """Map content to taxonomy categories.
+        """Match category names when any category word occurs in the content.
 
         Args:
-            content (str): The content parameter.
-            taxonomy (StructData): The taxonomy parameter.
+            content (str): Chunk text to search, case insensitively.
+            taxonomy (StructData): Mapping whose ``categories`` value is a list.
 
         Returns:
-            list[str]: A list of list[str].
+            list[str]: Matching string categories in input order.
         """
         categories_raw = taxonomy.get("categories", [])
         if not is_object_list(categories_raw):

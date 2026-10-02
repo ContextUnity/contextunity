@@ -26,6 +26,9 @@ class FileConnector(BaseConnector):
         """Set the scan *root*, optional extension filter, and recursion flag.
 
         Args:
+            root: Directory whose files are scanned.
+            extensions: Optional suffix allowlist, matched case-insensitively.
+            recursive: Whether to descend into subdirectories.
             allowed_root: Boundary the scan may never leave. ``root`` must
                 resolve inside it, and files whose resolved path (after
                 symlinks) escapes it are skipped. Defaults to the resolved

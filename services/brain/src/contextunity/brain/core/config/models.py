@@ -21,10 +21,13 @@ class ModelSelector(BaseModel):
 
 
 def _selector_factory(model: str):
-    """`default_factory` must be a zero-arg callable; `partial` is perfect for this.
+    """Bind a model name into a zero-argument selector factory.
 
     Args:
-        model (str): The model parameter.
+        model: Default model reference for each new selector.
+
+    Returns:
+        Callable that creates a fresh ``ModelSelector``.
     """
     return partial(ModelSelector, model=model)
 
@@ -52,16 +55,16 @@ class IngestionModelsConfig(_ModelsGroup):
     @field_validator("json_model")
     @classmethod
     def _require_json_model(cls, v: ModelSelector) -> ModelSelector:
-        """require json model.
+        """Require a nonblank ingestion JSON model name.
 
         Args:
-            v (ModelSelector): The v parameter.
+            v: Ingestion model selector to validate.
 
         Returns:
-            ModelSelector: An instance of ModelSelector.
+            Original selector when its model name is nonblank.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ValueError: If the model name is empty or whitespace.
         """
         if not v.model.strip():
             raise ValueError("models.ingestion.json_model.model must be set")

@@ -55,5 +55,5 @@ Choose at most **1 primary skill** based on the target task:
 | Command | Workflow |
 |---------|----------|
 | Contract boundaries | [type boundaries](../../docs/architecture/type-boundaries.md) |
-| Documentation standards | [docs policy](../../docs/README.md) |
+| Documentation standards | [docs rules](../../docs/AGENTS.md) |
 | gRPC Brain Client SDK | [Brain SDK](../../.agents/skills/core-contract-change/references/brain-sdk.md) |

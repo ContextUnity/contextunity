@@ -1,6 +1,16 @@
+---
+title: "Agent Boundaries"
+doc_type: contract
+---
+
 # Agent Boundaries
 
 This document provides explicit tool, runtime, and environmental boundaries for agents operating in ContextUnity.
+
+> [!IMPORTANT]
+> Invariant: Agent writes and command execution stay within the authorized
+> workspace boundary; production state changes require the approved human or
+> CI gate.
 
 ## 1. Tool Boundaries
 
@@ -15,15 +25,18 @@ This document provides explicit tool, runtime, and environmental boundaries for 
 
 ## 2. The Shield Gate
 
-Before interacting with other ContextUnity services (e.g., ContextBrain or Worker), agents must authenticate via ContextShield.
-* **Tokens:** The agent's `ContextToken` defines its permission boundary. If a token denies access to PII, the agent will receive masked data.
+Before an agent calls a service, it must present a valid token; the receiving
+service verifies the token and enforces its required permission and tenant
+scope. Shield issues and governs supported credentials; each service owns its
+request-time authorization check.
+* **Tokens:** The verified token defines the caller's permission boundary. Services apply their documented data-protection behavior when access is denied.
 * **Rejection:** Agents must handle `PermissionDenied` and `Unauthenticated` gRPC errors gracefully, without attempting brute-force workarounds.
 
 ## 3. Examples
 
 ### Allowed
 * "Run `uv run pytest services/router/tests/unit` to verify the patch."
-* "Create a new plan document in `planner/plans/active/` for a new feature."
+* "Record the task outcome and blockers in the current work record."
 * "Read `packages/core/protos/brain.proto` to understand the gRPC contract."
 
 ### Forbidden

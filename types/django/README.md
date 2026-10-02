@@ -132,7 +132,7 @@ Guard script — Pyright regression  Fixed list of files must stay at 0 errors a
 | Host has **L2 TypedDict modules** importable without Django | Import guard + optional JSON roundtrip tests | monorepo `tests/test_*_contract_boundaries.py` | `test_commerce_contract_boundaries.py` |
 | Guard modules must not use **`# pyright: ignore` / `cast` / `Any`** | Static bypass scan parametrized over guard paths | monorepo contract boundaries test | commerce |
 | **acme dashboard** strict typing on a view module (future) | Copy commerce pattern: guard list → Tier A → Tier B for that module | `projects/acme/tests/` | not wired yet |
-| **Forge dashboard** typing | Not a Django host; use Starlette/GridViewSpec tests under Forge instead of Django stubs | `services/forge/tests/` | forge tests |
+| **Forge dashboard** typing | Starlette/GridViewSpec tests under Forge | `services/forge/tests/` | forge tests |
 | Third-party **grid/table types** | Fix upstream in `grid-view-spec`; import `grid_view_spec.types` at runtime | upstream package | — |
 
 ### Reference implementation (commerce)

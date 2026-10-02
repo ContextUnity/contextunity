@@ -1,13 +1,18 @@
+---
+title: "Phase 0 Artifacts Registry"
+doc_type: guide
+---
+
 # Phase 0 Artifacts Registry
 
 > Historical snapshot. Paths below are updated to their current locations, but
-> current runtime and roadmap authority remain source code and `planner/`.
+> current runtime authority remains source code and active tests.
 
 This document catalogs doctrine and baseline artifacts created during the Phase 0 preflight.
 
 ## Core Doctrine
 - `docs/naming/canonical_vocabulary.md`
-- `docs/architecture/legacy_to_canonical_bridge.md`
+- Current terminology: [rejected and legacy terms](../naming/rejected_terms.md).
 - `docs/architecture/source_authority.md`
 - `docs/policy/extensions_boundary.md`
 

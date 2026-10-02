@@ -64,8 +64,7 @@ class CLIClient:
 
         Public counterpart to ``brain()`` for callers that need the token
         itself — e.g. to ``TokenBuilder().attenuate()`` it down to a
-        narrower scope before making a Brain call, rather than using the
-        (often platform-admin) operator token directly.
+        narrower scope before making a Brain call.
         """
         return self._resolve_token()
 

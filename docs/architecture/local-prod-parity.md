@@ -1,10 +1,12 @@
+---
+title: "Local / Production Placement Parity"
+doc_type: architecture
+---
+
 # Local / Production Placement Parity
 
-**Status:** active
-**Updated:** 2026-07-14
-**Audience:** platform implementers, agents, operators
-
-This document states how ContextUnity keeps **one public contract** across local and production placement, and where **backends may differ**. It is the code-facing counterpart to planner dual-runtime and local-mode doctrine.
+This document describes the shared public contracts across local and production
+placements and the infrastructure adapters that may differ.
 
 **Related**
 
@@ -16,8 +18,6 @@ This document states how ContextUnity keeps **one public contract** across local
 | [security-model.md](security-model.md) | Token / Shield posture |
 | [testing-standards.md](testing-standards.md) | How to prove parity |
 | [ADR-0015](../adr/0015-encrypted-external-object-offload.md) | Trusted-local vs encrypted-external object boundary and authority split |
-| Planner DoD §8 + each `phase-XX.md` dual-runtime section | Phase gates |
-| [H-platform-worker-dual-runtime-parity.md](../../../planner/plans/active/H-platform-worker-dual-runtime-parity.md) | Engine parity tracking (not product E2E) |
 
 ---
 
@@ -25,27 +25,25 @@ This document states how ContextUnity keeps **one public contract** across local
 
 ```text
 SAME:  manifests, graph definitions, SDK method names, payload models,
-       typed object-ref union, signed protection receipt, tool bindings,
-       error codes, feature-flag names, Execution Trace/UDB/DLQ shapes
+        tool bindings, error codes, feature-flag names,
+        Execution Trace/UDB/FaultSpool shapes
 
 MAY DIFFER: process topology, storage engine, task engine, secret backend,
             object-store adapter, embedder host, discovery, key backend/profile
 ```
 
-**Invariant:** business workflows and agent graphs do not change when moving from `contextunity local up` to multi-host compose/production. Only infrastructure adapters change.
-
-**External-object invariant:** trusted-local references and encrypted-external
-references are different contract variants. Any backend configured as external
-(local MinIO included when used to exercise that posture) receives ciphertext
-only; local mode may not obtain parity by silently writing plaintext externally.
+> [!IMPORTANT]
+> Invariant: Business workflows and agent graphs keep the same public contracts across local and production placement; only infrastructure adapters change.
+>
+> Invariant: If external object offload is implemented, trusted-local and encrypted-external references remain distinct, and the external object store receives ciphertext only.
 
 **Forbidden**
 
 | Anti-pattern | Why |
 |--------------|-----|
-| Second public API for local (`LocalBrainClient` with different methods) | Agents and tests diverge |
+| A separate local-only public client API with different methods | Agents and tests diverge |
 | Silent no-op success on local (Huey “completed” without side effects) | Local green, prod broken / reverse |
-| Prod-only DoD (“Temporal workflow registered” = done) | Local DX and CP local-parity fail |
+| Claiming completion from production Temporal registration alone | Local DX and CP local-parity fail |
 | Different payload field names per backend | SDK/tool breakage |
 | Unlabeled weak crypto presented as production-equivalent | Security footgun |
 | `file://`, MinIO and S3/R2 treated as interchangeable raw URIs | Erases the trust boundary and permits plaintext external writes |
@@ -57,11 +55,12 @@ only; local mode may not obtain parity by silently writing plaintext externally.
 | Plane | Shared contract | Local placement | Production placement | Proof style |
 |-------|-----------------|-----------------|----------------------|-------------|
 | **Service API** | gRPC + ContextUnit + ContextToken | In-process / loopback ports (`create_local_*`) | Multi-host service mesh | Same SDK tests against both |
-| **Brain storage** | cells, blackboard, synapses, episodes, embedding job APIs | SQLite + sqlite-vec (where enabled) | Postgres + RLS + pgvector | Storage parity suites |
-| **Worker execution** | Shared `run_<job>` + request/result models | PATH L: Huey and/or CLI one-shot; **no Temporal process** | PATH T: Temporal schedules + activities | Dual-runtime tests (see §3) |
+| **Brain storage** | cells, blackboard, synapses, conversations, execution traces, and embedding jobs | SQLite + sqlite-vec where configured | Postgres + RLS + pgvector | Storage parity suites |
+| **Worker execution** | Shared `run_<job>` + request/result models | PATH L: Huey dispatch or CLI one-shot; **no Temporal process or durable schedules** | PATH T: Temporal schedules + activities | Dual-runtime tests (see §3) |
 | **Router** | Graphs, tools, conductor, memory injection | Same Router process; points at local Brain/Worker | Same contracts; remote endpoints | Inproc + integration |
-| **Shield** | External-object protection request, key epoch/policy decision, signed ref/receipt; secret/sign surfaces | HMAC / env / sqlite vault or local key backend, labeled **weaker** | Ed25519, Vault/KMS, prodlike fail-closed | Explicit posture plus deny/no-plaintext tests |
-| **Object / cold / Content-Addressable Storage** | Closed `TrustedLocalObjectRef` / `ExternalOffloadCandidate` / `EncryptedExternalObjectRef` union; optional opaque Phase 10 CAS binding over the durable ref | Trusted-local filesystem for Phase 5; MinIO only through the Phase 6 encrypted-external path | S3 / R2-compatible ciphertext objects | Same protection/import/export APIs and signed metadata ref/receipt; direct refs remain valid without CAS storage |
+| **Shield** | Token, project-key, secret, firewall, and typed trace-artifact RPC contracts | Same RPCs; secret backend is `env` or `sqlite`; trace-artifact protection needs `SHIELD_MASTER_KEY` | Same RPCs; secret backend support remains `env` or `sqlite`; no silent plaintext fallback | Verify permission, tenant, project binding, and missing-key failures |
+| **Trace-artifact archive** | Brain owns a typed protected-artifact lifecycle; Worker's `S3TraceArtifactArchive` archives and restores opaque envelopes through a C0-selected S3-compatible profile | Uses the configured profile and Brain lifecycle RPCs | Uses the configured profile and Brain lifecycle RPCs | Verify ciphertext-only archive, identity binding, CAS receipts, and authorized reads |
+| **Generic external-object placement** | ADR-0015 is design-only; it defines no general object reference, upload/download API, or placement caller | No generic object-offload implementation | No generic object-offload implementation | Do not infer generic storage parity from the separate trace-artifact archive |
 | **Vectors / embeddings** | Cell embedding columns + job status enum | Configured Brain embedder; optional sqlite-vec | Configured Brain embedder (default image bundles pinned ONNX); PG `vector` | Status + `vector_present`, not metadata alone |
 | **Discovery** | Service identity + tenant scope | In-process / optional Redis | Redis (or equiv) registry | Bootstrap same env keys |
 | **Execution/debug evidence** | Brain Execution Trace; UDB `FaultOccurrence`; DLQ-0 fallback | Same trace contract; LocalFileDlqWriter JSONL for bounded unavailable UDB input | Direct UDB delivery plus bounded per-instance JSONL emergency spool; no HA/persistent-spool claim | Same IDs, bounds, redaction, replay semantics; optional Redis health state is non-authoritative |
@@ -93,13 +92,13 @@ Worker is the most common place dual placement is **mis-implemented**. Target sh
 | Obligation | PATH L | PATH T |
 |------------|--------|--------|
 | Run shared core | Required | Required |
-| Periodic schedule | Huey tick **or** fail-closed `schedules_require_temporal` + CLI | Temporal Schedule |
+| Durable schedule | Unsupported on PATH L; `RegisterSchedules` fails closed and operators can trigger supported jobs through the CLI | Temporal Schedule |
 | `StartWorkflow` | Must call `run_*` (no simulate-success) | Starts Temporal workflow |
 | Retry / backoff | Huey/simple loops | Workflow-deterministic timers / retry policy |
 | HA / multi-host | Single process | Temporal cluster |
 | Proof | Tests **without** Temporal process | Compose/live Temporal when schedules claimed |
 
-**Engine parity (PATH L):** Huey dispatches registered types to shared `run_*` (no simulate-success); schedules fail-closed. **PATH T compose:** `docker-compose.yml` runs Temporal (+ UI) on the shared Postgres (`temporal` / `temporal_visibility` DBs) and a **single** `worker` service (gRPC + in-process Temporal pollers).
+**PATH L:** Huey dispatches registered types to shared `run_*` (no simulate-success); durable schedule registration fails closed. **PATH T compose:** `docker-compose.yml` runs Temporal (+ UI) on the shared Postgres and a **single** `worker` service (gRPC + in-process Temporal pollers).
 
 ---
 
@@ -139,9 +138,9 @@ CLI one-shots (e.g. `contextworker memory-synthesis`) call **shared runtime** di
 
 | Concern | Shared | Local | Prod |
 |---------|--------|-------|------|
-| RPC surface | External-object protect/read evidence plus secrets/sign (Phase 6 target; current loose Encrypt/Decrypt stubs are not proof) | Same typed contract | Same typed contract |
-| Authority | Shield owns keys, crypto policy/approval and signed protection receipts; the domain owns its logical pointer; Worker owns bounded I/O only | HMAC / session / bootstrap and local key backend allowed; **label weaker** | Ed25519 / Vault/KMS production backends; no silent fallback to unsigned or plaintext |
-| Secrets store | Backend factory | `env` / `sqlite` | `postgres` / `vault` when implemented |
+| RPC surface | Current secret, project-key, session, policy, scan/statistics, and typed trace-artifact RPCs; see [Shield service](shield-service.md) | Same current RPC surface | Same current RPC surface |
+| Authority | Shield checks token scope, tenant, project, and node bindings on protected operations; trace-artifact encryption fails closed when its key is unavailable | Same checks; dev mode may omit the master key, in which case trace-artifact operations return a precondition error | Same checks; configured keys are required for trace-artifact protection |
+| Secrets store | Factory supports `env` and `sqlite`; other configured backends fail as unimplemented | `env` / `sqlite` | `env` / `sqlite`; no Postgres or Vault implementation |
 
 ### 4.5 Forge
 
@@ -169,10 +168,10 @@ Forge must show **backend engine honestly** (`huey` vs `temporal`), not imply Te
 | `WORKER_ENGINE` | `huey` | `temporal` (gRPC + in-process pollers in one Worker) |
 | `TEMPORAL_HOST` | unset / unused on PATH L | `temporal:7233` or cluster |
 | Brain DSN / mode | SQLite path | Postgres DSN + schema |
-| `SHIELD_SECRET_BACKEND` | `env` / `sqlite` | vault/postgres |
+| `SHIELD_SECRET_BACKEND` | `env` / `sqlite` | `env` / `sqlite`; `postgres` and `vault` fail as unimplemented |
 | Embedder | local / mock in tests | production model endpoint |
-| Trusted-local object source | `file://` under configured project/local root | deployment-specific trusted staging volume |
-| Encrypted external object store | MinIO through ADR-0015 protection path | S3/R2-compatible through ADR-0015 protection path |
+| Generic external-object adapter | No current generic placement caller | No implementation | No implementation |
+| Trace-artifact archive | Separate Brain/Worker lifecycle, disabled unless its C0 profile is configured | Opaque protected envelopes use the configured S3-compatible profile | Same typed lifecycle and profile-owned destination | [Debug and Observability Baseline](debug_observability_baseline.md) |
 | Feature flags | often off by default | staged enable |
 
 **Rule:** request payloads must **not** override engine, DLQ path, Brain endpoint, or catalog roots (fail closed / config-owned).
@@ -189,7 +188,7 @@ Forge must show **backend engine honestly** (`huey` vs `temporal`), not imply Te
 | PATH T | Temporal present | Schedule or StartWorkflow → same side effects |
 | Security | Same deny codes | Token/tenant fail closed both placements |
 | Posture | Local weaker crypto **labeled** | Prod fail-closed if vault missing |
-| External-object seam | Candidate → encrypted bytes → signed ref/receipt → domain pointer compare-and-swap | No plaintext fallback, no key material in Worker/store/ref |
+| External-object seam | No current implementation; ADR-0015 is a design boundary | Do not claim local/production offload parity until source contracts and a production caller exist |
 
 **Do not** count as parity:
 
@@ -199,22 +198,11 @@ Forge must show **backend engine honestly** (`huey` vs `temporal`), not imply Te
 
 ---
 
-## 7. Phase map (where parity is gated)
+## 7. Current implementation status
 
-| Phase | Local/prod dual themes |
-|-------|------------------------|
-| **1** | Storage backend abstraction; local mode scaffold; Huey without Temporal for `local up` |
-| **2** | Synapse API local + Postgres parity |
-| **3** | Worker dual-runtime (synthesis, embedding); Brain cells sqlite/PG; fixture golden/scale |
-| **4** | Event envelope; DLQ local adapter vs Journal; synthesis events on PATH L and T |
-| **5** | Trusted-local cold export (`file://`) plus typed external-offload candidate; Consolidation Cycle Worker PATH L offline |
-| **6** | Encrypted external MinIO vs S3/R2, signed metadata ref/receipt, HMAC/local-key posture vs production signing/KMS; Worker runs bounded I/O/swap activities but never owns keys or the domain pointer |
-| **7** | Full actor dual-runtime; gate 14 Huey vs Temporal |
-| **8** | Forge → Worker without Temporal-only UX |
-| **9** | Auditor dual-runtime |
-| **10** | CAS/Borg/LoRA capability matrix; `local up` command parity with skips |
+Brain implements SQLite and PostgreSQL storage paths for contracts that define both adapters, including cells, conversations, Execution Trace, and CellEdge operations. Worker supports local Huey execution and Temporal-backed execution for registered workflows. Active service configuration determines which backend is available.
 
-Normative phase text lives under each phase’s **Worker dual-runtime contract** and CP local-parity gates. This file is the **stable code-repo summary**.
+Shield currently implements `env` and `sqlite` secret backends. PostgreSQL and Vault secret storage are not implemented. Generic external-object placement remains design-only under [ADR-0015](../adr/0015-encrypted-external-object-offload.md); the Brain/Worker trace-artifact lifecycle is a separate implemented contract.
 
 ---
 
@@ -226,9 +214,9 @@ Before claiming local/prod support:
 - [ ] Shared core path (handler or `run_*`) has no engine-specific business forks
 - [ ] Local backend chosen and **labeled** if weaker
 - [ ] Production backend chosen; fail-closed if missing in prodlike
-- [ ] Trusted-local and encrypted-external ref variants cannot be confused
-- [ ] External backend receives ciphertext only; signed ref/receipt contains no plaintext or key material
-- [ ] Shield key/approval, Worker I/O, and domain-owner pointer compare-and-swap authorities are proven separately
+- [ ] If external object offload is implemented, local and encrypted reference variants cannot be confused
+- [ ] If external object offload is implemented, the backend receives ciphertext only and the reference contains no plaintext or key material
+- [ ] If external object offload is implemented, Shield key authority, Worker I/O, and domain pointer authority are proven separately
 - [ ] PATH L proof (if Worker) without Temporal
 - [ ] PATH T proof (if schedules/HA claimed) with Temporal
 - [ ] Same error codes and event types both sides
@@ -238,7 +226,6 @@ Before claiming local/prod support:
 
 ## 9. One-line summary
 
-**One contract, many placements: local and production may swap storage, Worker
-engine, key backend/profile, and object-store adapter—never the public API,
-typed trust boundary, ciphertext-only external-write rule, signed protection
-evidence, or silent-success semantics.**
+Local and production use the same public contracts where both runtime adapters
+exist. Backend differences remain configuration-owned. Unsupported adapters and
+the design-only external object flow are not current capabilities.

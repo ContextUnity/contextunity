@@ -77,7 +77,7 @@ SECRET_PATTERNS = [
 
 
 class TestNoDirectOsGetenv:
-    """Ensure services use config objects instead of direct os.getenv."""
+    """Ensure services read environment settings through config objects."""
 
     @pytest.fixture
     def violations(self) -> list[tuple[str, int, str]]:

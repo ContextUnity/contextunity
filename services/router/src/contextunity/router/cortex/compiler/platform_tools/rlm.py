@@ -4,7 +4,7 @@ Registers `router_rlm_process` wrapping model_registry.create_llm("rlm/...")
 for massive-context tasks (50k+ items). Zero domain imports.
 
 The RLM (Recursive Language Model) wrapper creates a Python REPL environment
-where large datasets are passed as variables rather than prompt text, enabling
+where large datasets are passed as Python variables, enabling
 context sizes that would exceed any model's token window.
 
 Architecture:

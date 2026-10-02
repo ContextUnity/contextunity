@@ -1,6 +1,7 @@
 format: forge-code-map-policy/v1
 repository_id: contextunity
 adapter_version: 1
+DEBUG: true
 source_policy_version: 1
 permission_pattern: "^[a-z][a-z0-9_-]*:[a-z*][a-z0-9_*-]*$"
 doc_roots:
@@ -52,6 +53,8 @@ eligible_suffixes:
 excluded_directory_names:
   - .venv
   - __pycache__
+  - _build
+  - contextunity-llm-context
   - coverage
   - dist
   - node_modules

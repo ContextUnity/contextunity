@@ -219,9 +219,8 @@ def wire_payload_from_proto_unit(unit: contextunit_pb2.ContextUnit) -> ContextUn
 def copy_wire_payload(payload: Mapping[str, object]) -> ContextUnitPayload:
     """Return a shallow copy of a unary RPC wire payload.
 
-    SDK clients use this to preserve the full server response (including
-    ``error`` / ``message`` envelope fields) instead of projecting through
-    getters that inject false defaults for missing keys.
+    SDK clients use this to preserve the full server response, including
+    ``error`` and ``message`` envelope fields.
     """
     return dict(payload)
 

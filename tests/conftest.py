@@ -22,7 +22,7 @@ def resolve_brain_test_dsn(pytestconfig: pytest.Config) -> str:
     """Resolve the dedicated live-test endpoint from the sole test configuration seam.
 
     ``POSTGRES_DSN`` is runtime configuration, not a test selector. A live
-    gate must fail instead of reporting skipped persistence coverage when the
+    gate must fail when persistence coverage is unavailable and the
     dedicated endpoint is absent.
     """
     try:

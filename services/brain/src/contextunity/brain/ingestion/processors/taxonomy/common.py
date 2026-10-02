@@ -1,4 +1,4 @@
-"""Module providing Module docstring is missing capabilities."""
+"""Stable hashing and text cleanup for taxonomy sample selection."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ _PAGE_MARKER_PATTERNS: tuple[tuple[str, int], ...] = (
 
 @dataclass(frozen=True)
 class TaxonomySample:
-    """Represent and manage Taxonomy Sample logic within the system."""
+    """Clean sample text with source type and document identity."""
 
     text: str
     source_type: str
@@ -30,26 +30,26 @@ class TaxonomySample:
 
 
 def stable_hash_u64(s: str) -> int:
-    """Deterministic hash used for sampling (order-independent).
+    """Derive a stable unsigned 64-bit sampling key from text.
 
     Args:
-        s (str): The s parameter.
+        s: Text to hash as UTF-8.
 
     Returns:
-        int: The resulting integer value.
+        Integer from the first eight SHA-256 digest bytes.
     """
     h = hashlib.sha256(s.encode("utf-8")).digest()
     return int.from_bytes(h[:8], "big", signed=False)
 
 
 def clean_for_taxonomy_sample(text: str) -> str:
-    """Deterministic cleaning for taxonomy extraction.
+    """Remove page markers and Markdown before taxonomy sampling.
 
     Args:
-        text (str): The text parameter.
+        text: Source text to normalize.
 
     Returns:
-        str: The resulting string value.
+        Cleaned text with collapsed whitespace.
     """
     s = normalize_ambiguous_unicode(text or "")
     for pat, flags in _PAGE_MARKER_PATTERNS:
@@ -60,13 +60,16 @@ def clean_for_taxonomy_sample(text: str) -> str:
 
 
 def windowed_snippets(text: str, *, window_chars: int, max_windows: int) -> list[str]:
-    """Deterministically sample multiple windows from long content.
+    """Sample evenly spaced windows, deduplicating their 200-character prefixes.
 
     Args:
-        text (str): The text parameter.
+        text: Source text to sample after stripping outer whitespace.
+        window_chars: Maximum characters per window; nonpositive values return
+            the whole nonempty text as one result.
+        max_windows: Requested window count, clamped to at least one.
 
     Returns:
-        list[str]: A list of list[str].
+        Nonempty windows in source order.
     """
     s = (text or "").strip()
     if not s:

@@ -1,3 +1,8 @@
+---
+title: "ContextRouter architecture"
+doc_type: architecture
+---
+
 # ContextRouter architecture
 
 ContextRouter compiles validated manifests into tenant-scoped LangGraph
@@ -12,7 +17,7 @@ is under `services/router/src/contextunity/router/`.
 | manifest compiler | `cortex/compiler/` | validation, topology, node construction, prompt/config resolution |
 | graph runtime | `cortex/services/`, `cortex/dispatcher.py` | graph invocation, checkpoints, dispatch |
 | security/shadowing | `cortex/shadower/masking/`, `cortex/secure_node.py` | masking, scope attenuation, secure node boundary |
-| platform tools | `cortex/compiler/platform_tools/` | typed Brain, Worker, Shield, RAG, SQL, content and utility adapters |
+| platform tools | `cortex/compiler/platform_tools/` and `PlatformToolRegistry` | typed Brain, Worker, Shield, RAG, SQL, content and utility adapters |
 | model registry | `modules/models/registry/` | provider/model resolution and fallback policy |
 | conductor | `conductor/` | catalog, evidence, quality, selection, federated routing |
 | Engram consolidation | `cortex/consolidation/` | bounded source prompt, model call, Brain-owned operation receipt |
@@ -29,7 +34,7 @@ graphs should prefer templates; inline graphs remain an implemented contract.
    graph-source rules.
 2. Resolve prompts, model/tool configuration, topology, memory/trace settings,
    and runtime endpoints.
-3. Construct nodes through the compiler and platform registry.
+3. Construct nodes through the compiler and `PlatformToolRegistry`.
 4. Execute through the secure graph boundary with tenant/token context.
 5. Emit stream events/traces and persist configured checkpoints/memory through
    their service adapters.
@@ -45,9 +50,8 @@ The three secured DAG readers `brain_search`, `brain_memory_read`, and
 query before Brain I/O. Optional C0 controls under `memory.brain_reads` are
 independent and default off: pure depth degradation, exact in-flight coalescing,
 and a fair global/per-tenant bulkhead. Coalescing has independent global and
-per-tenant in-flight limits and retains no completed process cache because Brain
-does not expose a datastore consistency version; the
-existing graph-local caches remain run-scoped and authority-keyed when enabled.
+per-tenant in-flight limits. Coalescing tracks active requests; the existing
+graph-local caches remain run-scoped and authority-keyed when enabled.
 Only the coalesced owner consumes a bulkhead slot. Queueing and SDK execution use
 one monotonic deadline, and native task cancellation removes a waiter while
 preserving a shared owner until its last waiter leaves.
@@ -118,6 +122,11 @@ and fail-fast tests for missing credentials or unsupported capabilities.
 
 ## Security and observability
 
+> [!IMPORTANT]
+> Invariant: Router derives tenant and authorization from verified token
+> context; payload tenant hints cannot widen authority, and trace evidence does
+> not expose secrets or raw sensitive payloads.
+
 Every request derives tenant and authorization from the verified token/context;
 payload tenant hints cannot widen it. Masking/encryption and pass-by-reference
 middleware guard sensitive payload seams. Traces must preserve execution
@@ -130,6 +139,5 @@ contextrouter serve
 uv run pytest services/router/tests
 ```
 
-Manifest and API detail are documented in the current manifest reference,
-protobuf contracts, and live source. Roadmap claims belong to
-`../planner/`, not this page.
+Manifest and API detail are documented in the protobuf contracts and live
+source. Track future work in the current work record.

@@ -1,3 +1,8 @@
+---
+title: "Naming Lint Sample"
+doc_type: contract
+---
+
 # Naming Lint Sample
 
 This serves as a golden sample for future AST/linting rules to enforce canonical terminology.

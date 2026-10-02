@@ -10,7 +10,7 @@ def _extension_statements() -> list[str]:
 
     These are separated from table DDL because they may require
     elevated privileges. If they fail, ensure_schema logs a clear
-    message instead of aborting all table creation.
+    message and allows table creation to continue.
     """
     return [
         "CREATE EXTENSION IF NOT EXISTS vector;",

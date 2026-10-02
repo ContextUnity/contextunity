@@ -233,7 +233,7 @@ async def test_worker_failure_updates_only_that_worker_synapse(
 
 @pytest.mark.asyncio
 async def test_infra_fault_update_records_event_q_unchanged(brain_grpc_addr: str, memory_token: ContextToken) -> None:
-    """infra_fault records evidence but does not automatically degrade Q."""
+    """infra_fault records evidence and preserves the current Q-value."""
     async with _brain(brain_grpc_addr, memory_token, "tenant-a") as client:
         recorded = await client.record_synapse(agent_id="agent-1", action_type="x", node_role="worker", q_action=0.5)
         updated = await client.update_synapse_q(

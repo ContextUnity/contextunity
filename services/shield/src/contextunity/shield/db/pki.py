@@ -1,4 +1,4 @@
-"""Module providing Module docstring is missing capabilities."""
+"""Persist project signing keys, admin credentials, and lifecycle metadata."""
 
 from __future__ import annotations
 
@@ -23,13 +23,13 @@ _PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,62}$")
 
 
 def _validate_project_id(project_id: str) -> None:
-    """Ensure project_id is lowercase alphanumeric + hyphens only.
+    """Require a lowercase project identifier with digits, underscores, or hyphens.
 
     Args:
-        project_id (str): The identifier of the project.
+        project_id: Identifier to validate against ``_PROJECT_ID_RE``.
 
     Raises:
-        ValueError: If parameter values are invalid.
+        ShieldValidationError: If the identifier has an invalid character or length.
     """
     if not _PROJECT_ID_RE.match(project_id):
         raise ShieldValidationError(f"Invalid project_id '{project_id}': must match [a-z0-9][a-z0-9_-]{{0,62}}")
@@ -45,16 +45,19 @@ class ShieldDBPKIMixin(ShieldDBCore):
         hmac_secret: str | None = None,
         permissions: list[str] | None = None,
     ) -> ProjectKeyRecord:
-        """Generate Ed25519 keypair for a project and store it.
+        """Create project signing keys, default policy, and an admin credential.
 
         Args:
-            project_id (str): The identifier of the project.
+            project_id: Validated project identifier.
+            hmac_secret: Optional secret encrypted and stored in the key record.
+            permissions: Initial policy permission allowlist.
 
         Returns:
-            ProjectKeyRecord: An instance of ProjectKeyRecord.
+            New public key metadata and the one-time admin token.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ShieldValidationError: If the project identifier is invalid.
+            ShieldPKIError: If the project already exists.
         """
         _validate_project_id(project_id)
         conn = self._conn()
@@ -130,7 +133,8 @@ class ShieldDBPKIMixin(ShieldDBCore):
             project_id (str): The identifier of the project.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` if the project existed and its keys and policy were deleted;
+            ``False`` if no project existed.
         """
         conn = self._conn()
         if fetch_one(conn, "SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)) is None:
@@ -146,13 +150,13 @@ class ShieldDBPKIMixin(ShieldDBCore):
         return True
 
     def get_public_key(self, project_id: str) -> tuple[str, str, str] | None:
-        """Get public key for a project. Returns (public_key_b64, algorithm, kid).
+        """Read a project's public verification key metadata.
 
         Args:
             project_id (str): The identifier of the project.
 
         Returns:
-            tuple[str, str, str] | None: An instance of tuple[str, str, str] | None.
+            ``(public_key_b64, algorithm, kid)``, or ``None`` for an unknown project.
         """
         conn = self._conn()
         row = fetch_one(
@@ -176,7 +180,7 @@ class ShieldDBPKIMixin(ShieldDBCore):
             project_id (str): The identifier of the project.
 
         Returns:
-            Ed25519PrivateKey | None: An instance of Ed25519PrivateKey | None.
+            Decrypted Ed25519 signing key, or ``None`` for an unknown project.
         """
         conn = self._conn()
         row = fetch_one(
@@ -191,16 +195,16 @@ class ShieldDBPKIMixin(ShieldDBCore):
         return self._decrypt_key(sql_bytes(row, "private_key_encrypted"))
 
     def rotate_key(self, project_id: str) -> ProjectKeyRecord:
-        """Rotate Ed25519 keypair for a project.
+        """Replace a project's Ed25519 keypair and increment its key version.
 
         Args:
             project_id (str): The identifier of the project.
 
         Returns:
-            ProjectKeyRecord: An instance of ProjectKeyRecord.
+            Public metadata for the new key version, without private key material.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ShieldNotFoundError: If the project does not exist.
         """
         conn = self._conn()
         row = fetch_one(
@@ -247,17 +251,18 @@ class ShieldDBPKIMixin(ShieldDBCore):
         )
 
     def reset_hmac(self, project_id: str, hmac_secret: str | None = None) -> str:
-        """Reset HMAC secret for a project.
+        """Replace a project's HMAC secret and return its plaintext value.
 
         Args:
             project_id (str): The identifier of the project.
-            hmac_secret (str | None): The hmac secret parameter.
+            hmac_secret: Replacement secret; a fresh URL-safe secret is generated
+                when this value is absent or empty.
 
         Returns:
-            str: The resulting string value.
+            Replacement secret stored encrypted when a master key is configured.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ShieldNotFoundError: If the project does not exist.
         """
         conn = self._conn()
         if fetch_one(conn, "SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)) is None:
@@ -280,16 +285,17 @@ class ShieldDBPKIMixin(ShieldDBCore):
         return secret
 
     def set_admin_token(self, project_id: str) -> str:
-        """Generate, assign, and return a new admin token for a project.
+        """Replace a project's admin token and store only its hash.
 
         Args:
             project_id (str): The identifier of the project.
 
         Returns:
-            str: The resulting string value.
+            New plaintext admin token for the caller to retain.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ShieldValidationError: If the project identifier is malformed.
+            ShieldNotFoundError: If the project does not exist.
         """
         _validate_project_id(project_id)
         conn = self._conn()
@@ -320,7 +326,8 @@ class ShieldDBPKIMixin(ShieldDBCore):
             project_id (str): The identifier of the project.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            ``True`` if the project exists and its admin token hash was cleared;
+            ``False`` if the project does not exist.
         """
         conn = self._conn()
         if fetch_one(conn, "SELECT 1 FROM project_keys WHERE project_id = ?", (project_id,)) is None:
@@ -335,10 +342,11 @@ class ShieldDBPKIMixin(ShieldDBCore):
         return True
 
     def list_projects(self) -> list[ProjectKeyRecord]:
-        """List all registered projects.
+        """List projects with public key and rotation metadata only.
 
         Returns:
-            list[ProjectKeyRecord]: A list of list[ProjectKeyRecord].
+            Project records ordered by project identifier; no private keys,
+            HMAC secrets, or admin tokens are selected.
         """
         conn = self._conn()
         rows = fetch_all(

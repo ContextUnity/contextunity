@@ -2,13 +2,10 @@
   "packages": [
     "npm:pi-mcp-adapter",
     "../../plugins/pi-review-agents",
-    "../../planner/.agents/plugins/mempalace",
     "../../plugins/pi-contextunity-extra"
   ],
   "skills": [
     "../../.agents/skills",
-    "../../planner/.agents/plugins/mempalace/skills",
-    "../../planner/.agents/skills",
     "../.agents/skills"
   ]
 }

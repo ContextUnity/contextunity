@@ -37,10 +37,10 @@ def mint_shield():
 
 @app.command("validate")
 def validate_manifest(manifest_path: str):
-    """Validate a contextunity.project.yaml File against the core Pydantic schemas.
+    """Run the manifest validation command and exit with its status.
 
     Args:
-        manifest_path (str): The manifest path parameter.
+        manifest_path: YAML manifest file to validate.
     """
     # validate.main takes sys.argv, so we'll just mock it
     sys.argv = ["contextcore validate", manifest_path]
@@ -48,10 +48,10 @@ def validate_manifest(manifest_path: str):
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Entry point for the contextunity-core CLI application.
+    """Invoke the Core command group with optional replacement arguments.
 
     Args:
-        argv (list[str] | None): The argv parameter.
+        argv: Arguments after the executable name; ``None`` keeps ``sys.argv``.
     """
     if argv is not None:
         sys.argv = [sys.argv[0]] + argv

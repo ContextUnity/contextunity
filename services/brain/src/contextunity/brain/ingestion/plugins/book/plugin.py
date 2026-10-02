@@ -126,6 +126,8 @@ def clean_book_content(text: str, *, keep_page_markers: bool = False) -> str:
 
     Args:
         text: Raw book content text
+        keep_page_markers: Preserve converter page markers while removing
+            other PDF artifacts and formatting noise.
 
     Returns:
         Cleaned text with artifacts removed
@@ -164,38 +166,32 @@ def clean_book_content(text: str, *, keep_page_markers: bool = False) -> str:
 
 @register_plugin("book")
 class BookPlugin(IngestionPlugin):
-    """Plugin for processing PDF books using PyMuPDF TOC extraction for accurate chapter detection.
+    """Load and chunk PDF books using this plugin's extraction methods.
 
-    Uses PyMuPDF's built-in table of contents (TOC) extraction to identify chapters,
-    then converts PDF content to markdown with pymupdf4llm. Falls back to markdown
-    header parsing if TOC is not available.
-
-    Note: Core processing logic has been refactored into components in book/ directory:
-    - PDFExtractor: PDF parsing and TOC extraction
-    - ContentNormalizer: Text cleaning and normalization
-    - BookAnalyzer: Content analysis and chunking
-    - BookTransformer: Main orchestration
+    Table-of-contents extraction uses PyMuPDF. When no usable table of contents
+    is available, the fallback converts the PDF with pymupdf4llm and parses
+    Markdown headings.
     """
 
     @property
     @override
     def source_type(self) -> str:
-        """Source type.
+        """Return the book source type.
 
         Returns:
-            str: The resulting string value.
+            str: Always ``book``.
         """
         return "book"
 
     @override
     def load(self, assets_path: str) -> list[RawData]:
-        """Load PDF files using PyMuPDF TOC for chapter extraction and pymupdf4llm for content.
+        """Load PDF files with chapter metadata and extracted text.
 
         Args:
-            assets_path (str): The assets path parameter.
+            assets_path (str): Directory containing PDF files.
 
         Returns:
-            list[RawData]: A list of list[RawData].
+            list[RawData]: Successfully loaded PDF source records.
         """
         source_dir = Path(assets_path)
         if not source_dir.exists():
@@ -451,9 +447,12 @@ class BookPlugin(IngestionPlugin):
 
         Args:
             doc: The narrowed PDF document interface.
+            start_page: First page to read, using one-based numbering.
+            end_page: Exclusive one-based end boundary; None reads to the end.
 
         Returns:
-            str: The resulting string value.
+            Text extracted from the selected pages, or empty text if the
+            document has no pages.
         """
         page_count = getattr(doc, "page_count", 0) or 0
         if page_count <= 0:
@@ -502,13 +501,13 @@ class BookPlugin(IngestionPlugin):
         return content
 
     def _extract_text_basic(self, pdf_path: str) -> str:
-        """extract text basic.
+        """Extract page-marked PDF text with the basic PyMuPDF adapter.
 
         Args:
-            pdf_path (str): The pdf path parameter.
+            pdf_path (str): PDF file to read.
 
         Returns:
-            str: The resulting string value.
+            str: Extracted text, or empty when unavailable or unreadable.
         """
         if not fitz_is_available():
             return ""
@@ -523,17 +522,17 @@ class BookPlugin(IngestionPlugin):
             return ""
 
     def _extract_chapters_from_markdown(self, pdf_path: str, _book_title: str) -> list[JsonDict]:
-        """Fallback: Extract chapters from markdown headers (original method).
+        """Extract chapter records from converted Markdown headings.
 
         Args:
-            pdf_path (str): The pdf path parameter.
-            book_title (str): The book title parameter.
+            pdf_path: PDF file converted to Markdown for heading extraction.
+            _book_title: Book title supplied by the caller.
 
         Returns:
-            list[JsonDict]: A list of list[JsonDict].
+            Chapter records derived from headings.
 
         Raises:
-            RuntimeError: If a validation error occurs.
+            ConfigurationError: If the Markdown converter is unavailable.
         """
         try:
             markdown_content = pymupdf4llm_to_markdown(
@@ -655,7 +654,7 @@ class BookPlugin(IngestionPlugin):
 
     @staticmethod
     def _is_sentence_like(text: str) -> bool:
-        """Check if text looks like a sentence fragment rather than a chapter title.
+        """Apply the sentence-fragment heuristic to a converted PDF header.
 
         Filters out false positives where PDF conversion creates markdown headers
         from regular sentences or sentence fragments.
@@ -664,7 +663,7 @@ class BookPlugin(IngestionPlugin):
             text: Header text to check
 
         Returns:
-            True if text appears to be a sentence fragment, False if it's a valid title
+            Whether the header matches the sentence-fragment heuristic.
         """
         if not text or len(text) < 10:
             return True
@@ -702,17 +701,20 @@ class BookPlugin(IngestionPlugin):
         """Transform book data by chunking within chapters (by paragraphs, avoid mid-sentence breaks).
 
         Args:
-            data (list[RawData]): The raw data dictionary or object.
-            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): The enrichment func parameter.
-            taxonomy_path (Path | None): The taxonomy path parameter.
-            config (IngestionConfig | None): The configuration settings dict or object.
-            core_cfg (BrainConfig | None): The core cfg parameter.
+            data (list[RawData]): Loaded books with chapter metadata.
+            enrichment_func (Callable[[str], TaxonomyEnrichmentResult]): Callback accepted by the common plugin interface.
+            taxonomy_path (Path | None): Required taxonomy file for keyword matching.
+            config (IngestionConfig | None): Chunking and topic extraction settings.
+            core_cfg (BrainConfig | None): Brain settings needed when topic extraction runs.
+            kwargs: Extra options supplied through the common plugin interface.
 
         Returns:
-            list[ShadowRecord]: A list of list[ShadowRecord].
+            list[ShadowRecord]: Records built from chapter text chunks.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            BrainValidationError: If no taxonomy path is supplied.
+            ConfigurationError: If model topic extraction is enabled without
+                Brain configuration.
         """
         _ = enrichment_func, kwargs
         # Load taxonomy for keyword extraction
@@ -913,14 +915,18 @@ class BookPlugin(IngestionPlugin):
         """Batch LLM processing to identify topic and category for each chunk.
 
         Args:
-            chunks (list[JsonDict]): The chunks parameter.
-            taxonomy_categories (list[str] | None): The taxonomy categories parameter.
+            chunks (list[JsonDict]): Chapter chunks to include in the model prompt.
+            taxonomy_categories (list[str] | None): Optional taxonomy prompt choices.
+            core_cfg: Brain configuration for taxonomy model selection; an
+                empty chunk list returns before this is required.
 
         Returns:
-            dict[int, dict[str, str]]: A dictionary containing the results.
+            dict[int, dict[str, str]]: Parsed topic and category by chunk index,
+                or an empty mapping when model analysis fails.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ConfigurationError: If nonempty chunks require a model and no
+                Brain configuration is supplied.
         """
         if not chunks:
             return {}
@@ -1001,11 +1007,11 @@ class BookPlugin(IngestionPlugin):
         """Extract matching taxonomy terms from content.
 
         Args:
-            content (str): The content parameter.
-            taxonomy (JsonDict | None): The taxonomy parameter.
+            content (str): Chunk text to scan, case insensitively.
+            taxonomy (JsonDict | None): Mapping containing ``all_keywords``.
 
         Returns:
-            list[str]: A list of list[str].
+            list[str]: Up to ten matching keywords ordered by frequency.
         """
         if not taxonomy:
             return []

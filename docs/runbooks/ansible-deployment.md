@@ -1,3 +1,8 @@
+---
+title: "Ansible deployment runbook"
+doc_type: guide
+---
+
 # Ansible deployment runbook
 
 The current automation is under `infrastructure/ansible/`. Inventory hostnames,

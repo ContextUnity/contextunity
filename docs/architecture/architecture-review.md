@@ -1,3 +1,8 @@
+---
+title: "Architecture Review"
+doc_type: architecture
+---
+
 # Architecture Review
 
 Use this review for control-plane, persistence, async lifecycle, shared
@@ -18,6 +23,8 @@ plan; it does not select new architecture.
    predicate across every writer, then prove committed readback and cleanup.
 
 ## Structural Refactors
+
+### Preserve behavior and public surface
 
 When splitting an existing Python module, preserve bodies, signatures,
 decorators, docstrings, constants, comments, exceptions, and public imports.

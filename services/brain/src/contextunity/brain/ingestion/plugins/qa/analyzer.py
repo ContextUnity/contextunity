@@ -14,24 +14,24 @@ logger = get_contextunit_logger(__name__)
 
 
 class QuestionAnalyzer:
-    """Handles question extraction, validation, and analysis."""
+    """Validate question/answer text and derive pairs from conversation chunks."""
 
     def __init__(self, core_cfg: BrainConfig) -> None:
-        """Initialize a new instance of QuestionAnalyzer.
+        """Store the Brain configuration used for model requests.
 
         Args:
-            core_cfg (BrainConfig): The core cfg parameter.
+            core_cfg (BrainConfig): Brain model and ingestion settings.
         """
         self.core_cfg: BrainConfig = core_cfg
 
     def _validate_question_with_llm(self, question_text: str) -> bool:
-        """Use LLM to validate if text is a proper question.
+        """Check a model response for yes/true, falling back to word heuristics.
 
         Args:
-            question_text (str): The question text parameter.
+            question_text (str): Candidate question to validate.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            bool: Whether the response is affirmative or the fallback matches.
         """
         try:
             # Import here to avoid circular imports
@@ -56,13 +56,13 @@ class QuestionAnalyzer:
             return self._is_question_like(question_text)
 
     def _is_question_like(self, text: str) -> bool:
-        """Simple heuristic to check if text looks like a question.
+        """Accept a question mark or a recognized first question word.
 
         Args:
-            text (str): The text parameter.
+            text (str): Candidate text, with surrounding whitespace ignored.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            bool: Whether the text looks like a question.
         """
         text = text.strip()
         if not text:
@@ -98,14 +98,14 @@ class QuestionAnalyzer:
         return first_word in question_words
 
     def _validate_answer_with_llm(self, question_text: str, answer_text: str) -> bool:
-        """Use LLM to validate if answer is valuable for the question.
+        """Check a model response for yes/true, keeping the answer on error.
 
         Args:
-            question_text (str): The question text parameter.
-            answer_text (str): The answer text parameter.
+            question_text (str): Question used as the validation topic.
+            answer_text (str): Candidate answer.
 
         Returns:
-            bool: True if the operation was successful, False otherwise.
+            bool: Whether the answer is accepted; model failures return true.
         """
         try:
             # Import here to avoid circular imports
@@ -130,13 +130,16 @@ class QuestionAnalyzer:
             return True
 
     def analyze_segments_batch(self, chunks: list[JsonDict]) -> dict[int, dict[str, str]]:
-        """Analyze conversation segments in batch using LLM.
+        """Send segment text to the model and derive pairs from input chunks.
+
+        After a successful model call, split each chunk at 100 characters.
+        On model failure, split at the first period or after 50 characters.
 
         Args:
-            chunks (list[JsonDict]): The chunks parameter.
+            chunks (list[JsonDict]): Conversation chunks with optional ``text``.
 
         Returns:
-            dict[int, dict[str, str]]: A dictionary containing the results.
+            dict[int, dict[str, str]]: Question and answer text keyed by chunk index.
         """
         try:
             # Import here to avoid circular imports
@@ -168,14 +171,14 @@ class QuestionAnalyzer:
     def _parse_batch_analysis(
         self, _response: object, chunks: list[JsonDict]
     ) -> dict[int, dict[str, str]]:
-        """Parse batch analysis response.
+        """Split each input chunk into a 100-character prefix and remainder.
 
         Args:
-            _response (object): The response payload containing results.
-            chunks (list[JsonDict]): The chunks parameter.
+            _response (object): Model response passed by the caller.
+            chunks (list[JsonDict]): Input chunks with optional ``text``.
 
         Returns:
-            dict[int, dict[str, str]]: A dictionary containing the results.
+            dict[int, dict[str, str]]: Prefix and remainder keyed by chunk index.
         """
         results: dict[int, dict[str, str]] = {}
 
@@ -190,13 +193,13 @@ class QuestionAnalyzer:
         return results
 
     def _fallback_analysis(self, chunks: list[JsonDict]) -> dict[int, dict[str, str]]:
-        """Fallback analysis when LLM fails.
+        """Split each chunk at its first period or after 50 characters.
 
         Args:
-            chunks (list[JsonDict]): The chunks parameter.
+            chunks (list[JsonDict]): Input chunks with optional ``text``.
 
         Returns:
-            dict[int, dict[str, str]]: A dictionary containing the results.
+            dict[int, dict[str, str]]: Heuristic question and answer pairs.
         """
         results: dict[int, dict[str, str]] = {}
 

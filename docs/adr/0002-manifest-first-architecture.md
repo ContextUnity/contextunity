@@ -1,8 +1,13 @@
+---
+title: "ADR-0002: Manifest-First Architecture"
+doc_type: adr
+---
+
 # ADR-0002: Manifest-First Architecture
 
 ## Status
 
-Accepted; configuration-authority model clarified 2026-07-14.
+Accepted.
 
 ## Context
 
@@ -13,11 +18,8 @@ declarative way to define how projects connect to the platform without making
 a tenant-controlled file authoritative for deployment security or service
 operation.
 
-Earlier documentation used `L0`–`L3` for configuration precedence while the
-same names already denoted the canonical data/type boundaries from raw bytes to
-domain models. It also described a project manifest's "L2 capabilities", which
-could mean either a graph-level setting or an L2 JSON tree. Configuration
-authority therefore needs its own vocabulary and explicit resolution rules.
+Configuration authority needs distinct vocabulary and explicit resolution
+rules because the data/type boundaries describe a different concern.
 
 ## Decision
 
@@ -26,8 +28,7 @@ project's capabilities, graphs, tools, typed configuration, policy bindings,
 and requested tenant bindings enter the platform through
 `contextunity.project.yaml` and its compiler.
 
-Manifest-first does not mean manifest-only. The effective runtime
-configuration is resolved from four distinct scopes:
+The effective runtime configuration resolves four distinct scopes:
 
 | Layer | Authority | Canonical inputs | Scope |
 |-------|-----------|------------------|-------|
@@ -83,8 +84,8 @@ The effective tenant set is an `intersection` with the authenticated project
 identity, operator assignment, Shield policy and token/session capabilities
 applicable to the execution path. A manifest cannot self-authorize a tenant,
 expand a token, or override a Shield/operator denial. Registration and
-execution must reject a requested tenant that lacks grant evidence rather than
-treating the manifest as that evidence.
+execution must reject a requested tenant that lacks grant evidence. The
+manifest supplies configuration; token and operator grants supply authority.
 
 ### Typed config and the opaque runtime bag
 
@@ -111,10 +112,8 @@ feature. Each accepted field requires:
 5. gate-off, reject, missing-evidence, and precedence tests, including relevant
    security boundaries.
 
-Dead config keys, schema-only placeholders, and compatibility wrappers that
-avoid the real caller are forbidden. The living path/status inventory is part
-of the [Manifest v1alpha8 active plan](../../../planner/plans/active/H-platform-manifest-v1alpha8-config-shape.md#manifest-path-inventory);
-this ADR remains the authority for ownership and resolution semantics.
+Dead config keys and schema-only placeholders that avoid the real caller are
+forbidden. This ADR defines runtime ownership and resolution semantics.
 
 ## Alternatives considered
 

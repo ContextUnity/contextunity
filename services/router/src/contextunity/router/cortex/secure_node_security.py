@@ -232,6 +232,15 @@ def build_security_helpers(
                 if scope not in required_scopes:
                     required_scopes.append(scope)
 
+        from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
+            get_active_router_censor,
+        )
+
+        if get_active_router_censor() is not None:
+            for scope in ("memory:read", "trace:read"):
+                if scope not in required_scopes:
+                    required_scopes.append(scope)
+
         required_scopes.extend(dynamic_tool_scopes)
         # Grant bare tool scope — SecureTool._enforce_permission expects tool:{name}
         for scope in dynamic_tool_scopes:

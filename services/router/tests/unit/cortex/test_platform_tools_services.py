@@ -17,6 +17,7 @@ _BINDINGS_BY_CATEGORY: dict[str, dict[str, tuple[tuple[str, ...], str] | None]] 
         "router_plan_content": (("router:execute",), "router"),
         "router_match_semantic": (("router:execute",), "router"),
     },
+    "decision": {"jev_classify": (("router:execute",), "jev")},
     "rlm": {"router_rlm_process": (("router:execute",), "router")},
     "language": {"language_tool": (("router:execute",), "language")},
     "brain": {
@@ -80,7 +81,7 @@ def test_all_bindings_registered(monkeypatch: pytest.MonkeyPatch) -> None:
             assert bindings.isdisjoint(other_bindings)
     for _, bindings in category_bindings:
         expected_universe.update(bindings)
-    assert len(expected_universe) == 40
+    assert len(expected_universe) == 41
 
     fresh_registry = PlatformToolRegistry()
     register_all_platform_tools(fresh_registry)

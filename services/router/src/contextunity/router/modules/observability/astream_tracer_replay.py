@@ -23,9 +23,8 @@ logger = get_contextunit_logger(__name__)
 def _as_uuid(value: object) -> UUID | None:
     """Coerce *value* to ``UUID``; return ``None`` for empty / non-coercible input.
 
-    A missing or empty ``run_id`` on a replayed event must not abort the
-    surrounding production loop — the event is skipped and the caller logs
-    the gap rather than crashing the stream with ``ValueError``.
+    A missing or empty replay ``run_id`` returns ``None``. The caller skips the
+    event and logs the gap.
     """
     if isinstance(value, UUID):
         return value

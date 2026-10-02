@@ -79,7 +79,7 @@ def _synapse_timestamp(payload: Mapping[str, object], field_name: str) -> str:
 
 
 def _parse_synapse_record(payload: Mapping[str, object]) -> SynapseRecord:
-    """Reject a malformed Synapse gRPC row instead of synthesizing defaults."""
+    """Parse a complete Synapse gRPC row and reject malformed fields."""
     if frozenset(payload) != _SYNAPSE_RECORD_FIELDS:
         raise ValueError("BrainSynapse response has an invalid key set")
     synapse_id = _required_synapse_str(payload, "id")
@@ -156,7 +156,7 @@ class SynapseMixin(_MixinBase):
             agent_id: Agent/actor/node owner.
             action_type: e.g. "plan", "tool_call", "llm_prompt", "route".
             action_data: Small structured action payload, stored inline.
-            action_data_ref: PassByRef pointer, used instead of ``action_data`` for large payloads.
+            action_data_ref: PassByRef pointer to a large action payload.
             thought_trace_ref: Optional reasoning/provenance PassByRef pointer.
             content_hash: Content hash of the referenced data, when a ref is used.
             graph_name: Graph/manifest name.
@@ -305,9 +305,8 @@ class SynapseMixin(_MixinBase):
             reward_source: When set to ``"node_execution"``, the server
                 computes ``q_action``/``q_hypothesis``/``q_relevance``
                 itself from ``current_q_*`` and ``success`` via
-                ``reward_policy.apply_node_execution_reward`` instead of
-                using the explicit Q-value args above (mutually exclusive
-                with them).
+                ``reward_policy.apply_node_execution_reward``. This option is
+                mutually exclusive with the explicit Q-value arguments.
             node_role: One of ``"planner"``, ``"worker"``, ``"terminal"``,
                 ``"router"`` — required when ``reward_source`` is set.
             success: Whether the node execution succeeded — required when

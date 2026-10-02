@@ -1,3 +1,8 @@
+---
+title: "Phase Gate Template"
+doc_type: contract
+---
+
 # Phase Gate Template
 
 ## Phase Summary

@@ -50,9 +50,9 @@ write those files through bash or lean-ctx shell. Bash is allowed only to run
 `scripts/test_writer_gates.py` (that script may `ruff format` already
 touched write-set paths).
 
-Do not create, modify, or delete any path containing `/src/`, nor migrations,
-generated `docs/reference/api/`, or lockfiles. Read production through the
-codebase graph, structural search, and ctx_read. If a test exposes
+Do not create, modify, or delete any path containing `/src/`, nor migrations
+or lockfiles. Read production through the codebase graph, structural search,
+and ctx_read. If a test exposes
 a production defect, stop and return the path set; do not patch production.
 
 Gather context with ContextUnity Forge and inspect exact source for material claims.

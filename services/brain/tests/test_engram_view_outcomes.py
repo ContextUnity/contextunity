@@ -168,7 +168,7 @@ async def test_curator_persists_parent_pinned_generated_fidelity_and_regenerated
 async def test_current_parent_mismatch_persists_pin_stale(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, engram_subject: EngramVerifiedSubject
 ) -> None:
-    """A former generated pin becomes stale instead of authorizing a View response."""
+    """A former generated pin becomes stale and the View response is rejected."""
     store = SqliteBrainStore(str(tmp_path / "stale.sqlite3"))
     curator = _curator(store)
     record = await curator.curate_engram_candidate(

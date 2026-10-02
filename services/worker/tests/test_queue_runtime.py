@@ -416,7 +416,7 @@ async def test_local_batch_stops_without_retry_or_fail_mutation(
 async def test_dimension_mismatch_is_terminal_and_dlq_has_no_raw_content(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Configuration mismatch fails once rather than retrying provider work."""
+    """Configuration mismatch fails once and ends provider work."""
     import contextunity.worker.config as config
 
     monkeypatch.setattr(config, "get_config", lambda: _config(tmp_path))

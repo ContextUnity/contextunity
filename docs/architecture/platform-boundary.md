@@ -1,78 +1,43 @@
-# No Business Logic in Packages
+---
+title: "Shared Platform and Extension Boundaries"
+doc_type: architecture
+---
 
-This document defines the absolute architectural boundary between generic ContextUnity platform packages and project-level domain logic.
+# Shared Platform and Extension Boundaries
 
-## The Rule: NEVER put business-specific values in package code
+The repository separates shared platform contracts, service-owned runtime
+behavior, and optional domain extensions.
 
-All packages under `packages/` and core services under `services/` (such as `contextrouter`, `contextbrain`, `contextworker`, etc.) must remain completely generic.
+## Package ownership
 
-### What is Business Logic?
-- **Project names** (for example, a customer or deployment name)
-- **Tenant names** (for example, `tenant-a`)
-- **Domain-specific defaults** (Ukrainian product types, specific categories)
-- **Customer data** (API keys, URLs, endpoints)
-- **Locale-specific strings** (prompt examples in specific languages)
+Shared libraries live under `packages/`, service implementations under
+`services/`, and domain extensions under `extensions/`. Commerce and RAG
+provide domain-specific behavior as extensions; Spatial is present as a
+scaffold. Their models and defaults do not become shared Core contracts.
 
-### Where Business Logic Belongs
-- **Environment variables** (`.env`, deployment config)
-- **Config files** (TOML, YAML in deployment, NOT in packages)
-- **Database** (taxonomy tables, knowledge base)
-- **External files** loaded at runtime (prompts/, ontology/)
-- **`projects/` folder** (project-specific code lives ONLY there)
+> [!IMPORTANT]
+> Invariant: Shared packages and services do not depend on optional extensions
+> to provide a platform capability. Extension-specific behavior stays behind
+> the owning extension boundary.
 
-## Project Names Rule
+## Configuration and tenant data
 
-❌ **FORBIDDEN** in core components:
-```python
-# In a platform Router graph
-prompt = "You are the assistant for Example Customer..."  # NO!
-tenant_id = "customer-a"  # NO!
-```
+Reusable platform code does not embed customer names, project tenant IDs,
+credentials, deployment URLs, customer prompts, or domain-specific catalog
+defaults. Runtime configuration enters through the owning typed configuration
+surface; tenant-owned data remains under the owning service's tenant checks.
 
-✅ **CORRECT**:
-```python
-# Use placeholders or config
-prompt = "You are the Showrunner for {agency_name}..."
-tenant_id = config.tenant_id  # From environment/config
+> [!IMPORTANT]
+> Invariant: A package default or caller-supplied business value cannot replace
+> configuration ownership or widen the verified tenant scope.
 
-# Project-specific values in the project/deployment repository
-AGENCY_NAME = "Example Customer"
-TENANT_ID = "customer-a"
-```
+## Change and verification boundary
 
-## Examples
+Keep optional extension imports out of shared packages and services. Keep
+domain-specific schemas, migrations, commands, and tests in their owning
+extension. Verify dependency direction and the public integration contract
+against current source and active tests; this document does not define an
+additional runtime hook.
 
-❌ **WRONG** (in package code):
-```python
-class GardenerConfig:
-    tenant_id: str = "customer-a"  # Business-specific!
-
-system_prompt = """
-product_type = Jacket, Trousers, Backpack  # Domain-specific examples!
-"""
-```
-
-✅ **CORRECT**:
-```python
-class GardenerConfig:
-    tenant_id: str = ""  # Must be set via config
-
-# Load prompts from external files
-prompt_path = config.paths.prompts / "ner_extraction.txt"
-system_prompt = prompt_path.read_text()
-
-# Load examples from taxonomy DB
-product_types = await db.query("SELECT name FROM taxonomy WHERE domain='product_type'")
-```
-
-## Repository boundary
-
-Project-specific code and deployment values live in the owning project or
-deployment repository/configuration, not in `packages/` or core `services/`.
-
-## Enforcement Checklist
-1. Config classes have NO business defaults (empty string, 0, None)
-2. Prompts use placeholders (`{agency_name}`) or load from files
-3. Examples loaded from taxonomy/DB
-4. Environment variables define deployment context
-5. **Grep check**: `grep -r "ProjectName" context*` should return nothing
+For package and import naming, see [Namespace and package rules](namespace-rules.md).
+For extension ownership, see [Extension boundaries](../policy/extensions_boundary.md).

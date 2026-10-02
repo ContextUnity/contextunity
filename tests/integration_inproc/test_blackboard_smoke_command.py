@@ -30,8 +30,7 @@ def brain_grpc_addr(tmp_path: Path, signed_local_token: str) -> Generator[str, N
     event loop, and ``CliRunner.invoke()`` calling into that
     ``asyncio.run()`` needs a loop of its own — nesting the two caused a
     silent hang during development (Python 3.13.12 `asyncio.run()` blocked
-    indefinitely rather than raising "cannot be called from a running event
-    loop"). A dedicated background thread with its own event loop sidesteps
+    indefinitely). A dedicated background thread with its own event loop sidesteps
     the conflict entirely: the CLI command's ``asyncio.run()`` gets a fresh
     loop in the *main* thread, and it talks to the server over a normal
     TCP/gRPC connection, same as it would talk to a real separate process.

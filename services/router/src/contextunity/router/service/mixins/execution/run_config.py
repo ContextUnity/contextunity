@@ -44,10 +44,8 @@ def resolve_recursion_limit(
     """Derive a runtime ``recursion_limit`` from the manifest's ``config.max_retries``.
 
     A cyclic graph declares ``config.max_retries`` as its retry budget. LangGraph
-    bounds cycles via ``recursion_limit`` (max super-steps) rather than a dedicated
-    retry counter, so the declared budget must be projected onto the runtime limit.
-    Without this, cyclic graphs run to LangGraph's default of 25 super-steps instead
-    of terminating after ``max_retries + 1`` passes through the graph.
+    bounds cycles via ``recursion_limit`` (max super-steps), so this function
+    projects the declared retry budget onto the runtime limit.
 
     The limit is ``(max_retries + 1) * node_count`` (plus a small buffer) so each
     node may execute up to ``max_retries + 1`` times. Returns ``None`` when no

@@ -1,3 +1,8 @@
+---
+title: "Type Checking"
+doc_type: contract
+---
+
 # Type Checking
 
 ContextUnity uses [basedpyright](https://docs.basedpyright.com/) for static type analysis across all packages and services.
@@ -16,11 +21,11 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run basedpyright packages/core/src --
 
 Single root [`pyrightconfig.json`](../../pyrightconfig.json) extends [`types/django/pyrightconfig.base.json`](../../types/django/pyrightconfig.base.json):
 
-- **Included**: `packages/{core,cli}/src`, `packages/core/tests`, all `services/*/src`, `services/shield/tests`, `services/worker/tests`, `extensions/{commerce,rag,spatial}/{src,tests}`, root `tests`
-- **Excluded**: protobuf stubs, migrations, owner suites not yet in the project (`packages/cli/tests`, Brain/Router/Forge tests)
+- **Included**: `packages/{core,cli}/{src,tests}`, service `src` and `tests` trees, Brain benchmarks, `extensions/{commerce,rag,spatial}/{src,tests}`, and root `tests`.
+- **Excluded**: generated protobuf stubs, migrations, compiled files, and the two Commerce catalogue model modules named in the root configuration.
 - **Mode**: `typeCheckingMode: strict` (inherited from the Django baseline) on every included path. **Python 3.13**. Do not set `typeCheckingMode: off`/`basic` or `report*: none` on test execution environments.
 - **Django stubs**: `types/django/stubs` via `stubPath` + per-package `executionEnvironments` (strict model field checks; no `report*`: `"none"` overrides)
-- **Third-party stubs**: `reportMissingTypeStubs: false` in baseline — targeted stubs in `types/django/stubs/` instead of CI noise per PyPI package
+- **Third-party stubs**: `reportMissingTypeStubs: false` in baseline; targeted stubs live in `types/django/stubs/`
 - External Django hosts extend the same baseline — see [`types/django/README.md`](../../types/django/README.md)
 
 ## Pre-Commit Hook
@@ -40,7 +45,7 @@ See [`TESTS.md`](../../TESTS.md) for explicit in-process, process, and live gate
 
 1. Run the direct `--warnings` gate above. It must report **zero errors and zero warnings**; do not use `--level error` or another downgrade as acceptance evidence.
 2. **No `type: ignore`**, pyright rule downgrade, or suppression anywhere in first-party non-generated source.
-3. **No `Any`** or `cast()` anywhere in first-party non-generated source. Model and validate ingress with a concrete type, `TypedDict`, Pydantic model, `Protocol`, or `TypeGuard`; narrow bare `object` with `isinstance` or **`contextunity.core.narrowing`** (`as_str`, `as_json_dict`, …). For L3 payload keys use `sdk.payload.get_*` — see [type-boundaries.md §4.5](../architecture/type-boundaries.md).
+3. **No `Any`** or `cast` anywhere in first-party non-generated source. Model and validate ingress with a concrete type, `TypedDict`, Pydantic model, `Protocol`, or `TypeGuard`; narrow bare `object` with `isinstance` or **`contextunity.core.narrowing`** (`as_str`, `as_json_dict`, …). For L3 payload keys use `sdk.payload.get_*` — see [type-boundaries.md §4.5](../architecture/type-boundaries.md).
 4. **Pydantic ingress** uses `model_validate` with a boundary model configured `frozen=True`, `strict=True`, and `extra="forbid"`. Catch `pydantic.ValidationError` concretely and raise a registered domain error with `from exc`.
 5. **Application/domain exceptions** inherit `ContextUnityError`; register each code with `@register_error` and map public gRPC errors through `ErrorRegistry`.
 6. **No bare `except`**. Catch concrete exceptions. Use `except Exception` only in a gRPC middleware, worker loop, or CLI entrypoint containment boundary; log/measure the cause and re-raise registered `INTERNAL_ERROR` with `from exc`. Graceful degradation requires an optional capability, `# graceful-degrade: <reason>`, and telemetry; never swallow or relabel a bug.

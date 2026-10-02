@@ -26,6 +26,12 @@ from . import (  # isort:skip
     worker_pb2,
     worker_pb2_grpc,
 )
+from .classification import (
+    JevClassificationOption,
+    JevClassificationRequest,
+    JevClassificationResult,
+    validate_jev_classification_result,
+)
 from .config import (
     LogLevel,
     ServiceConfig,
@@ -216,6 +222,10 @@ from .tokens import (
 )
 
 __all__ = [
+    "JevClassificationOption",
+    "JevClassificationRequest",
+    "JevClassificationResult",
+    "validate_jev_classification_result",
     # Logging
     "setup_logging",
     "get_contextunit_logger",

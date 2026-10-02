@@ -14,7 +14,7 @@ from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
 
 class SecretBackendType(StrEnum):
-    """Represent and manage Secret Backend Type logic within the system."""
+    """Supported secret storage backend selectors."""
 
     ENV = "env"
     SQLITE = "sqlite"
@@ -23,7 +23,7 @@ class SecretBackendType(StrEnum):
 
 
 class EncryptionBackendType(StrEnum):
-    """Represent and manage Encryption Backend Type logic within the system."""
+    """Configured encryption backend selectors."""
 
     FERNET = "fernet"
     AES256 = "aes256"
@@ -43,7 +43,7 @@ class ShieldConfig(ServiceConfig):
     # Secret Store Configuration
     shield_secret_backend: SecretBackendType = Field(
         default=SecretBackendType.ENV,
-        description="Backend for storing secrets: env, postgres, vault",
+        description="Backend for storing secrets: env, sqlite, postgres, vault",
     )
     shield_secret_dsn: str = Field(
         default="",
@@ -83,15 +83,21 @@ class ShieldConfig(ServiceConfig):
     @field_validator("shield_encryption_key")
     @classmethod
     def validate_master_key(cls, v: str, _info: ValidationInfo) -> str:
-        """Validate the given master key."""
-        # We can implement basic validation here if needed
-        # For now, allow empty string only if backend is plaintext or env (which doesn't use it)
+        """Return the configured secret-store encryption key unchanged.
+
+        Args:
+            v: Configured encryption key value.
+            _info: Pydantic validation context.
+
+        Returns:
+            The input value.
+        """
         return v
 
     @field_validator("shield_master_key")
     @classmethod
     def validate_shield_master_key(cls, v: str, _info: ValidationInfo) -> str:
-        """Reject malformed Fernet keys at config load instead of at first key use."""
+        """Validate the Fernet master key during configuration loading."""
         if v:
             from cryptography.fernet import Fernet
 
@@ -103,13 +109,13 @@ class ShieldConfig(ServiceConfig):
 
 
 def load_config(config_path: str | None = None) -> ShieldConfig:
-    """Load shield config through the unified config loader.
+    """Load Shield settings with service-specific environment mappings.
 
     Args:
-        config_path (str | None): The config path parameter.
+        config_path: Optional configuration file path passed to the shared loader.
 
     Returns:
-        ShieldConfig: An instance of ShieldConfig.
+        Parsed Shield service configuration.
     """
     env_mappings = {
         "SHIELD_SECRET_BACKEND": "shield_secret_backend",

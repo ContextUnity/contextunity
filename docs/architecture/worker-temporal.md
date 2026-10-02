@@ -1,3 +1,8 @@
+---
+title: "ContextWorker and Temporal"
+doc_type: architecture
+---
+
 # ContextWorker and Temporal
 
 ContextWorker owns durable/background execution. Its gRPC service, execution
@@ -16,12 +21,12 @@ engines, job implementations, and runtime registry live under
 
 Workflow and activity implementations are under `jobs/`, with registration and
 dispatch in `jobs/workflow_dispatch.py` and the Worker registry. There are no
-`workflows/` or `activities/` top-level packages and no `contextunity.worker.schedules`
-CLI.
+`workflows/` or `activities/` top-level packages. The
+`contextunity.worker.schedules` module provides a separate Temporal schedule CLI.
 
 ## Configuration and gates
 
-`WorkerConfig` is parsed without mesh I/O; `resolve_runtime_endpoints()` resolves
+`WorkerConfig` is parsed without mesh I/O; `resolve_runtime_endpoints` resolves
 Brain once at service startup. Key environment inputs are `WORKER_ENGINE`,
 `WORKER_TENANTS`, `WORKER_MODULES`, `TEMPORAL_HOST`, `TEMPORAL_NAMESPACE`, the
 `WORKER_MEMORY_SYNTHESIS_*` family, and the `WORKER_EMBEDDING_*` family.
@@ -41,8 +46,14 @@ failure evidence, not a successful workflow result.
 
 Temporal schedules are registered through the authenticated Worker RPC and
 manifest/runtime integration. `RegisterSchedules` deliberately rejects the Huey
-engine; there is no local CLI that lists, pauses, or deletes Temporal schedules.
-Use Temporal's own operator tooling to inspect server-side schedules.
+engine. Run `python -m contextunity.worker.schedules list` to list schedule IDs;
+the same module provides `pause`, `unpause`, and `delete` subcommands with a
+schedule ID. Use Temporal's operator tooling to trigger schedules.
+
+> [!IMPORTANT]
+> Invariant: PATH L does not report durable Temporal schedule registration as
+> successful; schedule registration fails closed unless the Temporal engine
+> owns the request.
 
 ## Development
 

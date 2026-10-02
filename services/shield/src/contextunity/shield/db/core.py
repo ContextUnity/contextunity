@@ -1,4 +1,4 @@
-"""Module providing Module docstring is missing capabilities."""
+"""SQLite connection, schema, and encryption helpers for Shield PKI storage."""
 
 from __future__ import annotations
 
@@ -17,18 +17,22 @@ logger = get_contextunit_logger(__name__)
 
 
 class ShieldDBCore:
-    """Core sqlite and cryptography operations for Shield PKI."""
+    """Own SQLite setup and encryption at rest for Shield project records."""
 
     _db_path: str
     _fernet: Fernet | None
 
     def __init__(self, db_path: str, *, master_key: str = "", dev_mode: bool = False) -> None:
-        """Initialize a new instance of ShieldDBCore.
+        """Open Shield PKI storage with a master key or explicit development mode.
 
         Args:
-            db_path (str): The db path parameter.
-            master_key (str): Fernet key for private-key encryption at rest.
-            dev_mode (bool): Allow plaintext key storage for local development only.
+            db_path: SQLite database path; parent directories are created.
+            master_key: Fernet key for private-key encryption at rest.
+            dev_mode: Permit plaintext storage only when no master key is set.
+
+        Raises:
+            ShieldValidationError: If ``master_key`` is not a valid Fernet key.
+            ConfigurationError: If no master key is set outside development mode.
         """
         self._db_path = db_path
         self._fernet = None
@@ -54,14 +58,8 @@ class ShieldDBCore:
         self._init_schema()
 
     def _init_schema(self) -> None:
-        """init schema."""
-        # NOTE: token revocation is enforced exclusively via the Redis-backed
-        # RevocationStore (contextunity.shield.revocation), which is what
-        # backend_resolver.is_token_revoked actually checks. There is
-        # deliberately no local SQLite revocation table here — an earlier
-        # version had one, but nothing in the enforcement path ever read it,
-        # which made "revoke" silently a no-op. See the Token Revocation
-        # Model plan for the full rationale.
+        """Create project tables and add required columns to existing tables."""
+        # Token revocation is checked through Redis RevocationStore, not SQLite.
         conn = self._conn()
         _ = conn.executescript("""
             CREATE TABLE IF NOT EXISTS project_keys (
@@ -96,27 +94,46 @@ class ShieldDBCore:
         conn.close()
 
     def open_connection(self) -> sqlite3.Connection:
-        """Open a new sqlite connection for the Shield PKI database."""
+        """Open a new SQLite connection with named-column rows.
+
+        Returns:
+            Connection to the Shield PKI database; callers close it.
+        """
         conn = sqlite3.connect(self._db_path)
         conn.row_factory = sqlite3.Row
         return conn
 
     def _conn(self) -> sqlite3.Connection:
-        """conn.
+        """Return a new Shield PKI database connection.
 
         Returns:
-            sqlite3.Connection: An instance of sqlite3.Connection.
+            SQLite connection with named-column rows.
         """
         return self.open_connection()
 
     def decrypt_private_blob(self, encrypted: bytes) -> bytes:
-        """Decrypt a private-key blob using the configured Fernet key."""
+        """Decrypt a private-key blob, or return it unchanged in development mode.
+
+        Args:
+            encrypted: Stored private-key bytes.
+
+        Returns:
+            Plaintext PEM bytes.
+        """
         if self._fernet is None:
             return encrypted
         return self._fernet.decrypt(encrypted)
 
     def decrypt_hmac_secret_text(self, encrypted: str | None) -> str | None:
-        """Decrypt an HMAC secret column value."""
+        """Decrypt a stored HMAC secret when encryption is configured.
+
+        Args:
+            encrypted: Stored ciphertext, plaintext in development mode, or
+                ``None`` when no HMAC secret exists.
+
+        Returns:
+            Plaintext secret or ``None`` when absent.
+        """
         if not encrypted:
             return encrypted
         if self._fernet is None:
@@ -124,7 +141,15 @@ class ShieldDBCore:
         return self._fernet.decrypt(encrypted.encode()).decode()
 
     def fetch_project_key_blobs(self, project_id: str) -> tuple[bytes, str | None] | None:
-        """Load encrypted private key and HMAC secret blobs for a project."""
+        """Fetch raw stored key blobs for a project.
+
+        Args:
+            project_id: Project whose key record is read.
+
+        Returns:
+            Private-key bytes and optional HMAC secret text as stored, or
+            ``None`` when the project does not exist.
+        """
         conn = self._conn()
         try:
             row = fetch_one(
@@ -139,13 +164,13 @@ class ShieldDBCore:
             conn.close()
 
     def _encrypt_key(self, private_key: Ed25519PrivateKey) -> bytes:
-        """encrypt key.
+        """Serialize an Ed25519 key and encrypt it when Fernet is configured.
 
         Args:
-            private_key (Ed25519PrivateKey): The private key parameter.
+            private_key: Key to serialize as PKCS8 PEM.
 
         Returns:
-            bytes: An instance of bytes.
+            Fernet ciphertext, or plaintext PEM in development mode.
         """
         pem = private_key.private_bytes(
             encoding=Encoding.PEM, format=PrivateFormat.PKCS8, encryption_algorithm=NoEncryption()
@@ -153,16 +178,18 @@ class ShieldDBCore:
         return self._fernet.encrypt(pem) if self._fernet else pem
 
     def _decrypt_key(self, encrypted: bytes) -> Ed25519PrivateKey:
-        """decrypt key.
+        """Load an Ed25519 private key from stored bytes.
 
         Args:
-            encrypted (bytes): The encrypted parameter.
+            encrypted: Fernet ciphertext or development-mode PEM bytes.
 
         Returns:
-            Ed25519PrivateKey: An instance of Ed25519PrivateKey.
+            Parsed signing key.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ShieldDecryptionError: If the configured master key cannot decrypt
+                the stored ciphertext.
+            ShieldValidationError: If the decoded key is not Ed25519.
         """
         if self._fernet:
             from cryptography.fernet import InvalidToken
@@ -184,27 +211,28 @@ class ShieldDBCore:
         return key
 
     def _encrypt_secret(self, secret: str) -> str:
-        """encrypt secret.
+        """Encrypt a secret when Fernet is configured.
 
         Args:
-            secret (str): The secret parameter.
+            secret: Plaintext secret.
 
         Returns:
-            str: The resulting string value.
+            Fernet ciphertext, or unchanged plaintext in development mode.
         """
         return self._fernet.encrypt(secret.encode()).decode() if self._fernet else secret
 
     def _decrypt_secret(self, encrypted: str) -> str:
-        """decrypt secret.
+        """Decrypt a stored secret using the configured master key.
 
         Args:
-            encrypted (str): The encrypted parameter.
+            encrypted: Fernet ciphertext or development-mode plaintext.
 
         Returns:
-            str: The resulting string value.
+            Plaintext secret.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ShieldDecryptionError: If the configured master key cannot decrypt
+                the stored ciphertext.
         """
         if self._fernet:
             from cryptography.fernet import InvalidToken
@@ -220,27 +248,27 @@ class ShieldDBCore:
         return encrypted
 
     def _encrypt_string(self, text: str) -> str:
-        """encrypt string.
+        """Encrypt policy text when Fernet is configured.
 
         Args:
-            text (str): The text parameter.
+            text: Plaintext policy value.
 
         Returns:
-            str: The resulting string value.
+            Fernet ciphertext, or unchanged text in development mode.
         """
         return self._fernet.encrypt(text.encode()).decode() if self._fernet else text
 
     def _decrypt_string(self, encrypted: str) -> str:
-        """decrypt string.
+        """Decrypt Fernet-tagged policy text and preserve plaintext values.
 
         Args:
-            encrypted (str): The encrypted parameter.
+            encrypted: Stored policy value, possibly Fernet ciphertext.
 
         Returns:
-            str: The resulting string value.
+            Plaintext policy value; empty and untagged values are unchanged.
 
         Raises:
-            ValueError: If parameter values are invalid.
+            ShieldDecryptionError: If Fernet-tagged text cannot be decrypted.
         """
         if not encrypted:
             return encrypted
