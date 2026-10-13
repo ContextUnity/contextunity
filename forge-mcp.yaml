@@ -103,7 +103,7 @@ marker_predicates:
       tool.uv.workspace.members:
         - packages/core
         - packages/cli
-        - types/django
+        - packages/django
         - extensions/commerce
         - extensions/rag
         - extensions/spatial
@@ -128,6 +128,10 @@ marker_predicates:
     format: toml
     fields:
       project.name: contextunity-cli
+  - path: packages/django/pyproject.toml
+    format: toml
+    fields:
+      project.name: contextunity-django
   - path: packages/core/pyproject.toml
     format: toml
     fields:
@@ -158,6 +162,7 @@ owners:
   "extensions/spatial": spatial
   "packages/cli": cli
   "packages/core": core
+  "packages/django": django
   "services/brain": brain
   "services/forge": forge
   "services/router": router
@@ -169,6 +174,7 @@ aliases:
   cli: cli
   commerce: commerce
   core: core
+  django: django
   forge: forge
   rag: rag
   router: router
@@ -180,6 +186,7 @@ dependencies:
   cli: [core, brain, forge, router, worker]
   commerce: [core]
   core: []
+  django: [core]
   forge: [core]
   rag: [core]
   router: [core, shield]

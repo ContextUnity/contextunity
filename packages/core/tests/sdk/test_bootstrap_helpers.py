@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
+import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from typing import Any, cast
 
 import pytest
 import yaml
 from contextunity.core.config import reset_core_config
 from contextunity.core.sdk.bootstrap import helpers as helpers_mod
+from contextunity.core.sdk.client import ProjectRuntime, get_project_runtime
 from contextunity.core.sdk.types import PromptMap, ToolHandler
 from contextunity.core.types import JsonDict
 
@@ -30,8 +35,9 @@ class _CapturedRegistration:
         background: bool = True,
         start_executor: bool = True,
         manifest_path: str = "",
+        project_runtime: object | None = None,
     ) -> threading.Thread | None:
-        _ = (tool_handler, background, start_executor)
+        _ = (tool_handler, background, start_executor, project_runtime)
         self.manifest_paths.append(manifest_path)
         self.prompt_maps.append(prompt_map)
         return None
@@ -41,6 +47,15 @@ class _CapturedRegistration:
 def capture_register(monkeypatch: pytest.MonkeyPatch) -> _CapturedRegistration:
     captured = _CapturedRegistration()
     monkeypatch.setattr(helpers_mod, "register_and_start", captured)
+
+    class Runtime:
+        def initialize(self) -> None:
+            return None
+
+    def fake_runtime_for_manifest(_path: str) -> ProjectRuntime:
+        return cast(ProjectRuntime, Runtime())
+
+    monkeypatch.setattr(helpers_mod, "_django_runtime_for_manifest", fake_runtime_for_manifest)
     return captured
 
 
@@ -143,6 +158,94 @@ def test_bootstrap_django_full_ref_passthrough(tmp_path: Path, capture_register:
     }
     helpers_mod.bootstrap_django(manifest_path=str(manifest), prompts=prompts)
     assert capture_register.prompt_maps == [prompts]
+
+
+def test_bootstrap_django_resolves_loaded_settings_base_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capture_register: _CapturedRegistration,
+) -> None:
+    """Resolve the legacy Django manifest from already-loaded settings without importing Django."""
+    base_dir = tmp_path / "django-project"
+    base_dir.mkdir()
+    manifest = base_dir / "contextunity.project.yaml"
+    _write_manifest(manifest, {"project": {"id": "test"}})
+
+    django_conf = ModuleType("django.conf")
+    setattr(django_conf, "settings", SimpleNamespace(configured=True, BASE_DIR=base_dir))
+    monkeypatch.setitem(sys.modules, "django.conf", django_conf)
+    monkeypatch.delenv("CU_MANIFEST_PATH", raising=False)
+    reset_core_config()
+    monkeypatch.chdir(tmp_path)
+
+    helpers_mod.bootstrap_django()
+
+    assert capture_register.manifest_paths == [str(manifest)]
+
+
+def test_project_runtime_releases_lease_when_router_close_fails(tmp_path: Path) -> None:
+    """Release executor ownership after task shutdown even when channel close fails."""
+    runtime: Any = get_project_runtime(
+        manifest_path=str(tmp_path / "contextunity.project.yaml"),
+        project_id="close-failure-project",
+        router_url="",
+    )
+    loop = runtime._loop
+    assert isinstance(loop, asyncio.AbstractEventLoop)
+
+    executor_started = threading.Event()
+    executor_finished = threading.Event()
+
+    class Lease:
+        def __init__(self, task: asyncio.Task[None]) -> None:
+            self.task = task
+            self.release_count = 0
+            self.released_after_executor_shutdown = False
+
+        def release(self) -> None:
+            self.release_count += 1
+            self.released_after_executor_shutdown = self.task.done()
+
+    class RouterClientWithCloseFailure:
+        async def close(self) -> None:
+            raise OSError("injected Router close failure")
+
+    async def install_executor() -> asyncio.Task[None]:
+        stop_requested = asyncio.Event()
+
+        class StreamControl:
+            def cancel(self) -> None:
+                stop_requested.set()
+
+        async def run_executor() -> None:
+            executor_started.set()
+            try:
+                await stop_requested.wait()
+            finally:
+                executor_finished.set()
+
+        task = asyncio.create_task(run_executor())
+        runtime._bootstrap_task = task
+        runtime._stream_control = StreamControl()
+        return task
+
+    task = asyncio.run_coroutine_threadsafe(install_executor(), loop).result(timeout=1.0)
+    assert executor_started.wait(timeout=1.0)
+
+    lease = Lease(task)
+    runtime._executor_lease = lease
+    runtime._lease_released = False
+    runtime._client = cast(Any, RouterClientWithCloseFailure())
+
+    try:
+        assert runtime.close(timeout=1.0)
+    finally:
+        if runtime._thread.is_alive():
+            _ = runtime.close(timeout=1.0)
+
+    assert executor_finished.is_set()
+    assert lease.release_count == 1
+    assert lease.released_after_executor_shutdown
 
 
 def test_bootstrap_django_short_key_resolution(tmp_path: Path, capture_register: _CapturedRegistration) -> None:

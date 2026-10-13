@@ -31,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       contextcore: ${{ steps.filter.outputs.contextcore }}
+      contextdjango: ${{ steps.filter.outputs.contextdjango }}
       contextbrain: ${{ steps.filter.outputs.contextbrain }}
       contextrouter: ${{ steps.filter.outputs.contextrouter }}
       contextworker: ${{ steps.filter.outputs.contextworker }}
@@ -88,6 +89,11 @@ jobs:
           filters: |
             contextcore:
               - 'packages/core/**'
+            contextdjango:
+              - 'packages/django/**'
+              - 'packages/core/**'
+              - 'tests/contracts/test_django_distribution_contract.py'
+              - 'tests/integration_inproc/core/test_django_sdk_client_inproc.py'
             contextbrain:
               - 'services/brain/**'
               - 'packages/core/**'
@@ -164,6 +170,7 @@ jobs:
         id: aggregate
         run: |
           if [[ "${{ steps.filter.outputs.contextcore }}" == "true" || \
+                "${{ steps.filter.outputs.contextdjango }}" == "true" || \
                 "${{ steps.filter.outputs.contextbrain }}" == "true" || \
                 "${{ steps.filter.outputs.contextrouter }}" == "true" || \
                 "${{ steps.filter.outputs.contextworker }}" == "true" || \
@@ -227,6 +234,18 @@ jobs:
       - run: uv build --package contextunity-core
       - run: uv run basedpyright packages/core/src --warnings
       - run: uv run pytest packages/core/tests/ -v --tb=short
+
+  build-contextdjango:
+    name: build (contextunity-django)
+    needs: [changes, lint]
+    if: needs.changes.outputs.contextdjango == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+      - run: uv build --package contextunity-django
+      - run: uv run basedpyright packages/django/src --warnings
+      - run: uv run pytest packages/django/tests/ -v --tb=short
 
   build-contextforge:
     name: build (contextforge)
@@ -302,6 +321,7 @@ jobs:
     needs: [changes, lint]
     if: >-
       needs.changes.outputs.contextcore == 'true' ||
+      needs.changes.outputs.contextdjango == 'true' ||
       needs.changes.outputs.contextbrain == 'true' ||
       needs.changes.outputs.contextrouter == 'true' ||
       needs.changes.outputs.cli == 'true' ||
@@ -446,12 +466,14 @@ jobs:
       - build-contextshield
       - build-contextforge
       - build-cli
+      - build-contextdjango
     if: >-
       always() && !cancelled() &&
       needs.lint.result == 'success' &&
       needs.typecheck.result == 'success' &&
       (
         needs.changes.outputs.contextcore == 'true' ||
+        needs.changes.outputs.contextdjango == 'true' ||
         needs.changes.outputs.contextbrain == 'true' ||
         needs.changes.outputs.contextrouter == 'true' ||
         needs.changes.outputs.contextworker == 'true' ||
@@ -466,6 +488,7 @@ jobs:
       (needs.changes.outputs.contextworker != 'true' && needs.changes.outputs.release_service != 'contextworker' || needs.build-contextworker.result == 'success' || needs.build-contextworker.result == 'skipped') &&
       (needs.changes.outputs.contextshield != 'true' || needs.build-contextshield.result == 'success' || needs.build-contextshield.result == 'skipped') &&
       (needs.changes.outputs.contextforge != 'true' || needs.build-contextforge.result == 'success' || needs.build-contextforge.result == 'skipped') &&
+      (needs.changes.outputs.contextdjango != 'true' || needs.build-contextdjango.result == 'success') &&
       (needs.changes.outputs.cli != 'true' && needs.changes.outputs.release_service != 'cli' || needs.build-cli.result == 'success' || needs.build-cli.result == 'skipped')
     runs-on: ubuntu-latest
     steps:

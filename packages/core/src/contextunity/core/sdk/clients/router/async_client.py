@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, ClassVar
 from uuid import UUID
 
+from contextunity.core import contextunit_pb2
 from contextunity.core.engram_operations import EngramOperationReceipt, decode_engram_operation_receipt
 from contextunity.core.grpc_client_errors import wrap_client_error
 from contextunity.core.router_engram_consolidation import (
@@ -50,7 +51,8 @@ if TYPE_CHECKING:
     from contextunity.core import ContextToken
     from contextunity.core.router_pb2_grpc import RouterServiceAsyncStub
     from contextunity.core.sdk.models import UnitMetrics
-    from contextunity.core.sdk.types import TokenProviderFactory
+    from contextunity.core.sdk.streaming.bidi import AsyncCancellableStream
+    from contextunity.core.sdk.types import GrpcMetadata, TokenProviderFactory
     from contextunity.core.signing.protocols import AuthBackend
 
     _RouterBase: TypeAlias = BaseServiceClient[RouterServiceAsyncStub]
@@ -111,6 +113,43 @@ class RouterClient(_RouterBase):
                 unit.to_protobuf(self._cu_pb2), metadata=self._get_metadata()
             )
         return decode_engram_operation_receipt(ContextUnit.from_protobuf(response_pb).payload)
+
+    async def register_manifest(
+        self,
+        project_id: str,
+        payload: ContextUnitPayload,
+        *,
+        metadata: GrpcMetadata | None = None,
+    ) -> str:
+        """Register project tools through this client's authenticated Router channel."""
+        from contextunity.core.sdk.models import SecurityScopes
+
+        unit = ContextUnit(
+            payload=payload,
+            provenance=[f"{project_id}:register_manifest"],
+            security=SecurityScopes(write=[f"tools:register:{project_id}"]),
+        )
+        with wrap_client_error("Router", "RegisterManifest"):
+            response_pb = await self._stub.RegisterManifest(
+                unit.to_protobuf(contextunit_pb2),
+                metadata=metadata or self._get_metadata(),
+                wait_for_ready=True,
+                timeout=15,
+            )
+        return get_str(ContextUnit.from_protobuf(response_pb).payload, "shield_url")
+
+    def tool_executor_stream(
+        self,
+        requests: AsyncIterator[contextunit_pb2.ContextUnit],
+        *,
+        metadata: GrpcMetadata | None = None,
+    ) -> AsyncCancellableStream:
+        """Open the executor stream on this client's authenticated Router channel."""
+        return self._stub.ToolExecutorStream(
+            requests,
+            metadata=metadata or self._get_metadata(),
+            wait_for_ready=True,
+        )
 
     async def get_engram_consolidation_status(self, reference: OperationRef) -> EngramOperationReceipt:
         """Read the current Brain operation receipt through Router."""

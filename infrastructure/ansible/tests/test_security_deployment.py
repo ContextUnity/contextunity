@@ -349,12 +349,14 @@ def test_service_exports_are_locked_hashed_and_include_selected_extras(service: 
 def test_stale_workspace_lock_blocks_export(tmp_path: Path) -> None:
     root_manifest = ROOT / "pyproject.toml"
     source = root_manifest.read_text(encoding="utf-8")
-    shutil.copy2(root_manifest, tmp_path / "pyproject.toml")
-    shutil.copy2(ROOT / "uv.lock", tmp_path / "uv.lock")
+    fixture_root = tmp_path / "root"
+    fixture_root.mkdir(parents=True)
+    shutil.copy2(root_manifest, fixture_root / "pyproject.toml")
+    shutil.copy2(ROOT / "uv.lock", fixture_root / "uv.lock")
     for member in (
         "packages/core",
         "packages/cli",
-        "types/django",
+        "packages/django",
         "extensions/commerce",
         "extensions/rag",
         "extensions/spatial",
@@ -364,24 +366,25 @@ def test_stale_workspace_lock_blocks_export(tmp_path: Path) -> None:
         "services/shield",
         "services/forge",
     ):
-        target = tmp_path / member
+        target = fixture_root / member
         target.mkdir(parents=True)
         shutil.copy2(ROOT / member / "pyproject.toml", target / "pyproject.toml")
     assert '"hatchling>=1.26.3"' in source
-    (tmp_path / "pyproject.toml").write_text(source.replace('"hatchling>=1.26.3"', '"hatchling>=999"'))
+    (fixture_root / "pyproject.toml").write_text(source.replace('"hatchling>=1.26.3"', '"hatchling>=999"'))
     exported = subprocess.run(
         ["uv", "export", "--offline", "--locked", "--only-group", "deploy-build", "--no-emit-local"],
-        cwd=tmp_path,
+        cwd=fixture_root,
         capture_output=True,
         check=False,
         text=True,
     )
     assert exported.returncode != 0
+    assert "hatchling>=999" in exported.stderr
 
-    (tmp_path / "uv.lock").unlink()
+    (fixture_root / "uv.lock").unlink()
     missing = subprocess.run(
         ["uv", "export", "--offline", "--locked", "--only-group", "deploy-build", "--no-emit-local"],
-        cwd=tmp_path,
+        cwd=fixture_root,
         capture_output=True,
         check=False,
         text=True,

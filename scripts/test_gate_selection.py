@@ -7,10 +7,24 @@ import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-ALL_OWNERS = ("core", "cli", "brain", "forge", "router", "shield", "worker", "commerce", "rag", "spatial", "root")
+ALL_OWNERS = (
+    "core",
+    "cli",
+    "django",
+    "brain",
+    "forge",
+    "router",
+    "shield",
+    "worker",
+    "commerce",
+    "rag",
+    "spatial",
+    "root",
+)
 OWNER_PREFIXES = {
     "packages/core/": "core",
     "packages/cli/": "cli",
+    "packages/django/": "django",
     "services/brain/": "brain",
     "services/forge/": "forge",
     "services/router/": "router",

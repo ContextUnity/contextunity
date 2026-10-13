@@ -21,6 +21,7 @@ from scripts import test_gate
     [
         (("docs/guide.md",), False, (), ()),
         (("packages/core/src/contextunity/core/runtime.py",), False, ("core",), ()),
+        (("packages/django/src/contextunity/django/client.py",), False, ("django",), ()),
         (("scripts/test_gate.py",), False, ("root",), ()),
         (("conftest.py",), False, test_gate.ALL_OWNERS, ()),
         (("unexpected/runtime.py",), False, test_gate.ALL_OWNERS, ()),
@@ -207,6 +208,23 @@ def test_run_owners_keeps_integration_out_of_ordinary_pytest(
     assert len(commands) == 2
     assert all(test_gate.MARKERS in command for command in commands)
     assert any("--ignore=tests/integration" in command for command in commands)
+
+
+def test_django_package_has_a_focused_test_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[tuple[str, ...]] = []
+    monkeypatch.setattr(test_gate, "uv", lambda: ["uv", "run"])
+
+    def capture(command: list[str], **_kwargs: object) -> int:
+        commands.append(tuple(command))
+        return 0
+
+    monkeypatch.setattr(test_gate, "run", capture)
+
+    assert test_gate.run_owners(("django",), keep_going=False) == 0
+
+    assert len(commands) == 1
+    assert "packages/django/tests" in commands[0]
+    assert test_gate.MARKERS in commands[0]
 
 
 def test_run_owners_passes_explicit_live_database_environment(monkeypatch: pytest.MonkeyPatch) -> None:

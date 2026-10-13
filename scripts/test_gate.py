@@ -198,6 +198,7 @@ def run_owners(
     commands: dict[str, tuple[list[str], Path]] = {
         "core": (pytest_command("packages/core/tests", "-m", MARKERS, *extra), ROOT),
         "cli": (pytest_command("packages/cli/tests", "-m", MARKERS, *extra), ROOT),
+        "django": (pytest_command("packages/django/tests", "-m", MARKERS, *extra), ROOT),
         "brain": (pytest_command("services/brain/tests", "-m", MARKERS, *extra), ROOT),
         "forge": (pytest_command("services/forge/tests", "-m", MARKERS, *extra), ROOT),
         "router": (

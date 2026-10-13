@@ -8,14 +8,13 @@ status: active
 owners:
 - packages/core/src/contextunity/core/sdk/
 - packages/django/
-- types/django/
 - extensions/commerce/src/contextunity/commerce/
 - services/worker/src/contextunity/worker/
 invariants:
 - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
 - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
 - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
-- 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and uses the same process-local runtime and registration primitives as the Django integration without importing Django into Core or breaking existing callers.'
+- 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
 depends_on: []
 started_at: 2026-10-13T02:23:35+00:00
 ---
@@ -41,50 +40,142 @@ typed dependency migration after EC-001 releases the shared Commerce owner.
 task_ref: django-client-bootstrap
 target: Expose isolated packages/django integration package, typed contextunity_client accessor binding ADR-0017 signed project posture, manifest resolution from CU_MANIFEST_PATH or BASE_DIR, and request-bound auth
 proof_policy: seam-test-first
-contract_revision: 12
+contract_revision: 16
 invariants:
-  - 'INV-DJANGO-TYPING-OWNERSHIP: Every package-owned typing asset for contextunity.django, including any required .pyi, is owned and shipped by packages/django; the monorepo types/django bundle never owns the package contract.'
-  - 'INV-DJANGO-TYPING-PACKAGE-SURFACE: The installed packages/django distribution resolves its public API without repository-local types/django or stubPath; unrelated third-party stubs remain owned by their consuming modules.'
-  - 'INV-DJANGO-REQUEST-CREDENTIAL-ISOLATION: Request credentials may be held by a request-scoped client facade or provider for its calls, but never by process-shared runtime state or another request.'
+- 'INV-DJANGO-TYPING-OWNERSHIP: Every package-owned typing asset for contextunity.django, including any required .pyi, is owned and shipped by packages/django; the monorepo types/django bundle never owns the package contract.'
+- 'INV-DJANGO-TYPING-PACKAGE-SURFACE: The installed packages/django distribution resolves its public API without repository-local types/django or stubPath; unrelated third-party stubs remain owned by their consuming modules.'
+- 'INV-DJANGO-REQUEST-CREDENTIAL-ISOLATION: Request credentials may be held by a request-scoped client facade or provider for its calls, but never by process-shared runtime state or another request.'
 scope:
-  - packages/django/
-  - packages/core/src/contextunity/core/sdk/client.py
-  - packages/core/src/contextunity/core/sdk/bootstrap/preparation.py
-  - packages/core/src/contextunity/core/sdk/bootstrap/helpers.py
-  - packages/core/tests/sdk/test_bootstrap_client_auth.py
-  - packages/django/tests/
-  - types/
-  - extensions/commerce/pyproject.toml
-  - extensions/commerce/stubs/
-  - extensions/commerce/src/contextunity/commerce/typing.py
-  - extensions/commerce/src/contextunity/commerce/drf.py
-  - extensions/commerce/src/contextunity/commerce/core/django_typing.py
-  - extensions/commerce/src/contextunity/commerce/core/translations.py
-  - extensions/commerce/src/contextunity/commerce/harvester/transformers/yml_transformer.py
-  - extensions/commerce/src/contextunity/commerce/catalogue/admin/mixins.py
-  - extensions/commerce/src/contextunity/commerce/tasks/harvester.py
-  - extensions/commerce/src/contextunity/commerce/search/forms.py
-  - extensions/commerce/src/contextunity/commerce/pim/
-  - extensions/commerce/tests/
-  - services/worker/src/contextunity/worker/trace_artifact_archive.py
-  - services/worker/tests/
-  - tests/contracts/
-  - tests/integration_inproc/core/test_django_sdk_client_inproc.py
-  - tests/test_test_gate.py
-  - scripts/test_gate.py
-  - scripts/test_gate_selection.py
-  - README.md
-  - docs/testing/type-checking.md
-  - website/src/content/docs/architecture.md
-  - website/src/content/docs/quickstart.md
-  - website/src/content/docs/development/code-quality.md
-  - infrastructure/ansible/tests/test_security_deployment.py
-  - pyproject.toml
-  - uv.lock
-  - pyrightconfig.json
-  - forge-mcp.yaml
-  - .github/workflows/ci.yml
-  - .gitignore
+- packages/django/
+- packages/core/src/contextunity/core/sdk/client.py
+- packages/core/src/contextunity/core/sdk/bootstrap/preparation.py
+- packages/core/src/contextunity/core/sdk/bootstrap/helpers.py
+- packages/core/src/contextunity/core/sdk/bootstrap/api.py
+- packages/core/src/contextunity/core/sdk/bootstrap/loop.py
+- packages/core/src/contextunity/core/sdk/bootstrap/client.py
+- packages/core/src/contextunity/core/sdk/clients/router/async_client.py
+- packages/core/src/contextunity/core/sdk/streaming/bidi.py
+- packages/core/tests/sdk/test_bootstrap_client_auth.py
+- packages/core/tests/sdk/test_bootstrap_helpers.py
+- packages/core/tests/sdk/test_bootstrap_loop.py
+- packages/core/tests/test_sdk_stream.py
+- packages/django/tests/
+- types/
+- extensions/commerce/pyproject.toml
+- extensions/commerce/stubs/
+- extensions/commerce/src/contextunity/commerce/typing.py
+- extensions/commerce/src/contextunity/commerce/drf.py
+- extensions/commerce/src/contextunity/commerce/core/django_typing.py
+- extensions/commerce/src/contextunity/commerce/core/translations.py
+- extensions/commerce/src/contextunity/commerce/harvester/transformers/yml_transformer.py
+- extensions/commerce/src/contextunity/commerce/catalogue/admin/mixins.py
+- extensions/commerce/src/contextunity/commerce/tasks/harvester.py
+- extensions/commerce/src/contextunity/commerce/search/forms.py
+- extensions/commerce/src/contextunity/commerce/pim/
+- extensions/commerce/tests/
+- services/worker/src/contextunity/worker/trace_artifact_archive.py
+- services/worker/tests/
+- tests/contracts/
+- tests/integration_inproc/core/test_django_sdk_client_inproc.py
+- tests/test_test_gate.py
+- scripts/test_gate.py
+- scripts/test_gate_selection.py
+- README.md
+- docs/testing/type-checking.md
+- website/src/content/docs/architecture.md
+- website/src/content/docs/quickstart.md
+- website/src/content/docs/development/code-quality.md
+- infrastructure/ansible/tests/test_security_deployment.py
+- pyproject.toml
+- uv.lock
+- pyrightconfig.json
+- forge-mcp.yaml
+- .github/workflows/ci.yml
+- .gitignore
+subtasks:
+- subtask_ref: retire-django-typing-bundle
+  title: Migrate Django API typing into packages/django; retire types/django and types/ only when installed-package and every affected-consumer check prove they are no longer needed
+  status: completed
+  evidence: |-
+    Deleted all 43 tracked files under types/ (33 .pyi). The supported host boundary is the ContextUnity workspace plus the linked Traverse PIM at /home/oleksii/ContextUnity/projects/traverse/pim/pyproject.toml. That PIM manifest (lines 7-27) depends on contextunity-ext-commerce and declares only path sources for contextunity-ext-commerce and horoshop-admin; it has no types/, stubPath, or mypy_path setting. Root pyrightconfig.json:51 now selects extensions/commerce/stubs, and no Django package API resolves through types/.
+    Former .pyi inventory and disposition:
+    allauth/account/adapter.pyi, allauth/account/models.pyi, allauth/socialaccount/adapter.pyi, allauth/socialaccount/models.pyi — no consumer in the supported ContextUnity/Traverse boundary; retire.
+    boto3/__init__.pyi — Worker trace_artifact_archive.py dynamically imports boto3 and narrows the object with contextunity.core.narrowing.object_attr; no boto3 stub required.
+    contextunity/commerce/catalogue/admin/mixins.pyi — Commerce-owned Jazzmin MRO declaration retained at extensions/commerce/stubs/contextunity/commerce/catalogue/admin/mixins.pyi.
+    django/contrib/admin/views/decorators.pyi, django/forms/__init__.pyi, django/forms/models.pyi, django/forms/widgets.pyi, django/template/__init__.pyi, django/template/base.pyi, django/template/context.pyi, django/template/library.pyi — the eight Django framework overrides remain owned by Commerce at matching extensions/commerce/stubs/django/... paths; they do not belong in packages/django. Root BasedPyright resolves them through Commerce stubPath.
+    environ/__init__.pyi, environ/environ.pyi — Commerce declares django-environ; the current root strict type check passes after removal, so these legacy overrides are not required.
+    huey/__init__.pyi, huey/contrib/djhuey/__init__.pyi — retained only at Commerce-owned extensions/commerce/stubs/huey/... paths.
+    lxml/__init__.pyi, lxml/etree.pyi — Commerce declares lxml; current root strict type check passes without these legacy overrides.
+    oscar/apps/catalogue/abstract_models.pyi, oscar/apps/catalogue/apps.pyi, oscar/apps/catalogue/models.pyi, oscar/apps/catalogue/views.pyi, oscar/apps/partner/abstract_models.pyi, oscar/apps/partner/models.pyi, oscar/core/application.pyi, oscar/core/loading.pyi — no consumer in the supported ContextUnity/Traverse boundary; retire.
+    psycopg2/__init__.pyi, psycopg2/extras.pyi — Commerce uses psycopg v3 and no supported-boundary psycopg2 consumer was found; retire.
+    python_calamine/__init__.pyi — no consumer in the supported ContextUnity/Traverse boundary; retire.
+    rest_framework/decorators.pyi — retained only at Commerce-owned extensions/commerce/stubs/rest_framework/decorators.pyi.
+    transliterate/__init__.pyi — Commerce consumer is extensions/commerce/src/contextunity/commerce/core/translations.py; retained only at extensions/commerce/stubs/transliterate/__init__.pyi.
+    Installed package proof: P-201 focused run built contextunity_django-0.5.0-py3-none-any.whl, SHA-256 6d3247453cba16d30e1a27419e8ea29ad920a0a57c3a8946dacad397af96288a; py.typed is present. The distribution contract checks the installed wheel without repository source paths.
+    Environment and consumer verification: removing the root grid-view-spec editable path source lets the isolated worktree resolve PyPI grid-view-spec==2.1.1; uv sync --all-packages --locked passes. Full uv run --all-packages basedpyright reports 0 errors, 0 warnings, 0 notes. The focused Django/Core/in-process and stale-lock suite reports 48 passed; tests/test_test_gate.py plus scripts/test_gate_selection.py report 38 passed. Ruff over changed P-201 surfaces and git diff --check pass.
+status: completed
+receipt:
+  contract_revision: 16
+  passed_at: 2026-10-13T19:00:43.460058273+00:00
+  evidence:
+    command_proof:
+      command: uv run --all-packages pytest -o "pythonpath=$PWD $PWD/packages/core/src $PWD/packages/django/src $PWD/packages/cli/src $PWD/services/router/src $PWD/services/brain/src $PWD/services/worker/src $PWD/services/shield/src $PWD/extensions/commerce/src $PWD/extensions/commerce/tests" tests/integration_inproc/core/test_django_sdk_client_inproc.py packages/django/tests packages/core/tests/sdk/test_bootstrap_helpers.py packages/core/tests/sdk/test_bootstrap_loop.py packages/core/tests/sdk/test_bootstrap_client_auth.py packages/core/tests/test_sdk_stream.py tests/contracts/test_django_distribution_contract.py infrastructure/ansible/tests/test_security_deployment.py::test_stale_workspace_lock_blocks_export extensions/commerce/tests/test_pim_router_client.py extensions/commerce/tests/test_pim_assistant_turn.py extensions/commerce/tests/test_pim_assistant_runtime_graph.py -q --tb=line
+      exit_code: 0
+      tests_passed: 68
+      tests_failed: 0
+      log: |-
+        Executed the exact command with UV_FROZEN=1, UV_NO_SYNC=1, and UV_PROJECT_ENVIRONMENT=$PWD/.venv; no CU_PLATFORM_SECRET override. Pytest: 68 passed, 0 failed, one external LangChain PendingDeprecationWarning; exit 0.
+        Root BasedPyright: UV_FROZEN=1 UV_NO_SYNC=1 UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv run --all-packages basedpyright --project pyrightconfig.json --warnings -> 0 errors, 0 warnings, 0 notes.
+        Ruff check on changed P-201 Python surface -> All checks passed. Ruff format --check on changed surface -> 26 files already formatted; explicit three reviewer paths -> 3 files already formatted.
+        git diff --check -> exit 0. uv sync --all-packages --locked -> exit 0, Checked 268 packages. uv lock --check --offline -> exit 0. Commerce tree resolves contextunity-django 0.5.0 and PyPI grid-view-spec 2.1.1.
+        Only the three reviewer-named files were reformatted. The additional unchanged Commerce runtime graph test was preserved. Blackboard #80 contains the detailed evidence.
+  review:
+    review_proof:
+      decision: pass
+      contours:
+        paths:
+          applicable: true
+          evidence: 'Exact snapshot delta `git diff --name-status 48bb979 de0faac` contains only three previously rejected hook paths: packages/core/src/contextunity/core/sdk/bootstrap/loop.py, packages/core/src/contextunity/core/sdk/bootstrap/preparation.py, tests/contracts/test_django_distribution_contract.py. All three are in Contract rev16 scope and current file hashes match de0faac blobs. `git diff --check` and snapshot delta check clean; no staged paths. Out-of-scope dirty milestone docs and untracked .forge/index.db remain excluded from snapshot. All 43 tracked `types/` files remain absent.'
+        claims:
+          applicable: true
+          evidence: 'Three-file delta is solely Ruff formatting: blank lines before nested functions, wrapping an unchanged `_log_retry` call, and reflowing unchanged wheel-test assertions/comprehension. No expression, branch, argument, or assertion changed. Prior review-passed Commerce fix remains byte-identical to 48bb979: manifest declares contextunity-django>=0.5.0 and PIM router_client re-exports contextunity.django.contextunity_client, satisfying Contract rev16:209-213. Named in-process real Router auth/bootstrap/lifecycle seam, installed-wheel typing test, and 13 Commerce stubs unchanged. Accepted build #72: 68 passed, zero failed; BasedPyright 0 errors/0 warnings/0 notes; Ruff check and changed-surface format pass.'
+        concurrency:
+          applicable: true
+          evidence: 'Formatting of bootstrap/loop.py changes only whitespace in session-backend nested function and `_log_retry` call. Shared _ProjectRuntime identity/lock, per-call bearer ContextVar reset, lease handoff/release, and stream shutdown are unchanged from review-passed 48bb979 (packages/core/src/contextunity/core/sdk/client.py:58-118,187-205,254-316; bootstrap/api.py:53-90,310-344). Accepted build #72 exercises in-process shared registration/ToolExecutorStream and overlapping request auth.'
+        project_isolation:
+          applicable: true
+          evidence: No project boundary, workspace path, manifest resolution, or auth validation changed in de0faac delta. Django accessor continues signed ProjectBound and key-owner checks before RPC (packages/django/src/contextunity/django/client.py:31-92); Core preparation resolves canonical manifest (bootstrap/preparation.py:54-116, unchanged except blank line at 139). Completed Forge `retire-django-typing-bundle` evidence remains present and types/ absent in candidate.
+        administration:
+          applicable: true
+          evidence: 'Prior deliver rejection was precisely Git pre-commit Ruff format --check on these three paths; accepted build #72 reports all 26 changed Python files formatted plus explicit three paths, Ruff check clean, `git diff --check` clean, locked sync 268 packages and offline lock check exit 0. No Forge profile/config, migration, receipt, or lockfile changes in de0faac delta. Forge task shows Contract rev16, build #72 passed, review worker distinct from builder p201_rev16_format_repair_20261013; delivery remains gated until this review passes.'
+  decision: pass
+  rollup:
+    verified_invariants:
+    - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+    - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+    - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+    - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+    - 'INV-DJANGO-TYPING-OWNERSHIP: Every package-owned typing asset for contextunity.django, including any required .pyi, is owned and shipped by packages/django; the monorepo types/django bundle never owns the package contract.'
+    - 'INV-DJANGO-TYPING-PACKAGE-SURFACE: The installed packages/django distribution resolves its public API without repository-local types/django or stubPath; unrelated third-party stubs remain owned by their consuming modules.'
+    - 'INV-DJANGO-REQUEST-CREDENTIAL-ISOLATION: Request credentials may be held by a request-scoped client facade or provider for its calls, but never by process-shared runtime state or another request.'
+    architectural_notes:
+    - 'decisions: {"decision":"P-201 contract revision 5 owns the public typing contract for contextunity.django in packages/django. Retire the monorepo types/django bundle only after replacing required third-party typing coverage and validating installed-package support.","evidence":["Read-only audit found 33 tracked .pyi files and active dependencies in root uv workspace/lock, Pyright config, Forge ownership, CI, deployment workspace checks, scripts, and published host documentation.","The root BasedPyright configuration currently inherits types/django/pyrightconfig.base.json and points consumers at its stubs.","External host repositories were not inspected; public setup guidance is in scope and must move to the installable typed package before retirement.","Commerce source edits are sequenced after commerce/EC-001:catalogue-models."],"disposition":"Added Forge subtask retire-django-typing-bundle. Deletion is a subtask outcome after migration proof, not an assumption that the current directory is already safe to remove."}'
+    - 'decisions: {"contract_revision":6,"claim_revision":15,"decision":"The auth seam remains one public Django-to-gRPC test. Its two successful overlapping requests use distinct signed Authorization tokens with distinct caller identities and the same manifest ProjectBound. Separate tampered-signature and valid-other-project tokens must fail before an additional Router RPC. The typing-bundle migration remains a separate pending build subtask with its own acceptance/evidence.","resolved_blockers":["Rev5 token wording ambiguity resolved in rev6.","Separate typing-subtask proof-policy question resolved by independent build acceptance."],"scope_boundary":"No production or type-consumer edits in contract; only the designated auth-seam test, its evidence map, and required .gitignore block."}'
+    - 'decisions: User clarification: any public types or package-specific stubs for `contextunity.django` belong inside `packages/django`, not the monorepo `types/django` bundle. Contract rev7 invariants INV-DJANGO-TYPING-OWNERSHIP and INV-DJANGO-TYPING-PACKAGE-SURFACE capture this. Keep consumer-owned third-party stubs with their consumers; Commerce-specific overrides belong to Commerce. The retirement subtask must distinguish package-owned Django contracts from third-party/consumer stubs and may remove `types/` only after installed-package and affected-consumer proof.'
+    - 'decisions: User clarified the typing ownership boundary: every typing asset describing the contextunity.django package, including any package-specific .pyi if needed, belongs inside and ships with packages/django. The monorepo types/django bundle must not own the package API contract. Third-party stubs remain with their actual consuming modules; remove types/django and the root types/ directory only after every remaining in-repository and external consumer has a verified disposition. This matches the local P-201 milestone rev11 wording and the typing invariants in Forge rev8. Contract re-admission is still required because Forge sync currently reports AUTHORITY_GAP.'
+    - 'decisions: User confirmed the typing ownership decision: because the integration is distributed as `contextunity.django`, any separate declarations needed for its API belong inside and ship with `packages/django`. `types/django` must not own package typing. This is already reflected in local P-201 contract revision 12; it does not justify deleting unrelated third-party stubs until their consumers and hosts are verified.'
+    - 'decisions: User confirmed the P-201 typing ownership boundary: contextunity.django owns its public types; any required package-specific .pyi belongs inside and ships with packages/django. Do not place contextunity.django typing in monorepo types/django. Existing Forge invariants INV-DJANGO-TYPING-OWNERSHIP and INV-DJANGO-TYPING-PACKAGE-SURFACE already encode this. The retirement subtask remains in progress because deletion of the broader shared third-party stub inventory is not yet proven safe.'
+    - 'decisions: User decision (2026-10-13): do not add Django release tags, alter the release verifier, or add a publish-contextdjango job. Leave `.github/scripts/verify-release-tag.sh` untouched. Continue only runtime unification, Django integration selection/dependency in CI, and the stale Forge workspace marker. Current P-201 contract line 102 still requires the release route; this user decision supersedes that acceptance for implementation authority, but the stored contract must be narrowed/replaced through Forge before claiming the release portion as accepted. No release-scope path expansion or sync is authorized.'
+    - 'decisions: User decision recorded: Django release tags, release verifier changes, and a publish-contextdjango job are out of scope and deferred. Do not implement or admit release-scope expansion; do not edit .github/scripts/verify-release-tag.sh or add Django release-tag/publish routes. Continue only P-201 runtime unification, Django integration selection/dependency in CI, and removal of the stale Forge marker. The current milestone acceptance line 102 still contains release-tag/verifier/publish requirements at contract rev12; this decision supersedes that requirement for this repair, but no milestone/contract file or task scope is being changed here. The Forge build gate may still require an authorized contract revision to remove/defer line 102 before final acceptance. No stash or non-scope state touched.'
+    - 'decisions: User decision (2026-10-13): P-201 milestone line 102 release route is deferred and excluded from current work. Do not implement release-tag triggers, tag verifier changes, or a publish job. This decision supersedes line 102 for this task; leave release files unchanged. Continue with Django package CI integration selection/dependency and the other accepted P-201 findings.'
+    review_summary:
+      decision: pass
+      contours:
+        administration: accepted
+        claims: accepted
+        concurrency: accepted
+        paths: accepted
+        project_isolation: accepted
 ```
 
 #### Contract and acceptance criteria
@@ -92,13 +183,23 @@ scope:
 - Keep Django imports and lifecycle wiring inside the isolated `packages/django` distribution. Register the package in the root uv workspace and Forge ownership map, keep the lockfile current, and expose its source and tests to BasedPyright.
 - Resolve the manifest from `CU_MANIFEST_PATH` when configured and otherwise from Django `BASE_DIR`. Attach the integration to standard ASGI lifespan and WSGI post-fork hooks without replacing the host ASGI factory.
 - Expose the typed `contextunity_client(request=...)` accessor. Bind each call to the request's verified ADR-0017 project posture. Request credentials may be held by the request-scoped client facade or provider for its calls; prove they never enter process-shared runtime state or another request's calls.
-- Keep `contextunity.core.sdk.bootstrap.bootstrap_django()` as a deprecated, framework-neutral compatibility entrypoint. Route it through the shared process-local runtime and registration primitives used by the Django package, preserve existing callers, and keep Django imports and request types out of Core. Test compatibility behavior and prove the wrapper does not create a second runtime or registration path.
+- Keep `contextunity.core.sdk.bootstrap.bootstrap_django()` as a deprecated, framework-neutral compatibility entrypoint. Route registration and BiDi `ToolExecutorStream` through one `_ProjectRuntime`-owned event loop and its reusable async Router transport. For the same canonical manifest identity, prove the legacy entrypoint and Django ASGI startup and WSGI post-fork lifecycle use the same runtime and registration path; with `start_executor=True` for the elected process, do not create a synchronous `grpc.Channel` for Router registration or `ToolExecutorStream`, or start a separate `cu-bootstrap-*` thread. Preserve prompt resolution, tool binding, Shield session and secret handling, schedule registration, and the `start_executor` behavior for the elected process. Keep Django imports and request types out of Core.
+- P-201 owns the bootstrap coordinator and shared Router runtime paths in its scope. In `bootstrap.api`, define the optional `claim_executor_lease(*, project_id: str) -> ExecutorLease | None` hook used before any Shield secret write, manifest registration, schedule publication, or executor start. Resolve `contextunity.core.sdk.bootstrap.election` dynamically. Catch `ModuleNotFoundError` only when its missing module is exactly `contextunity.core.sdk.bootstrap.election`; while the sequential election successor is pending, return an owner lease with an idempotent no-op `release()` and bind it to the shared `_ProjectRuntime`. This transitional lease preserves the existing publication path without claiming cross-process election. Errors importing an existing election module or acquiring its lock fail closed. A non-owner (`None`) performs no bootstrap publication and remains client-only. Transfer an acquired election lease to `_ProjectRuntime`; release either lease idempotently after executor shutdown and runtime close. Keep the lease until runtime close when `start_executor=False`.
+- Preserve and pass `packages/core/tests/sdk/test_bootstrap_helpers.py::test_bootstrap_django_resolves_loaded_settings_base_dir`. Before production edits after the contract claim, update and run `tests/integration_inproc/core/test_django_sdk_client_inproc.py::test_django_bootstrap_and_lifecycle_share_project_runtime_transport` as the Red-first production-seam test; configure the legacy bootstrap with `start_executor=True` and record pre-implementation exit code 1 when the elected executor opens the synchronous `grpc.Channel` for `ToolExecutorStream`. Exercise the legacy entrypoint, both Django lifecycle adapters, and the public accessor against one manifest with a real in-process Router whose executor stream can be observed and stopped through runtime cleanup. Assert that the executor stream is exercised, there is one `cu-sdk-<project>` runtime and one registration path, no `cu-bootstrap-*` thread or synchronous Router/ToolExecutor channel, and shared runtime cleanup. Keep `packages/core/tests/test_sdk_stream.py` focused coverage for the streaming implementation in this task scope.
+- Keep Core ownership sequential and path-disjoint. P-201 owns bootstrap preparation/helpers/API/loop/client, the shared SDK runtime and async Router client, and their focused tests. `in-process-runtime` owns only the sync bridge and its tests; it consumes the completed runtime without editing its loop, bootstrap coordinator, or Router client. The current source exposes no `InProcessTransport`, so it is not part of that successor target. `executor-election` owns only the election module and its tests; it implements the hook contract defined by P-201 without changing `bootstrap.api`. Keep both existing `depends_on` edges; these tasks run sequentially, never concurrently.
 - Prove the public Django-to-SDK auth path in `tests/integration_inproc/core/test_django_sdk_client_inproc.py` with the real in-process gRPC server/client lane. Cover overlapping requests with distinct signed `Authorization` tokens carrying different caller identities but the same manifest project binding, shared transport reuse, and rejection of tampered signatures or project mismatches before an RPC is served.
 - Keep package tests selectable through the local test gate and CI, including build/type-check coverage. Add the package owner and dispatch target with focused selection coverage in `tests/test_test_gate.py`. The PR integration job that runs the in-process Django auth seam must select `packages/django/**` changes as well as its Core and test dependencies, depend on `build-contextdjango`, and run the seam when those changes are selected.
-- Make the existing Django release route reachable and complete: add `contextunity-django-v*` to the workflow tag trigger and release detector, verify the tag against `packages/django/pyproject.toml`, and publish the version-matched `contextunity-django` wheel only after the same lint, type, build, and integration gates required by sibling package releases.
+- Defer Django release tag triggering and detection, tag-version verification, and wheel publication beyond P-201. These release capabilities are not acceptance criteria or delivery gates for this task.
 - Keep the repository `.gitignore` Forge protection block consistent with task guidance: `.forge/acdd/**` and `.forge/frameworks/**` remain trackable, followed by the six Forge runtime ignore rules.
 
 #### Subtask: retire the monorepo Django typing bundle
+
+`packages/django` owns and ships the public typing surface for
+`contextunity.django`. The former `types/` bundle is a repository-local typing
+input, not a published package contract. The supported consumer boundary for
+this retirement is the ContextUnity workspace and its linked Traverse PIM
+workspace declared in `forge-mcp.yaml`. Traverse PIM depends on the Commerce
+package and does not configure or depend on the former `types/` bundle.
 
 `packages/django` exclusively owns the public typing contract for
 `contextunity.django`. Ship `py.typed` and add package-owned `.pyi` files only
@@ -117,12 +218,14 @@ package or its actual consuming module; never move an unrelated stub into
 Commerce-local third-party stubs required by its strict type gate live under
 `extensions/commerce/stubs/` and are resolved as Commerce-owned inputs by the
 root type configuration. Do not include them in the `contextunity-django`
-distribution. For every `.pyi` in `types/django`, record the external module,
-the production or test consumer, the type-checker configuration that loads it,
-and its disposition. A retained file needs an identified consumer and an
-explicitly verified host; an unverified external host is a blocker, not a reason
-to treat the file as package-owned. Do not keep duplicate shared Huey or DRF
-stubs after their Commerce copies are verified against each affected host.
+distribution. Record every former `.pyi` path, upstream module, actual
+production or test consumer, active checker configuration, and disposition in
+the Forge subtask evidence. The matrix covers Commerce, Worker, the installed
+Django distribution, and the linked Traverse PIM configuration. Other
+unregistered external projects are outside this repository bundle's support
+boundary; do not invent host consumers or retain files for unnamed projects.
+Do not keep duplicate shared Huey or DRF stubs after their Commerce-owned copies
+are verified.
 
 After consumer-owned replacements are in place, remove `types/django/` and
 remove the root `types/` directory when empty. Update the root uv workspace and
@@ -135,10 +238,9 @@ architecture and type-checking guidance aligned with the actual root and
 Commerce type search paths while any separately owned third-party stubs remain.
 
 Start the Commerce consumer edits after `commerce/EC-001:catalogue-models`
-completes so the shared Commerce owner is not written concurrently. If an
-external-host compatibility requirement cannot be verified through the
-installable package surface, retain the affected files and record the exact
-blocker instead of claiming full bundle retirement.
+completes so the shared Commerce owner is not written concurrently. External
+Django hosts consume the installed typed distribution; the repository-local
+bundle does not promise support for unregistered host-specific type paths.
 
 Subtask acceptance and evidence:
 
@@ -146,18 +248,24 @@ Subtask acceptance and evidence:
   its public API. No public declaration for `contextunity.django` remains in
   `types/django`, and no consumer resolves that API through the monorepo bundle
   or a repository-local `stubPath`.
-- Inventory every shared `.pyi` with its upstream module, concrete production
-  or test consumer, active type-checker configuration, and disposition. Move
-  in-repository third-party stubs to their consuming module or use maintained
-  upstream typing, then remove the shared copies. Commerce-local replacements
-  belong under `extensions/commerce/stubs/`. Retain a shared file only when an
-  identified external host still requires it and its type-check path is
-  verified; name any unverified host and missing verification as a blocker.
-  Delete `types/django/` after no retained stub needs it, and delete root
-  `types/` when its remaining files are also removed or relocated.
-- After retirement, no root workspace, lock, Pyright, Forge, CI,
-  deployment-test, script, or published-documentation consumer references
-  `types/django`.
+- Inventory every former `.pyi` with its upstream module, actual consumer,
+  active checker configuration, and disposition in the Forge subtask evidence.
+  Move active third-party typing to the consuming module under
+  `extensions/commerce/stubs/` or use its maintained upstream typing. Include
+  the Worker `boto3`, Commerce `transliterate`, and Jazzmin MRO boundaries.
+  Document the supported host boundary as the ContextUnity workspace and linked
+  Traverse PIM; remove shared copies that have no consumer in that boundary.
+  Delete `types/django/` and the root `types/` directory after all retained
+  assets have an owning package.
+- List the exact paths of all eight Django API override stubs and verify the
+  package API, overrides, Jazzmin typing, and identified Commerce/Worker
+  consumers under the root BasedPyright configuration. The Django package's
+  `py.typed` marker covers only `contextunity.django`; it does not replace
+  Django or third-party stubs.
+- After retirement, no active workspace, lock, Pyright, Forge, CI,
+  deployment-test, script, or published setup configuration depends on
+  `types/django` or `types/`. Contract text may name the removed path to record
+  the migration boundary.
 - `packages/django` includes its typing metadata in the built distribution, and
   an isolated installed-package check resolves every public API without
   repository source files or `types/django` on `stubPath`. Record the exact
@@ -165,9 +273,13 @@ Subtask acceptance and evidence:
   inspected typing metadata, type-check command, and their results in the
   P-201 work record; a summary without attributable commands and outputs is
   insufficient.
-- `uv sync --all-packages --locked` succeeds, and
-  `UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run basedpyright --project pyrightconfig.json --warnings`
-  checks the Django package, Commerce, and Worker with zero errors or warnings.
+- Run the focused Django/Core/in-process suite with `UV_FROZEN=1`; run
+  BasedPyright in the dedicated task worktree over the installed-package
+  consumer, all eight override stubs, Jazzmin typing, and identified
+  Commerce/Worker consumers. Require zero typing errors and record any
+  environment-only missing-source diagnostic separately from missing imports
+  or unresolved types. Verify task-owned surfaces without resolving linked
+  projects outside the dedicated worktree.
 - The Commerce typing boundary tests and
   `infrastructure/ansible/tests/test_security_deployment.py::test_stale_workspace_lock_blocks_export`
   pass. The stale-lock fixture must stage every declared workspace member,
@@ -196,29 +308,37 @@ Subtask acceptance and evidence:
 
 ```yaml
 task_ref: in-process-runtime
-target: Run Router calls through long-lived SDK event-loop thread with reusable channels, bounded sync stream bridge, and InProcessTransport
+target: Bridge synchronous Router streaming through the P-201-owned project runtime with bounded delivery, cancellation, and cleanup while preserving the existing explicit-host stream API
 proof_policy: seam-test-first
-contract_revision: 4
+contract_revision: 6
 depends_on:
   - django-client-bootstrap
 scope:
-  - packages/core/src/contextunity/core/sdk/bootstrap/loop.py
-  - packages/core/src/contextunity/core/sdk/clients/
   - packages/core/src/contextunity/core/sdk/streaming/sync_bridge.py
-  - packages/core/tests/sdk/test_inproc_runtime.py
+  - packages/core/tests/sdk/test_sync_bridge.py
+  - tests/integration_inproc/core/test_django_sync_client_inproc.py
 ```
+
+The production seam is `tests/integration_inproc/core/test_django_sync_client_inproc.py::test_sync_router_stream_reuses_request_runtime`. It uses the request-bound Django accessor and a real localhost gRPC server to prove transport reuse, bounded stream delivery, cancellation, and runtime cleanup. Preserve the existing explicit-host `sync_router_stream` contract.
 
 ### task: executor-election
 
 ```yaml
 task_ref: executor-election
-target: Enforce single-worker OS-lock election in .contextunity/runtime so only one worker registers the manifest and runs BiDi ToolExecutorStream, while non-owners operate client-only
+target: Implement the OS-backed executor lease consumed by the P-201 bootstrap API hook so one process publishes bootstrap state and runs the BiDi executor while non-owners remain client-only
 proof_policy: seam-test-first
-contract_revision: 4
+contract_revision: 6
 depends_on:
   - in-process-runtime
 scope:
   - packages/core/src/contextunity/core/sdk/bootstrap/election.py
-  - packages/core/src/contextunity/core/sdk/bootstrap/api.py
   - packages/core/tests/sdk/test_election.py
 ```
+
+Implement `claim_executor_lease(*, project_id: str) -> ExecutorLease | None`
+using the `.contextunity/runtime` lock area. A successful lease remains held
+until the shared `_ProjectRuntime` has stopped its executor and performs an
+idempotent release on close. Prove that concurrent processes cannot both own
+the same project lease, that a non-owner performs no bootstrap publication,
+and that cleanup releases the lease for a later owner. The API hook is owned by
+P-201; this successor changes only `election.py` and its tests.

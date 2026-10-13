@@ -7,12 +7,16 @@ manifest, compiles tool/prompt bindings, acquires a Shield session token
 
 from __future__ import annotations
 
+import contextvars
 import threading
-from typing import TYPE_CHECKING
+from importlib import import_module
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_binding
+from contextunity.core.sdk.client import ExecutorLease, ProjectRuntime
+from contextunity.core.sdk.streaming.bidi import StreamLoopControl
 from contextunity.core.types import JsonDict, is_json_dict, is_object_list
 
 from ..types import PromptMap, ToolHandler, ToolPayload
@@ -27,11 +31,63 @@ from .manifest import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Coroutine
+
     from contextunity.core.manifest import ContextUnityProject
+    from contextunity.core.sdk.clients.router.async_client import RouterClient
     from contextunity.core.sdk.config import ProjectBootstrapConfig
     from contextunity.core.signing import AuthBackend
 
 logger = get_contextunit_logger(__name__)
+_ELECTION_MODULE = "contextunity.core.sdk.bootstrap.election"
+_ACTIVE_BOOTSTRAP_RUNTIME: contextvars.ContextVar[ProjectRuntime | None] = contextvars.ContextVar(
+    "contextunity_active_bootstrap_runtime", default=None
+)
+
+
+@runtime_checkable
+class _ElectionModule(Protocol):
+    def claim_executor_lease(self, *, project_id: str) -> ExecutorLease | None: ...
+
+
+class _RuntimeBoundNoopLease:
+    def __init__(self, runtime: ProjectRuntime) -> None:
+        self.runtime = runtime
+        self._released = False
+
+    def release(self) -> None:
+        self._released = True
+
+
+class _IdempotentLease:
+    def __init__(self, lease: ExecutorLease) -> None:
+        self._lease = lease
+        self._released = False
+        self._lock = threading.Lock()
+
+    def release(self) -> None:
+        with self._lock:
+            if self._released:
+                return
+            self._released = True
+        self._lease.release()
+
+
+def claim_executor_lease(*, project_id: str) -> ExecutorLease | None:
+    """Claim project executor ownership from the optional election provider."""
+    runtime = _ACTIVE_BOOTSTRAP_RUNTIME.get()
+    if runtime is None:
+        raise RuntimeError("Executor election requires an active project runtime")
+    try:
+        election = import_module(_ELECTION_MODULE)
+    except ModuleNotFoundError as exc:
+        if exc.name != _ELECTION_MODULE:
+            raise
+        return _RuntimeBoundNoopLease(runtime)
+    if not isinstance(election, _ElectionModule):
+        raise TypeError(f"{_ELECTION_MODULE} must define claim_executor_lease(project_id=...)")
+    lease = election.claim_executor_lease(project_id=project_id)
+    return _IdempotentLease(lease) if lease is not None else None
 
 
 def register_and_start(
@@ -45,6 +101,7 @@ def register_and_start(
     manifest_path: str = "",
     router_url: str = "",
     project_id: str = "",
+    project_runtime: ProjectRuntime | None = None,
 ) -> threading.Thread | None:
     """Register project manifest with Router and start BiDi stream executor.
 
@@ -59,6 +116,7 @@ def register_and_start(
         manifest_path: Custom path to the manifest file.
         router_url: Router gRPC URL override.
         project_id: Project identifier override.
+        project_runtime: Shared Django project runtime used by framework integrations.
 
     Returns:
         threading.Thread | None: The background thread if started in background,
@@ -68,16 +126,22 @@ def register_and_start(
         ConfigurationError: If bootstrap fails and graceful_fallback is False.
     """
     try:
-        return _register_and_start_impl(
-            config=config,
-            prompt_map=prompt_map,
-            tool_handler=tool_handler,
-            background=background,
-            start_executor=start_executor,
-            manifest_path=manifest_path,
-            router_url=router_url,
-            project_id=project_id,
-        )
+        runtime_token = _ACTIVE_BOOTSTRAP_RUNTIME.set(project_runtime) if project_runtime is not None else None
+        try:
+            return _register_and_start_impl(
+                config=config,
+                prompt_map=prompt_map,
+                tool_handler=tool_handler,
+                background=background,
+                start_executor=start_executor,
+                manifest_path=manifest_path,
+                router_url=router_url,
+                project_id=project_id,
+                project_runtime=project_runtime,
+            )
+        finally:
+            if runtime_token is not None:
+                _ACTIVE_BOOTSTRAP_RUNTIME.reset(runtime_token)
     except Exception as e:
         if graceful_fallback:
             logger.error("Bootstrap failed: %s", e)
@@ -95,6 +159,7 @@ def _register_and_start_impl(
     manifest_path: str = "",
     router_url: str = "",
     project_id: str = "",
+    project_runtime: ProjectRuntime | None = None,
 ) -> threading.Thread | None:
     """Internal registry logic.
 
@@ -107,6 +172,7 @@ def _register_and_start_impl(
         manifest_path: Custom path to the manifest file.
         router_url: Router gRPC URL override.
         project_id: Project identifier override.
+        project_runtime: Shared framework runtime for async bootstrap and executor RPCs.
 
     Returns:
         threading.Thread | None: The background thread if started in background,
@@ -240,6 +306,42 @@ def _register_and_start_impl(
     from contextunity.core.signing import set_signing_backend
 
     set_signing_backend(backend)
+
+    if project_runtime is not None:
+        lease = claim_executor_lease(project_id=config.project_id)
+        if lease is None:
+            logger.info("Project '%s' does not own the executor lease", config.project_id)
+            return None
+        from .loop import bootstrap_runtime_loop
+
+        control = StreamLoopControl()
+
+        def build_runtime_bootstrap(router_client: RouterClient) -> Coroutine[object, object, None]:
+            return bootstrap_runtime_loop(
+                router_client,
+                config.router_url,
+                config.project_id,
+                payload,
+                tool_names,
+                tool_handler,
+                resolved_secrets if shield_enabled else None,
+                shield_enabled,
+                config.shield_url,
+                backend,
+                prompts_for_shield,
+                tuple(allowed_tenants),
+                config.delivery_resume_window_seconds,
+                config.delivery_max_cache_entries,
+                config.delivery_max_message_bytes,
+                control,
+            )
+
+        try:
+            project_runtime.start_bootstrap(build_runtime_bootstrap, control=control, lease=lease)
+        except Exception:
+            lease.release()
+            raise
+        return None
 
     bootstrap_args = (
         config.router_url,

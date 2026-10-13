@@ -12,7 +12,7 @@ import time
 from typing import TYPE_CHECKING
 
 from contextunity.core.logging import get_contextunit_logger
-from contextunity.core.sdk.types import ToolPayload
+from contextunity.core.sdk.types import GrpcMetadata, ToolPayload
 from contextunity.core.types import WireValue
 
 if TYPE_CHECKING:
@@ -65,6 +65,24 @@ def _bootstrap_metadata(
         exp_unix=time.time() + _TOKEN_TTL_REGISTER,
     )
     return create_grpc_metadata_with_token(token, backend=auth)
+
+
+def bootstrap_metadata(
+    *,
+    project_id: str,
+    backend: AuthBackend | None,
+    token_id_suffix: str,
+    permissions: tuple[str, ...],
+    allowed_tenants: tuple[str, ...] | None = None,
+) -> GrpcMetadata:
+    """Build signed gRPC metadata for a bootstrap RPC."""
+    return _bootstrap_metadata(
+        project_id=project_id,
+        backend=backend,
+        token_id_suffix=token_id_suffix,
+        permissions=permissions,
+        allowed_tenants=allowed_tenants,
+    )
 
 
 def do_register(

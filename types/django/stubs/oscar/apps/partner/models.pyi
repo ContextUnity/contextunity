@@ -1,6 +1,0 @@
-"""Oscar partner concrete models (minimal surface)."""
-
-from oscar.apps.partner.abstract_models import AbstractPartner, AbstractStockRecord
-
-class Partner(AbstractPartner): ...
-class StockRecord(AbstractStockRecord): ...

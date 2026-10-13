@@ -16,14 +16,27 @@ from pathlib import Path
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.types import JsonDict, is_json_dict, is_object_list
 
+from ..client import ProjectRuntime, get_project_runtime
 from ..types import PromptMap
 from .api import register_and_start
 from .manifest import load_manifest
+from .preparation import bootstrap_django_compat, prepare_project
 
 logger = get_contextunit_logger(__name__)
 
 _BOOTSTRAP_LOCK = threading.Lock()
 _is_bootstrapped = False
+
+
+def _django_runtime_for_manifest(manifest_path: str) -> ProjectRuntime:
+    prepared = prepare_project(base_dir=None, manifest_path=manifest_path)
+    runtime = get_project_runtime(
+        manifest_path=prepared.manifest_path,
+        project_id=prepared.project_id,
+        router_url=prepared.router_url,
+    )
+    runtime.initialize()
+    return runtime
 
 
 def _find_manifest_path(hint: str = "") -> str:
@@ -32,7 +45,8 @@ def _find_manifest_path(hint: str = "") -> str:
     Priority:
       1. Explicit ``hint`` argument
       2. ``CU_MANIFEST_PATH`` env var
-      3. Walk up from CWD looking for ``contextunity.project.yaml``
+      3. Loaded Django ``settings.BASE_DIR``
+      4. Walk up from CWD looking for ``contextunity.project.yaml``
 
     Args:
         hint: Explicitly provided path to the manifest file.
@@ -48,6 +62,15 @@ def _find_manifest_path(hint: str = "") -> str:
     env_path = get_core_config().manifest_path
     if env_path:
         return env_path
+
+    import sys
+
+    django_conf = sys.modules.get("django.conf")
+    settings = getattr(django_conf, "settings", None)
+    if getattr(settings, "configured", False):
+        base_dir = getattr(settings, "BASE_DIR", None)
+        if base_dir is not None:
+            return str(Path(base_dir) / "contextunity.project.yaml")
 
     # Walk up from CWD
     cwd = Path.cwd()
@@ -160,32 +183,15 @@ def bootstrap_django(
         ...         from chat.prompts import PLANNER_PROMPT, DB_SCHEMA
         ...         bootstrap_django(prompts={"planner": PLANNER_PROMPT, "schema_description": DB_SCHEMA})
     """
-    # Auto-resolve manifest path from Django settings if not given
-    if not manifest_path:
-        try:
-            import importlib
-
-            django_conf: object = importlib.import_module("django.conf")
-            settings_obj: object = getattr(django_conf, "settings", None)
-            base_dir_raw: object = getattr(settings_obj, "BASE_DIR", None) if settings_obj is not None else None
-            if isinstance(base_dir_raw, (str, Path)):
-                manifest_path = str(Path(base_dir_raw) / "contextunity.project.yaml")
-        except Exception:
-            pass
-
-    resolved_path = _find_manifest_path(manifest_path)
-    prompt_map = _build_prompt_map(prompts, resolved_path)
-
-    from contextunity.core.sdk.tools import ToolRegistry
-
-    tool_handler = ToolRegistry.build_handler() if start_executor else None
-
-    _ = register_and_start(
-        manifest_path=resolved_path,
-        prompt_map=prompt_map,
-        tool_handler=tool_handler,
-        background=background,
+    _ = bootstrap_django_compat(
+        prompts=prompts,
+        manifest_path=manifest_path,
         start_executor=start_executor,
+        background=background,
+        resolve_path=_find_manifest_path,
+        build_prompt_map=_build_prompt_map,
+        register_and_start=register_and_start,
+        runtime_factory=_django_runtime_for_manifest,
     )
 
 

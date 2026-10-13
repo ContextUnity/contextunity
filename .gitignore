@@ -41,6 +41,7 @@ Thumbs.db
 # uv
 .python-version
 uv.lock
+!/uv.lock
 
 # Misc
 *.log

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import queue
 import random
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
@@ -68,6 +69,14 @@ class _CancellableStream(Protocol):
     def cancel(self) -> bool: ...
 
 
+class AsyncCancellableStream(Protocol):
+    """Minimal asynchronous gRPC stream surface needed for cancellation."""
+
+    def __aiter__(self) -> AsyncIterator[contextunit_pb2.ContextUnit]: ...
+
+    def cancel(self) -> bool: ...
+
+
 class StreamLoopControl:
     """Own cancellation and the currently live transport for one stream loop."""
 
@@ -77,6 +86,7 @@ class StreamLoopControl:
         self._wait_condition = threading.Condition(self._admission_lock)
         self._channel: grpc.Channel | None = None
         self._stream: _CancellableStream | None = None
+        self._async_stream: AsyncCancellableStream | None = None
 
     @property
     def is_cancelled(self) -> bool:
@@ -99,10 +109,13 @@ class StreamLoopControl:
         with self._admission_lock:
             self._cancelled.set()
             stream = self._stream
+            async_stream = self._async_stream
             channel = self._channel
             self._wait_condition.notify_all()
         if stream is not None:
             stream.cancel()
+        if async_stream is not None:
+            async_stream.cancel()
         if channel is not None:
             channel.close()
 
@@ -123,6 +136,11 @@ class StreamLoopControl:
 
         self._stream = stream
 
+    def bind_async_stream(self, stream: AsyncCancellableStream) -> None:
+        """Bind a live asynchronous stream within an active admission."""
+
+        self._async_stream = stream
+
     def release(self, channel: grpc.Channel, stream: _CancellableStream | None) -> None:
         """Clear bindings that belong to a completed stream session."""
 
@@ -131,6 +149,13 @@ class StreamLoopControl:
                 self._channel = None
             if self._stream is stream:
                 self._stream = None
+
+    def release_async_stream(self, stream: AsyncCancellableStream | None) -> None:
+        """Clear the asynchronous stream binding after its session ends."""
+
+        with self._admission_lock:
+            if self._async_stream is stream:
+                self._async_stream = None
 
 
 class _DeliveryCacheCapacityError(RuntimeError):
@@ -256,6 +281,11 @@ def _create_stream_metadata(token: ContextToken, backend: AuthBackend | None) ->
     return create_grpc_metadata_with_token(token, backend=backend)
 
 
+def create_stream_metadata(token: ContextToken, backend: AuthBackend | None) -> GrpcMetadata:
+    """Create signed metadata for an executor stream token."""
+    return _create_stream_metadata(token, backend)
+
+
 def run_stream_loop(
     router_url: str,
     project_id: str,
@@ -331,6 +361,139 @@ def run_stream_loop(
             if loop_control.wait(delay):
                 break
             delay = min(delay * 2, RECONNECT_DELAY_MAX)
+
+
+async def run_async_stream_loop(
+    stream_factory: Callable[[AsyncIterator[contextunit_pb2.ContextUnit]], AsyncCancellableStream],
+    project_id: str,
+    tool_names: list[str],
+    tool_handler: ToolHandler,
+    register_fn: Callable[[], Awaitable[object]] | None = None,
+    *,
+    allowed_tenants: tuple[str, ...] = (),
+    resume_window_seconds: int = 300,
+    max_cache_entries: int = 1024,
+    max_message_bytes: int = 256 * 1024,
+    control: StreamLoopControl | None = None,
+    on_reconnect: Callable[[], Awaitable[object]] | None = None,
+) -> None:
+    """Run the executor protocol over a caller-owned asynchronous Router transport."""
+    from contextunity.core import ContextUnit, contextunit_pb2
+    from contextunity.core.sdk.payload import wire_payload_from_field
+
+    delay = RECONNECT_DELAY_MIN
+    executor_instance_id = uuid4()
+    cache = _DeliveryCache(max_cache_entries)
+    loop_control = control or StreamLoopControl()
+    effective_tenants = allowed_tenants or (project_id,)
+    allowed_tools = frozenset(tool_names)
+    session = 0
+
+    while not loop_control.is_cancelled:
+        session += 1
+        if session > 1 and register_fn is not None:
+            try:
+                await register_fn()
+                if on_reconnect is not None:
+                    await on_reconnect()
+            except Exception as exc:
+                if loop_control.is_cancelled:
+                    break
+                logger.warning("Re-registration failed: %s", format_grpc_error(exc))
+                if await asyncio.to_thread(loop_control.wait, delay):
+                    break
+                delay = min(delay * 2, RECONNECT_DELAY_MAX)
+                continue
+
+        response_queue: queue.Queue[contextunit_pb2.ContextUnit | None] = queue.Queue()
+
+        async def request_generator() -> AsyncIterator[contextunit_pb2.ContextUnit]:
+            ready = ExecutorReady(
+                project_id=project_id,
+                executor_instance_id=executor_instance_id,
+                tools=tuple(tool_names),
+                resume_window_seconds=resume_window_seconds,
+            )
+            yield ContextUnit(
+                payload=ready.to_payload(),
+                provenance=[f"{project_id}:tool_delivery:v1"],
+            ).to_protobuf(contextunit_pb2)
+            next_heartbeat = time.monotonic() + HEARTBEAT_INTERVAL
+            while not loop_control.is_cancelled:
+                timeout = min(1.0, max(0.01, next_heartbeat - time.monotonic()))
+                try:
+                    outgoing = await asyncio.to_thread(response_queue.get, True, timeout)
+                except queue.Empty:
+                    if time.monotonic() >= next_heartbeat:
+                        heartbeat = ExecutorHeartbeat(executor_instance_id=executor_instance_id)
+                        yield ContextUnit(payload=heartbeat.to_payload()).to_protobuf(contextunit_pb2)
+                        next_heartbeat = time.monotonic() + HEARTBEAT_INTERVAL
+                    continue
+                if outgoing is None:
+                    return
+                yield outgoing
+
+        stream: AsyncCancellableStream | None = None
+        try:
+            with loop_control.admission() as admitted:
+                if not admitted:
+                    break
+                stream = stream_factory(request_generator())
+                loop_control.bind_async_stream(stream)
+
+            async for wire in stream:
+                if loop_control.is_cancelled:
+                    break
+                raw = wire_payload_from_field(wire.payload)
+                if len(json_dumps(raw).encode("utf-8")) > max_message_bytes:
+                    raise ValueError("delivery message exceeds project C0 byte budget")
+                message = parse_delivery_message(raw)
+                if isinstance(message, DeliveryRequest):
+                    await asyncio.to_thread(
+                        _handle_delivery_request,
+                        message,
+                        tool_handler=tool_handler,
+                        project_id=project_id,
+                        allowed_tools=allowed_tools,
+                        allowed_tenants=effective_tenants,
+                        executor_instance_id=executor_instance_id,
+                        cache=cache,
+                        response_queue=response_queue,
+                        max_message_bytes=max_message_bytes,
+                    )
+                elif isinstance(message, DeliveryStatusRequest):
+                    receipt = _status_receipt(message, executor_instance_id, cache)
+                    _queue_message(
+                        receipt,
+                        project_id,
+                        response_queue,
+                        max_message_bytes=max_message_bytes,
+                    )
+                elif isinstance(message, (RouterKeepalive, ExecutorRegistered)):
+                    continue
+                elif isinstance(message, DeliveryProtocolError):
+                    raise RuntimeError(f"Router rejected delivery protocol: {message.error_code}")
+                else:
+                    raise ValueError("message direction is not accepted from Router")
+            delay = RECONNECT_DELAY_MIN
+            if loop_control.is_cancelled:
+                break
+            if await asyncio.to_thread(
+                loop_control.wait,
+                RECONNECT_GRACEFUL_MIN + random.random() * RECONNECT_GRACEFUL_JITTER,
+            ):
+                break
+        except Exception as exc:
+            if loop_control.is_cancelled:
+                break
+            logger.warning("Delivery stream disconnected: %s", format_grpc_error(exc))
+            if await asyncio.to_thread(loop_control.wait, delay):
+                break
+            delay = min(delay * 2, RECONNECT_DELAY_MAX)
+        finally:
+            response_queue.put(None)
+            loop_control.release_async_stream(stream)
+            logger.info("Delivery stream session %d closed", session)
 
 
 def _run_stream(

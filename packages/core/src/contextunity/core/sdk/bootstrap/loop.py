@@ -19,6 +19,12 @@ from ..types import ToolHandler, ToolPayload
 from .client import do_register, put_prompts_to_shield, put_secrets_to_shield, register_schedules
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from contextunity.core import contextunit_pb2
+    from contextunity.core.sdk.clients.router.async_client import RouterClient
+    from contextunity.core.sdk.streaming.bidi import AsyncCancellableStream, StreamLoopControl
+    from contextunity.core.sdk.types import GrpcMetadata
     from contextunity.core.signing import AuthBackend
 
 logger = get_contextunit_logger(__name__)
@@ -282,6 +288,223 @@ def bootstrap_loop(
         resume_window_seconds=delivery_resume_window_seconds,
         max_cache_entries=delivery_max_cache_entries,
         max_message_bytes=delivery_max_message_bytes,
+    )
+
+
+async def bootstrap_runtime_loop(
+    router_client: RouterClient,
+    router_url: str,
+    project_id: str,
+    payload: ToolPayload,
+    tool_names: list[str],
+    tool_handler: ToolHandler | None,
+    resolved_secrets: dict[str, str] | None,
+    shield_enabled: bool,
+    shield_url: str,
+    backend: AuthBackend,
+    prompts: dict[str, str] | None,
+    allowed_tenants: tuple[str, ...],
+    delivery_resume_window_seconds: int,
+    delivery_max_cache_entries: int,
+    delivery_max_message_bytes: int,
+    control: StreamLoopControl,
+) -> None:
+    """Run bootstrap and executor RPCs over a project's shared async Router client."""
+    import asyncio
+    import time
+
+    from contextunity.core.sdk.streaming.bidi import (
+        create_stream_metadata,
+        run_async_stream_loop,
+    )
+    from contextunity.core.tokens import ContextToken, ProjectBound
+
+    async def wait_retry(delay_seconds: int) -> bool:
+        return await asyncio.to_thread(control.wait, delay_seconds)
+
+    if shield_enabled and shield_url:
+        from contextunity.core.signing import (
+            HmacBackend,
+            SessionTokenBackend,
+            _request_session_token,
+            set_signing_backend,
+        )
+
+        if isinstance(backend, HmacBackend):
+            retry_delay = _INITIAL_RETRY_DELAY_SECONDS
+            hmac_backend = backend
+            while not control.is_cancelled:
+                try:
+
+                    def acquire_session_backend() -> SessionTokenBackend:
+                        from contextunity.core.sdk.identity import get_required_services
+
+                        requested_token = ContextToken(token_id="bootstrap-request", allowed_tenants=allowed_tenants)
+                        token, kid, expires_at = _request_session_token(
+                            project_id,
+                            shield_url,
+                            hmac_backend,
+                            required_services=get_required_services(),
+                            requested_token=requested_token,
+                        )
+                        session_backend = SessionTokenBackend(
+                            project_id=project_id,
+                            session_token=token,
+                            kid=kid,
+                            expires_at=expires_at,
+                            shield_url=shield_url,
+                        )
+                        set_signing_backend(session_backend)
+                        return session_backend
+
+                    backend = await asyncio.to_thread(acquire_session_backend)
+                    logger.info("Shield session token acquired for project '%s'", project_id)
+                    break
+                except Exception as exc:
+                    _log_retry(
+                        "Shield unavailable for '%s'",
+                        exc,
+                        "requesting a Shield session token",
+                        retry_delay,
+                        project_id,
+                    )
+                    if await wait_retry(retry_delay):
+                        return
+                    retry_delay = _next_retry_delay(retry_delay)
+
+    if resolved_secrets and shield_enabled:
+        if not shield_url:
+            raise ValueError("Shield is enabled but shield_url is not configured")
+        retry_delay = _INITIAL_RETRY_DELAY_SECONDS
+        while not control.is_cancelled:
+            try:
+                synced = await asyncio.to_thread(
+                    put_secrets_to_shield,
+                    project_id,
+                    resolved_secrets,
+                    shield_url,
+                    backend,
+                    allowed_tenants=allowed_tenants,
+                )
+                logger.info("Synced %d API key(s) to Shield: %s", len(synced), ", ".join(synced))
+                break
+            except Exception as exc:
+                _log_retry(
+                    "Shield sync FAILED for project '%s'", exc, "syncing secrets to Shield", retry_delay, project_id
+                )
+                if await wait_retry(retry_delay):
+                    return
+                retry_delay = _next_retry_delay(retry_delay)
+
+    if prompts and shield_enabled and shield_url:
+        retry_delay = _INITIAL_RETRY_DELAY_SECONDS
+        while not control.is_cancelled:
+            try:
+                stored = await asyncio.to_thread(
+                    put_prompts_to_shield,
+                    project_id,
+                    prompts,
+                    shield_url,
+                    backend,
+                    allowed_tenants=allowed_tenants,
+                )
+                logger.info("Published %d prompt(s) to Shield: %s", len(stored), ", ".join(stored))
+                break
+            except Exception as exc:
+                _log_retry(
+                    "Shield prompt publish FAILED for project '%s'",
+                    exc,
+                    "publishing prompts to Shield",
+                    retry_delay,
+                    project_id,
+                )
+                if await wait_retry(retry_delay):
+                    return
+                retry_delay = _next_retry_delay(retry_delay)
+
+    from contextunity.core.sdk.bootstrap.client import bootstrap_metadata
+
+    def registration_metadata() -> GrpcMetadata:
+        from contextunity.core.sdk.identity import get_allowed_tenants
+
+        return bootstrap_metadata(
+            project_id=project_id,
+            backend=backend,
+            token_id_suffix="service",
+            permissions=(f"tools:register:{project_id}",),
+            allowed_tenants=get_allowed_tenants() or (project_id,),
+        )
+
+    async def register_manifest() -> str:
+        return await router_client.register_manifest(
+            project_id,
+            payload,
+            metadata=registration_metadata(),
+        )
+
+    logger.info("Registering with Router at %s...", router_url)
+    retry_delay = _INITIAL_RETRY_DELAY_SECONDS
+    while not control.is_cancelled:
+        try:
+            _ = await register_manifest()
+            break
+        except Exception as exc:
+            _log_retry("Registration failed", exc, "registering manifest with Router", retry_delay)
+            if await wait_retry(retry_delay):
+                return
+            retry_delay = _next_retry_delay(retry_delay)
+
+    from contextunity.core.sdk.identity import get_worker_bindings
+
+    schedules = get_worker_bindings().schedules
+    if schedules:
+        retry_delay = _INITIAL_RETRY_DELAY_SECONDS
+        while not control.is_cancelled:
+            try:
+                registered = await asyncio.to_thread(register_schedules, project_id, schedules, backend)
+                logger.info("Successfully registered %s worker schedules", registered)
+                break
+            except Exception as exc:
+                _log_retry(
+                    "Failed to register schedules",
+                    exc,
+                    "registering worker schedules with Router",
+                    retry_delay,
+                )
+                if await wait_retry(retry_delay):
+                    return
+                retry_delay = _next_retry_delay(retry_delay)
+
+    if control.is_cancelled or not tool_names or tool_handler is None:
+        return
+
+    def stream_factory(
+        requests: AsyncIterator[contextunit_pb2.ContextUnit],
+    ) -> AsyncCancellableStream:
+        token = ContextToken(
+            token_id=f"{project_id}-executor",
+            project_binding=ProjectBound(project_id),
+            permissions=("stream:executor", f"stream:executor:{project_id}"),
+            allowed_tenants=allowed_tenants or (project_id,),
+            exp_unix=time.time() + 3600,
+        )
+        stream_metadata = create_stream_metadata(token, backend)
+        return router_client.tool_executor_stream(requests, metadata=stream_metadata)
+
+    async def reregister() -> str:
+        return await register_manifest()
+
+    await run_async_stream_loop(
+        stream_factory,
+        project_id,
+        tool_names,
+        tool_handler,
+        register_fn=reregister,
+        allowed_tenants=allowed_tenants,
+        resume_window_seconds=delivery_resume_window_seconds,
+        max_cache_entries=delivery_max_cache_entries,
+        max_message_bytes=delivery_max_message_bytes,
+        control=control,
     )
 
 

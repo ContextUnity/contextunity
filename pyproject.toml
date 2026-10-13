@@ -11,7 +11,7 @@ members = [
   # packages (foundational libraries)
   "packages/core",
   "packages/cli",
-  "types/django",
+  "packages/django",
   # extensions (optional domain modules)
   "extensions/commerce",
   "extensions/rag",
@@ -30,7 +30,7 @@ override-dependencies = ["grid-view-spec==2.1.1"]
 [tool.uv.sources]
 contextunity-cli = { workspace = true }
 contextunity-core = { workspace = true }
-contextunity-types-django = { workspace = true }
+contextunity-django = { workspace = true }
 contextunity-brain = { workspace = true }
 contextunity-router = { workspace = true }
 contextunity-worker = { workspace = true }
@@ -40,7 +40,6 @@ contextunity-ext-commerce = { workspace = true }
 contextunity-rag = { workspace = true }
 contextunity-spatial = { workspace = true }
 contextunity = { workspace = true }
-# grid-view-spec = { path = "../../projects/grid-view-spec", editable = true }
 
 [dependency-groups]
 deploy-build = [
@@ -50,7 +49,7 @@ deploy-build = [
 dev = [
   "contextunity-cli",
   "contextunity-core",
-  "contextunity-types-django",
+  "contextunity-django",
   "contextunity-brain",
   "contextunity-router",
   "contextunity-worker",

@@ -1,8 +1,14 @@
 {
-  "extends": "types/django/pyrightconfig.base.json",
+  "reportMissingImports": "error",
+  "reportMissingTypeStubs": false,
+  "typeCheckingMode": "strict",
+  "pythonVersion": "3.13",
+  "pythonPlatform": "Linux",
   "include": [
     "packages/core/src",
     "packages/core/tests",
+    "packages/django/src",
+    "packages/django/tests",
     "packages/cli/src",
     "packages/cli/tests",
     "services/router/src",
@@ -30,13 +36,19 @@
     "**/*_pb2.pyi",
     "**/*_pb2_grpc.pyi",
     "**/__pycache__",
-    "types/django/tests",
+    "**/locale/**",
+    "**/static/**",
+    "**/media/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/.venv/**",
+    "**/node_modules/**",
     "**/migrations/**",
     "**/compiled/**",
     "extensions/commerce/src/contextunity/commerce/catalogue/models.py",
     "extensions/commerce/src/contextunity/commerce/core/models.py"
   ],
-  "stubPath": "types/django/stubs",
+  "stubPath": "extensions/commerce/stubs",
   "venvPath": ".",
   "venv": ".venv",
   "executionEnvironments": [
@@ -47,6 +59,14 @@
     {
       "root": "packages/core/tests",
       "extraPaths": ["packages/core/src", "packages/core/tests"]
+    },
+    {
+      "root": "packages/django/src",
+      "extraPaths": ["packages/core/src", "packages/django/src"]
+    },
+    {
+      "root": "packages/django/tests",
+      "extraPaths": ["packages/core/src", "packages/django/src", "packages/django/tests"]
     },
     {
       "root": "packages/cli/src",
@@ -107,8 +127,7 @@
       "root": "services/worker/src",
       "extraPaths": [
         "packages/core/src",
-        "services/worker/src",
-        "types/django/stubs"
+        "services/worker/src"
       ]
     },
     {
@@ -148,7 +167,7 @@
       "root": "extensions/commerce/src",
       "extraPaths": [
         "packages/core/src",
-        "types/django/stubs",
+        "packages/django/src",
         "extensions/commerce/src"
       ]
     },
@@ -156,7 +175,6 @@
       "root": "extensions/commerce/scripts",
       "extraPaths": [
         "packages/core/src",
-        "types/django/stubs",
         "extensions/commerce/src"
       ]
     },
@@ -164,7 +182,6 @@
       "root": "extensions/commerce/plugins",
       "extraPaths": [
         "packages/core/src",
-        "types/django/stubs",
         "extensions/commerce/src"
       ]
     },
@@ -172,7 +189,7 @@
       "root": "extensions/commerce/tests",
       "extraPaths": [
         "packages/core/src",
-        "types/django/stubs",
+        "packages/django/src",
         "extensions/commerce/src",
         "extensions/commerce/tests"
       ]
@@ -181,7 +198,6 @@
       "root": "extensions/commerce",
       "extraPaths": [
         "packages/core/src",
-        "types/django/stubs",
         "extensions/commerce/src"
       ],
       "pythonVersion": "3.13"
@@ -215,6 +231,7 @@
       "extraPaths": [
         ".",
         "packages/core/src",
+        "packages/django/src",
         "packages/cli/src",
         "services/router/src",
         "services/brain/src",

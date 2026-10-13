@@ -13,13 +13,13 @@ members = [
     "contextunity-brain",
     "contextunity-cli",
     "contextunity-core",
+    "contextunity-django",
     "contextunity-ext-commerce",
     "contextunity-forge",
     "contextunity-rag",
     "contextunity-router",
     "contextunity-shield",
     "contextunity-spatial",
-    "contextunity-types-django",
     "contextunity-worker",
 ]
 overrides = [{ name = "grid-view-spec", specifier = "==2.1.1" }]
@@ -557,13 +557,13 @@ dev = [
     { name = "contextunity-brain" },
     { name = "contextunity-cli" },
     { name = "contextunity-core" },
+    { name = "contextunity-django" },
     { name = "contextunity-ext-commerce" },
     { name = "contextunity-forge" },
     { name = "contextunity-rag" },
     { name = "contextunity-router" },
     { name = "contextunity-shield" },
     { name = "contextunity-spatial" },
-    { name = "contextunity-types-django" },
     { name = "contextunity-worker" },
     { name = "django-stubs" },
     { name = "fakeredis", extra = ["lua"] },
@@ -591,13 +591,13 @@ dev = [
     { name = "contextunity-brain", editable = "services/brain" },
     { name = "contextunity-cli", editable = "packages/cli" },
     { name = "contextunity-core", editable = "packages/core" },
+    { name = "contextunity-django", editable = "packages/django" },
     { name = "contextunity-ext-commerce", editable = "extensions/commerce" },
     { name = "contextunity-forge", editable = "services/forge" },
     { name = "contextunity-rag", editable = "extensions/rag" },
     { name = "contextunity-router", editable = "services/router" },
     { name = "contextunity-shield", editable = "services/shield" },
     { name = "contextunity-spatial", editable = "extensions/spatial" },
-    { name = "contextunity-types-django", editable = "types/django" },
     { name = "contextunity-worker", editable = "services/worker" },
     { name = "django-stubs", specifier = ">=6.0.5" },
     { name = "fakeredis", extras = ["lua"], specifier = ">=2.33.0" },
@@ -939,6 +939,33 @@ dev = [
 ]
 
 [[package]]
+name = "contextunity-django"
+version = "0.5.0"
+source = { editable = "packages/django" }
+dependencies = [
+    { name = "contextunity-core" },
+    { name = "django" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "contextunity-core", editable = "packages/core" },
+    { name = "django", specifier = ">=5.0,<6.1" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.0.0" },
+    { name = "pytest-asyncio", specifier = ">=0.21.0" },
+]
+
+[[package]]
 name = "contextunity-ext-commerce"
 version = "0.4.1"
 source = { editable = "extensions/commerce" }
@@ -946,6 +973,7 @@ dependencies = [
     { name = "asgiref" },
     { name = "boto3" },
     { name = "contextunity-core" },
+    { name = "contextunity-django" },
     { name = "django" },
     { name = "django-ckeditor-5" },
     { name = "django-countries" },
@@ -1003,6 +1031,7 @@ requires-dist = [
     { name = "asgiref", specifier = ">=3.7.0" },
     { name = "boto3", specifier = ">=1.34.0" },
     { name = "contextunity-core", editable = "packages/core" },
+    { name = "contextunity-django", editable = "packages/django" },
     { name = "django", specifier = ">=5.0.0" },
     { name = "django-ckeditor-5", specifier = ">=0.2.15" },
     { name = "django-countries", specifier = ">=8.2.0" },
@@ -1470,28 +1499,6 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=0.21.0" },
     { name = "ruff", specifier = ">=0.14.0" },
 ]
-
-[[package]]
-name = "contextunity-types-django"
-version = "0.5.0"
-source = { editable = "types/django" }
-
-[package.optional-dependencies]
-dev = [
-    { name = "basedpyright" },
-    { name = "django" },
-    { name = "django-stubs" },
-    { name = "mypy" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "basedpyright", marker = "extra == 'dev'", specifier = ">=1.39.6" },
-    { name = "django", marker = "extra == 'dev'", specifier = ">=5.0" },
-    { name = "django-stubs", marker = "extra == 'dev'", specifier = ">=6.0.5" },
-    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.15.0" },
-]
-provides-extras = ["dev"]
 
 [[package]]
 name = "contextunity-worker"

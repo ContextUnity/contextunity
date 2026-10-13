@@ -19,14 +19,14 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run basedpyright packages/core/src --
 
 ## Configuration
 
-Single root [`pyrightconfig.json`](../../pyrightconfig.json) extends [`types/django/pyrightconfig.base.json`](../../types/django/pyrightconfig.base.json):
+The root [`pyrightconfig.json`](../../pyrightconfig.json) configures monorepo checks directly:
 
-- **Included**: `packages/{core,cli}/{src,tests}`, service `src` and `tests` trees, Brain benchmarks, `extensions/{commerce,rag,spatial}/{src,tests}`, and root `tests`.
+- **Included**: `packages/{core,cli,django}/{src,tests}`, service `src` and `tests` trees, Brain benchmarks, `extensions/{commerce,rag,spatial}/{src,tests}`, and root `tests`.
 - **Excluded**: generated protobuf stubs, migrations, compiled files, and the two Commerce catalogue model modules named in the root configuration.
-- **Mode**: `typeCheckingMode: strict` (inherited from the Django baseline) on every included path. **Python 3.13**. Do not set `typeCheckingMode: off`/`basic` or `report*: none` on test execution environments.
-- **Django stubs**: `types/django/stubs` via `stubPath` + per-package `executionEnvironments` (strict model field checks; no `report*`: `"none"` overrides)
-- **Third-party stubs**: `reportMissingTypeStubs: false` in baseline; targeted stubs live in `types/django/stubs/`
-- External Django hosts extend the same baseline — see [`types/django/README.md`](../../types/django/README.md)
+- **Mode**: `typeCheckingMode: strict` on every included path. **Python 3.13**. Do not set `typeCheckingMode: off`/`basic` or `report*: none` on test execution environments.
+- **Stub path**: `extensions/commerce/stubs` contains Commerce-owned partial stubs. Keep targeted stubs with their consuming package or service.
+- **Django SDK typing**: `packages/django` ships the public `contextunity.django` annotations and `py.typed` marker. The installed package resolves this API without a repository-local Django stub path.
+- **Missing type stubs**: `reportMissingTypeStubs: false` is set in the root configuration; targeted overrides remain package-owned.
 
 ## Pre-Commit Hook
 

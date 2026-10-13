@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from importlib import import_module
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from contextunity.core.narrowing import object_attr
@@ -30,9 +31,8 @@ def _call(client: object, method_name: str, **kwargs: object) -> object:
 
 
 def _client(profile: TraceArtifactOffloadProfile) -> object:
-    import boto3
-
-    factory = object_attr(boto3, "client")
+    boto3_module: object = import_module("boto3")
+    factory = object_attr(boto3_module, "client")
     if not callable(factory):
         raise TraceArtifactArchiveError("trace artifact archive client is unavailable")
     raw = factory(

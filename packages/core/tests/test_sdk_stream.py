@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import AsyncIterator, Callable, Generator, Iterator
 from contextlib import contextmanager
 from hashlib import sha256
 from threading import Event, Thread
@@ -14,6 +15,7 @@ from contextunity.core import ContextUnit, contextunit_pb2, grpc_utils
 from contextunity.core.parsing import json_dumps
 from contextunity.core.sdk.payload import wire_payload_from_field
 from contextunity.core.sdk.streaming import FederatedToolCallContext, StreamLoopControl, run_stream_loop
+from contextunity.core.sdk.streaming.bidi import run_async_stream_loop
 from contextunity.core.sdk.streaming.delivery import (
     AcceptedAck,
     DeliveryRequest,
@@ -750,3 +752,60 @@ def test_handler_failure_is_unknown_and_redacts_exception_text(monkeypatch: pyte
     receipt = parse_delivery_message(serialized[-1])
     assert isinstance(receipt, FinalDeliveryReceipt)
     assert receipt.effect_state == "unknown"
+
+
+def test_async_stream_loop_uses_executor_ready_and_cancels_active_call() -> None:
+    class AsyncRecordingCall:
+        def __init__(self, requests: AsyncIterator[contextunit_pb2.ContextUnit]) -> None:
+            self._requests = requests
+            self._cancelled = asyncio.Event()
+            self.opened = asyncio.Event()
+            self.cancel_calls = 0
+            self.ready: ExecutorReady | None = None
+
+        def __aiter__(self) -> AsyncRecordingCall:
+            return self
+
+        async def __anext__(self) -> contextunit_pb2.ContextUnit:
+            if self.ready is None:
+                ready = _parse_wire(await anext(self._requests))
+                assert isinstance(ready, ExecutorReady)
+                self.ready = ready
+                self.opened.set()
+            await self._cancelled.wait()
+            raise StopAsyncIteration
+
+        def cancel(self) -> bool:
+            self.cancel_calls += 1
+            self._cancelled.set()
+            return True
+
+    async def scenario() -> None:
+        control = StreamLoopControl()
+        call: AsyncRecordingCall | None = None
+
+        def open_stream(
+            requests: AsyncIterator[contextunit_pb2.ContextUnit],
+        ) -> AsyncRecordingCall:
+            nonlocal call
+            call = AsyncRecordingCall(requests)
+            return call
+
+        task = asyncio.create_task(
+            run_async_stream_loop(
+                open_stream,
+                project_id="project-1",
+                tool_names=["write"],
+                tool_handler=_unexpected_handler,
+                control=control,
+            )
+        )
+        while call is None:
+            await asyncio.sleep(0)
+        await asyncio.wait_for(call.opened.wait(), timeout=1)
+        control.cancel()
+        await asyncio.wait_for(task, timeout=1)
+        assert call.ready is not None
+        assert call.cancel_calls == 1
+
+    asyncio.run(scenario())
