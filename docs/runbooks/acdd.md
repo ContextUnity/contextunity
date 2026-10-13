@@ -25,11 +25,13 @@ A planned milestone stays out of that default list until its first accepted clai
 `<task-id>` has the form `{project}/{milestone-id}:{task-ref}` (e.g. `contextunity/R-001:router-domains`).
 `--evidence` is one JSON object. `proof` contains exactly one of `contract_proof`, `command_proof`, `review_proof`, or `delivery_proof`.
 
-```sh
+# For concurrent tasks, create a dedicated worktree and pass its absolute path:
+# git worktree add .worktrees/<milestone-prefix>-<task-slug> -b task/<task-slug>
+# WORKTREE="$PWD/.worktrees/<milestone-prefix>-<task-slug>"
 contextunity-forge-mcp task claim <task-id> \
   --stage contract \
   --worker <worker-id> \
-  --worktree "$PWD"
+  --worktree "${WORKTREE:-$PWD}"
 ```
 
 ```sh

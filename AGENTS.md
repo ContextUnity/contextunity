@@ -3,10 +3,33 @@
 Keep task scope and completion evidence with the current work. Live source,
 contracts, and tests define runtime truth.
 
+## Worktrees and Git permissions
+
+Worktrees live at `.worktrees/<milestone-prefix>-<slug>` for milestones and `.worktrees/<milestone-prefix>-<task-slug>` for concurrent tasks.
+
+### Permitted Git operations inside active milestone workflows
+
+- Worktree isolation:
+  - Every concurrent task MUST be claimed and developed inside its own dedicated worktree:
+    `git worktree add .worktrees/<milestone-prefix>-<task-slug> -b task/<task-slug>`
+  - Pass the explicit worktree path to task claim: `task claim <task-id> --worktree "$PWD/.worktrees/<milestone-prefix>-<task-slug>"`.
+  - Never develop concurrent or multiple tasks directly in the primary workspace root.
+  - If a task is blocked, its changes remain isolated in its own worktree; do not leave dirty or uncommitted files in the primary workspace root.
+- Task commits:
+  - With `auto_commit: true`, Forge automatically creates the delivery commit and records the receipt in SQLite; do not create duplicate commits.
+  - With `auto_commit: false`, create exactly one scoped task commit containing task changes and the generated receipt after delivery.
+  - Snapshot immutability: Never modify files during `deliver` stage or after `review`. Any edit triggers `TASK_CANDIDATE_MISMATCH`. If delivery fails, restore the worktree to the candidate snapshot before submitting rejection (`task submit --stage deliver --action reject`).
+- Branch integration: Merge each delivered task branch into the milestone branch, delete the temporary task branch, and remove its worktree (`git worktree remove .worktrees/<milestone-prefix>-<task-slug>`).
+- Milestone landing: In the primary worktree, fast-forward the milestone branch (`git merge --ff-only <milestone-branch>`), remove the milestone worktree (`git worktree remove .worktrees/<milestone-prefix>-<slug>`), and delete the milestone branch (`git branch -d <milestone-branch>`).
+
+### Operations requiring explicit user approval
+
+- Commits on primary tracking branches outside Forge automated delivery.
+- Dangerous Git operations: History rewrites (`git reset --hard`, destructive rebases, force pushes), branch deletion outside task/milestone cleanup, and repository-level state clearing require explicit user approval.
+- Remote publications: `git push`, tagging, releases, and credential publication require explicit user approval.
+
 ## Repository authority
 
-- Obtain explicit approval before `git commit`, `git push`, `git checkout <file>`,
-  `git restore`, and merge. Keep commits scoped; never use `git add -A`.
 - Apply [docs/architecture/delivery-readiness.md](docs/architecture/delivery-readiness.md)
   and [docs/architecture/code-quality.md](docs/architecture/code-quality.md).
   A completion claim requires a production caller, runtime gate, config
