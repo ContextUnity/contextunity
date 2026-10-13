@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 CLASSIFICATION_MAX_OPTIONS = 10
 CLASSIFICATION_MAX_SUBJECT_CHARS = 2048
 CLASSIFICATION_MAX_DESCRIPTION_CHARS = 512
+_CLASSIFICATION_MAX_CONTEXT_CHARS = 2048
 
 
 class CotStep(BaseModel):
@@ -66,7 +67,7 @@ class ClassificationOption(BaseModel):
 
 
 class ClassificationRequest(BaseModel):
-    """Bound a subject to a unique, closed set of authorized options."""
+    """Bound a subject and optional context to authorized options and a threshold override."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         extra="forbid",
@@ -76,13 +77,22 @@ class ClassificationRequest(BaseModel):
     )
 
     subject: str = Field(min_length=1, max_length=CLASSIFICATION_MAX_SUBJECT_CHARS)
+    context: str | None = Field(default=None, max_length=_CLASSIFICATION_MAX_CONTEXT_CHARS)
     options: list[ClassificationOption] = Field(min_length=0, max_length=CLASSIFICATION_MAX_OPTIONS)
+    threshold: float | None = Field(default=None, ge=0.0, le=1.0, allow_inf_nan=False)
 
     @field_validator("subject")
     @classmethod
     def _subject_is_nonblank(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("classification subject must not be blank")
+        return value
+
+    @field_validator("context")
+    @classmethod
+    def _context_is_nonblank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("classification context must not be blank")
         return value
 
     @field_validator("options")
@@ -106,7 +116,7 @@ class ClassificationResult(BaseModel):
 
     status: Literal["selected", "no_match", "uncertain"]
     selected_option_id: str | None
-    reason_code: Literal["selected", "no_match", "uncertain"]
+    reason_code: Literal["selected", "no_match", "uncertain", "invalid_candidate_id"]
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     margin: float | None = Field(default=None, ge=0.0, le=1.0)
 
@@ -117,7 +127,10 @@ class ClassificationResult(BaseModel):
                 raise ValueError("selected results require exactly one option ID")
         elif self.selected_option_id is not None:
             raise ValueError("non-selection results must not contain an option ID")
-        if self.reason_code != self.status:
+        if self.status == "uncertain":
+            if self.reason_code not in ("uncertain", "invalid_candidate_id"):
+                raise ValueError("uncertain results require an uncertain reason code")
+        elif self.reason_code != self.status:
             raise ValueError("reason code must match the closed result status")
         return self
 

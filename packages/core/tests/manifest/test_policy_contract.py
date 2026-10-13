@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import pytest
 from contextunity.core.manifest import ContextUnityProject
-from contextunity.core.manifest.router import ModelsLLMPolicy
+from contextunity.core.manifest.router import (
+    ClassificationProfileConfig,
+    ModelsLLMPolicy,
+    RouterClassificationSection,
+)
 from contextunity.core.types import JsonObject
 from pydantic import ValidationError
 
@@ -41,6 +45,16 @@ def test_router_config_parses_typed_domains_without_policy_wrapper() -> None:
     project = _parse_router_config(
         {
             "models": {"llm": {"default": "openai/gpt-5-mini"}},
+            "classification": {
+                "profiles": {
+                    "product_matcher": {
+                        "purpose": "Select the matching canonical item from the submitted candidates.",
+                        "confidence_threshold": 0.85,
+                        "fallback_strategy": "structured_llm",
+                        "allowed_outcomes": ["selected", "no_match", "uncertain"],
+                    }
+                }
+            },
             "allowed_tools": ["execute_test_sql"],
             "prompts_ref": "router/prompts/",
             "memory": {"depth": "deep"},
@@ -53,6 +67,10 @@ def test_router_config_parses_typed_domains_without_policy_wrapper() -> None:
     config = project.router.config
     assert config.models is not None
     assert config.models.llm.default == "openai/gpt-5-mini"
+    assert isinstance(config.classification, RouterClassificationSection)
+    profile = config.classification.profiles["product_matcher"]
+    assert isinstance(profile, ClassificationProfileConfig)
+    assert profile.confidence_threshold == 0.85
     assert config.allowed_tools == ["execute_test_sql"]
     assert config.prompts_ref == "router/prompts/"
     assert config.models_ref is None

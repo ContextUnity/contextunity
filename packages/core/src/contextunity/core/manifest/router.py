@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import ClassVar, Literal, Self
 
 from contextunity.core.control import ControlAction
 from contextunity.core.types import JsonDict, is_json_value, is_object_dict
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 
 class RouterManifestModel(BaseModel):
@@ -730,11 +740,70 @@ class RouterConductorConfig(RouterManifestModel):
         return _validate_provider_qualified(value) if value is not None else None
 
 
+ClassificationProfileOutcome = Literal["selected", "no_match", "uncertain"]
+
+
+class ClassificationProfileConfig(RouterManifestModel):
+    """Validate project-owned settings for one Router classification profile.
+
+    The input mapping declares the profile purpose, confidence threshold,
+    fallback strategy, and allowed outcomes. Validation returns this typed
+    configuration and rejects unknown fields or invalid values.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    purpose: str = Field(min_length=1, max_length=512)
+    confidence_threshold: float = Field(ge=0.0, le=1.0, allow_inf_nan=False)
+    fallback_strategy: Literal["structured_llm"]
+    allowed_outcomes: tuple[ClassificationProfileOutcome, ...] = Field(min_length=1)
+
+    @field_validator("purpose")
+    @classmethod
+    def _purpose_is_nonblank(cls, value: str) -> str:
+        """Reject classification profiles whose purpose contains only whitespace."""
+        if not value.strip():
+            raise ValueError("classification profile purpose must not be blank")
+        return value
+
+
+class RouterClassificationSection(RouterManifestModel):
+    """Validate the project-owned classification profile map in ``router.config``.
+
+    The input mapping must contain at least one named profile. Validation
+    returns typed profile entries and rejects unknown section fields.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    profiles: Mapping[str, ClassificationProfileConfig] = Field(min_length=1)
+
+    @field_validator("profiles")
+    @classmethod
+    def _profile_ids_are_nonblank(
+        cls,
+        value: Mapping[str, ClassificationProfileConfig],
+    ) -> Mapping[str, ClassificationProfileConfig]:
+        """Reject unnamed profiles and expose a read-only mapping."""
+        if any(not profile_id.strip() for profile_id in value):
+            raise ValueError("classification profile IDs must not be blank")
+        return MappingProxyType(dict(value))
+
+    @field_serializer("profiles")
+    def _serialize_profiles(
+        self,
+        value: Mapping[str, ClassificationProfileConfig],
+    ) -> dict[str, ClassificationProfileConfig]:
+        """Serialize the validated profile map as a regular manifest mapping."""
+        return dict(value)
+
+
 class RouterConfigSection(RouterManifestModel):
     """Typed direct-domain ``router.config`` block for v1alpha8 manifests."""
 
     models_ref: str | None = None
     models: ModelsPolicy | None = None
+    classification: RouterClassificationSection | None = None
     allowed_tools: list[str] | None = None
     prompts_ref: str | None = None
     memory: RouterMemoryConfig | None = None
