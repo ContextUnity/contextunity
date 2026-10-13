@@ -1,0 +1,16 @@
+# Workspace override. Unspecified gates, commands, policies, and contours use
+# the embedded defaults compiled into contextunity-forge-mcp.
+commands:
+  test:
+    command: "uv run --all-packages pytest"
+    description: "Focused pytest target from the ContextUnity repository root."
+roles:
+  builder:
+    models:
+      - 'gpt6-luna:xhigh'
+  independent_reviewer:
+    mode: subagent
+    reuse_on_reject: true
+    models:
+      - 'sol-6.1:high'
+    guidance: "Use a reviewer worker that is independent from the task builder."

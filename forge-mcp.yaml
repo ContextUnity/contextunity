@@ -4,10 +4,20 @@ adapter_version: 1
 DEBUG: true
 source_policy_version: 1
 permission_pattern: "^[a-z][a-z0-9_-]*:[a-z*][a-z0-9_*-]*$"
-doc_roots:
+task_repository: contextunity
+task_project: contextunity
+agents_guidance: AGENTS.md
+tasks_db: .forge/tasks.sqlite
+docs:
   - docs
   - "*.md"
   - "!website/**"
+milestones:
+  - docs/milestones
+  - extensions/*/docs/milestones
+plans:
+  - docs/plans
+  - extensions/*/docs/plans
 eligible_roots:
   - packages
   - services
@@ -24,8 +34,12 @@ linked_workspaces:
       - horoshop-admin-api
       - scripts
       - tests
-    doc_roots:
+    docs:
       - docs
+    tasks:
+      enabled: true
+      milestones_dir: docs/milestones
+      agents_guidance: AGENTS.md
   - name: gridviewspec
     path: /home/oleksii/ContextUnity/projects/grid-view-spec
     enabled: true
@@ -34,10 +48,14 @@ linked_workspaces:
       - frontend
       - schema
       - tests
-    doc_roots:
+    docs:
       - docs
     # Package static assets are built from frontend sources or copied vendors.
     ignore: [static, vendor, vendors, dist, build]
+    tasks:
+      enabled: true
+      milestones_dir: docs/milestones
+      agents_guidance: AGENTS.md
 eligible_suffixes:
   - .js
   - .jsx

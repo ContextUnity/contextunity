@@ -18,6 +18,14 @@ def _isolate_tests_from_operator_dotenv() -> None:
     if os.environ.get("CU_TEST_ALLOW_DOTENV", "").strip().lower() in {"1", "true", "yes"}:
         return
     os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+    os.environ.pop("CU_PLATFORM_SECRET", None)
+    os.environ.pop("CU_PROJECT_SECRET", None)
+    try:
+        from contextunity.core.config.factory import reset_core_config
+
+        reset_core_config()
+    except ImportError:
+        pass
 
 
 def _isolate_unit_from_live_redis() -> None:

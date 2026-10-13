@@ -5,8 +5,8 @@ contracts, and tests define runtime truth.
 
 ## Repository authority
 
-- Obtain explicit user approval before `git commit`, `git push`,
-  `git checkout <file>`, or `git restore`.
+- Obtain explicit approval before `git commit`, `git push`, `git checkout <file>`,
+  `git restore`, and merge. Keep commits scoped; never use `git add -A`.
 - Apply [docs/architecture/delivery-readiness.md](docs/architecture/delivery-readiness.md)
   and [docs/architecture/code-quality.md](docs/architecture/code-quality.md).
   A completion claim requires a production caller, runtime gate, config
@@ -21,6 +21,23 @@ contracts, and tests define runtime truth.
   code, contracts, and tests for runtime truth.
 - Update relevant docs with behavior, API, type, config, or workflow changes.
 - Commerce catalogue database uses clean-slate authority (`0001_initial`): agents do not maintain backwards migration chains or legacy data preservation for catalogue tables; data is re-imported from adapters.
+
+## Documentation and tasks
+
+Read [docs/AGENTS.md](docs/AGENTS.md) for plan taxonomy, milestone admission, and gate order.
+Load `contextunity-forge` before code discovery or task operations, then follow the claim's `workflow_guidance`.
+Run the commands in [docs/runbooks/acdd.md](docs/runbooks/acdd.md).
+Commerce plans and milestones stay under [extensions/commerce/docs/AGENTS.md](extensions/commerce/docs/AGENTS.md).
+Traverse keeps its own plans and milestones in that repository. Synchronize its tasks from this checkout so they land in the shared `.forge/tasks.sqlite`.
+
+## Tool routing and code exploration
+
+Agents MUST use ContextUnity Forge MCP (`contextunity-forge` MCP server tools or `contextunity-forge-mcp` CLI) for all code discovery, symbol resolution, architecture navigation, and task lifecycle management:
+- Symbol lookup and structural impact: `code_map_*` (`code_map_search`, `code_map_inspect`, `code_map_impact`, `code_map_query`).
+- AST code patterns: `ast_grep_search` (or `ast-grep`).
+- Task and milestone lifecycle: `task_*` MCP tools or `contextunity-forge-mcp task`.
+- Source reads and execution: `lean-ctx` (`ctx_read`, `ctx_shell`).
+- Ad-hoc grep/glob scripts for code discovery are prohibited when Forge MCP is active.
 
 ## Docstrings
 
@@ -48,10 +65,12 @@ dispatching work. On activation or admission failure, stop and report the error;
 do not substitute ordinary agents or direct edits without explicit user approval.
 
 For multi-owner work or any public-interface, security, persistence,
-concurrency, migration, or compatibility change, the primary delivery session
-loads `acdd-flow` before the first production edit. Freeze the risk preflight,
-unresolved authority questions, production callers/backends, failure semantics,
-exact gates, and evidence artifacts in the Contract.
+concurrency, migration, or compatibility change, read the admitted Forge task,
+its current `workflow_guidance`, the owner's runbook, and the relevant ADRs
+before the first production edit. Record the risk preflight, unresolved authority
+questions, production callers/backends, failure semantics, exact gates, and
+evidence artifacts in the task Contract. Load the optional `acdd` navigation
+skill only when explicitly requested.
 Author executable focused tests alongside production implementation (TDD / Developer testing);
 never defer testing to an unverified post-review phase. The implementation and its
 tests form a single coherent deliverable.
@@ -89,9 +108,8 @@ or runtime evidence; do not mine, sync, mutate the KG, or add corpus drawers.
 For delegated delivery, the primary coordinates Builder and Reviewer sessions,
 consolidating findings into a single repair wave. However, when delegation creates
 micro-cycles or when a fix is small and bounded, the primary agent MAY edit production
-code and tests directly to break deadlocks and converge swiftly. When
-staging or committing is explicitly authorized, load the shared
-`commit-workflow` skill. Load `close-review-findings` before fixing a defect or
+code and tests directly to break deadlocks and converge swiftly.
+When a commit is explicitly authorized, load the shared `commit-workflow` skill. Load `close-review-findings` before fixing a defect or
 closing review findings, then load
 `.agents/skills/close-review-findings/ADDON.md`. Load `agent-instructions`
 before changing agent guidance.

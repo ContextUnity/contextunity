@@ -73,8 +73,6 @@ build/
 staticfiles/
 
 # Agent tooling caches
-/.forge/
-/.forge-mcp/
 .lean-ctx/
 .pi-subagents/
 .tmp/
@@ -100,4 +98,16 @@ infrastructure/certs/
 
 # MCP and Agent runtimes
 .playwright-mcp/
-.forge/
+
+!/.forge/
+!/.forge/acdd/
+!/.forge/acdd/**
+!/.forge/frameworks/
+!/.forge/frameworks/**
+.forge/*.sqlite*
+.forge/*.db*
+.forge/*.lock
+.forge/*.log
+.forge/*.jsonl
+.forge/tasks/
+.forge/checkpoints.json

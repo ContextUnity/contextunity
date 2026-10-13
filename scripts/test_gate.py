@@ -57,6 +57,7 @@ def clean_environment() -> dict[str, str]:
         "BRAIN_TEST_DSN",
         "POSTGRES_DSN",
         "CU_PLATFORM_SECRET",
+        "CU_PROJECT_SECRET",
         "CU_COMPOSE_E2E",
         "GIT_INDEX_FILE",
         "GIT_DIR",

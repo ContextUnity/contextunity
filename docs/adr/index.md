@@ -28,7 +28,9 @@ describe the separate trace-artifact archive or a general-purpose upload or
 download path. `ADR-0016` separates bounded Router graph-run control from durable
 workflow state. `ADR-0017` defines authentication postures and signed project
 binding. `ADR-0018` separates execution evidence from policy-admitted memory
-formation.
+formation. `ADR-0019` codifies the Router model hierarchy, providers, and capability-based
+tool dispatch. `ADR-0020` establishes the embedded SDK runtime, single-worker election, and
+host framework contract boundaries.
 
 ## Accepted decision records
 
@@ -50,3 +52,5 @@ formation.
 * [ADR-0016: Bounded GraphRun and Durable GoalWorkflow Are Separate Control Authorities](0016-bounded-graph-run-and-durable-goal-workflow.md)
 * [ADR-0017: Auth Runtime Postures and Signed Project Binding](0017-auth-runtime-postures-and-signed-project-binding.md)
 * [ADR-0018: Execution Evidence and Cognitive Memory Formation Are Separate Pipelines](0018-execution-evidence-and-memory-formation.md)
+* [ADR-0019: Router Model Hierarchy, Providers, Configuration, and Tool Capability Dispatch](0019-router-model-hierarchy-providers-and-capability-dispatch.md)
+* [ADR-0020: Embedded SDK Runtime, Single-Worker Election, and Host Framework Contract Boundaries](0020-embedded-sdk-runtime-and-host-framework-contracts.md)

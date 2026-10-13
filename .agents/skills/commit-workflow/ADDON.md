@@ -1,9 +1,11 @@
+[mode overridden: auto -> full, reason=instruction file requires complete content]
+
 # ContextUnity Commit Add-On
 
-Load after the global `commit-workflow` skill when the user has explicitly
-approved staging or committing. Stage only declared paths, and inspect status,
-staged diff, and recent log before
-each commit. Choose gates from [`TESTS.md`](../../../TESTS.md).
+Load after the global `commit-workflow` skill when the user has authorized the
+Git action. Stage only declared paths, and inspect status,
+staged diff, and recent log before each commit. Choose gates from
+[`TESTS.md`](../../../TESTS.md).
 
 For a behavior-preserving Python split, run:
 
