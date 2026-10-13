@@ -277,7 +277,7 @@ class TestManifestV1Alpha5:
             "router": {
                 "graph": {"main": {"template": "yaml:retrieval_augmented"}},
                 "config": {
-                    "policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
+                    "models": {"llm": {"default": "vertex/gemini-2.5-flash"}},
                 },
             },
         }
@@ -295,7 +295,7 @@ class TestManifestV1Alpha5:
                     "sql-graph": {"template": "yaml:retrieval_augmented"},
                 },
                 "config": {
-                    "policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
+                    "models": {"llm": {"default": "vertex/gemini-2.5-flash"}},
                 },
             }
         )
@@ -390,7 +390,7 @@ class TestRouterGraphLocalContract:
                         }
                     },
                     "config": {
-                        "policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
+                        "models": {"llm": {"default": "vertex/gemini-2.5-flash"}},
                     },
                 },
             }

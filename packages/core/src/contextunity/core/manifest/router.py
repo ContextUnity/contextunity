@@ -710,7 +710,7 @@ class RouterGraphConfig(RouterManifestModel):
 class RouterConductorConfig(RouterManifestModel):
     """``router.config.conductor`` — cost-aware model selection (Phase 3 M05).
 
-    Explicit model pins stay under ``router.config.policy.models``; this block
+    Explicit model pins stay under ``router.config.models``; this block
     owns CheapestViable gates, budget/quality floors, and token estimates.
     Catalog path is **C0-only** (``router.yml`` / ``CU_ROUTER_CONDUCTOR_MODELS_CATALOG_PATH``);
     it must not appear on project manifests (``extra=forbid`` rejects it).
@@ -731,12 +731,32 @@ class RouterConductorConfig(RouterManifestModel):
 
 
 class RouterConfigSection(RouterManifestModel):
-    """Typed ``router.config`` block (v1alpha8) projected into runtime graphs."""
+    """Typed direct-domain ``router.config`` block for v1alpha8 manifests."""
 
-    policy: RouterPolicy
+    models_ref: str | None = None
+    models: ModelsPolicy | None = None
+    allowed_tools: list[str] | None = None
+    prompts_ref: str | None = None
     memory: RouterMemoryConfig | None = None
     conductor: RouterConductorConfig | None = None
     verdict: RouterVerdictConfig | None = None
+
+    @model_validator(mode="after")
+    def check_model_sources_mutually_exclusive(self) -> Self:
+        """Require exactly one inline or referenced model policy.
+
+        Returns:
+            This config section when one model policy source is configured.
+
+        Raises:
+            ValueError: If both ``models_ref`` and ``models`` are present, or
+                if neither is present.
+        """
+        if self.models_ref and self.models:
+            raise ValueError("models_ref and models are mutually exclusive")
+        if not self.models_ref and not self.models:
+            raise ValueError("One of models_ref or models is required")
+        return self
 
 
 class RouterSection(RouterManifestModel):
@@ -746,7 +766,9 @@ class RouterSection(RouterManifestModel):
 
         router:
           config:
-            policy: { ... }
+            models: { ... }
+            allowed_tools: [ ... ]
+            prompts_ref: ...
             memory: { inject: false, depth: standard }
             conductor: { cost_aware_enabled: false }
           graph: { ... }
@@ -758,11 +780,6 @@ class RouterSection(RouterManifestModel):
     )
     graph: dict[str, RouterGraph]
     config: RouterConfigSection
-
-    @property
-    def policy(self) -> RouterPolicy:
-        """Convenience accessor for ``config.policy`` (generators / runtime)."""
-        return self.config.policy
 
     @model_validator(mode="after")
     def auto_populate_graph_ids(self) -> Self:

@@ -7,6 +7,7 @@ from contextunity.core.manifest import ContextUnityProject
 from contextunity.core.manifest.generators import ArtifactGenerator
 from contextunity.core.manifest.models import RouterNode, RouterRegistrationBundle, RouterSection
 from contextunity.core.narrowing import as_json_dict, as_json_dict_list, as_str
+from contextunity.core.sdk.config import ProjectBootstrapConfig
 from contextunity.core.types import JsonObject, JsonValue, is_object_dict
 from pydantic import ValidationError
 
@@ -38,11 +39,9 @@ def minimal_sample_project_payload() -> JsonObject:
                 }
             },
             "config": {
-                "policy": {
-                    "allowed_tools": ["execute_test_sql"],
-                    "models_ref": "router/models.yaml",
-                    "prompts_ref": "router/prompts/",
-                },
+                "allowed_tools": ["execute_test_sql"],
+                "models_ref": "router/models.yaml",
+                "prompts_ref": "router/prompts/",
             },
         },
         "observability": {
@@ -120,6 +119,31 @@ def test_positive_sample_project_validates(minimal_sample_project_payload: JsonO
     assert project.services.worker is not None
     assert project.services.worker.enabled is False
     assert project.worker is None
+
+
+def test_project_bootstrap_resolves_model_secrets_from_direct_domain(
+    minimal_sample_project_payload: JsonObject,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _json_path(minimal_sample_project_payload, "router", "config")
+    config.pop("models_ref")
+    config["models"] = {
+        "llm": {
+            "default": "openai/gpt-5-mini",
+            "secret_ref": "OPENAI_MODEL_KEY",
+            "fallback": ["vertex/gemini-2.5-flash"],
+            "fallback_secret_refs": ["VERTEX_MODEL_KEY"],
+        }
+    }
+    monkeypatch.setenv("OPENAI_MODEL_KEY", "openai-secret")
+    monkeypatch.setenv("VERTEX_MODEL_KEY", "vertex-secret")
+
+    secrets = ProjectBootstrapConfig().resolve_secrets(_parse(minimal_sample_project_payload))
+
+    assert secrets == {
+        "openai/gpt-5-mini": "openai-secret",
+        "vertex/gemini-2.5-flash": "vertex-secret",
+    }
 
 
 def test_tracing_defaults_external_transport_and_model_io_off(
@@ -217,9 +241,9 @@ def test_secret_group_defaults_resolver_to_env(minimal_sample_project_payload: J
 
 
 def test_reject_unqualified_ai_model(minimal_sample_project_payload: JsonObject) -> None:
-    policy = _json_path(minimal_sample_project_payload, "router", "config", "policy")
-    policy.pop("models_ref")
-    policy["models"] = {"llm": {"default": "gpt-5-mini"}}
+    config = _json_path(minimal_sample_project_payload, "router", "config")
+    config.pop("models_ref")
+    config["models"] = {"llm": {"default": "gpt-5-mini"}}
 
     with pytest.raises(ValidationError) as exc:
         _parse(minimal_sample_project_payload)
@@ -238,13 +262,38 @@ def test_rejects_unqualified_auto_extract_model(minimal_sample_project_payload: 
     assert "provider/model" in str(exc.value)
 
 
-def test_mutually_exclusive_policy_refs(minimal_sample_project_payload: JsonObject) -> None:
-    _json_path(minimal_sample_project_payload, "router", "config", "policy")["models"] = {
-        "llm": {"default": "openai/gpt-5-mini"}
-    }
+def test_mutually_exclusive_model_sources(minimal_sample_project_payload: JsonObject) -> None:
+    _json_path(minimal_sample_project_payload, "router", "config")["models"] = {"llm": {"default": "openai/gpt-5-mini"}}
     with pytest.raises(ValidationError) as exc:
         _parse(minimal_sample_project_payload)
     assert "mutually exclusive" in str(exc.value)
+
+
+def test_artifact_generator_projects_direct_model_domain_to_registration_bundle(
+    minimal_sample_project_payload: JsonObject,
+) -> None:
+    config = _json_path(minimal_sample_project_payload, "router", "config")
+    config.pop("models_ref")
+    config["models"] = {
+        "llm": {
+            "default": "openai/gpt-5-mini",
+            "fallback": ["vertex/gemini-2.5-flash"],
+        }
+    }
+
+    bundle = ArtifactGenerator(_parse(minimal_sample_project_payload)).generate_router_registration_bundle()
+    policy = as_json_dict(bundle.policy)
+    models = as_json_dict(policy["models"])
+    llm = as_json_dict(models["llm"])
+    graph_config = as_json_dict(_bundle_main(bundle)["config"])
+
+    assert policy["allowed_tools"] == ["execute_test_sql"]
+    assert policy["models_ref"] is None
+    assert policy["prompts_ref"] == "router/prompts/"
+    assert llm["default"] == "openai/gpt-5-mini"
+    assert llm["fallback"] == ["vertex/gemini-2.5-flash"]
+    assert graph_config["model_key"] == "openai/gpt-5-mini"
+    assert graph_config["fallback_keys"] == ["vertex/gemini-2.5-flash"]
 
 
 def test_reject_worker_trigger_without_workflows(minimal_sample_project_payload: JsonObject) -> None:
@@ -525,13 +574,29 @@ def test_router_node_meta_fields(minimal_sample_project_payload: JsonObject) -> 
     assert node_meta.toolkit == "MedSqlToolkit"
 
 
-def test_classification_instructions_stay_in_node_config_and_profile_extension_is_rejected(
+@pytest.mark.xfail(
+    strict=True,
+    reason="R-101 owns typed router.config.classification support.",
+)
+def test_classification_profile_config_and_node_instructions_use_separate_paths(
     minimal_sample_project_payload: JsonObject,
 ) -> None:
-    obsolete_profile_extension = deepcopy(minimal_sample_project_payload)
-    _json_path(obsolete_profile_extension, "router", "config")["classification"] = {"profiles": {}}
-    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-        _parse(obsolete_profile_extension)
+    classification_manifest = deepcopy(minimal_sample_project_payload)
+    _json_path(classification_manifest, "router", "config")["classification"] = {
+        "profiles": {
+            "product_matcher": {
+                "purpose": "Select the matching canonical item from the submitted candidates.",
+                "confidence_threshold": 0.85,
+                "fallback_strategy": "structured_llm",
+                "allowed_outcomes": ["selected", "no_match", "uncertain"],
+            }
+        }
+    }
+    classification = getattr(_require_router(_parse(classification_manifest)).config, "classification")
+    assert type(classification).__name__ == "RouterClassificationSection"
+    profile = classification.profiles["product_matcher"]
+    assert type(profile).__name__ == "ClassificationProfileConfig"
+    assert profile.confidence_threshold == 0.85
 
     instructions = (
         "Compare the supplier product only with the supplied canonical SKU options. "

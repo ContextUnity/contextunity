@@ -26,22 +26,26 @@ configuration blocks fail validation.
 
 ## Router configuration
 
-### Policy and model source
+### Model selection and Router domains
 
 `RouterSection` requires `RouterConfigSection` at `router.config`.
-`RouterConfigSection.policy` is required and contains `RouterPolicy`.
-`RouterPolicy` accepts `allowed_tools`, `prompts_ref`, and exactly one of
-`models_ref` or `models`. The model validator rejects both or neither model
-source. The [Core example](../../packages/core/src/contextunity/core/manifest/examples/contextunity.project.yaml)
-uses `router.config.policy.models.llm.default`.
+`RouterConfigSection` accepts direct typed `models` or `models_ref`, plus
+`allowed_tools`, `prompts_ref`, `memory`, `conductor`, and `verdict`. Exactly
+one model source is required: providing both or neither fails validation.
+Unknown keys fail validation, including the former `router.config.policy`
+wrapper. Move its `models`, `models_ref`, `allowed_tools`, and `prompts_ref`
+members directly under `router.config`. The [Core example](../../packages/core/src/contextunity/core/manifest/examples/contextunity.project.yaml)
+uses `router.config.models.llm.default`.
 
 > [!IMPORTANT]
-> Invariant: `RouterConfigSection.policy` is required; model selection and
-> allowed tools belong in its typed `RouterPolicy` block.
+> Invariant: model selection and tool/prompt references use typed direct
+> `router.config` domains. Generated registration bundles normalize these
+> fields into the existing internal `policy` projection consumed by Router;
+> that transport shape is not the public manifest schema.
 
 ### Additional domains and graph runtime
 
-Optional project blocks include `router.config.memory`,
+The public project blocks include `router.config.memory`,
 `router.config.conductor`, and `router.config.verdict`. Platform-tool settings
 belong in the bound node's typed `config.tool_config` and are validated by that
 tool's registered schema. Commerce classification keeps its bounded

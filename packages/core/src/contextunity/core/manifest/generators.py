@@ -175,11 +175,11 @@ class ArtifactGenerator:
                         "config": {"graph_key": graph_key},
                     }
                 )
-            # If no model_key set explicitly, use default from policy
-            if "model_key" not in graph_config and router.policy and router.policy.models:
-                graph_config["model_key"] = router.policy.models.llm.default
-            if "fallback_keys" not in graph_config and router.policy and router.policy.models:
-                graph_config["fallback_keys"] = router.policy.models.llm.fallback or []
+            # If no model_key set explicitly, use the project model default.
+            if "model_key" not in graph_config and router.config.models:
+                graph_config["model_key"] = router.config.models.llm.default
+            if "fallback_keys" not in graph_config and router.config.models:
+                graph_config["fallback_keys"] = router.config.models.llm.fallback or []
 
             if node_tool_bindings:
                 graph_config["node_tool_bindings"] = node_tool_bindings
@@ -204,13 +204,13 @@ class ArtifactGenerator:
             graphs_dict[graph_key] = entry
 
         policy: dict[str, WireValue] = {
-            "allowed_tools": (router.policy.allowed_tools or [] if router.policy else []),
-            "models_ref": (router.policy.models_ref if router.policy else None),
-            "prompts_ref": (router.policy.prompts_ref if router.policy else None),
+            "allowed_tools": router.config.allowed_tools or [],
+            "models_ref": router.config.models_ref,
+            "prompts_ref": router.config.prompts_ref,
         }
 
-        if router.policy and router.policy.models:
-            policy["models"] = router.policy.models.model_dump(exclude_none=True)
+        if router.config.models:
+            policy["models"] = router.config.models.model_dump(exclude_none=True)
 
         conductor: dict[str, WireValue] = {}
         if router.config.conductor is not None:

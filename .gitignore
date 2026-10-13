@@ -105,7 +105,6 @@ infrastructure/certs/
 !/.forge/frameworks/
 !/.forge/frameworks/**
 .forge/*.sqlite*
-.forge/*.db*
 .forge/*.lock
 .forge/*.log
 .forge/*.jsonl

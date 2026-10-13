@@ -89,10 +89,9 @@ router:
       template: yaml:retrieval_augmented
       config_ref: router/retry.yaml
   config:
-    policy:
-      allowed_tools: []
-      models_ref: router/models.yaml
-      prompts_ref: router/prompts/
+    allowed_tools: []
+    models_ref: router/models.yaml
+    prompts_ref: router/prompts/
 observability:
   health_probe: true
   readiness_check_mode: stream

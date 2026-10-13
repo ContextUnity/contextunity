@@ -23,7 +23,6 @@ class TestConductorConfigManifest:
             ModelsPolicy,
             RouterConductorConfig,
             RouterConfigSection,
-            RouterPolicy,
         )
 
         conductor = RouterConductorConfig(
@@ -34,14 +33,16 @@ class TestConductorConfigManifest:
         )
         assert conductor.cost_aware_enabled is True
         section = RouterConfigSection(
-            policy=RouterPolicy(
-                models=ModelsPolicy(
-                    llm=ModelsLLMPolicy(default="openai/gpt-5-mini"),
-                    embeddings=ModelsEmbeddingsPolicy(default="vertex/text-embedding-005"),
-                )
+            models=ModelsPolicy(
+                llm=ModelsLLMPolicy(default="openai/gpt-5-mini"),
+                embeddings=ModelsEmbeddingsPolicy(default="vertex/text-embedding-005"),
             ),
+            allowed_tools=["brain_search"],
+            prompts_ref="router/prompts/",
             conductor=conductor,
         )
+        assert section.allowed_tools == ["brain_search"]
+        assert section.prompts_ref == "router/prompts/"
         assert section.conductor is not None
         assert section.conductor.default_safe_model == "mock/balanced"
 
@@ -180,6 +181,45 @@ def test_resolve_merges_c1_over_c0() -> None:
         assert merged.quality_threshold == 0.8
         assert merged.models_catalog_path == "/c0/models.yml"  # C1 path ignored
         assert merged.default_safe_model == "mock/balanced"
+    finally:
+        reset_core_config()
+
+
+def test_registered_model_pin_is_projected_from_direct_manifest_domain() -> None:
+    from contextunity.core.manifest import ArtifactGenerator, ContextUnityProject
+    from contextunity.core.narrowing import as_json_dict
+
+    from contextunity.router.conductor import resolve_conductor_policy
+    from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
+    from contextunity.router.cortex.types import RegisteredProjectConfig
+
+    manifest = ContextUnityProject.model_validate(
+        {
+            "apiVersion": "contextunity/v1alpha8",
+            "kind": "ContextUnityProject",
+            "project": {"id": "tenant_a", "name": "Tenant A"},
+            "services": {"router": {"enabled": True}},
+            "router": {
+                "graph": {"main": {"template": "yaml:retrieval_augmented"}},
+                "config": {
+                    "models": {
+                        "llm": {
+                            "default": "openai/gpt-5-mini",
+                            "pinned_model": "mock/premium",
+                        }
+                    }
+                },
+            },
+        }
+    )
+    bundle = ArtifactGenerator(manifest).generate_router_registration_bundle()
+    policy = as_json_dict(bundle.policy)
+    registered_config: RegisteredProjectConfig = {"policy": policy, "graph": {}}
+
+    set_core_config(RouterConfig())
+    try:
+        resolved = resolve_conductor_policy(project_config=registered_config)
+        assert resolved.pinned_model == "mock/premium"
     finally:
         reset_core_config()
 

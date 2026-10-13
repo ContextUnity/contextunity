@@ -74,7 +74,7 @@ def _c1_conductor_block(project_config: RegisteredProjectConfig | None) -> JsonD
 
 
 def _c1_policy_pinned_model(project_config: RegisteredProjectConfig | None) -> str | None:
-    """Read the canonical explicit pin from ``router.config.policy.models.llm``."""
+    """Read the registered pin projected from ``router.config.models.llm``."""
     if project_config is None:
         return None
     policy = project_config.get("policy")

@@ -222,9 +222,8 @@ class ProjectBootstrapConfig(BaseModel):
                             secrets[key] = value
 
             # 3. Default model secret: path = {provider}/{model} (= models.llm.default)
-            policy = manifest.router.policy
-            models_pol = policy.models if policy else None
-            llm = models_pol.llm if models_pol else None
+            models = manifest.router.config.models
+            llm = models.llm if models else None
             if llm and llm.secret_ref:
                 value = get_env(llm.secret_ref, "")
                 if not value:

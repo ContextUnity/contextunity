@@ -69,7 +69,7 @@ def _graph_manifest(graphs: dict[str, list[tuple[str, str]]]) -> ContextUnityPro
                 "default_graph": next(iter(graphs)),
                 "graph": graph,
                 "config": {
-                    "policy": {"models": {"llm": {"default": "openai/gpt-5-mini"}}},
+                    "models": {"llm": {"default": "openai/gpt-5-mini"}},
                 },
             },
         }

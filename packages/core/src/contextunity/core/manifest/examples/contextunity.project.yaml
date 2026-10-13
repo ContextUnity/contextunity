@@ -61,11 +61,10 @@ router:
       runtime:
         max_retries: 2
   config:
-    policy:
-      models:
-        llm:
-          default: openai/gpt-5.6-luna
-          secret_ref: MY_DEFAULT_MODEL_KEY
+    models:
+      llm:
+        default: openai/gpt-5.6-luna
+        secret_ref: MY_DEFAULT_MODEL_KEY
 observability:
   health_probe: true
   readiness_check_mode: stream

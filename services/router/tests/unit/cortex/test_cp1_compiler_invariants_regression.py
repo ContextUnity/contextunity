@@ -282,6 +282,6 @@ def _manifest_data(api_version: str) -> dict[str, object]:
         "services": {"router": {"enabled": True}},
         "router": {
             "graph": {"main": {"template": "yaml:retrieval_augmented"}},
-            "config": {"policy": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}}},
+            "config": {"models": {"llm": {"default": "vertex/gemini-2.5-flash"}}},
         },
     }
