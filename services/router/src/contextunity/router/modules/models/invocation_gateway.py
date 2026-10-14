@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar, Literal, Protocol, runtime_checkable
 from uuid import UUID, uuid4
@@ -24,12 +24,21 @@ from contextunity.core.sdk.agentic_guidance import (
     InvocationOrigin,
 )
 from contextunity.core.sdk.provider_usage import ProviderUsageDetails
+from contextunity.core.sdk.types import ClassificationRequest, ClassificationResult
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..observability.run_evidence import EvidenceHash
 from ..observability.run_recorder_port import RunRecorder
 from .agentic_guidance import AgenticGuidancePolicy
-from .base import BaseLLM, close_model_stream
+from .base import (
+    BaseClassifier,
+    BaseLLM,
+    close_model_stream,
+    validate_classifier_result,
+)
+from .base import (
+    BaseModel as RouterModel,
+)
 from .fallback_context import (
     FallbackProviderAttemptExecutor,
     reset_fallback_provider_attempt_executor,
@@ -40,10 +49,14 @@ from .types import (
     ErrorEvent,
     FinalTextEvent,
     ModelBudgetExceededError,
+    ModelCapability,
+    ModelCapabilityError,
     ModelError,
+    ModelExhaustedError,
     ModelRequest,
     ModelResponse,
     ModelStreamEvent,
+    ModelType,
     ProviderInfo,
     TextDeltaEvent,
     TextPart,
@@ -51,14 +64,19 @@ from .types import (
     UsageStats,
 )
 
-type InvocationOperation = Literal["generate", "stream", "tool_bound"]
+type InvocationOperation = Literal["generate", "stream", "tool_bound", "classify"]
 type InvocationStatus = Literal["succeeded", "failed", "cancelled"]
 type InvocationRecordScope = Literal["logical_invocation", "provider_attempt"]
 
 logger = get_contextunit_logger(__name__)
 
 
-def _preflight_graph_budget(request: ModelRequest, model_key: str) -> None:
+def _preflight_graph_budget(
+    request: ModelRequest,
+    model_key: str,
+    *,
+    budget_model_key: str | None = None,
+) -> UsageStats:
     """Reject an unaffordable provider attempt before it can perform I/O."""
     from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
         get_active_router_censor,
@@ -66,7 +84,7 @@ def _preflight_graph_budget(request: ModelRequest, model_key: str) -> None:
 
     censor = get_active_router_censor()
     if censor is None:
-        return
+        return UsageStats()
     snapshot = censor.recorder.control_snapshot()
     policy = censor.policy
     if any(not isinstance(part, TextPart) for part in request.parts):
@@ -78,7 +96,7 @@ def _preflight_graph_budget(request: ModelRequest, model_key: str) -> None:
     estimated_usage = UsageStats(
         input_tokens=estimated_input_tokens,
         output_tokens=request.max_output_tokens or 1,
-    ).estimate_cost(model_key)
+    ).estimate_cost(budget_model_key or model_key)
     if estimated_usage.total_cost is None:
         raise ModelBudgetExceededError("GraphRun model price unavailable")
     minimum_cost_micros = max(1, math.ceil(estimated_usage.total_cost * 1_000_000))
@@ -87,6 +105,7 @@ def _preflight_graph_budget(request: ModelRequest, model_key: str) -> None:
         or remaining_cost_micros < minimum_cost_micros
     ):
         raise ModelBudgetExceededError("GraphRun model budget exhausted")
+    return estimated_usage
 
 
 _SAFE_TELEMETRY_LABEL = r"^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,255}$"
@@ -542,13 +561,13 @@ def _failure_code(error: BaseException) -> str:
     return "provider_error"
 
 
-def _model_key(model: BaseLLM) -> str:
+def _model_key(model: RouterModel) -> str:
     """Use the provider identity when present; preserve a bounded rejection key otherwise."""
     value = model.model_key
     return value or "router/unknown"
 
 
-def _provider_info(model: BaseLLM) -> ProviderInfo:
+def _provider_info(model: RouterModel) -> ProviderInfo:
     """Return the provider identity without accepting caller-supplied metadata."""
     return model.provider_info
 
@@ -696,7 +715,7 @@ class ModelInvocationGateway:
 
     def _attempt(
         self,
-        model: BaseLLM,
+        model: RouterModel,
         *,
         invocation_id: UUID,
         operation: InvocationOperation,
@@ -955,6 +974,190 @@ class ModelInvocationGateway:
             )
         finally:
             reset_fallback_provider_attempt_executor(context_token)
+
+    async def _classify_attempt(
+        self,
+        classifier: BaseClassifier,
+        request: ClassificationRequest,
+        budget_request: ModelRequest,
+        *,
+        invocation_id: UUID,
+        observer: ModelInvocationObserver,
+        retry_policy: RetryPolicy,
+    ) -> ClassificationResult:
+        """Preflight and record one native classifier provider attempt."""
+        attempt = self._attempt(
+            classifier,
+            invocation_id=invocation_id,
+            operation="classify",
+            prompt_ref=None,
+            prompt_version=None,
+            parent_attempt_id=None,
+            guidance_evidence=None,
+        )
+        single_attempt_policy = retry_policy.model_copy(update={"max_attempts": 1})
+        await self._notify_started(observer, attempt, budget_request)
+        try:
+            estimated_usage = _preflight_graph_budget(
+                budget_request,
+                attempt.model_key,
+                budget_model_key=classifier.budget_model_key,
+            )
+            classifier_response = await classifier.classify_with_usage(
+                request,
+                retry_policy=single_attempt_policy,
+            )
+            usage = classifier_response.usage or estimated_usage
+            provider_info = _provider_info(classifier)
+            telemetry = self._success_record(
+                attempt,
+                provider_info=provider_info,
+                record_scope="provider_attempt",
+                usage=usage,
+            )
+            response = ModelResponse(
+                text="",
+                usage=usage,
+                raw_provider=provider_info,
+            )
+        except BaseException as error:
+            failure = self._failure_record(
+                attempt,
+                provider_info=_provider_info(classifier),
+                record_scope="provider_attempt",
+                error=error,
+            )
+            await self._notify_failed(observer, failure)
+            raise
+        await self._notify_succeeded(observer, telemetry, response)
+        return validate_classifier_result(request, classifier_response.result)
+
+    async def _classify_with_retry(
+        self,
+        classifier: BaseClassifier,
+        request: ClassificationRequest,
+        budget_request: ModelRequest,
+        *,
+        invocation_id: UUID,
+        observer: ModelInvocationObserver,
+        retry_policy: RetryPolicy | None,
+    ) -> ClassificationResult:
+        """Record each native classifier retry as a separate provider attempt."""
+        policy = retry_policy or RetryPolicy()
+        started_at = time.monotonic()
+        for retry_index in range(policy.max_attempts):
+            try:
+                return await self._classify_attempt(
+                    classifier,
+                    request,
+                    budget_request,
+                    invocation_id=invocation_id,
+                    observer=observer,
+                    retry_policy=policy,
+                )
+            except Exception as error:
+                retryable = classifier.is_retryable(error, policy)
+                exhausted = retry_index >= policy.max_attempts - 1
+                timed_out = time.monotonic() - started_at >= policy.timeout_sec
+                if not retryable or exhausted or timed_out:
+                    raise
+                delay = classifier.compute_retry_delay(policy, retry_index)
+                if delay > 0:
+                    await asyncio.sleep(delay)
+
+        raise ModelError("Classifier retry loop ended unexpectedly", provider_info=None)
+
+    async def classify(
+        self,
+        request: ClassificationRequest,
+        candidates: Sequence[RouterModel],
+        *,
+        context: ModelInvocationContext | None = None,
+        retry_policy: RetryPolicy | None = None,
+    ) -> ClassificationResult:
+        """Dispatch a typed classification request by declared model capability.
+
+        Native classifiers run before structured-output LLM fallbacks regardless
+        of candidate ordering. Native dispatch can run without caller context.
+        Structured-output fallback uses the caller-owned context and ``generate()``
+        so Router policy, budget, retry, and telemetry apply.
+        """
+        if not request.options:
+            return ClassificationResult(
+                status="no_match",
+                selected_option_id=None,
+                reason_code="no_match",
+            )
+
+        from .classifier.fallback import StructuredOutputLLMClassifier
+
+        native_candidates = tuple(
+            candidate
+            for candidate in candidates
+            if isinstance(candidate, BaseClassifier)
+            and candidate.model_type is ModelType.CLASSIFIER
+            and ModelCapability.CLASSIFICATION in candidate.model_capabilities
+            and ModelCapability.STRUCTURED_OUTPUT not in candidate.model_capabilities
+        )
+        fallback_candidates: tuple[BaseLLM | StructuredOutputLLMClassifier, ...] = tuple(
+            candidate
+            for candidate in candidates
+            if (
+                isinstance(candidate, BaseLLM)
+                and ModelCapability.STRUCTURED_OUTPUT in candidate.model_capabilities
+            )
+            or (
+                isinstance(candidate, StructuredOutputLLMClassifier)
+                and ModelCapability.STRUCTURED_OUTPUT in candidate.model_capabilities
+                and ModelCapability.STRUCTURED_OUTPUT in candidate.model.model_capabilities
+            )
+        )
+        if not native_candidates and not fallback_candidates:
+            raise ModelCapabilityError("No candidate model supports classification")
+
+        failures: list[ModelError] = []
+        budget_request = ModelRequest(parts=[TextPart(text=request.model_dump_json())])
+        for classifier in native_candidates:
+            try:
+                result = await self._classify_with_retry(
+                    classifier,
+                    request,
+                    budget_request,
+                    invocation_id=uuid4(),
+                    observer=self._observer,
+                    retry_policy=retry_policy,
+                )
+            except ModelError as error:
+                failures.append(error)
+                continue
+            return validate_classifier_result(request, result)
+
+        for candidate in fallback_candidates:
+            if context is None:
+                raise ModelCapabilityError(
+                    "Structured-output fallback requires caller-provided invocation context"
+                )
+            model = (
+                candidate.model
+                if isinstance(candidate, StructuredOutputLLMClassifier)
+                else candidate
+            )
+            try:
+                invocation = await self.generate(
+                    model,
+                    StructuredOutputLLMClassifier.build_model_request(request),
+                    context=context,
+                    retry_policy=retry_policy,
+                )
+                result = StructuredOutputLLMClassifier.parse_model_response(invocation.response)
+            except ModelError as error:
+                failures.append(error)
+                continue
+            return validate_classifier_result(request, result)
+
+        if failures:
+            raise ModelExhaustedError("All classification candidates failed") from failures[-1]
+        raise ModelCapabilityError("No candidate model supports classification")
 
     async def stream_attempt(
         self,

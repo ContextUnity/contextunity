@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 import httpx
 import pytest
+from contextunity.core.manifest.router import RetryPolicy
 from contextunity.core.sdk.types import ClassificationRequest
 
 from contextunity.router.core import RouterConfig
@@ -20,6 +21,7 @@ from contextunity.router.modules.models.types import (
     ModelRequest,
     ModelResponseFormatError,
     ModelTimeoutError,
+    ModelType,
     TextPart,
 )
 
@@ -238,3 +240,292 @@ def test_provider_accepts_only_typesafe_namespace() -> None:
     assert isinstance(model_registry.create_llm("typesafe/jevai", config=config), JevAILLM)
     with pytest.raises(KeyError, match="unknown key"):
         model_registry.create_llm("jevai/jev-1.13.0", config=config)
+
+
+@pytest.mark.anyio
+async def test_native_jev_classifier_classifies_typed_request_without_prompt_envelope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=_response())
+
+    _mock_client(monkeypatch, respond)
+    from contextunity.router.modules.models.base import BaseClassifier
+    from contextunity.router.modules.models.classifier.jev import JevClassifier
+
+    classifier = JevClassifier(
+        RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
+        model_name="jev-1.13.0",
+    )
+    classification_request = ClassificationRequest.model_validate(
+        {
+            "subject": "supplier offer",
+            "options": [
+                {"option_id": "sku-1", "description": "Trail stove, red, size M"},
+                {"option_id": "sku-2", "description": "Trail stove, coyote, size M"},
+            ],
+        }
+    )
+
+    result = await classifier.classify(classification_request)
+
+    assert isinstance(classifier, BaseClassifier)
+    assert classifier.model_type is ModelType.CLASSIFIER
+    assert result.model_dump(mode="json") == {
+        "status": "selected",
+        "selected_option_id": "sku-2",
+        "reason_code": "selected",
+        "confidence": 0.84,
+        "margin": 0.78,
+    }
+    assert len(requests) == 1
+    assert requests[0].headers["Authorization"] == "Bearer [REDACTED:Bearer token]"
+    payload = json.loads(requests[0].content)
+    assert payload["state"] == {"subject": "supplier offer"}
+    question = payload["questions"]["classification"]
+    assert question["type"] == "choice"
+    assert set(question["criteria"]) == set(_OPTIONS)
+
+
+@pytest.mark.anyio
+async def test_native_jev_classifier_accepts_resolved_model_alias(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=_response())
+
+    _mock_client(monkeypatch, respond)
+    from contextunity.router.modules.models.classifier.jev import JevClassifier
+
+    classifier = JevClassifier(
+        RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
+        model_name="jev-latest",
+    )
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "supplier offer",
+            "options": [
+                {"option_id": "sku-1", "description": "Trail stove, red, size M"},
+                {"option_id": "sku-2", "description": "Trail stove, coyote, size M"},
+            ],
+        }
+    )
+
+    result = await classifier.classify(request)
+
+    assert result.status == "selected"
+    assert result.selected_option_id == "sku-2"
+    assert len(requests) == 1
+    assert json.loads(requests[0].content)["model"] == "jev-latest"
+
+
+@pytest.mark.anyio
+async def test_native_jev_classifier_returns_no_match_for_reserved_choice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.router.modules.models.classifier.jev import JevClassifier
+
+    probabilities = {"sku-1": 0.03, "sku-2": 0.02, "__no_match__": 0.95}
+    requests: list[httpx.Request] = []
+    received_authorizations: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        received_authorizations.append(request.headers["Authorization"])
+        return httpx.Response(
+            200,
+            json=_response(choice="__no_match__", probabilities=probabilities),
+        )
+
+    _mock_client(
+        monkeypatch,
+        respond,
+    )
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "supplier offer",
+            "options": [
+                {"option_id": "sku-1", "description": "Trail stove, red, size M"},
+                {"option_id": "sku-2", "description": "Trail stove, coyote, size M"},
+            ],
+        }
+    )
+
+    config = RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key"))
+    result = await JevClassifier(config).classify(request)
+
+    assert result.status == "no_match"
+    assert result.selected_option_id is None
+    assert result.reason_code == "no_match"
+    assert result.margin == 0.92
+    assert received_authorizations == [f"Bearer {config.typesafe.api_key}"]
+    assert requests[0].headers["Authorization"] == "Bearer [REDACTED:Bearer token]"
+
+
+@pytest.mark.anyio
+async def test_native_jev_classifier_rejects_unknown_choice_and_missing_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.router.modules.models.classifier.jev import JevClassifier
+
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "supplier offer",
+            "options": [
+                {"option_id": "sku-1", "description": "Trail stove, red, size M"},
+                {"option_id": "sku-2", "description": "Trail stove, coyote, size M"},
+            ],
+        }
+    )
+    _mock_client(
+        monkeypatch,
+        lambda _request: httpx.Response(
+            200,
+            json=_response(choice="invented-sku"),
+        ),
+    )
+    classifier = JevClassifier(RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")))
+    with pytest.raises(ModelResponseFormatError, match="closed option space"):
+        await classifier.classify(request)
+
+    def fail_if_called(_request: httpx.Request) -> httpx.Response:
+        pytest.fail("System One must not call the provider without Router credentials")
+
+    _mock_client(monkeypatch, fail_if_called)
+    without_key = JevClassifier(RouterConfig(typesafe=TypeSafeConfig(api_key="")))
+    with pytest.raises(ModelError, match="credentials unavailable"):
+        await without_key.classify(request)
+
+
+@pytest.mark.anyio
+async def test_native_jev_classifier_maps_rate_limits_and_response_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.router.modules.models.classifier import jev as native_jev
+    from contextunity.router.modules.models.classifier.jev import JevClassifier
+
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "supplier offer",
+            "options": [
+                {"option_id": "sku-1", "description": "Trail stove, red, size M"},
+                {"option_id": "sku-2", "description": "Trail stove, coyote, size M"},
+            ],
+        }
+    )
+    classifier = JevClassifier(RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")))
+
+    _mock_client(monkeypatch, lambda _request: httpx.Response(429))
+    with pytest.raises(ModelRateLimitError):
+        await classifier.classify(request)
+
+    monkeypatch.setattr(native_jev, "MAX_RESPONSE_BYTES", 16)
+    _mock_client(
+        monkeypatch,
+        lambda _request: httpx.Response(200, json=_response()),
+    )
+    with pytest.raises(ModelResponseFormatError, match="byte limit"):
+        await classifier.classify(request)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("failure_kind", ["timeout", "request"])
+async def test_native_jev_transport_failure_redacts_router_key_from_cause(
+    monkeypatch: pytest.MonkeyPatch,
+    failure_kind: str,
+) -> None:
+    api_key = "secret-system-one-test-key"
+    requests: list[httpx.Request] = []
+    sent_router_key: list[bool] = []
+
+    def fail(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        sent_router_key.append(request.headers["Authorization"] == f"Bearer {api_key}")
+        if failure_kind == "timeout":
+            raise httpx.ReadTimeout("provider timeout", request=request)
+        raise httpx.ConnectError("provider unavailable", request=request)
+
+    _mock_client(monkeypatch, fail)
+    from contextunity.router.modules.models.classifier.jev import JevClassifier
+
+    classifier = JevClassifier(RouterConfig(typesafe=TypeSafeConfig(api_key=api_key)))
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "supplier offer",
+            "options": [
+                {"option_id": "sku-1", "description": "Trail stove, red, size M"},
+                {"option_id": "sku-2", "description": "Trail stove, coyote, size M"},
+            ],
+        }
+    )
+
+    with pytest.raises(ModelError) as raised:
+        await classifier.classify(request, retry_policy=RetryPolicy(max_attempts=1))
+
+    cause = raised.value.__cause__
+    assert isinstance(cause, httpx.RequestError)
+    assert cause.request is not None
+    assert sent_router_key == [True]
+    assert len(requests) == 1
+    assert requests[0].headers["Authorization"] == "Bearer [REDACTED:Bearer token]"
+    assert cause.request.headers["Authorization"] == "Bearer [REDACTED:Bearer token]"
+    assert api_key not in repr(cause)
+    if failure_kind == "timeout":
+        assert isinstance(raised.value, ModelTimeoutError)
+    else:
+        assert type(raised.value) is ModelError
+
+
+@pytest.mark.anyio
+async def test_native_jev_rejects_inconsistent_provider_usage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = _response()
+    response["usage"] = {"input_tokens": 2, "output_tokens": 1, "total_tokens": 99}
+    _mock_client(monkeypatch, lambda _request: httpx.Response(200, json=response))
+    from contextunity.router.modules.models.classifier.jev import JevClassifier
+
+    classifier = JevClassifier(RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")))
+
+    with pytest.raises(ModelResponseFormatError, match="usage total is inconsistent"):
+        await classifier.classify(
+            ClassificationRequest.model_validate(
+                {
+                    "subject": "supplier offer",
+                    "options": [
+                        {"option_id": "sku-1", "description": "Trail stove, red"},
+                        {"option_id": "sku-2", "description": "Trail stove, coyote"},
+                    ],
+                }
+            )
+        )
+
+
+@pytest.mark.anyio
+async def test_native_jev_rejects_missing_required_provider_usage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.router.modules.models.classifier.jev import JevClassifier
+
+    response = _response()
+    response.pop("usage")
+    _mock_client(monkeypatch, lambda _request: httpx.Response(200, json=response))
+    classifier = JevClassifier(RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")))
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "supplier offer",
+            "options": [
+                {"option_id": "sku-1", "description": "Trail stove, red"},
+                {"option_id": "sku-2", "description": "Trail stove, coyote"},
+            ],
+        }
+    )
+
+    with pytest.raises(ModelResponseFormatError, match="usage"):
+        await classifier.classify(request)

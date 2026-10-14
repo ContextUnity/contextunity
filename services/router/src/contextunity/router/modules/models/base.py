@@ -7,6 +7,7 @@ Hierarchy:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from abc import ABC, abstractmethod
@@ -15,16 +16,22 @@ from typing import ClassVar, Protocol, runtime_checkable
 
 from contextunity.core.manifest.router import RetryPolicy
 from contextunity.core.parsing import json_loads
+from contextunity.core.sdk.types import (
+    ClassificationRequest,
+    ClassificationResult,
+    validate_classification_result,
+)
 
 from .types import (
+    ClassifierResponse,
     ModelCapabilities,
+    ModelCapability,
     ModelRequest,
     ModelResponse,
     ModelResponseFormatError,
     ModelStreamEvent,
     ModelType,
     ProviderInfo,
-    ResponseFormat,
     UsageEvent,
 )
 
@@ -68,6 +75,7 @@ class BaseModel(ABC):
     """
 
     model_type: ClassVar[ModelType]
+    model_capabilities: ClassVar[frozenset[ModelCapability]] = frozenset()
 
     def __init__(self, *, provider: str, model_name: str) -> None:
         """Set identity: build ``_model_key`` and ``_provider_info`` from provider/model_name."""
@@ -88,6 +96,11 @@ class BaseModel(ABC):
     def provider_info(self) -> ProviderInfo:
         """Normalized provider information."""
         return self._provider_info
+
+    @property
+    def budget_model_key(self) -> str:
+        """Return the price-table key used for Router budget preflight."""
+        return self.model_key
 
     # ── Retry infrastructure ──────────────────────────────────────────
 
@@ -182,6 +195,9 @@ class BaseLLM(BaseModel, ABC):
     """
 
     model_type: ClassVar[ModelType] = ModelType.LLM
+    model_capabilities: ClassVar[frozenset[ModelCapability]] = frozenset(
+        {ModelCapability.TEXT_GENERATION}
+    )
 
     _default_capabilities: ClassVar[ModelCapabilities] = ModelCapabilities(supports_text=True)
     _RETRYABLE_TRIGGERS: ClassVar[set[str]] = {
@@ -333,10 +349,10 @@ class BaseLLM(BaseModel, ABC):
     def _validate_response_format(request: ModelRequest, response: ModelResponse) -> None:
         """Validate that the response matches the requested format."""
         fmt = request.response_format
-        if fmt is None or fmt == ResponseFormat.TEXT or fmt == "text":
+        if fmt is None or fmt == "text":
             return
 
-        if fmt == ResponseFormat.JSON_OBJECT or fmt == "json_object":
+        if fmt == "json_object":
             text = response.text.strip()
             try:
                 _ = json_loads(text)
@@ -348,6 +364,112 @@ class BaseLLM(BaseModel, ABC):
 
 
 # ---------------------------------------------------------------------------
+# BaseClassifier — native decision contract
+# ---------------------------------------------------------------------------
+
+
+def validate_classifier_result(
+    request: ClassificationRequest,
+    result: ClassificationResult,
+) -> ClassificationResult:
+    """Apply the shared option-space and confidence-threshold rules."""
+    try:
+        validate_classification_result(result, request)
+    except ValueError:
+        return ClassificationResult(
+            status="uncertain",
+            selected_option_id=None,
+            reason_code="invalid_candidate_id",
+            confidence=result.confidence,
+            margin=result.margin,
+        )
+    if (
+        request.threshold is not None
+        and result.status == "selected"
+        and (result.confidence is None or result.confidence < request.threshold)
+    ):
+        return ClassificationResult(
+            status="uncertain",
+            selected_option_id=None,
+            reason_code="uncertain",
+            confidence=result.confidence,
+            margin=result.margin,
+        )
+    return result
+
+
+class BaseClassifier(BaseModel, ABC):
+    """Non-autoregressive classifier contract for typed option requests.
+
+    Providers receive the canonical request and return the canonical result.
+    The base class applies Router-side result validation and retry policy.
+    """
+
+    model_type: ClassVar[ModelType] = ModelType.CLASSIFIER
+    model_capabilities: ClassVar[frozenset[ModelCapability]] = frozenset(
+        {ModelCapability.CLASSIFICATION}
+    )
+    _RETRYABLE_TRIGGERS: ClassVar[set[str]] = {
+        "network",
+        "timeout",
+        "rate_limit",
+        "response_format",
+    }
+
+    @abstractmethod
+    async def _classify(self, request: ClassificationRequest) -> ClassificationResult:
+        """Return one closed result for the supplied candidate option set."""
+
+    async def _classify_with_usage(self, request: ClassificationRequest) -> ClassifierResponse:
+        """Return a result and any token usage reported by the provider."""
+        return ClassifierResponse(result=await self._classify(request))
+
+    async def classify_with_usage(
+        self,
+        request: ClassificationRequest,
+        *,
+        retry_policy: RetryPolicy | None = None,
+    ) -> ClassifierResponse:
+        """Classify a typed request and preserve provider-reported token usage."""
+        if not request.options:
+            return ClassifierResponse(
+                result=ClassificationResult(
+                    status="no_match",
+                    selected_option_id=None,
+                    reason_code="no_match",
+                )
+            )
+
+        policy = retry_policy or RetryPolicy()
+        started_at = time.monotonic()
+        for attempt in range(policy.max_attempts):
+            try:
+                response = await self._classify_with_usage(request)
+                validated = validate_classifier_result(request, response.result)
+                return ClassifierResponse(result=validated, usage=response.usage)
+            except Exception as error:
+                retryable = self.is_retryable(error, policy)
+                exhausted = attempt >= policy.max_attempts - 1
+                timed_out = time.monotonic() - started_at >= policy.timeout_sec
+                if not retryable or exhausted or timed_out:
+                    raise
+                delay = self.compute_retry_delay(policy, attempt)
+                if delay > 0:
+                    await asyncio.sleep(delay)
+
+        raise RuntimeError("Classifier retry loop ended unexpectedly")
+
+    async def classify(
+        self,
+        request: ClassificationRequest,
+        *,
+        retry_policy: RetryPolicy | None = None,
+    ) -> ClassificationResult:
+        """Classify a typed request with Router-owned retry and result validation."""
+        return (await self.classify_with_usage(request, retry_policy=retry_policy)).result
+
+
+# ---------------------------------------------------------------------------
 # BaseEmbeddings — vectorization contract
 # ---------------------------------------------------------------------------
 
@@ -356,6 +478,9 @@ class BaseEmbeddings(BaseModel, ABC):
     """Vectorization model interface."""
 
     model_type: ClassVar[ModelType] = ModelType.EMBEDDINGS
+    model_capabilities: ClassVar[frozenset[ModelCapability]] = frozenset(
+        {ModelCapability.EMBEDDING}
+    )
 
     @abstractmethod
     async def embed_query(self, text: str) -> list[float]:
@@ -371,7 +496,9 @@ class BaseEmbeddings(BaseModel, ABC):
 __all__ = [
     "AsyncClosableModelStream",
     "BaseEmbeddings",
+    "BaseClassifier",
     "BaseLLM",
     "BaseModel",
     "close_model_stream",
+    "validate_classifier_result",
 ]

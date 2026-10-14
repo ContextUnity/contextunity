@@ -10,6 +10,7 @@ from typing import ClassVar, Literal
 
 from contextunity.core.exceptions import ContextUnityError, register_error
 from contextunity.core.sdk.provider_usage import ProviderUsageDetails
+from contextunity.core.sdk.types import ClassificationResult
 from contextunity.core.types import JsonDict, WireValue
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
@@ -22,7 +23,17 @@ class ModelType(str, Enum):
 
     LLM = "llm"  # Text generation (chat, completion, reasoning)
     EMBEDDINGS = "embeddings"  # Vector embeddings
-    # Future: CLASSIFIER = "classifier", ASR = "asr", VISION = "vision"
+    CLASSIFIER = "classifier"  # Non-autoregressive choice and score decisions
+
+
+class ModelCapability(str, Enum):
+    """Declared operation supported by a Router model."""
+
+    TEXT_GENERATION = "text_generation"
+    EMBEDDING = "embedding"
+    CLASSIFICATION = "classification"
+    STRUCTURED_OUTPUT = "structured_output"
+    TOOL_CALLING = "tool_calling"
 
 
 # ---- Response Format ----
@@ -175,6 +186,12 @@ class UsageStats(BaseModel):
         "gpt-5.4-mini": (0.75, 4.50),
         "gpt-5.4-mini-2026-03-17": (0.75, 4.50),
         "gpt-5.6-luna": (0.20, 1.20),
+        # Generic text generation uses standard GPT-6 Luna token rates. Source:
+        # https://developers.openai.com/api/docs/models/gpt-6-luna (2026-10-13).
+        "gpt-6-luna": (0.10, 0.50),
+        # Decisions has endpoint-specific pricing. Source:
+        # https://developers.openai.com/api/docs/guides/decisions (2026-10-13).
+        "openai/decisions/gpt-6-luna": (0.10, 0.0),
         # Anthropic  (anthropic.py default: claude-sonnet-4.5)
         "claude-sonnet-4-20250514": (3.0, 15.0),
         "claude-sonnet-4.5": (3.0, 15.0),
@@ -189,6 +206,10 @@ class UsageStats(BaseModel):
         # Mercury 2
         "mercury-2": (0.25, 0.75),
         "jev-1.13.0": (0.042, 0.0),
+        # TypeSafe pricing and model alias: https://typesafe.ai/ and
+        # https://api.typesafe.ai/redoc (verified 2026-10-13).
+        "typesafe/jev-latest": (0.042, 0.0),
+        "jev-latest": (0.042, 0.0),
         "jevai": (0.042, 0.0),
     }
 
@@ -197,15 +218,17 @@ class UsageStats(BaseModel):
         if self.total_cost is not None:
             return self  # Already set by provider
 
-        # Fuzzy match: try exact, then prefix match
         bare_model = model_name.split("/")[-1]
-
-        prices = self._PRICE_TABLE.get(model_name) or self._PRICE_TABLE.get(bare_model)
-        if not prices:
-            for key, val in self._PRICE_TABLE.items():
-                if bare_model.startswith(key) or key.startswith(bare_model):
-                    prices = val
-                    break
+        if model_name.startswith("openai/decisions/"):
+            prices = self._PRICE_TABLE.get(model_name)
+        else:
+            # Fuzzy match: try exact, then prefix match
+            prices = self._PRICE_TABLE.get(model_name) or self._PRICE_TABLE.get(bare_model)
+            if not prices:
+                for key, val in self._PRICE_TABLE.items():
+                    if bare_model.startswith(key) or key.startswith(bare_model):
+                        prices = val
+                        break
         if not prices:
             return self
 
@@ -216,6 +239,15 @@ class UsageStats(BaseModel):
         self.output_cost = round(out * out_price / 1_000_000, 8)
         self.total_cost = round(self.input_cost + self.output_cost, 8)
         return self
+
+
+class ClassifierResponse(BaseModel):
+    """Router-owned classification output with optional provider usage."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    result: ClassificationResult
+    usage: UsageStats | None = None
 
 
 class ProviderInfo(BaseModel):
@@ -374,6 +406,7 @@ class ModelBudgetExceededError(ModelError):
 # ---- Type Exports ----
 __all__ = [
     "ModelType",
+    "ModelCapability",
     "ResponseFormat",
     "ModelPart",
     "TextPart",
@@ -385,6 +418,7 @@ __all__ = [
     "UsageStats",
     "ProviderInfo",
     "ModelResponse",
+    "ClassifierResponse",
     "ModelStreamEvent",
     "TextDeltaEvent",
     "FinalTextEvent",
