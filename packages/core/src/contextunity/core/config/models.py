@@ -9,6 +9,7 @@ Contains:
 from __future__ import annotations
 
 from enum import Enum
+from pathlib import Path
 from typing import ClassVar, override
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -201,6 +202,10 @@ class SharedConfig(BaseModel):
         description="Developer tooling mode such as hot-reload; never authentication authority",
     )
     manifest_path: str = Field(default="", description="Path to contextunity.project.yaml")
+    sdk_runtime_dir: Path = Field(
+        default=Path(".contextunity/runtime"),
+        description="Directory for SDK process-shared runtime files, including the executor election lock",
+    )
     enable_passbyref: bool = Field(
         default=False,
         description=(
@@ -262,6 +267,14 @@ class SharedConfig(BaseModel):
             return LogLevel[v.upper()]
         except KeyError:
             raise ValueError(f"Invalid log level: {v}. Must be one of {[e.value for e in LogLevel]}") from None
+
+    @field_validator("sdk_runtime_dir", mode="before")
+    @classmethod
+    def validate_sdk_runtime_dir(cls, value: object) -> object:
+        """Reject an empty runtime directory before path coercion."""
+        if isinstance(value, str) and not value.strip():
+            raise ValueError("sdk_runtime_dir must not be empty")
+        return value
 
     @override
     def model_post_init(self, __context: object) -> None:

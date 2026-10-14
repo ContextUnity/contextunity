@@ -76,6 +76,7 @@ SHARED_ENV_MAPPINGS: dict[str, str] = {
     "TEMPORAL_HOST": "temporal_host",
     # Bootstrap
     "CU_MANIFEST_PATH": "manifest_path",
+    "CU_SDK_RUNTIME_DIR": "sdk_runtime_dir",
     "DEV_MODE": "dev_mode",
     "CU_ENABLE_PASSBYREF": "enable_passbyref",
     "CU_PASSBYREF_TTL_SECONDS": "passbyref_ttl_seconds",

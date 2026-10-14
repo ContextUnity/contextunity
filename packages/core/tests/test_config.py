@@ -30,6 +30,7 @@ def _compose_core_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, conten
         "REDIS_URL",
         "SERVICE_NAME",
         "SERVICE_VERSION",
+        "CU_SDK_RUNTIME_DIR",
         "CU_LOCAL_MODE",
         "CU_CONFIG_DIR",
         "CONTEXTUNITY_CONFIG_DIR",
@@ -108,6 +109,11 @@ class TestSharedConfig:
         assert config.brain_url == "localhost:50051"
         assert config.worker_url == "localhost:50052"
         assert config.shield_url == ""
+        assert config.sdk_runtime_dir == Path(".contextunity/runtime")
+
+    def test_empty_sdk_runtime_dir_is_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="sdk_runtime_dir must not be empty"):
+            SharedConfig.model_validate({"sdk_runtime_dir": ""})
 
     def test_local_mode_preserves_config(self) -> None:
         config = SharedConfig(local_mode=True)
@@ -198,6 +204,26 @@ class TestGetCoreConfig:
             assert config.redis.url == "redis://localhost:6379/0"
             assert config.service_name == "test-service"
             assert config.service_version == "1.0.0"
+        finally:
+            reset_core_config()
+
+    def test_sdk_runtime_dir_uses_yaml_then_environment_after_reset(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        yaml_runtime_dir = tmp_path / "yaml-runtime"
+        env_runtime_dir = tmp_path / "environment-runtime"
+        _compose_core_config(monkeypatch, tmp_path, f"sdk_runtime_dir: {yaml_runtime_dir}\n")
+        reset_core_config()
+        try:
+            assert get_core_config().sdk_runtime_dir == yaml_runtime_dir
+
+            monkeypatch.setenv("CU_SDK_RUNTIME_DIR", str(env_runtime_dir))
+            reset_core_config()
+            assert get_core_config().sdk_runtime_dir == env_runtime_dir
+
+            monkeypatch.setenv("CU_SDK_RUNTIME_DIR", "")
+            reset_core_config()
+            assert get_core_config().sdk_runtime_dir == yaml_runtime_dir
         finally:
             reset_core_config()
 

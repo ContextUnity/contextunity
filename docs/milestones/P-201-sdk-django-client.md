@@ -322,6 +322,7 @@ scope:
 - packages/core/src/contextunity/core/sdk/clients/router/async_client.py
 status: completed
 receipt:
+  commit: 629ea8a26585cba25962312bd2753d4d35206236
   contract_revision: 7
   passed_at: 2026-10-14T04:53:45.483860+00:00
   evidence:
@@ -380,20 +381,108 @@ The in-process proof exercises both two-event handoff queues through the heartbe
 
 ```yaml
 task_ref: executor-election
-target: Implement the OS-backed executor lease consumed by the P-201 bootstrap API hook so one process publishes bootstrap state and runs the BiDi executor while non-owners remain client-only
+target: Implement the typed runtime directory and OS-backed executor lease consumed by the P-201 bootstrap API hook so one process publishes bootstrap state and runs the BiDi executor while non-owners remain client-only
 proof_policy: seam-test-first
-contract_revision: 6
+contract_revision: 7
 depends_on:
-  - in-process-runtime
+- in-process-runtime
 scope:
-  - packages/core/src/contextunity/core/sdk/bootstrap/election.py
-  - packages/core/tests/sdk/test_election.py
+- packages/core/src/contextunity/core/sdk/bootstrap/election.py
+- packages/core/tests/sdk/test_election.py
+- packages/core/src/contextunity/core/config/models.py
+- packages/core/src/contextunity/core/config/factory.py
+- packages/core/tests/test_config.py
+- tests/integration/test_sdk_executor_election_process.py
+status: completed
+receipt:
+  contract_revision: 7
+  passed_at: 2026-10-14T05:55:30.288336951+00:00
+  evidence:
+    command_proof:
+      command: uv run --all-packages pytest packages/core/tests/test_config.py packages/core/tests/sdk/test_election.py tests/integration/test_sdk_executor_election_process.py -q --tb=line --strict-markers
+      exit_code: 0
+      tests_passed: 26
+      tests_failed: 0
+  review:
+    review_proof:
+      decision: pass
+      contours:
+        paths:
+          applicable: true
+          evidence: 'Forge task rev7 admits six source/test paths. Synthetic candidate f49d2d699a09dee502976a5eddafb78ff0de2e46 contains exactly those six; each git ls-tree blob ID matches git hash-object of its current worktree file. Git status shows only those six plus own P-201 milestone Contract metadata: rev6-to-7 scope/acceptance and corrected previously accepted in-process-runtime receipt full SHA. HEAD remains e3653d5da52aa35ddb7a3edc27affa49a0629794; no staged, generated, profile, credential, lockfile, or neighboring project files; git diff --check clean.'
+        claims:
+          applicable: true
+          evidence: 'Admitted rev7 milestone lines 380-443 requires centralized sdk_runtime_dir default/override, nonblocking project OS lease before publication, client-only loser, owner lifetime, release/death reacquisition, and real process proof. models.py:205-208,271-277 defines Path default and rejects empty configured path; factory.py:77-80,135-143 maps CU_SDK_RUNTIME_DIR and preserves YAML/default for empty env; test_config.py:101-116,210-228 covers default/YAML/env/reset/empty. election.py:20-111 validates project ID, resolves absolute configured directory, creates SHA256 project lock name, acquires LOCK_EX|LOCK_NB, handles contention as None, fails closed on other errors, and retains fd in lease until idempotent release. Existing public api.py:310-344 claims before bootstrap_runtime_loop/start_bootstrap, returns on loser, releases on start failure; existing client.py:135-164,177-196,386-422 owns lease through bootstrap stop and closes in finally. Root integration test_sdk_executor_election_process.py:87-170 invokes real register_and_start(project_runtime=...) in child processes, and :225-388 proves one same-project owner, different-project independence, configured lock placement, release/reacquire, and owner death. Reviewer independently ran that exact process module: 2 passed in 10.26s. Build #222 records focused 26 passed; final ordinary pre-push archive ec63e04c9c4d4f82 exit0, Brain 1115 passed/0 skipped, root 265 passed, types/Ruff/format clean. Earlier archive be3cbe1f30c555f7 had required fitz skip and is explicitly superseded after frozen ingestion-extra environment repair and exact PDF 1 pass.'
+        concurrency:
+          applicable: true
+          evidence: election.py:48-68 registers at-fork handlers around active lease set/lock; child closes inherited descriptors without LOCK_UN, preventing it from unlocking parent or pinning ownership after owner death. claim_executor_lease:90-110 serializes process-local opens, uses kernel nonblocking flock for competing processes, closes losing descriptors, and retains winning fd; release:20-47 is idempotent and closes owner fd after unlock. Process test :243-304 gates simultaneous same-project contenders and later reacquisition; :311-388 holds fork child alive, proves concurrent loser while owner lives and successor winner after owner termination. Existing runtime close releases only after stopping bootstrap (client.py:397-413). Forge revision/receipt transaction mechanisms are unchanged by this SDK candidate.
+        project_isolation:
+          applicable: true
+          evidence: Election key derives from exact project_id SHA256 and runtime_dir from centralized get_core_config().sdk_runtime_dir.expanduser().resolve() (election.py:84-91); distinct project files can be owned independently. Public process test :225-278 asserts same-project exclusion, other-project ownership, and every lock path inside configured absolute per-test directory; child sets CU_SDK_RUNTIME_DIR before resetting Core config at :96-103. Empty project identity raises ValueError before filesystem mutation (:81-82); path creation/open errors propagate fail closed. No Forge workspace/project identifiers or profile path resolution changed by this task.
+        administration:
+          applicable: true
+          evidence: 'Independent reviewer claim13 worker codex-review-p201-executor-election-proof-20261014 differs from accepted Build12 worker codex-build-p201-executor-election-20261014. Contract rev7 accepted before Build; candidate six blobs and baseline verified. No migration, profile, schema, credential, Git hook, or protected service edit. Own milestone doc contains only admitted task amendment and canonical prior receipt SHA correction. Final Build #222 records ordinary gate archive ec63e04c9c4d4f82 exit0 with no required skip, plus types0/Ruff/format/diff clean; reviewer focused process test 2 passed and worktree status unchanged. Delivery commit, hook, and landed receipt remain Deliver-stage work and are not claimed here.'
+  decision: pass
+  rollup:
+    verified_invariants:
+    - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+    - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+    - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+    - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+    architectural_notes: []
+    review_summary:
+      decision: pass
+      contours:
+        administration: accepted
+        claims: accepted
+        concurrency: accepted
+        paths: accepted
+        project_isolation: accepted
 ```
 
-Implement `claim_executor_lease(*, project_id: str) -> ExecutorLease | None`
-using the `.contextunity/runtime` lock area. A successful lease remains held
-until the shared `_ProjectRuntime` has stopped its executor and performs an
-idempotent release on close. Prove that concurrent processes cannot both own
-the same project lease, that a non-owner performs no bootstrap publication,
-and that cleanup releases the lease for a later owner. The API hook is owned by
-P-201; this successor changes only `election.py` and its tests.
+Add `SharedConfig.sdk_runtime_dir: Path`, defaulting to `.contextunity/runtime`,
+and map `CU_SDK_RUNTIME_DIR` through `SHARED_ENV_MAPPINGS`. The centralized
+config test proves the default, YAML resolution, non-empty environment
+precedence, reset behavior, and that an empty environment value leaves the
+configured/default path in effect. Reject an empty configured path. Election
+code reads `get_core_config().sdk_runtime_dir`; it does not read environment
+variables directly.
+
+Implement `claim_executor_lease(*, project_id: str) -> ExecutorLease | None` for
+the existing `register_and_start(project_runtime=...)` path in
+`bootstrap/api.py`. Resolve the configured runtime directory to an absolute
+path, isolate lock identity by project, and hold an OS-backed nonblocking lock
+handle for the lease lifetime. A winner enters bootstrap publication and the
+BiDi executor path. A same-project loser remains client-only and performs no
+publication or executor start. Different projects acquire independently.
+Runtime-directory creation or lock errors fail closed through the existing
+bootstrap failure path.
+
+The shared `_ProjectRuntime` owns the lease until its executor has stopped and
+releases it idempotently on close. A failed bootstrap task retains its lease
+until runtime close, matching the current lifecycle. After owner release or
+process death, a later acquisition can own the same project. A live non-owner
+is not automatically promoted by this one-shot bootstrap call; any automatic
+promotion remains a separate host/runtime orchestration contract.
+
+The Core unit tests prove configured-path resolution, idempotent release, and
+fail-closed directory errors. The root `integration` test exercises the public
+`register_and_start(project_runtime=...)` winner/loser behavior in real child
+processes and uses bounded IPC barriers to prove same-project exclusion,
+different-project acquisition, lock-path placement, release and owner-death
+cleanup, and that a fork child cannot claim or release its parent's lease.
+Register an at-fork child handler that closes each inherited
+lease descriptor without issuing `LOCK_UN`, because the duplicated descriptor
+references the parent's shared open-file-description. Keep the fork child alive
+while proving that owner death releases the lock; this catches an inherited
+descriptor pinning the election. Set the child runtime-directory environment
+before resolving or resetting its Core config cache, and assert that the
+acquired lock path is inside the absolute per-test temporary runtime directory.
+Mark the root process proof `integration` and run it explicitly under the
+repository's process-test lane; it must not depend on Router, Redis, Docker, or
+other live services.
+
+Record the red seam proof, focused Core config/unit/process results, and the
+ordinary required gates in the P-201 task work record. Preserve ADR-0020's
+`.contextunity/runtime` default and explicit `CU_SDK_RUNTIME_DIR` override;
+do not change the existing bootstrap API or host lifecycle paths in this task.
