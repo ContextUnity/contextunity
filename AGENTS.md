@@ -13,6 +13,9 @@ Worktrees live at `.worktrees/<milestone-prefix>-<slug>` for milestones and `.wo
   - Every concurrent task MUST be claimed and developed inside its own dedicated worktree:
     `git worktree add .worktrees/<milestone-prefix>-<task-slug> -b task/<task-slug>`
   - Pass the explicit worktree path to task claim: `task claim <task-id> --worktree "$PWD/.worktrees/<milestone-prefix>-<task-slug>"`.
+  - Bootstrap dedicated virtual environment inside the worktree (instant via pre-warmed local uv cache, ~1s):
+    `cd .worktrees/<milestone-prefix>-<task-slug> && uv sync --frozen --all-packages`
+  - Never symlink parent `.venv` into task worktree: workspace editable `.pth` files would point to parent worktree source rather than task worktree code. Always run tests and tools via `.venv/bin/pytest` or `uv run`.
   - Never develop concurrent or multiple tasks directly in the primary workspace root.
   - If a task is blocked, its changes remain isolated in its own worktree; do not leave dirty or uncommitted files in the primary workspace root.
 - Task commits:

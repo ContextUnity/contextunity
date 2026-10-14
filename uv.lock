@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.13.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -22,6 +22,7 @@ members = [
     "contextunity-types-django",
     "contextunity-worker",
 ]
+overrides = [{ name = "grid-view-spec", specifier = "==2.1.1" }]
 
 [[package]]
 name = "aiofile"
@@ -1013,7 +1014,7 @@ requires-dist = [
     { name = "django-treebeard", specifier = ">=4.7.0" },
     { name = "djangorestframework", specifier = ">=3.14.0" },
     { name = "fastmcp", specifier = ">=4.0.5" },
-    { name = "grid-view-spec", editable = "../../projects/grid-view-spec" },
+    { name = "grid-view-spec", specifier = ">=2.1.0" },
     { name = "grpcio", specifier = ">=1.62.0" },
     { name = "huey", specifier = ">=2.5.0" },
     { name = "lxml", specifier = ">=5.1.0" },
@@ -1055,7 +1056,7 @@ version = "0.1.0"
 source = { editable = "services/forge" }
 dependencies = [
     { name = "contextunity-core" },
-    { name = "grid-view-spec", extra = ["starlette"] },
+    { name = "grid-view-spec" },
     { name = "itsdangerous" },
     { name = "jinja2" },
     { name = "rich" },
@@ -1075,7 +1076,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "contextunity-core", editable = "packages/core" },
-    { name = "grid-view-spec", extras = ["starlette"], editable = "../../projects/grid-view-spec" },
+    { name = "grid-view-spec", extras = ["starlette"], specifier = ">=2.0.0" },
     { name = "itsdangerous", specifier = ">=2.2.0" },
     { name = "jinja2", specifier = ">=3.1.0" },
     { name = "rich", specifier = ">=13.7.0" },
@@ -1643,7 +1644,7 @@ name = "cuda-bindings"
 version = "13.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "cuda-pathfinder" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/df/93/eef988860a3ca985f82c4f3174fc0cdd94e07331ba9a92e8e064c260337f/cuda_bindings-13.2.0-cp313-cp313-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6629ca2df6f795b784752409bcaedbd22a7a651b74b56a165ebc0c9dcbd504d0", size = 5614610, upload-time = "2026-03-11T00:12:50.337Z" },
@@ -1668,37 +1669,37 @@ wheels = [
 
 [package.optional-dependencies]
 cublas = [
-    { name = "nvidia-cublas", marker = "sys_platform == 'linux'" },
+    { name = "nvidia-cublas" },
 ]
 cudart = [
-    { name = "nvidia-cuda-runtime", marker = "sys_platform == 'linux'" },
+    { name = "nvidia-cuda-runtime" },
 ]
 cufft = [
-    { name = "nvidia-cufft", marker = "sys_platform == 'linux'" },
+    { name = "nvidia-cufft" },
 ]
 cufile = [
-    { name = "nvidia-cufile", marker = "sys_platform == 'linux'" },
+    { name = "nvidia-cufile" },
 ]
 cupti = [
-    { name = "nvidia-cuda-cupti", marker = "sys_platform == 'linux'" },
+    { name = "nvidia-cuda-cupti" },
 ]
 curand = [
-    { name = "nvidia-curand", marker = "sys_platform == 'linux'" },
+    { name = "nvidia-curand" },
 ]
 cusolver = [
-    { name = "nvidia-cusolver", marker = "sys_platform == 'linux'" },
+    { name = "nvidia-cusolver" },
 ]
 cusparse = [
-    { name = "nvidia-cusparse", marker = "sys_platform == 'linux'" },
+    { name = "nvidia-cusparse" },
 ]
 nvjitlink = [
-    { name = "nvidia-nvjitlink", marker = "sys_platform == 'linux'" },
+    { name = "nvidia-nvjitlink" },
 ]
 nvrtc = [
-    { name = "nvidia-cuda-nvrtc", marker = "sys_platform == 'linux'" },
+    { name = "nvidia-cuda-nvrtc" },
 ]
 nvtx = [
-    { name = "nvidia-nvtx", marker = "sys_platform == 'linux'" },
+    { name = "nvidia-nvtx" },
 ]
 
 [[package]]
@@ -2548,79 +2549,15 @@ wheels = [
 
 [[package]]
 name = "grid-view-spec"
-version = "2.1.0"
-source = { editable = "../../projects/grid-view-spec" }
+version = "2.1.1"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fastmcp" },
     { name = "jinja2" },
 ]
-
-[package.optional-dependencies]
-starlette = [
-    { name = "starlette" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "basedpyright", marker = "extra == 'dev'", specifier = ">=1.28.0" },
-    { name = "build", marker = "extra == 'dev'", specifier = ">=1.2.0" },
-    { name = "django", marker = "extra == 'dev'", specifier = ">=4.2,<6.0" },
-    { name = "django", marker = "extra == 'django'", specifier = ">=4.2,<6.0" },
-    { name = "django-stubs", marker = "extra == 'dev'", specifier = ">=5.1.0" },
-    { name = "fastapi", marker = "extra == 'fastapi'", specifier = ">=0.115" },
-    { name = "fastmcp", specifier = ">=4.0.5" },
-    { name = "fastmcp", marker = "extra == 'mcp'", specifier = ">=2.0.0" },
-    { name = "jinja2", specifier = ">=3.1" },
-    { name = "jinja2", marker = "extra == 'dev'", specifier = ">=3.1" },
-    { name = "jinja2", marker = "extra == 'pdf'", specifier = ">=3.1" },
-    { name = "jsonschema", marker = "extra == 'dev'", specifier = ">=4.23.0" },
-    { name = "matplotlib", marker = "extra == 'dev'", specifier = ">=3.8" },
-    { name = "matplotlib", marker = "extra == 'static-charts'", specifier = ">=3.8" },
-    { name = "matplotlib-stubs", marker = "extra == 'dev'", specifier = ">=0.3.11" },
-    { name = "mkdocs", marker = "extra == 'dev'", specifier = ">=1.6" },
-    { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6" },
-    { name = "mkdocs-material", marker = "extra == 'dev'", specifier = ">=9.5" },
-    { name = "mkdocs-material", marker = "extra == 'docs'", specifier = ">=9.5" },
-    { name = "openpyxl", marker = "extra == 'dev'", specifier = ">=3.1" },
-    { name = "openpyxl", marker = "extra == 'xlsx-all'", specifier = ">=3.1" },
-    { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.0.0" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
-    { name = "pytest-django", marker = "extra == 'dev'", specifier = ">=4.8.0" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8.0" },
-    { name = "starlette", marker = "extra == 'fastapi'", specifier = ">=0.40" },
-    { name = "starlette", marker = "extra == 'starlette'", specifier = ">=0.40" },
-    { name = "twine", marker = "extra == 'dev'", specifier = ">=5.0.0" },
-    { name = "typing-extensions", marker = "extra == 'dev'", specifier = ">=4.12.0" },
-    { name = "weasyprint", marker = "extra == 'dev'", specifier = ">=62" },
-    { name = "weasyprint", marker = "extra == 'pdf'", specifier = ">=62" },
-    { name = "xlsxwriter", marker = "extra == 'dev'", specifier = ">=3.2.0" },
-    { name = "xlsxwriter", marker = "extra == 'xlsx'", specifier = ">=3.2.0" },
-    { name = "xlsxwriter", marker = "extra == 'xlsx-all'", specifier = ">=3.2.0" },
-]
-provides-extras = ["django", "mcp", "starlette", "fastapi", "static-charts", "pdf", "xlsx", "xlsx-all", "docs", "dev"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "basedpyright", specifier = ">=1.28.0" },
-    { name = "build", specifier = ">=1.2.0" },
-    { name = "django", specifier = ">=4.2,<6.0" },
-    { name = "django-stubs", specifier = ">=5.1.0" },
-    { name = "fastmcp", specifier = ">=2.0.0" },
-    { name = "jinja2", specifier = ">=3.1" },
-    { name = "jsonschema", specifier = ">=4.23.0" },
-    { name = "matplotlib", specifier = ">=3.8" },
-    { name = "matplotlib-stubs", specifier = ">=0.3.11" },
-    { name = "mkdocs", specifier = ">=1.6" },
-    { name = "mkdocs-material", specifier = ">=9.5" },
-    { name = "openpyxl", specifier = ">=3.1" },
-    { name = "pre-commit", specifier = ">=4.0.0" },
-    { name = "pytest", specifier = ">=8.0.0" },
-    { name = "pytest-django", specifier = ">=4.8.0" },
-    { name = "ruff", specifier = ">=0.8.0" },
-    { name = "twine", specifier = ">=5.0.0" },
-    { name = "typing-extensions", specifier = ">=4.12.0" },
-    { name = "weasyprint", specifier = ">=62" },
-    { name = "xlsxwriter", specifier = ">=3.2.0" },
+sdist = { url = "https://files.pythonhosted.org/packages/fc/57/608c7f0d42c6bf548f5303b3edcea99eeb2f203c7b66d4a46a40e5bddf4c/grid_view_spec-2.1.1.tar.gz", hash = "sha256:ae69c02bdf297973ee6fa91d057acfcb3cf7d5893797086db40bc09aa5f150de", size = 903206, upload-time = "2026-10-13T12:35:36.319Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5e/12/d0ceae74b978bb164b051b2b20aee2a2e2f2664a415aa21b6c886106d952/grid_view_spec-2.1.1-py3-none-any.whl", hash = "sha256:da3bb8478b27bd7b6e2637ec906d3ef64d950e9aa4af7e56ec7cc09df5de74f1", size = 903394, upload-time = "2026-10-13T12:35:34.651Z" },
 ]
 
 [[package]]
@@ -2800,8 +2737,8 @@ name = "httpcore2"
 version = "2.12.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11", marker = "sys_platform != 'emscripten'" },
-    { name = "truststore", marker = "sys_platform != 'emscripten'" },
+    { name = "h11" },
+    { name = "truststore" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/be/ad/f4f0e57345f1870f3e8cb624e058d7eca6e5a27d33bcc3311d9b618734cd/httpcore2-2.12.0.tar.gz", hash = "sha256:9293522bba0aa7c4c8e9e3f040c16575bd8868e155a77fa30c7a9085a5eae648", size = 67548, upload-time = "2026-08-18T13:22:08.211Z" }
 wheels = [
@@ -4023,7 +3960,7 @@ name = "nvidia-cudnn-cu13"
 version = "9.19.0.56"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-cublas" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f1/84/26025437c1e6b61a707442184fa0c03d083b661adf3a3eecfd6d21677740/nvidia_cudnn_cu13-9.19.0.56-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:6ed29ffaee1176c612daf442e4dd6cfeb6a0caa43ddcbeb59da94953030b1be4", size = 433781201, upload-time = "2026-02-03T20:40:53.805Z" },
@@ -4035,7 +3972,7 @@ name = "nvidia-cufft"
 version = "12.0.0.61"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-nvjitlink" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8b/ae/f417a75c0259e85c1d2f83ca4e960289a5f814ed0cea74d18c353d3e989d/nvidia_cufft-12.0.0.61-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:2708c852ef8cd89d1d2068bdbece0aa188813a0c934db3779b9b1faa8442e5f5", size = 214053554, upload-time = "2025-09-04T08:31:38.196Z" },
@@ -4065,9 +4002,9 @@ name = "nvidia-cusolver"
 version = "12.0.4.66"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
-    { name = "nvidia-cusparse", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
-    { name = "nvidia-nvjitlink", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-cublas" },
+    { name = "nvidia-cusparse" },
+    { name = "nvidia-nvjitlink" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c8/c3/b30c9e935fc01e3da443ec0116ed1b2a009bb867f5324d3f2d7e533e776b/nvidia_cusolver-12.0.4.66-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:02c2457eaa9e39de20f880f4bd8820e6a1cfb9f9a34f820eb12a155aa5bc92d2", size = 223467760, upload-time = "2025-09-04T08:33:04.222Z" },
@@ -4079,7 +4016,7 @@ name = "nvidia-cusparse"
 version = "12.6.3.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "nvidia-nvjitlink" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f8/94/5c26f33738ae35276672f12615a64bd008ed5be6d1ebcb23579285d960a9/nvidia_cusparse-12.6.3.3-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:80bcc4662f23f1054ee334a15c72b8940402975e0eab63178fc7e670aa59472c", size = 162155568, upload-time = "2025-09-04T08:33:42.864Z" },
@@ -5656,8 +5593,8 @@ name = "secretstorage"
 version = "3.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cryptography", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
-    { name = "jeepney", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "cryptography" },
+    { name = "jeepney" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/1c/03/e834bcd866f2f8a49a85eaff47340affa3bfa391ee9912a952a1faa68c7b/secretstorage-3.5.0.tar.gz", hash = "sha256:f04b8e4689cbce351744d5537bf6b1329c6fc68f91fa666f60a380edddcd11be", size = 19884, upload-time = "2025-11-23T19:02:53.191Z" }
 wheels = [

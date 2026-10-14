@@ -24,6 +24,9 @@ members = [
   "services/forge",
 ]
 
+[tool.uv]
+override-dependencies = ["grid-view-spec==2.1.1"]
+
 [tool.uv.sources]
 contextunity-cli = { workspace = true }
 contextunity-core = { workspace = true }
@@ -37,7 +40,7 @@ contextunity-ext-commerce = { workspace = true }
 contextunity-rag = { workspace = true }
 contextunity-spatial = { workspace = true }
 contextunity = { workspace = true }
-grid-view-spec = { path = "../../projects/grid-view-spec", editable = true }
+# grid-view-spec = { path = "../../projects/grid-view-spec", editable = true }
 
 [dependency-groups]
 deploy-build = [
