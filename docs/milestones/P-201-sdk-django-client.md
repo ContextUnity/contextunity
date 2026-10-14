@@ -115,6 +115,7 @@ subtasks:
     Environment and consumer verification: removing the root grid-view-spec editable path source lets the isolated worktree resolve PyPI grid-view-spec==2.1.1; uv sync --all-packages --locked passes. Full uv run --all-packages basedpyright reports 0 errors, 0 warnings, 0 notes. The focused Django/Core/in-process and stale-lock suite reports 48 passed; tests/test_test_gate.py plus scripts/test_gate_selection.py report 38 passed. Ruff over changed P-201 surfaces and git diff --check pass.
 status: completed
 receipt:
+  commit: 18962a58904351ade4aadf5c99fcad744e553b55
   contract_revision: 16
   passed_at: 2026-10-13T19:00:43.460058273+00:00
   evidence:
@@ -310,16 +311,70 @@ Subtask acceptance and evidence:
 task_ref: in-process-runtime
 target: Bridge synchronous Router streaming through the P-201-owned project runtime with bounded delivery, cancellation, and cleanup while preserving the existing explicit-host stream API
 proof_policy: seam-test-first
-contract_revision: 6
+contract_revision: 7
 depends_on:
-  - django-client-bootstrap
+- django-client-bootstrap
 scope:
-  - packages/core/src/contextunity/core/sdk/streaming/sync_bridge.py
-  - packages/core/tests/sdk/test_sync_bridge.py
-  - tests/integration_inproc/core/test_django_sync_client_inproc.py
+- packages/core/src/contextunity/core/sdk/streaming/sync_bridge.py
+- packages/core/tests/sdk/test_sync_bridge.py
+- tests/integration_inproc/core/test_django_sync_client_inproc.py
+- packages/core/src/contextunity/core/sdk/client.py
+- packages/core/src/contextunity/core/sdk/clients/router/async_client.py
+status: completed
+receipt:
+  contract_revision: 7
+  passed_at: 2026-10-14T04:53:45.483860+00:00
+  evidence:
+    command_proof:
+      command: uv run --all-packages pytest packages/core/tests/sdk/test_sync_bridge.py tests/integration_inproc/core/test_django_sync_client_inproc.py -q --tb=line --strict-markers -rA
+      exit_code: 0
+      tests_passed: 10
+      tests_failed: 0
+      log: 'Focused SDK/runtime proof ran with UV_FROZEN=1 and UV_CACHE_DIR=/tmp/contextunity-uv-cache; exit 0; 10 passed, 0 failed, 0 skipped, 0 deselected. Receipt archive 3214f610de74d9d9. Corrected final tree manifest SHA256 18369b874cd8380068378695b8f7ab7f0c9e5936677f25f81741eecebfd9e20e; tracked diff SHA256 bf4bc0c302e24c2d3bca9d0e7043b4b0e3f372ae1856478af473f02baa174094; baseline 9d2bf07df64e964dee7ac4c8c1117b8893308f83. Final ordinary pre-push command UV_FROZEN=1 UV_CACHE_DIR=/tmp/contextunity-uv-cache python3 scripts/test_gate.py pre-push exited 0 on fresh archive c933cabe7a485388 (archive SHA256 1a8d6f094130314f209cfa5c0180f25bb11ccc4ac141aabe8fe9417342137a92, mtime 2026-10-14 07:48:51 +0300). Per-lane: Core canonical selected owner exit 0 at 100%, exact totals hidden by double-quiet; CLI 146 passed, 0 failed, 0 skipped, 0 deselected; Django package exit 0 with nine green progress dots and quiet summary; Brain 1115 passed, 0 failed, 0 skipped, 4 deselected; Forge 155 passed, 0 failed, 0 skipped, 0 deselected; Router 1584 passed, 0 failed, 0 skipped, 6 deselected; Shield 320 passed, 0 failed, 0 skipped, 4 deselected; Worker 150 passed, 0 failed, 0 skipped, 0 deselected; Commerce 31 passed, 0 failed, 0 skipped, 0 deselected; RAG 88 passed, 0 failed, 0 skipped, 8 deselected; Spatial 1 passed, 0 failed, 0 skipped, 0 deselected; Root 265 passed, 0 failed, 0 skipped, 0 deselected. Supplementary full Core run with addopts override: exit 0, 1104 passed, 0 failed, 0 skipped, 0 deselected. BasedPyright: exit 0, 0 errors/warnings/notes. Ruff check and format check on five admitted paths plus git diff --check: exit 0. Architecture: exit 0, 39 passed, 0 failed, 0 skipped, 0 deselected. Core runtime boundary guards exit 0; quiet output omitted exact totals. collect-llm-context.sh exit 0. The worktree remained frozen through final pre-push. Different-owner Router server cleanup ContextVar error is separately documented; no server change or full server cleanup claim.'
+  review:
+    review_proof:
+      decision: pass
+      contours:
+        paths:
+          applicable: true
+          evidence: Forge task inspect Contract rev7 admits exactly five Core SDK/source/test paths. Synthetic candidate c561acb797d68221a2238c6a33a3e41c2e44c778 has exactly those five paths; `git ls-tree -r` blob IDs a16211c,4c1a2dd,e7bfc4f,179c9e6,bb48242 exactly match `git hash-object` on each current worktree file. HEAD remains baseline 9d2bf07df64e964dee7ac4c8c1117b8893308f83; `git diff --binary | sha256sum` is bf4bc0c302e24c2d3bca9d0e7043b4b0e3f372ae1856478af473f02baa174094; `git diff --check` clean; no staged, generated, profile, credentials, or neighboring project changes. The sole additional dirty milestone document is accepted Contract-rev7 authority metadata, excluded from task candidate snapshot, with rev7 scope/claims and prior task receipt only.
+        claims:
+          applicable: true
+          evidence: 'Contract rev7 lines 308-329 target sync stream through request-bound runtime, bounded delivery/cancellation/cleanup, explicit-host preservation. sync_bridge.py:176-244 bounds heartbeat queue, propagates source failures including CancelledError and closes worker; :259-338 bridges one event per blocking next, closes async source and own explicit-host RouterClient; :341-399 preserves host and client options, rejects their combination. client.py:227-355 bounds runtime data queue at 2 with separate terminal/wake, drains buffered data before terminal, resets bearer :300-326; facade closes runtime iterator :498-515. async_client.py:376-399 retains and cancels the individual gRPC call. Named real seam tests/integration_inproc/core/test_django_sync_client_inproc.py:256-401 uses public Django accessor, signed request, real localhost grpc.aio Router server/interceptor via conftest.py:484-512, continuous graph, read spy, channel tracking; companion :404-550 asserts runtime bound4; :553-676 source error after full queue; :679-803 closes runtime with full queue, drains buffered events and asserts bounded terminal, graph stop and channel shutdown. Unit test_sync_bridge.py covers explicit host, heartbeat bound/close, source errors, upstream cancellation empty/full, and queued worker. Accepted Build claim15 and blackboard #183 report focused 10 passed, full ordinary pre-push exit0, supplementary Core 1104 passed, workspace BasedPyright 0, architecture 39, Ruff/format/diff clean. No reviewer-run tests.'
+        concurrency:
+          applicable: true
+          evidence: _ProjectRuntime per-call pump sets request bearer in its own task and resets in finally (client.py:300-326), so shared _CurrentBearerProvider/client/channel carry no persistent request bearer; caller close cancels pending handoff and only its pump, waits for completion within 2s (:360-384). Separate terminal state avoids error/end deadlock behind a full queue (:228-269,319-355). Heartbeat bridge uses a maxsize=2 queue, cancellation event/lock and pending task callback, bounded worker join (sync_bridge.py:90-147,176-244,311-338). Runtime shutdown cancellation signals a terminal after buffered events; real full-queue runtime-close test :679-803 exercises that interleaving. Aggregate application read cap7, facade cap4, graph stop within 2s, same channel unary follow-up are asserted in real in-process tests. Forge transaction/revision/receipt concurrency criteria are not altered by this SDK task.
+        project_isolation:
+          applicable: true
+          evidence: Runtime identity remains process/manifest/project/Router URL key (client.py:69-75,408-421), and request bearer stays on ContextUnityClient facade plus per-pump ContextVar (client.py:27-39,429-460). The Django request test signs ProjectBound token and observes Router access validator identities through real interceptor/localhost gRPC (inproc test :145-168,201-219,256-401,404-550,679-803). sync_router_stream rejects conflicting host+request client and explicit-host path remains independent (sync_bridge.py:341-399). No task identifier, Forge workspace/profile, symlink, traversal, or cross-project path logic changed by candidate.
+        administration:
+          applicable: true
+          evidence: 'Contract rev7 is Forge-admitted and Build claim15 passed before independent Review claim16; reviewer worker codex-review-p201-inproc-runtime-20261014 differs from accepted builder codex-build-p201-inproc-runtime-20261014. Candidate baseline and five blobs verified exactly; no profile/configuration, migration, schema, lockfile, hook, credential, or protected service edits. Build #183 documents fresh ordinary pre-push archive c933cabe7a485388 exit0, focused 10 passed, workspace BasedPyright 0 and Ruff/format/diff clean; canonical Core/Django double-quiet exact totals correctly left unavailable, supplementary Core 1104 passed. Git delivery commit/receipt is a later Deliver gate and is not claimed at Review. Separate pre-existing Router server ContextVar cleanup ValueError, logged under #179 and source agent.py:326 -> runtime_scope.py:31 -> run_cache.py:46, remains outside P201 scope and is not asserted fixed.'
+  decision: pass
+  rollup:
+    verified_invariants:
+    - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+    - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+    - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+    - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+    architectural_notes:
+    - 'decisions: RESOLVED FOR CONTRACT AUTHORING (blocker #123): Coordinator independently verified the assigned `.worktrees/P201-in-process-runtime` document is the 344-line admitted milestone source; its in-process-runtime task at lines 310-319 is contract rev6 and matches Forge task_manage inspect (target, proof_policy, dependency, and exact three scope paths). Its frontmatter line 17 contains the accepted strong INV-SDK-BOOTSTRAP-COMPATIBILITY (_ProjectRuntime-owned event loop and Router transport; no separate cu-bootstrap thread or synchronous Router channel) matching claim revision 11 applicable_invariants. The primary-root draft is older (224 lines, task rev4) and `milestone show` resolves stale root task data. Do not copy/sync primary milestone docs or change metadata. Contract authoring may proceed from claim revision 11/rev6.'
+    - 'deferred: Deferred Router-owned cleanup defect (outside contextunity/P-201:in-process-runtime Contract rev7 five-file scope): corrected real-gRPC focused archive 3214f610de74d9d9 captures stream cancellation/async-generator athrow followed by `ValueError: Token ... was created in a different Context`. Committed server path `services/router/src/contextunity/router/service/mixins/execution/agent.py:276-328` warns on access/provenance reset and calls `reset_execution_scope` at :326; `services/router/src/contextunity/router/service/mixins/execution/runtime_scope.py:29-31` reaches `services/router/src/contextunity/router/cortex/brain_reads/run_cache.py:40-46`, where `ContextVar.reset` raises across contexts. Server sources were unchanged by the P-201 SDK candidate. Accepted P-201 proof establishes client bounded reads, graph stop, per-call cancellation, bearer isolation and shared-channel reuse; it does not establish clean Router server context cleanup. Route a separate Router owner task/authority for this defect; no P-201 scope expansion or claim that it is fixed.'
+    review_summary:
+      decision: pass
+      contours:
+        administration: accepted
+        claims: accepted
+        concurrency: accepted
+        paths: accepted
+        project_isolation: accepted
 ```
 
-The production seam is `tests/integration_inproc/core/test_django_sync_client_inproc.py::test_sync_router_stream_reuses_request_runtime`. It uses the request-bound Django accessor and a real localhost gRPC server to prove transport reuse, bounded stream delivery, cancellation, and runtime cleanup. Preserve the existing explicit-host `sync_router_stream` contract.
+The production seam is `tests/integration_inproc/core/test_django_sync_client_inproc.py::test_sync_router_stream_reuses_request_runtime`. It uses the request-bound Django accessor and a real localhost gRPC server to prove transport reuse, bounded stream delivery, cancellation, and runtime cleanup.
+
+Cancellation crosses the synchronous bridge, `ContextUnityClient`, `_ProjectRuntime`, and the `RouterClient` gRPC stream. `ContextUnityClient.stream_agent` closes its runtime iterator when its facade closes. `_ProjectRuntime.stream_agent` bounds its handoff queue to two events, cancels and awaits only the per-call pump, releases any pending handoff, and resets the request-bound bearer on every exit. `RouterClient.stream_agent` retains and cancels its individual gRPC call on early close. Per-stream cleanup keeps the shared project runtime and channel available for later calls, preserves source-error propagation, and retains the explicit-host `sync_router_stream` contract.
+
+The in-process proof exercises both two-event handoff queues through the heartbeat worker. A forwarding spy counts events yielded by the real `RouterClient.stream_agent` while the sync consumer is paused. The aggregate application-read limit is seven events: one consumed event, two bridge-queued events, one bridge item blocked on handoff, two runtime-queued events, and one runtime item blocked on handoff. Closing the iterator must stop the server graph within two seconds and permit a follow-up unary call through the same single channel. Use typed, task-owned test fixtures and helpers; do not unwrap plugin fixtures or import private fixture helpers.
 
 ### task: executor-election
 

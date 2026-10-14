@@ -374,23 +374,29 @@ class RouterClient(_RouterBase):
         t0 = time.monotonic()
 
         with wrap_client_error("Router", "StreamAgent"):
-            async for response_pb in self._stub.StreamAgent(req, metadata=grpc_metadata, timeout=120):
-                response = ContextUnit.from_protobuf(response_pb)
-                res = response.payload
-                event_type = get_str(res, "event_type", "unknown")
-                metrics = response.metrics
+            stream_call = self._stub.StreamAgent(req, metadata=grpc_metadata, timeout=120)
+            try:
+                async for response_pb in stream_call:
+                    response = ContextUnit.from_protobuf(response_pb)
+                    res = response.payload
+                    event_type = get_str(res, "event_type", "unknown")
+                    metrics = response.metrics
 
-                if is_progress_event(res):
-                    yield ("progress", res, None)
-                elif is_result_event(res):
-                    wall_ms = (time.monotonic() - t0) * 1000
-                    if metrics and not metrics.latency_ms:
-                        metrics.latency_ms = int(wall_ms)
-                    yield ("result", res, metrics)
-                elif is_brain_event(res):
-                    yield ("brain_event", res, metrics)
-                elif is_terminal_event(res):
-                    yield (event_type, res, metrics)
+                    if is_progress_event(res):
+                        yield ("progress", res, None)
+                    elif is_result_event(res):
+                        wall_ms = (time.monotonic() - t0) * 1000
+                        if metrics and not metrics.latency_ms:
+                            metrics.latency_ms = int(wall_ms)
+                        yield ("result", res, metrics)
+                    elif is_brain_event(res):
+                        yield ("brain_event", res, metrics)
+                    elif is_terminal_event(res):
+                        yield (event_type, res, metrics)
+            finally:
+                cancel_stream = getattr(stream_call, "cancel", None)
+                if callable(cancel_stream):
+                    _ = cancel_stream()
 
 
 __all__ = ["RouterClient"]

@@ -11,7 +11,7 @@ import os
 import threading
 from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, TypeVar
+from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, runtime_checkable
 
 from contextunity.core.sdk.types import ContextUnitPayload, JsonDict
 
@@ -37,6 +37,17 @@ class _CurrentBearerProvider:
         if not bearer:
             raise PermissionError("A request-bound ContextUnity bearer is required")
         return bearer
+
+
+@runtime_checkable
+class _ClosableAsyncIterator(Protocol):
+    async def aclose(self) -> None: ...
+
+
+async def _close_async_iterator(iterator: AsyncIterator[_T]) -> None:
+    """Close an async iterator when it exposes asynchronous cleanup."""
+    if isinstance(iterator, _ClosableAsyncIterator):
+        await iterator.aclose()
 
 
 class ExecutorLease(Protocol):
@@ -214,42 +225,163 @@ class _ProjectRuntime:
     ) -> AsyncIterator[tuple[str, StreamPayload, UnitMetrics | None]]:
         """Relay one authenticated Router stream to the caller's event loop."""
         caller_loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[tuple[str, tuple[str, StreamPayload, UnitMetrics | None] | BaseException | None]] = (
-            asyncio.Queue()
-        )
+        queue: asyncio.Queue[tuple[str, StreamPayload, UnitMetrics | None]] = asyncio.Queue(maxsize=2)
+        terminal: tuple[Literal["end", "error"], BaseException | None] | None = None
+        wake = asyncio.Event()
+        handoff_lock = threading.Lock()
+        handoff_cancelled = threading.Event()
+        pending_handoff: concurrent.futures.Future[None] | None = None
+        pump_started: concurrent.futures.Future[None] = concurrent.futures.Future()
+        pump_finished: concurrent.futures.Future[None] = concurrent.futures.Future()
 
-        async def _put(
-            item: tuple[str, tuple[str, StreamPayload, UnitMetrics | None] | BaseException | None],
-        ) -> None:
-            enqueue = asyncio.run_coroutine_threadsafe(queue.put(item), caller_loop)
-            await asyncio.wrap_future(enqueue)
+        def _publish_terminal(kind: Literal["end", "error"], error: BaseException | None) -> None:
+            nonlocal terminal
+            if handoff_cancelled.is_set() or terminal is not None:
+                return
+            terminal = (kind, error)
+            wake.set()
+
+        def _signal_terminal(kind: Literal["end", "error"], error: BaseException | None) -> None:
+            if handoff_cancelled.is_set():
+                return
+            try:
+                caller_loop.call_soon_threadsafe(_publish_terminal, kind, error)
+            except RuntimeError:
+                _logger.debug("Router stream caller loop closed before terminal delivery for %s", self.key.project_id)
+
+        async def _put(item: tuple[str, StreamPayload, UnitMetrics | None]) -> None:
+            nonlocal pending_handoff
+
+            async def _enqueue() -> None:
+                await queue.put(item)
+                wake.set()
+
+            with handoff_lock:
+                if handoff_cancelled.is_set():
+                    raise asyncio.CancelledError
+                enqueue = asyncio.run_coroutine_threadsafe(_enqueue(), caller_loop)
+                pending_handoff = enqueue
+            try:
+                await asyncio.wrap_future(enqueue)
+            finally:
+                with handoff_lock:
+                    if pending_handoff is enqueue:
+                        pending_handoff = None
+
+        async def _consume(
+            stream: AsyncIterator[tuple[str, StreamPayload, UnitMetrics | None]],
+        ) -> BaseException | None:
+            source_error: BaseException | None = None
+            try:
+                async for event in stream:
+                    await _put(event)
+            except asyncio.CancelledError:
+                try:
+                    await _close_async_iterator(stream)
+                except BaseException:
+                    _logger.exception("Failed to close cancelled Router stream for project %s", self.key.project_id)
+                raise
+            except BaseException as exc:
+                source_error = exc
+                try:
+                    await _close_async_iterator(stream)
+                except BaseException:
+                    _logger.exception(
+                        "Failed to close failed Router stream for project %s; preserving its source error",
+                        self.key.project_id,
+                    )
+            else:
+                try:
+                    await _close_async_iterator(stream)
+                except BaseException as exc:
+                    source_error = exc
+            return source_error
 
         async def _pump() -> None:
-            client = await self._get_client()
-            token = _CURRENT_BEARER.set(bearer)
+            token: contextvars.Token[str | None] | None = None
             try:
-                async for event in client.stream_agent(graph_name, payload, metadata):
-                    await _put(("event", event))
-            except BaseException as exc:
-                await _put(("error", exc))
-            finally:
-                _CURRENT_BEARER.reset(token)
-                await _put(("end", None))
+                source_error: BaseException | None = None
+                try:
+                    if handoff_cancelled.is_set():
+                        return
+                    client = await self._get_client()
+                    if handoff_cancelled.is_set():
+                        return
+                    token = _CURRENT_BEARER.set(bearer)
+                    stream = client.stream_agent(graph_name, payload, metadata)
+                    source_error = await _consume(stream)
+                except asyncio.CancelledError as exc:
+                    if not handoff_cancelled.is_set():
+                        source_error = exc
+                except BaseException as exc:
+                    source_error = exc
 
-        future = self._submit(_pump())
-        while True:
-            kind, value = await queue.get()
-            if kind == "event":
-                if isinstance(value, tuple):
-                    yield value
-                continue
-            if kind == "error":
-                if isinstance(value, BaseException):
-                    raise value
-                raise RuntimeError("Router stream failed with an invalid error value")
-            if kind == "end":
-                await asyncio.wrap_future(future)
-                return
+                if not handoff_cancelled.is_set():
+                    if source_error is None:
+                        _signal_terminal("end", None)
+                    else:
+                        _signal_terminal("error", source_error)
+            finally:
+                if token is not None:
+                    _CURRENT_BEARER.reset(token)
+
+        async def _run_pump() -> None:
+            if not pump_started.done():
+                pump_started.set_result(None)
+            try:
+                await _pump()
+            finally:
+                if not pump_finished.done():
+                    pump_finished.set_result(None)
+
+        pump_future = self._submit(_run_pump())
+        primary_error: BaseException | None = None
+        try:
+            while True:
+                try:
+                    event = queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    if terminal is not None:
+                        kind, error = terminal
+                        if kind == "error":
+                            if error is not None:
+                                raise error
+                            raise RuntimeError("Router stream failed without an error value")
+                        await asyncio.wrap_future(pump_future)
+                        return
+                    wake.clear()
+                    await wake.wait()
+                    continue
+                yield event
+        except BaseException as exc:
+            if not isinstance(exc, GeneratorExit):
+                primary_error = exc
+            raise
+        finally:
+            handoff_cancelled.set()
+            with handoff_lock:
+                pending = pending_handoff
+            if pending is not None:
+                _ = pending.cancel()
+
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(asyncio.wrap_future(pump_started)),
+                    timeout=2.0,
+                )
+                _ = pump_future.cancel()
+                await asyncio.wait_for(
+                    asyncio.shield(asyncio.wrap_future(pump_finished)),
+                    timeout=2.0,
+                )
+            except BaseException as cleanup_error:
+                if primary_error is None:
+                    raise RuntimeError("Router stream pump did not stop within its cleanup bound") from cleanup_error
+                _logger.error(
+                    "Router stream cleanup failed for project %s while preserving the caller's primary exception",
+                    self.key.project_id,
+                    exc_info=(type(cleanup_error), cleanup_error, cleanup_error.__traceback__),
+                )
 
     def close(self, *, timeout: float = 5.0) -> bool:
         """Close the shared gRPC channel and stop the event-loop thread within a bound."""
@@ -370,13 +502,17 @@ class ContextUnityClient:
         metadata: JsonDict | None = None,
     ) -> AsyncIterator[tuple[str, StreamPayload, UnitMetrics | None]]:
         """Stream Router graph events while retaining request-scoped authorization."""
-        async for event in self._runtime.stream_agent(
+        stream = self._runtime.stream_agent(
             bearer=self._bearer,
             graph_name=graph_name,
             payload=payload,
             metadata=metadata,
-        ):
-            yield event
+        )
+        try:
+            async for event in stream:
+                yield event
+        finally:
+            await _close_async_iterator(stream)
 
 
 def initialize_contextunity_runtime(
