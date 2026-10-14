@@ -229,14 +229,9 @@ def bootstrap_standalone(
         resolved_path = _find_manifest_path(manifest_path)
         prompt_map = _build_prompt_map(prompts, resolved_path)
 
-        from contextunity.core.sdk.tools import ToolRegistry
-
-        tool_handler = ToolRegistry.build_handler()
-
         _ = register_and_start(
             manifest_path=resolved_path,
             prompt_map=prompt_map,
-            tool_handler=tool_handler,
             background=background,
         )
         _is_bootstrapped = True

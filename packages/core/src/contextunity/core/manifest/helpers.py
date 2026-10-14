@@ -15,8 +15,13 @@ from collections.abc import Mapping, Sequence
 # Tool bindings additionally allow bare platform shorthand:
 #   "brain_search" == "platform:brain_search"
 _TOOL_NAME_RE = r"[a-z_][a-z0-9_]{0,127}"
-TOOL_REF_RE = re.compile(rf"^(?:platform:|federated:){_TOOL_NAME_RE}$")
-TOOL_BINDING_RE = re.compile(rf"^(?:(?:platform:|federated:)?{_TOOL_NAME_RE})$")
+_TOOLKIT_NAME_RE = r"[A-Za-z_][A-Za-z0-9_]{0,127}"
+_QUALIFIED_TOOL_NAME_RE = rf"{_TOOLKIT_NAME_RE}\.{_TOOL_NAME_RE}"
+_FEDERATED_TOOL_NAME_RE = rf"(?:{_TOOL_NAME_RE}|{_QUALIFIED_TOOL_NAME_RE})"
+TOOL_REF_RE = re.compile(rf"^(?:platform:{_TOOL_NAME_RE}|federated:{_FEDERATED_TOOL_NAME_RE})$")
+TOOL_BINDING_RE = re.compile(
+    rf"^(?:(?:platform:{_TOOL_NAME_RE})|(?:federated:{_FEDERATED_TOOL_NAME_RE})|{_TOOL_NAME_RE})$"
+)
 
 
 def parse_tool_ref(value: str) -> tuple[str, str]:
@@ -24,12 +29,15 @@ def parse_tool_ref(value: str) -> tuple[str, str]:
 
     Contract:
         - ``federated:<name>`` -> project-owned BiDi tool
+        - ``federated:<ToolkitName>.<name>`` -> toolkit-qualified BiDi tool
         - ``platform:<name>`` -> platform registry tool
         - ``<name>``          -> platform registry shorthand
 
     Examples:
         >>> parse_tool_ref("federated:my_sql")
         ('federated', 'my_sql')
+        >>> parse_tool_ref("federated:SearchToolkit.summarize")
+        ('federated', 'SearchToolkit.summarize')
         >>> parse_tool_ref("platform:brain_search")
         ('platform', 'brain_search')
         >>> parse_tool_ref("brain_search")

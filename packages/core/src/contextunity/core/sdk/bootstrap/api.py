@@ -12,7 +12,6 @@ import threading
 from importlib import import_module
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.logging import get_contextunit_logger
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_binding
 from contextunity.core.sdk.client import ExecutorLease, ProjectRuntime
@@ -181,11 +180,6 @@ def _register_and_start_impl(
     Raises:
         ConfigurationError: If configuration parameters are invalid.
     """
-    # Auto-wire ToolRegistry if no explicit handler given
-    if start_executor and tool_handler is None:
-        from contextunity.core.sdk.tools import ToolRegistry
-
-        tool_handler = ToolRegistry.build_handler()
     if config is None:
         from contextunity.core.sdk.config import ProjectBootstrapConfig
 
@@ -253,6 +247,12 @@ def _register_and_start_impl(
         raise ConfigurationError(f"Manifest validation failed: {str(e)}") from e
 
     resolve_toolkits(manifest)
+
+    # Build the registry snapshot only after toolkit handlers have registered.
+    if start_executor and tool_handler is None:
+        from contextunity.core.sdk.tools import ToolRegistry
+
+        tool_handler = ToolRegistry.build_handler()
 
     config.validate_service_urls(manifest)
 
@@ -376,35 +376,49 @@ def _register_and_start_impl(
 
 
 def resolve_toolkits(manifest: ContextUnityProject) -> None:
-    """Read toolkits from manifest and instantiate them, registering bound methods as tools.
+    """Resolve toolkit tools to qualified identities and register their handlers.
 
     Args:
         manifest: The loaded ContextUnityProject manifest.
 
     Raises:
-        ToolkitResolutionError: If a toolkit name in the manifest is unregistered or duplicate.
+        ToolkitResolutionError: If a toolkit is unknown, a bare federated alias
+            matches multiple toolkit tools, candidates conflict, or a physical
+            toolkit identity is already registered.
+
+    Toolkit discovery and ToolkitRef exclude/override keys remain bare names.
+    Graph maps include qualified identities and include bare aliases only when
+    one discovered toolkit tool has that name. Agent nodes receive qualified
+    allowlist entries for the methods in their node-local ToolkitRefs after
+    exclusions and overrides are applied.
     """
     if not manifest.router:
         return
 
-    from contextunity.core.manifest.models import RouterNodeMeta, ToolkitOverride, ToolkitRef
-    from contextunity.core.sdk.toolkit import FederatedToolkit, ToolkitResolutionError
+    from contextunity.core.manifest.models import RouterGraph, RouterNode, RouterNodeMeta, ToolkitOverride, ToolkitRef
+    from contextunity.core.sdk.toolkit import FederatedToolkit, ToolConfig, ToolDefinition, ToolkitResolutionError
 
     # Collect global toolkit refs
     global_refs = manifest.router.toolkits or []
+    graph_plans: list[tuple[str, RouterGraph, dict[str, tuple[str, str]], dict[int, dict[str, str]]]] = []
+    planned_candidates: dict[str, tuple[str, str, ToolDefinition, ToolConfig]] = {}
 
     for graph_key, graph in manifest.router.graph.items():
         # Merge global, per-graph, and agent-node toolkit refs.
-        node_refs: list[str | ToolkitRef] = []
+        node_refs: list[tuple[str | ToolkitRef, RouterNode | None]] = []
         for node in graph.nodes or []:
-            node_refs.extend(node.toolkits or [])
-        graph_refs = global_refs + (graph.toolkits or []) + node_refs
+            agent_node = node if node.type == "agent" else None
+            node_refs.extend((toolkit_ref, agent_node) for toolkit_ref in node.toolkits or [])
+        graph_refs = [(toolkit_ref, None) for toolkit_ref in global_refs + (graph.toolkits or [])] + node_refs
         if not graph_refs:
             continue
 
-        resolved_graph_tools: dict[str, tuple[str, str]] = {}
+        resolved_identities: dict[str, tuple[str, str]] = {}
+        identity_plans: dict[str, tuple[str, ToolConfig]] = {}
+        identities_by_bare_name: dict[str, set[str]] = {}
+        planned_node_tools: dict[int, dict[str, str]] = {}
 
-        for tk_ref_or_str in graph_refs:
+        for tk_ref_or_str, agent_node in graph_refs:
             # Normalize to ToolkitRef-like structure
             if isinstance(tk_ref_or_str, str):
                 tk_name = tk_ref_or_str
@@ -430,8 +444,9 @@ def resolve_toolkits(manifest: ContextUnityProject) -> None:
                 if defn.name in exclude:
                     continue
 
-                # Prepare the flat global name
-                global_tool_name = defn.name
+                toolkit_tool_name = f"{tk_name}.{defn.name}"
+                global_tool_name = toolkit_tool_name
+                resolved_config = defn.config
 
                 # Apply overrides natively to the definition if present
                 override = overrides.get(defn.name)
@@ -439,25 +454,93 @@ def resolve_toolkits(manifest: ContextUnityProject) -> None:
                     # Update config fields
                     cfg_update = override.model_dump(exclude_none=True)
                     if cfg_update:
-                        defn.config = defn.config.model_copy(update=cfg_update)
-                        # We use a graph-specific name to store overridden variants to prevent global scope pollution
-                        global_tool_name = f"{defn.name}_{graph_key}"
+                        resolved_config = defn.config.model_copy(update=cfg_update)
+                        # Keep graph-specific override variants distinct within a toolkit identity.
+                        global_tool_name = f"{toolkit_tool_name}_{graph_key}"
 
-                resolved_graph_tools[defn.name] = (global_tool_name, tk_name)
+                identity_plan = (global_tool_name, resolved_config)
+                existing_identity_plan = identity_plans.get(toolkit_tool_name)
+                if existing_identity_plan is not None and existing_identity_plan != identity_plan:
+                    raise ToolkitResolutionError(
+                        f"Conflicting toolkit candidates for logical tool '{toolkit_tool_name}' "
+                        + f"in graph '{graph_key}'"
+                    )
+                identity_plans.setdefault(toolkit_tool_name, identity_plan)
+                resolved_identities.setdefault(toolkit_tool_name, (global_tool_name, tk_name))
+                identities_by_bare_name.setdefault(defn.name, set()).add(toolkit_tool_name)
+                if agent_node is not None:
+                    planned_node_tools.setdefault(id(agent_node), {})[toolkit_tool_name] = global_tool_name
+                candidate = (global_tool_name, tk_name, defn, resolved_config)
+                existing_candidate = planned_candidates.get(global_tool_name)
+                same_implementation = False
+                if existing_candidate is not None:
+                    existing_implementation = existing_candidate[2].implementation
+                    candidate_implementation = defn.implementation
+                    if existing_implementation is not None or candidate_implementation is not None:
+                        same_implementation = existing_implementation is candidate_implementation
+                    else:
+                        same_implementation = existing_candidate[2].fn is defn.fn
+                if existing_candidate is not None and (
+                    existing_candidate[1] != tk_name
+                    or existing_candidate[2].name != defn.name
+                    or existing_candidate[3] != resolved_config
+                    or not same_implementation
+                ):
+                    raise ToolkitResolutionError(
+                        f"Conflicting toolkit candidates for physical tool '{global_tool_name}' in graph '{graph_key}'"
+                    )
+                planned_candidates.setdefault(global_tool_name, candidate)
 
-                # Register in the global ToolRegistry using the (possibly graph-specific) name
-                try:
-                    from contextunity.core.sdk.tools import FunctionTool, ToolRegistry
+        # Explicit toolkit identities are always available to Router. Bare aliases
+        # are included only when one toolkit supplies that name.
+        resolved_graph_tools = dict(resolved_identities)
+        for bare_name, toolkit_identities in identities_by_bare_name.items():
+            if len(toolkit_identities) == 1:
+                toolkit_tool_name = next(iter(toolkit_identities))
+                resolved_graph_tools[bare_name] = resolved_identities[toolkit_tool_name]
 
-                    # Inject configuration overrides dynamically to the execution
-                    # To strictly respect the override at execution time, we attach the modified config
-                    setattr(defn.fn, "tool_config", defn.config)
-                    ToolRegistry.register(FunctionTool(global_tool_name, defn.fn))
-                    logger.debug("Registered federated tool '%s' from toolkit '%s'", global_tool_name, tk_name)
-                except ConfigurationError:
-                    # If it's already registered globally, we can silently skip since the handler is reused
-                    pass
+        # Validate all manifest references before changing the process-wide registry.
+        for node in graph.nodes or []:
+            node_bindings: list[str] = []
+            if isinstance(node.tool_binding, str):
+                node_bindings.append(node.tool_binding)
+            elif isinstance(node.tool_binding, list):
+                node_bindings.extend(node.tool_binding)
 
+            for binding in [*node_bindings, *(node.tools or [])]:
+                kind, tool_name = _parse_tool_binding(binding)
+                if kind != "federated":
+                    continue
+
+                if "." in tool_name:
+                    # Qualified refs unresolved by this process remain available downstream.
+                    continue
+
+                matches = identities_by_bare_name.get(tool_name, set())
+                if len(matches) > 1:
+                    qualified_names = ", ".join(f"federated:{name}" for name in sorted(matches))
+                    raise ToolkitResolutionError(
+                        f"Ambiguous bare federated tool '{tool_name}' in graph '{graph_key}'; "
+                        + f"use one of: {qualified_names}"
+                    )
+
+        graph_plans.append((graph_key, graph, resolved_graph_tools, planned_node_tools))
+
+    from contextunity.core.sdk.tools import FunctionTool, ToolRegistry
+
+    existing_names = set(ToolRegistry.tool_names())
+    collisions = sorted(existing_names.intersection(planned_candidates))
+    if collisions:
+        raise ToolkitResolutionError("Toolkit physical tool identity already registered: " + ", ".join(collisions))
+
+    for global_tool_name, tk_name, defn, resolved_config in planned_candidates.values():
+        defn.config = resolved_config
+        setattr(defn.fn, "tool_config", resolved_config)
+        ToolRegistry.register(FunctionTool(global_tool_name, defn.fn))
+        logger.debug("Registered federated tool '%s' from toolkit '%s'", global_tool_name, tk_name)
+
+    # Publish graph identities only after every planned handler has registered.
+    for graph_key, graph, resolved_graph_tools, planned_node_tools in graph_plans:
         if resolved_graph_tools:
             tool_map = {
                 logical_name: resolved_name
@@ -484,6 +567,33 @@ def resolve_toolkits(manifest: ContextUnityProject) -> None:
             if "toolkit" not in existing_meta:
                 existing_meta["toolkit"] = toolkit_name
             node.meta = RouterNodeMeta.model_validate(existing_meta)
+
+        # Agent allowlists are graph execution input. Publish only toolkit methods
+        # referenced by each node after the complete graph has passed preflight.
+        for node in graph.nodes or []:
+            node_tool_map = planned_node_tools.get(id(node), {})
+            if not node_tool_map:
+                continue
+
+            existing_tools = list(node.tools or [])
+            explicitly_allowed: set[str] = set()
+            for binding in existing_tools:
+                kind, tool_name = _parse_tool_binding(binding)
+                if kind != "federated":
+                    continue
+                resolved = resolved_graph_tools.get(tool_name)
+                explicitly_allowed.add(resolved[0] if resolved else tool_name)
+
+            merged_tools = list(dict.fromkeys(existing_tools))
+            merged_tool_refs = set(merged_tools)
+            for logical_name, physical_name in sorted(node_tool_map.items()):
+                if physical_name in explicitly_allowed:
+                    continue
+                qualified_ref = f"federated:{logical_name}"
+                if qualified_ref not in merged_tool_refs:
+                    merged_tools.append(qualified_ref)
+                    merged_tool_refs.add(qualified_ref)
+            node.tools = merged_tools
 
 
 def _extract_stream_tool_names(bundle: object) -> list[str]:

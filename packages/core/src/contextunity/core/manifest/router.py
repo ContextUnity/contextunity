@@ -53,7 +53,7 @@ class ToolkitOverride(RouterManifestModel):
 
 
 class ToolkitRef(RouterManifestModel):
-    """Reference to a FederatedToolkit class with optional overrides."""
+    """Reference to a toolkit with bare-name exclusions and per-tool overrides."""
 
     name: str = Field(..., min_length=1, max_length=128)
     exclude: list[str] | None = None
@@ -125,7 +125,8 @@ class RouterNode(RouterManifestModel):
         description=(
             "Tool references available to this node. Explicit namespaces are required: "
             "'platform:my_tool' (platform tool), "
-            "'federated:my_tool' (project-registered tool, resolved via manifest mapping)."
+            "'federated:my_tool' or 'federated:ToolkitName.my_tool' "
+            "(project-registered tool, resolved via manifest mapping)."
         ),
     )
     toolkits: list[str | ToolkitRef] | None = None
@@ -151,7 +152,8 @@ class RouterNode(RouterManifestModel):
 
         Raises:
             ValueError: If a binding is not a bare platform name or a
-                ``platform:`` or ``federated:`` reference.
+                ``platform:`` or ``federated:`` reference. Federated refs may
+                include a toolkit class name before the tool name.
         """
         if v is None:
             return v
@@ -163,7 +165,8 @@ class RouterNode(RouterManifestModel):
                 raise ValueError(
                     "Invalid tool_binding "
                     + f"'{ref}'. Expected '<platform_tool>', "
-                    + "'platform:<tool_name>', or 'federated:<tool_name>'."
+                    + "'platform:<tool_name>', 'federated:<tool_name>', or "
+                    + "'federated:<ToolkitName>.<tool_name>'."
                 )
         return v
 
@@ -180,7 +183,8 @@ class RouterNode(RouterManifestModel):
 
         Raises:
             ValueError: If a reference lacks a ``platform:`` or
-                ``federated:`` prefix and snake-case tool name.
+                ``federated:`` prefix and valid tool name. Federated names may
+                include a toolkit class name.
         """
         if v is None:
             return v
@@ -188,7 +192,11 @@ class RouterNode(RouterManifestModel):
 
         for ref in v:
             if not TOOL_REF_RE.match(ref):
-                raise ValueError(f"Invalid tool ref '{ref}'. Expected format: [platform:|federated:]<snake_case_name>")
+                raise ValueError(
+                    f"Invalid tool ref '{ref}'. Expected 'platform:<snake_case_name>', "
+                    + "'federated:<snake_case_name>', or "
+                    + "'federated:<ToolkitName>.<snake_case_name>'."
+                )
         return v
 
     @model_validator(mode="after")

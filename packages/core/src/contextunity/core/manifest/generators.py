@@ -8,7 +8,7 @@ secrets through ``ProjectBootstrapConfig.resolve_secrets``.
 from __future__ import annotations
 
 from contextunity.core.logging import get_contextunit_logger
-from contextunity.core.types import WireValue, is_json_dict, is_object_dict
+from contextunity.core.types import WireValue, is_json_dict, is_object_dict, is_object_list
 
 from .helpers import parse_tool_ref
 from .models import ContextUnityProject, RouterRegistrationBundle, WorkerBindingsBundle
@@ -97,7 +97,9 @@ class ArtifactGenerator:
                 secrets resolve through Shield or environment configuration.
 
         Returns:
-            RouterRegistrationBundle: Compiled router registration payload.
+            RouterRegistrationBundle: Compiled router registration payload. Explicit
+                federated bindings retain their logical names, and bootstrap-resolved
+                toolkit handler names are projected from the graph map.
         """
         router = self.manifest.router
         if not router:
@@ -145,8 +147,8 @@ class ArtifactGenerator:
                     if node.pii_masking:
                         graph_config["pii_masking"] = True
 
-                    # Tool binding for tool nodes. Bare bindings normalize to platform.
-                    # Only explicit federated:* bindings become project BiDi tools.
+                    # Bare bindings normalize to platform; Router keeps logical
+                    # federated names while the BiDi inventory uses dispatch IDs.
                     if node.tool_binding:
                         for binding in _iter_bindings(node.tool_binding):
                             kind, tool_name = parse_tool_ref(binding)
@@ -154,13 +156,13 @@ class ArtifactGenerator:
                                 if node_name not in node_tool_bindings:
                                     node_tool_bindings[node_name] = {}
                                 node_tool_bindings[node_name][tool_name] = "execute"
-                                federated_tool_names.add(tool_name)
+                                federated_tool_names.add(graph_model.federated_tool_map.get(tool_name, tool_name))
 
                     if node.tools:
                         for binding in node.tools:
                             kind, tool_name = parse_tool_ref(binding)
                             if kind == "federated" and tool_name:
-                                federated_tool_names.add(tool_name)
+                                federated_tool_names.add(graph_model.federated_tool_map.get(tool_name, tool_name))
 
             for mapped_name in graph_model.federated_tool_map.values():
                 if mapped_name:
@@ -192,6 +194,11 @@ class ArtifactGenerator:
             entry = graph_model.model_dump(exclude_none=True, by_alias=True)
             # Toolkits are project bootstrap composition input, not a Router GraphEntry field.
             entry.pop("toolkits", None)
+            raw_nodes = entry.get("nodes")
+            if is_object_list(raw_nodes):
+                for raw_node in raw_nodes:
+                    if is_json_dict(raw_node):
+                        raw_node.pop("toolkits", None)
             # Replace raw config with the enriched version (model_key, fallback, PII, bindings)
             entry["config"] = graph_config
             # Keep runtime as wire JSON sibling (never folded into config above).

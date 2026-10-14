@@ -152,13 +152,9 @@ def bootstrap_django_compat(
         factory = create_runtime
     project_runtime = factory(resolved_path)
 
-    from contextunity.core.sdk.tools import ToolRegistry
-
-    tool_handler = ToolRegistry.build_handler() if start_executor else None
     _ = register_and_start(
         manifest_path=resolved_path,
         prompt_map=prompt_map,
-        tool_handler=tool_handler,
         background=background,
         start_executor=start_executor,
         project_runtime=project_runtime,

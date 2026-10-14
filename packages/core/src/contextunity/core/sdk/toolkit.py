@@ -82,6 +82,7 @@ class ToolDefinition(StrictPayloadModel, arbitrary_types_allowed=True):
     name: str
     fn: FederatedToolHandler
     config: ToolConfig
+    implementation: Callable[..., object] | None = Field(default=None, exclude=True, repr=False)
 
 
 def tool(
@@ -131,10 +132,22 @@ class FederatedToolkit:
 
     @classmethod
     def discover_tools(cls, *args: object, **kwargs: object) -> dict[str, ToolDefinition]:
+        """Discover decorated methods keyed by their bare SDK tool names.
+
+        Args:
+            *args: Positional arguments passed to the shared instance when the
+                toolkit class is stateful.
+            **kwargs: Keyword arguments passed to the shared instance when the
+                toolkit class is stateful.
+
+        Returns:
+            Tool definitions keyed by the bare name supplied to ``@tool``.
+        """
         tools: dict[str, ToolDefinition] = {}
         shared_instance = cls(*args, **kwargs) if cls._stateful else None
 
         seen_names: set[str] = set()
+        seen_tool_names: dict[str, str] = {}
         for base in reversed(cls.__mro__):
             if base is object:
                 continue
@@ -149,6 +162,13 @@ class FederatedToolkit:
                 method = member
                 tool_name = method.tool_name
                 tool_config = method.tool_config
+                previous_attr = seen_tool_names.get(tool_name)
+                if previous_attr is not None:
+                    raise ToolkitResolutionError(
+                        f"Toolkit '{cls.__name__}' defines duplicate tool name '{tool_name}' "
+                        + f"on methods '{previous_attr}' and '{attr_name}'"
+                    )
+                seen_tool_names[tool_name] = attr_name
 
                 def create_wrapper(
                     bound_method: _AnnotatedTool = method,
@@ -178,5 +198,6 @@ class FederatedToolkit:
                     name=tool_name,
                     fn=create_wrapper(),
                     config=tool_config,
+                    implementation=method,
                 )
         return tools
