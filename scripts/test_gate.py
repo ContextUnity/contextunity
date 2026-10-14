@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,10 @@ ALL_OWNERS = _selection.ALL_OWNERS
 MARKERS = "not integration and not integration_live and not slow"
 Selection = _selection.Selection
 PushRangeUnavailable = _selection.PushRangeUnavailable
+PRE_COMMIT_LOG = Path(os.environ.get("CU_PRE_COMMIT_LOG", "/tmp/contextunity-pre-commit.log"))
+active_log: Path | None = None
+logged_failures: list[tuple[Sequence[str], int, list[str]]] = []
+logged_warnings: list[tuple[Sequence[str], list[str]]] = []
 
 
 def classify(paths: Sequence[str], *, all_lightweight: bool) -> Selection:
@@ -73,9 +78,96 @@ def clean_environment() -> dict[str, str]:
     return environment
 
 
+def filter_errors_and_warnings(raw: str, returncode: int) -> list[str]:
+    lines = raw.splitlines()
+    filtered: list[str] = []
+    in_section = False
+
+    noise_re = re.compile(
+        r"^(?:\s*|0 errors, 0 warnings.*|All checks passed!|\d+ files? already formatted|"
+        r"[\.\sFEs]+\[\s*\d+%\s*\]|rootdir:.*|configfile:.*|testpaths:.*|collected \d+ items?|"
+        r"=+ \d+ passed.*=+)$"
+    )
+
+    section_start_re = re.compile(r"^=+\s*(?:FAILURES|ERRORS|warnings summary|short test summary info)\s*=+")
+    section_end_re = re.compile(r"^=+\s*(?:\d+ passed|\d+ failed|\d+ error|summary)\b.*=+")
+
+    diag_re = re.compile(
+        r"(?:^Would reformat:|"
+        r":\d+(?::\d+)?: (?:error|warning|\[?[A-Z]\d+\]?)|"
+        r" - (?:error|warning|note):|"
+        r"\b(?:FAILED|ERROR)\b|"
+        r"^E   |"
+        r"(?:Error|Exception|Warning):\s|"
+        r"Traceback \(most recent call last\):|"
+        r"Found \d+ (?:error|warning)|"
+        r"\b\d+ (?:error|warning)s?\b"
+        r")",
+        re.IGNORECASE,
+    )
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+
+        if section_start_re.match(stripped):
+            in_section = True
+            filtered.append(line)
+            continue
+
+        if in_section:
+            if section_end_re.match(stripped):
+                in_section = False
+                filtered.append(line)
+            else:
+                filtered.append(line)
+            continue
+
+        if noise_re.match(stripped):
+            continue
+
+        if diag_re.search(line):
+            filtered.append(line)
+
+    if returncode != 0 and not filtered:
+        filtered = [line for line in lines if line.strip()]
+
+    return filtered
+
+
 def run(command: Sequence[str], *, environment: dict[str, str] | None = None, cwd: Path = ROOT) -> int:
-    print(f"▶ {' '.join(command)}", flush=True)
-    return subprocess.run(command, cwd=cwd, env=environment, check=False).returncode
+    if active_log is None:
+        print(f"▶ {' '.join(command)}", flush=True)
+        return subprocess.run(command, cwd=cwd, env=environment, check=False).returncode
+
+    proc = subprocess.run(
+        command,
+        cwd=cwd,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    combined = f"{proc.stdout}\n{proc.stderr}"
+    filtered = filter_errors_and_warnings(combined, proc.returncode)
+
+    if filtered:
+        try:
+            with open(active_log, "a", encoding="utf-8") as f:
+                header = "FAIL" if proc.returncode != 0 else "WARN"
+                f.write(f"=== [{header}] {' '.join(command)} (exit {proc.returncode}) ===\n")
+                f.write("\n".join(filtered))
+                f.write("\n\n")
+        except OSError:
+            pass
+
+    if proc.returncode != 0:
+        logged_failures.append((command, proc.returncode, filtered))
+    elif filtered:
+        logged_warnings.append((command, filtered))
+
+    return proc.returncode
 
 
 def pytest_command(*arguments: str, all_packages: bool = True, timeout: str | None = None) -> list[str]:
@@ -151,42 +243,75 @@ def run_owners(
 
 
 def run_staged(*, keep_going: bool) -> int:
-    paths = staged_paths()
-    python_paths = [path for path in paths if path.endswith(".py") and (ROOT / path).is_file()]
-    pulumi_paths = [path for path in python_paths if path.startswith("infrastructure/pulumi/")]
-    typecheck_paths = [path for path in python_paths if path not in pulumi_paths]
-    failed = False
-    if python_paths:
-        commands = [
-            [*uv(), "ruff", "check", "--force-exclude", *python_paths],
-            [*uv(), "ruff", "format", "--check", "--force-exclude", *python_paths],
-        ]
-        if typecheck_paths:
-            commands.append([*uv(), "basedpyright", "--project", "pyrightconfig.json", "--warnings", *typecheck_paths])
-        if pulumi_paths:
-            commands.append(
-                [
-                    *uv(),
-                    "--project",
-                    "infrastructure/pulumi",
-                    "--with",
-                    "basedpyright",
-                    "basedpyright",
-                    "--project",
-                    "infrastructure/pulumi/pyrightconfig.json",
-                    "--warnings",
-                    *pulumi_paths,
-                ]
-            )
-        for command in commands:
-            code = run(command)
-            failed |= code != 0
-            if code and not keep_going:
-                return code
-    selection = classify(paths, all_lightweight=False)
-    if selection.owners:
-        failed |= run_owners(selection.owners, keep_going=keep_going) != 0
-    return int(failed)
+    global active_log, logged_failures, logged_warnings
+    try:
+        PRE_COMMIT_LOG.parent.mkdir(parents=True, exist_ok=True)
+        PRE_COMMIT_LOG.unlink(missing_ok=True)
+    except OSError:
+        pass
+    logged_failures = []
+    logged_warnings = []
+    active_log = PRE_COMMIT_LOG
+
+    try:
+        paths = staged_paths()
+        python_paths = [path for path in paths if path.endswith(".py") and (ROOT / path).is_file()]
+        pulumi_paths = [path for path in python_paths if path.startswith("infrastructure/pulumi/")]
+        typecheck_paths = [path for path in python_paths if path not in pulumi_paths]
+        failed = False
+        if python_paths:
+            commands = [
+                [*uv(), "ruff", "check", "--force-exclude", *python_paths],
+                [*uv(), "ruff", "format", "--check", "--force-exclude", *python_paths],
+            ]
+            if typecheck_paths:
+                commands.append(
+                    [*uv(), "basedpyright", "--project", "pyrightconfig.json", "--warnings", *typecheck_paths]
+                )
+            if pulumi_paths:
+                commands.append(
+                    [
+                        *uv(),
+                        "--project",
+                        "infrastructure/pulumi",
+                        "--with",
+                        "basedpyright",
+                        "basedpyright",
+                        "--project",
+                        "infrastructure/pulumi/pyrightconfig.json",
+                        "--warnings",
+                        *pulumi_paths,
+                    ]
+                )
+            for command in commands:
+                code = run(command)
+                failed |= code != 0
+                if code and not keep_going:
+                    break
+        if not failed or keep_going:
+            selection = classify(paths, all_lightweight=False)
+            if selection.owners:
+                failed |= run_owners(selection.owners, keep_going=keep_going) != 0
+
+        if failed:
+            print("✗ staged quality gate failed.", file=sys.stderr)
+            if PRE_COMMIT_LOG.is_file() and PRE_COMMIT_LOG.stat().st_size > 0:
+                print(f"Log: file://{PRE_COMMIT_LOG.resolve()}", file=sys.stderr)
+            for cmd, code, lines in logged_failures:
+                print(f"  ▶ {' '.join(cmd[:4])}... (exit {code})", file=sys.stderr)
+                for line in lines[:8]:
+                    print(f"    {line}", file=sys.stderr)
+                if len(lines) > 8:
+                    print(f"    ... and {len(lines) - 8} more lines in log", file=sys.stderr)
+            return 1
+
+        if logged_warnings:
+            print(f"✓ staged quality gate passed (warnings logged to file://{PRE_COMMIT_LOG.resolve()}).")
+        else:
+            print("✓ staged quality gate passed.")
+        return 0
+    finally:
+        active_log = None
 
 
 def _docker(

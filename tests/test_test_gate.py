@@ -624,3 +624,70 @@ def test_ci_routes_split_gate_and_extension_owners() -> None:
     assert "build-extensions:" in workflow
     for owner in ("commerce", "rag", "spatial"):
         assert f"needs.changes.outputs.{owner} == 'true'" in workflow
+
+
+def test_filter_errors_and_warnings_isolates_diagnostics_and_ignores_noise() -> None:
+    clean_output = (
+        ".............                                                            [100%]\n"
+        "13 passed in 0.61s\n"
+        "0 errors, 0 warnings, 0 notes\n"
+        "All checks passed!\n"
+        "5 files already formatted\n"
+    )
+    assert test_gate.filter_errors_and_warnings(clean_output, 0) == []
+
+    pytest_failure = (
+        "..F..........                                                            [100%]\n"
+        "=================================== FAILURES ===================================\n"
+        "_______________________________ test_django_boot _______________________________\n"
+        "tests/test_django_imports.py:45: in test_django_boot\n"
+        "    assert False\n"
+        "E   assert False\n"
+        "=========================== short test summary info ============================\n"
+        "FAILED tests/test_django_imports.py::test_django_boot - assert False\n"
+        "========================= 1 failed, 12 passed in 0.50s =========================\n"
+    )
+    filtered_pytest = test_gate.filter_errors_and_warnings(pytest_failure, 1)
+    assert any("FAILURES" in line for line in filtered_pytest)
+    assert any("FAILED tests/test_django_imports.py::test_django_boot" in line for line in filtered_pytest)
+    assert not any("..F.........." in line for line in filtered_pytest)
+
+    ruff_error = "packages/core/src/foo.py:10:5: F401 [*] 'sys' imported but unused\nFound 1 error.\n"
+    filtered_ruff = test_gate.filter_errors_and_warnings(ruff_error, 1)
+    assert "Found 1 error." in filtered_ruff
+
+    pyright_warning = "/home/user/file.py:15:5 - warning: Function name should use lowercase\n1 warning, 0 errors\n"
+    filtered_pyright = test_gate.filter_errors_and_warnings(pyright_warning, 1)
+    assert any("warning:" in line for line in filtered_pyright)
+
+
+def test_staged_logs_errors_and_reports_file_link_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log_file = tmp_path / "pre-commit.log"
+    monkeypatch.setattr(test_gate, "PRE_COMMIT_LOG", log_file)
+    monkeypatch.setattr(test_gate, "staged_paths", lambda: ["scripts/test_gate.py"])
+    monkeypatch.setattr(test_gate, "uv", lambda: ["uv", "run"])
+
+    def fail_ruff(command: Sequence[str], **_kwargs: object) -> int:
+        if "ruff" in command and "check" in command:
+            if test_gate.active_log is not None:
+                with open(test_gate.active_log, "a", encoding="utf-8") as f:
+                    f.write("scripts/test_gate.py:1:1: F401 'os' imported\nFound 1 error.\n")
+            test_gate.logged_failures.append(
+                (command, 1, ["scripts/test_gate.py:1:1: F401 'os' imported", "Found 1 error."])
+            )
+            return 1
+        return 0
+
+    monkeypatch.setattr(test_gate, "run", fail_ruff)
+
+    exit_code = test_gate.run_staged(keep_going=False)
+    assert exit_code == 1
+
+    captured = capsys.readouterr()
+    assert "✗ staged quality gate failed." in captured.err
+    assert f"Log: file://{log_file.resolve()}" in captured.err
+    assert log_file.is_file()
+    log_content = log_file.read_text(encoding="utf-8")
+    assert "Found 1 error." in log_content

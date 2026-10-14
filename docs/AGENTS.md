@@ -20,6 +20,11 @@ Use `status: queued` when the design is ready to admit, `deferred` when it waits
 Use `area` for the owning domain: `core`, `router`, `brain`, `shield`, `worker`, or `cli`.
 Place a large group in a domain directory such as `docs/plans/router/`. Readiness stays in `status`, not in the directory name.
 
+`docs/plans/deferred-backlog.md` records out-of-scope defects, technical debt, and findings discovered during task execution or reviews that cannot be fixed under the discovering task's scope.
+- **On discovery**: When an out-of-scope defect is identified, record it in `docs/plans/deferred-backlog.md` with domain, location, failure condition, and discovering task. Do not make unauthorized cross-domain edits.
+- **Before admission**: Milestone authors must inspect `docs/plans/deferred-backlog.md` for unclosed findings in their domain and admit them into relevant milestones.
+- **On resolution**: When a finding is admitted into an active milestone scope or verified fixed in code, remove its entry from `docs/plans/deferred-backlog.md`.
+
 Admit a plan by writing a milestone that names the plan and carries its commitments as tasks.
 Keep one to five tasks in a milestone. Each task is one production seam with real paths in `scope`.
 Name a milestone `PREFIX-NNN-slug.md`. The prefix is the owner. The number distinguishes slices of that owner.
