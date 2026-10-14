@@ -49,7 +49,7 @@ Router establishes a unified, typed model hierarchy rooted at `BaseModel` in
 
 - **`ModelType` Enumeration** (`modules/models/types.py`):
   - `ModelType.LLM = "llm"`: Generative autoregressive language models.
-  - `ModelType.EMBEDDING = "embedding"`: Vector representation and embedding models.
+  - `ModelType.EMBEDDINGS = "embeddings"`: Vector representation and embedding models.
   - `ModelType.CLASSIFIER = "classifier"`: Discrete decision-making and selection models.
 
 - **`BaseClassifier` Contract** (`modules/models/base.py`):
@@ -58,10 +58,9 @@ Router establishes a unified, typed model hierarchy rooted at `BaseModel` in
       """Abstract base for discrete candidate selection and scoring."""
 
       @abstractmethod
-      async def classify(
+      async def _classify(
           self,
           request: ClassificationRequest,
-          options: RunOptions | None = None,
       ) -> ClassificationResult:
           ...
   ```
@@ -69,8 +68,8 @@ Router establishes a unified, typed model hierarchy rooted at `BaseModel` in
 
 - **Model Capabilities** (`ModelCapability`):
   Models declare their supported capabilities (e.g., `TEXT_GENERATION`, `EMBEDDING`, `CLASSIFICATION`,
-  `STRUCTURED_OUTPUT`, `TOOL_CALLING`). Router tools route requests to models based on required
-  capabilities rather than vendor names.
+  `STRUCTURED_OUTPUT`, `TOOL_CALLING`). Router tools route requests to models based on declared
+  capabilities.
 
 ---
 
@@ -83,12 +82,14 @@ Provider implementations live strictly in type-specific subdirectories under
 - `modules/models/embeddings/<provider>.py`: Embedding models (`VertexEmbeddings`, `HuggingFaceEmbeddings`).
 - `modules/models/classifier/<provider>.py`: Discrete classification models:
   - `OpenAIDecisionClassifier(BaseClassifier)`: Direct client to OpenAI Decisions API.
-  - `JevClassifier(BaseClassifier)`: Direct client to TypeSafe Jev System 1 API.
-  - `StructuredOutputLLMClassifier(BaseClassifier)`: System 2 fallback wrapping an underlying `BaseLLM` with constrained JSON schema.
+  - `JevClassifier(BaseClassifier)`: Direct client to TypeSafe System One API.
+  - `StructuredOutputLLMClassifier(BaseClassifier)`: JSON-object fallback wrapping a `BaseLLM`
+    that declares structured-output capability; Router validates its result against the typed SDK schema.
 
 **Model Registry** (`modules/models/registry/`):
-- Models register under provider-qualified keys: `<provider>/<model_name>` (e.g. `openai/decisions`, `jev/classifier`, `openai/gpt-4o`).
-- Singleton registry manages resolution, health checks, and fallback chains according to `ModelSelectionStrategy`.
+- Text and embedding models register under provider-qualified keys such as `openai/gpt-5.6-luna`.
+- Native classifiers use the explicit keys `openai/decisions` and `jev/classifier`.
+- The Router resolves provider credentials from caller credentials, Shield capabilities, and C0 provider configuration.
 
 ---
 
@@ -102,22 +103,14 @@ Configuration resolves strictly according to ADR-0002:
   - Manifests (C1) CANNOT specify credentials, custom API URLs, or arbitrary code overrides.
 
 - **C1 (Project Manifest Scope)**:
-  - Defined in `contextunity.project.yaml` under typed sections:
-    ```yaml
-    router:
-      config:
-        models:
-          primary: "openai/gpt-4o"
-          embeddings: "vertex/text-embedding-004"
-        classification:
-          profiles:
-            product_matcher:
-              purpose: "Select canonical product match from candidate pool"
-              confidence_threshold: 0.85
-              fallback_strategy: "structured_llm"
-              allowed_outcomes: ["selected", "no_match", "uncertain"]
-    ```
-  - C1 declares intent, thresholds, and profile parameters. It cannot override C0 security controls (`hard-deny`).
+  - Classification profile projection is deferred to a separate task.
+  - `platform:classify` accepts bounded, nonblank node-owned instructions. An explicit model key
+    must be a structurally valid `provider/model` reference; omitting the key resolves to the C0
+    default model. Provider-qualified keys are validated without a provider allowlist.
+  - The `ClassificationRequest` contains the subject, context, submitted options, threshold, and an
+    optional provider-neutral instructions field. The platform tool rejects input instructions and
+    binds its node instructions separately from request context.
+  - C1 cannot supply provider credentials, custom API URLs, or arbitrary code overrides.
 
 ---
 
@@ -127,16 +120,19 @@ Platform tools (in `cortex/compiler/platform_tools/` and `PlatformToolRegistry`)
 
 1. **`platform:classify`**:
    - The platform tool for discrete categorization and entity matching (e.g., product matcher in `EC-201`).
-   - Receives neutral SDK contracts: `ClassificationRequest(subject, context, options, threshold)`.
-   - Candidate pool boundary: bounded to $\le 10$ candidates per request.
+   - Receives the canonical SDK `ClassificationRequest` and returns `ClassificationResult` with
+     `selected`, `no_match`, or `uncertain` status. A selected option ID must belong to the submitted options.
    - Dynamic Dispatch:
-     - Resolves the profile from manifest `router.config.classification.profiles.<profile_id>`.
-     - Selects a configured model declaring `ModelCapability.CLASSIFICATION`.
-     - If a native System 1 classifier (`openai/decisions`, `jev/classifier`) is healthy: invokes it directly in 1-pass parallel evaluation.
-     - Fallback: invokes `StructuredOutputLLMClassifier` (System 2 fallback).
+     - Native keys `jev/classifier` and `openai/decisions` resolve to provider-native `BaseClassifier` adapters.
+     - Other configured keys resolve to an LLM and are eligible only when the instance declares
+       `ModelCapability.STRUCTURED_OUTPUT`.
+     - The normal-chat `openai/gpt-5.6-luna` instance declares JSON-object structured-output support;
+       its web-search path and unsupported OpenAI model names remain text-generation only.
+     - Structured-output invocation uses `ModelInvocationGateway` with caller context, budget,
+       retry, and telemetry policy. Budget denials propagate without trying another candidate.
    - Post-Execution Validation:
-     - Verifies `selected_id` strictly belongs to the supplied options. Hallucinated IDs are rejected and mapped to `uncertain` with reason `invalid_candidate_id`.
-     - Returns validated `ClassificationResult` with status: `selected`, `no_match`, or `uncertain`.
+     - Router validates every provider result against the original request and option set.
+     - If provider attempts fail, the tool returns `uncertain` without selecting locally.
 
 2. **Generative Content Tools**:
    - Tools requiring complex argumentation or text generation (`router_generate_content`, `router_review_content`) bind to models declaring `ModelCapability.TEXT_GENERATION`.
@@ -153,5 +149,5 @@ Platform tools (in `cortex/compiler/platform_tools/` and `PlatformToolRegistry`)
 - Fail-closed guarantees on candidate selection prevent out-of-vocabulary hallucinations.
 
 ### Neutral / Negative
-- Projects using classification must declare typed `router.config.classification` profiles in `contextunity.project.yaml`.
+- Classification profile projection remains deferred.
 - Adding a new model family requires extending `ModelType` and deriving from `BaseModel`.

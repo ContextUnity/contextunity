@@ -6,6 +6,7 @@ import pytest
 from contextunity.core.manifest.router import RetryPolicy
 
 from contextunity.router.core import RouterConfig
+from contextunity.router.modules.models.classifier.fallback import StructuredOutputLLMClassifier
 from contextunity.router.modules.models.llm.types import (
     OpenAIProviderConfig,
     ReasoningEffort,
@@ -14,6 +15,8 @@ from contextunity.router.modules.models.llm.types import (
 from contextunity.router.modules.models.registry import model_registry
 from contextunity.router.modules.models.types import (
     FinalTextEvent,
+    ModelCapability,
+    ModelCapabilityError,
     ModelRateLimitError,
     ModelRequest,
     TextDeltaEvent,
@@ -475,6 +478,80 @@ class TestOpenAILLM:
         )
 
         assert client.completions.calls[-1]["response_format"] == {"type": "json_object"}
+
+    @pytest.mark.anyio
+    async def test_gpt_56_luna_declares_and_uses_json_object_fallback(
+        self, config: RouterConfig
+    ) -> None:
+        client = provider_test_support.RecordingOpenAIClient(
+            provider_test_support.OpenAIChatCompletion(
+                choices=[
+                    provider_test_support.OpenAIChoice(
+                        message=provider_test_support.OpenAIMessage(content='{"ok": true}')
+                    )
+                ]
+            )
+        )
+        with patch(
+            "contextunity.router.modules.models.llm.openai.load_async_openai_client",
+            return_value=client,
+        ):
+            model = model_registry.create_llm("openai/gpt-5.6-luna", config=config)
+
+        assert model.model_key == "openai/gpt-5.6-luna"
+        assert ModelCapability.STRUCTURED_OUTPUT in model.model_capabilities
+        await model.generate(
+            ModelRequest(
+                parts=[TextPart(text='Return {"ok": true}.')],
+                response_format="json_object",
+            )
+        )
+        assert client.completions.calls[-1]["model"] == "gpt-5.6-luna"
+        assert client.completions.calls[-1]["response_format"] == {"type": "json_object"}
+
+    def test_unsupported_openai_model_does_not_declare_structured_fallback(
+        self, config: RouterConfig
+    ) -> None:
+        with patch(
+            "contextunity.router.modules.models.llm.openai.load_async_openai_client",
+            return_value=provider_test_support.RecordingOpenAIClient(
+                provider_test_support.OpenAIChatCompletion(
+                    choices=[
+                        provider_test_support.OpenAIChoice(
+                            message=provider_test_support.OpenAIMessage(content="unused")
+                        )
+                    ]
+                )
+            ),
+        ):
+            model = model_registry.create_llm("openai/gpt-5-mini", config=config)
+
+        assert ModelCapability.STRUCTURED_OUTPUT not in model.model_capabilities
+        with pytest.raises(ModelCapabilityError, match="structured-output capability"):
+            StructuredOutputLLMClassifier(model)
+
+    def test_gpt_56_luna_web_search_does_not_declare_structured_fallback(
+        self, config: RouterConfig
+    ) -> None:
+        with patch(
+            "contextunity.router.modules.models.llm.openai.load_async_openai_client",
+            return_value=provider_test_support.RecordingOpenAIClient(
+                provider_test_support.OpenAIChatCompletion(
+                    choices=[
+                        provider_test_support.OpenAIChoice(
+                            message=provider_test_support.OpenAIMessage(content="unused")
+                        )
+                    ]
+                )
+            ),
+        ):
+            model = model_registry.create_llm(
+                "openai/gpt-5.6-luna", config=config, enable_web_search=True
+            )
+
+        assert ModelCapability.STRUCTURED_OUTPUT not in model.model_capabilities
+        with pytest.raises(ModelCapabilityError, match="structured-output capability"):
+            StructuredOutputLLMClassifier(model)
 
     @pytest.mark.anyio
     async def test_json_object_from_provider_config(self, config: RouterConfig) -> None:

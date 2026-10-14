@@ -14,11 +14,11 @@ from contextunity.core.sdk.types import (
     ClassificationResult,
 )
 from contextunity.core.tokens import TokenBuilder
-from contextunity.core.types import is_json_dict
+from contextunity.core.types import JsonDict, is_json_dict
 from pydantic import ValidationError
 
 from contextunity.router.core import RouterConfig
-from contextunity.router.core.config.providers import TypeSafeConfig
+from contextunity.router.core.config.providers import OpenAIConfig, TypeSafeConfig
 from contextunity.router.cortex.compiler.node_executors.platform import make_platform_node
 from contextunity.router.cortex.compiler.platform_registry import PlatformToolRegistry
 from contextunity.router.cortex.compiler.platform_tools import classify
@@ -29,15 +29,24 @@ from contextunity.router.cortex.compiler.platform_tools.classify import (
 from contextunity.router.cortex.compiler.types import CompilerNodeSpec, ProjectManifest
 from contextunity.router.cortex.router_censor import GraphRunControlPolicy
 from contextunity.router.cortex.router_censor_runtime import RouterCensorRuntime
-from contextunity.router.cortex.types import GraphState, require_graph_state
+from contextunity.router.cortex.types import GraphState, NodeFunc, require_graph_state
+from contextunity.router.modules.models.base import BaseClassifier, BaseLLM
 from contextunity.router.modules.models.llm import jevai
-from contextunity.router.modules.models.types import ModelError
+from contextunity.router.modules.models.llm import openai as openai_llm
+from contextunity.router.modules.models.types import (
+    ModelBudgetExceededError,
+    ModelCapabilityError,
+    ModelError,
+)
 from contextunity.router.modules.observability.run_evidence import (
     CorrelationContext,
     EvidenceHash,
     ExecutionIdentity,
 )
 from contextunity.router.modules.observability.runtime_run_recorder import RuntimeRunRecorder
+
+# isort: split
+import models.provider_test_support as provider_test_support
 
 pytestmark = pytest.mark.unit
 
@@ -89,20 +98,45 @@ def _state(
     )
 
 
-def _registered_executor() -> tuple[PlatformToolRegistry, ClassifyConfig]:
+def _registered_executor(
+    *,
+    model_key: str = "jev/classifier",
+    instructions: str = "Choose the same item or no match.",
+) -> tuple[PlatformToolRegistry, ClassifyConfig]:
     registry = PlatformToolRegistry()
     register_classify_tool(registry)
     validated = registry.validate_config(
         "classify",
         {
-            "instructions": "Choose the same item or no match.",
-            "model": "typesafe/jev-1.13.0",
+            "instructions": instructions,
+            "model": model_key,
             "input_key": "classification_request",
             "output_key": "classification_result",
         },
     )
     assert isinstance(validated, ClassifyConfig)
     return registry, validated
+
+
+def _compiled_classify_node(
+    registry: PlatformToolRegistry,
+    config: ClassifyConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> NodeFunc:
+    from contextunity.router.cortex.compiler.node_executors import platform as platform_executor
+
+    monkeypatch.setattr(platform_executor, "_get_platform_registry", lambda: registry)
+    node_spec: CompilerNodeSpec = {
+        "name": "classify",
+        "type": "tool",
+        "tool_binding": "platform:classify",
+        "tool_name": "classify",
+        "config": {
+            "tool_config": config.model_dump(mode="json"),
+            "output_mode": "direct",
+        },
+    }
+    return make_platform_node(node_spec, ProjectManifest())
 
 
 def test_classify_config_requires_bounded_inline_instructions_and_rejects_profiles() -> None:
@@ -114,11 +148,32 @@ def test_classify_config_requires_bounded_inline_instructions_and_rejects_profil
     for invalid in (
         {},
         {"instructions": ""},
+        {"instructions": "  \t\n"},
         {"instructions": "x" * 2049},
         {"instructions": "Choose an option.", "profile_id": "commerce_matcher"},
     ):
         with pytest.raises(ValidationError):
             ClassifyConfig.model_validate(invalid)
+
+
+@pytest.mark.parametrize(
+    "model_key",
+    ["", "  \t", "openai/", "openai/  ", "provider"],
+    ids=["empty", "whitespace", "missing-model-name", "blank-model-name", "unqualified"],
+)
+def test_classify_config_rejects_blank_or_malformed_explicit_model_keys(model_key: str) -> None:
+    with pytest.raises(ValidationError):
+        ClassifyConfig.model_validate(
+            {"instructions": "Choose the matching option.", "model": model_key}
+        )
+
+
+def test_classify_config_accepts_unlisted_provider_qualified_model_references() -> None:
+    config = ClassifyConfig.model_validate(
+        {"instructions": "Choose the matching option.", "model": "future-provider/model-v2"}
+    )
+
+    assert config.model == "future-provider/model-v2"
 
 
 def test_classify_platform_node_rejects_missing_node_instructions_during_compilation() -> None:
@@ -139,9 +194,83 @@ def test_classify_platform_node_rejects_missing_node_instructions_during_compila
         make_platform_node(node_spec, ProjectManifest())
 
 
+@pytest.mark.parametrize(
+    "tool_config",
+    [
+        pytest.param(
+            {"instructions": "  \t", "model": "openai/gpt-5.6-luna"},
+            id="blank-node-instructions",
+        ),
+        pytest.param(
+            {"instructions": "Choose the matching option.", "model": " "},
+            id="blank-explicit-model",
+        ),
+        pytest.param(
+            {"instructions": "Choose the matching option.", "model": "openai/"},
+            id="malformed-qualified-model",
+        ),
+    ],
+)
+@pytest.mark.anyio
+async def test_compiled_classify_rejects_invalid_config_before_provider_io(
+    monkeypatch: pytest.MonkeyPatch,
+    tool_config: dict[str, object],
+) -> None:
+    provider_http_calls: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        provider_http_calls.append(request)
+        return httpx.Response(503)
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    openai_client = _mock_openai_chat(monkeypatch)
+    node_spec: CompilerNodeSpec = {
+        "name": "classify",
+        "type": "tool",
+        "tool_binding": "platform:classify",
+        "tool_name": "classify",
+        "config": {"tool_config": tool_config, "output_mode": "direct"},
+    }
+
+    with pytest.raises(ConfigurationError, match="tool config is invalid"):
+        node = make_platform_node(node_spec, ProjectManifest())
+        await node(_state(_request()), {})
+
+    assert provider_http_calls == []
+    assert openai_client.completions.calls == []
+
+
+@pytest.mark.anyio
+async def test_classify_revalidates_node_instructions_before_provider_io(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider_http_calls: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        provider_http_calls.append(request)
+        return httpx.Response(503)
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    openai_client = _mock_openai_chat(monkeypatch)
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    invalid_config = ClassifyConfig.model_construct(
+        instructions="  \t",
+        model="openai/gpt-5.6-luna",
+    )
+
+    with pytest.raises(PlatformServiceError, match="instructions failed validation"):
+        await registry.get("classify").executor(_state(_request()), invalid_config)
+
+    assert provider_http_calls == []
+    assert openai_client.completions.calls == []
+
+
 def _mock_system_one(
     monkeypatch: pytest.MonkeyPatch,
     handler: httpx.MockTransport,
+    *,
+    max_cost_micros: int = 10_752,
 ) -> None:
     def build_client(*, timeout: float, follow_redirects: bool) -> httpx.AsyncClient:
         return _HTTPX_ASYNC_CLIENT(
@@ -151,11 +280,12 @@ def _mock_system_one(
         )
 
     monkeypatch.setattr(jevai.httpx, "AsyncClient", build_client)
-    monkeypatch.setattr(
-        classify,
-        "get_core_config",
-        lambda: RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
+    router_config = RouterConfig(
+        openai=OpenAIConfig(api_key="test-openai-key"),
+        typesafe=TypeSafeConfig(api_key="test-system-one-key"),
     )
+    monkeypatch.setattr(classify, "get_core_config", lambda: router_config)
+    _mock_openai_chat(monkeypatch)
     run_id = uuid4()
     trace_id = uuid4()
     identity = ExecutionIdentity(
@@ -178,7 +308,7 @@ def _mock_system_one(
         max_side_effect_attempts=4,
         max_input_tokens=64_000,
         max_output_tokens=8_000,
-        max_cost_micros=10_752,
+        max_cost_micros=max_cost_micros,
         max_wall_time_ms=60_000,
         stagnation_window=3,
         low_q_threshold=0.2,
@@ -188,6 +318,30 @@ def _mock_system_one(
     from contextunity.router.service.mixins.execution import runtime_evidence_setup
 
     monkeypatch.setattr(runtime_evidence_setup, "get_active_router_censor", lambda: runtime)
+
+
+def _mock_openai_chat(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    response_text: str = '{"status":"uncertain","selected_option_id":null,"reason_code":"uncertain"}',
+) -> provider_test_support.RecordingOpenAIClient:
+    client = provider_test_support.RecordingOpenAIClient(
+        provider_test_support.OpenAIChatCompletion(
+            choices=[
+                provider_test_support.OpenAIChoice(
+                    message=provider_test_support.OpenAIMessage(content=response_text)
+                )
+            ]
+        )
+    )
+
+    def client_factory(
+        **_kwargs: object,
+    ) -> provider_test_support.RecordingOpenAIClient:
+        return client
+
+    monkeypatch.setattr(openai_llm, "load_async_openai_client", client_factory)
+    return client
 
 
 @pytest.mark.anyio
@@ -242,10 +396,282 @@ async def test_platform_tool_calls_gateway_and_returns_profile_free_closed_resul
         "__no_match__",
     }
     assert provider_payload["questions"]["classification"]["instructions"] == (
-        "Choose the same item or no match.\nChoose only a supplied option ID, or __no_match__."
+        "Choose the same item or no match.\nSelect the same item or __no_match__."
     )
     assert "profile_id" not in provider_payload
     assert "profile_version" not in provider_payload
+
+
+@pytest.mark.anyio
+async def test_platform_tool_dispatches_native_classifier_with_request_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "model": "jev-1.13.0",
+                "answers": {
+                    "classification": {
+                        "type": "choice",
+                        "choice": "sku-2",
+                        "probabilities": {
+                            "sku-1": 0.1,
+                            "sku-2": 0.88,
+                            "__no_match__": 0.02,
+                        },
+                        "confidence": 0.84,
+                    }
+                },
+                "usage": {"input_tokens": 70, "output_tokens": 2},
+            },
+        )
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    registry, config = _registered_executor()
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "Outdoor stove, brand Acme, coyote, size small",
+            "context": "The supplier listing is for the current market.",
+            "options": [
+                {"option_id": "sku-1", "description": "Acme stove, red, small"},
+                {"option_id": "sku-2", "description": "Acme stove, coyote, small"},
+            ],
+        }
+    )
+
+    result = await registry.get("classify").executor(_state(request), config)
+
+    decision = result["classification_result"]
+    assert is_json_dict(decision)
+    assert decision["status"] == "selected"
+    assert decision["selected_option_id"] == "sku-2"
+    assert len(captured) == 1
+    provider_payload = json.loads(captured[0].content)
+    assert provider_payload["state"] == {
+        "subject": request.subject,
+        "context": request.context,
+    }
+    assert set(provider_payload["questions"]["classification"]["criteria"]) == {
+        "sku-1",
+        "sku-2",
+        "__no_match__",
+    }
+
+
+@pytest.mark.anyio
+async def test_compiled_platform_node_binds_node_instructions_and_preserves_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[httpx.Request] = []
+    authorization_before_redaction: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        authorization_before_redaction.extend(request.headers.get_list("Authorization"))
+        return httpx.Response(
+            200,
+            json={
+                "model": "jev-1.13.0",
+                "answers": {
+                    "classification": {
+                        "type": "choice",
+                        "choice": "sku-2",
+                        "probabilities": {
+                            "sku-1": 0.1,
+                            "sku-2": 0.88,
+                            "__no_match__": 0.02,
+                        },
+                        "confidence": 0.84,
+                    }
+                },
+                "usage": {"input_tokens": 70, "output_tokens": 2},
+            },
+        )
+
+    node_instructions = "Use market-specific size and color evidence."
+    monkeypatch.setenv("TYPESAFE_API_KEY", "test-system-one-env-key")
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    registry, config = _registered_executor(
+        model_key="jev/classifier",
+        instructions=node_instructions,
+    )
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "Outdoor stove, brand Acme, coyote, size small",
+            "context": "The supplier listing is for the current market.",
+            "options": [
+                {"option_id": "sku-1", "description": "Acme stove, red, small"},
+                {"option_id": "sku-2", "description": "Acme stove, coyote, small"},
+            ],
+        }
+    )
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    result = await node(_state(request), {})
+
+    decision = result["classification_result"]
+    assert is_json_dict(decision)
+    assert decision["status"] == "selected"
+    assert decision["selected_option_id"] == "sku-2"
+    assert len(captured) == 1
+    provider_payload = json.loads(captured[0].content)
+    assert provider_payload["state"] == {
+        "subject": request.subject,
+        "context": request.context,
+    }
+    assert provider_payload["questions"]["classification"]["instructions"] == (
+        f"{node_instructions}\nSelect the same item or __no_match__."
+    )
+    assert authorization_before_redaction == ["Bearer test-system-one-key"]
+    assert captured[0].headers.get_list("Authorization") == ["Bearer [REDACTED:Bearer token]"]
+
+
+@pytest.mark.anyio
+async def test_compiled_platform_node_uses_capable_openai_json_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result_text = json.dumps(
+        {
+            "status": "selected",
+            "selected_option_id": "sku-2",
+            "reason_code": "selected",
+            "confidence": 0.92,
+            "margin": 0.64,
+        }
+    )
+    _mock_system_one(
+        monkeypatch,
+        httpx.MockTransport(lambda _request: pytest.fail("native provider must not be called")),
+    )
+    openai_client = _mock_openai_chat(monkeypatch, response_text=result_text)
+    registry, config = _registered_executor(
+        model_key="openai/gpt-5.6-luna",
+        instructions="Choose from the submitted supplier options.",
+    )
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    result = await node(_state(_request()), {})
+
+    decision = result["classification_result"]
+    assert is_json_dict(decision)
+    assert decision["status"] == "selected"
+    assert decision["selected_option_id"] == "sku-2"
+    assert len(openai_client.completions.calls) == 1
+    provider_call = openai_client.completions.calls[0]
+    assert provider_call["model"] == "gpt-5.6-luna"
+    assert provider_call["response_format"] == {"type": "json_object"}
+
+
+@pytest.mark.anyio
+async def test_compiled_platform_node_dispatches_native_openai_decisions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[httpx.Request] = []
+    authorization: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        authorization.append(request.headers["Authorization"])
+        return httpx.Response(
+            200,
+            json={
+                "model": "gpt-6-luna",
+                "answers": [
+                    {
+                        "name": "classification",
+                        "type": "choice",
+                        "choice": "sku-2",
+                        "confidence": 0.88,
+                        "probabilities": [
+                            {"value": "sku-1", "probability": 0.1},
+                            {"value": "sku-2", "probability": 0.88},
+                            {"value": "__no_match__", "probability": 0.02},
+                        ],
+                    }
+                ],
+                "usage": {"input_tokens": 70, "output_tokens": 0},
+            },
+        )
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    registry, config = _registered_executor(
+        model_key="openai/decisions",
+        instructions="Choose the supplier SKU that matches the catalog item.",
+    )
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    result = await node(_state(_request()), {})
+
+    decision = result["classification_result"]
+    assert is_json_dict(decision)
+    assert decision["status"] == "selected"
+    assert decision["selected_option_id"] == "sku-2"
+    assert len(captured) == 1
+    assert authorization == ["Bearer test-openai-key"]
+    provider_payload = json.loads(captured[0].content)
+    assert provider_payload["model"] == "gpt-6-luna"
+    assert provider_payload["questions"][0]["instructions"].startswith(
+        "Choose the supplier SKU that matches the catalog item."
+    )
+
+
+@pytest.mark.anyio
+async def test_classify_rejects_client_supplied_instructions_before_provider_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_system_one(
+        monkeypatch,
+        httpx.MockTransport(lambda _request: pytest.fail("provider must not be called")),
+    )
+    registry, config = _registered_executor(model_key="jev/classifier")
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "supplier offer",
+            "instructions": "client-controlled node policy",
+            "options": [
+                {"option_id": "sku-1", "description": "Canonical item one"},
+            ],
+        }
+    )
+
+    with pytest.raises(PlatformServiceError, match="owned by the classify node"):
+        await registry.get("classify").executor(_state(request), config)
+
+
+@pytest.mark.anyio
+async def test_native_classifier_budget_denial_stops_before_provider_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_system_one(
+        monkeypatch,
+        httpx.MockTransport(lambda _request: pytest.fail("provider must not be called")),
+        max_cost_micros=1,
+    )
+    registry, config = _registered_executor(model_key="jev/classifier")
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    with pytest.raises(ModelBudgetExceededError):
+        await node(_state(_request()), {})
+
+
+@pytest.mark.anyio
+async def test_unsupported_openai_model_fails_closed_before_provider_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_system_one(
+        monkeypatch,
+        httpx.MockTransport(lambda _request: pytest.fail("native provider must not be called")),
+    )
+    openai_client = _mock_openai_chat(monkeypatch)
+    registry, config = _registered_executor(model_key="openai/gpt-5-mini")
+
+    with pytest.raises(ModelCapabilityError, match="No candidate model supports classification"):
+        await registry.get("classify").executor(_state(_request()), config)
+    assert openai_client.completions.calls == []
 
 
 @pytest.mark.anyio
@@ -300,7 +726,7 @@ async def test_classify_inherits_router_default_when_node_model_is_omitted(
         selected.append(key)
         raise ModelError("provider unavailable")
 
-    monkeypatch.setattr(classify.model_registry, "create_llm", unavailable)
+    monkeypatch.setattr(classify.model_registry, "create_classification_candidates", unavailable)
     registry = PlatformToolRegistry()
     register_classify_tool(registry)
     config = registry.validate_config(
@@ -313,6 +739,131 @@ async def test_classify_inherits_router_default_when_node_model_is_omitted(
     decision = result["classification_result"]
     assert is_json_dict(decision)
     assert decision["status"] == "uncertain"
+
+
+@pytest.mark.parametrize(
+    ("configured_model", "expected_model_key", "route"),
+    [
+        pytest.param(None, "openai/gpt-5.6-luna", "structured", id="omitted-c0-default"),
+        pytest.param("jev/classifier", "jev/classifier", "jev-native", id="jev-native-alias"),
+        pytest.param(
+            "openai/decisions", "openai/decisions", "openai-native", id="openai-native-alias"
+        ),
+        pytest.param(
+            "openai/gpt-5.6-luna",
+            "openai/gpt-5.6-luna",
+            "structured",
+            id="openai-structured",
+        ),
+    ],
+)
+@pytest.mark.anyio
+async def test_compiled_classify_preserves_valid_model_routes(
+    monkeypatch: pytest.MonkeyPatch,
+    configured_model: str | None,
+    expected_model_key: str,
+    route: str,
+) -> None:
+    provider_http_calls: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        provider_http_calls.append(request)
+        if route == "jev-native":
+            return httpx.Response(
+                200,
+                json={
+                    "model": "jev-1.13.0",
+                    "answers": {
+                        "classification": {
+                            "type": "choice",
+                            "choice": "sku-2",
+                            "probabilities": {
+                                "sku-1": 0.1,
+                                "sku-2": 0.88,
+                                "__no_match__": 0.02,
+                            },
+                            "confidence": 0.84,
+                        }
+                    },
+                    "usage": {"input_tokens": 70, "output_tokens": 2},
+                },
+            )
+        if route == "openai-native":
+            return httpx.Response(
+                200,
+                json={
+                    "model": "gpt-6-luna",
+                    "answers": [
+                        {
+                            "name": "classification",
+                            "type": "choice",
+                            "choice": "sku-2",
+                            "confidence": 0.88,
+                            "probabilities": [
+                                {"value": "sku-1", "probability": 0.1},
+                                {"value": "sku-2", "probability": 0.88},
+                                {"value": "__no_match__", "probability": 0.02},
+                            ],
+                        }
+                    ],
+                    "usage": {"input_tokens": 70, "output_tokens": 0},
+                },
+            )
+        return httpx.Response(503)
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    structured_result = json.dumps(
+        {
+            "status": "selected",
+            "selected_option_id": "sku-2",
+            "reason_code": "selected",
+            "confidence": 0.92,
+            "margin": 0.64,
+        }
+    )
+    openai_client = _mock_openai_chat(monkeypatch, response_text=structured_result)
+    resolved_model_keys: list[str] = []
+    resolve_candidates = classify.model_registry.create_classification_candidates
+
+    def record_model_key(
+        key: str,
+        *,
+        config: RouterConfig | None = None,
+        **kwargs: object,
+    ) -> tuple[BaseClassifier | BaseLLM, ...]:
+        resolved_model_keys.append(key)
+        return resolve_candidates(key, config=config, **kwargs)
+
+    monkeypatch.setattr(
+        classify.model_registry,
+        "create_classification_candidates",
+        record_model_key,
+    )
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    tool_config: JsonDict = {
+        "instructions": "Choose one of the submitted options.",
+    }
+    if configured_model is not None:
+        tool_config["model"] = configured_model
+    validated = registry.validate_config("classify", tool_config)
+    assert isinstance(validated, ClassifyConfig)
+    node = _compiled_classify_node(registry, validated, monkeypatch)
+
+    result = await node(_state(_request()), {})
+
+    decision = result["classification_result"]
+    assert is_json_dict(decision)
+    assert decision["status"] == "selected"
+    assert decision["selected_option_id"] == "sku-2"
+    assert resolved_model_keys == [expected_model_key]
+    if route == "structured":
+        assert provider_http_calls == []
+        assert len(openai_client.completions.calls) == 1
+        assert openai_client.completions.calls[0]["model"] == "gpt-5.6-luna"
+    else:
+        assert len(provider_http_calls) == 1
+        assert openai_client.completions.calls == []
 
 
 @pytest.mark.anyio

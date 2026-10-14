@@ -31,6 +31,7 @@ from ..types import (
     AudioPart,
     FinalTextEvent,
     ModelCapabilities,
+    ModelCapability,
     ModelRequest,
     ModelResponse,
     ModelStreamEvent,
@@ -51,6 +52,18 @@ from .types import OpenAIProviderConfig, ReasoningEffort, parse_reasoning_effort
 
 logger = get_contextunit_logger(__name__)
 DEFAULT_OPENAI_MODEL_NAME = "gpt-5.6-luna"
+
+
+def _model_capabilities_for_instance(
+    model_name: str,
+    *,
+    enable_web_search: bool,
+) -> frozenset[ModelCapability]:
+    """Declare the request modes implemented by this configured OpenAI instance."""
+    capabilities = {ModelCapability.TEXT_GENERATION}
+    if model_name == "gpt-5.6-luna" and not enable_web_search:
+        capabilities.add(ModelCapability.STRUCTURED_OUTPUT)
+    return frozenset(capabilities)
 
 
 def _raise_typed_openai_error(exc: Exception, provider_info: ProviderInfo) -> None:
@@ -100,6 +113,14 @@ class OpenAILLM(BaseModel):
         self._cfg: RouterConfig = config
         self._enable_web_search: bool = enable_web_search
         self._openai_client: object | None = None
+        object.__setattr__(
+            self,
+            "model_capabilities",
+            _model_capabilities_for_instance(
+                resolved_name,
+                enable_web_search=enable_web_search,
+            ),
+        )
 
         self._init_openai_client(**kwargs)
 

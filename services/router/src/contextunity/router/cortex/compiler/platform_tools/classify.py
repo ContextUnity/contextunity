@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, ClassVar, Literal
 
 from contextunity.core.exceptions import PlatformServiceError
 from contextunity.core.manifest.router import RetryPolicy
+from contextunity.core.model_reference import validate_model_reference
 from contextunity.core.sdk.types import (
     ClassificationRequest,
     ClassificationResult,
@@ -14,7 +14,7 @@ from contextunity.core.sdk.types import (
     validate_classification_result,
 )
 from contextunity.core.types import is_json_dict
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from contextunity.router.core.config import get_core_config
 from contextunity.router.cortex.compiler.platform_tools.helpers.base import (
@@ -33,9 +33,8 @@ from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
 from contextunity.router.modules.models.types import (
     ModelBudgetExceededError,
+    ModelCapabilityError,
     ModelError,
-    ModelRequest,
-    TextPart,
 )
 
 if TYPE_CHECKING:
@@ -51,6 +50,20 @@ class ClassifyConfig(BaseModel, frozen=True):
     model: str | None = None
     input_key: str = Field(default="classification_request", pattern=r"^[a-z][a-z0-9_]{0,63}$")
     output_key: str = Field(default="classification_result", pattern=r"^[a-z][a-z0-9_]{0,63}$")
+
+    @field_validator("instructions")
+    @classmethod
+    def _instructions_are_nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("classification instructions must not be blank")
+        return value
+
+    @field_validator("model")
+    @classmethod
+    def _model_reference_is_valid(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_model_reference(value, field_name="classification model")
 
 
 def _result(
@@ -77,17 +90,32 @@ async def _execute_classify(
             message="Classification tool input failed validation",
             tool_binding="classify",
         ) from exc
+    if request.instructions is not None:
+        raise PlatformServiceError(
+            message="Classification instructions are owned by the classify node",
+            tool_binding="classify",
+        )
+    request_data: dict[str, object] = request.model_dump(mode="python")
+    request_data["instructions"] = config.instructions
+    try:
+        request = ClassificationRequest.model_validate(request_data)
+    except ValidationError as exc:
+        raise PlatformServiceError(
+            message="Classification tool instructions failed validation",
+            tool_binding="classify",
+        ) from exc
     if not request.options:
         result = _result(status="no_match")
     else:
         try:
             result = await _invoke_classification(
                 request,
-                config.instructions,
                 state,
                 model_override=config.model,
             )
         except ModelBudgetExceededError:
+            raise
+        except ModelCapabilityError:
             raise
         except ModelError:
             result = _result(status="uncertain")
@@ -110,7 +138,6 @@ async def _execute_classify(
 
 async def _invoke_classification(
     request: ClassificationRequest,
-    instructions: str,
     state: PlatformState,
     *,
     model_override: str | None = None,
@@ -118,41 +145,25 @@ async def _invoke_classification(
     tenant_id, _token = resolve_tenant_and_token(state, binding="classify")
     router_config = get_core_config()
     model_key = (
-        model_override.strip()
-        if model_override and model_override.strip()
+        validate_model_reference(model_override, field_name="classification model")
+        if model_override is not None
         else router_config.models.default_llm
     )
-    model = model_registry.create_llm(
+    candidates = model_registry.create_classification_candidates(
         model_key,
         config=router_config,
         tenant_id=tenant_id,
-    )
-    envelope = {
-        "instructions": instructions,
-        "request": request.model_dump(mode="json"),
-    }
-    model_request = ModelRequest(
-        parts=[TextPart(text=json.dumps(envelope, ensure_ascii=False, separators=(",", ":")))],
-        response_format="json_object",
     )
     from contextunity.router.modules.models.runtime_gateway import (
         create_runtime_model_invocation_gateway,
     )
 
-    invocation = await create_runtime_model_invocation_gateway().generate(
-        model,
-        model_request,
+    return await create_runtime_model_invocation_gateway().classify(
+        request,
+        candidates,
         context=ModelInvocationContext.platform_classify(),
         retry_policy=RetryPolicy(max_attempts=1),
     )
-    try:
-        result = ClassificationResult.model_validate_json(invocation.response.text)
-    except ValidationError as exc:
-        raise PlatformServiceError(
-            message="Classification tool returned an invalid typed result",
-            tool_binding="classify",
-        ) from exc
-    return result
 
 
 def register_classify_tool(registry: PlatformToolRegistry) -> None:

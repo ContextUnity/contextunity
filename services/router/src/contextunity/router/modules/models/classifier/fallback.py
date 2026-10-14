@@ -65,9 +65,12 @@ class StructuredOutputLLMClassifier(BaseClassifier):
     @staticmethod
     def build_model_request(request: ClassificationRequest) -> ModelRequest:
         """Encode the canonical request for a JSON-object LLM response."""
+        system_instructions = _OUTPUT_INSTRUCTIONS
+        if request.instructions is not None:
+            system_instructions = f"{system_instructions}\n\n{request.instructions}"
         return ModelRequest(
-            system=_OUTPUT_INSTRUCTIONS,
-            parts=[TextPart(text=request.model_dump_json())],
+            system=system_instructions,
+            parts=[TextPart(text=request.model_dump_json(exclude={"instructions"}))],
             response_format="json_object",
             max_output_tokens=256,
         )

@@ -49,13 +49,19 @@ class JevClassifier(BaseClassifier):
         {ModelCapability.CLASSIFICATION}
     )
 
-    def __init__(self, config: RouterConfig, model_name: str | None = None) -> None:
+    def __init__(
+        self,
+        config: RouterConfig,
+        model_name: str | None = None,
+        *,
+        api_key: str | None = None,
+    ) -> None:
         """Resolve the TypeSafe model and Router-owned API key."""
         selected_model = (model_name or config.typesafe.default_model).strip()
         if not selected_model:
             raise ConfigurationError("TypeSafe model name is empty", provider="typesafe")
         super().__init__(provider="typesafe", model_name=selected_model)
-        self._api_key = config.typesafe.api_key
+        self._api_key = api_key if api_key is not None else config.typesafe.api_key
 
     @override
     async def _classify(self, request: ClassificationRequest) -> ClassificationResult:
@@ -104,7 +110,14 @@ class JevClassifier(BaseClassifier):
             "questions": {
                 _QUESTION_ID: {
                     "type": "choice",
-                    "instructions": f"Select the same item or {_NO_MATCH_OPTION}.",
+                    "instructions": "\n".join(
+                        part
+                        for part in (
+                            request.instructions,
+                            f"Select the same item or {_NO_MATCH_OPTION}.",
+                        )
+                        if part is not None
+                    ),
                     "criteria": criteria,
                 }
             },

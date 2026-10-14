@@ -516,6 +516,7 @@ async def test_successful_native_usage_debits_active_budget_and_gates_the_next_c
             RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
             model_name="jev-1.13.0",
         )
+        fallback_model = StubLLM()
         provider_calls = 0
 
         async def post(_body: bytes) -> bytes:
@@ -543,21 +544,27 @@ async def test_successful_native_usage_debits_active_budget_and_gates_the_next_c
 
         after_success = recorder.control_snapshot()
         assert result.status == "selected"
+        assert after_success.model_attempts == before.model_attempts + 1
         assert after_success.input_tokens == before.input_tokens + budget_input_tokens
         assert after_success.output_tokens == before.output_tokens + 1000
         assert after_success.cost_micros > before.cost_micros
 
-        with pytest.raises(ModelExhaustedError) as raised:
+        with pytest.raises(ModelBudgetExceededError):
             await gateway.classify(
                 request,
-                [classifier],
+                [classifier, fallback_model],
+                context=ModelInvocationContext.platform_classify(),
                 retry_policy=RetryPolicy(max_attempts=1),
             )
 
-        assert isinstance(raised.value.__cause__, ModelBudgetExceededError)
         assert provider_calls == 1
+        assert fallback_model.requests == []
         after_denial = recorder.control_snapshot()
+        assert after_denial.model_attempts == after_success.model_attempts + 1
         assert after_denial.failed_model_attempts == after_success.failed_model_attempts + 1
+        assert after_denial.input_tokens == after_success.input_tokens
+        assert after_denial.output_tokens == after_success.output_tokens
+        assert after_denial.cost_micros == after_success.cost_micros
     finally:
         reset_runtime_evidence(setup)
 
@@ -698,6 +705,7 @@ async def test_gateway_preflights_and_records_native_classifier_attempt(
         classifier = JevClassifier(
             RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
         )
+        fallback_model = StubLLM()
         provider_calls = 0
 
         async def post(_body: bytes) -> bytes:
@@ -715,18 +723,67 @@ async def test_gateway_preflights_and_records_native_classifier_attempt(
             RunRecorderModelInvocationObserver(recorder),
         )
 
-        with pytest.raises(ModelExhaustedError) as raised:
+        with pytest.raises(ModelBudgetExceededError):
             await gateway.classify(
                 _request(),
-                [classifier],
+                [classifier, fallback_model],
+                context=ModelInvocationContext.platform_classify(),
                 retry_policy=RetryPolicy(max_attempts=1),
             )
 
-        assert isinstance(raised.value.__cause__, ModelBudgetExceededError)
         assert provider_calls == 0
+        assert fallback_model.requests == []
         after = recorder.control_snapshot()
         assert after.model_attempts == before.model_attempts + 1
         assert after.failed_model_attempts == before.failed_model_attempts + 1
+        assert after.input_tokens == before.input_tokens
+        assert after.output_tokens == before.output_tokens
+        assert after.cost_micros == before.cost_micros
+    finally:
+        reset_runtime_evidence(setup)
+
+
+@pytest.mark.anyio
+async def test_gateway_preflights_structured_only_candidate_budget_before_provider_io(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cost_limit = 1_000_000
+    setup = _setup_active_censor(monkeypatch, max_cost_micros=cost_limit)
+    try:
+        recorder = get_active_run_recorder()
+        assert recorder is not None
+        budget_attempt_id = uuid4()
+        recorder.record_model_start(
+            budget_attempt_id,
+            operation_name="test/structured-fallback",
+        )
+        recorder.record_model_end(
+            budget_attempt_id,
+            status="succeeded",
+            cost_micros=cost_limit,
+        )
+        before = recorder.control_snapshot()
+        fallback = StubLLM()
+        gateway = ModelInvocationGateway(
+            AgenticGuidancePolicy(default_agentic_guidance_release()),
+            RunRecorderModelInvocationObserver(recorder),
+        )
+
+        with pytest.raises(ModelBudgetExceededError):
+            await gateway.classify(
+                _request(),
+                [fallback],
+                context=ModelInvocationContext.platform_classify(),
+                retry_policy=RetryPolicy(max_attempts=1),
+            )
+
+        after = recorder.control_snapshot()
+        assert fallback.requests == []
+        assert after.model_attempts == before.model_attempts + 1
+        assert after.failed_model_attempts == before.failed_model_attempts + 1
+        assert after.input_tokens == before.input_tokens
+        assert after.output_tokens == before.output_tokens
+        assert after.cost_micros == before.cost_micros
     finally:
         reset_runtime_evidence(setup)
 

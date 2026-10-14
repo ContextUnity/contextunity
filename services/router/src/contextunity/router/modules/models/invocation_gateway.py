@@ -1127,6 +1127,8 @@ class ModelInvocationGateway:
                     observer=self._observer,
                     retry_policy=retry_policy,
                 )
+            except ModelBudgetExceededError:
+                raise
             except ModelError as error:
                 failures.append(error)
                 continue
@@ -1150,6 +1152,8 @@ class ModelInvocationGateway:
                     retry_policy=retry_policy,
                 )
                 result = StructuredOutputLLMClassifier.parse_model_response(invocation.response)
+            except ModelBudgetExceededError:
+                raise
             except ModelError as error:
                 failures.append(error)
                 continue

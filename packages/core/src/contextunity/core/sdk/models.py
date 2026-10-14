@@ -78,6 +78,7 @@ class ClassificationRequest(BaseModel):
 
     subject: str = Field(min_length=1, max_length=CLASSIFICATION_MAX_SUBJECT_CHARS)
     context: str | None = Field(default=None, max_length=_CLASSIFICATION_MAX_CONTEXT_CHARS)
+    instructions: str | None = Field(default=None, max_length=_CLASSIFICATION_MAX_CONTEXT_CHARS)
     options: list[ClassificationOption] = Field(min_length=0, max_length=CLASSIFICATION_MAX_OPTIONS)
     threshold: float | None = Field(default=None, ge=0.0, le=1.0, allow_inf_nan=False)
 
@@ -93,6 +94,13 @@ class ClassificationRequest(BaseModel):
     def _context_is_nonblank(cls, value: str | None) -> str | None:
         if value is not None and not value.strip():
             raise ValueError("classification context must not be blank")
+        return value
+
+    @field_validator("instructions")
+    @classmethod
+    def _instructions_are_nonblank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("classification instructions must not be blank")
         return value
 
     @field_validator("options")

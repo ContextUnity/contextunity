@@ -52,3 +52,12 @@ BUILTIN_EMBEDDINGS: dict[str, str] = {
         "contextunity.router.modules.models.embeddings.huggingface.HuggingFaceEmbeddings"
     ),
 }
+
+# Native decision providers use classifier keys that do not collide with
+# text-generation model keys such as ``typesafe/<model>`` or ``openai/<model>``.
+BUILTIN_CLASSIFIERS: dict[str, str] = {
+    "jev/classifier": "contextunity.router.modules.models.classifier.jev.JevClassifier",
+    "openai/decisions": (
+        "contextunity.router.modules.models.classifier.openai.OpenAIDecisionClassifier"
+    ),
+}

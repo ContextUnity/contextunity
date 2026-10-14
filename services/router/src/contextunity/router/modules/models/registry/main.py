@@ -11,11 +11,12 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from contextunity.router.core import RouterConfig, get_core_config
 from contextunity.router.core.exceptions import RouterRegistryError
 
-from ..base import BaseEmbeddings, BaseLLM
+from ..base import BaseClassifier, BaseEmbeddings, BaseLLM
 from .core import ModelKey, Registry
 from .fallback import FallbackModel
 from .types import (
     BUILTIN_CHAT_MODELS,
+    BUILTIN_CLASSIFIERS,
     BUILTIN_EMBEDDINGS,
     BUILTIN_LLMS,
     ModelSelectionStrategy,
@@ -30,6 +31,10 @@ class _LLMProviderCtor(Protocol):
 
 class _EmbeddingsProviderCtor(Protocol):
     def __call__(self, config: RouterConfig, /, **kwargs: object) -> BaseEmbeddings: ...
+
+
+class _ClassifierProviderCtor(Protocol):
+    def __call__(self, config: RouterConfig, /, **kwargs: object) -> BaseClassifier: ...
 
 
 class ChatModelProviderCtor(Protocol):
@@ -47,6 +52,10 @@ def _is_llm_provider_ctor(cls: type[BaseLLM]) -> TypeGuard[_LLMProviderCtor]:
 
 
 def _is_embeddings_provider_ctor(cls: type[BaseEmbeddings]) -> TypeGuard[_EmbeddingsProviderCtor]:
+    return callable(cls)
+
+
+def _is_classifier_provider_ctor(cls: type[BaseClassifier]) -> TypeGuard[_ClassifierProviderCtor]:
     return callable(cls)
 
 
@@ -69,6 +78,9 @@ class ModelRegistry:
         )
         self._embeddings: Registry[BaseEmbeddings] = Registry(
             name="embeddings", builtin_map=BUILTIN_EMBEDDINGS, item_base=BaseEmbeddings
+        )
+        self._classifiers: Registry[BaseClassifier] = Registry(
+            name="classifiers", builtin_map=BUILTIN_CLASSIFIERS, item_base=BaseClassifier
         )
         self._chat_models: dict[str, ChatModelProviderCtor] = {}
         self._registry_lock = RLock()
@@ -187,6 +199,42 @@ class ModelRegistry:
             raise RouterRegistryError(f"LLM registry entry '{key}' is not callable")
         return cls(cfg, **provider_kwargs)
 
+    def create_classifier(
+        self, key: str, *, config: RouterConfig | None = None, **kwargs: object
+    ) -> BaseClassifier:
+        """Instantiate a native classifier with Router-resolved credentials."""
+        cfg = config or get_core_config()
+        normalized_key = key.strip()
+        credential_provider = "typesafe" if normalized_key == "jev/classifier" else None
+        cfg, provider_kwargs = self._provider_constructor_args(
+            normalized_key,
+            config=cfg,
+            kwargs=kwargs,
+            credential_provider=credential_provider,
+        )
+        provider_kwargs.pop("model_name", None)
+        if normalized_key == "jev/classifier":
+            provider_kwargs["model_name"] = cfg.typesafe.default_model
+        cls = self._classifiers.get(normalized_key)
+        if not _is_classifier_provider_ctor(cls):
+            raise RouterRegistryError(
+                f"Classifier registry entry '{normalized_key}' is not callable"
+            )
+        return cls(cfg, **provider_kwargs)
+
+    def create_classification_candidates(
+        self,
+        key: str,
+        *,
+        config: RouterConfig | None = None,
+        **kwargs: object,
+    ) -> tuple[BaseClassifier | BaseLLM, ...]:
+        """Resolve one configured native classifier or structured-output model candidate."""
+        normalized_key = key.strip()
+        if normalized_key in BUILTIN_CLASSIFIERS:
+            return (self.create_classifier(normalized_key, config=config, **kwargs),)
+        return (self.create_llm(normalized_key, config=config, **kwargs),)
+
     def create_chat_model(
         self, key: str, *, config: RouterConfig | None = None, **kwargs: object
     ) -> BaseChatModel:
@@ -206,6 +254,7 @@ class ModelRegistry:
         *,
         config: RouterConfig | None,
         kwargs: dict[str, object],
+        credential_provider: str | None = None,
     ) -> tuple[RouterConfig, dict[str, object]]:
         """Resolve shared model credentials and provider constructor arguments."""
         cfg = config or get_core_config()
@@ -265,7 +314,7 @@ class ModelRegistry:
                     raise SecurityError(f"Shield secret is missing: {shield_path}")
                 provider_kwargs["api_key"] = secret_val
             else:
-                provider_name = key.split("/", 1)[0]
+                provider_name = credential_provider or key.split("/", 1)[0]
                 provider_config = getattr(cfg, provider_name, None)
                 configured_api_key = getattr(provider_config, "api_key", "")
                 if isinstance(configured_api_key, str) and configured_api_key:

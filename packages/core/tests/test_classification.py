@@ -47,6 +47,28 @@ def test_classification_request_is_bounded_and_has_unique_stable_options() -> No
         )
 
 
+def test_classification_instructions_are_optional_and_bounded_independently_from_context() -> None:
+    legacy_request = ClassificationRequest(subject="offer", options=[])
+    assert legacy_request.instructions is None
+
+    request = ClassificationRequest(
+        subject="offer",
+        context="c" * 2048,
+        instructions="i" * 2048,
+        options=[],
+    )
+    assert request.context == "c" * 2048
+    assert request.instructions == "i" * 2048
+    assert request.model_dump(mode="json")["instructions"] == "i" * 2048
+
+    with pytest.raises(ValidationError, match="must not be blank"):
+        ClassificationRequest(subject="offer", instructions="  ", options=[])
+    with pytest.raises(ValidationError):
+        ClassificationRequest(subject="offer", instructions="i" * 2049, options=[])
+    with pytest.raises(ValidationError):
+        ClassificationRequest(subject="offer", context="c" * 2049, options=[])
+
+
 def test_empty_option_set_represents_no_match_without_provider_inference() -> None:
     request = ClassificationRequest(subject="unmatched supplier offer", options=[])
     result = ClassificationResult(

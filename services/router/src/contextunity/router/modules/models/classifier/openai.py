@@ -54,13 +54,15 @@ class OpenAIDecisionClassifier(BaseClassifier):
         self,
         config: RouterConfig,
         model_name: str | None = None,
+        *,
+        api_key: str | None = None,
     ) -> None:
         """Resolve the Decisions model and Router-owned API key."""
         selected_model = (model_name or DEFAULT_DECISIONS_MODEL_NAME).strip()
         if not selected_model:
             raise ConfigurationError("OpenAI Decisions model name is empty", provider="openai")
         super().__init__(provider="openai", model_name=selected_model)
-        self._api_key = config.openai.api_key
+        self._api_key = api_key if api_key is not None else config.openai.api_key
 
     @property
     def budget_model_key(self) -> str:
@@ -124,7 +126,14 @@ class OpenAIDecisionClassifier(BaseClassifier):
                 {
                     "type": "choice",
                     "name": _QUESTION_ID,
-                    "instructions": "Choose the matching authorized option or __no_match__.",
+                    "instructions": "\n".join(
+                        part
+                        for part in (
+                            request.instructions,
+                            "Choose the matching authorized option or __no_match__.",
+                        )
+                        if part is not None
+                    ),
                     "choices": choices,
                 }
             ],
