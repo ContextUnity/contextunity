@@ -291,6 +291,18 @@ Router sets ``event_type`` (`progress` | `result` | `brain_event` | `done` | ``e
 and may spill arbitrary graph keys (``answer``, ``matches``, ``node``, …). Core guards
 (``is_result_event``, …) check the discriminant only; they do **not** enumerate graph fields.
 
+### Federated delivery wire (`delivery/v1`)
+
+Federated delivery argument and result digests cover the JSON object image carried
+by protobuf ``Struct``. ``project_struct_json_object`` validates a finite JSON
+object, rejects integers outside ``[-2**53, 2**53]``, and returns the independent
+tree a receiver reads after the ``Struct`` conversion. Router validates and
+projects arguments before it records pending work or enqueues a request; the
+project-side SDK digests and sends the same projected tool result. This keeps
+the SHA-256 input aligned with the received payload while preserving the v1
+message identities and result receipt semantics. A result that cannot be
+projected after a tool runs is reported as an unknown effect and is not replayed.
+
 ### Pipeline transformers (`BaseTransformer`)
 
 ```python

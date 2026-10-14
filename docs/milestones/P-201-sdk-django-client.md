@@ -30,9 +30,195 @@ Commerce and Traverse consume this client through their host adapters. Commerce'
 current router integration resolves the accessor dynamically; P-201 records the
 typed dependency migration after EC-001 releases the shared Commerce owner.
 
+The milestone is reopened for `bidi-wire-digest`. Its three delivered tasks keep
+their accepted contract revisions, completed states, and receipts. The additional
+task owns the Core SDK and Router transport repair required by Commerce EC-201.
+
+## Previous verified handoff
+
+This evidence covers the three previously completed tasks. A new handoff requires
+delivery of `bidi-wire-digest` and fresh milestone verification.
+
+```yaml
+handoff:
+  completed_at: 2026-10-14T06:23:50.321327337+00:00
+  duration: 28h 0m
+  commit: 99b33db07874118b587450012b195b04fa4628f5
+  verification:
+    command: UV_FROZEN=1 UV_CACHE_DIR=/tmp/contextunity-uv-cache python3 scripts/test_gate.py pre-push
+    status: passed
+    tests_passed: 4973
+    tests_failed: 0
+```
+
 ---
 
 ## Tasks in this milestone
+
+### task: bidi-wire-digest
+
+```yaml
+task_ref: bidi-wire-digest
+target: Hash the transmitted protobuf Struct JSON image for BiDi delivery arguments and results while preserving strict receipt integrity and replay boundaries
+proof_policy: seam-test-first
+contract_revision: 1
+depends_on:
+- django-client-bootstrap
+- in-process-runtime
+- executor-election
+invariants:
+- 'INV-BIDI-WIRE-DIGEST: Producers hash the actual Struct-decoded JSON image using the existing SHA-256 and sorted-key JSON bytes; receivers require an exact digest match.'
+- 'INV-BIDI-INTEGRITY: Project, tenant, tool, delivery, operation, idempotency, executor, deadline, and replay checks remain mandatory; digest normalization never authorizes an additional execution.'
+scope:
+- packages/core/src/contextunity/core/sdk/streaming/delivery.py
+- packages/core/src/contextunity/core/sdk/streaming/bidi.py
+- packages/core/tests/test_delivery_wire_digest.py
+- packages/core/tests/test_sdk_stream.py
+- services/router/src/contextunity/router/service/stream_executors.py
+- services/router/tests/unit/test_stream_executors.py
+- tests/integration_inproc/core/test_bidi_wire_digest_inproc.py
+- docs/architecture/type-boundaries.md
+subtasks:
+- subtask_ref: numeric-transport-red
+  title: Prove the integer-to-float digest mismatch through production BiDi transport before repair
+  status: completed
+  evidence: 'Independent Contract proof remains authoritative: candidate snapshot 9c6ae11 plus task blackboard evidence map 481 and follow-up 482. Red baseline traversed actual Router and SDK producer sites; 8 failed, 12 passed, 0 skipped, 0 errors, including both input and result integer Struct image digest mismatches and unsafe-integer acceptance.'
+- subtask_ref: producer-wire-image
+  title: Share strict Struct image projection and use it at both producer hash sites
+  status: completed
+  evidence: 'project_struct_json_object at packages/core/src/contextunity/core/sdk/streaming/delivery.py:208-245 validates finite object JSON and exact integer bounds, then returns the independent MessageToDict(Struct) image. Router packages at services/router/src/contextunity/router/service/stream_executors.py:189-202 before pending allocation; SDK projects and hashes the returned result at packages/core/src/contextunity/core/sdk/streaming/bidi.py:677-689. Helper unit selection: 13 passed. Registered Ruff + BasedPyright + real-gRPC seam: Ruff clean, BasedPyright 0 errors/0 warnings/0 notes, 20 passed.'
+- subtask_ref: transport-integrity-proof
+  title: Verify real RPC delivery, tamper rejection, numeric bounds, and unchanged idempotency and authority checks
+  status: completed
+  evidence: 'Real localhost grpc.aio production seam passed 20/20 with zero skips; SDK and Router owner regressions plus helper passed 47; Core contract/security runtime guards exited 0; architecture conformance passed 39. Final post-edit ordinary gate command UV_FROZEN=1 UV_CACHE_DIR=/tmp/contextunity-uv-cache python3 scripts/test_gate.py pre-push exited 0: 5042 passed across all 12 selected owner lanes, 22 marker deselections, zero skips. Brain ingestion extra was frozen-synced in this worktree with no dependency or lock edits. Final terminal archive da2f306e3bb403da.'
+status: completed
+receipt:
+  contract_revision: 1
+  passed_at: 2026-10-14T21:48:55.402838440+00:00
+  evidence:
+    command_proof:
+      command: uv run ruff check <paths> && uv run basedpyright --warnings <paths> && uv run --all-packages pytest <path_to_seam_test> -q --tb=line
+      exit_code: 0
+      tests_passed: 20
+      tests_failed: 0
+  review:
+    review_proof:
+      decision: pass
+      contours:
+        paths:
+          applicable: true
+          evidence: Exact eight admitted blobs match accepted Build snapshot 02a6eec7e485b8d85d23926b95fae2129e236a5b; baseline e2050567ca4129826bd2ca91905824abffae509c, six admitted dirty paths and empty index. Two owner regression modules unchanged. All edits implement projection, seam/helper proof or wire documentation. No profile/hooks/credentials/Forge/Commerce source edits. Required context refresh writes ignored artifacts. BB486-487.
+        claims:
+          applicable: true
+          evidence: 'Current-source proof: delivery.py208-246 helper; manager189-215 projects args before pending and hashes request.args; bidi672-704 projects post-effect result, hashes/transmits same object, caches unknown non-replay-safe error. Strict digest equality and full identity checks unchanged. Real production localhost gRPC/public SDK/Router seam20pass, owner47pass, unit13pass, Core guards exit0, architecture39pass; lint clean and typing0/0/0. ADR0003/0017/0020 complied. R1 marker closed. Build actual command mapping BB484. Graph baseline gap explicitly disclosed; exact source supplies current helper/callers. BB486-487.'
+        concurrency:
+          applicable: true
+          evidence: Unchanged delivery cache lock/identity fencing and manager pending/resume/terminal handling inspected. Same-key duplicate one-effect and conflicting identity/deadline/cancellation regressions pass. No new transaction, lock ordering, revision or receipt persistence code. Reviewer distinct from accepted builder, claim4/contract1, unchanged frozen candidate; Forge lifecycle uses explicit shared DB and assigned root. Adjacent old unauthorized stream tracking leak attributed to untouched auth-before-finally boundary, not new fixture; one-test exclusion control66pass and separate registered lanes pass. Durable deferred BB485.
+        project_isolation:
+          applicable: true
+          evidence: Dedicated WT and real WT-local .venv only; all lifecycle calls explicit --root WT --db shared task DB and claim --worktree WT. Signed ProjectBound and separate tenant checks remain at manager344-357/bidi624-632/mixin200-212; cross-project/tool/tenant and receipt identity/tamper regressions pass. No linked-workspace profile, host, primary, Commerce domain or symlink source involved; no traversal/path-resolution implementation changed.
+        administration:
+          applicable: true
+          evidence: Protected profile and hooks unchanged. Admin baseline e2050567ca4129826bd2ca91905824abffae509c on parent40fb13e05e3718ba706056d4bfb6d7e84813c546 only reopens P201 and admits this repair; previous3 task bodies/revisions/receipts preserved. No schema/migration/Forge implementation edit. Accepted Build ordinary5042pass0fail0skip archive da2f306e3bb403da and exact logical-command/actual-command mapping BB484 verified. Normal auto-commit delivery under same reviewer authority will run hooks and verify parent/receipt; no manual duplicate commit or remote operation. BB483-487.
+  decision: pass
+  rollup:
+    verified_invariants:
+    - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+    - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+    - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+    - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+    - 'INV-BIDI-WIRE-DIGEST: Producers hash the actual Struct-decoded JSON image using the existing SHA-256 and sorted-key JSON bytes; receivers require an exact digest match.'
+    - 'INV-BIDI-INTEGRITY: Project, tenant, tool, delivery, operation, idempotency, executor, deadline, and replay checks remain mandatory; digest normalization never authorizes an additional execution.'
+    architectural_notes:
+    - 'decisions: User-authorized 2026-10-15: reopen P-201 and admit the SDK/Router BiDi numeric wire-digest repair as a separate fourth task. Authoritative manifest: /home/oleksii/ContextUnity/worktrees/commerce-release-update/.worktrees/P201-bidi-wire-digest/docs/milestones/P-201-sdk-django-client.md. Scope has eight paths and three pending subtasks; contract_revision=1, proof_policy=seam-test-first. Run lifecycle commands with --root /home/oleksii/ContextUnity/worktrees/commerce-release-update/.worktrees/P201-bidi-wire-digest --db /home/oleksii/ContextUnity/worktrees/commerce-release-update/.forge/tasks.sqlite, and claim that explicit worktree. CLI milestone listing in this root verifies P-201 active, completion 3/4, new task ready. Primary-root MCP task listing has a source-authority gap because primary remains on its unchanged archived manifest; use the admitted worktree root, do not modify primary. Existing completed task records from django-client-bootstrap onward are byte-identical to the prior archive, including all receipts; prior handoff evidence retained in body and active handoff cleared. Milestone protected owners/invariants/dependencies remain unchanged to preserve accepted receipts; this new task explicitly owns the user-authorized Router transport files through scope and producer/consumer description. Exact worktree source: bidi.py:671-690 hashes pre-wire handler result; stream_executors.py:188-203 hashes pre-wire args and :294-301 strictly verifies decoded result. Primary Forge index is navigation only; live worktree reads supply exact-source evidence. Historical numeric mismatch and producer-only proposal: EC-201 blackboard #349/#350. Runtime gates have not run and no pass or completion is claimed.'
+    - 'deferred: {"kind":"pre-existing-router-denial-stream-lifecycle","authority":"Independent current-source Review, approved bounded P201 wire-digest repair. Adjacent findings are recorded under workflow_guidance.review_policy; no scope expansion.","status":"deferred_outside_current_repair","source":[{"path":"services/router/tests/unit/test_stream_executors.py","lines":"405-422","claim":"The unchanged owner test opens the generated ToolExecutorStream on a Router server without the production permission interceptor and intentionally supplies no verified auth context."},{"path":"services/router/src/contextunity/router/service/mixins/stream.py","lines":"61-72,89-96","claim":"track_stream runs before the auth-context None abort; the cleanup try/finally starts after that abort, so untrack_stream is not reached on this existing denial path."},{"path":"services/router/src/contextunity/router/service/stream_executors.py","lines":"82-91,154-162,366-376","claim":"The existing process-local manager retains the unset done Event; drain_all awaits and binds it to a test function loop, and a later function loop cannot await that same Event."},{"path":"tests/integration_inproc/core/test_bidi_wire_digest_inproc.py","lines":"106-112","claim":"The new seam cancellation and drain reaches the retained foreign stream Event. Its own registered streams clean up successfully in the admitted inproc lane."}],"impact":"The unauthenticated stream is denied as intended; retained tracking state can pollute subsequent process-local test loops. The repair does not change the auth-denial handler, stream tracking, or event-loop ownership. The production transport seam uses RouterPermissionInterceptor.","diagnostics":[{"command":"uv run --all-packages pytest tests/integration_inproc/core/test_bidi_wire_digest_inproc.py packages/core/tests/test_delivery_wire_digest.py packages/core/tests/test_sdk_stream.py services/router/tests/unit/test_stream_executors.py -q --tb=line --strict-markers","result":"3 failed, 64 passed, 16 teardown errors","archive":"5397059effde61f9"},{"command":"same explicit four targets with --lf -q --tb=short --strict-markers","result":"4 failed, 63 passed, 15 teardown errors; repeated same retained Event","archive":"99fd0998d0ace291"},{"command":"same four targets with -k ''not test_tool_executor_stream_aborts_unauthenticated_over_generated_grpc_service'' -q --tb=line --strict-markers","result":"66 passed, 1 deselected, 0 errors","archive":"bf789dd8d75089ce"}],"accepted_distinct_lanes":[{"target":"tests/integration_inproc/core/test_bidi_wire_digest_inproc.py","result":"20 passed, 0 failed, 0 skipped, 0 errors","archive":"22c41c05e9a90481"},{"target":"packages/core/tests/test_delivery_wire_digest.py packages/core/tests/test_sdk_stream.py services/router/tests/unit/test_stream_executors.py","result":"47 passed, 0 failed, 0 skipped, 0 errors","archive":"bbbf793c7724ecab"}],"disposition":"Exact-source attribution plus the one-test exclusion control identifies a pre-existing denial-lifecycle defect, not a wire-projection defect or a leak of the new registered seam fixture. Coordinator accepted this disposition. No repair is admitted here; follow-up remains with Router stream lifecycle owner."}'
+    review_summary:
+      decision: pass
+      contours:
+        administration: accepted
+        claims: accepted
+        concurrency: accepted
+        paths: accepted
+        project_isolation: accepted
+```
+
+Apply ADR-0003: tools execute inside the project perimeter through federated BiDi
+delivery. Apply ADR-0017: signed project binding and tenant checks remain exact.
+Apply ADR-0020: reuse the existing project runtime, channel, event loop, and
+executor election. Core owns the shared protocol and JSON transport projection;
+Router owns request production and receipt verification.
+
+The production path is `StreamExecutorManager.execute` -> `DeliveryRequest` ->
+`ContextUnit` protobuf transport -> SDK `_handle_delivery_request` -> project tool
+handler -> `FinalDeliveryReceipt` -> protobuf transport ->
+`StreamExecutorManager.resolve_receipt` -> caller result or explicit rejection.
+Existing federated delivery configuration resolves message and pending budgets,
+ACK timeout, resume window, and resume attempts. Preserve those defaults and the
+closed `contextunity.tool-delivery/v1` envelope.
+
+The observed defect is a producer hash over a Python integer before protobuf
+`Struct` converts it to a floating-point number. A result such as
+`{"updated": 1}` reaches the receiver as `{"updated": 1.0}` and strict verification
+rejects the unchanged numeric value. Arguments have the same boundary. Record a
+behavioral Red with integer arguments and integer handler results through actual
+serialization and the production dispatch path. An import failure, a helper-only
+test, or a forced assertion does not satisfy Contract.
+
+Own one typed projection helper in Core's existing delivery module. Validate
+strict JSON objects, finite numbers, and integer precision before constructing
+the actual `Struct`/`MessageToDict` image. Accept integers only within the exact
+range `[-2**53, 2**53]`; reject larger integers rather than rounding silently.
+Treat booleans separately from integers and test negative zero. Project nested
+objects and arrays without mutating the caller's input. Prove the projection is
+idempotent under another real protobuf round-trip.
+
+At the Router producer, validate and project arguments before computing
+`DeliveryRequest.input_digest`, allocating pending delivery, or enqueueing work.
+At the SDK producer, validate and project the handler result before computing
+`FinalDeliveryReceipt.result_digest`. Hash each projected object with the existing
+`sha256(json_dumps(value, sort_keys=True).encode("utf-8"))` bytes, including the
+existing JSON formatting. Send the same projected value in its message.
+Receiver verification retains strict equality over the decoded wire object.
+Reject tampering and pre-wire numeric digests; accepting alternative hashes or
+changing receipt checks is outside this contract.
+
+Invalid arguments fail before handler execution. An invalid result after handler
+execution produces the existing explicit error receipt with `effect_state=unknown`
+and `replay_safe=false`; it must not claim rollback or retry the effect. Preserve
+cache identities, duplicate-request reuse, status/resume semantics, pending
+cleanup, message-size limits, and project/tenant/tool authorization. Test that
+normalization causes no second handler effect on duplicate delivery. Mixed-version
+numeric messages remain fail-closed; protocol negotiation and a v2 envelope are
+deferred. Keep model adapters, domain tool results, Commerce graphs, and Forge
+implementation outside this task.
+
+Focused proof covers nested counts and identifiers, finite floats, booleans,
+nulls, strings, key order, negative zero, safe-integer edges, unsafe integers,
+NaN/infinity, and unchanged hash behavior for successful nonnumeric v1 traffic.
+Exercise input and result tampering, wrong project/tenant/tool, conflicting
+delivery identities, duplicate execution prevention, expired deadlines, and
+failure after a side effect. Keep existing SDK and Router regressions enabled.
+
+The transport seam belongs in
+`tests/integration_inproc/core/test_bidi_wire_digest_inproc.py` with `integration`
+and `inproc` markers. Run a real localhost `grpc.aio` server, generated client,
+production Router delivery manager, SDK executor stream, and production protocol
+parsers with a deterministic test-owned tool handler. Prove a complete numeric
+argument/result exchange and reject a changed result with its original digest.
+The fixture owns server/channel/executor teardown. Replace neither transport nor
+delivery manager with a fake. No external provider or database is required.
+
+Build uses the approved profile's targeted Ruff, BasedPyright, and focused pytest
+command, plus the complete transport seam with zero skips. Run Core contract
+boundary guards, SDK stream and Router delivery tests, and the ordinary pre-push
+gate before delivery. Record each exact command, exit code, and test counts.
+Independent Review checks scope, both producer sites, receiver strictness,
+concurrency/replay behavior, and project isolation. Deliver through Forge with
+`UV_FROZEN=1`; retain the configured automated commit flow.
+
+Commerce `EC-201:classify-residual` and `EC-201:toolkit-registration` consume this
+shared repair. Their full production graph proofs remain Commerce-owned and must
+pass after integration; focused SDK success cannot substitute for those proofs.
 
 ### task: django-client-bootstrap
 
@@ -115,7 +301,7 @@ subtasks:
     Environment and consumer verification: removing the root grid-view-spec editable path source lets the isolated worktree resolve PyPI grid-view-spec==2.1.1; uv sync --all-packages --locked passes. Full uv run --all-packages basedpyright reports 0 errors, 0 warnings, 0 notes. The focused Django/Core/in-process and stale-lock suite reports 48 passed; tests/test_test_gate.py plus scripts/test_gate_selection.py report 38 passed. Ruff over changed P-201 surfaces and git diff --check pass.
 status: completed
 receipt:
-  commit: 18962a58904351ade4aadf5c99fcad744e553b55
+  commit: 0710dbaab9c2bb8b94866fdebed66397231bcafa
   contract_revision: 16
   passed_at: 2026-10-13T19:00:43.460058273+00:00
   evidence:
@@ -322,7 +508,7 @@ scope:
 - packages/core/src/contextunity/core/sdk/clients/router/async_client.py
 status: completed
 receipt:
-  commit: 629ea8a26585cba25962312bd2753d4d35206236
+  commit: e3653d5da52aa35ddb7a3edc27affa49a0629794
   contract_revision: 7
   passed_at: 2026-10-14T04:53:45.483860+00:00
   evidence:
@@ -395,6 +581,7 @@ scope:
 - tests/integration/test_sdk_executor_election_process.py
 status: completed
 receipt:
+  commit: 99b33db07874118b587450012b195b04fa4628f5
   contract_revision: 7
   passed_at: 2026-10-14T05:55:30.288336951+00:00
   evidence:

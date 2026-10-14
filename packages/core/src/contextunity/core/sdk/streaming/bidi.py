@@ -29,9 +29,10 @@ from contextunity.core.sdk.streaming.delivery import (
     FinalDeliveryReceipt,
     RouterKeepalive,
     parse_delivery_message,
+    project_struct_json_object,
 )
 from contextunity.core.sdk.types import ManifestRegistrationCallback, ToolHandler, ToolResult
-from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
+from contextunity.core.types import ContextUnitPayload, JsonDict
 
 if TYPE_CHECKING:
     from contextunity.core import contextunit_pb2
@@ -673,9 +674,7 @@ def _handle_delivery_request(
             _to_tool_payload(request.args),
             auth_context,
         )
-        if not is_json_dict(result):
-            raise ValueError("federated tool result must be a JSON object")
-        validated = result
+        validated = project_struct_json_object(result)
         digest = sha256(json_dumps(validated, sort_keys=True).encode("utf-8")).hexdigest()
         receipt = FinalDeliveryReceipt(
             delivery_id=request.delivery_id,

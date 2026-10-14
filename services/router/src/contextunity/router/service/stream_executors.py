@@ -18,8 +18,9 @@ from contextunity.core.sdk.streaming.delivery import (
     DeliveryRequest,
     DeliveryStatusRequest,
     FinalDeliveryReceipt,
+    project_struct_json_object,
 )
-from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
+from contextunity.core.types import ContextUnitPayload, JsonDict
 
 from contextunity.router.modules.observability.tool_effects import (
     ToolAdapterOutcome,
@@ -185,9 +186,8 @@ class StreamExecutorManager:
         stable_key = idempotency_key or op_id
         delivery_id = uuid4()
         deadline_unix_ms = int((time.time() + timeout) * 1000)
-        if not is_json_dict(args):
-            raise ValueError("federated delivery arguments must be a JSON object")
-        digest = sha256(json_dumps(args, sort_keys=True).encode("utf-8")).hexdigest()
+        wire_args = project_struct_json_object(args)
+        digest = sha256(json_dumps(wire_args, sort_keys=True).encode("utf-8")).hexdigest()
         request = DeliveryRequest(
             delivery_id=delivery_id,
             operation_id=op_id,
@@ -199,7 +199,7 @@ class StreamExecutorManager:
             tool=tool_name,
             deadline_unix_ms=deadline_unix_ms,
             input_digest=digest,
-            args=args,
+            args=wire_args,
         )
         loop = asyncio.get_running_loop()
         future: asyncio.Future[ToolAdapterOutcome[JsonDict]] = loop.create_future()

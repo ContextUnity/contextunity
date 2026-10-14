@@ -10,7 +10,15 @@ from __future__ import annotations
 from typing import Annotated, ClassVar, Literal, TypeAlias
 from uuid import UUID
 
-from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict, is_object_dict
+from contextunity.core.types import (
+    ContextUnitPayload,
+    JsonDict,
+    is_json_dict,
+    is_object_dict,
+    is_object_list,
+)
+from google.protobuf.json_format import MessageToDict
+from google.protobuf.struct_pb2 import Struct
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 DELIVERY_SCHEMA_V1 = "contextunity.tool-delivery/v1"
@@ -193,4 +201,46 @@ __all__ = [
     "RouterKeepalive",
     "ToolDeliveryEnvelope",
     "parse_delivery_message",
+    "project_struct_json_object",
 ]
+
+
+def project_struct_json_object(value: object) -> JsonDict:
+    """Return the JSON object image carried by a protobuf ``Struct``.
+
+    The input must be a finite JSON object whose integers fit exactly in the
+    IEEE-754 range supported by protobuf ``Value`` numbers. The returned tree
+    is independently allocated and contains the same values a receiver reads
+    after a ``Struct`` round trip. Invalid JSON and out-of-range integers raise
+    ``ValueError`` before the value can be digested or sent.
+    """
+
+    if not is_json_dict(value):
+        raise ValueError("delivery value must be a finite JSON object")
+
+    def validate_numbers(item: object) -> None:
+        if item is None or isinstance(item, (str, bool)):
+            return
+        if isinstance(item, int):
+            if not -(2**53) <= item <= 2**53:
+                raise ValueError("delivery integer is outside the exact protobuf Struct range")
+            return
+        if isinstance(item, float):
+            return
+        if is_object_list(item):
+            for child in item:
+                validate_numbers(child)
+            return
+        if is_object_dict(item):
+            for child in item.values():
+                validate_numbers(child)
+            return
+        raise ValueError("delivery value must be a finite JSON object")
+
+    validate_numbers(value)
+    struct = Struct()
+    struct.update(value)
+    image: object = MessageToDict(struct)
+    if not is_json_dict(image):
+        raise ValueError("protobuf Struct produced a non-JSON object image")
+    return image
