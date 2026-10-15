@@ -26,8 +26,8 @@ UniversalDebugBus, technical telemetry, and domain evidence. `ADR-0015` records 
 design-only general-purpose external object protection boundary; it does not
 describe the separate trace-artifact archive or a general-purpose upload or
 download path. `ADR-0016` separates bounded Router graph-run control from durable
-workflow state. `ADR-0017` defines authentication postures and signed project
-binding. `ADR-0018` separates execution evidence from policy-admitted memory
+workflow state. `ADR-0017` defines authentication postures, signed project
+binding, service-to-Shield caller token propagation, and domain authority boundaries. `ADR-0018` separates execution evidence from policy-admitted memory
 formation. `ADR-0019` codifies the Router model hierarchy, providers, and capability-based
 tool dispatch. `ADR-0020` establishes the embedded SDK runtime, single-worker election, and
 host framework contract boundaries.

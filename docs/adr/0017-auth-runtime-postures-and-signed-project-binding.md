@@ -125,6 +125,27 @@ Shield does not use `SHIELD_MASTER_KEY` as a generic bearer-token verifier.
 `SHIELD_MASTER_KEY` itself remains Shield's encryption-at-rest key for private
 keys, secrets, and policy records. It is not a generic bearer-signing secret.
 
+### Service-to-Shield token propagation
+
+When an intermediate execution engine (such as Router) invokes Shield on behalf
+of an authenticated caller (e.g. to fetch model secrets or perform firewall checks),
+Router propagates the verified caller token directly as its Authorization bearer.
+Intermediate engines must not re-mint or re-sign caller tokens with their own
+service identity. Autonomous service-token minting is strictly restricted to
+internal background routines where no ingress caller context exists.
+
+### Domain authority boundaries
+
+Business applications and domain endpoints evaluate caller authority strictly via
+capability-based RBAC (`permissions`) and tenant boundaries (`allowed_tenants`).
+
+Domain services and business APIs must never restrict access based on internal
+service topology or caller project provenance. Authenticated callers—whether users,
+service accounts, host platforms, or external connectors—are authorized solely by
+their verified permissions and tenant scope. Internal project binding is an
+infrastructure concern enforced exclusively at service mesh registration and
+knowledge graph isolation boundaries, never at domain application gates.
+
 ### Local operator ergonomics
 
 `contextunity local init` performs the one-time local bootstrap:
