@@ -8,6 +8,8 @@ task_repository: contextunity
 task_project: contextunity
 agents_guidance: AGENTS.md
 tasks_db: .forge/tasks.sqlite
+record_task_commits: false
+commit_tracking: milestone_only
 docs:
   - docs
   - "*.md"

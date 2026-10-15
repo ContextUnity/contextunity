@@ -4,7 +4,7 @@ title: SDK bootstrap and Django client
 doc_type: contract
 repository: contextunity
 project: contextunity
-status: active
+status: completed
 owners:
 - packages/core/src/contextunity/core/sdk/
 - packages/django/
@@ -93,6 +93,7 @@ subtasks:
   evidence: 'Real localhost grpc.aio production seam passed 20/20 with zero skips; SDK and Router owner regressions plus helper passed 47; Core contract/security runtime guards exited 0; architecture conformance passed 39. Final post-edit ordinary gate command UV_FROZEN=1 UV_CACHE_DIR=/tmp/contextunity-uv-cache python3 scripts/test_gate.py pre-push exited 0: 5042 passed across all 12 selected owner lanes, 22 marker deselections, zero skips. Brain ingestion extra was frozen-synced in this worktree with no dependency or lock edits. Final terminal archive da2f306e3bb403da.'
 status: completed
 receipt:
+  commit: 4958504761cbdfa9e546b00b2182b48b4c2655b4
   contract_revision: 1
   passed_at: 2026-10-14T21:48:55.402838440+00:00
   evidence:
@@ -301,7 +302,7 @@ subtasks:
     Environment and consumer verification: removing the root grid-view-spec editable path source lets the isolated worktree resolve PyPI grid-view-spec==2.1.1; uv sync --all-packages --locked passes. Full uv run --all-packages basedpyright reports 0 errors, 0 warnings, 0 notes. The focused Django/Core/in-process and stale-lock suite reports 48 passed; tests/test_test_gate.py plus scripts/test_gate_selection.py report 38 passed. Ruff over changed P-201 surfaces and git diff --check pass.
 status: completed
 receipt:
-  commit: 0710dbaab9c2bb8b94866fdebed66397231bcafa
+  commit: 38b96a4fd79c1043e7f4fb08eed2de8fe67c7faa
   contract_revision: 16
   passed_at: 2026-10-13T19:00:43.460058273+00:00
   evidence:
@@ -508,7 +509,7 @@ scope:
 - packages/core/src/contextunity/core/sdk/clients/router/async_client.py
 status: completed
 receipt:
-  commit: e3653d5da52aa35ddb7a3edc27affa49a0629794
+  commit: 487a1bf88a8bb9d5ac2af153cacd4a4680e3a2cc
   contract_revision: 7
   passed_at: 2026-10-14T04:53:45.483860+00:00
   evidence:
@@ -581,7 +582,7 @@ scope:
 - tests/integration/test_sdk_executor_election_process.py
 status: completed
 receipt:
-  commit: 99b33db07874118b587450012b195b04fa4628f5
+  commit: f9138f2dd78bb350f21936c29aa2125be202c205
   contract_revision: 7
   passed_at: 2026-10-14T05:55:30.288336951+00:00
   evidence:

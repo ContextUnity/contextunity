@@ -4,7 +4,7 @@ title: Router manifest domains and toolkit identity
 doc_type: contract
 repository: contextunity
 project: contextunity
-status: active
+status: completed
 owners:
 - packages/core/src/contextunity/core/manifest/
 invariants:
@@ -156,6 +156,7 @@ scope:
 - packages/core/tests/sdk/test_toolkit_identity_contract.py
 status: completed
 receipt:
+  commit: 25d45e4b4ae25a24c2bb0ae6bb94a2f9faba1638
   contract_revision: 3
   passed_at: 2026-10-14T07:26:20.730459019+00:00
   evidence:

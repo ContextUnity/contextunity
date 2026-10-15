@@ -4,7 +4,7 @@ title: Router classification contract
 doc_type: contract
 repository: contextunity
 project: contextunity
-status: active
+status: completed
 owners:
 - packages/core/src/contextunity/core/manifest/
 - packages/core/src/contextunity/core/sdk/
@@ -49,7 +49,7 @@ scope:
 - packages/core/tests/manifest/test_router_classification.py
 status: completed
 receipt:
-  commit: b6367a38eb31e0820eec8933cd94ee2158275b85
+  commit: 554d0585a07fa2d090a953f6ba2430a0d4f0b741
   contract_revision: 3
   passed_at: 2026-10-13T10:24:09.108103130+00:00
   evidence:
@@ -122,7 +122,7 @@ scope:
 - services/router/tests/models/test_jevai.py
 status: completed
 receipt:
-  commit: 2c203232d55e1c849cc38caba288912294de941f
+  commit: 365e3e55793373dc24fb9e004ae98f6bd186f12e
   contract_revision: 1
   passed_at: 2026-10-14T00:51:04.641096872+00:00
   evidence:
@@ -196,6 +196,7 @@ scope:
 - services/router/tests/models/test_base_classifier.py
 status: completed
 receipt:
+  commit: bdddf582664335e3a279ff6a9dfe4ca2d6389689
   contract_revision: 4
   passed_at: 2026-10-14T06:38:43.717923712+00:00
   evidence:
