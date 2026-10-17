@@ -60,4 +60,5 @@ BUILTIN_CLASSIFIERS: dict[str, str] = {
     "openai/decisions": (
         "contextunity.router.modules.models.classifier.openai.OpenAIDecisionClassifier"
     ),
+    "subq/classifier": "contextunity.router.modules.models.classifier.subq.SubQClassifier",
 }

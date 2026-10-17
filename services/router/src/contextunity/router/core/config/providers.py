@@ -92,6 +92,16 @@ class TypeSafeConfig(BaseModel):
     default_model: str = "jev-1.13.0"
 
 
+class SubQConfig(BaseModel):
+    """Credentials and defaults for the SubQ Decisions provider."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    api_key: str = Field(default="", repr=False)
+    base_url: str = "https://api.subq.ai/v1"
+    default_model: str = "subq-snap-preview"
+
+
 class SerperConfig(BaseModel):
     """Serper API configuration (Google Search)."""
 

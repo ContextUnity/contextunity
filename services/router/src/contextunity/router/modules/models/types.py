@@ -206,6 +206,8 @@ class UsageStats(BaseModel):
         # Mercury 2
         "mercury-2": (0.25, 0.75),
         "jev-1.13.0": (0.042, 0.0),
+        # SubQ Snap Decisions API charges $0.05 per 1M input tokens; output is free.
+        "subq-snap-preview": (0.05, 0.0),
         # TypeSafe pricing and model alias: https://typesafe.ai/ and
         # https://api.typesafe.ai/redoc (verified 2026-10-13).
         "typesafe/jev-latest": (0.042, 0.0),

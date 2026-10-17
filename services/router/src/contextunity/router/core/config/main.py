@@ -37,6 +37,7 @@ from .providers import (
     PostgresConfig,
     RunPodConfig,
     SerperConfig,
+    SubQConfig,
     TypeSafeConfig,
     VertexConfig,
 )
@@ -172,6 +173,7 @@ class RouterConfig(ServiceConfig):
 
     perplexity: PerplexityConfig = Field(default_factory=PerplexityConfig)
     serper: SerperConfig = Field(default_factory=SerperConfig)
+    subq: SubQConfig = Field(default_factory=SubQConfig)
 
     @model_validator(mode="after")
     def validate_auto_extract_coordination(self) -> "RouterConfig":
@@ -351,6 +353,9 @@ def load_config(config_path: str | None = None) -> RouterConfig:
         "OPENAI_REASONING_EFFORT": "openai.reasoning_effort",
         "ANTHROPIC_API_KEY": "anthropic.api_key",
         "TYPESAFE_API_KEY": "typesafe.api_key",
+        "SUBQ_API_KEY": "subq.api_key",
+        "CU_ROUTER_SUBQ_API_KEY": "subq.api_key",
+        "SUBQ_BASE_URL": "subq.base_url",
         "PERPLEXITY_API_KEY": "perplexity.api_key",
         "SERPER_API_KEY": "serper.api_key",
         "OPENROUTER_API_KEY": "openrouter.api_key",

@@ -205,7 +205,10 @@ class ModelRegistry:
         """Instantiate a native classifier with Router-resolved credentials."""
         cfg = config or get_core_config()
         normalized_key = key.strip()
-        credential_provider = "typesafe" if normalized_key == "jev/classifier" else None
+        credential_provider = {
+            "jev/classifier": "typesafe",
+            "subq/classifier": "subq",
+        }.get(normalized_key)
         cfg, provider_kwargs = self._provider_constructor_args(
             normalized_key,
             config=cfg,
@@ -215,6 +218,8 @@ class ModelRegistry:
         provider_kwargs.pop("model_name", None)
         if normalized_key == "jev/classifier":
             provider_kwargs["model_name"] = cfg.typesafe.default_model
+        elif normalized_key == "subq/classifier":
+            provider_kwargs["model_name"] = cfg.subq.default_model
         cls = self._classifiers.get(normalized_key)
         if not _is_classifier_provider_ctor(cls):
             raise RouterRegistryError(
