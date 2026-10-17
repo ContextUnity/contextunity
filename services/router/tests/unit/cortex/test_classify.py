@@ -18,7 +18,7 @@ from contextunity.core.types import JsonDict, is_json_dict
 from pydantic import ValidationError
 
 from contextunity.router.core import RouterConfig
-from contextunity.router.core.config.providers import OpenAIConfig, TypeSafeConfig
+from contextunity.router.core.config.providers import OpenAIConfig, SubQConfig, TypeSafeConfig
 from contextunity.router.cortex.compiler.node_executors.platform import make_platform_node
 from contextunity.router.cortex.compiler.platform_registry import PlatformToolRegistry
 from contextunity.router.cortex.compiler.platform_tools import classify
@@ -144,6 +144,10 @@ def test_classify_config_requires_bounded_inline_instructions_and_rejects_profil
     assert valid.instructions == "Choose the matching option."
     assert valid.input_key == "classification_request"
     assert valid.output_key == "classification_result"
+    capacity_config = ClassifyConfig.model_validate(
+        {"instructions": "Choose the matching option.", "max_choice_criteria": 255}
+    )
+    assert capacity_config.max_choice_criteria == 255
 
     for invalid in (
         {},
@@ -151,6 +155,8 @@ def test_classify_config_requires_bounded_inline_instructions_and_rejects_profil
         {"instructions": "  \t\n"},
         {"instructions": "x" * 2049},
         {"instructions": "Choose an option.", "profile_id": "commerce_matcher"},
+        {"instructions": "Choose an option.", "max_choice_criteria": 0},
+        {"instructions": "Choose an option.", "max_choice_criteria": True},
     ):
         with pytest.raises(ValidationError):
             ClassifyConfig.model_validate(invalid)
@@ -234,6 +240,38 @@ async def test_compiled_classify_rejects_invalid_config_before_provider_io(
 
     with pytest.raises(ConfigurationError, match="tool config is invalid"):
         node = make_platform_node(node_spec, ProjectManifest())
+        await node(_state(_request()), {})
+
+    assert provider_http_calls == []
+    assert openai_client.completions.calls == []
+
+
+@pytest.mark.anyio
+async def test_configured_choice_capacity_rejects_unsupported_model_as_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider_http_calls: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        provider_http_calls.append(request)
+        return httpx.Response(503)
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    openai_client = _mock_openai_chat(monkeypatch)
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    config = registry.validate_config(
+        "classify",
+        {
+            "instructions": "Choose the matching option.",
+            "model": "future-provider/model-v1",
+            "max_choice_criteria": 3,
+        },
+    )
+    assert isinstance(config, ClassifyConfig)
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    with pytest.raises(ConfigurationError, match="supported only by the SubQ classifier"):
         await node(_state(_request()), {})
 
     assert provider_http_calls == []
@@ -902,3 +940,157 @@ async def test_selected_id_is_revalidated_against_original_request(
 
     with pytest.raises(PlatformServiceError, match="escaped the submitted option space"):
         await registry.get("classify").executor(_state(_request()), config)
+
+
+@pytest.mark.anyio
+async def test_compiled_classify_enforces_tool_choice_capacity_before_subq_http(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider_requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        provider_requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "model": "subq-snap-preview",
+                "answers": {
+                    "classification": {
+                        "type": "choice",
+                        "choice": "sku-2",
+                        "probabilities": {
+                            "sku-1": 0.1,
+                            "sku-2": 0.88,
+                            "__no_match__": 0.02,
+                        },
+                        "confidence": 0.88,
+                    }
+                },
+                "usage": {"input_tokens": 50, "output_tokens": 0},
+            },
+        )
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    monkeypatch.setattr(
+        classify,
+        "get_core_config",
+        lambda: RouterConfig(subq=SubQConfig(api_key="test-subq-capacity-key")),
+    )
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    validated = registry.validate_config(
+        "classify",
+        {
+            "instructions": "Choose one of the submitted options.",
+            "model": "subq/classifier",
+            "max_choice_criteria": 3,
+        },
+    )
+    assert isinstance(validated, ClassifyConfig)
+    node = _compiled_classify_node(registry, validated, monkeypatch)
+
+    accepted_request = _request()
+    accepted_result = await node(_state(accepted_request), {})
+    accepted_decision = accepted_result["classification_result"]
+    assert is_json_dict(accepted_decision)
+    assert accepted_decision["status"] == "selected"
+    assert len(provider_requests) == 1
+    accepted_payload: object = json.loads(provider_requests[0].content)
+    assert is_json_dict(accepted_payload)
+    questions = accepted_payload.get("questions")
+    assert is_json_dict(questions)
+    classification = questions.get("classification")
+    assert is_json_dict(classification)
+    criteria = classification.get("criteria")
+    assert is_json_dict(criteria)
+    assert set(criteria) == {"sku-1", "sku-2", "__no_match__"}
+
+    overflow_request = ClassificationRequest.model_validate(
+        {
+            "subject": accepted_request.subject,
+            "options": [
+                {"option_id": "sku-1", "description": "First authorized item"},
+                {"option_id": "sku-2", "description": "Second authorized item"},
+                {"option_id": "sku-3", "description": "Third authorized item"},
+            ],
+        }
+    )
+    with pytest.raises(ConfigurationError):
+        await node(_state(overflow_request), {})
+
+    assert len(provider_requests) == 1
+
+
+@pytest.mark.anyio
+async def test_compiled_classify_submits_all_254_options_at_subq_api_capacity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider_requests: list[httpx.Request] = []
+    option_ids = [f"sku-{index}" for index in range(254)]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        provider_requests.append(request)
+        probabilities = {option_id: 0.0 for option_id in option_ids}
+        probabilities[option_ids[0]] = 0.99
+        probabilities["__no_match__"] = 0.01
+        return httpx.Response(
+            200,
+            request=request,
+            json={
+                "model": "subq-snap-preview",
+                "answers": {
+                    "classification": {
+                        "type": "choice",
+                        "choice": option_ids[0],
+                        "probabilities": probabilities,
+                        "confidence": 0.99,
+                    }
+                },
+                "usage": {"input_tokens": 50, "output_tokens": 0},
+            },
+        )
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    monkeypatch.setattr(
+        classify,
+        "get_core_config",
+        lambda: RouterConfig(subq=SubQConfig(api_key="test-subq-capacity-key")),
+    )
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    config = registry.validate_config(
+        "classify",
+        {
+            "instructions": "Choose one of the submitted options.",
+            "model": "subq/classifier",
+            "max_choice_criteria": 255,
+        },
+    )
+    assert isinstance(config, ClassifyConfig)
+    node = _compiled_classify_node(registry, config, monkeypatch)
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "supplier offer",
+            "options": [
+                {"option_id": option_id, "description": f"Catalogue item {index}"}
+                for index, option_id in enumerate(option_ids)
+            ],
+        }
+    )
+
+    result = await node(_state(request), {})
+
+    decision = result["classification_result"]
+    assert is_json_dict(decision)
+    assert decision["selected_option_id"] == option_ids[0]
+    assert len(provider_requests) == 1
+    payload: object = json.loads(provider_requests[0].content)
+    assert is_json_dict(payload)
+    questions = payload.get("questions")
+    assert is_json_dict(questions)
+    classification = questions.get("classification")
+    assert is_json_dict(classification)
+    criteria = classification.get("criteria")
+    assert is_json_dict(criteria)
+    assert set(criteria) == {*option_ids, "__no_match__"}
+    assert len(criteria) == 255

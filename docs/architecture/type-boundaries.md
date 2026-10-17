@@ -63,7 +63,11 @@ from contextunity.core.narrowing import as_str, as_json_dict, object_attr
 `validate_classification_result`). Services and extensions import these
 contracts through `contextunity.core.sdk.types`. `ClassificationRequest` keeps
 the candidate list provider-neutral. The selected classifier adapter owns its
-API-specific option limits and failure mapping.
+API-specific option limits and failure mapping. The Router classify tool may
+declare `tool_config.max_choice_criteria` for one node invocation; Router passes
+that value to the selected API adapter, which validates it against the API's
+supported capacity and counts any reserved choices. This setting does not add a
+candidate-count limit to the shared Core request contract.
 
 Services and extensions **must not redefine** these aliases:
 

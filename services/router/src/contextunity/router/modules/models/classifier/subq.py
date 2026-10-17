@@ -32,6 +32,7 @@ from ..types import (
 
 MAX_REQUEST_BYTES = 13 * 1_048_576
 MAX_RESPONSE_BYTES = 65_536
+SUBQ_MAX_CHOICE_CRITERIA = 255
 _NO_MATCH_OPTION = "__no_match__"
 _QUESTION_ID = "classification"
 _REDACTED_AUTHORIZATION = "Bearer [REDACTED:Bearer token]"
@@ -56,8 +57,9 @@ class SubQClassifier(BaseClassifier):
         model_name: str | None = None,
         *,
         api_key: str | None = None,
+        max_choice_criteria: int | None = None,
     ) -> None:
-        """Resolve the SubQ model, HTTPS endpoint, and Router-owned API key."""
+        """Resolve the SubQ API settings and the per-invocation choice capacity."""
         selected_model = (model_name or config.subq.default_model).strip()
         if not selected_model:
             raise ConfigurationError("SubQ model name is empty", provider="subq")
@@ -80,9 +82,23 @@ class SubQClassifier(BaseClassifier):
                 "SubQ base URL must be an HTTPS URL without credentials, query, or fragment",
                 provider="subq",
             )
+        if max_choice_criteria is None:
+            resolved_max_choice_criteria = SUBQ_MAX_CHOICE_CRITERIA
+        elif (
+            isinstance(max_choice_criteria, bool)
+            or max_choice_criteria < 1
+            or max_choice_criteria > SUBQ_MAX_CHOICE_CRITERIA
+        ):
+            raise ConfigurationError(
+                f"SubQ max_choice_criteria must be between 1 and {SUBQ_MAX_CHOICE_CRITERIA}",
+                provider="subq",
+            )
+        else:
+            resolved_max_choice_criteria = max_choice_criteria
         super().__init__(provider="subq", model_name=selected_model)
         self._api_key = api_key if api_key is not None else config.subq.api_key
         self._endpoint = f"{base_url.rstrip('/')}/systemone"
+        self._max_choice_criteria = resolved_max_choice_criteria
 
     @property
     def budget_model_key(self) -> str:
@@ -97,6 +113,14 @@ class SubQClassifier(BaseClassifier):
     @override
     async def _classify_with_usage(self, request: ClassificationRequest) -> ClassifierResponse:
         """Call SubQ and preserve token counts for Router accounting."""
+        criteria_count = len(request.options) + 1
+        if criteria_count > self._max_choice_criteria:
+            raise ConfigurationError(
+                "SubQ classification request exceeds max_choice_criteria including __no_match__",
+                provider="subq",
+                criteria_count=criteria_count,
+                max_choice_criteria=self._max_choice_criteria,
+            )
         if not self._api_key:
             raise ModelError(
                 "SubQ credentials unavailable",

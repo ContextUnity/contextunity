@@ -299,6 +299,70 @@ async def test_missing_credentials_fail_before_http_request(
     assert requests == []
 
 
+@pytest.mark.anyio
+async def test_choice_capacity_counts_reserved_no_match_and_rejects_before_http(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests = _install_transport(
+        monkeypatch,
+        lambda request: httpx.Response(200, request=request, json=_response()),
+    )
+    classifier = ModelRegistry().create_classifier(
+        "subq/classifier",
+        config=RouterConfig(subq=SubQConfig(api_key="test-subq-key")),
+        max_choice_criteria=2,
+    )
+
+    with pytest.raises(ConfigurationError, match="including __no_match__"):
+        await classifier.classify(_request())
+
+    assert requests == []
+
+
+def test_choice_capacity_cannot_exceed_subq_api_configuration() -> None:
+    with pytest.raises(ConfigurationError, match="between 1 and 255"):
+        ModelRegistry().create_classifier(
+            "subq/classifier",
+            config=RouterConfig(subq=SubQConfig(api_key="test-subq-key")),
+            max_choice_criteria=256,
+        )
+
+
+@pytest.mark.anyio
+async def test_subq_accepts_254_product_options_with_reserved_choice_at_api_capacity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    option_ids = [f"sku-{index}" for index in range(254)]
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "supplier offer",
+            "options": [
+                {"option_id": option_id, "description": f"Catalogue item {index}"}
+                for index, option_id in enumerate(option_ids)
+            ],
+        }
+    )
+    probabilities = {option_id: 0.0 for option_id in option_ids}
+    probabilities[option_ids[0]] = 0.99
+    probabilities["__no_match__"] = 0.01
+    response = _response(choice=option_ids[0], probabilities=probabilities)
+    requests = _install_transport(
+        monkeypatch,
+        lambda http_request: httpx.Response(200, request=http_request, json=response),
+    )
+    classifier = ModelRegistry().create_classifier(
+        "subq/classifier",
+        config=RouterConfig(subq=SubQConfig(api_key="test-subq-key")),
+        max_choice_criteria=255,
+    )
+
+    result = await classifier.classify(request)
+
+    assert result.status == "selected"
+    assert result.selected_option_id == option_ids[0]
+    assert len(requests) == 1
+
+
 @pytest.mark.parametrize("env_name", ["SUBQ_API_KEY", "CU_ROUTER_SUBQ_API_KEY"])
 def test_subq_credentials_load_from_supported_environment_names(
     monkeypatch: pytest.MonkeyPatch,

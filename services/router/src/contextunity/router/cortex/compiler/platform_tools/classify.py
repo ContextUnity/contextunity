@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar, Literal
 
-from contextunity.core.exceptions import PlatformServiceError
+from contextunity.core.exceptions import ConfigurationError, PlatformServiceError
 from contextunity.core.manifest.router import RetryPolicy
 from contextunity.core.model_reference import validate_model_reference
 from contextunity.core.sdk.types import (
@@ -50,6 +50,7 @@ class ClassifyConfig(BaseModel, frozen=True):
     model: str | None = None
     input_key: str = Field(default="classification_request", pattern=r"^[a-z][a-z0-9_]{0,63}$")
     output_key: str = Field(default="classification_result", pattern=r"^[a-z][a-z0-9_]{0,63}$")
+    max_choice_criteria: int | None = Field(default=None, ge=1, strict=True)
 
     @field_validator("instructions")
     @classmethod
@@ -112,6 +113,7 @@ async def _execute_classify(
                 request,
                 state,
                 model_override=config.model,
+                max_choice_criteria=config.max_choice_criteria,
             )
         except ModelBudgetExceededError:
             raise
@@ -141,6 +143,7 @@ async def _invoke_classification(
     state: PlatformState,
     *,
     model_override: str | None = None,
+    max_choice_criteria: int | None = None,
 ) -> ClassificationResult:
     tenant_id, _token = resolve_tenant_and_token(state, binding="classify")
     router_config = get_core_config()
@@ -149,10 +152,18 @@ async def _invoke_classification(
         if model_override is not None
         else router_config.models.default_llm
     )
+    if max_choice_criteria is not None and model_key != "subq/classifier":
+        raise ConfigurationError(
+            "classify max_choice_criteria is supported only by the SubQ classifier",
+            provider=model_key.partition("/")[0],
+        )
+    provider_options: dict[str, object] = {"tenant_id": tenant_id}
+    if max_choice_criteria is not None:
+        provider_options["max_choice_criteria"] = max_choice_criteria
     candidates = model_registry.create_classification_candidates(
         model_key,
         config=router_config,
-        tenant_id=tenant_id,
+        **provider_options,
     )
     from contextunity.router.modules.models.runtime_gateway import (
         create_runtime_model_invocation_gateway,
