@@ -6,7 +6,6 @@ import pytest
 from contextunity.core.sdk import models
 from contextunity.core.sdk.types import (
     CLASSIFICATION_MAX_DESCRIPTION_CHARS,
-    CLASSIFICATION_MAX_OPTIONS,
     CLASSIFICATION_MAX_SUBJECT_CHARS,
     ClassificationOption,
     ClassificationRequest,
@@ -24,7 +23,6 @@ def test_classification_models_are_owned_by_sdk_and_reexported_without_wrappers(
     assert ClassificationResult is models.ClassificationResult
     assert validate_classification_result is models.validate_classification_result
     assert ClassificationRequest.__module__ == "contextunity.core.sdk.models"
-    assert CLASSIFICATION_MAX_OPTIONS == models.CLASSIFICATION_MAX_OPTIONS
     assert CLASSIFICATION_MAX_SUBJECT_CHARS == models.CLASSIFICATION_MAX_SUBJECT_CHARS
     assert CLASSIFICATION_MAX_DESCRIPTION_CHARS == models.CLASSIFICATION_MAX_DESCRIPTION_CHARS
 
@@ -39,12 +37,13 @@ def _request() -> ClassificationRequest:
     )
 
 
-def test_classification_request_is_bounded_and_has_unique_stable_options() -> None:
-    with pytest.raises(ValidationError):
-        ClassificationRequest(
-            subject="offer",
-            options=[ClassificationOption(option_id="sku-1", description="One")] * 11,
-        )
+def test_classification_request_accepts_more_options_than_one_provider_api() -> None:
+    options = [ClassificationOption(option_id=f"sku-{index}", description=f"Candidate {index}") for index in range(300)]
+
+    request = ClassificationRequest(subject="supplier offer", options=options)
+
+    assert len(request.options) == len(options)
+    assert [option.option_id for option in request.options] == [option.option_id for option in options]
 
 
 def test_classification_instructions_are_optional_and_bounded_independently_from_context() -> None:

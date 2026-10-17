@@ -60,8 +60,10 @@ from contextunity.core.narrowing import as_str, as_json_dict, object_attr
 
 `contextunity.core.sdk.models` owns the shared classification Pydantic models
 (`ClassificationOption`, `ClassificationRequest`, `ClassificationResult`, and
-`validate_classification_result`) and classification limits. Services and
-extensions import these contracts through `contextunity.core.sdk.types`.
+`validate_classification_result`). Services and extensions import these
+contracts through `contextunity.core.sdk.types`. `ClassificationRequest` keeps
+the candidate list provider-neutral. The selected classifier adapter owns its
+API-specific option limits and failure mapping.
 
 Services and extensions **must not redefine** these aliases:
 

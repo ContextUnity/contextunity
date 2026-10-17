@@ -10,7 +10,6 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-CLASSIFICATION_MAX_OPTIONS = 10
 CLASSIFICATION_MAX_SUBJECT_CHARS = 2048
 CLASSIFICATION_MAX_DESCRIPTION_CHARS = 512
 _CLASSIFICATION_MAX_CONTEXT_CHARS = 2048
@@ -79,7 +78,7 @@ class ClassificationRequest(BaseModel):
     subject: str = Field(min_length=1, max_length=CLASSIFICATION_MAX_SUBJECT_CHARS)
     context: str | None = Field(default=None, max_length=_CLASSIFICATION_MAX_CONTEXT_CHARS)
     instructions: str | None = Field(default=None, max_length=_CLASSIFICATION_MAX_CONTEXT_CHARS)
-    options: list[ClassificationOption] = Field(min_length=0, max_length=CLASSIFICATION_MAX_OPTIONS)
+    options: list[ClassificationOption] = Field(min_length=0)
     threshold: float | None = Field(default=None, ge=0.0, le=1.0, allow_inf_nan=False)
 
     @field_validator("subject")
@@ -156,7 +155,6 @@ def validate_classification_result(
 
 
 __all__ = [
-    "CLASSIFICATION_MAX_OPTIONS",
     "CLASSIFICATION_MAX_SUBJECT_CHARS",
     "CLASSIFICATION_MAX_DESCRIPTION_CHARS",
     "ClassificationOption",

@@ -23,7 +23,6 @@ from contextunity.core.control import ControlAction, ControlReason
 from contextunity.core.manifest.models import WorkerBindingsBundle
 from contextunity.core.sdk.models import (
     CLASSIFICATION_MAX_DESCRIPTION_CHARS,
-    CLASSIFICATION_MAX_OPTIONS,
     CLASSIFICATION_MAX_SUBJECT_CHARS,
     ClassificationOption,
     ClassificationRequest,
@@ -545,7 +544,6 @@ GrpcMetadata: TypeAlias = tuple[GrpcMetadataEntry, ...]
 
 
 __all__ = [
-    "CLASSIFICATION_MAX_OPTIONS",
     "CLASSIFICATION_MAX_SUBJECT_CHARS",
     "CLASSIFICATION_MAX_DESCRIPTION_CHARS",
     "ClassificationOption",
