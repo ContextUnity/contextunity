@@ -284,7 +284,59 @@ scope:
 - services/router/src/contextunity/router/modules/models/base.py
 - services/router/tests/models/test_base_classifier.py
 - services/router/tests/models/test_providers.py
-status: ready
+status: completed
+receipt:
+  contract_revision: 2
+  passed_at: 2026-10-18T15:49:04.444567173+00:00
+  evidence:
+    command_proof:
+      command: uv run --all-packages pytest services/router/tests/models/test_base_classifier.py services/router/tests/models/test_providers.py services/router/tests/models/test_invocation_gateway.py services/router/tests/models/test_invocation_fallback_gateway.py -q --tb=line
+      exit_code: 0
+      tests_passed: 80
+      tests_failed: 0
+  review:
+    review_proof:
+      decision: pass
+      contours:
+        paths:
+          applicable: true
+          evidence: Independent audit confirms candidate ade63fe changes only the admitted test_base_classifier.py beyond the prior candidate; all four admitted worktree files match the snapshot. Scoped diff check is clean.
+        claims:
+          applicable: true
+          evidence: The stream regression now sizes budget through public AgenticGuidancePolicy.resolve/apply; it matches gateway _apply_guidance at invocation_gateway.py:704-717, with empty metadata/provider_config in this request. The preflight cost formula and model key match production source. The actual stream remains the reservation/reuse consumer.
+        concurrency:
+          applicable: true
+          evidence: The unchanged concurrent classifier seam at test_base_classifier.py:727-785 proves atomic admission. Independent audit confirms all four preflight callers release reservations on terminal paths; streaming test retains success, ErrorEvent, provider error, cancellation, and early-close cases.
+        project_isolation:
+          applicable: true
+          evidence: Recorder-keyed reservation state remains protected by the global lock at invocation_gateway.py:106-162; candidate introduces no path/workspace/config changes. No dedicated two-recorder test exists; keying is unchanged and verified in source.
+        administration:
+          applicable: false
+          evidence: No profile, migration, receipt, or Git policy surface changed; Forge delivery hooks govern the receipt and commit.
+  decision: pass
+  rollup:
+    verified_invariants:
+    - 'INV-NATIVE-CLASSIFIER-ARCHITECTURE: SubQ Snap is implemented as a native BaseClassifier (ModelType.CLASSIFIER) in services/router/src/contextunity/router/modules/models/classifier/subq.py following the proven JevClassifier / OpenAIDecisionClassifier architecture. Registered in BUILTIN_CLASSIFIERS under key subq/classifier.'
+    - 'INV-ROUTER-CONFIG-CREDENTIALS: SubQ credentials and settings are defined in RouterConfig.subq via SubQConfig (api_key, base_url, default_model) in services/router/src/contextunity/router/core/config/providers.py and wired to SUBQ_API_KEY / CU_ROUTER_SUBQ_API_KEY in main.py.'
+    - 'INV-BOUNDED-DECISIONS-TRANSPORT: SubQClassifier._post() sends bounded HTTPS POST to https://api.subq.ai/v1/systemone with Bearer token authentication, timeout, byte limits, and redacted credentials in traces, returning structured ClassifierResponse with token usage ($0.05/1M input tokens).'
+    - 'INV-TOOL-API-CAPACITY: The classify invocation declares max_choice_criteria in tool settings and Router forwards it to the selected classifier API invocation configuration. The API adapter raises ConfigurationError before HTTP when serialized criteria exceed that setting, counting reserved API choices such as __no_match__. Capacity is not imposed by Core, Commerce, or provider-global defaults.'
+    - 'INV-UNIFIED-MODEL-POOL-ENGINE: ModelPoolExecutor executes candidate models across all modalities (LLM, Classifier, Embedding) via declared strategies (fallback, first_win, parallel).'
+    - 'INV-FALLBACK-STRATEGY: strategy fallback performs sequential retry across candidates on retryable errors (429, 5xx, timeout, quota). Non-retryable errors fail immediately without retry. Returns a single result.'
+    - 'INV-FIRST-WIN-STRATEGY: strategy first_win races all candidates concurrently (asyncio.wait FIRST_COMPLETED), returns the first valid response, and cancels all remaining tasks. Returns a single result.'
+    - 'INV-PARALLEL-STRATEGY: strategy parallel invokes all candidates concurrently (asyncio.gather), returning a map of all model results ({model_name: result}) for consensus, voting, and auditing.'
+    - 'INV-PER-CANDIDATE-CREDENTIALS: Each candidate in a pool uses its declared secret_ref and settings (e.g. max_choice_criteria), isolating credentials across providers.'
+    - 'INV-TOOL-POOL-DISPATCH: platform:classify dispatches through ModelPoolExecutor with model scoping, enforcing fail-closed boundaries against unconfigured models.'
+    - 'INV-DYNAMIC-INSTRUCTIONS: platform:classify accepts dynamic caller instructions override, falling back to manifest tool defaults when omitted.'
+    - 'INV-PURGE-LEGACY-FALLBACK-ARTIFACTS: Retired LLM-only FallbackModel and broken StructuredOutputLLMClassifier in favor of the unified ModelPoolExecutor.'
+    architectural_notes: []
+    review_summary:
+      decision: pass
+      contours:
+        administration: not_applicable
+        claims: accepted
+        concurrency: accepted
+        paths: accepted
+        project_isolation: accepted
 ```
 
 #### Contract and Acceptance Criteria

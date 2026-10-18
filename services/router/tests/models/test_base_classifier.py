@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 from collections.abc import AsyncIterator
-from typing import ClassVar
+from typing import ClassVar, Protocol, runtime_checkable
 from uuid import uuid4
 
 import pytest
@@ -23,15 +24,18 @@ from contextunity.router.modules.models.agentic_guidance import (
 from contextunity.router.modules.models.base import BaseClassifier, BaseLLM
 from contextunity.router.modules.models.classifier.fallback import StructuredOutputLLMClassifier
 from contextunity.router.modules.models.invocation_gateway import (
+    CompositeModelInvocationObserver,
     InvocationAttempt,
     ModelInvocationContext,
     ModelInvocationGateway,
     ModelInvocationObserver,
     RunRecorderModelInvocationObserver,
     SafeModelTelemetryRecord,
+    ToolBoundModelAdapter,
 )
 from contextunity.router.modules.models.types import (
     ClassifierResponse,
+    ErrorEvent,
     FinalTextEvent,
     ModelBudgetExceededError,
     ModelCapability,
@@ -43,6 +47,10 @@ from contextunity.router.modules.models.types import (
     ModelResponseFormatError,
     ModelStreamEvent,
     ModelType,
+    ProviderInfo,
+    TextDeltaEvent,
+    TextPart,
+    UsageEvent,
     UsageStats,
 )
 from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
@@ -55,6 +63,15 @@ from contextunity.router.service.mixins.execution.runtime_evidence_setup import 
 )
 
 pytestmark = pytest.mark.unit
+
+
+@runtime_checkable
+class _ClosableModelEventStream(AsyncIterator[ModelStreamEvent], Protocol):
+    """Model event iterator that exposes consumer-side closure."""
+
+    async def aclose(self) -> None:
+        """Close the stream and run its terminal cleanup."""
+        ...
 
 
 def _request(**overrides: object) -> ClassificationRequest:
@@ -183,6 +200,143 @@ def _gateway(observer: ModelInvocationObserver | None = None) -> ModelInvocation
         AgenticGuidancePolicy(default_agentic_guidance_release()),
         observer,
     )
+
+
+class BudgetReservationStreamLLM(BaseLLM):
+    """Exercise stream terminal paths through the active graph budget gate."""
+
+    def __init__(self, first_mode: str) -> None:
+        super().__init__(provider="openai", model_name="gpt-6-luna")
+        self.first_mode = first_mode
+        self.calls = 0
+        self.provider_started = asyncio.Event()
+
+    async def _generate(self, request: ModelRequest) -> ModelResponse:
+        _ = request
+        return ModelResponse(text="unused", raw_provider=self.provider_info)
+
+    def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
+        _ = request
+
+        async def events() -> AsyncIterator[ModelStreamEvent]:
+            self.calls += 1
+            if self.calls == 1:
+                if self.first_mode == "provider_error":
+                    raise ModelError("provider unavailable", provider_info=self.provider_info)
+                if self.first_mode == "error_event":
+                    yield ErrorEvent(error="provider unavailable", provider_info=self.provider_info)
+                    return
+                if self.first_mode == "cancel":
+                    self.provider_started.set()
+                    await asyncio.Event().wait()
+                if self.first_mode == "early_close":
+                    self.provider_started.set()
+                    yield TextDeltaEvent(delta="stream started")
+                    await asyncio.Event().wait()
+            yield FinalTextEvent(text="stream completed")
+            yield UsageEvent(
+                usage=UsageStats(
+                    input_tokens=0,
+                    output_tokens=0,
+                    total_tokens=0,
+                    total_cost=0.0,
+                )
+            )
+
+        return events()
+
+
+class BudgetReservationToolBoundAdapter(ToolBoundModelAdapter):
+    """Exercise tool-bound budget reservations with selectable provider outcomes."""
+
+    def __init__(self, first_mode: str) -> None:
+        self.first_mode = first_mode
+        self.calls = 0
+        self.provider_started = asyncio.Event()
+
+    @property
+    def model_key(self) -> str:
+        return "openai/gpt-6-luna"
+
+    @property
+    def provider_info(self) -> ProviderInfo:
+        return ProviderInfo(
+            provider="openai",
+            model_name="gpt-6-luna",
+            model_key=self.model_key,
+        )
+
+    def input_texts(self) -> tuple[str, ...]:
+        return ("tool-bound budget input",)
+
+    def input_policy_keys(self) -> tuple[str, ...]:
+        return ()
+
+    def capture_request(self, *, guidance: str | None) -> ModelRequest:
+        return ModelRequest(
+            parts=[
+                TextPart(role="system", text=guidance or ""),
+                TextPart(text="tool-bound budget input"),
+            ],
+            max_output_tokens=1,
+        )
+
+    async def invoke_model_response(self, *, guidance: str | None) -> ModelResponse:
+        assert guidance is not None
+        self.calls += 1
+        if self.calls == 1 and self.first_mode == "provider_error":
+            raise ModelError("provider unavailable", provider_info=self.provider_info)
+        if self.calls == 1 and self.first_mode == "cancel":
+            self.provider_started.set()
+            await asyncio.Event().wait()
+        return ModelResponse(
+            text="tool-bound response",
+            usage=UsageStats(
+                input_tokens=0,
+                output_tokens=0,
+                total_tokens=0,
+                total_cost=0.0,
+            ),
+            raw_provider=self.provider_info,
+        )
+
+
+class FailOnceRequiredInvocationObserver(ModelInvocationObserver):
+    """Fail one success callback while advertising fail-closed delivery."""
+
+    def __init__(self) -> None:
+        self.fail_next_success = True
+
+    @property
+    def fail_closed(self) -> bool:
+        return True
+
+    async def on_started(self, attempt: InvocationAttempt, request: ModelRequest) -> None:
+        _ = attempt, request
+
+    async def on_succeeded(
+        self,
+        record: SafeModelTelemetryRecord,
+        response: ModelResponse,
+    ) -> None:
+        _ = record, response
+        if self.fail_next_success:
+            self.fail_next_success = False
+            raise RuntimeError("required success observer unavailable")
+
+    async def on_failed(self, record: SafeModelTelemetryRecord) -> None:
+        _ = record
+
+
+def _reservation_cost_micros(request: ModelRequest, model_key: str) -> int:
+    """Return the exact minimum cost preflight reserves for a bounded text request."""
+    input_text = request.to_text_prompt(include_system=True)
+    estimated_usage = UsageStats(
+        input_tokens=max(1, len(input_text.encode("utf-8")) + 32),
+        output_tokens=request.max_output_tokens or 1,
+    ).estimate_cost(model_key)
+    assert estimated_usage.total_cost is not None
+    return max(1, math.ceil(estimated_usage.total_cost * 1_000_000))
 
 
 def _setup_active_censor(
@@ -565,6 +719,320 @@ async def test_successful_native_usage_debits_active_budget_and_gates_the_next_c
         assert after_denial.input_tokens == after_success.input_tokens
         assert after_denial.output_tokens == after_success.output_tokens
         assert after_denial.cost_micros == after_success.cost_micros
+    finally:
+        reset_runtime_evidence(setup)
+
+
+@pytest.mark.anyio
+async def test_gateway_atomically_reserves_budget_before_concurrent_classifier_io(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.router.modules.models.classifier.jev import JevClassifier
+
+    request = _request()
+    estimated_input_tokens = max(1, len(request.model_dump_json().encode("utf-8")) + 32)
+    cost_limit_micros = math.ceil(estimated_input_tokens * 0.042)
+    setup = _setup_active_censor(monkeypatch, max_cost_micros=cost_limit_micros)
+    try:
+        recorder = get_active_run_recorder()
+        assert recorder is not None
+        classifier = JevClassifier(
+            RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
+            model_name="jev-1.13.0",
+        )
+        provider_calls = 0
+        provider_started = asyncio.Event()
+        release_provider = asyncio.Event()
+
+        async def post(_body: bytes) -> bytes:
+            nonlocal provider_calls
+            provider_calls += 1
+            provider_started.set()
+            await release_provider.wait()
+            return (
+                '{"model":"jev-1.13.0","answers":{"classification":'
+                '{"type":"choice","choice":"sku-2","probabilities":'
+                '{"sku-1":0.1,"sku-2":0.88,"__no_match__":0.02},"confidence":0.84}},'
+                f'"usage":{{"input_tokens":{estimated_input_tokens},"output_tokens":0}}}}'
+            ).encode("utf-8")
+
+        monkeypatch.setattr(classifier, "_post", post)
+        gateway = ModelInvocationGateway(
+            AgenticGuidancePolicy(default_agentic_guidance_release()),
+            RunRecorderModelInvocationObserver(recorder),
+        )
+
+        async def invoke() -> ClassificationResult:
+            return await gateway.classify(
+                request,
+                [classifier],
+                retry_policy=RetryPolicy(max_attempts=1),
+            )
+
+        calls = [asyncio.create_task(invoke()), asyncio.create_task(invoke())]
+        await asyncio.wait_for(provider_started.wait(), timeout=1)
+        await asyncio.sleep(0.01)
+        release_provider.set()
+        outcomes = await asyncio.gather(*calls, return_exceptions=True)
+
+        assert provider_calls == 1
+        assert sum(isinstance(outcome, ClassificationResult) for outcome in outcomes) == 1
+        assert sum(isinstance(outcome, ModelBudgetExceededError) for outcome in outcomes) == 1
+        snapshot = recorder.control_snapshot()
+        assert snapshot.model_attempts == 2
+        assert snapshot.failed_model_attempts == 1
+    finally:
+        reset_runtime_evidence(setup)
+
+
+@pytest.mark.anyio
+async def test_gateway_releases_classifier_budget_reservation_after_provider_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.router.modules.models.classifier.jev import JevClassifier
+
+    request = _request()
+    estimated_input_tokens = max(1, len(request.model_dump_json().encode("utf-8")) + 32)
+    setup = _setup_active_censor(
+        monkeypatch,
+        max_cost_micros=math.ceil(estimated_input_tokens * 0.042),
+    )
+    try:
+        recorder = get_active_run_recorder()
+        assert recorder is not None
+        classifier = JevClassifier(
+            RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
+            model_name="jev-1.13.0",
+        )
+        provider_calls = 0
+
+        async def post(_body: bytes) -> bytes:
+            nonlocal provider_calls
+            provider_calls += 1
+            if provider_calls == 1:
+                raise ModelError("provider unavailable", provider_info=classifier.provider_info)
+            return (
+                '{"model":"jev-1.13.0","answers":{"classification":'
+                '{"type":"choice","choice":"sku-2","probabilities":'
+                '{"sku-1":0.1,"sku-2":0.88,"__no_match__":0.02},"confidence":0.84}},'
+                f'"usage":{{"input_tokens":{estimated_input_tokens},"output_tokens":0}}}}'
+            ).encode("utf-8")
+
+        monkeypatch.setattr(classifier, "_post", post)
+        gateway = ModelInvocationGateway(
+            AgenticGuidancePolicy(default_agentic_guidance_release()),
+            RunRecorderModelInvocationObserver(recorder),
+        )
+
+        async def invoke() -> ClassificationResult:
+            return await gateway.classify(
+                request,
+                [classifier],
+                retry_policy=RetryPolicy(max_attempts=1),
+            )
+
+        with pytest.raises(ModelExhaustedError) as raised:
+            await invoke()
+        assert isinstance(raised.value.__cause__, ModelError)
+        assert "provider unavailable" in str(raised.value.__cause__)
+        result = await invoke()
+
+        snapshot = recorder.control_snapshot()
+        assert result.status == "selected"
+        assert provider_calls == 2
+        assert snapshot.model_attempts == 2
+        assert snapshot.failed_model_attempts == 1
+        assert snapshot.input_tokens == estimated_input_tokens
+    finally:
+        reset_runtime_evidence(setup)
+
+
+@pytest.mark.anyio
+async def test_gateway_releases_classifier_budget_reservation_after_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextunity.router.modules.models.classifier.jev import JevClassifier
+
+    request = _request()
+    estimated_input_tokens = max(1, len(request.model_dump_json().encode("utf-8")) + 32)
+    setup = _setup_active_censor(
+        monkeypatch,
+        max_cost_micros=math.ceil(estimated_input_tokens * 0.042),
+    )
+    try:
+        recorder = get_active_run_recorder()
+        assert recorder is not None
+        classifier = JevClassifier(
+            RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
+            model_name="jev-1.13.0",
+        )
+        provider_calls = 0
+        provider_started = asyncio.Event()
+        wait_for_cancellation = asyncio.Event()
+
+        async def post(_body: bytes) -> bytes:
+            nonlocal provider_calls
+            provider_calls += 1
+            if provider_calls == 1:
+                provider_started.set()
+                await wait_for_cancellation.wait()
+            return (
+                '{"model":"jev-1.13.0","answers":{"classification":'
+                '{"type":"choice","choice":"sku-2","probabilities":'
+                '{"sku-1":0.1,"sku-2":0.88,"__no_match__":0.02},"confidence":0.84}},'
+                f'"usage":{{"input_tokens":{estimated_input_tokens},"output_tokens":0}}}}'
+            ).encode("utf-8")
+
+        monkeypatch.setattr(classifier, "_post", post)
+        gateway = ModelInvocationGateway(
+            AgenticGuidancePolicy(default_agentic_guidance_release()),
+            RunRecorderModelInvocationObserver(recorder),
+        )
+
+        async def invoke() -> ClassificationResult:
+            return await gateway.classify(
+                request,
+                [classifier],
+                retry_policy=RetryPolicy(max_attempts=1),
+            )
+
+        cancelled_call = asyncio.create_task(invoke())
+        await asyncio.wait_for(provider_started.wait(), timeout=1)
+        cancelled_call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cancelled_call
+        result = await invoke()
+
+        snapshot = recorder.control_snapshot()
+        assert result.status == "selected"
+        assert provider_calls == 2
+        assert snapshot.model_attempts == 2
+        assert snapshot.failed_model_attempts == 1
+        assert snapshot.input_tokens == estimated_input_tokens
+    finally:
+        reset_runtime_evidence(setup)
+
+
+@pytest.mark.parametrize(
+    "first_mode",
+    ["success", "error_event", "provider_error", "cancel", "early_close"],
+)
+@pytest.mark.anyio
+async def test_stream_releases_active_budget_reservation_on_every_terminal_path(
+    monkeypatch: pytest.MonkeyPatch,
+    first_mode: str,
+) -> None:
+    context = ModelInvocationContext.platform_generation()
+    request = ModelRequest(
+        parts=[TextPart(text="stream budget reuse")],
+        max_output_tokens=1,
+    )
+    policy = AgenticGuidancePolicy(default_agentic_guidance_release())
+    guidance_evidence = policy.resolve(context.origin)
+    guided_system = policy.apply(
+        system=request.system,
+        input_texts=tuple(part.text for part in request.parts if isinstance(part, TextPart)),
+        evidence=guidance_evidence,
+    )
+    guided_request = request.model_copy(update={"system": guided_system}, deep=True)
+    cost_limit = _reservation_cost_micros(guided_request, "openai/gpt-6-luna")
+    setup = _setup_active_censor(monkeypatch, max_cost_micros=cost_limit)
+    try:
+        recorder = get_active_run_recorder()
+        assert recorder is not None
+        gateway = ModelInvocationGateway(policy, RunRecorderModelInvocationObserver(recorder))
+        model = BudgetReservationStreamLLM(first_mode)
+
+        async def consume_stream() -> list[ModelStreamEvent]:
+            return [event async for event in gateway.stream(model, request, context=context)]
+
+        if first_mode == "provider_error":
+            with pytest.raises(ModelError):
+                await consume_stream()
+        elif first_mode == "cancel":
+            cancelled_call = asyncio.create_task(consume_stream())
+            await asyncio.wait_for(model.provider_started.wait(), timeout=1)
+            cancelled_call.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await cancelled_call
+        elif first_mode == "early_close":
+            stream = gateway.stream(model, request, context=context)
+            assert isinstance(stream, _ClosableModelEventStream)
+            first_event = await anext(stream)
+            assert isinstance(first_event, TextDeltaEvent)
+            await stream.aclose()
+        else:
+            first_events = await consume_stream()
+            if first_mode == "error_event":
+                assert len(first_events) == 1
+                assert isinstance(first_events[0], ErrorEvent)
+
+        second_events = await consume_stream()
+
+        assert model.calls == 2
+        assert any(isinstance(event, FinalTextEvent) for event in second_events)
+        snapshot = recorder.control_snapshot()
+        assert snapshot.model_attempts == 2
+        assert snapshot.cost_micros == 0
+    finally:
+        reset_runtime_evidence(setup)
+
+
+@pytest.mark.parametrize(
+    "first_mode",
+    ["success", "provider_error", "cancel", "success_observer_error"],
+)
+@pytest.mark.anyio
+async def test_tool_bound_releases_active_budget_reservation_after_terminal_path(
+    monkeypatch: pytest.MonkeyPatch,
+    first_mode: str,
+) -> None:
+    context = ModelInvocationContext.platform_generation()
+    adapter = BudgetReservationToolBoundAdapter(first_mode)
+    policy = AgenticGuidancePolicy(default_agentic_guidance_release())
+    evidence = policy.resolve(context.origin)
+    guidance = policy.apply(
+        system=None,
+        input_texts=adapter.input_texts(),
+        evidence=evidence,
+    )
+    captured_request = adapter.capture_request(guidance=guidance)
+    cost_limit = _reservation_cost_micros(captured_request, adapter.model_key)
+    setup = _setup_active_censor(monkeypatch, max_cost_micros=cost_limit)
+    try:
+        recorder = get_active_run_recorder()
+        assert recorder is not None
+        observer: ModelInvocationObserver = RunRecorderModelInvocationObserver(recorder)
+        if first_mode == "success_observer_error":
+            observer = CompositeModelInvocationObserver(
+                (observer, FailOnceRequiredInvocationObserver())
+            )
+        gateway = ModelInvocationGateway(policy, observer)
+
+        if first_mode == "provider_error":
+            with pytest.raises(ModelError):
+                await gateway.invoke_tool_bound(adapter, context=context)
+        elif first_mode == "cancel":
+            cancelled_call = asyncio.create_task(
+                gateway.invoke_tool_bound(adapter, context=context)
+            )
+            await asyncio.wait_for(adapter.provider_started.wait(), timeout=1)
+            cancelled_call.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await cancelled_call
+        elif first_mode == "success_observer_error":
+            with pytest.raises(RuntimeError, match="required success observer unavailable"):
+                await gateway.invoke_tool_bound(adapter, context=context)
+        else:
+            await gateway.invoke_tool_bound(adapter, context=context)
+
+        result = await gateway.invoke_tool_bound(adapter, context=context)
+
+        assert result.response.text == "tool-bound response"
+        assert adapter.calls == 2
+        snapshot = recorder.control_snapshot()
+        assert snapshot.model_attempts == 2
+        assert snapshot.cost_micros == 0
     finally:
         reset_runtime_evidence(setup)
 
