@@ -104,13 +104,31 @@ class BaseModel(ABC):
 
     # ── Retry infrastructure ──────────────────────────────────────────
 
-    _RETRYABLE_TRIGGERS: ClassVar[set[str]] = {"network", "timeout"}
+    _RETRYABLE_TRIGGERS: ClassVar[set[str]] = {"network", "timeout", "rate_limit"}
     """Base-level retryable error triggers.  Subclasses extend this set."""
 
     def _is_retryable(self, error: Exception, policy: RetryPolicy) -> bool:
         """Return ``True`` if *error* maps to a trigger listed in *policy.retry_on*
         and the trigger is in this model class's ``_RETRYABLE_TRIGGERS`` set.
         """
+        from .types import (
+            ModelBudgetExceededError,
+            ModelCapabilityError,
+            ModelQuotaExhaustedError,
+            ModelResponseFormatError,
+        )
+
+        if isinstance(
+            error,
+            (
+                ModelBudgetExceededError,
+                ModelCapabilityError,
+                ModelQuotaExhaustedError,
+                ModelResponseFormatError,
+            ),
+        ):
+            return False
+
         trigger = self._error_to_trigger(error)
         if trigger is None:
             return False
@@ -125,21 +143,60 @@ class BaseModel(ABC):
         """Map a runtime exception to a retry trigger key."""
         # Import locally to avoid circular deps — these types live in
         # the same package but may import BaseModel themselves.
-        from .types import (
-            ModelRateLimitError,
-            ModelResponseFormatError,
-            ModelTimeoutError,
-        )
+        import httpx
 
-        if isinstance(error, ModelTimeoutError):
+        from .types import ModelRateLimitError, ModelTimeoutError
+
+        if isinstance(error, (ModelTimeoutError, httpx.TimeoutException, TimeoutError)):
             return "timeout"
         if isinstance(error, ModelRateLimitError):
             return "rate_limit"
-        if isinstance(error, ModelResponseFormatError):
-            return "response_format"
+        if isinstance(error, httpx.HTTPStatusError):
+            status_code = error.response.status_code
+            if status_code == 429:
+                return "rate_limit"
+            if 500 <= status_code < 600:
+                return "network"
+            return None
+        if isinstance(error, httpx.NetworkError):
+            return "network"
         if isinstance(error, (ConnectionError, OSError)):
             return "network"
+
+        cause = error.__cause__
+        visited_causes: set[int] = set()
+        while cause is not None and id(cause) not in visited_causes:
+            visited_causes.add(id(cause))
+            if isinstance(cause, httpx.TimeoutException):
+                return "timeout"
+            if isinstance(cause, httpx.NetworkError):
+                return "network"
+            if isinstance(cause, httpx.HTTPStatusError):
+                status_code = cause.response.status_code
+                if status_code == 429:
+                    return "rate_limit"
+                if 500 <= status_code < 600:
+                    return "network"
+            cause = cause.__cause__
         return None
+
+    def _normalize_provider_error(self, error: Exception) -> Exception:
+        """Wrap provider 5xx responses at the model boundary and retain their status cause."""
+        import httpx
+
+        from .types import ModelError
+
+        if not isinstance(error, httpx.HTTPStatusError):
+            return error
+        if not 500 <= error.response.status_code < 600:
+            return error
+
+        normalized = ModelError(
+            "Model provider returned an HTTP server error",
+            provider_info=self._provider_info,
+        )
+        normalized.__cause__ = error
+        return normalized
 
     @staticmethod
     def _compute_retry_delay(policy: RetryPolicy, attempt: int) -> float:
@@ -204,7 +261,6 @@ class BaseLLM(BaseModel, ABC):
         "network",
         "timeout",
         "rate_limit",
-        "response_format",
     }
 
     _logger: ClassVar[logging.Logger] = logging.getLogger("contextunity.router.models")
@@ -267,16 +323,21 @@ class BaseLLM(BaseModel, ABC):
 
                 return response
 
-            except Exception as e:
-                last_error = e
+            except Exception as caught_error:
+                error = self._normalize_provider_error(caught_error)
+                last_error = error
 
                 # Check if this error qualifies for retry
-                if not self._is_retryable(e, policy):
-                    raise
+                if not self._is_retryable(error, policy):
+                    if error is caught_error:
+                        raise
+                    raise error from caught_error
 
                 # Check if we've exhausted attempts
                 if attempt >= policy.max_attempts - 1:
-                    raise
+                    if error is caught_error:
+                        raise
+                    raise error from caught_error
 
                 # Check time budget
                 elapsed = time.monotonic() - start
@@ -287,7 +348,9 @@ class BaseLLM(BaseModel, ABC):
                         elapsed,
                         attempt + 1,
                     )
-                    raise
+                    if error is caught_error:
+                        raise
+                    raise error from caught_error
 
                 delay = self._compute_retry_delay(policy, attempt)
                 self._logger.info(
@@ -295,7 +358,7 @@ class BaseLLM(BaseModel, ABC):
                     self.model_key,
                     attempt + 2,
                     policy.max_attempts,
-                    type(e).__name__,
+                    type(error).__name__,
                     delay,
                 )
                 if delay > 0:
@@ -413,7 +476,6 @@ class BaseClassifier(BaseModel, ABC):
         "network",
         "timeout",
         "rate_limit",
-        "response_format",
     }
 
     @abstractmethod
@@ -447,12 +509,15 @@ class BaseClassifier(BaseModel, ABC):
                 response = await self._classify_with_usage(request)
                 validated = validate_classifier_result(request, response.result)
                 return ClassifierResponse(result=validated, usage=response.usage)
-            except Exception as error:
+            except Exception as caught_error:
+                error = self._normalize_provider_error(caught_error)
                 retryable = self.is_retryable(error, policy)
                 exhausted = attempt >= policy.max_attempts - 1
                 timed_out = time.monotonic() - started_at >= policy.timeout_sec
                 if not retryable or exhausted or timed_out:
-                    raise
+                    if error is caught_error:
+                        raise
+                    raise error from caught_error
                 delay = self.compute_retry_delay(policy, attempt)
                 if delay > 0:
                     await asyncio.sleep(delay)

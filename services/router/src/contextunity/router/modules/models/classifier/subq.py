@@ -220,6 +220,8 @@ class SubQClassifier(BaseClassifier):
                                 provider_info=self._provider_info,
                                 code="SUBQ_AUTH_ERROR",
                             )
+                        if 500 <= response.status_code < 600:
+                            response.raise_for_status()
                         if response.is_error:
                             raise ModelError(
                                 "SubQ rejected the classification request",

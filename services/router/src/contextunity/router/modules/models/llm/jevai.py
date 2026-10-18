@@ -40,6 +40,7 @@ SYSTEM_ONE_ENDPOINT = "https://api.typesafe.ai/v1/systemone"
 SYSTEM_ONE_INPUT_PRICE_MICROS_PER_MILLION = 42_000
 MAX_REQUEST_BYTES = 65_536
 MAX_RESPONSE_BYTES = 65_536
+_REDACTED_AUTHORIZATION = "Bearer [REDACTED:Bearer token]"
 _NO_MATCH_OPTION = "__no_match__"
 _QUESTION_ID = "classification"
 
@@ -188,7 +189,7 @@ class JevAILLM(BaseLLM):
             timeout=8.0,
             follow_redirects=False,
         ) as client:
-            async with client.stream(
+            request = client.build_request(
                 "POST",
                 SYSTEM_ONE_ENDPOINT,
                 headers={
@@ -197,10 +198,22 @@ class JevAILLM(BaseLLM):
                     "Accept": "application/json",
                 },
                 content=body,
-            ) as response:
+            )
+            response: httpx.Response | None = None
+            try:
+                response = await client.send(request, stream=True)
+            except httpx.RequestError as exc:
+                _redact_authorization(request)
+                _redact_authorization(exc.request)
+                raise
+            except BaseException:
+                _redact_authorization(request)
+                raise
+            try:
                 if response.status_code in {429, 529}:
                     raise ModelRateLimitError(
-                        "Jev System One rate limit reached", provider_info=self._jev_provider_info()
+                        "Jev System One rate limit reached",
+                        provider_info=self._jev_provider_info(),
                     )
                 if response.status_code in {401, 403}:
                     raise ModelError(
@@ -208,6 +221,8 @@ class JevAILLM(BaseLLM):
                         provider_info=self._jev_provider_info(),
                         code="JEV_AUTH_ERROR",
                     )
+                if 500 <= response.status_code < 600:
+                    response.raise_for_status()
                 if response.is_error:
                     raise ModelError(
                         "Jev System One rejected the classification request",
@@ -223,6 +238,27 @@ class JevAILLM(BaseLLM):
                         )
                     content.extend(chunk)
                 return bytes(content)
+            except httpx.RequestError as exc:
+                _redact_authorization(request)
+                _redact_authorization(exc.request)
+                _redact_authorization(response.request)
+                raise
+            except BaseException:
+                _redact_authorization(request)
+                _redact_authorization(response.request)
+                raise
+            finally:
+                try:
+                    await response.aclose()
+                except httpx.RequestError as exc:
+                    _redact_authorization(request)
+                    _redact_authorization(exc.request)
+                    _redact_authorization(response.request)
+                    raise
+                except BaseException:
+                    _redact_authorization(request)
+                    _redact_authorization(response.request)
+                    raise
 
     def _parse_response(
         self,
@@ -373,3 +409,7 @@ def _token_count(value: object) -> int | None:
 
 
 __all__ = ["JevAILLM", "SYSTEM_ONE_ENDPOINT"]
+
+
+def _redact_authorization(request: httpx.Request) -> None:
+    request.headers["Authorization"] = _REDACTED_AUTHORIZATION

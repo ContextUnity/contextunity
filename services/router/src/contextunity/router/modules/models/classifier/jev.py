@@ -150,6 +150,8 @@ class JevClassifier(BaseClassifier):
                                 provider_info=self._provider_info,
                                 code="JEV_AUTH_ERROR",
                             )
+                        if 500 <= response.status_code < 600:
+                            response.raise_for_status()
                         if response.is_error:
                             raise ModelError(
                                 "Jev System One rejected the classification request",

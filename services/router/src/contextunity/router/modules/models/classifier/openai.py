@@ -166,6 +166,8 @@ class OpenAIDecisionClassifier(BaseClassifier):
                                 provider_info=self._provider_info,
                                 code="OPENAI_AUTH_ERROR",
                             )
+                        if 500 <= response.status_code < 600:
+                            response.raise_for_status()
                         if response.is_error:
                             raise ModelError(
                                 "OpenAI Decisions rejected the classification request",
