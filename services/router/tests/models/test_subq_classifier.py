@@ -293,9 +293,10 @@ async def test_missing_credentials_fail_before_http_request(
     )
     classifier = ModelRegistry().create_classifier("subq/classifier", config=RouterConfig())
 
-    with pytest.raises(ModelError, match="credentials unavailable"):
+    with pytest.raises(ModelError, match="credentials unavailable") as exc_info:
         await classifier.classify(_request())
 
+    assert exc_info.value.code == "SUBQ_AUTH_ERROR"
     assert requests == []
 
 
@@ -534,10 +535,13 @@ async def test_auth_and_rate_limit_responses_are_typed_and_redacted(
         config=RouterConfig(subq=SubQConfig(api_key="test-subq-key")),
     )
 
-    with pytest.raises(error_type):
+    with pytest.raises(error_type) as exc_info:
         await classifier.classify(_request(), retry_policy=RetryPolicy(max_attempts=1))
 
     assert len(requests) == 1
+    if status_code in {401, 403}:
+        assert exc_info.value.code == "SUBQ_AUTH_ERROR"
+    assert "test-subq-key" not in str(exc_info.value)
     assert requests[0].headers["Authorization"] == "Bearer [REDACTED:Bearer token]"
     assert "test-subq-key" not in repr(requests[0])
 

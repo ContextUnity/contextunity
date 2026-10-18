@@ -60,17 +60,28 @@ class SubQClassifier(BaseClassifier):
         max_choice_criteria: int | None = None,
     ) -> None:
         """Resolve the SubQ API settings and the per-invocation choice capacity."""
-        selected_model = (model_name or config.subq.default_model).strip()
+        subq_cfg = getattr(config, "subq", None)
+        default_model = (
+            getattr(subq_cfg, "default_model", "subq-snap-preview")
+            if subq_cfg
+            else "subq-snap-preview"
+        )
+        selected_model = (model_name or default_model).strip()
         if not selected_model:
             raise ConfigurationError("SubQ model name is empty", provider="subq")
-        base_url = config.subq.base_url.strip()
+        raw_base_url = (
+            getattr(subq_cfg, "base_url", "https://api.subq.ai/v1")
+            if subq_cfg
+            else "https://api.subq.ai/v1"
+        )
+        base_url = raw_base_url.strip()
         try:
             parsed_base_url = urlsplit(base_url)
         except ValueError as exc:
             raise ConfigurationError("SubQ base URL is invalid", provider="subq") from exc
         if (
             not base_url
-            or base_url != config.subq.base_url
+            or base_url != raw_base_url
             or parsed_base_url.scheme.lower() != "https"
             or not parsed_base_url.hostname
             or parsed_base_url.username is not None
@@ -83,7 +94,7 @@ class SubQClassifier(BaseClassifier):
                 provider="subq",
             )
         if max_choice_criteria is None:
-            resolved_max_choice_criteria = SUBQ_MAX_CHOICE_CRITERIA
+            resolved_max_choice_criteria = None
         elif (
             isinstance(max_choice_criteria, bool)
             or max_choice_criteria < 1
@@ -96,7 +107,11 @@ class SubQClassifier(BaseClassifier):
         else:
             resolved_max_choice_criteria = max_choice_criteria
         super().__init__(provider="subq", model_name=selected_model)
-        self._api_key = api_key if api_key is not None else config.subq.api_key
+        self._api_key = (
+            api_key
+            if api_key is not None
+            else (getattr(subq_cfg, "api_key", "") if subq_cfg else "")
+        )
         self._endpoint = f"{base_url.rstrip('/')}/systemone"
         self._max_choice_criteria = resolved_max_choice_criteria
 
@@ -114,7 +129,7 @@ class SubQClassifier(BaseClassifier):
     async def _classify_with_usage(self, request: ClassificationRequest) -> ClassifierResponse:
         """Call SubQ and preserve token counts for Router accounting."""
         criteria_count = len(request.options) + 1
-        if criteria_count > self._max_choice_criteria:
+        if self._max_choice_criteria is not None and criteria_count > self._max_choice_criteria:
             raise ConfigurationError(
                 "SubQ classification request exceeds max_choice_criteria including __no_match__",
                 provider="subq",
@@ -125,7 +140,7 @@ class SubQClassifier(BaseClassifier):
             raise ModelError(
                 "SubQ credentials unavailable",
                 provider_info=self._provider_info,
-                code="SUBQ_CREDENTIALS_UNAVAILABLE",
+                code="SUBQ_AUTH_ERROR",
             )
         body = self._encode_request(request)
         if len(body) > MAX_REQUEST_BYTES:
