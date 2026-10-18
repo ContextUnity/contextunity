@@ -169,6 +169,8 @@ class AgenticGuidancePolicy:
             return system
         if evidence.descriptor is None:
             raise ValueError("required guidance evidence has no descriptor")
+        if evidence.descriptor != self._release.descriptor():
+            raise ValueError("evidence does not match the active guidance release")
         return (
             self._envelope.content
             if system is None or not system

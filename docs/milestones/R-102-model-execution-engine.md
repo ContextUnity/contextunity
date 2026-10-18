@@ -449,7 +449,60 @@ depends_on:
 scope:
 - services/router/src/contextunity/router/modules/models/agentic_guidance.py
 - services/router/tests/unit/models/test_agentic_guidance.py
-status: in_progress
+status: completed
+receipt:
+  contract_revision: 1
+  passed_at: 2026-10-18T17:22:54.261761706+00:00
+  evidence:
+    command_proof:
+      command: uv run --all-packages pytest services/router/tests/unit/models/test_agentic_guidance.py -q --tb=line
+      exit_code: 0
+      tests_passed: 1
+      tests_failed: 0
+  review:
+    review_proof:
+      decision: pass
+      contours:
+        paths:
+          applicable: true
+          evidence: Frozen candidate diff contains only the admitted agentic_guidance.py change (+2 lines) and new unit test (+24 lines); both current blob IDs exactly match candidate blobs. No out-of-scope candidate changes.
+        claims:
+          applicable: true
+          evidence: apply() now requires required evidence.descriptor to equal the active signed release descriptor before injecting its content. The new regression reaches the real policy method and proves cross-release evidence is rejected; existing policy/gateway suites cover required and forbidden paths. Gateway resolves/applies with the same pinned policy, so this hardens the policy method rather than fixing a currently reachable gateway mismatch.
+        concurrency:
+          applicable: true
+          evidence: No mutable shared state or concurrency mechanism changed; release is frozen and policy is pinned per gateway.
+        project_isolation:
+          applicable: false
+          evidence: No project, tenant, workspace, path, or budget handling changed.
+        administration:
+          applicable: false
+          evidence: No profile, migration, administrative, or delivery control behavior changed.
+  decision: pass
+  rollup:
+    verified_invariants:
+    - 'INV-NATIVE-CLASSIFIER-ARCHITECTURE: SubQ Snap is implemented as a native BaseClassifier (ModelType.CLASSIFIER) in services/router/src/contextunity/router/modules/models/classifier/subq.py following the proven JevClassifier / OpenAIDecisionClassifier architecture. Registered in BUILTIN_CLASSIFIERS under key subq/classifier.'
+    - 'INV-ROUTER-CONFIG-CREDENTIALS: SubQ credentials and settings are defined in RouterConfig.subq via SubQConfig (api_key, base_url, default_model) in services/router/src/contextunity/router/core/config/providers.py and wired to SUBQ_API_KEY / CU_ROUTER_SUBQ_API_KEY in main.py.'
+    - 'INV-BOUNDED-DECISIONS-TRANSPORT: SubQClassifier._post() sends bounded HTTPS POST to https://api.subq.ai/v1/systemone with Bearer token authentication, timeout, byte limits, and redacted credentials in traces, returning structured ClassifierResponse with token usage ($0.05/1M input tokens).'
+    - 'INV-TOOL-API-CAPACITY: The classify invocation declares max_choice_criteria in tool settings and Router forwards it to the selected classifier API invocation configuration. The API adapter raises ConfigurationError before HTTP when serialized criteria exceed that setting, counting reserved API choices such as __no_match__. Capacity is not imposed by Core, Commerce, or provider-global defaults.'
+    - 'INV-UNIFIED-MODEL-POOL-ENGINE: ModelPoolExecutor executes candidate models across all modalities (LLM, Classifier, Embedding) via declared strategies (fallback, first_win, parallel).'
+    - 'INV-FALLBACK-STRATEGY: strategy fallback performs sequential retry across candidates on retryable errors (429, 5xx, timeout, quota). Non-retryable errors fail immediately without retry. Returns a single result.'
+    - 'INV-FIRST-WIN-STRATEGY: strategy first_win races all candidates concurrently (asyncio.wait FIRST_COMPLETED), returns the first valid response, and cancels all remaining tasks. Returns a single result.'
+    - 'INV-PARALLEL-STRATEGY: strategy parallel invokes all candidates concurrently (asyncio.gather), returning a map of all model results ({model_name: result}) for consensus, voting, and auditing.'
+    - 'INV-PER-CANDIDATE-CREDENTIALS: Each candidate in a pool uses its declared secret_ref and settings (e.g. max_choice_criteria), isolating credentials across providers.'
+    - 'INV-TOOL-POOL-DISPATCH: platform:classify dispatches through ModelPoolExecutor with model scoping, enforcing fail-closed boundaries against unconfigured models.'
+    - 'INV-DYNAMIC-INSTRUCTIONS: platform:classify accepts dynamic caller instructions override, falling back to manifest tool defaults when omitted.'
+    - 'INV-PURGE-LEGACY-FALLBACK-ARTIFACTS: Retired LLM-only FallbackModel and broken StructuredOutputLLMClassifier in favor of the unified ModelPoolExecutor.'
+    architectural_notes:
+    - 'decisions: {"decision":"Keep the admitted release-binding invariant. Independent contract audit confirms apply() does not compare required evidence.descriptor with the policy''s active release, and SDK evidence validation permits either trusted release.","production_caller_caveat":"Current ModelInvocationGateway._apply_guidance and invoke_tool_bound resolve and apply evidence using the same pinned policy. The cross-release mismatch is not currently reachable through those gateway routes; this task hardens the AgenticGuidancePolicy.apply method contract for direct or future internal use.","scope":"No expansion. Changes remain limited to agentic_guidance.py and test_agentic_guidance.py."}'
+    review_summary:
+      decision: pass
+      contours:
+        administration: not_applicable
+        claims: accepted
+        concurrency: accepted
+        paths: accepted
+        project_isolation: not_applicable
 ```
 
 #### Contract and Acceptance Criteria
