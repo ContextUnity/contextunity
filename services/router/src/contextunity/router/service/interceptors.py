@@ -33,6 +33,7 @@ RPC_PERMISSION_MAP: dict[str, str] = {
     "StreamAgent": Permissions.ROUTER_EXECUTE,
     "ExecuteDispatcher": Permissions.ROUTER_EXECUTE,
     "StreamDispatcher": Permissions.ROUTER_EXECUTE,
+    "ExecuteTool": Permissions.ROUTER_EXECUTE_TOOL,
     # Node Execution (Worker → Router callback)
     "ExecuteNode": Permissions.ROUTER_EXECUTE_NODE,
     # Registration & federated execution: handler-managed auth.

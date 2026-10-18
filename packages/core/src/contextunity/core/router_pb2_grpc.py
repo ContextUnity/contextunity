@@ -84,6 +84,12 @@ class RouterServiceStub(object):
             response_deserializer=contextunit__pb2.ContextUnit.FromString,
             _registered_method=True,
         )
+        self.ExecuteTool = channel.unary_unary(
+            "/contextunity.router.RouterService/ExecuteTool",
+            request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+            response_deserializer=contextunit__pb2.ContextUnit.FromString,
+            _registered_method=True,
+        )
         self.IntrospectRegistrations = channel.unary_unary(
             "/contextunity.router.RouterService/IntrospectRegistrations",
             request_serializer=contextunit__pb2.ContextUnit.SerializeToString,
@@ -277,6 +283,34 @@ class RouterServiceServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def ExecuteTool(self, request, context):
+        """=========================================
+        Direct Standalone Tool Execution (v1alpha10)
+        =========================================
+
+        Execute a standalone tool directly without a graph.
+
+        Request payload: {
+        tool_name: string,          // Identifier of the tool (e.g., "classify", "platform:classify")
+        payload: {key: value, ...}, // Tool input payload (alias "input" also accepted)
+        config?: {...},             // Optional per-invocation config/overrides
+        metadata?: {...}            // Optional metadata
+        }
+        Tenant/user identity is derived from ContextToken (SPOT).
+
+        Response payload: {
+        output: {key: value, ...},  // Tool execution output
+        tool_name: string,
+        execution_ms: int,
+        provenance?: [...]          // Execution provenance trace
+        }
+
+        Security: Requires ContextToken with "router:execute_tool" or "router:execute" permission.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
     def IntrospectRegistrations(self, request, context):
         """=========================================
         Introspection — Registered Manifest Query
@@ -395,6 +429,11 @@ def add_RouterServiceServicer_to_server(servicer, server):
         ),
         "ExecuteNode": grpc.unary_unary_rpc_method_handler(
             servicer.ExecuteNode,
+            request_deserializer=contextunit__pb2.ContextUnit.FromString,
+            response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
+        ),
+        "ExecuteTool": grpc.unary_unary_rpc_method_handler(
+            servicer.ExecuteTool,
             request_deserializer=contextunit__pb2.ContextUnit.FromString,
             response_serializer=contextunit__pb2.ContextUnit.SerializeToString,
         ),
@@ -657,6 +696,36 @@ class RouterService(object):
             request,
             target,
             "/contextunity.router.RouterService/ExecuteNode",
+            contextunit__pb2.ContextUnit.SerializeToString,
+            contextunit__pb2.ContextUnit.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def ExecuteTool(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/contextunity.router.RouterService/ExecuteTool",
             contextunit__pb2.ContextUnit.SerializeToString,
             contextunit__pb2.ContextUnit.FromString,
             options,

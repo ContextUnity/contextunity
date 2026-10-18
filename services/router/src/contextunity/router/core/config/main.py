@@ -37,6 +37,7 @@ from .providers import (
     PostgresConfig,
     RunPodConfig,
     SerperConfig,
+    SubQConfig,
     TypeSafeConfig,
     VertexConfig,
 )
@@ -172,6 +173,7 @@ class RouterConfig(ServiceConfig):
 
     perplexity: PerplexityConfig = Field(default_factory=PerplexityConfig)
     serper: SerperConfig = Field(default_factory=SerperConfig)
+    subq: SubQConfig = Field(default_factory=SubQConfig)
 
     @model_validator(mode="after")
     def validate_auto_extract_coordination(self) -> "RouterConfig":

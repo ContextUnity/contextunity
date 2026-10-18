@@ -90,4 +90,20 @@ async def test_hash_match_fails_closed_when_restore_has_no_default_graph() -> No
         )
 
 
+@pytest.mark.asyncio
+async def test_hash_match_succeeds_empty_default_graph_for_standalone_tools_only() -> None:
+    """Standalone tools only project legitimately has an empty default graph."""
+
+    async def restore(project_id: str) -> bool:
+        return True
+
+    graph = await require_hash_matched_default_graph(
+        project_id=_PROJECT_ID,
+        project_graphs={},
+        restore_project=restore,
+        is_standalone_tools_only=True,
+    )
+    assert graph == ""
+
+
 pytestmark = pytest.mark.ordinary

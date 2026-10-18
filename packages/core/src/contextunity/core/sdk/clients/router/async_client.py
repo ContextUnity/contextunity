@@ -214,6 +214,47 @@ class RouterClient(_RouterBase):
         response = ContextUnit.from_protobuf(response_pb)
         return copy_wire_payload(response.payload)
 
+    async def execute_tool(
+        self,
+        tool_name: str,
+        payload: ContextUnitPayload | None = None,
+        *,
+        config: JsonDict | None = None,
+        metadata: JsonDict | None = None,
+    ) -> ContextUnitPayload:
+        """Execute a standalone platform tool directly via Router.
+
+        Args:
+            tool_name: Tool name or binding (e.g. "classify").
+            payload: Input payload for the tool.
+            config: Optional per-call configuration overrides (e.g. instructions, model).
+            metadata: Additional metadata. Tenant identity is derived from
+                the ContextToken on the server — never passed in-band.
+
+        Returns:
+            Full ExecuteTool wire payload (``output``, ``tool_name``, ``execution_ms``, …).
+        """
+        input_payload: ContextUnitPayload = {
+            "tool_name": tool_name,
+            "payload": dict(payload or {}),
+        }
+        if config:
+            input_payload["config"] = dict(config)
+        if metadata:
+            input_payload["metadata"] = dict(metadata)
+
+        unit = ContextUnit(
+            payload=input_payload,
+            provenance=["sdk:router_client:execute_tool"],
+        )
+        req = unit.to_protobuf(self._cu_pb2)
+        grpc_metadata = self._get_metadata()
+        with wrap_client_error("Router", "ExecuteTool"):
+            response_pb = await self._stub.ExecuteTool(req, metadata=grpc_metadata)
+
+        response = ContextUnit.from_protobuf(response_pb)
+        return copy_wire_payload(response.payload)
+
     async def execute_agent(
         self,
         graph_name: str,

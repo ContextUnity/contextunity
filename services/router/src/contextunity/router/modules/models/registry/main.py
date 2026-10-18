@@ -299,20 +299,28 @@ class ModelRegistry:
                 shield_path = f"{tenant_id}/api_keys/{shield_key_name}"
                 shield_url = cfg.shield_url
                 if not shield_url:
-                    from contextunity.core.exceptions import SecurityError
+                    if getattr(cfg, "local_mode", False):
+                        provider_name = credential_provider or key.split("/", 1)[0]
+                        provider_config = getattr(cfg, provider_name, None)
+                        configured_api_key = getattr(provider_config, "api_key", "")
+                        if isinstance(configured_api_key, str) and configured_api_key:
+                            provider_kwargs["api_key"] = configured_api_key
+                    if "api_key" not in provider_kwargs:
+                        from contextunity.core.exceptions import SecurityError
 
-                    raise SecurityError(
-                        f"Model {key!r} requires Shield secret {shield_path!r}, "
-                        "but Router has no Shield endpoint"
-                    )
-                from contextunity.router.service.shield_client import shield_get_secret
+                        raise SecurityError(
+                            f"Model {key!r} requires Shield secret {shield_path!r}, "
+                            "but Router has no Shield endpoint"
+                        )
+                else:
+                    from contextunity.router.service.shield_client import shield_get_secret
 
-                secret_val = shield_get_secret(shield_path, tenant_id=tenant_id)
-                if not secret_val:
-                    from contextunity.core.exceptions import SecurityError
+                    secret_val = shield_get_secret(shield_path, tenant_id=tenant_id)
+                    if not secret_val:
+                        from contextunity.core.exceptions import SecurityError
 
-                    raise SecurityError(f"Shield secret is missing: {shield_path}")
-                provider_kwargs["api_key"] = secret_val
+                        raise SecurityError(f"Shield secret is missing: {shield_path}")
+                    provider_kwargs["api_key"] = secret_val
             else:
                 provider_name = credential_provider or key.split("/", 1)[0]
                 provider_config = getattr(cfg, provider_name, None)

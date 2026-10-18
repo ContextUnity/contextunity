@@ -107,11 +107,11 @@ def test_rag_registrations_have_expected_bindings_and_permissions() -> None:
 
 
 def test_classifier_is_registered_as_a_typed_router_decision_tool() -> None:
-    """The public platform binding enforces Router execution scope."""
+    """The public platform binding enforces the direct-tool Router scope."""
     registration = router_registry().get("classify")
 
     assert registration.service_prefix == "router"
-    assert registration.required_scopes == ["router:execute"]
+    assert registration.required_scopes == ["router:execute_tool"]
 
 
 @pytest.mark.asyncio

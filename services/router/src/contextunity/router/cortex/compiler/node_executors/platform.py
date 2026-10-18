@@ -13,12 +13,16 @@ Dispatch flow:
 from __future__ import annotations
 
 import asyncio
+from typing import TYPE_CHECKING
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.manifest.helpers import parse_tool_ref
 from contextunity.core.types import is_json_dict, is_object_dict
 from langchain_core.runnables import RunnableConfig
+
+if TYPE_CHECKING:
+    from contextunity.router.cortex.compiler.platform_registry import PlatformToolRegistry
 
 from contextunity.router.cortex.compiler.node_executors.telemetry import tool_telemetry
 
@@ -49,7 +53,7 @@ def _validate_classify_tool_config(
         raise ConfigurationError(message="Classification tool config is invalid") from exc
 
 
-def _get_platform_registry():
+def _get_platform_registry() -> PlatformToolRegistry:
     """Get the module-level PlatformToolRegistry singleton.
 
     Lazy-initializes platform tools on first access. This ensures all
@@ -73,6 +77,11 @@ def _get_platform_registry():
         _registry_initialized = True
 
     return platform_registry
+
+
+def get_platform_registry() -> PlatformToolRegistry:
+    """Get the module-level PlatformToolRegistry singleton."""
+    return _get_platform_registry()
 
 
 def get_platform_required_scopes(tool_name: str) -> list[str]:

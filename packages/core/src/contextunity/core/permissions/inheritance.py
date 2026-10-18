@@ -31,7 +31,11 @@ PERMISSION_INHERITANCE: dict[str, tuple[str, ...]] = {
         Permissions.TRACE_ARTIFACT_LIFECYCLE,
         Permissions.TRACE_WRITE,
     ),
-    Permissions.ROUTER_EXECUTE: (Permissions.SHIELD_CHECK, Permissions.SHIELD_SECRETS_READ),
+    Permissions.ROUTER_EXECUTE: (
+        Permissions.ROUTER_EXECUTE_TOOL,
+        Permissions.SHIELD_CHECK,
+        Permissions.SHIELD_SECRETS_READ,
+    ),
     Permissions.GRAPH_DISPATCHER: (
         Permissions.GRAPH_RAG,
         Permissions.GRAPH_COMMERCE,

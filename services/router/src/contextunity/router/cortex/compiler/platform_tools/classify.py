@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar, Literal
 
-from contextunity.core.exceptions import PlatformServiceError
+from contextunity.core.exceptions import ConfigurationError, PlatformServiceError
 from contextunity.core.manifest.router import RetryPolicy
 from contextunity.core.model_reference import validate_model_reference
 from contextunity.core.sdk.types import (
@@ -48,8 +48,19 @@ class ClassifyConfig(BaseModel, frozen=True):
 
     instructions: str = Field(min_length=1, max_length=2048)
     model: str | None = None
+    model_secret_ref: str | None = None
     input_key: str = Field(default="classification_request", pattern=r"^[a-z][a-z0-9_]{0,63}$")
     output_key: str = Field(default="classification_result", pattern=r"^[a-z][a-z0-9_]{0,63}$")
+    max_choice_criteria: int | None = Field(default=None, ge=1)
+
+    @field_validator("max_choice_criteria", mode="before")
+    @classmethod
+    def _coerce_max_choice_criteria(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("max_choice_criteria must be an integer, not a boolean")
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        return value
 
     @field_validator("instructions")
     @classmethod
@@ -90,13 +101,13 @@ async def _execute_classify(
             message="Classification tool input failed validation",
             tool_binding="classify",
         ) from exc
-    if request.instructions is not None:
-        raise PlatformServiceError(
-            message="Classification instructions are owned by the classify node",
-            tool_binding="classify",
-        )
+    instructions = (
+        request.instructions
+        if request.instructions is not None and request.instructions.strip()
+        else config.instructions
+    )
     request_data: dict[str, object] = request.model_dump(mode="python")
-    request_data["instructions"] = config.instructions
+    request_data["instructions"] = instructions
     try:
         request = ClassificationRequest.model_validate(request_data)
     except ValidationError as exc:
@@ -112,6 +123,8 @@ async def _execute_classify(
                 request,
                 state,
                 model_override=config.model,
+                shield_key_name=config.model_secret_ref,
+                max_choice_criteria=config.max_choice_criteria,
             )
         except ModelBudgetExceededError:
             raise
@@ -141,6 +154,8 @@ async def _invoke_classification(
     state: PlatformState,
     *,
     model_override: str | None = None,
+    shield_key_name: str | None = None,
+    max_choice_criteria: int | None = None,
 ) -> ClassificationResult:
     tenant_id, _token = resolve_tenant_and_token(state, binding="classify")
     router_config = get_core_config()
@@ -149,10 +164,20 @@ async def _invoke_classification(
         if model_override is not None
         else router_config.models.default_llm
     )
+    if max_choice_criteria is not None and model_key != "subq/classifier":
+        raise ConfigurationError(
+            "classify max_choice_criteria is supported only by the SubQ classifier",
+            provider=model_key.partition("/")[0],
+        )
+    provider_options: dict[str, object] = {"tenant_id": tenant_id}
+    if shield_key_name is not None:
+        provider_options["shield_key_name"] = shield_key_name
+    if max_choice_criteria is not None:
+        provider_options["max_choice_criteria"] = max_choice_criteria
     candidates = model_registry.create_classification_candidates(
         model_key,
         config=router_config,
-        tenant_id=tenant_id,
+        **provider_options,
     )
     from contextunity.router.modules.models.runtime_gateway import (
         create_runtime_model_invocation_gateway,
@@ -175,7 +200,7 @@ def register_classify_tool(registry: PlatformToolRegistry) -> None:
                 binding="classify",
                 executor=_execute_classify,
                 config_schema=ClassifyConfig,
-                required_scopes=["router:execute"],
+                required_scopes=["router:execute_tool"],
             )
         ],
     )

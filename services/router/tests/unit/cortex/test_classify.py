@@ -620,26 +620,58 @@ async def test_compiled_platform_node_dispatches_native_openai_decisions(
 
 
 @pytest.mark.anyio
-async def test_classify_rejects_client_supplied_instructions_before_provider_call(
+async def test_classify_accepts_client_supplied_instructions_and_overrides_manifest_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _mock_system_one(
-        monkeypatch,
-        httpx.MockTransport(lambda _request: pytest.fail("provider must not be called")),
+    captured: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "model": "gpt-6-luna",
+                "answers": [
+                    {
+                        "name": "classification",
+                        "type": "choice",
+                        "choice": "sku-1",
+                        "confidence": 0.95,
+                        "probabilities": [
+                            {"value": "sku-1", "probability": 0.95},
+                            {"value": "__no_match__", "probability": 0.05},
+                        ],
+                    }
+                ],
+                "usage": {"input_tokens": 50, "output_tokens": 0},
+            },
+        )
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    registry, config = _registered_executor(
+        model_key="openai/decisions",
+        instructions="Default node manifest instructions.",
     )
-    registry, config = _registered_executor(model_key="jev/classifier")
     request = ClassificationRequest.model_validate(
         {
             "subject": "supplier offer",
-            "instructions": "client-controlled node policy",
+            "instructions": "Client supplied custom instructions.",
             "options": [
                 {"option_id": "sku-1", "description": "Canonical item one"},
             ],
         }
     )
 
-    with pytest.raises(PlatformServiceError, match="owned by the classify node"):
-        await registry.get("classify").executor(_state(request), config)
+    result = await registry.get("classify").executor(_state(request), config)
+    assert is_json_dict(result)
+    classification_result = result.get("classification_result")
+    assert is_json_dict(classification_result)
+    assert classification_result["status"] == "selected"
+    assert len(captured) == 1
+    provider_payload = json.loads(captured[0].content)
+    assert provider_payload["questions"][0]["instructions"].startswith(
+        "Client supplied custom instructions."
+    )
 
 
 @pytest.mark.anyio

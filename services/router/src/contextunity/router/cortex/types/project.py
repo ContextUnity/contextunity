@@ -39,6 +39,7 @@ class RegisteredProjectConfig(TypedDict, total=False):
     observability: JsonDict
     services: JsonDict
     tools: list[RegisteredToolEntry]
+    standalone_tools: JsonDict
     graph: RegisteredGraphMap
     nodes: list[CompilerNodeSpec]
     project_id: str

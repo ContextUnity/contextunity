@@ -29,6 +29,7 @@ class Permissions:
     # ── Service Access ──────────────────────────────────
     ROUTER_EXECUTE: str = "router:execute"
     ROUTER_EXECUTE_NODE: str = "router:execute_node"
+    ROUTER_EXECUTE_TOOL: str = "router:execute_tool"
     ROUTER_INTROSPECT: str = "router:introspect"
     BRAIN_READ: str = "brain:read"
     BRAIN_WRITE: str = "brain:write"

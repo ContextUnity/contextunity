@@ -17,7 +17,7 @@ _BINDINGS_BY_CATEGORY: dict[str, dict[str, tuple[tuple[str, ...], str] | None]] 
         "router_plan_content": (("router:execute",), "router"),
         "router_match_semantic": (("router:execute",), "router"),
     },
-    "decision": {"classify": (("router:execute",), "router")},
+    "decision": {"classify": (("router:execute_tool",), "router")},
     "rlm": {"router_rlm_process": (("router:execute",), "router")},
     "language": {"language_tool": (("router:execute",), "language")},
     "brain": {

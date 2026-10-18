@@ -122,6 +122,9 @@ def registered_project_config_from_bundle(
     config["observability"] = get_json_dict(bundle, "observability")
     config["tools"] = tools_from_graph_federated_tools(bundle, project_id=project_id)
     config["services"] = get_json_dict(bundle, "services")
+    tools_dict = bundle.get("tools")
+    if is_json_dict(tools_dict):
+        config["standalone_tools"] = tools_dict
     config["graph"] = _graph_map_from_json(graph_map)
     all_nodes = nodes_from_graph_map(graph_map)
     if all_nodes:
@@ -157,6 +160,9 @@ def registered_project_config_from_persisted(
         else []
     )
     config["services"] = services_raw if is_json_dict(services_raw) else {}
+    tools_dict = payload.get("tools")
+    if is_json_dict(tools_dict):
+        config["standalone_tools"] = tools_dict
     config["graph"] = _graph_map_from_json(graph_map)
     all_nodes = nodes_from_graph_map(graph_map)
     if all_nodes:
