@@ -31,6 +31,7 @@ from contextunity.router.cortex.router_censor import GraphRunControlPolicy
 from contextunity.router.cortex.router_censor_runtime import RouterCensorRuntime
 from contextunity.router.cortex.types import GraphState, NodeFunc, require_graph_state
 from contextunity.router.modules.models.base import BaseClassifier, BaseLLM
+from contextunity.router.modules.models.classifier import subq as subq_classifier_module
 from contextunity.router.modules.models.llm import jevai
 from contextunity.router.modules.models.llm import openai as openai_llm
 from contextunity.router.modules.models.types import (
@@ -501,6 +502,47 @@ async def test_platform_tool_dispatches_native_classifier_with_request_context(
 
 
 @pytest.mark.anyio
+async def test_platform_classify_capacity_rejects_before_subq_http(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider_http_calls: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        provider_http_calls.append(request)
+        return httpx.Response(503, request=request)
+
+    def build_subq_client(*, timeout: float, follow_redirects: bool) -> httpx.AsyncClient:
+        return _HTTPX_ASYNC_CLIENT(
+            transport=httpx.MockTransport(respond),
+            timeout=timeout,
+            follow_redirects=follow_redirects,
+        )
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    router_config = RouterConfig(subq=SubQConfig(api_key="test-subq-key"))
+    monkeypatch.setattr(classify, "get_core_config", lambda: router_config)
+    monkeypatch.setattr(subq_classifier_module.httpx, "AsyncClient", build_subq_client)
+
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    config = registry.validate_config(
+        "classify",
+        {
+            "instructions": "Choose one of the submitted options.",
+            "model": "subq/classifier",
+            "max_choice_criteria": 2,
+        },
+    )
+    assert isinstance(config, ClassifyConfig)
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    with pytest.raises(ConfigurationError, match="including __no_match__"):
+        await node(_state(_request()), {})
+
+    assert provider_http_calls == []
+
+
+@pytest.mark.anyio
 async def test_compiled_platform_node_binds_node_instructions_and_preserves_context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -658,13 +700,28 @@ async def test_compiled_platform_node_dispatches_native_openai_decisions(
 
 
 @pytest.mark.anyio
-async def test_classify_rejects_client_supplied_instructions_before_provider_call(
+async def test_classify_accepts_client_supplied_instructions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _mock_system_one(
-        monkeypatch,
-        httpx.MockTransport(lambda _request: pytest.fail("provider must not be called")),
-    )
+    captured: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "answers": {
+                    "classification": {
+                        "decision": "sku-1",
+                        "reasoning": "matched",
+                        "confidence": 0.95,
+                    }
+                },
+                "usage": {"input_tokens": 10, "output_tokens": 10},
+            },
+        )
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
     registry, config = _registered_executor(model_key="jev/classifier")
     request = ClassificationRequest.model_validate(
         {
@@ -676,8 +733,12 @@ async def test_classify_rejects_client_supplied_instructions_before_provider_cal
         }
     )
 
-    with pytest.raises(PlatformServiceError, match="owned by the classify node"):
-        await registry.get("classify").executor(_state(request), config)
+    await registry.get("classify").executor(_state(request), config)
+    assert len(captured) == 1
+    payload = json.loads(captured[0].content)
+    assert payload["questions"]["classification"]["instructions"].startswith(
+        "client-controlled node policy"
+    )
 
 
 @pytest.mark.anyio
