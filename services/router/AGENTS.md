@@ -2,7 +2,7 @@
 
 AI gateway, graph compiler, gRPC/REST execution, registration, privacy, and model routing.
 
-Read [router architecture](../../docs/architecture/router-architecture.md), [type boundaries](../../docs/architecture/type-boundaries.md), [tenant registration](../../docs/architecture/project-tenant-registration.md), and the monorepo [AGENTS.md](../../AGENTS.md).
+Read [router architecture](../../docs/architecture/router-architecture.md), [model extension guide](../../docs/guides/router-model-extension-guide.md), [type boundaries](../../docs/architecture/type-boundaries.md), [tenant registration](../../docs/architecture/project-tenant-registration.md), and the monorepo [AGENTS.md](../../AGENTS.md).
 
 ## Commands
 
@@ -38,4 +38,5 @@ Apply the monorepo writable-UV-cache and direct-heavy-gate rules.
 | Graph/platform tool | approved architecture plan → `builder` |
 | Bug/test failure | `diagnose` |
 | Implementation | `tdd` |
+| Model/provider extension, new model type | [model extension guide](../../docs/guides/router-model-extension-guide.md) |
 | External project | [router integration](../../.agents/skills/router-integration/SKILL.md) |
