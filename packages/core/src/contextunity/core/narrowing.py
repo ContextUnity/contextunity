@@ -9,7 +9,9 @@ Use ``contextunity.core.sdk.payload.get_*`` when reading keyed fields from
 from __future__ import annotations
 
 from collections.abc import Awaitable
+from decimal import Decimal
 from functools import cache
+from math import isfinite
 from typing import TypeGuard
 
 from contextunity.core.types import JsonDict, JsonValue, is_json_dict, is_object_list
@@ -96,13 +98,18 @@ def as_str(value: object, *, default: str = "") -> str:
 def as_float(value: object, *, default: float = 0.0) -> float:
     if isinstance(value, bool):
         return default
-    if isinstance(value, (int, float)):
-        return float(value)
+    if isinstance(value, (int, float, Decimal)):
+        try:
+            narrowed = float(value)
+        except (OverflowError, ValueError):
+            return default
+        return narrowed if isfinite(narrowed) else default
     if isinstance(value, str):
         try:
-            return float(value)
+            narrowed = float(value)
         except ValueError:
             return default
+        return narrowed if isfinite(narrowed) else default
     return default
 
 
@@ -111,8 +118,11 @@ def as_int(value: object, *, default: int = 0) -> int:
         return default
     if isinstance(value, int):
         return value
-    if isinstance(value, float):
-        return int(value)
+    if isinstance(value, (float, Decimal)):
+        try:
+            return int(value)
+        except (OverflowError, ValueError):
+            return default
     if isinstance(value, str):
         try:
             return int(value)
