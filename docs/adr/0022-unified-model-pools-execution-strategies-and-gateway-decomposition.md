@@ -76,8 +76,7 @@ Model pools (`router.config.model_pools`) are first-class, modality-agnostic ent
   2. `strategy: first_win` (Concurrent Race): Dispatches all candidate models concurrently. Winner commitment occurs on the *first valid, validated response*; all remaining pending tasks are immediately cancelled and drained (`task.cancel()`). If an individual candidate encounters an error, the race continues awaiting remaining candidates until all fail or a valid result is achieved.
   3. `strategy: parallel` (Consensus / Voting / Auditing): Concurrently executes all candidates via `asyncio.gather(..., return_exceptions=True)`. Returns a typed map of all candidate results keyed by candidate identity (`{candidate_alias: result_or_error}`) for multi-model consensus, voting arbitration, or auditing.
 
-- **Candidate Credential & Setting Isolation**: Each candidate in a pool defines its own `secret_ref` and runtime `settings` (e.g. `max_choice_criteria`). Credentials and settings switch dynamically per candidate, preventing cross-provider credential bleed.
-- **Internal Virtual Pool Compilation**: Standalone tools declaring a direct single model binding (`model`, `model_secret_ref`) without an explicit pool automatically compile internally into an implicit single-candidate virtual pool (`__virtual__/<tool_id>`) using internal `direct` mode in `ModelPoolExecutor`. This ensures that all executions uniformly pass through resiliency and budget boundaries without exposing `direct` as a configurable manifest strategy.
+- **Internal Virtual Pool Compilation**: Standalone tools declaring a direct single model binding (`model`, `model_secret_ref`) without an explicit pool automatically compile internally into an implicit single-candidate virtual pool (`__virtual__/<tool_id>`) using the canonical `fallback` strategy. A single candidate evaluated under `fallback` executes through standard retry and budget boundaries uniformly without requiring any separate or internal "direct" execution mode.
 
 ### 3. Resiliency and Jittered Retry Policy (`RetryExecutor`)
 
@@ -111,12 +110,30 @@ Streaming lifecycle management is relocated from the gateway into `BaseLLM` and 
 
 Router enforces three distinct budget boundaries before initiating provider I/O:
 
-- **Level 1 (Invocation Limit)**: Per-request or tool-declared `max_cost_micros` ceiling.
-- **Level 2 (Pool and Project Ceiling)**: Declared `budget` blocks on `ModelPoolConfig` and `RouterConductorConfig` enforcing cumulative and per-invocation spend caps.
+- **Level 1 (Invocation Limit)**: Per-request or tool-declared `max_cost_micros` ceiling passed dynamically by the caller.
+- **Level 2 (Pool and Project Ceiling)**: Declared `budget` blocks on `ModelPoolConfig` and `RouterConductorConfig` enforcing cumulative and per-invocation spend caps. Virtual pools inherit and narrow their parent pool ceiling.
 - **Level 3 (Model Pricing Preflight)**: Every `BaseModel` implements `estimate_cost(request: ModelRequest) -> int` (micros). `BudgetManager` preflights the estimated cost against remaining budget before initiating network I/O; if exceeded, raises `ModelBudgetExceededError` fail-closed without provider calls.
-- **Reservation & Settlement Lifecycle**:
-  - *Atomic Reservation*: Prior to dispatching candidate models or retry attempts, `BudgetManager` atomically reserves the worst-case estimated cost against the pool and project ceiling.
-  - *Reconciliation & Settlement*: Upon completion of invocation attempts, actual incurred costs (including winning and losing attempts in concurrent racing strategies) are recorded against project ledgers, and unconsumed reservation balances are immediately released.
+
+#### 6.1 Strategy-Budget Interaction Matrix & Concurrency Semantics
+
+When model pools execute candidates across different strategies, budget preflight, reservation, and settlement exhibit different concurrency semantics:
+
+| Strategy | Execution Mechanics | Budget Preflight & Deduction | Consistency Guarantees & Risk Mitigations |
+| :--- | :--- | :--- | :--- |
+| **`fallback`** | Sequential ($C_0 \to C_1 \to \dots$). Next candidate is invoked only upon retryable failure or quota exhaustion of previous candidate. | Serial preflight: Before dispatching candidate $C_i$, its estimated cost is checked against the running residual budget ($B_{\text{rem}} = B_{\text{init}} - \sum_{k=0}^{i-1} \text{actual\_cost}(C_k)$). | **Strict serial consistency**: Reservation and deduction happen sequentially. Only actual network spend from attempts $C_0 \dots C_i$ is debited. |
+| **`parallel`** | Concurrent ensemble (`asyncio.gather`). All candidates run simultaneously for multi-model consensus, voting, or auditing. | Sum preflight: The caller invokes the entire ensemble, so total cost is $\sum_{i=1}^N \text{cost}(C_i)$. Preflight **must atomically reserve the sum** of all candidate estimates upfront ($\sum \text{est}(C_i) \le B_{\text{rem}}$). | **Atomic quorum consistency**: Upfront sum reservation prevents partial ensemble failure (where candidate A executes but candidate B fails mid-flight with `ModelBudgetExceededError`, breaking consensus quorum). |
+| **`first_win`** | Concurrent race (`asyncio.wait(..., return_when=FIRST_COMPLETED)`). First validated response wins; losing tasks are immediately cancelled (`task.cancel()`). | Ceiling reservation + provider reconciliation: Upstream providers (OpenAI, Anthropic, SubQ) charge for token consumption upon receipt, regardless of socket client cancellation. Preflight **must reserve the worst-case ceiling** upfront ($\max_i \text{est}(C_i)$ or worst-case sum depending on cancellation SLA), and reconcile actual spend from provider telemetry after losing tasks are drained. | **Ceiling reservation with telemetry reconciliation**: Guarantees that uncancelled token consumption by losing provider tasks cannot exceed caller budget limits. Actual costs are reconciled against ledgers upon task drain. |
+
+#### 6.2 Budget Provenance & Dynamic Narrowing (C0 vs C1)
+
+1. **Deployment Ceiling (C0)**: Configured in `RouterConfig` (`CU_ROUTER_VERDICT_MAX_COST_MICROS`, default $100 USD / 100,000,000 micros).
+2. **Tenant Manifest Policy (C1)**: Declared in `contextunity.manifest.yaml` under `GraphRunControlPolicyManifest` or `ModelPoolConfig.budget_usd`.
+3. **Fail-Closed Narrowing Rule**: Runtime censor and pool executors strictly apply `_narrow_int(c1, c0)`: tenant manifests can only narrow (tighten) operator limits, never widen them.
+
+#### 6.3 Prompt Caching and Unified Model Pricing Catalog
+
+1. **Cached Token Handling**: Provider adapters capture prompt cache usage via versioned provider schemas (`ProviderUsageDetails`, e.g. `anthropic.cache_read_input_tokens`, `openai.cached_input_tokens`, `google.cache_read_input_tokens`). Pricing preflight and settlement distinguish between uncached input tokens, cached read tokens (typically 10%–50% of base input rate), and cache write tokens (e.g. 125% of base rate).
+2. **Single Source of Truth (SSOT)**: Hardcoded scattered price tables (`types.py:_PRICE_TABLE`, `cost.py:_COST_TABLE`, `catalog.py`) are unified into a centralized, human- and machine-readable pricing catalog (`model_pricing.yaml`). Operators and automated tools update rates via a standardized schema with verified source citations and timestamps.
 
 ### 7. Discrete Classifier Architectural Contract
 

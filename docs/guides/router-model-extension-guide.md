@@ -222,8 +222,8 @@ Update [`ModelPoolExecutor`](../../services/router/src/contextunity/router/modul
 - **`first_win`**: Concurrent race (`asyncio.wait(..., return_when=FIRST_COMPLETED)`), returning the fastest valid response and cancelling outstanding candidate tasks.
 - **`parallel`**: Full concurrent invocation (`asyncio.gather`), aggregating per-candidate results into a dictionary for consensus and audit traces.
 
-> [!NOTE]
-> Project manifests (`packages/core/src/contextunity/core/manifest/router.py`) strictly admit the **three** user-facing strategies above (`fallback`, `first_win`, `parallel`). Single-model tools are compiled internally into single-candidate virtual pools using internal `direct` mode within `ModelPoolExecutor`, but `strategy: direct` is never declared in user manifests.
+> [!IMPORTANT]
+> Both user-facing project manifests (`packages/core/src/contextunity/core/manifest/router.py`) and internal execution engines (`ModelPoolExecutor`) admit strictly **three** strategies: `fallback`, `first_win`, and `parallel`. Single-model tools are compiled into single-candidate virtual pools executed under `fallback`. There is no separate `direct` mode in manifests or runtime code.
 
 ### Step 5: Implement Platform Tool or Caller Seam
 
@@ -240,6 +240,47 @@ If the new model type is invoked through Router's platform tools, implement the 
 Update `packages/core/src/contextunity/core/manifest/router.py`:
 - Ensure `ModelPoolCandidate` and `RouterToolConfig` validate the new model references and tool bindings.
 - Update manifest generators and tests in `packages/core/tests/manifest/test_models.py`.
+
+---
+
+## Model Pool Execution Strategies and Budget Concurrency Semantics
+
+Model candidates execute under one of three strategies. Budget preflight and deduction differ by concurrency model:
+
+| Strategy | Execution Mechanics | Budget Preflight & Deduction | Consistency Guarantees |
+| :--- | :--- | :--- | :--- |
+| **`fallback`** | Sequential ($C_0 \to C_1 \to \dots$). Advances to next candidate only after retryable error or quota exhaustion. | Serial preflight: Before candidate $C_i$ runs, estimated cost is compared against the *residual* budget after deducting costs from failed prior attempts $C_{0..i-1}$. | Strict serial consistency. Token reservations and actual spend are deterministic. |
+| **`parallel`** | Concurrent ensemble (`asyncio.gather`). Invokes all candidates simultaneously for consensus or voting. | Sum preflight: Total invocation cost is $\sum_{i=1}^N \text{cost}(C_i)$. Preflight **must reserve the sum** of all candidates upfront. | Atomic quorum consistency. Prevents partial ensemble execution where candidate A succeeds but candidate B fails mid-way due to budget exhaustion. |
+| **`first_win`** | Concurrent race (`asyncio.wait(FIRST_COMPLETED)`). First validated response wins; other tasks are cancelled (`task.cancel()`). | Ceiling reservation + provider reconciliation: Upstream providers bill for received tokens even if client sockets are aborted. Preflight reserves the worst-case ceiling; after cancellation, actual telemetry settles the balance. | Ceiling reservation with telemetry reconciliation. Protects against budget overrun from concurrent token burn. |
+
+---
+
+## Model Pricing Catalog and Cost Calibration
+
+### Where Do Budgets and Prices Originate?
+
+1. **Deployment Ceiling (C0)**: Operator-level limits in `RouterConfig` (`CU_ROUTER_VERDICT_MAX_COST_MICROS`).
+2. **Tenant Policy (C1)**: Tenant manifests (`contextunity.manifest.yaml`) declare pool budgets via `budget_usd` or `max_cost_micros`.
+3. **Fail-Closed Narrowing**: C1 can only narrow C0 (`min(c1, c0)`), never widen it.
+4. **Cached Tokens**: Bounded counters are tracked via versioned provider schemas (`ProviderUsageDetails`, e.g. `anthropic.cache_read_input_tokens`, `openai.cached_input_tokens`). Pricing preflight and settlement distinguish between uncached input, cached reads (discounted at provider rates), and cache writes.
+
+### Golden Path: Updating Model Pricing
+
+Model rates are maintained in a centralized catalog schema:
+
+1. **Locate or Add Model Entry**: Identify the model key (e.g. `subq/classifier`, `gpt-6-luna`, `claude-sonnet-4.5`).
+2. **Specify Pricing Schema**:
+   ```yaml
+   "<provider>/<model_name>":
+     provider: "<provider>"
+     input_usd_per_m: <float>       # Rate per 1,000,000 input tokens
+     output_usd_per_m: <float>      # Rate per 1,000,000 output tokens
+     cache_read_usd_per_m: <float>  # Optional: prompt caching read rate per 1M tokens
+     cache_write_usd_per_m: <float> # Optional: prompt caching creation rate per 1M tokens
+     source: "<citation_url>"       # Official provider pricing doc
+     verified_at: "YYYY-MM-DD"
+   ```
+3. **Run Validation & Type Check**: Verify that `UsageStats.estimate_cost()` resolves the rates and tests pass (`uv run pytest services/router/tests/unit/`).
 
 ---
 
