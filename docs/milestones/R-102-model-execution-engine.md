@@ -527,7 +527,61 @@ scope:
 - services/router/src/contextunity/router/modules/models/pool_executor.py
 - services/router/src/contextunity/router/modules/models/types.py
 - services/router/tests/unit/models/test_pool_executor.py
-status: in_progress
+status: completed
+receipt:
+  contract_revision: 3
+  passed_at: 2026-10-18T17:40:57.990625572+00:00
+  evidence:
+    command_proof:
+      command: uv run --all-packages pytest services/router/tests/unit/models/test_pool_executor.py -q --tb=line
+      exit_code: 0
+      tests_passed: 18
+      tests_failed: 0
+  review:
+    review_proof:
+      decision: pass
+      contours:
+        paths:
+          applicable: true
+          evidence: 'Snapshot 5518f85 contains exactly the three admitted paths: pool_executor.py, types.py, test_pool_executor.py. Their working-tree blob hashes match snapshot blobs be33d922, 4be70c84, cfc2a705. HEAD remains baseline c90e782; pre-existing ADR/Commerce dirty paths are outside this candidate. Scoped diff has no whitespace errors.'
+        claims:
+          applicable: true
+          evidence: types.py:29 and :415 define/export ModelPoolStrategy; test_pool_executor.py:26-28 asserts the explicit export, closing R102-POOL-STRATEGY-EXPORT. pool_executor.py:56-95 validates strategy/candidate identity and dispatches direct/fallback/first_win/parallel; :97-133 delegates per-candidate retry and fails immediately on non-retryable errors; :135-190 races/cancels or gathers by candidate ID. Candidate model and settings remain paired at :37-43 and passed at :104-107. Scoped tests exercise the real executor, retry boundary, errors, identity/settings, and cancellation. Accepted build rev7 proof records 18 passed, 0 failed against this exact snapshot.
+        concurrency:
+          applicable: true
+          evidence: pool_executor.py:142-163 creates per-execution tasks, uses FIRST_COMPLETED, drains losers, and propagates caller cancellation; :176-190 gathers all outcomes and drains on cancellation. :206-215 cancels and awaits unfinished tasks. No shared mutable pool state or task receipt handling is introduced; tests at :211-259 and :327-392 exercise race and cancellation behavior.
+        project_isolation:
+          applicable: false
+          evidence: This scoped change adds only Router-local pool execution and types. pool_executor.py:37-43 carries each resolved model and its local settings; :83-85 rejects duplicate candidate identities. Workspace/profile/path/tenant resolution is not changed by these three files.
+        administration:
+          applicable: false
+          evidence: This scope changes no schema migration, ACDD profile, task receipt, Git delivery, or privilege controls. The candidate snapshot has exactly the three admitted Router files; parent baseline is c90e782. Delivery receipt and hooks remain Forge-owned.
+  decision: pass
+  rollup:
+    verified_invariants:
+    - 'INV-NATIVE-CLASSIFIER-ARCHITECTURE: SubQ Snap is implemented as a native BaseClassifier (ModelType.CLASSIFIER) in services/router/src/contextunity/router/modules/models/classifier/subq.py following the proven JevClassifier / OpenAIDecisionClassifier architecture. Registered in BUILTIN_CLASSIFIERS under key subq/classifier.'
+    - 'INV-ROUTER-CONFIG-CREDENTIALS: SubQ credentials and settings are defined in RouterConfig.subq via SubQConfig (api_key, base_url, default_model) in services/router/src/contextunity/router/core/config/providers.py and wired to SUBQ_API_KEY / CU_ROUTER_SUBQ_API_KEY in main.py.'
+    - 'INV-BOUNDED-DECISIONS-TRANSPORT: SubQClassifier._post() sends bounded HTTPS POST to https://api.subq.ai/v1/systemone with Bearer token authentication, timeout, byte limits, and redacted credentials in traces, returning structured ClassifierResponse with token usage ($0.05/1M input tokens).'
+    - 'INV-TOOL-API-CAPACITY: The classify invocation declares max_choice_criteria in tool settings and Router forwards it to the selected classifier API invocation configuration. The API adapter raises ConfigurationError before HTTP when serialized criteria exceed that setting, counting reserved API choices such as __no_match__. Capacity is not imposed by Core, Commerce, or provider-global defaults.'
+    - 'INV-UNIFIED-MODEL-POOL-ENGINE: ModelPoolExecutor executes candidate models across all modalities (LLM, Classifier, Embedding) via declared strategies (fallback, first_win, parallel).'
+    - 'INV-FALLBACK-STRATEGY: strategy fallback performs sequential retry across candidates on retryable errors (429, 5xx, timeout, quota). Non-retryable errors fail immediately without retry. Returns a single result.'
+    - 'INV-FIRST-WIN-STRATEGY: strategy first_win races all candidates concurrently (asyncio.wait FIRST_COMPLETED), returns the first valid response, and cancels all remaining tasks. Returns a single result.'
+    - 'INV-PARALLEL-STRATEGY: strategy parallel invokes all candidates concurrently (asyncio.gather), returning a map of all model results ({model_name: result}) for consensus, voting, and auditing.'
+    - 'INV-PER-CANDIDATE-CREDENTIALS: Each candidate in a pool uses its declared secret_ref and settings (e.g. max_choice_criteria), isolating credentials across providers.'
+    - 'INV-TOOL-POOL-DISPATCH: platform:classify dispatches through ModelPoolExecutor with model scoping, enforcing fail-closed boundaries against unconfigured models.'
+    - 'INV-DYNAMIC-INSTRUCTIONS: platform:classify accepts dynamic caller instructions override, falling back to manifest tool defaults when omitted.'
+    - 'INV-PURGE-LEGACY-FALLBACK-ARTIFACTS: Retired LLM-only FallbackModel and broken StructuredOutputLLMClassifier in favor of the unified ModelPoolExecutor.'
+    architectural_notes:
+    - 'decisions: {"decision":"ModelPoolExecutor.execute must require retry_policy: RetryPolicy explicitly. The executor cannot select a hidden default; later production callers must pass the resolved Router policy.","rationale":["RetryExecutor requires a RetryPolicy for candidate-level retries and its deadline.","Pool execution remains modality agnostic through the candidate operation callback.","The builder should update the initial seam scaffold/test to pass RetryPolicy(max_attempts=1) and verify policy forwarding."],"scope":"No task scope expansion. Only existing admitted files."}'
+    - 'decisions: {"decision":"Fallback failover eligibility includes ModelQuotaExhaustedError even though BaseModel marks quota errors non-retryable. RetryExecutor must not retry quota on the same candidate; ModelPoolExecutor may advance once to the next candidate.","rationale":["Milestone invariant INV-FALLBACK-STRATEGY explicitly includes quota as a candidate transition trigger.","BaseModel.is_retryable currently treats ModelQuotaExhaustedError as fatal for same-candidate retry.","Keep these semantics distinct: per-candidate retry eligibility versus cross-candidate failover eligibility."],"required_test":"A ModelQuotaExhaustedError from candidate A skips A and returns candidate B''s successful result; a fatal authentication/schema/bad-request error propagates without invoking B.","scope":"No task scope expansion and no BaseModel or core config changes."}'
+    review_summary:
+      decision: pass
+      contours:
+        administration: not_applicable
+        claims: accepted
+        concurrency: accepted
+        paths: accepted
+        project_isolation: not_applicable
 ```
 
 #### Contract and Acceptance Criteria

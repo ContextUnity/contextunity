@@ -26,6 +26,10 @@ class ModelType(str, Enum):
     CLASSIFIER = "classifier"  # Non-autoregressive choice and score decisions
 
 
+ModelPoolStrategy = Literal["direct", "fallback", "first_win", "parallel"]
+"""Execution strategy selected for a model pool."""
+
+
 class ModelCapability(str, Enum):
     """Declared operation supported by a Router model."""
 
@@ -408,6 +412,7 @@ class ModelBudgetExceededError(ModelError):
 # ---- Type Exports ----
 __all__ = [
     "ModelType",
+    "ModelPoolStrategy",
     "ModelCapability",
     "ResponseFormat",
     "ModelPart",
