@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
 import pytest
 from contextunity.core.exceptions import ConfigurationError, PlatformServiceError, SecurityError
+from contextunity.core.manifest.router import RetryPolicy
 from contextunity.core.sdk.types import (
     ClassificationRequest,
     ClassificationResult,
 )
 from contextunity.core.tokens import TokenBuilder
-from contextunity.core.types import JsonDict, is_json_dict
+from contextunity.core.types import JsonDict, JsonValue, is_json_dict
 from pydantic import ValidationError
 
 from contextunity.router.core import RouterConfig
@@ -34,10 +36,15 @@ from contextunity.router.modules.models.base import BaseClassifier, BaseLLM
 from contextunity.router.modules.models.classifier import subq as subq_classifier_module
 from contextunity.router.modules.models.llm import jevai
 from contextunity.router.modules.models.llm import openai as openai_llm
+from contextunity.router.modules.models.pool_executor import (
+    ModelPoolCandidate,
+    ModelPoolExecutor,
+)
 from contextunity.router.modules.models.types import (
     ModelBudgetExceededError,
     ModelCapabilityError,
     ModelError,
+    ModelPoolStrategy,
 )
 from contextunity.router.modules.observability.run_evidence import (
     CorrelationContext,
@@ -70,6 +77,8 @@ def _state(
     request: ClassificationRequest,
     *,
     permissions: list[str] | None = None,
+    router_manifest: dict[str, object] | None = None,
+    graph_config: JsonDict | None = None,
 ) -> GraphState:
     token = TokenBuilder().mint_root(
         user_ctx={"user_id": "test-user"},
@@ -77,22 +86,26 @@ def _state(
         ttl_s=3600,
         allowed_tenants=["tenant-a"],
     )
+    graph_entry: dict[str, object] = {
+        "allowed_tenants": ["tenant-a"],
+        "nodes": [{"name": "classify", "type": "tool"}],
+    }
+    if graph_config is not None:
+        graph_entry["config"] = graph_config
+    project_config: dict[str, object] = {
+        "project_id": "commerce",
+        "allowed_tenants": ["tenant-a"],
+        "registration_hash": "a" * 64,
+        "graph": {"commerce_matcher": graph_entry},
+    }
+    if router_manifest is not None:
+        project_config["router"] = router_manifest
     return require_graph_state(
         {
             "__token__": token,
             "metadata": {
                 "graph_name": "tenant-a:commerce_matcher",
-                "project_config": {
-                    "project_id": "commerce",
-                    "allowed_tenants": ["tenant-a"],
-                    "registration_hash": "a" * 64,
-                    "graph": {
-                        "commerce_matcher": {
-                            "allowed_tenants": ["tenant-a"],
-                            "nodes": [{"name": "classify", "type": "tool"}],
-                        }
-                    },
-                },
+                "project_config": project_config,
             },
             "dynamic": {"classification_request": request.model_dump(mode="json")},
         }
@@ -140,7 +153,9 @@ def _compiled_classify_node(
     return make_platform_node(node_spec, ProjectManifest())
 
 
-def test_classify_config_requires_bounded_inline_instructions_and_rejects_profiles() -> None:
+def test_classify_config_accepts_optional_bounded_instructions_and_rejects_profiles() -> None:
+    config_without_inline_instructions = ClassifyConfig.model_validate({})
+    assert config_without_inline_instructions.instructions is None
     valid = ClassifyConfig.model_validate({"instructions": "Choose the matching option."})
     assert valid.instructions == "Choose the matching option."
     assert valid.input_key == "classification_request"
@@ -151,13 +166,13 @@ def test_classify_config_requires_bounded_inline_instructions_and_rejects_profil
     assert capacity_config.max_choice_criteria == 255
 
     for invalid in (
-        {},
         {"instructions": ""},
         {"instructions": "  \t\n"},
         {"instructions": "x" * 2049},
         {"instructions": "Choose an option.", "profile_id": "commerce_matcher"},
         {"instructions": "Choose an option.", "max_choice_criteria": 0},
         {"instructions": "Choose an option.", "max_choice_criteria": True},
+        {"pool": "  \t"},
     ):
         with pytest.raises(ValidationError):
             ClassifyConfig.model_validate(invalid)
@@ -183,22 +198,30 @@ def test_classify_config_accepts_unlisted_provider_qualified_model_references() 
     assert config.model == "future-provider/model-v2"
 
 
-def test_classify_platform_node_rejects_missing_node_instructions_during_compilation() -> None:
-    node_spec: CompilerNodeSpec = {
-        "name": "classify",
-        "type": "tool",
-        "tool_binding": "platform:classify",
-        "tool_name": "classify",
-        "config": {
-            "tool_config": {
-                "input_key": "classification_request",
-                "output_key": "classification_result",
-            }
-        },
-    }
+@pytest.mark.anyio
+async def test_classify_rejects_missing_prompt_sources_before_provider_io(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider_http_calls: list[httpx.Request] = []
 
-    with pytest.raises(ConfigurationError, match="tool config is invalid"):
-        make_platform_node(node_spec, ProjectManifest())
+    def respond(request: httpx.Request) -> httpx.Response:
+        provider_http_calls.append(request)
+        return httpx.Response(503, request=request)
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    config = registry.validate_config("classify", {})
+    assert isinstance(config, ClassifyConfig)
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    with pytest.raises(
+        ConfigurationError,
+        match="No instructions or prompt provided for tool invocation",
+    ):
+        await node(_state(_request()), {})
+
+    assert provider_http_calls == []
 
 
 @pytest.mark.parametrize(
@@ -499,6 +522,247 @@ async def test_platform_tool_dispatches_native_classifier_with_request_context(
         "sku-2",
         "__no_match__",
     }
+
+
+@pytest.mark.anyio
+async def test_platform_classify_uses_pool_candidate_prompt_through_pool_executor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[httpx.Request] = []
+    shield_paths: list[tuple[str, str]] = []
+    pool_executions: list[tuple[ModelPoolStrategy, tuple[str, ...], tuple[object, ...]]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "model": "jev-1.13.0",
+                "answers": {
+                    "classification": {
+                        "type": "choice",
+                        "choice": "sku-2",
+                        "probabilities": {"sku-1": 0.1, "sku-2": 0.88, "__no_match__": 0.02},
+                        "confidence": 0.84,
+                    }
+                },
+                "usage": {"input_tokens": 70, "output_tokens": 2},
+            },
+        )
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    from contextunity.router.service import shield_client
+
+    monkeypatch.setattr(
+        classify,
+        "get_core_config",
+        lambda: RouterConfig(
+            openai=OpenAIConfig(api_key="test-openai-key"),
+            typesafe=TypeSafeConfig(api_key="test-system-one-key"),
+            shield_url="shield.test",
+        ),
+    )
+
+    def get_secret(path: str, *, tenant_id: str, shield_url: str | None = None) -> str:
+        _ = shield_url
+        shield_paths.append((path, tenant_id))
+        return "test-typesafe-key"
+
+    monkeypatch.setattr(shield_client, "shield_get_secret", get_secret)
+    original_execute = ModelPoolExecutor.execute
+
+    async def observe_pool_execution(
+        executor: ModelPoolExecutor,
+        candidates: Sequence[ModelPoolCandidate],
+        *,
+        strategy: ModelPoolStrategy,
+        retry_policy: RetryPolicy,
+        operation: Callable[[ModelPoolCandidate], Awaitable[ClassificationResult]],
+    ) -> ClassificationResult | Mapping[str, ClassificationResult | Exception]:
+        pool_executions.append(
+            (
+                strategy,
+                tuple(candidate.candidate_id for candidate in candidates),
+                tuple(candidate.settings.get("prompt") for candidate in candidates),
+            )
+        )
+        return await original_execute(
+            executor,
+            candidates,
+            strategy=strategy,
+            retry_policy=retry_policy,
+            operation=operation,
+        )
+
+    monkeypatch.setattr(ModelPoolExecutor, "execute", observe_pool_execution)
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    config = registry.validate_config(
+        "classify",
+        {
+            "pool": "fast_classifier",
+            "input_key": "classification_request",
+            "output_key": "classification_result",
+        },
+    )
+    assert isinstance(config, ClassifyConfig)
+    graph_config: JsonDict = {
+        "model_pools": {
+            "fast_classifier": {
+                "strategy": "fallback",
+                "models": [
+                    {
+                        "name": "jev/classifier",
+                        "secret_ref": "TYPESAFE_API_KEY",
+                        "settings": {"prompt": "Use the candidate model prompt."},
+                    }
+                ],
+            }
+        }
+    }
+    state = _state(_request(), graph_config=graph_config)
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    result = await node(state, {})
+
+    decision = result["classification_result"]
+    assert is_json_dict(decision)
+    assert decision["status"] == "selected"
+    assert decision["selected_option_id"] == "sku-2"
+    assert pool_executions == [
+        ("fallback", ("jev/classifier",), ("Use the candidate model prompt.",))
+    ]
+    assert shield_paths == [("tenant-a/api_keys/TYPESAFE_API_KEY", "tenant-a")]
+    assert len(captured) == 1
+    provider_payload = json.loads(captured[0].content)
+    assert provider_payload["questions"]["classification"]["instructions"] == (
+        "Use the candidate model prompt.\nSelect the same item or __no_match__."
+    )
+
+
+@pytest.mark.anyio
+async def test_platform_classify_uses_manifest_instructions_before_candidate_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "model": "jev-1.13.0",
+                "answers": {
+                    "classification": {
+                        "type": "choice",
+                        "choice": "sku-2",
+                        "probabilities": {"sku-1": 0.1, "sku-2": 0.88, "__no_match__": 0.02},
+                        "confidence": 0.84,
+                    }
+                },
+                "usage": {"input_tokens": 70, "output_tokens": 2},
+            },
+        )
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    config = registry.validate_config("classify", {})
+    assert isinstance(config, ClassifyConfig)
+    router_manifest: dict[str, object] = {
+        "tools": {
+            "classify": {
+                "tool": "platform:classify",
+                "pool": "fast_classifier",
+                "instructions": "Use the manifest-owned classification policy.",
+            }
+        },
+        "config": {
+            "model_pools": {
+                "fast_classifier": {
+                    "strategy": "fallback",
+                    "models": [
+                        {
+                            "name": "jev/classifier",
+                            "settings": {"prompt": "The candidate prompt has lower priority."},
+                        }
+                    ],
+                }
+            }
+        },
+    }
+
+    await registry.get("classify").executor(
+        _state(_request(), router_manifest=router_manifest),
+        config,
+    )
+
+    assert len(captured) == 1
+    provider_payload = json.loads(captured[0].content)
+    assert provider_payload["questions"]["classification"]["instructions"] == (
+        "Use the manifest-owned classification policy.\nSelect the same item or __no_match__."
+    )
+
+
+@pytest.mark.parametrize(
+    ("pool_models", "model_override", "error_match"),
+    [
+        pytest.param([], None, "must declare models", id="empty-pool"),
+        pytest.param(
+            [{"name": "jev/classifier"}],
+            "openai/decisions",
+            "outside the declared pool",
+            id="model-override-outside-pool",
+        ),
+    ],
+)
+@pytest.mark.anyio
+async def test_platform_classify_rejects_invalid_pool_before_model_construction(
+    monkeypatch: pytest.MonkeyPatch,
+    pool_models: list[JsonValue],
+    model_override: str | None,
+    error_match: str,
+) -> None:
+    provider_http_calls: list[httpx.Request] = []
+    model_factory_calls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        provider_http_calls.append(request)
+        return httpx.Response(503, request=request)
+
+    def unexpected_model_factory(
+        key: str,
+        **_kwargs: object,
+    ) -> tuple[BaseClassifier | BaseLLM, ...]:
+        model_factory_calls.append(key)
+        pytest.fail("invalid pool configuration must fail before model construction")
+
+    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    monkeypatch.setattr(
+        classify.model_registry,
+        "create_classification_candidates",
+        unexpected_model_factory,
+    )
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    raw_config: JsonDict = {"pool": "fast_classifier"}
+    if model_override is not None:
+        raw_config["model"] = model_override
+    config = registry.validate_config("classify", raw_config)
+    assert isinstance(config, ClassifyConfig)
+    pool_config: JsonDict = {"strategy": "fallback"}
+    pool_config["models"] = pool_models
+    model_pools: JsonDict = {"fast_classifier": pool_config}
+    graph_config: JsonDict = {"model_pools": model_pools}
+
+    with pytest.raises(ConfigurationError, match=error_match):
+        await registry.get("classify").executor(
+            _state(_request(), graph_config=graph_config),
+            config,
+        )
+
+    assert model_factory_calls == []
+    assert provider_http_calls == []
 
 
 @pytest.mark.anyio
