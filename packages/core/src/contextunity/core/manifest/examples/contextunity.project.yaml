@@ -1,4 +1,4 @@
-apiVersion: contextunity/v1alpha8
+apiVersion: contextunity/v1alpha10
 kind: ContextUnityProject
 project:
   id: my-project

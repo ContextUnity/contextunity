@@ -29,7 +29,7 @@ def test_inline_model_policy_rejects_logical_pin_alias() -> None:
 def _parse_router_config(router_config: JsonObject) -> ContextUnityProject:
     return ContextUnityProject.model_validate(
         {
-            "apiVersion": "contextunity/v1alpha8",
+            "apiVersion": "contextunity/v1alpha10",
             "kind": "ContextUnityProject",
             "project": {"id": "tenant_a", "name": "Tenant A"},
             "services": {"router": {"enabled": True}},
@@ -83,14 +83,19 @@ def test_router_config_parses_typed_domains_without_policy_wrapper() -> None:
 
 
 def test_router_config_rejects_policy_wrapper() -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as exc:
         _parse_router_config(
             {
+                "models": {"llm": {"default": "openai/gpt-5-mini"}},
                 "policy": {"models": {"llm": {"default": "openai/gpt-5-mini"}}},
             }
         )
 
+    assert [(error["loc"], error["type"]) for error in exc.value.errors()] == [
+        (("router", "config", "policy"), "extra_forbidden"),
+    ]
+
 
 def test_router_config_rejects_missing_model_source() -> None:
-    with pytest.raises(ValidationError, match="One of models_ref or models is required"):
+    with pytest.raises(ValidationError, match="One of models_ref, models, or model_pools is required"):
         _parse_router_config({"memory": {"depth": "deep"}})

@@ -199,15 +199,12 @@ class TestToolBindingNamespace:
         validate_manifest_security(nodes, edges, EMPTY_MANIFEST)
 
 
-class TestBuildGraphOrchestrator:
-    """The public graph builder exposes supported templates only."""
+def test_public_build_graph_rejects_removed_rlm_bulk_matcher() -> None:
+    from contextunity.router.core.exceptions import RouterGraphBuilderError
+    from contextunity.router.cortex.builder import build_graph
 
-    def test_public_build_graph_resolves_rlm_bulk_matcher_template(self) -> None:
-        from contextunity.router.cortex.builder import build_graph
-
-        graph = build_graph("rlm_bulk_matcher")
-
-        assert {"fetch_brands", "iterate_brands", "aggregate_results"} <= set(graph.nodes)
+    with pytest.raises(RouterGraphBuilderError, match="Unknown graph='rlm_bulk_matcher'"):
+        build_graph("rlm_bulk_matcher")
 
 
 pytestmark = pytest.mark.ordinary
