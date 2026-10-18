@@ -19,7 +19,7 @@ owns graph execution.
 Wiki-first compilation and graph-first retrieval work together under
 `ADR-0010` and `ADR-0011` when Router's default-off graph-first gate is enabled.
 
-### Evidence and authentication
+### Evidence, execution seams, and model architecture
 
 `ADR-0014` separates Execution Trace,
 UniversalDebugBus, technical telemetry, and domain evidence. `ADR-0015` records a
@@ -30,7 +30,11 @@ workflow state. `ADR-0017` defines authentication postures, signed project
 binding, service-to-Shield caller token propagation, and domain authority boundaries. `ADR-0018` separates execution evidence from policy-admitted memory
 formation. `ADR-0019` codifies the Router model hierarchy, providers, and capability-based
 tool dispatch. `ADR-0020` establishes the embedded SDK runtime, single-worker election, and
-host framework contract boundaries.
+host framework contract boundaries. `ADR-0021` establishes the `v1alpha10` manifest schema,
+first-class standalone tools (`router.tools`), and the `ExecuteTool` direct execution seam.
+`ADR-0022` codifies unified modality-agnostic model pools, dynamic execution strategies
+(`fallback`, `first_win`, `parallel`, `direct`), 3-level budget hierarchy, and the decomposition
+of `ModelInvocationGateway`.
 
 ## Accepted decision records
 
@@ -54,3 +58,5 @@ host framework contract boundaries.
 * [ADR-0018: Execution Evidence and Cognitive Memory Formation Are Separate Pipelines](0018-execution-evidence-and-memory-formation.md)
 * [ADR-0019: Router Model Hierarchy, Providers, Configuration, and Tool Capability Dispatch](0019-router-model-hierarchy-providers-and-capability-dispatch.md)
 * [ADR-0020: Embedded SDK Runtime, Single-Worker Election, and Host Framework Contract Boundaries](0020-embedded-sdk-runtime-and-host-framework-contracts.md)
+* [ADR-0021: Manifest v1alpha10, Standalone Tools, and Direct Tool Execution Seam](0021-manifest-v1alpha10-standalone-tools-and-direct-execution.md)
+* [ADR-0022: Unified Model Pools, Dynamic Execution Strategies, and Gateway Decomposition](0022-unified-model-pools-execution-strategies-and-gateway-decomposition.md)

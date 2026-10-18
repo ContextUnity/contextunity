@@ -131,6 +131,30 @@ class RouterServiceStub:
 
     Security: Requires ContextToken with "router:execute_node" permission.
     """
+    ExecuteTool: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
+    """=========================================
+    Direct Standalone Tool Execution (v1alpha10)
+    =========================================
+
+    Execute a standalone tool directly without a graph.
+
+    Request payload: {
+      tool_name: string,          // Identifier of the tool (e.g., "classify", "platform:classify")
+      payload: {key: value, ...}, // Tool input payload (alias "input" also accepted)
+      config?: {...},             // Optional per-invocation config/overrides
+      metadata?: {...}            // Optional metadata
+    }
+    Tenant/user identity is derived from ContextToken (SPOT).
+
+    Response payload: {
+      output: {key: value, ...},  // Tool execution output
+      tool_name: string,
+      execution_ms: int,
+      provenance?: [...]          // Execution provenance trace
+    }
+
+    Security: Requires ContextToken with "router:execute_tool" or "router:execute" permission.
+    """
     IntrospectRegistrations: _grpc.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]
     """=========================================
     Introspection — Registered Manifest Query
@@ -280,6 +304,30 @@ class RouterServiceAsyncStub(RouterServiceStub):
     }
 
     Security: Requires ContextToken with "router:execute_node" permission.
+    """
+    ExecuteTool: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
+    """=========================================
+    Direct Standalone Tool Execution (v1alpha10)
+    =========================================
+
+    Execute a standalone tool directly without a graph.
+
+    Request payload: {
+      tool_name: string,          // Identifier of the tool (e.g., "classify", "platform:classify")
+      payload: {key: value, ...}, // Tool input payload (alias "input" also accepted)
+      config?: {...},             // Optional per-invocation config/overrides
+      metadata?: {...}            // Optional metadata
+    }
+    Tenant/user identity is derived from ContextToken (SPOT).
+
+    Response payload: {
+      output: {key: value, ...},  // Tool execution output
+      tool_name: string,
+      execution_ms: int,
+      provenance?: [...]          // Execution provenance trace
+    }
+
+    Security: Requires ContextToken with "router:execute_tool" or "router:execute" permission.
     """
     IntrospectRegistrations: _aio.UnaryUnaryMultiCallable[_contextunit_pb2.ContextUnit, _contextunit_pb2.ContextUnit]  # type: ignore[assignment]
     """=========================================
@@ -467,6 +515,36 @@ class RouterServiceServicer(metaclass=_abc_1.ABCMeta):
         }
 
         Security: Requires ContextToken with "router:execute_node" permission.
+        """
+
+    @_abc_1.abstractmethod
+    def ExecuteTool(
+        self,
+        request: _contextunit_pb2.ContextUnit,
+        context: _ServicerContext,
+    ) -> _typing.Union[_contextunit_pb2.ContextUnit, _abc.Awaitable[_contextunit_pb2.ContextUnit]]:
+        """=========================================
+        Direct Standalone Tool Execution (v1alpha10)
+        =========================================
+
+        Execute a standalone tool directly without a graph.
+
+        Request payload: {
+          tool_name: string,          // Identifier of the tool (e.g., "classify", "platform:classify")
+          payload: {key: value, ...}, // Tool input payload (alias "input" also accepted)
+          config?: {...},             // Optional per-invocation config/overrides
+          metadata?: {...}            // Optional metadata
+        }
+        Tenant/user identity is derived from ContextToken (SPOT).
+
+        Response payload: {
+          output: {key: value, ...},  // Tool execution output
+          tool_name: string,
+          execution_ms: int,
+          provenance?: [...]          // Execution provenance trace
+        }
+
+        Security: Requires ContextToken with "router:execute_tool" or "router:execute" permission.
         """
 
     @_abc_1.abstractmethod

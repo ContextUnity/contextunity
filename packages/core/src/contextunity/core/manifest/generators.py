@@ -110,105 +110,111 @@ class ArtifactGenerator:
         router_config = _router_service_config(router.config)
 
         graphs_dict: dict[str, WireValue] = {}
-        for graph_key, graph_model in router.graph.items():
-            # Typed config only here. Opaque ``runtime`` stays a sibling field on
-            # the graph entry (alpha8: do not re-mix into the config bag).
-            graph_config = _deep_merge_wire(router_config, _graph_typed_config(graph_model.config))
-            graph_scope = project_tenants
-            if graph_model.allowed_tenants:
-                validate_tenant_subset(
-                    graph_model.allowed_tenants,
-                    project_scope=project_tenants,
-                    context=f"Graph '{graph_key}'",
-                )
-                graph_scope = graph_model.allowed_tenants
+        if router.graph:
+            for graph_key, graph_model in router.graph.items():
+                # Typed config only here. Opaque ``runtime`` stays a sibling field on
+                # the graph entry (alpha8: do not re-mix into the config bag).
+                graph_config = _deep_merge_wire(router_config, _graph_typed_config(graph_model.config))
+                graph_scope = project_tenants
+                if graph_model.allowed_tenants:
+                    validate_tenant_subset(
+                        graph_model.allowed_tenants,
+                        project_scope=project_tenants,
+                        context=f"Graph '{graph_key}'",
+                    )
+                    graph_scope = graph_model.allowed_tenants
 
-            node_tool_bindings: dict[str, dict[str, str]] = {}
-            graph_federated_tools: list[dict[str, WireValue]] = []
-            federated_tool_names: set[str] = set()
-            if graph_model.goal is not None:
-                graph_config["goal"] = graph_model.goal
-            if graph_model.persona is not None:
-                graph_config["persona"] = graph_model.persona
-            if self.manifest.services:
-                graph_config["services"] = self.manifest.services.model_dump(exclude_none=True)
+                node_tool_bindings: dict[str, dict[str, str]] = {}
+                graph_federated_tools: list[dict[str, WireValue]] = []
+                federated_tool_names: set[str] = set()
+                if graph_model.goal is not None:
+                    graph_config["goal"] = graph_model.goal
+                if graph_model.persona is not None:
+                    graph_config["persona"] = graph_model.persona
+                if self.manifest.services:
+                    graph_config["services"] = self.manifest.services.model_dump(exclude_none=True)
 
-            if graph_model.nodes:
-                for node in graph_model.nodes:
-                    node_name = node.name
-                    if node.allowed_tenants:
-                        validate_tenant_subset(
-                            node.allowed_tenants,
-                            project_scope=graph_scope,
-                            context=f"Node '{node_name}' in graph '{graph_key}'",
-                        )
+                if graph_model.nodes:
+                    for node in graph_model.nodes:
+                        node_name = node.name
+                        if node.allowed_tenants:
+                            validate_tenant_subset(
+                                node.allowed_tenants,
+                                project_scope=graph_scope,
+                                context=f"Node '{node_name}' in graph '{graph_key}'",
+                            )
 
-                    # PII masking — if ANY node enables it, graph gets pii_masking=True
-                    if node.pii_masking:
-                        graph_config["pii_masking"] = True
+                        # PII masking — if ANY node enables it, graph gets pii_masking=True
+                        if node.pii_masking:
+                            graph_config["pii_masking"] = True
 
-                    # Bare bindings normalize to platform; Router keeps logical
-                    # federated names while the BiDi inventory uses dispatch IDs.
-                    if node.tool_binding:
-                        for binding in _iter_bindings(node.tool_binding):
-                            kind, tool_name = parse_tool_ref(binding)
-                            if kind == "federated" and tool_name:
-                                if node_name not in node_tool_bindings:
-                                    node_tool_bindings[node_name] = {}
-                                node_tool_bindings[node_name][tool_name] = "execute"
-                                federated_tool_names.add(graph_model.federated_tool_map.get(tool_name, tool_name))
+                        # Bare bindings normalize to platform; Router keeps logical
+                        # federated names while the BiDi inventory uses dispatch IDs.
+                        if node.tool_binding:
+                            for binding in _iter_bindings(node.tool_binding):
+                                kind, tool_name = parse_tool_ref(binding)
+                                if kind == "federated" and tool_name:
+                                    if node_name not in node_tool_bindings:
+                                        node_tool_bindings[node_name] = {}
+                                    node_tool_bindings[node_name][tool_name] = "execute"
+                                    federated_tool_names.add(graph_model.federated_tool_map.get(tool_name, tool_name))
 
-                    if node.tools:
-                        for binding in node.tools:
-                            kind, tool_name = parse_tool_ref(binding)
-                            if kind == "federated" and tool_name:
-                                federated_tool_names.add(graph_model.federated_tool_map.get(tool_name, tool_name))
+                        if node.tools:
+                            for binding in node.tools:
+                                kind, tool_name = parse_tool_ref(binding)
+                                if kind == "federated" and tool_name:
+                                    federated_tool_names.add(graph_model.federated_tool_map.get(tool_name, tool_name))
 
-            for mapped_name in graph_model.federated_tool_map.values():
-                if mapped_name:
-                    federated_tool_names.add(mapped_name)
+                for mapped_name in graph_model.federated_tool_map.values():
+                    if mapped_name:
+                        federated_tool_names.add(mapped_name)
 
-            for tool_name in sorted(federated_tool_names):
-                graph_federated_tools.append(
-                    {
-                        "name": tool_name,
-                        "type": "bidi",
-                        "description": f"Federated tool '{tool_name}' for graph '{graph_key}'",
-                        "config": {"graph_key": graph_key},
-                    }
-                )
-            # If no model_key set explicitly, use the project model default.
-            if "model_key" not in graph_config and router.config.models:
-                graph_config["model_key"] = router.config.models.llm.default
-            if "fallback_keys" not in graph_config and router.config.models:
-                graph_config["fallback_keys"] = router.config.models.llm.fallback or []
+                for tool_name in sorted(federated_tool_names):
+                    graph_federated_tools.append(
+                        {
+                            "name": tool_name,
+                            "type": "bidi",
+                            "description": f"Federated tool '{tool_name}' for graph '{graph_key}'",
+                            "config": {"graph_key": graph_key},
+                        }
+                    )
+                # If no model_key set explicitly, use the project model default.
+                if "model_key" not in graph_config and router.config.models:
+                    graph_config["model_key"] = router.config.models.llm.default
+                if "fallback_keys" not in graph_config and router.config.models:
+                    graph_config["fallback_keys"] = router.config.models.llm.fallback or []
 
-            if node_tool_bindings:
-                graph_config["node_tool_bindings"] = node_tool_bindings
-            if graph_federated_tools:
-                graph_config["federated_tools"] = graph_federated_tools
-            if graph_model.federated_tool_map:
-                graph_config["federated_tool_map"] = graph_model.federated_tool_map
+                if node_tool_bindings:
+                    graph_config["node_tool_bindings"] = node_tool_bindings
+                if graph_federated_tools:
+                    graph_config["federated_tools"] = graph_federated_tools
+                if graph_model.federated_tool_map:
+                    graph_config["federated_tool_map"] = graph_model.federated_tool_map
 
-            # Serialize via Pydantic — strict, no None leaks
-            entry = graph_model.model_dump(exclude_none=True, by_alias=True)
-            # Toolkits are project bootstrap composition input, not a Router GraphEntry field.
-            entry.pop("toolkits", None)
-            raw_nodes = entry.get("nodes")
-            if is_object_list(raw_nodes):
-                for raw_node in raw_nodes:
-                    if is_json_dict(raw_node):
-                        raw_node.pop("toolkits", None)
-            # Replace raw config with the enriched version (model_key, fallback, PII, bindings)
-            entry["config"] = graph_config
-            # Keep runtime as wire JSON sibling (never folded into config above).
-            runtime_blob = _graph_runtime_config(graph_model.runtime)
-            if runtime_blob:
-                entry["runtime"] = runtime_blob
-            elif "runtime" in entry:
-                del entry["runtime"]
+                # Serialize via Pydantic — strict, no None leaks
+                entry = graph_model.model_dump(exclude_none=True, by_alias=True)
+                # Toolkits are project bootstrap composition input, not a Router GraphEntry field.
+                entry.pop("toolkits", None)
+                raw_nodes = entry.get("nodes")
+                if is_object_list(raw_nodes):
+                    for raw_node in raw_nodes:
+                        if is_json_dict(raw_node):
+                            raw_node.pop("toolkits", None)
+                # Replace raw config with the enriched version (model_key, fallback, PII, bindings)
+                entry["config"] = graph_config
+                # Keep runtime as wire JSON sibling (never folded into config above).
+                runtime_blob = _graph_runtime_config(graph_model.runtime)
+                if runtime_blob:
+                    entry["runtime"] = runtime_blob
+                elif "runtime" in entry:
+                    del entry["runtime"]
 
-            graphs_dict[graph_key] = entry
+                graphs_dict[graph_key] = entry
+
+        tools_dict: dict[str, WireValue] = {}
+        if router.tools:
+            for tool_key, tool_cfg in router.tools.items():
+                tools_dict[tool_key] = tool_cfg.model_dump(exclude_none=True)
 
         policy: dict[str, WireValue] = {
             "allowed_tools": router.config.allowed_tools or [],
@@ -218,6 +224,9 @@ class ArtifactGenerator:
 
         if router.config.models:
             policy["models"] = router.config.models.model_dump(exclude_none=True)
+
+        if router.config.model_pools:
+            policy["model_pools"] = {k: v.model_dump(exclude_none=True) for k, v in router.config.model_pools.items()}
 
         conductor: dict[str, WireValue] = {}
         if router.config.conductor is not None:
@@ -233,6 +242,7 @@ class ArtifactGenerator:
             project_id=self.manifest.project.id,
             default_graph=router.default_graph,
             graph=graphs_dict,
+            tools=tools_dict if tools_dict else None,
             services=self.manifest.services.model_dump(exclude_none=True),
             policy=policy,
             conductor=conductor,

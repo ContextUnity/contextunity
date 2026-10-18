@@ -200,7 +200,7 @@ def register_classify_tool(registry: PlatformToolRegistry) -> None:
                 binding="classify",
                 executor=_execute_classify,
                 config_schema=ClassifyConfig,
-                required_scopes=["router:execute"],
+                required_scopes=["router:execute_tool"],
             )
         ],
     )

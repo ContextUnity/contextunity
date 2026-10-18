@@ -9,9 +9,15 @@ if TYPE_CHECKING:
     from .dispatcher import DispatcherExecutionMixin
     from .helpers import _resolve_tenant_id
     from .node import NodeExecutionMixin
+    from .tool import ToolExecutionMixin
 
-    class ExecutionMixin(AgentExecutionMixin, DispatcherExecutionMixin, NodeExecutionMixin):
-        """Mixin providing ExecuteAgent, ExecuteDispatcher, StreamDispatcher, ExecuteNode handlers."""
+    class ExecutionMixin(
+        AgentExecutionMixin,
+        DispatcherExecutionMixin,
+        NodeExecutionMixin,
+        ToolExecutionMixin,
+    ):
+        """Mixin providing ExecuteAgent, ExecuteDispatcher, StreamDispatcher, ExecuteNode, ExecuteTool handlers."""
 
 
 def __getattr__(name: str) -> object:
@@ -24,8 +30,14 @@ def __getattr__(name: str) -> object:
         from .agent import AgentExecutionMixin
         from .dispatcher import DispatcherExecutionMixin
         from .node import NodeExecutionMixin
+        from .tool import ToolExecutionMixin
 
-        class ExecutionMixin(AgentExecutionMixin, DispatcherExecutionMixin, NodeExecutionMixin):
+        class ExecutionMixin(
+            AgentExecutionMixin,
+            DispatcherExecutionMixin,
+            NodeExecutionMixin,
+            ToolExecutionMixin,
+        ):
             """Combined Router execution RPC handlers."""
 
         globals()["ExecutionMixin"] = ExecutionMixin

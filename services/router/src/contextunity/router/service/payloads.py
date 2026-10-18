@@ -8,7 +8,7 @@ from typing import Literal
 
 from contextunity.core.manifest.router import RouterEdge, RouterNode
 from contextunity.core.sdk.types import StrictPayloadModel
-from contextunity.core.types import JsonDict, WireValue
+from contextunity.core.types import JsonDict, WireValue, is_object_dict
 from pydantic import Field, model_validator
 
 from contextunity.router.service.mixins.execution.types import (
@@ -151,6 +151,37 @@ class ExecuteNodePayload(StrictPayloadModel):
         return coerce_graph_run_config_input(self.config_overrides)
 
 
+class ExecuteToolPayload(StrictPayloadModel):
+    """Payload for ExecuteTool RPC.
+
+    Execute a standalone platform tool directly without requiring a graph.
+    tenant_id is derived from ContextToken.
+    """
+
+    tool_name: str = Field(..., min_length=1, description="Tool binding or manifest tool name")
+    project_id: str | None = Field(default=None, description="Optional target project identifier")
+    payload: dict[str, WireValue] = Field(
+        default_factory=dict, description="Input payload for the tool"
+    )
+    input: dict[str, WireValue] | None = Field(default=None, description="Alias for payload")
+    config: dict[str, WireValue] = Field(
+        default_factory=dict, description="Optional configuration overrides"
+    )
+    metadata: dict[str, WireValue] = Field(default_factory=dict, description="Optional metadata")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _alias_input_to_payload(cls, data: object) -> object:
+        if is_object_dict(data):
+            data_dict = dict(data)
+            if "input" in data_dict:
+                input_val = data_dict.pop("input")
+                if not data_dict.get("payload") and input_val is not None:
+                    data_dict["payload"] = input_val
+            return data_dict
+        return data
+
+
 class ToolConfig(StrictPayloadModel):
     """Inline tool registration entry in a manifest bundle."""
 
@@ -279,6 +310,7 @@ __all__ = [
     "StreamDispatcherEventPayload",
     "ExecuteAgentPayload",
     "ExecuteNodePayload",
+    "ExecuteToolPayload",
     "ToolConfig",
     "GraphConfig",
     "GraphEntry",

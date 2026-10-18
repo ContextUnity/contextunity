@@ -571,32 +571,6 @@ class ModelsPolicy(RouterManifestModel):
     embeddings: ModelsEmbeddingsPolicy | None = None
 
 
-class RouterPolicy(RouterManifestModel):
-    """Global execution policies for the Router, including allowed tools and model selection."""
-
-    allowed_tools: list[str] | None = None
-    models_ref: str | None = None
-    models: ModelsPolicy | None = None
-    prompts_ref: str | None = None
-
-    @model_validator(mode="after")
-    def check_models_policy_mutually_exclusive(self) -> Self:
-        """Require exactly one inline or referenced model policy.
-
-        Returns:
-            This Router policy when one model policy source is configured.
-
-        Raises:
-            ValueError: If both ``models_ref`` and ``models`` are present, or
-                if neither is present.
-        """
-        if self.models_ref and self.models:
-            raise ValueError("models_ref and models are mutually exclusive")
-        if not self.models_ref and not self.models:
-            raise ValueError("One of models_ref or models is required")
-        return self
-
-
 class RouterSynapseLookupConfig(RouterManifestModel):
     """Per-project or per-graph BrainSynapse lookup gate (``config.memory.synapse_lookup``)."""
 
@@ -806,11 +780,52 @@ class RouterClassificationSection(RouterManifestModel):
         return dict(value)
 
 
+ModelPoolStrategy = Literal["fallback", "first_win", "parallel"]
+
+
+class ModelPoolCandidate(RouterManifestModel):
+    """Candidate model specification within a named model pool."""
+
+    name: str = Field(..., description="Provider-qualified model name (e.g. subq/classifier)")
+    secret_ref: str | None = Field(default=None, description="Secret key reference for provider credentials")
+    settings: dict[str, object] | None = Field(default=None, description="Model-specific runtime parameters")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_string_shorthand(cls, data: object) -> object:
+        if isinstance(data, str):
+            parts = data.strip().split(":", 1)
+            name = parts[0].strip()
+            secret_ref = parts[1].strip() if len(parts) > 1 and parts[1].strip() else None
+            return {"name": name, "secret_ref": secret_ref}
+        return data
+
+    @field_validator("name", mode="after")
+    @classmethod
+    def val_model_name(cls, value: str) -> str:
+        return _validate_provider_qualified(value)
+
+
+class ModelPoolConfig(RouterManifestModel):
+    """Named model pool configuration with execution strategy."""
+
+    strategy: ModelPoolStrategy = Field(
+        default="fallback",
+        description="Execution strategy across pool candidates (fallback, first_win, parallel)",
+    )
+    models: list[ModelPoolCandidate] = Field(
+        ...,
+        min_length=1,
+        description="Ordered list of model candidates",
+    )
+
+
 class RouterConfigSection(RouterManifestModel):
-    """Typed direct-domain ``router.config`` block for v1alpha8 manifests."""
+    """Typed direct-domain ``router.config`` block for v1alpha10 manifests."""
 
     models_ref: str | None = None
     models: ModelsPolicy | None = None
+    model_pools: dict[str, ModelPoolConfig] | None = None
     classification: RouterClassificationSection | None = None
     allowed_tools: list[str] | None = None
     prompts_ref: str | None = None
@@ -820,24 +835,41 @@ class RouterConfigSection(RouterManifestModel):
 
     @model_validator(mode="after")
     def check_model_sources_mutually_exclusive(self) -> Self:
-        """Require exactly one inline or referenced model policy.
+        """Require valid model policy or model pools configuration.
 
         Returns:
-            This config section when one model policy source is configured.
+            This config section when model configuration is valid.
 
         Raises:
             ValueError: If both ``models_ref`` and ``models`` are present, or
-                if neither is present.
+                if none of ``models_ref``, ``models``, or ``model_pools`` is present.
         """
         if self.models_ref and self.models:
             raise ValueError("models_ref and models are mutually exclusive")
-        if not self.models_ref and not self.models:
-            raise ValueError("One of models_ref or models is required")
+        if not self.models_ref and not self.models and not self.model_pools:
+            raise ValueError("One of models_ref, models, or model_pools is required")
         return self
 
 
+class RouterToolConfig(RouterManifestModel):
+    """Configuration for a standalone tool declared under ``router.tools`` (v1alpha10)."""
+
+    tool: str = Field(..., min_length=1, description="Tool binding (e.g. platform:classify)")
+    pool: str | None = Field(default=None, description="Referenced named model pool from router.config.model_pools")
+    model: str | None = Field(default=None, description="Direct model override")
+    model_secret_ref: str | None = None
+    instructions: str | None = None
+    config: dict[str, object] | None = None
+    settings: dict[str, object] | None = None
+
+    @field_validator("model", mode="after")
+    @classmethod
+    def val_tool_model(cls, value: str | None) -> str | None:
+        return _validate_provider_qualified(value) if value is not None else None
+
+
 class RouterSection(RouterManifestModel):
-    """The root configuration section for the Router service (v1alpha8).
+    """The root configuration section for the Router service (v1alpha10).
 
     Public shape::
 
@@ -848,6 +880,7 @@ class RouterSection(RouterManifestModel):
             prompts_ref: ...
             memory: { inject: false, depth: standard }
             conductor: { cost_aware_enabled: false }
+          tools: { ... }
           graph: { ... }
     """
 
@@ -855,7 +888,8 @@ class RouterSection(RouterManifestModel):
     toolkits: list[str | ToolkitRef] | None = Field(
         None, description="Global Toolkit class names attached to all graphs"
     )
-    graph: dict[str, RouterGraph]
+    graph: dict[str, RouterGraph] | None = None
+    tools: dict[str, RouterToolConfig] | None = None
     config: RouterConfigSection
 
     @model_validator(mode="after")
@@ -865,7 +899,42 @@ class RouterSection(RouterManifestModel):
         Returns:
             This section with missing graph IDs filled; explicit IDs remain.
         """
-        for key, graph in self.graph.items():
-            if graph.id is None:
-                self.graph[key] = graph.model_copy(update={"id": key})
+        if self.graph:
+            for key, graph in self.graph.items():
+                if graph.id is None:
+                    self.graph[key] = graph.model_copy(update={"id": key})
+        if not self.graph and not self.tools:
+            raise ValueError("Router requires at least one of 'graph' or 'tools'")
+        if self.tools:
+            available_pools = self.config.model_pools or {}
+            for tool_name, tool_cfg in self.tools.items():
+                if tool_cfg.pool is not None:
+                    if not tool_cfg.pool.strip():
+                        raise ValueError(f"Tool '{tool_name}' declares an empty pool name")
+                    if tool_cfg.pool not in available_pools:
+                        raise ValueError(
+                            f"Tool '{tool_name}' references unknown model pool '{tool_cfg.pool}'. "
+                            f"Defined pools: {sorted(available_pools.keys())}"
+                        )
+                    pool_entry = available_pools[tool_cfg.pool]
+                    pool_models = [m.name for m in pool_entry.models]
+                    if tool_cfg.model is not None:
+                        m_name = tool_cfg.model.partition(":")[0].strip()
+                        if m_name not in pool_models:
+                            raise ValueError(
+                                f"Tool '{tool_name}' declares contradictory binding: model '{tool_cfg.model}' "
+                                f"is not a permitted candidate in pool '{tool_cfg.pool}'. "
+                                f"Permitted candidates: {pool_models}"
+                            )
+                    if isinstance(tool_cfg.config, dict) and "model" in tool_cfg.config:
+                        cfg_model = str(tool_cfg.config["model"])
+                        cfg_m_name = cfg_model.partition(":")[0].strip()
+                        if cfg_m_name not in pool_models:
+                            raise ValueError(
+                                f"Tool '{tool_name}' declares contradictory config.model '{cfg_model}' "
+                                f"which is not a permitted candidate in pool '{tool_cfg.pool}'. "
+                                f"Permitted candidates: {pool_models}"
+                            )
+                elif tool_cfg.model is None and not (isinstance(tool_cfg.config, dict) and "model" in tool_cfg.config):
+                    raise ValueError(f"Tool '{tool_name}' must explicitly declare either 'model' or 'pool'.")
         return self

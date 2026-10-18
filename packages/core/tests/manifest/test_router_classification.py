@@ -29,7 +29,7 @@ def _classification_profile() -> JsonObject:
 
 def _project_manifest(profile: JsonObject, *, profile_id: str = "product_matcher") -> JsonObject:
     return {
-        "apiVersion": "contextunity/v1alpha8",
+        "apiVersion": "contextunity/v1alpha10",
         "kind": "ContextUnityProject",
         "project": {"id": "tenant_a", "name": "TenantA"},
         "services": {"router": {"enabled": True}},

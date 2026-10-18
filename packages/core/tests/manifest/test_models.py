@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
+import yaml
 from contextunity.core.manifest import ContextUnityProject
 from contextunity.core.manifest.generators import ArtifactGenerator
 from contextunity.core.manifest.models import RouterNode, RouterRegistrationBundle, RouterSection
@@ -21,7 +23,7 @@ pytestmark = pytest.mark.unit
 @pytest.fixture
 def minimal_sample_project_payload() -> JsonObject:
     return {
-        "apiVersion": "contextunity/v1alpha8",
+        "apiVersion": "contextunity/v1alpha10",
         "kind": "ContextUnityProject",
         "project": {
             "id": "tenant_a",
@@ -57,7 +59,6 @@ def minimal_sample_project_payload() -> JsonObject:
         "brain": {
             "tenant_scope": "single",
             "capabilities": ["search", "memory_write", "trace_write"],
-            "knowledge_domains": ["medical_reports"],
         },
         "shield": {"secret_resolution": True, "compliance_mode": "strict"},
         "integration": {
@@ -94,7 +95,10 @@ def _require_router(project: ContextUnityProject) -> RouterSection:
 
 
 def _first_node(project: ContextUnityProject) -> RouterNode:
-    nodes = _require_router(project).graph["main"].nodes
+    router = _require_router(project)
+    assert router.graph is not None
+    main_graph = router.graph["main"]
+    nodes = main_graph.nodes
     assert nodes is not None
     assert nodes
     return nodes[0]
@@ -123,6 +127,32 @@ def test_positive_sample_project_validates(minimal_sample_project_payload: JsonO
     assert project.services.worker is not None
     assert project.services.worker.enabled is False
     assert project.worker is None
+
+
+def test_core_manifest_example_validates() -> None:
+    manifest_path = (
+        Path(__file__).resolve().parents[2] / "src/contextunity/core/manifest/examples/contextunity.project.yaml"
+    )
+    payload = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    assert is_object_dict(payload)
+
+    project = ContextUnityProject.model_validate(payload)
+
+    assert project.apiVersion == "contextunity/v1alpha10"
+    assert project.router is not None
+    assert project.router.graph is not None
+
+
+def test_rag_manifest_v1alpha8_preserves_brain_knowledge_domains() -> None:
+    """Keep the existing RAG manifest valid through its production parser."""
+    manifest_path = Path(__file__).resolve().parents[4] / "extensions/rag/contextunity.project.yaml"
+    payload = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+
+    project = ContextUnityProject.model_validate(as_json_dict(payload))
+
+    assert project.apiVersion == "contextunity/v1alpha8"
+    assert project.brain is not None
+    assert project.brain.knowledge_domains == ["books", "videos", "qa"]
 
 
 def test_project_bootstrap_resolves_model_secrets_from_direct_domain(
@@ -532,7 +562,9 @@ def test_yaml_template_accepts_overrides_not_nodes(minimal_sample_project_payloa
         "overrides": {"generate": {"config": {"temperature": 0.1}}},
     }
 
-    overrides = _require_router(_parse(minimal_sample_project_payload)).graph["main"].overrides
+    router = _require_router(_parse(minimal_sample_project_payload))
+    assert router.graph is not None
+    overrides = router.graph["main"].overrides
     assert overrides is not None
     generate = as_json_dict(overrides["generate"])
     assert as_json_dict(generate["config"])["temperature"] == 0.1
@@ -637,3 +669,170 @@ def test_classification_profile_config_and_node_instructions_use_separate_paths(
             "output_key": "classification_result",
         }
     }
+
+
+def test_router_standalone_tools_v1alpha10(minimal_sample_project_payload: JsonObject) -> None:
+    payload = deepcopy(minimal_sample_project_payload)
+    payload["apiVersion"] = "contextunity/v1alpha10"
+    router = as_json_dict(payload["router"])
+    del router["graph"]
+    router["tools"] = {
+        "classify": {
+            "tool": "platform:classify",
+            "model": "openai/gpt-5-mini",
+            "model_secret_ref": "CUSTOM_KEY",
+            "instructions": "Classify items accurately.",
+            "config": {
+                "temperature": 0.0,
+            },
+        }
+    }
+    project = _parse(payload)
+    bundle = ArtifactGenerator(project).generate_router_registration_bundle()
+    dumped = bundle.model_dump(exclude_none=True)
+    assert "tools" in dumped
+    tools = as_json_dict(dumped["tools"])
+    assert "classify" in tools
+    classify_cfg = as_json_dict(tools["classify"])
+    assert classify_cfg["model"] == "openai/gpt-5-mini"
+    assert classify_cfg["model_secret_ref"] == "CUSTOM_KEY"
+    assert classify_cfg["instructions"] == "Classify items accurately."
+    assert classify_cfg["config"] == {"temperature": 0.0}
+    assert dumped.get("graph") == {}
+
+
+def test_router_requires_graph_or_tools(minimal_sample_project_payload: JsonObject) -> None:
+    payload = deepcopy(minimal_sample_project_payload)
+    router = as_json_dict(payload["router"])
+    del router["graph"]
+    with pytest.raises(ValidationError, match="Router requires at least one of 'graph' or 'tools'"):
+        _parse(payload)
+
+
+def test_brain_section_preserves_typed_knowledge_domains(minimal_sample_project_payload: JsonObject) -> None:
+    """Parse the existing BrainSection knowledge-domain list into its typed field."""
+    payload = deepcopy(minimal_sample_project_payload)
+    brain = as_json_dict(payload["brain"])
+    brain["knowledge_domains"] = ["brands", "technologies"]
+
+    project = _parse(payload)
+
+    assert project.brain is not None
+    assert project.brain.knowledge_domains == ["brands", "technologies"]
+
+
+def test_router_model_pools_v1alpha10(minimal_sample_project_payload: JsonObject) -> None:
+    payload = deepcopy(minimal_sample_project_payload)
+    payload["apiVersion"] = "contextunity/v1alpha10"
+    router = as_json_dict(payload["router"])
+    del router["graph"]
+    config = as_json_dict(router["config"])
+    config.pop("models_ref")
+    config["model_pools"] = {
+        "fast_classifier": {
+            "strategy": "fallback",
+            "models": [
+                {
+                    "name": "subq/classifier",
+                    "secret_ref": "SUBQ_API_KEY",
+                    "settings": {"max_choice_criteria": 255},
+                },
+                {
+                    "name": "openai/decisions",
+                    "secret_ref": "OPENAI_API_KEY",
+                },
+            ],
+        },
+        "consensus_pool": {
+            "strategy": "parallel",
+            "models": [
+                {"name": "openai/gpt-5.6-luna", "secret_ref": "OPENAI_API_KEY"},
+                "subq/classifier:SUBQ_API_KEY",
+            ],
+        },
+        "latency_pool": {
+            "strategy": "first_win",
+            "models": ["openai/gpt-5-mini:OPENAI_API_KEY", "subq/classifier:SUBQ_API_KEY"],
+        },
+    }
+    router["tools"] = {
+        "matcher_classify": {
+            "tool": "platform:classify",
+            "pool": "fast_classifier",
+            "instructions": "Match items.",
+            "config": {"confidence_threshold": 0.8},
+        }
+    }
+    project = _parse(payload)
+    bundle = ArtifactGenerator(project).generate_router_registration_bundle()
+    dumped = bundle.model_dump(exclude_none=True)
+    assert "tools" in dumped
+    tools = as_json_dict(dumped["tools"])
+    assert "matcher_classify" in tools
+    tool_cfg = as_json_dict(tools["matcher_classify"])
+    assert tool_cfg["tool"] == "platform:classify"
+    assert tool_cfg["pool"] == "fast_classifier"
+
+    policy = as_json_dict(dumped["policy"])
+    assert "model_pools" in policy
+    pools = as_json_dict(policy["model_pools"])
+    assert "fast_classifier" in pools
+    fast_pool = as_json_dict(pools["fast_classifier"])
+    assert fast_pool["strategy"] == "fallback"
+    models_list = as_json_dict_list(fast_pool["models"])
+    assert len(models_list) == 2
+    assert models_list[0]["name"] == "subq/classifier"
+    assert as_json_dict(models_list[0]["settings"])["max_choice_criteria"] == 255
+
+    consensus_pool = as_json_dict(pools["consensus_pool"])
+    assert consensus_pool["strategy"] == "parallel"
+    consensus_models = as_json_dict_list(consensus_pool["models"])
+    assert consensus_models[1] == {"name": "subq/classifier", "secret_ref": "SUBQ_API_KEY"}
+
+    latency_pool = as_json_dict(pools["latency_pool"])
+    assert latency_pool["strategy"] == "first_win"
+    latency_models = as_json_dict_list(latency_pool["models"])
+    assert latency_models[0] == {"name": "openai/gpt-5-mini", "secret_ref": "OPENAI_API_KEY"}
+
+
+@pytest.mark.parametrize("api_version", ["contextunity/v1alpha8", "contextunity/v1alpha10"])
+def test_manifest_accepts_supported_api_versions(
+    minimal_sample_project_payload: JsonObject,
+    api_version: str,
+) -> None:
+    """Accept both the existing v1alpha8 and the new v1alpha10 manifest versions."""
+    payload = deepcopy(minimal_sample_project_payload)
+    payload["apiVersion"] = api_version
+
+    project = _parse(payload)
+
+    assert project.apiVersion == api_version
+
+
+def test_tool_binding_is_required_in_v1alpha10(minimal_sample_project_payload: JsonObject) -> None:
+    payload = deepcopy(minimal_sample_project_payload)
+    router = as_json_dict(payload["router"])
+    del router["graph"]
+    router["tools"] = {
+        "matcher_classify": {
+            "pool": "fast_classifier",
+            "instructions": "Match items.",
+        }
+    }
+    with pytest.raises(ValidationError, match="Field required"):
+        _parse(payload)
+
+
+def test_tool_declares_empty_pool_rejected(minimal_sample_project_payload: JsonObject) -> None:
+    payload = deepcopy(minimal_sample_project_payload)
+    router = as_json_dict(payload["router"])
+    del router["graph"]
+    router["tools"] = {
+        "matcher_classify": {
+            "tool": "platform:classify",
+            "pool": "   ",
+            "instructions": "Match items.",
+        }
+    }
+    with pytest.raises(ValidationError, match="declares an empty pool name"):
+        _parse(payload)

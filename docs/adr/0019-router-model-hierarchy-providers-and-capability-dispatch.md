@@ -80,15 +80,13 @@ Provider implementations live strictly in type-specific subdirectories under
 
 - `modules/models/llm/<provider>.py`: Generative models (`OpenAILLM`, `AnthropicLLM`, `JevAILLM`, `VertexLLM`).
 - `modules/models/embeddings/<provider>.py`: Embedding models (`VertexEmbeddings`, `HuggingFaceEmbeddings`).
-- `modules/models/classifier/<provider>.py`: Discrete classification models:
-  - `OpenAIDecisionClassifier(BaseClassifier)`: Direct client to OpenAI Decisions API.
-  - `JevClassifier(BaseClassifier)`: Direct client to TypeSafe System One API.
-  - `StructuredOutputLLMClassifier(BaseClassifier)`: JSON-object fallback wrapping a `BaseLLM`
-    that declares structured-output capability; Router validates its result against the typed SDK schema.
+- `modules/models/classifier/<provider>.py`: Discrete classification models implementing `BaseClassifier`:
+  - Native Decision Adapters: Direct clients communicating with remote discrete decision engines, enforcing bounded choice criteria (`max_choice_criteria`) and structured decision semantics.
+  - Structured Output LLM Adapters: Generative models executing with structured schema enforcement to emulate discrete selection when native classifiers are absent.
 
 **Model Registry** (`modules/models/registry/`):
-- Text and embedding models register under provider-qualified keys such as `openai/gpt-5.6-luna`.
-- Native classifiers use the explicit keys `openai/decisions` and `jev/classifier`.
+- Models register under provider-qualified keys (`<provider>/<model_name>`).
+- Resolution routes through capability tags (`ModelCapability.CLASSIFICATION`, `ModelCapability.TEXT_GENERATION`, `ModelCapability.EMBEDDING`).
 - The Router resolves provider credentials from caller credentials, Shield capabilities, and C0 provider configuration.
 
 ---
@@ -98,18 +96,21 @@ Provider implementations live strictly in type-specific subdirectories under
 Configuration resolves strictly according to ADR-0002:
 
 - **C0 (Deployment / Operator Scope)**:
-  - Configured via `router.yml` and environment variables (`OPENAI_API_KEY`, `JEV_API_KEY`, base URLs, rate limits).
+  - Configured via `router.yml` and environment variables (provider API keys, base URLs, rate limits).
   - Router owns all provider credentials, network endpoints, budgets, and hardware dispatch.
   - Manifests (C1) CANNOT specify credentials, custom API URLs, or arbitrary code overrides.
 
 - **C1 (Project Manifest Scope)**:
   - Classification profile projection is deferred to a separate task.
-  - `platform:classify` accepts bounded, nonblank node-owned instructions. An explicit model key
+  - `platform:classify` accepts bounded, nonblank node/tool instructions. An explicit model key
     must be a structurally valid `provider/model` reference; omitting the key resolves to the C0
     default model. Provider-qualified keys are validated without a provider allowlist.
   - The `ClassificationRequest` contains the subject, context, submitted options, threshold, and an
-    optional provider-neutral instructions field. The platform tool rejects input instructions and
-    binds its node instructions separately from request context.
+    optional provider-neutral instructions field.
+  - **Dynamic Prompt Resolution**: As codified in ADR-0021 and ADR-0022, `platform:classify` accepts
+    client-supplied dynamic instructions in `ClassificationRequest.instructions` as a Tier 1 override.
+    When omitted by the caller, instructions fall back to the tool/node manifest declaration (Tier 2),
+    candidate model pool settings (Tier 3), or fail closed if no instructions are resolved.
   - C1 cannot supply provider credentials, custom API URLs, or arbitrary code overrides.
 
 ---
@@ -119,23 +120,44 @@ Configuration resolves strictly according to ADR-0002:
 Platform tools (in `cortex/compiler/platform_tools/` and `PlatformToolRegistry`) are provider-agnostic:
 
 1. **`platform:classify`**:
-   - The platform tool for discrete categorization and entity matching (e.g., product matcher in `EC-201`).
+   - The platform tool for discrete categorization and entity matching.
    - Receives the canonical SDK `ClassificationRequest` and returns `ClassificationResult` with
      `selected`, `no_match`, or `uncertain` status. A selected option ID must belong to the submitted options.
-   - Dynamic Dispatch:
-     - Native keys `jev/classifier` and `openai/decisions` resolve to provider-native `BaseClassifier` adapters.
-     - Other configured keys resolve to an LLM and are eligible only when the instance declares
-       `ModelCapability.STRUCTURED_OUTPUT`.
-     - The normal-chat `openai/gpt-5.6-luna` instance declares JSON-object structured-output support;
-       its web-search path and unsupported OpenAI model names remain text-generation only.
-     - Structured-output invocation uses `ModelInvocationGateway` with caller context, budget,
-       retry, and telemetry policy. Budget denials propagate without trying another candidate.
+   - Dynamic Capability Dispatch:
+     - Requests route to models declaring `ModelCapability.CLASSIFICATION`.
+     - When bound to a native decision classifier, execution is direct and stateless with choice capacity preflight.
+     - When bound to a generative model, the instance must declare `ModelCapability.STRUCTURED_OUTPUT`
+       and validate its response against the typed SDK schema.
+     - Execution participates in the unified model pool, retry, budget, and trace pipeline (ADR-0021, ADR-0022).
    - Post-Execution Validation:
      - Router validates every provider result against the original request and option set.
      - If provider attempts fail, the tool returns `uncertain` without selecting locally.
 
 2. **Generative Content Tools**:
    - Tools requiring complex argumentation or text generation (`router_generate_content`, `router_review_content`) bind to models declaring `ModelCapability.TEXT_GENERATION`.
+
+---
+
+### 5. Implementation Golden Path and Extension Standards
+
+To prevent architectural drift and maintain fail-closed security boundaries, all model and provider extensions adhere to the canonical Golden Path specified in [Router Model Extension Guide](../guides/router-model-extension-guide.md):
+
+1. **Adding a Provider to an Existing `ModelType` (`LLM`, `EMBEDDINGS`, `CLASSIFIER`)**:
+   - Subclass `BaseLLM`, `BaseEmbeddings`, or `BaseClassifier` in `modules/models/<type>/<provider>.py`.
+   - Implement typed invocation (`_classify`, `_generate`, `_embed`) returning typed SDK DTOs without faux conversational prompt wrapping.
+   - Define typed C0 configuration in `core/config/providers.py` and map `CU_ROUTER_*` env vars in `core/config/main.py`.
+   - Register provider factory in `modules/models/registry/main.py` (`BUILTIN_CLASSIFIERS` for native decision classifiers).
+   - Consume via C1 `model_pools` in `contextunity.project.yaml` with explicit `secret_ref` and per-candidate `settings`.
+   - Enforce fail-closed credential and capacity checks before initiating socket I/O.
+
+2. **Introducing a New `ModelType`**:
+   - Extend `ModelType` enumeration and declare capability flags in `modules/models/types.py`.
+   - Author abstract base class deriving from `BaseModel` in `modules/models/base.py` with typed SDK request/response contracts.
+   - Implement multi-strategy execution (`fallback`, `first_win`, `parallel`) in `ModelPoolExecutor`.
+   - Wire platform tool dispatcher in `cortex/compiler/platform_tools/` with 4-tier prompt resolution.
+   - Update `packages/core` manifest schemas for pool validation.
+
+Canonical step-by-step instructions and code patterns are maintained in [docs/guides/router-model-extension-guide.md](../guides/router-model-extension-guide.md).
 
 ---
 
@@ -147,7 +169,9 @@ Platform tools (in `cortex/compiler/platform_tools/` and `PlatformToolRegistry`)
 - Strict C0/C1 boundary prevents security leaks and arbitrary network egress from project manifests.
 - Platform tools are vendor-neutral: consumers code against capabilities and contracts, not specific vendors.
 - Fail-closed guarantees on candidate selection prevent out-of-vocabulary hallucinations.
+- Canonical Golden Path documented in [Router Model Extension Guide](../guides/router-model-extension-guide.md) with explicit test and contract gates.
 
 ### Neutral / Negative
 - Classification profile projection remains deferred.
 - Adding a new model family requires extending `ModelType` and deriving from `BaseModel`.
+

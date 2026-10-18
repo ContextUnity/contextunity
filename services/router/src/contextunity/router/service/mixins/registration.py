@@ -11,7 +11,7 @@ from contextunity.core.exceptions import (
     SecurityError,
 )
 from contextunity.core.sdk.payload import get_str
-from contextunity.core.types import ContextUnitPayload, JsonDict
+from contextunity.core.types import ContextUnitPayload, JsonDict, is_json_dict
 from grpc.aio import ServicerContext
 
 from contextunity.router.core import get_core_config
@@ -190,13 +190,15 @@ class RegistrationMixin:
             )
 
         if "tools" in bundle:
-            raise SecurityError(
-                message=(
-                    "RegisterManifest payload must NOT contain root 'tools'. "
-                    "Project-side stream tools are declared under graph config "
-                    "'federated_tools'. Update your contextunity.core SDK."
-                ),
-            )
+            tools_val = bundle["tools"]
+            if isinstance(tools_val, list):
+                raise SecurityError(
+                    message=(
+                        "RegisterManifest payload must NOT contain legacy list 'tools'. "
+                        "Project-side stream tools are declared under graph config "
+                        "'federated_tools'. Update your contextunity.core SDK."
+                    ),
+                )
 
         from contextunity.core.authz import authorize
 
@@ -226,10 +228,19 @@ class RegistrationMixin:
             logger.debug(
                 "Project '%s' manifest hash matched. Skipping re-registration.", project_id
             )
+            tools_map = bundle.get("tools")
+            graph_map = bundle.get("graph")
+            is_tools_only = (
+                is_json_dict(tools_map)
+                and bool(tools_map)
+                and (not is_json_dict(graph_map) or not graph_map)
+            )
+
             graph_entry = await require_hash_matched_default_graph(
                 project_id=project_id,
                 project_graphs=self._project_graphs,
                 restore_project=lambda pid: self._restore_project_from_persistence(pid),
+                is_standalone_tools_only=is_tools_only,
             )
 
             return make_response(
@@ -291,6 +302,11 @@ class RegistrationMixin:
 
         try:
             registered_tools = list(federated_tool_names)
+            tools_map = bundle.get("tools")
+            if is_json_dict(tools_map):
+                for tool_name in sorted(tools_map.keys()):
+                    if tool_name not in registered_tools:
+                        registered_tools.append(tool_name)
             self._project_tools[project_id] = registered_tools
 
             registered_graph_map: dict[str, str] = {}
@@ -306,10 +322,12 @@ class RegistrationMixin:
                 if validated.router_callbacks:
                     callbacks_map[graph_key] = list(validated.router_callbacks)
 
-            if default_graph_id:
-                registered_graph_map["default"] = registered_graph_map[default_graph_id]
-            else:
-                registered_graph_map["default"] = next(iter(registered_graph_map.values()))
+            if registered_graph_map:
+                if default_graph_id:
+                    registered_graph_map["default"] = registered_graph_map[default_graph_id]
+                else:
+                    registered_graph_map["default"] = next(iter(registered_graph_map.values()))
+                graph_name = registered_graph_map["default"]
 
             self._project_graphs[project_id] = registered_graph_map
             self._project_router_callbacks[project_id] = callbacks_map
@@ -318,7 +336,6 @@ class RegistrationMixin:
                 graph_map,
                 registration_hash=server_manifest_hash,
             )
-            graph_name = registered_graph_map["default"]
         except Exception:
             _ = self._deregister_project(project_id)
             _ = self._project_configs.pop(project_id, None)
@@ -349,7 +366,7 @@ class RegistrationMixin:
 
         response_payload = {
             "registered_tools": registered_tools,
-            "graph": graph_name.replace(f"project:{project_id}:", ""),
+            "graph": graph_name.replace(f"project:{project_id}:", "") if graph_name else "",
             "status": "ok",
             "hash_matched": False,
             "shield_url": get_shield_url(),

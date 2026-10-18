@@ -51,11 +51,10 @@ src/contextunity/router/
 │   │   │   ├── platform_registry.py # PlatformToolRegistry
 │   │   │   └── platform_tools/   # 22 modules, 29 registered bindings
 │   │   └── rag_retrieval/        # RAG node implementations
-│   └── templates/                # ⭐ YAML graph templates (5 built-in)
+│   └── templates/                # ⭐ YAML graph templates (4 built-in)
 │       ├── retrieval_augmented.yaml  # Unified RAG + SQL
 │       ├── gardener.yaml             # Product normalisation
 │       ├── enricher.yaml             # Product enrichment (also used by writer)
-│       ├── rlm_bulk_matcher.yaml     # RLM-based bulk matching
 │       └── news_pipeline.yaml        # News processing
 ├── service/                      # gRPC service (mixin-based dispatcher)
 ├── core/                         # Config, plugin system, registry
@@ -209,16 +208,11 @@ graph:
         review:
           model: anthropic/claude-sonnet-4     # Claude is strong at review
 
-  rlm_bulk_matcher:
-    template: "yaml:rlm_bulk_matcher"
-    overrides:
-      defaults:
-        model: rlm/gpt-5.6-luna               # RLM wraps Luna with REPL
 ```
 
 ### Recursive Language Models
 
-RLM wraps a base LLM with a Python REPL for recursive work over large inputs. Router callers can use `rlm/` models or the `router_rlm_process` platform tool. Commerce product matching uses its registered `commerce_matcher` graph for typed, closed-option classification.
+RLM wraps a base LLM with a Python REPL for recursive work over large inputs. Router callers can use `rlm/` models or the `router_rlm_process` platform tool. Commerce product classification is exposed as the standalone `matcher_classify` tool backed by `platform:classify` and a named model pool in its project manifest.
 
 ---
 
@@ -251,7 +245,7 @@ RLM wraps a base LLM with a Python REPL for recursive work over large inputs. Ro
 
 Select TypeSafe in a graph node as `typesafe/jevai` or `typesafe/jev-1.13.0`. The provider uses the configured key and reports provider token usage and cost through `UsageStats`. When a GraphRun has an active `RouterCensor` policy, `ModelInvocationGateway` checks remaining token and cost budgets before each provider attempt and rejects an unaffordable attempt before network I/O. TypeSafe documents model pricing on its [model page](https://docs.typesafe.ai/models).
 
-The Commerce `commerce_matcher` graph binds its C1 verifier to `node:classify`. Keep Router runtime evidence enabled (the default), set `CU_ROUTER_TASK_DAG_LIFECYCLE_V1=true` and `CU_ROUTER_VERDICT_MID_EXEC_ENABLED=true`, set a bounded `CU_ROUTER_VERDICT_MAX_COST_MICROS`, and set `CU_BRAIN_UDB_ENABLED=true` so Censor evidence reads are available. The caller token needs `router:execute`, `memory:read`, and `trace:read`; execution evidence also needs `trace:write`. The classification node uses `privacy:anonymize`, `privacy:check_pii`, and `privacy:deanonymize` scopes. Secure nodes retain the Brain read scopes only while a Censor is active, and capability attenuation denies a caller that lacks them before the paid node executes.
+Commerce product classification is declared directly under `router.tools` and uses the `fast_classifier` model pool. This lets the host invoke `matcher_classify` as a standalone tool with its manifest-defined instructions and model candidates.
 
 ---
 

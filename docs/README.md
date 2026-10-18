@@ -18,6 +18,7 @@ Follow [documentation authoring rules](AGENTS.md) when changing these pages.
 
 - [Architecture](architecture/index.md) — implemented service boundaries and cross-service contracts.
 - [Operator authentication](reference/operator-auth.md) — operator reference.
+- [Guides](guides/router-model-extension-guide.md) — golden path and developer extension guides.
 - [Runbooks](runbooks/) — commands for the current checkout.
 - [Policies](policy/) — security, tenant, extension, and documentation policies.
 - [Testing](testing/) — current quality gates and test procedures.

@@ -162,7 +162,6 @@ def build_graph(
         "gardener": lambda: build_from_template("gardener"),
         "enricher": lambda: build_from_template("enricher"),
         "news_pipeline": lambda: build_from_template("news_pipeline"),
-        "rlm_bulk_matcher": lambda: build_from_template("rlm_bulk_matcher"),
     }
 
     if key not in builtin_graphs:

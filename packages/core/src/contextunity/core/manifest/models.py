@@ -1,6 +1,6 @@
 """
 ContextUnity Project Manifest Models.
-Defines the canonical v1alpha8 schema enforcing the deployment contract.
+Defines the v1alpha10 schema while preserving v1alpha8 manifest compatibility.
 """
 
 from typing import ClassVar, Literal, Self
@@ -21,7 +21,6 @@ RouterGraphBuiltin = _router.RouterGraphBuiltin
 RouterNode = _router.RouterNode
 RouterNodeMeta = _router.RouterNodeMeta
 RouterNodeType = _router.RouterNodeType
-RouterPolicy = _router.RouterPolicy
 RouterControlAction = _router.RouterControlAction
 RouterVerdictConfig = _router.RouterVerdictConfig
 RouterGraphConfig = _router.RouterGraphConfig
@@ -30,6 +29,7 @@ RouterMemoryConfig = _router.RouterMemoryConfig
 RouterConductorConfig = _router.RouterConductorConfig
 RouterConfigSection = _router.RouterConfigSection
 RouterSection = _router.RouterSection
+RouterToolConfig = _router.RouterToolConfig
 ToolkitOverride = _router.ToolkitOverride
 ToolkitRef = _router.ToolkitRef
 
@@ -272,6 +272,7 @@ class RouterRegistrationBundle(ManifestModel):
     allowed_tenants: list[str] = Field(default_factory=list)
     default_graph: str | None = None
     graph: dict[str, WireValue] = Field(default_factory=dict)
+    tools: dict[str, WireValue] | None = None
     services: dict[str, WireValue] = Field(default_factory=dict)
     policy: dict[str, WireValue] = Field(default_factory=dict)
     conductor: dict[str, WireValue] = Field(default_factory=dict)
@@ -386,7 +387,7 @@ class ContextUnityProject(ManifestModel):
     v1alpha Target Schema for stable Canonical ContextUnity project integration.
     """
 
-    apiVersion: Literal["contextunity/v1alpha8"]
+    apiVersion: Literal["contextunity/v1alpha8", "contextunity/v1alpha10"]
     kind: Literal["ContextUnityProject"]
 
     project: ProjectSection
