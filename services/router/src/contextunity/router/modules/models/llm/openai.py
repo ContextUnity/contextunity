@@ -51,7 +51,7 @@ from .openai_web_search import generate_openai_web_search
 from .types import OpenAIProviderConfig, ReasoningEffort, parse_reasoning_effort
 
 logger = get_contextunit_logger(__name__)
-DEFAULT_OPENAI_MODEL_NAME = "gpt-5.6-luna"
+DEFAULT_OPENAI_MODEL_NAME = "gpt-6-luna"
 
 
 def _model_capabilities_for_instance(
@@ -61,7 +61,7 @@ def _model_capabilities_for_instance(
 ) -> frozenset[ModelCapability]:
     """Declare the request modes implemented by this configured OpenAI instance."""
     capabilities = {ModelCapability.TEXT_GENERATION}
-    if model_name == "gpt-5.6-luna" and not enable_web_search:
+    if (model_name.startswith("gpt-6") or model_name == "gpt-5.6-luna") and not enable_web_search:
         capabilities.add(ModelCapability.STRUCTURED_OUTPUT)
     return frozenset(capabilities)
 

@@ -781,6 +781,7 @@ class RouterClassificationSection(RouterManifestModel):
 
 
 ModelPoolStrategy = Literal["fallback", "first_win", "parallel"]
+ModelPoolType = Literal["llm", "classifier", "embedding"]
 
 
 class ModelPoolCandidate(RouterManifestModel):
@@ -807,8 +808,12 @@ class ModelPoolCandidate(RouterManifestModel):
 
 
 class ModelPoolConfig(RouterManifestModel):
-    """Named model pool configuration with execution strategy."""
+    """Named model pool configuration with explicit modality type and execution strategy."""
 
+    type: ModelPoolType = Field(
+        default="llm",
+        description="Model modality/contract for all pool candidates (llm, classifier, embedding)",
+    )
     strategy: ModelPoolStrategy = Field(
         default="fallback",
         description="Execution strategy across pool candidates (fallback, first_win, parallel)",

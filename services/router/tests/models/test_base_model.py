@@ -38,7 +38,7 @@ class ControlledModel(BaseLLM):
         usage: UsageStats | None = None,
         stream_events: tuple[ModelStreamEvent, ...] = (),
     ) -> None:
-        super().__init__(provider="controlled", model_name="gpt-5-mini")
+        super().__init__(provider="controlled", model_name="gpt-6-luna")
         self.capability_map = capabilities or ModelCapabilities(supports_text=True)
         self.failures = failures
         self.response_text = response_text
@@ -83,7 +83,7 @@ async def test_abstract_llm_identity_and_generation_contract_are_separate() -> N
     model = ControlledModel()
     response = await model.generate(request())
 
-    assert model.model_key == "controlled/gpt-5-mini"
+    assert model.model_key == "controlled/gpt-6-luna"
     assert model.provider_info.provider == "controlled"
     assert response.text == "bounded input"
     assert model.get_token_count("one two") == 2
@@ -151,7 +151,7 @@ async def test_public_generation_enriches_usage_cost() -> None:
     response = await ControlledModel(usage=usage).generate(request())
     assert response.usage is usage
     assert response.usage is not None
-    assert response.usage.total_cost == 4.25
+    assert response.usage.total_cost == 1.70
 
 
 @pytest.mark.asyncio
@@ -178,7 +178,7 @@ async def test_stream_closes_delegate_and_enriches_usage_cost() -> None:
     assert isinstance(events[1], UsageEvent)
     assert model.stream_closed
     assert model.requests == [request()]
-    assert usage.total_cost == 2.25
+    assert usage.total_cost == 0.95
 
 
 pytestmark = pytest.mark.ordinary

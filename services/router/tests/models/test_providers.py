@@ -120,13 +120,17 @@ class TestOpenAILLM:
         assert OpenAIProviderConfig(reasoning_effort=effort).reasoning_effort == effort
 
     def test_luna_usage_uses_the_pinned_price_table(self) -> None:
+        from contextunity.router.modules.models.pricing import get_default_model
+
+        default_model = get_default_model(model_type="llm", tier="balanced")
+        assert default_model == "openai/gpt-6-luna"
         usage = UsageStats(input_tokens=1_000_000, output_tokens=1_000_000).estimate_cost(
-            "gpt-5.6-luna"
+            "gpt-6-luna"
         )
 
         assert usage.input_cost == 0.20
-        assert usage.output_cost == 1.20
-        assert usage.total_cost == 1.40
+        assert usage.output_cost == 0.75
+        assert usage.total_cost == 0.95
 
     def test_direct_provider_fallbacks_resolve_to_luna(self, config: RouterConfig) -> None:
         """Constructor fallbacks use the same first-party Luna baseline as Router config."""
@@ -135,7 +139,7 @@ class TestOpenAILLM:
         from contextunity.router.modules.models.llm.openrouter import DEFAULT_OPENROUTER_MODEL_NAME
         from contextunity.router.modules.models.llm.rlm import DEFAULT_RLM_MODEL_NAME
 
-        assert DEFAULT_OPENAI_MODEL_NAME == "gpt-5.6-luna"
+        assert DEFAULT_OPENAI_MODEL_NAME == "gpt-6-luna"
         assert DEFAULT_OPENROUTER_MODEL_NAME == "openai/gpt-5.6-luna"
         assert DEFAULT_RLM_MODEL_NAME == "gpt-5.6-luna"
 

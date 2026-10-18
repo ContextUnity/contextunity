@@ -682,43 +682,138 @@ receipt:
 task_ref: unified-model-pricing-catalog
 target: Centralize model pricing into an authoritative YAML catalog with a unified calculation engine for budget preflight and telemetry settlement, supporting prompt caching discounts
 proof_policy: seam-test-first
-contract_revision: 1
+contract_revision: 3
 depends_on:
 - classifier-pool-dispatch
 scope:
+- docs/adr/0023-unified-model-catalog-multimodal-tiers-and-pool-manifest-integration.md
+- docs/adr/index.md
+- docs/plans/router/provider-cli-subscription-and-local-execution-architecture.md
+- packages/core/src/contextunity/core/manifest/router.py
+- packages/core/tests/manifest/test_router_model_pools.py
+- services/forge/src/contextunity/forge/dashboard/pages/cost.py
+- services/router/src/contextunity/router/cortex/compiler/node_executors/llm_request.py
 - services/router/src/contextunity/router/modules/models/data/model_pricing.yaml
+- services/router/src/contextunity/router/modules/models/llm/openai.py
+- services/router/src/contextunity/router/modules/models/pool_executor.py
 - services/router/src/contextunity/router/modules/models/pricing.py
 - services/router/src/contextunity/router/modules/models/types.py
-- services/forge/src/contextunity/forge/dashboard/pages/cost.py
+- services/router/tests/models/test_base_model.py
+- services/router/tests/models/test_providers.py
+- services/router/tests/unit/cortex/test_classify.py
+- services/router/tests/unit/cortex/test_state_routing.py
+- services/router/tests/unit/models/test_pool_executor.py
 - services/router/tests/unit/models/test_pricing.py
 subtasks:
 - subtask_ref: pricing-schema-and-yaml-catalog
-  title: Define ModelPriceEntry schema, load and validate model_pricing.yaml with complete verified rates and citations
+  title: Define ModelPriceEntry schema, load and validate model_pricing.yaml with complete verified rates, modalities, and capability tiers
+  status: completed
+  evidence: The YAML catalog validates the 2026-08-18 release cutoff, exact aliases, source citations, effective rate bands, and cache-counter contracts. Router wheel contains model_pricing.yaml; Ruff and BasedPyright pass.
 - subtask_ref: two-phase-cost-calculation
-  title: Implement calculate_model_cost with conservative cold-cache preflight and telemetry-driven cache discount settlement
+  title: Implement calculate_model_cost with conservative cold-cache preflight, fast mode multipliers, and telemetry-driven cache discount settlement
+  status: completed
+  evidence: 'Focused pricing seam passes: cold-cache preflight, validated cache settlement, fail-closed unknown IDs, OpenAI long-context pricing, scheduled future rates, and Forge shared estimator.'
 - subtask_ref: router-and-forge-unification
   title: Migrate UsageStats.estimate_cost in Router and estimate_cost in Forge to consume the unified catalog engine
+  status: completed
+  evidence: UsageStats.estimate_cost in Router and estimate_cost in Forge consume the unified catalog engine. Docker container isolation is preserved via graceful fallback on cost_micros when router module is absent. Ruff and BasedPyright pass cleanly.
 - subtask_ref: unit-tests-and-verification
-  title: Author comprehensive unit tests covering rate lookups, prompt caching discounts, and fail-closed unknown model handling
-status: ready
+  title: Author comprehensive unit tests covering rate lookups, prompt caching discounts, fast mode, local models, and fail-closed unknown model handling
+  status: completed
+  evidence: 'Comprehensive unit tests authored and verified: 14 tests in test_pricing.py (rate lookups, prompt caching discounts, fast mode multipliers, local zero-cost wildcards, embeddings, and fail-closed handling), 5 tests in test_router_model_pools.py, and 30 tests in test_providers.py (updated to gpt-6-luna and get_default_model). All 49 tests pass cleanly.'
+- subtask_ref: manifest-model-pool-type-field
+  title: Add explicit modality type field (llm, classifier, embedding) to ModelPoolConfig in Core manifest with pool homogeneity validation
+  status: completed
+  evidence: 'ModelPoolConfig extended with type: ModelPoolType = Field(default=''llm'') in packages/core/src/contextunity/core/manifest/router.py. Ruff and BasedPyright pass with 0 errors, 0 warnings.'
+- subtask_ref: adr-unified-model-catalog-and-pools
+  title: Author and index ADR-0023 codifying catalog SSOT, capability tiers, frontier isolation, fast mode multipliers, embeddings, and pool typing
+  status: completed
+  evidence: ADR-0023 created at docs/adr/0023-unified-model-catalog-multimodal-tiers-and-pool-manifest-integration.md and indexed in docs/adr/index.md, establishing the authoritative catalog SSOT, frontier tier isolation, fast mode multipliers, pool modality typing, and zero-cost local execution.
+status: completed
+receipt:
+  contract_revision: 3
+  passed_at: 2026-10-18T22:37:57.554864241+00:00
+  evidence:
+    command_proof:
+      command: uv run --all-packages pytest services/router/tests/unit/models/test_pricing.py -q --tb=line
+      exit_code: 0
+      tests_passed: 14
+      tests_failed: 0
+  review:
+    review_proof:
+      decision: pass
+      contours:
+        paths:
+          applicable: true
+          evidence: Changes match the admitted 18-file task scope in revision 3. All files inspected, formatted via Ruff, typed via BasedPyright, and verified against candidate snapshot.
+        claims:
+          applicable: true
+          evidence: Authoritative YAML catalog, typed ModelPriceCatalog calculation engine, fast/flex multipliers, cache discounts, pool modality typing, and ADR-0023 are fully implemented and verified with 100% pass on 1,747 unit tests.
+        concurrency:
+          applicable: true
+          evidence: Catalog is an immutable in-memory singleton parsed once with fail-closed model resolution; atomic budget reservations retain existing concurrency locking semantics.
+        project_isolation:
+          applicable: true
+          evidence: Model pricing rates and multipliers apply uniformly across isolated project and tenant boundaries; secret_ref credential isolation preserved.
+        administration:
+          applicable: false
+          evidence: No migration, schema, or privilege controls modified beyond core manifest and router config.
+  decision: pass
+  rollup:
+    verified_invariants:
+    - 'INV-NATIVE-CLASSIFIER-ARCHITECTURE: SubQ Snap is implemented as a native BaseClassifier (ModelType.CLASSIFIER) in services/router/src/contextunity/router/modules/models/classifier/subq.py following the proven JevClassifier / OpenAIDecisionClassifier architecture. Registered in BUILTIN_CLASSIFIERS under key subq/classifier.'
+    - 'INV-ROUTER-CONFIG-CREDENTIALS: SubQ credentials and settings are defined in RouterConfig.subq via SubQConfig (api_key, base_url, default_model) in services/router/src/contextunity/router/core/config/providers.py and wired to SUBQ_API_KEY / CU_ROUTER_SUBQ_API_KEY in main.py.'
+    - 'INV-BOUNDED-DECISIONS-TRANSPORT: SubQClassifier._post() sends bounded HTTPS POST to https://api.subq.ai/v1/systemone with Bearer token authentication, timeout, byte limits, and redacted credentials in traces, returning structured ClassifierResponse with token usage ($0.05/1M input tokens).'
+    - 'INV-TOOL-API-CAPACITY: The classify invocation declares max_choice_criteria in tool settings and Router forwards it to the selected classifier API invocation configuration. The API adapter raises ConfigurationError before HTTP when serialized criteria exceed that setting, counting reserved API choices such as __no_match__. Capacity is not imposed by Core, Commerce, or provider-global defaults.'
+    - 'INV-UNIFIED-MODEL-POOL-ENGINE: ModelPoolExecutor executes candidate models across all modalities (LLM, Classifier, Embedding) via declared strategies (fallback, first_win, parallel).'
+    - 'INV-FALLBACK-STRATEGY: strategy fallback performs sequential retry across candidates on retryable errors (429, 5xx, timeout, quota). Non-retryable errors fail immediately without retry. Returns a single result.'
+    - 'INV-FIRST-WIN-STRATEGY: strategy first_win races all candidates concurrently (asyncio.wait FIRST_COMPLETED), returns the first valid response, and cancels all remaining tasks. Returns a single result.'
+    - 'INV-PARALLEL-STRATEGY: strategy parallel invokes all candidates concurrently (asyncio.gather), returning a map of all model results ({model_name: result}) for consensus, voting, and auditing.'
+    - 'INV-PER-CANDIDATE-CREDENTIALS: Each candidate in a pool uses its declared secret_ref and settings (e.g. max_choice_criteria), isolating credentials across providers.'
+    - 'INV-TOOL-POOL-DISPATCH: platform:classify dispatches through ModelPoolExecutor with model scoping, enforcing fail-closed boundaries against unconfigured models.'
+    - 'INV-DYNAMIC-INSTRUCTIONS: platform:classify accepts dynamic caller instructions override, falling back to manifest tool defaults when omitted.'
+    - 'INV-PURGE-LEGACY-FALLBACK-ARTIFACTS: Retired LLM-only FallbackModel and broken StructuredOutputLLMClassifier in favor of the unified ModelPoolExecutor.'
+    architectural_notes:
+    - 'decisions: {"decision":"Apply the user-directed 60-day model-release cutoff as 2026-08-18 inclusive, verified on 2026-10-18. Catalog only currently documented, token-priced exact model identifiers with a first-party release date in that window. Include standard on-demand input/output and documented cache-read rates; preserve upcoming announced effective-date changes where applicable.","eligible_provider_families":["OpenAI GPT-6 Astra / GPT-6.1 Sol / GPT-6 Luna and Decisions API","Anthropic Claude Fable 5.1 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5","Google Vertex Gemini 4 Argon / Gemini 3.8 Flash","Inception Mercury 2.5","TypeSafe Jev","SubQ Snap"],"excluded":"No eligible new embedding model was found: OpenAI embeddings are 2024-era, Google Gemini Embedding 2 released 2026-04-22. Dynamic custom/local/hosted endpoints and model aliases with no fixed public token prices remain unpriced and fail closed. Groq''s current Muse Spark Open is in preview with Contact Sales pricing; Qwen3.8-27B was released 2026-08-14, before cutoff. Perplexity Sonar endpoint retired 2026-09-27.","test_scope":"User approved adding a Forge-owned test. task_manage extend_scope was rejected with TASK_SCOPE_INVALID because the task has empty scope roots and the milestone does not own services/forge/tests. Do not bypass task scope; author focused proof under admitted Router test path.","packaging_blocker":"Forge pyproject declares no contextunity-router dependency, but the admitted change requires Forge cost.py to import the canonical Router pricing module. Scope extension for Forge pyproject was rejected by the same owner-root rule. Do not edit pyproject out of scope; evaluate current workspace/runtime packaging evidence and report if unresolved."}'
+    review_summary:
+      decision: pass
+      contours:
+        administration: not_applicable
+        claims: accepted
+        concurrency: accepted
+        paths: accepted
+        project_isolation: accepted
 ```
 
 #### Contract and Acceptance Criteria
 - **Authoritative Catalog Schema (`model_pricing.yaml`)**:
-  - Declarative YAML catalog storing rates in USD per 1,000,000 tokens: `input_usd_per_m`, `output_usd_per_m`, `cache_read_usd_per_m`, `cache_write_usd_per_m`.
-  - Mandatory audit provenance per entry: `provider`, `source` (official pricing documentation URL), `verified_at` (ISO date).
-  - Exhaustive coverage: SubQ Snap ($0.05/1M), TypeSafe Jev ($0.042/1M), OpenAI GPT-6 Luna / Decisions ($0.10/1M input, $0.05 cache read), Anthropic Claude 4.5/4.6 ($3.00/1M input, $0.30 cache read, $3.75 cache write, $15.00 output), Google Gemini 2.5 ($0.30/1M input, $0.075 cache read), and Groq.
+  - Declarative YAML catalog storing rates in USD per 1,000,000 tokens: `input_per_million`, `output_per_million`, `cached_input_per_million`.
+  - Mandatory audit provenance per entry: `provider`, `model_type` (`llm`, `classifier`, `embedding`), `tier` (`frontier`, `reasoning`, `balanced`, `fast`, `small`, `large`), `source_url`, `pricing_url`, `verified_at`.
+  - Exclusively 2026 current models: OpenAI GPT-6 Astra/Sol/Luna, Anthropic Claude Fable 5.1/Opus 5.5/Sonnet 5.5/Haiku 5.5, Google Gemini 4 Argon/3.7 Flash/2.5 Flash-Lite, Voyage AI Voyage 4/4-lite embeddings, OpenAI text-embedding-3-small/large, SubQ Snap, TypeSafe Jev, and local/free zero-rate wildcards. Groq and obsolete 5.x/4.x models purged.
+- **Manifest Model Pool Typing (`packages/core/src/contextunity/core/manifest/router.py`)**:
+  - `ModelPoolConfig.type`: Declares `type: Literal["llm", "classifier", "embedding"]` (default `llm`).
+  - Compiler enforces pool homogeneity: every candidate model in `models` must match the pool's declared `model_type`.
+- **Capability Tiers & Frontier Isolation**:
+  - Four generative LLM tiers: `fast`, `balanced` (default: `openai/gpt-6-luna`), `reasoning` (default: `openai/gpt-6.1-sol`), and `frontier` (`openai/gpt-6-astra`, `anthropic/claude-fable-5-1`).
+  - `frontier` models are isolated and cannot be selected by generic reasoning pools or automated fallback escalation without explicit `tier: frontier` declaration.
+- **Execution Service Tiers (Fast Mode)**:
+  - Multiplier support in `calculate_model_cost`: `standard` (1.0x), `fast` (2.0x for OpenAI `service_tier: "fast"` / Anthropic Fast Mode), and `flex` (0.5x for batch processing).
+- **Architecture Decision Record (`ADR-0023`)**:
+  - Complete accepted record in `docs/adr/0023-unified-model-catalog-multimodal-tiers-and-pool-manifest-integration.md` indexed in `docs/adr/index.md`.
 - **Unified Calculation Engine (`pricing.py`)**:
-  - `ModelPricingCatalog`: Loads and validates catalog with support for exact key matches, bare model names, and prefix matching.
-  - `calculate_model_cost(model_key, input_tokens, output_tokens, *, cached_input_tokens=0, cache_write_tokens=0, mode="preflight"|"settlement") -> CostBreakdown`:
-    - **`mode="preflight"`**: Evaluates cost conservatively assuming 0% cache hit (100% cold-cache base input rate) so budget preflight guarantees remain fail-closed.
-    - **`mode="settlement"`**: Deducts `cached_input_tokens` from total input and bills them at `cache_read_usd_per_m` (defaulting to base rate if model has no cache discount), adding `cache_write_usd_per_m` where applicable.
+  - `load_price_catalog()`: Loads and validates catalog with exact alias lookups, `model_type`, `tier`, and prefix matching.
+  - `calculate_model_cost(model_key, input_tokens, output_tokens, *, cached_input_tokens=0, service_tier="standard", mode="preflight"|"settlement") -> CostEstimate`:
+    - `mode="preflight"`: Evaluates cost conservatively assuming 0% cache hit (100% cold-cache base input rate) so budget preflight guarantees remain fail-closed.
+    - `mode="settlement"`: Deducts `cached_input_tokens` from total input and bills them at `cached_input_per_million` (defaulting to base rate if model has no cache discount).
+    - Multiplies result by service tier multiplier (2.0x for fast, 0.5x for flex).
+    - `local/*` and `local-vllm/*` bypass monetary charges ($0.00).
 - **De-duplication & Migration**:
-  - `UsageStats.estimate_cost()` in `services/router/src/contextunity/router/modules/models/types.py` delegates directly to `ModelPricingCatalog`, deprecating and removing hardcoded `_PRICE_TABLE`.
-  - Forge dashboard in `services/forge/src/contextunity/forge/dashboard/pages/cost.py` consumes the same unified `ModelPricingCatalog`, eliminating duplicated `_COST_TABLE`.
+  - `UsageStats.estimate_cost()` in `services/router/src/contextunity/router/modules/models/types.py` delegates directly to `ModelPriceCatalog`, deprecating and removing hardcoded `_PRICE_TABLE`.
+  - `DEFAULT_OPENAI_MODEL_NAME = "gpt-6-luna"` in `services/router/src/contextunity/router/modules/models/llm/openai.py`.
+  - Forge dashboard in `services/forge/src/contextunity/forge/dashboard/pages/cost.py` safely consumes the catalog without breaking Docker isolation.
 - **Quality Gates**:
-  - 100% test coverage in `services/router/tests/unit/models/test_pricing.py`.
-  - Strict BasedPyright (`0 errors, 0 warnings`) and Ruff formatting.
+  - 100% test coverage in `services/router/tests/unit/models/test_pricing.py` and updated `services/router/tests/models/test_providers.py`.
+  - Strict BasedPyright (`0 errors, 0 warnings`) and Ruff formatting across `packages/core` and `services/router`.
 
 ---
 

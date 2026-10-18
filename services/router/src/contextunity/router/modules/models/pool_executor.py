@@ -64,30 +64,26 @@ class ModelPoolExecutor:
         """Execute model candidates according to the strategy and retry policy.
 
         The callback receives the complete candidate, keeping its resolved model
-        and candidate-local settings together for every attempt. Direct execution
-        requires one candidate. Fallback advances after retryable exhaustion and
-        quota exhaustion, first-win races candidates and cancels losing tasks,
-        and parallel returns each candidate's result or exception by identity.
+        and candidate-local settings together for every attempt. Fallback advances
+        after retryable exhaustion and quota exhaustion, first-win races candidates
+        and cancels losing tasks, and parallel returns each candidate's result or
+        exception by identity.
 
         Raises:
             ValueError: If the candidate set, candidate identities, or strategy is invalid.
-            Exception: If direct execution or fallback encounters a fatal error.
+            Exception: If fallback encounters a fatal error.
             ModelExhaustedError: If fallback or first-win has no successful candidate.
             asyncio.CancelledError: If the caller cancels concurrent execution.
         """
         candidate_list = tuple(candidates)
-        if strategy not in {"direct", "fallback", "first_win", "parallel"}:
+        if strategy not in {"fallback", "first_win", "parallel"}:
             raise ValueError(f"Unknown model pool strategy: {strategy!r}")
         if not candidate_list:
             raise ValueError("A model pool requires at least one candidate")
         candidate_ids = tuple(candidate.candidate_id for candidate in candidate_list)
         if len(set(candidate_ids)) != len(candidate_ids):
             raise ValueError("Model pool requires unique candidate_id values")
-        if strategy == "direct" and len(candidate_list) != 1:
-            raise ValueError("The direct model pool strategy requires exactly one candidate")
 
-        if strategy == "direct":
-            return await self._execute_candidate(candidate_list[0], retry_policy, operation)
         if strategy == "fallback":
             return await self._execute_fallback(candidate_list, retry_policy, operation)
         if strategy == "first_win":

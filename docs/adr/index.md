@@ -33,8 +33,10 @@ tool dispatch. `ADR-0020` establishes the embedded SDK runtime, single-worker el
 host framework contract boundaries. `ADR-0021` establishes the `v1alpha10` manifest schema,
 first-class standalone tools (`router.tools`), and the `ExecuteTool` direct execution seam.
 `ADR-0022` codifies unified modality-agnostic model pools, dynamic execution strategies
-(`fallback`, `first_win`, `parallel`, `direct`), 3-level budget hierarchy, and the decomposition
-of `ModelInvocationGateway`.
+(`fallback`, `first_win`, `parallel`), 3-level budget hierarchy, and the decomposition
+of `ModelInvocationGateway`. `ADR-0023` establishes the unified authoritative model catalog
+as SSOT, four-tier LLM capability hierarchy with frontier isolation, execution service tiers (Fast mode multipliers),
+manifest pool modality typing (`type: llm | classifier | embedding`), native embeddings, and zero-cost local execution.
 
 ## Accepted decision records
 
@@ -60,3 +62,4 @@ of `ModelInvocationGateway`.
 * [ADR-0020: Embedded SDK Runtime, Single-Worker Election, and Host Framework Contract Boundaries](0020-embedded-sdk-runtime-and-host-framework-contracts.md)
 * [ADR-0021: Manifest v1alpha10, Standalone Tools, and Direct Tool Execution Seam](0021-manifest-v1alpha10-standalone-tools-and-direct-execution.md)
 * [ADR-0022: Unified Model Pools, Dynamic Execution Strategies, and Gateway Decomposition](0022-unified-model-pools-execution-strategies-and-gateway-decomposition.md)
+* [ADR-0023: Authoritative Model Pricing Catalog, Multimodal Capability Tiers, and Manifest Pool Typing](0023-unified-model-catalog-multimodal-tiers-and-pool-manifest-integration.md)

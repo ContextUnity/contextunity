@@ -893,7 +893,7 @@ async def test_compiled_platform_node_uses_capable_openai_json_fallback(
     )
     openai_client = _mock_openai_chat(monkeypatch, response_text=result_text)
     registry, config = _registered_executor(
-        model_key="openai/gpt-5.6-luna",
+        model_key="openai/gpt-6-luna",
         instructions="Choose from the submitted supplier options.",
     )
     node = _compiled_classify_node(registry, config, monkeypatch)
@@ -906,7 +906,7 @@ async def test_compiled_platform_node_uses_capable_openai_json_fallback(
     assert decision["selected_option_id"] == "sku-2"
     assert len(openai_client.completions.calls) == 1
     provider_call = openai_client.completions.calls[0]
-    assert provider_call["model"] == "gpt-5.6-luna"
+    assert provider_call["model"] == "gpt-6-luna"
     assert provider_call["response_format"] == {"type": "json_object"}
 
 
@@ -1120,14 +1120,14 @@ async def test_classify_inherits_router_default_when_node_model_is_omitted(
 @pytest.mark.parametrize(
     ("configured_model", "expected_model_key", "route"),
     [
-        pytest.param(None, "openai/gpt-5.6-luna", "structured", id="omitted-c0-default"),
+        pytest.param(None, "openai/gpt-6-luna", "structured", id="omitted-c0-default"),
         pytest.param("jev/classifier", "jev/classifier", "jev-native", id="jev-native-alias"),
         pytest.param(
             "openai/decisions", "openai/decisions", "openai-native", id="openai-native-alias"
         ),
         pytest.param(
-            "openai/gpt-5.6-luna",
-            "openai/gpt-5.6-luna",
+            "openai/gpt-6-luna",
+            "openai/gpt-6-luna",
             "structured",
             id="openai-structured",
         ),
@@ -1188,6 +1188,14 @@ async def test_compiled_classify_preserves_valid_model_routes(
         return httpx.Response(503)
 
     _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    core_cfg = classify.get_core_config().model_copy(
+        update={
+            "models": classify.get_core_config().models.model_copy(
+                update={"default_llm": "openai/gpt-6-luna"}
+            )
+        }
+    )
+    monkeypatch.setattr(classify, "get_core_config", lambda: core_cfg)
     structured_result = json.dumps(
         {
             "status": "selected",
@@ -1236,7 +1244,7 @@ async def test_compiled_classify_preserves_valid_model_routes(
     if route == "structured":
         assert provider_http_calls == []
         assert len(openai_client.completions.calls) == 1
-        assert openai_client.completions.calls[0]["model"] == "gpt-5.6-luna"
+        assert openai_client.completions.calls[0]["model"] == "gpt-6-luna"
     else:
         assert len(provider_http_calls) == 1
         assert openai_client.completions.calls == []

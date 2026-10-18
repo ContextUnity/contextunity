@@ -80,9 +80,9 @@ async def test_parallel_preserves_candidate_identity_and_settings() -> None:
 
 
 @pytest.mark.asyncio
-async def test_direct_executes_one_candidate_with_retry_policy() -> None:
-    """Direct execution calls the selected candidate through RetryExecutor."""
-    candidate = _candidate("openai/direct")
+async def test_fallback_executes_single_candidate_with_retry_policy() -> None:
+    """Fallback execution calls a single candidate through RetryExecutor."""
+    candidate = _candidate("openai/single")
     attempts = 0
 
     async def invoke(received: ModelPoolCandidate) -> str:
@@ -95,7 +95,7 @@ async def test_direct_executes_one_candidate_with_retry_policy() -> None:
 
     result = await ModelPoolExecutor().execute(
         [candidate],
-        strategy="direct",
+        strategy="fallback",
         retry_policy=RetryPolicy(max_attempts=2, backoff="none"),
         operation=invoke,
     )
@@ -287,11 +287,6 @@ async def test_parallel_returns_each_candidate_result_or_exception() -> None:
     ("candidates", "strategy", "message"),
     [
         ([], "fallback", "at least one candidate"),
-        (
-            [_candidate("provider/one"), _candidate("provider/two")],
-            "direct",
-            "exactly one candidate",
-        ),
         (
             [_candidate("provider/one"), _candidate("provider/one")],
             "parallel",

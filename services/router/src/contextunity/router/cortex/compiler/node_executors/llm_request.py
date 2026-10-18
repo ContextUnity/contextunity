@@ -150,7 +150,9 @@ def prepare_model_request(
     parts: list[ModelPart] = []
 
     if is_object_list(input_data_obj):
-        if all(is_object_dict(item) and "role" in item and "content" in item for item in input_data_obj):
+        if all(
+            is_object_dict(item) and "role" in item and "content" in item for item in input_data_obj
+        ):
             # Entry node: input_data is a conversation messages list.
             for msg in input_data_obj:
                 if not is_object_dict(msg):
