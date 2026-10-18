@@ -587,13 +587,12 @@ receipt:
 #### Contract and Acceptance Criteria
 - **Modality Agnostic**: Executes candidate pools across all `BaseModel` types (`LLM`, `Classifier`, `Embedding`).
 - **Strategy Implementations**:
-  1. `strategy: fallback`: Iterates candidates sequentially. Executes candidate via `RetryExecutor`. If candidate exhausts retries on retryable errors, logs warning and proceeds to next candidate. Non-retryable errors stop immediately fail-closed. Returns single winning response.
+  1. `strategy: fallback`: Iterates candidates sequentially. Executes candidate via `RetryExecutor`. If candidate exhausts retries on retryable errors or quota exhaustion, logs warning and proceeds to next candidate. Non-retryable errors stop immediately fail-closed. Returns single winning response.
   2. `strategy: first_win`: Dispatches all candidates concurrently via `asyncio.wait(..., return_when=FIRST_COMPLETED)`. First valid response is returned; all other pending tasks are cancelled immediately via `task.cancel()`.
   3. `strategy: parallel`: Concurrently executes all candidates via `asyncio.gather(..., return_exceptions=True)`. Returns structured dictionary `{candidate_name: result_or_error}` for consensus, multi-model comparison, and voting.
-  4. `strategy: direct`: Single candidate direct execution through `RetryExecutor`.
 - **Per-Candidate Credential Isolation**: Resolves each candidate's credential using its declared `secret_ref`, ensuring zero cross-provider key leakage.
 - **Runtime Model Scoping**: Caller overrides (`config={"model": "..."}`) are validated fail-closed against admitted candidates in the tool's pool. Unauthorized models raise `ConfigurationError`.
-- **Virtual Pool Compilation**: Single model tools (declared via `model: <name>:<secret_ref>` without a pool) are compiled into an implicit virtual pool `__virtual__/<tool_id>` with `strategy: direct` inheriting the C1 project budget ceiling.
+- **Virtual Pool Compilation**: Single model tools (declared via `model: <name>:<secret_ref>` without a pool) are compiled into an implicit virtual pool `__virtual__/<tool_id>` with `strategy: fallback` inheriting the C1 project budget ceiling.
 
 ---
 
@@ -624,15 +623,62 @@ status: in_progress
 
 ---
 
+### task: unified-model-pricing-catalog
+
+```yaml
+task_ref: unified-model-pricing-catalog
+target: Centralize model pricing into an authoritative YAML catalog with a unified calculation engine for budget preflight and telemetry settlement, supporting prompt caching discounts
+proof_policy: seam-test-first
+contract_revision: 1
+depends_on:
+- classifier-pool-dispatch
+scope:
+- services/router/src/contextunity/router/modules/models/data/model_pricing.yaml
+- services/router/src/contextunity/router/modules/models/pricing.py
+- services/router/src/contextunity/router/modules/models/types.py
+- services/forge/src/contextunity/forge/dashboard/pages/cost.py
+- services/router/tests/unit/models/test_pricing.py
+subtasks:
+- subtask_ref: pricing-schema-and-yaml-catalog
+  title: Define ModelPriceEntry schema, load and validate model_pricing.yaml with complete verified rates and citations
+- subtask_ref: two-phase-cost-calculation
+  title: Implement calculate_model_cost with conservative cold-cache preflight and telemetry-driven cache discount settlement
+- subtask_ref: router-and-forge-unification
+  title: Migrate UsageStats.estimate_cost in Router and estimate_cost in Forge to consume the unified catalog engine
+- subtask_ref: unit-tests-and-verification
+  title: Author comprehensive unit tests covering rate lookups, prompt caching discounts, and fail-closed unknown model handling
+status: ready
+```
+
+#### Contract and Acceptance Criteria
+- **Authoritative Catalog Schema (`model_pricing.yaml`)**:
+  - Declarative YAML catalog storing rates in USD per 1,000,000 tokens: `input_usd_per_m`, `output_usd_per_m`, `cache_read_usd_per_m`, `cache_write_usd_per_m`.
+  - Mandatory audit provenance per entry: `provider`, `source` (official pricing documentation URL), `verified_at` (ISO date).
+  - Exhaustive coverage: SubQ Snap ($0.05/1M), TypeSafe Jev ($0.042/1M), OpenAI GPT-6 Luna / Decisions ($0.10/1M input, $0.05 cache read), Anthropic Claude 4.5/4.6 ($3.00/1M input, $0.30 cache read, $3.75 cache write, $15.00 output), Google Gemini 2.5 ($0.30/1M input, $0.075 cache read), and Groq.
+- **Unified Calculation Engine (`pricing.py`)**:
+  - `ModelPricingCatalog`: Loads and validates catalog with support for exact key matches, bare model names, and prefix matching.
+  - `calculate_model_cost(model_key, input_tokens, output_tokens, *, cached_input_tokens=0, cache_write_tokens=0, mode="preflight"|"settlement") -> CostBreakdown`:
+    - **`mode="preflight"`**: Evaluates cost conservatively assuming 0% cache hit (100% cold-cache base input rate) so budget preflight guarantees remain fail-closed.
+    - **`mode="settlement"`**: Deducts `cached_input_tokens` from total input and bills them at `cache_read_usd_per_m` (defaulting to base rate if model has no cache discount), adding `cache_write_usd_per_m` where applicable.
+- **De-duplication & Migration**:
+  - `UsageStats.estimate_cost()` in `services/router/src/contextunity/router/modules/models/types.py` delegates directly to `ModelPricingCatalog`, deprecating and removing hardcoded `_PRICE_TABLE`.
+  - Forge dashboard in `services/forge/src/contextunity/forge/dashboard/pages/cost.py` consumes the same unified `ModelPricingCatalog`, eliminating duplicated `_COST_TABLE`.
+- **Quality Gates**:
+  - 100% test coverage in `services/router/tests/unit/models/test_pricing.py`.
+  - Strict BasedPyright (`0 errors, 0 warnings`) and Ruff formatting.
+
+---
+
 ### task: standalone-budget-hierarchy
 
 ```yaml
 task_ref: standalone-budget-hierarchy
 target: Implement strict 3-level budget hierarchy (Level 1 invocation, Level 2 pool ceiling, Level 3 model pricing preflight) with schema support and virtual pool inheritance
 proof_policy: seam-test-first
-contract_revision: 1
+contract_revision: 2
 depends_on:
 - unified-model-pool-executor
+- unified-model-pricing-catalog
 scope:
 - packages/core/src/contextunity/core/manifest/router.py
 - services/router/src/contextunity/router/modules/models/base.py
