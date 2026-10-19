@@ -140,19 +140,6 @@ class FallbackModel(BaseLLM):
         return await self._generate(request)
 
     @override
-    async def stream(
-        self,
-        request: ModelRequest,
-    ) -> AsyncIterator[ModelStreamEvent]:
-        """Yield enriched events and deterministically close the fallback delegate."""
-        delegate = super().stream(request)
-        try:
-            async for event in delegate:
-                yield event
-        finally:
-            await close_model_stream(delegate)
-
-    @override
     async def _generate(
         self,
         request: ModelRequest,
@@ -288,6 +275,7 @@ class FallbackModel(BaseLLM):
         last_error = None
 
         for key, model in candidates:
+            event_iterator: AsyncIterator[ModelStreamEvent] | None = None
             try:
                 logger.debug("Trying model %s for streaming", key)
                 attempt_executor = get_fallback_provider_attempt_executor()
@@ -299,28 +287,22 @@ class FallbackModel(BaseLLM):
                 event_iterator = (
                     gateway_iterator if gateway_iterator is not None else model.stream(request)
                 )
-                try:
-                    first_event = await anext(event_iterator, None)
+                first_event = await anext(event_iterator, None)
 
-                    if isinstance(first_event, ErrorEvent):
-                        logger.warning(
-                            "Model %s returned a stream error event, trying fallback", key
-                        )
-                        continue
-                    if first_event is not None:
-                        # Model started streaming successfully
-                        logger.debug("Streaming succeeded with model %s", key)
-                        yield first_event
-
-                        # Continue yielding from this successful model
-                        async for event in event_iterator:
-                            yield event
-                        return  # Success, don't try fallbacks
-                    # Model completed without yielding anything - try next
+                if isinstance(first_event, ErrorEvent):
+                    logger.warning("Model %s returned a stream error event, trying fallback", key)
                     continue
-                finally:
-                    if gateway_iterator is not None:
-                        await gateway_iterator.aclose()
+                if first_event is not None:
+                    # Model started streaming successfully
+                    logger.debug("Streaming succeeded with model %s", key)
+                    yield first_event
+
+                    # Continue yielding from this successful model
+                    async for event in event_iterator:
+                        yield event
+                    return  # Success, don't try fallbacks
+                # Model completed without yielding anything - try next
+                continue
 
             except ModelQuotaExhaustedError as error:
                 logger.warning("Model %s quota exhausted during streaming, trying fallback", key)
@@ -334,6 +316,9 @@ class FallbackModel(BaseLLM):
                 logger.error("Model %s failed streaming with a provider error", key)
                 last_error = error
                 continue
+            finally:
+                if event_iterator is not None:
+                    await close_model_stream(event_iterator)
 
         # All candidates failed
         error_msg = f"All {len(candidates)} candidate models failed for streaming"

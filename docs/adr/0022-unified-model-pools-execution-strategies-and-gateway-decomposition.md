@@ -101,10 +101,11 @@ Prompt transformation is isolated from model transport and governed strictly by 
 
 ### 5. Encapsulated Streaming State Protocol
 
-Streaming lifecycle management is relocated from the gateway into `BaseLLM` and provider streaming adapters:
+Text streaming lifecycle management belongs to `BaseLLM`; provider streaming adapters own SDK/SSE framing and provider-specific chunk handling:
 
-- **Model-Owned State Machine**: `StreamingStateMachine` tracks lifecycle transitions (`START -> CHUNK -> TOOL_CALL -> COMPLETE / ERROR`) inside the provider implementation.
-- **Decoupled Gateway Interface**: The invocation gateway yields typed domain events (`AsyncIterator[ModelEvent]`), insulating orchestration logic from chunk buffering, SSE parsing, and transport protocols.
+- **Model-Owned State Machine**: Each `ModelStream` returned by `BaseLLM.stream` tracks its text stream through `START`, `CHUNK`, optional `USAGE`, and terminal `COMPLETE` / `ERROR`. Text delta events update `CHUNK` state. Text accumulation and completion data belong to the model layer.
+- **Decoupled Gateway Interface**: `ModelInvocationGateway.stream` yields the existing `AsyncIterator[ModelStreamEvent]` events (`TextDeltaEvent`, `FinalTextEvent`, `UsageEvent`, `ErrorEvent`). The gateway coordinates accounting and terminal telemetry using model-owned completion data, preserving event order and provider-supplied final text.
+- **Atomic Tool Execution**: LLM tool calls are discrete graph steps through `_generate` / `ainvoke`. Streaming delivers generated text tokens to the user.
 
 ### 6. Three-Level Hierarchical Economic Governance
 

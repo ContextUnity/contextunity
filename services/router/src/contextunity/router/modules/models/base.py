@@ -24,6 +24,7 @@ from contextunity.core.sdk.types import (
 )
 
 from .pricing import calculate_model_cost, get_model_price
+from .streaming import ModelStream
 from .types import (
     ClassifierResponse,
     ModelBudgetExceededError,
@@ -36,7 +37,6 @@ from .types import (
     ModelType,
     ProviderInfo,
     TextPart,
-    UsageEvent,
 )
 
 
@@ -488,21 +488,17 @@ class BaseLLM(BaseModel, ABC):
         assert last_error is not None  # noqa: S101
         raise last_error
 
-    async def stream(
+    def stream(
         self,
         request: ModelRequest,
-    ) -> AsyncIterator[ModelStreamEvent]:
-        """Stream tokens from the model and deterministically close its adapter."""
-        delegate = self._stream(request)
-        try:
-            async for event in delegate:
-                if isinstance(event, UsageEvent):
-                    # Auto-enrich cost for stream too
-                    if event.usage and event.usage.total_cost is None:
-                        _ = event.usage.estimate_cost(self._model_name)
-                yield event
-        finally:
-            await close_model_stream(delegate)
+    ) -> ModelStream:
+        """Return a lazy stream that owns response assembly and adapter cleanup."""
+        return ModelStream(
+            lambda: self._stream(request),
+            close_model_stream,
+            model_name=self._model_name,
+            provider_info=self._provider_info,
+        )
 
     async def generate_batch(
         self,

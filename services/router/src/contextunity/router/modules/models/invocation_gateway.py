@@ -59,9 +59,9 @@ from .fallback_context import (
     set_fallback_provider_attempt_executor,
 )
 from .provider_usage import provider_usage_schema
+from .streaming import ModelStream
 from .types import (
     ErrorEvent,
-    FinalTextEvent,
     ModelBudgetExceededError,
     ModelCapability,
     ModelCapabilityError,
@@ -72,9 +72,7 @@ from .types import (
     ModelStreamEvent,
     ModelType,
     ProviderInfo,
-    TextDeltaEvent,
     TextPart,
-    UsageEvent,
     UsageStats,
 )
 
@@ -1443,9 +1441,8 @@ class ModelInvocationGateway:
             guidance_evidence=guidance_evidence,
         )
         await self._notify_started(observer, resolved_attempt, request)
-        usage: UsageStats | None = None
-        response_text = ""
-        provider_iterator: AsyncIterator[ModelStreamEvent] | None = None
+        response: ModelResponse | None = None
+        provider_iterator: ModelStream | None = None
         reservation: _GraphBudgetReservation | None = None
         budget_reservation: BudgetReservation | None = None
         budget_token: Token[BudgetReservation | None] | None = None
@@ -1460,13 +1457,7 @@ class ModelInvocationGateway:
                     budget_reservation.mark_provider_started()
                 provider_iterator = model.stream(request)
                 async for event in provider_iterator:
-                    if isinstance(event, TextDeltaEvent):
-                        response_text += event.delta
-                    elif isinstance(event, FinalTextEvent):
-                        response_text = event.text
-                    elif isinstance(event, UsageEvent):
-                        usage = event.usage
-                    elif isinstance(event, ErrorEvent):
+                    if isinstance(event, ErrorEvent):
                         failure = self._failure_record(
                             resolved_attempt,
                             provider_info=_provider_info(model),
@@ -1478,11 +1469,17 @@ class ModelInvocationGateway:
                         yield event
                         return
                     yield event
+                response = provider_iterator.response
+                if response is None:
+                    raise ModelError(
+                        "Model stream ended without a completed response",
+                        provider_info=_provider_info(model),
+                    )
                 telemetry = self._success_record(
                     resolved_attempt,
                     provider_info=_provider_info(model),
                     record_scope=record_scope,
-                    usage=usage,
+                    usage=response.usage,
                 )
             except BaseException as error:
                 if not failure_notified:
@@ -1501,18 +1498,14 @@ class ModelInvocationGateway:
             await self._notify_succeeded(
                 observer,
                 telemetry,
-                ModelResponse(
-                    text=response_text,
-                    usage=usage,
-                    raw_provider=_provider_info(model),
-                ),
+                response,
             )
             provider_succeeded = True
         finally:
             if budget_reservation is not None and not budget_reservation.is_settled:
                 await _settle_budget_attempt(
                     budget_reservation,
-                    usage if provider_succeeded else None,
+                    response.usage if provider_succeeded and response is not None else None,
                     model.budget_model_key,
                 )
             if reservation is not None:
