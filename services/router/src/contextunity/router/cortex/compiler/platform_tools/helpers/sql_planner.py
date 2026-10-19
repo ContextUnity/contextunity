@@ -58,7 +58,7 @@ async def plan_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
         read_state_str(state, "planner_prompt", default="You are a helpful analyst.") or ""
     )
     messages = state["messages"]
-    llm = model_registry.get_llm_with_fallback(read_state_str(state, "model_key"))
+    llm_candidates = model_registry.resolve_llm_candidates(read_state_str(state, "model_key"))
 
     # Retry context
     current_retry = read_state_int(state, "retry_count")
@@ -93,7 +93,11 @@ async def plan_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
 
     try:
         response, usage = await invoke_model(
-            llm, [sys_msg, *history], config=config, node_name="planner", state=state
+            llm_candidates,
+            [sys_msg, *history],
+            config=config,
+            node_name="planner",
+            state=state,
         )
 
         raw_content = extract_message_content(response)

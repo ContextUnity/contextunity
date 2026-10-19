@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
+from contextunity.core.manifest.router import RetryPolicy
 from contextunity.core.sdk.provider_usage import ProviderUsageDetails
 from langchain_core.callbacks.base import BaseCallbackHandler
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -15,7 +16,10 @@ from langchain_core.runnables.config import RunnableConfig
 from contextunity.router.core.config import RouterConfig
 from contextunity.router.modules.models.agentic_guidance import default_agentic_guidance_release
 from contextunity.router.modules.models.base import BaseLLM
-from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+from contextunity.router.modules.models.invocation_gateway import (
+    ModelInvocationContext,
+    ModelInvocationResult,
+)
 from contextunity.router.modules.models.langchain_gateway import (
     create_langchain_model_invocation_gateway,
     invoke_langchain_tool_bound_model,
@@ -218,7 +222,7 @@ async def test_callback_gateway_projects_tool_bound_usage_cost() -> None:
 
 
 @pytest.mark.asyncio
-async def test_callback_gateway_projects_fallback_provider_attempts() -> None:
+async def test_callback_gateway_projects_native_pool_provider_attempts() -> None:
     registry = ModelRegistry()
 
     @registry.register_llm("test", "primary")
@@ -236,30 +240,43 @@ async def test_callback_gateway_projects_fallback_provider_attempts() -> None:
             super().__init__()
 
     _ = Primary, Backup
-    fallback = registry.get_llm_with_fallback(
+    candidates = registry.resolve_llm_candidates(
         "test/primary", fallback_keys=["test/backup"], config=RouterConfig()
     )
     capture = CallbackCapture()
 
-    result = await _gateway(capture).generate(
-        fallback,
+    result = await _gateway(capture).generate_pool(
+        candidates,
         ModelRequest(parts=[TextPart(text="legacy callback prompt")]),
         context=ModelInvocationContext.graph_llm_node(),
+        strategy="fallback",
+        retry_policy=RetryPolicy(max_attempts=1, backoff="none"),
     )
 
+    assert isinstance(result, ModelInvocationResult)
     assert result.response.text == "provider response"
-    assert len(capture.starts) == 3
+    assert len(capture.starts) == 2
     assert len(capture.errors) == 1
-    assert len(capture.ends) == 2
+    assert len(capture.ends) == 1
 
 
 @pytest.mark.asyncio
-async def test_callback_gateway_projects_streaming_fallback_provider_attempts() -> None:
+async def test_callback_gateway_projects_native_stream_error_and_closes_provider() -> None:
     class ErrorEventStreamLLM(CallbackStubLLM):
+        def __init__(self) -> None:
+            super().__init__()
+            self.closed: bool = False
+            closed_providers.append(self)
+
         async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:
             _ = request
-            yield ErrorEvent(error="raw provider stream error")
+            try:
+                yield ErrorEvent(error="raw provider stream error")
+                yield TextDeltaEvent(delta="must not escape")
+            finally:
+                self.closed = True
 
+    closed_providers: list[ErrorEventStreamLLM] = []
     registry = ModelRegistry()
 
     @registry.register_llm("test", "primary")
@@ -268,31 +285,26 @@ async def test_callback_gateway_projects_streaming_fallback_provider_attempts() 
             del config, kwargs
             super().__init__()
 
-    @registry.register_llm("test", "backup")
-    class Backup(CallbackStubLLM):
-        def __init__(self, config: RouterConfig, **kwargs: object) -> None:
-            del config, kwargs
-            super().__init__()
-
-    _ = Primary, Backup
-    fallback = registry.get_llm_with_fallback(
-        "test/primary", fallback_keys=["test/backup"], config=RouterConfig()
-    )
+    _ = Primary
+    model = registry.create_llm("test/primary", config=RouterConfig())
+    assert isinstance(model, Primary)
     capture = CallbackCapture()
 
     events = [
         event
         async for event in _gateway(capture).stream(
-            fallback,
+            model,
             ModelRequest(parts=[TextPart(text="legacy callback prompt")]),
             context=ModelInvocationContext.graph_llm_node(),
         )
     ]
 
-    assert not any(isinstance(event, ErrorEvent) for event in events)
-    assert len(capture.starts) == 3
+    assert len(events) == 1
+    assert isinstance(events[0], ErrorEvent)
+    assert len(capture.starts) == 1
     assert len(capture.errors) == 1
-    assert len(capture.ends) == 2
+    assert capture.ends == []
+    assert closed_providers[0].closed
 
 
 @pytest.mark.asyncio

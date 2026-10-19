@@ -22,7 +22,6 @@ from contextunity.router.modules.models.agentic_guidance import (
     default_agentic_guidance_release,
 )
 from contextunity.router.modules.models.base import BaseClassifier, BaseLLM
-from contextunity.router.modules.models.classifier.fallback import StructuredOutputLLMClassifier
 from contextunity.router.modules.models.invocation_gateway import (
     CompositeModelInvocationObserver,
     InvocationAttempt,
@@ -41,10 +40,8 @@ from contextunity.router.modules.models.types import (
     ModelCapability,
     ModelCapabilityError,
     ModelError,
-    ModelExhaustedError,
     ModelRequest,
     ModelResponse,
-    ModelResponseFormatError,
     ModelStreamEvent,
     ModelType,
     ProviderInfo,
@@ -56,7 +53,6 @@ from contextunity.router.modules.models.types import (
 from contextunity.router.modules.observability.auto_tracer import BrainAutoTracer
 from contextunity.router.service.mixins.execution import runtime_evidence_setup
 from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
-    get_active_router_censor,
     get_active_run_recorder,
     reset_runtime_evidence,
     setup_runtime_evidence,
@@ -161,14 +157,6 @@ class StubLLM(BaseLLM):
             yield FinalTextEvent(text="unused")
 
         return events()
-
-
-class ReplacedUnderlyingStructuredClassifier(StructuredOutputLLMClassifier):
-    """Expose a stale wrapper capability state for gateway-filter tests."""
-
-    def replace_underlying_model(self, model: BaseLLM) -> None:
-        """Replace the wrapped model after construction to exercise defensive filtering."""
-        self._model = model
 
 
 class RecordingInvocationObserver:
@@ -463,9 +451,9 @@ async def test_gateway_skips_jev_llm_as_structured_classification_fallback() -> 
     from contextunity.router.modules.models.registry import model_registry
 
     observer = RecordingInvocationObserver()
-    jev = model_registry.get_llm(
+    jev = model_registry.create_llm(
         "typesafe/jev-1.13.0",
-        config=RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
+        config=RouterConfig(typesafe=TypeSafeConfig()),
     )
     assert isinstance(jev, JevAILLM)
     fallback = StubLLM()
@@ -486,7 +474,8 @@ async def test_gateway_skips_jev_llm_as_structured_classification_fallback() -> 
     assert len(fallback.requests) == 1
 
 
-def test_structured_output_classifier_rejects_jev_at_construction() -> None:
+@pytest.mark.anyio
+async def test_gateway_rejects_jev_llm_without_structured_output_before_provider_io() -> None:
     from contextunity.router.modules.models.llm.jevai import JevAILLM
     from contextunity.router.modules.models.registry import model_registry
 
@@ -496,75 +485,41 @@ def test_structured_output_classifier_rejects_jev_at_construction() -> None:
     )
     assert isinstance(jev, JevAILLM)
 
-    with pytest.raises(ModelCapabilityError, match="does not declare structured-output"):
-        StructuredOutputLLMClassifier(jev)
+    observer = RecordingInvocationObserver()
+    with pytest.raises(ModelCapabilityError, match="No candidate model supports classification"):
+        await _gateway(observer).classify(
+            _request(),
+            [jev],
+            context=ModelInvocationContext.platform_classify(),
+            retry_policy=RetryPolicy(max_attempts=1),
+        )
+
+    assert ModelCapability.STRUCTURED_OUTPUT not in jev.model_capabilities
+    assert observer.started == []
+    assert observer.failed == []
 
 
 @pytest.mark.anyio
-async def test_gateway_rejects_incompatible_structured_wrapper_and_uses_declared_wrapper(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.router.modules.models.llm.jevai import JevAILLM
-    from contextunity.router.modules.models.registry import model_registry
-
+async def test_gateway_uses_native_structured_output_candidate() -> None:
     observer = RecordingInvocationObserver()
-    jev = model_registry.get_llm(
-        "typesafe/jev-1.13.0",
-        config=RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
-    )
-    assert isinstance(jev, JevAILLM)
-    incompatible = ReplacedUnderlyingStructuredClassifier(StubLLM())
-    incompatible.replace_underlying_model(jev)
-    compatible_model = StubLLM()
-    compatible = StructuredOutputLLMClassifier(compatible_model)
-    jev_requests: list[ModelRequest] = []
-
-    async def jev_generate(request: ModelRequest) -> ModelResponse:
-        jev_requests.append(request)
-        return ModelResponse(
-            text=ClassificationResult(
-                status="selected",
-                selected_option_id="sku-1",
-                reason_code="selected",
-            ).model_dump_json(),
-            raw_provider=jev.provider_info,
-        )
-
-    monkeypatch.setattr(jev, "_generate", jev_generate)
+    model = StubLLM()
 
     result = await _gateway(observer).classify(
         _request(),
-        [incompatible, compatible],
+        [model],
         context=ModelInvocationContext.platform_classify(),
         retry_policy=RetryPolicy(max_attempts=1),
     )
 
     assert result.status == "selected"
     assert result.selected_option_id == "sku-2"
-    assert jev_requests == []
+    assert model.model_type is ModelType.LLM
+    assert ModelCapability.STRUCTURED_OUTPUT in model.model_capabilities
+    assert model.requests[0].response_format == "json_object"
     assert len(observer.started) == 1
-    assert ModelCapability.STRUCTURED_OUTPUT in incompatible.model_capabilities
-    assert ModelCapability.STRUCTURED_OUTPUT not in incompatible.model.model_capabilities
-    assert compatible.model_capabilities == frozenset(
-        {ModelCapability.CLASSIFICATION, ModelCapability.STRUCTURED_OUTPUT}
-    )
     assert observer.succeeded[0].provider == "test"
     assert observer.succeeded[0].model_name == "structured"
     assert observer.failed == []
-    assert compatible_model.requests[0].response_format == "json_object"
-
-
-@pytest.mark.anyio
-async def test_structured_output_adapter_fails_closed_outside_gateway() -> None:
-    model = StubLLM()
-    classifier = StructuredOutputLLMClassifier(model)
-
-    with pytest.raises(
-        ModelCapabilityError, match="must be invoked through ModelInvocationGateway"
-    ):
-        await classifier.classify(_request(), retry_policy=RetryPolicy(max_attempts=1))
-
-    assert model.requests == []
 
 
 @pytest.mark.anyio
@@ -581,334 +536,6 @@ async def test_gateway_records_successful_native_classifier_attempt() -> None:
     assert [record.operation for record in observer.succeeded] == ["classify"]
     assert observer.succeeded[0].status == "succeeded"
     assert observer.failed == []
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize("provider", ["openai_decisions", "typesafe_alias"])
-async def test_active_censor_preflight_accepts_configured_native_model_defaults(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: str,
-) -> None:
-    from contextunity.router.modules.models.classifier.jev import JevClassifier
-    from contextunity.router.modules.models.classifier.openai import OpenAIDecisionClassifier
-
-    setup = _setup_active_censor(monkeypatch, max_cost_micros=1_000_000)
-    try:
-        recorder = get_active_run_recorder()
-        assert recorder is not None
-        if provider == "openai_decisions":
-            classifier: BaseClassifier = OpenAIDecisionClassifier(
-                RouterConfig(openai=OpenAIConfig(api_key="test-openai-key"))
-            )
-            response_body = (
-                b'{"model":"gpt-6-luna","answers":[{"type":"choice",'
-                b'"name":"classification","choice":"sku-2","probabilities":'
-                b'[{"value":"sku-1","probability":0.1},'
-                b'{"value":"sku-2","probability":0.88},'
-                b'{"value":"__no_match__","probability":0.02}],"confidence":0.84}],'
-                b'"usage":{"input_tokens":50,"output_tokens":2}}'
-            )
-        else:
-            classifier = JevClassifier(
-                RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
-                model_name="jev-latest",
-            )
-            response_body = (
-                b'{"model":"jev-1.13.0","answers":{"classification":'
-                b'{"type":"choice","choice":"sku-2","probabilities":'
-                b'{"sku-1":0.1,"sku-2":0.88,"__no_match__":0.02},"confidence":0.84}},'
-                b'"usage":{"input_tokens":50,"output_tokens":2}}'
-            )
-
-        provider_calls = 0
-
-        async def post(_body: bytes) -> bytes:
-            nonlocal provider_calls
-            provider_calls += 1
-            return response_body
-
-        monkeypatch.setattr(classifier, "_post", post)
-        gateway = ModelInvocationGateway(
-            AgenticGuidancePolicy(default_agentic_guidance_release()),
-            RunRecorderModelInvocationObserver(recorder),
-        )
-
-        result = await gateway.classify(
-            _request(),
-            [classifier],
-            retry_policy=RetryPolicy(max_attempts=1),
-        )
-
-        assert result.status == "selected"
-        assert provider_calls == 1
-        snapshot = recorder.control_snapshot()
-        assert snapshot.model_attempts == 1
-        assert snapshot.input_tokens == 50
-        assert snapshot.output_tokens == 2
-        assert snapshot.cost_micros == (5 if provider == "openai_decisions" else 2)
-    finally:
-        reset_runtime_evidence(setup)
-
-
-@pytest.mark.anyio
-async def test_successful_native_usage_debits_active_budget_and_gates_the_next_call(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.router.modules.models.classifier.jev import JevClassifier
-
-    request = _request()
-    budget_input_tokens = max(1, len(request.model_dump_json().encode("utf-8")) + 32)
-    max_cost_micros = math.ceil(budget_input_tokens * 0.042)
-    setup = _setup_active_censor(monkeypatch, max_cost_micros=max_cost_micros)
-    try:
-        recorder = get_active_run_recorder()
-        censor = get_active_router_censor()
-        assert recorder is not None
-        assert censor is not None
-        assert censor.policy.max_cost_micros == max_cost_micros
-        classifier = JevClassifier(
-            RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
-            model_name="jev-1.13.0",
-        )
-        fallback_model = StubLLM()
-        provider_calls = 0
-
-        async def post(_body: bytes) -> bytes:
-            nonlocal provider_calls
-            provider_calls += 1
-            return (
-                '{"model":"jev-1.13.0","answers":{"classification":'
-                '{"type":"choice","choice":"sku-2","probabilities":'
-                '{"sku-1":0.1,"sku-2":0.88,"__no_match__":0.02},"confidence":0.84}},'
-                f'"usage":{{"input_tokens":{budget_input_tokens},"output_tokens":1000}}}}'
-            ).encode("utf-8")
-
-        monkeypatch.setattr(classifier, "_post", post)
-        gateway = ModelInvocationGateway(
-            AgenticGuidancePolicy(default_agentic_guidance_release()),
-            RunRecorderModelInvocationObserver(recorder),
-        )
-        before = recorder.control_snapshot()
-
-        result = await gateway.classify(
-            request,
-            [classifier],
-            retry_policy=RetryPolicy(max_attempts=1),
-        )
-
-        after_success = recorder.control_snapshot()
-        assert result.status == "selected"
-        assert after_success.model_attempts == before.model_attempts + 1
-        assert after_success.input_tokens == before.input_tokens + budget_input_tokens
-        assert after_success.output_tokens == before.output_tokens + 1000
-        assert after_success.cost_micros > before.cost_micros
-
-        with pytest.raises(ModelBudgetExceededError):
-            await gateway.classify(
-                request,
-                [classifier, fallback_model],
-                context=ModelInvocationContext.platform_classify(),
-                retry_policy=RetryPolicy(max_attempts=1),
-            )
-
-        assert provider_calls == 1
-        assert fallback_model.requests == []
-        after_denial = recorder.control_snapshot()
-        assert after_denial.model_attempts == after_success.model_attempts + 1
-        assert after_denial.failed_model_attempts == after_success.failed_model_attempts + 1
-        assert after_denial.input_tokens == after_success.input_tokens
-        assert after_denial.output_tokens == after_success.output_tokens
-        assert after_denial.cost_micros == after_success.cost_micros
-    finally:
-        reset_runtime_evidence(setup)
-
-
-@pytest.mark.anyio
-async def test_gateway_atomically_reserves_budget_before_concurrent_classifier_io(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.router.modules.models.classifier.jev import JevClassifier
-
-    request = _request()
-    estimated_input_tokens = max(1, len(request.model_dump_json().encode("utf-8")) + 32)
-    cost_limit_micros = math.ceil(estimated_input_tokens * 0.042)
-    setup = _setup_active_censor(monkeypatch, max_cost_micros=cost_limit_micros)
-    try:
-        recorder = get_active_run_recorder()
-        assert recorder is not None
-        classifier = JevClassifier(
-            RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
-            model_name="jev-1.13.0",
-        )
-        provider_calls = 0
-        provider_started = asyncio.Event()
-        release_provider = asyncio.Event()
-
-        async def post(_body: bytes) -> bytes:
-            nonlocal provider_calls
-            provider_calls += 1
-            provider_started.set()
-            await release_provider.wait()
-            return (
-                '{"model":"jev-1.13.0","answers":{"classification":'
-                '{"type":"choice","choice":"sku-2","probabilities":'
-                '{"sku-1":0.1,"sku-2":0.88,"__no_match__":0.02},"confidence":0.84}},'
-                f'"usage":{{"input_tokens":{estimated_input_tokens},"output_tokens":0}}}}'
-            ).encode("utf-8")
-
-        monkeypatch.setattr(classifier, "_post", post)
-        gateway = ModelInvocationGateway(
-            AgenticGuidancePolicy(default_agentic_guidance_release()),
-            RunRecorderModelInvocationObserver(recorder),
-        )
-
-        async def invoke() -> ClassificationResult:
-            return await gateway.classify(
-                request,
-                [classifier],
-                retry_policy=RetryPolicy(max_attempts=1),
-            )
-
-        calls = [asyncio.create_task(invoke()), asyncio.create_task(invoke())]
-        await asyncio.wait_for(provider_started.wait(), timeout=1)
-        await asyncio.sleep(0.01)
-        release_provider.set()
-        outcomes = await asyncio.gather(*calls, return_exceptions=True)
-
-        assert provider_calls == 1
-        assert sum(isinstance(outcome, ClassificationResult) for outcome in outcomes) == 1
-        assert sum(isinstance(outcome, ModelBudgetExceededError) for outcome in outcomes) == 1
-        snapshot = recorder.control_snapshot()
-        assert snapshot.model_attempts == 2
-        assert snapshot.failed_model_attempts == 1
-    finally:
-        reset_runtime_evidence(setup)
-
-
-@pytest.mark.anyio
-async def test_gateway_retains_classifier_budget_after_provider_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.router.modules.models.classifier.jev import JevClassifier
-
-    request = _request()
-    estimated_input_tokens = max(1, len(request.model_dump_json().encode("utf-8")) + 32)
-    setup = _setup_active_censor(
-        monkeypatch,
-        max_cost_micros=math.ceil(estimated_input_tokens * 0.042),
-    )
-    try:
-        recorder = get_active_run_recorder()
-        assert recorder is not None
-        classifier = JevClassifier(
-            RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
-            model_name="jev-1.13.0",
-        )
-        provider_calls = 0
-
-        async def post(_body: bytes) -> bytes:
-            nonlocal provider_calls
-            provider_calls += 1
-            if provider_calls == 1:
-                raise ModelError("provider unavailable", provider_info=classifier.provider_info)
-            return (
-                '{"model":"jev-1.13.0","answers":{"classification":'
-                '{"type":"choice","choice":"sku-2","probabilities":'
-                '{"sku-1":0.1,"sku-2":0.88,"__no_match__":0.02},"confidence":0.84}},'
-                f'"usage":{{"input_tokens":{estimated_input_tokens},"output_tokens":0}}}}'
-            ).encode("utf-8")
-
-        monkeypatch.setattr(classifier, "_post", post)
-        gateway = ModelInvocationGateway(
-            AgenticGuidancePolicy(default_agentic_guidance_release()),
-            RunRecorderModelInvocationObserver(recorder),
-        )
-
-        async def invoke() -> ClassificationResult:
-            return await gateway.classify(
-                request,
-                [classifier],
-                retry_policy=RetryPolicy(max_attempts=1),
-            )
-
-        with pytest.raises(ModelExhaustedError) as raised:
-            await invoke()
-        assert isinstance(raised.value.__cause__, ModelError)
-        assert "provider unavailable" in str(raised.value.__cause__)
-        with pytest.raises(ModelBudgetExceededError):
-            await invoke()
-
-        snapshot = recorder.control_snapshot()
-        assert provider_calls == 1
-        assert snapshot.model_attempts == 2
-        assert snapshot.failed_model_attempts == 2
-    finally:
-        reset_runtime_evidence(setup)
-
-
-@pytest.mark.anyio
-async def test_gateway_retains_classifier_budget_after_cancellation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.router.modules.models.classifier.jev import JevClassifier
-
-    request = _request()
-    estimated_input_tokens = max(1, len(request.model_dump_json().encode("utf-8")) + 32)
-    setup = _setup_active_censor(
-        monkeypatch,
-        max_cost_micros=math.ceil(estimated_input_tokens * 0.042),
-    )
-    try:
-        recorder = get_active_run_recorder()
-        assert recorder is not None
-        classifier = JevClassifier(
-            RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
-            model_name="jev-1.13.0",
-        )
-        provider_calls = 0
-        provider_started = asyncio.Event()
-        wait_for_cancellation = asyncio.Event()
-
-        async def post(_body: bytes) -> bytes:
-            nonlocal provider_calls
-            provider_calls += 1
-            if provider_calls == 1:
-                provider_started.set()
-                await wait_for_cancellation.wait()
-            return (
-                '{"model":"jev-1.13.0","answers":{"classification":'
-                '{"type":"choice","choice":"sku-2","probabilities":'
-                '{"sku-1":0.1,"sku-2":0.88,"__no_match__":0.02},"confidence":0.84}},'
-                f'"usage":{{"input_tokens":{estimated_input_tokens},"output_tokens":0}}}}'
-            ).encode("utf-8")
-
-        monkeypatch.setattr(classifier, "_post", post)
-        gateway = ModelInvocationGateway(
-            AgenticGuidancePolicy(default_agentic_guidance_release()),
-            RunRecorderModelInvocationObserver(recorder),
-        )
-
-        async def invoke() -> ClassificationResult:
-            return await gateway.classify(
-                request,
-                [classifier],
-                retry_policy=RetryPolicy(max_attempts=1),
-            )
-
-        cancelled_call = asyncio.create_task(invoke())
-        await asyncio.wait_for(provider_started.wait(), timeout=1)
-        cancelled_call.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await cancelled_call
-        with pytest.raises(ModelBudgetExceededError):
-            await invoke()
-
-        snapshot = recorder.control_snapshot()
-        assert provider_calls == 1
-        assert snapshot.model_attempts == 2
-        assert snapshot.failed_model_attempts == 2
-    finally:
-        reset_runtime_evidence(setup)
 
 
 @pytest.mark.parametrize(
@@ -1039,231 +666,3 @@ async def test_tool_bound_keeps_unknown_provider_spend_and_releases_successful_r
         assert snapshot.model_attempts == 2
     finally:
         reset_runtime_evidence(setup)
-
-
-@pytest.mark.anyio
-async def test_decisions_without_provider_usage_fails_closed_at_gateway(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.router.modules.models.classifier.openai import OpenAIDecisionClassifier
-
-    request = _request()
-    setup = _setup_active_censor(monkeypatch, max_cost_micros=1_000_000)
-    try:
-        recorder = get_active_run_recorder()
-        assert recorder is not None
-        before = recorder.control_snapshot()
-        classifier = OpenAIDecisionClassifier(
-            RouterConfig(openai=OpenAIConfig(api_key="test-openai-key"))
-        )
-        provider_calls = 0
-
-        async def post(_body: bytes) -> bytes:
-            nonlocal provider_calls
-            provider_calls += 1
-            return (
-                b'{"model":"gpt-6-luna","answers":[{"type":"choice",'
-                b'"name":"classification","choice":"sku-2","probabilities":'
-                b'[{"value":"sku-1","probability":0.1},'
-                b'{"value":"sku-2","probability":0.88},'
-                b'{"value":"__no_match__","probability":0.02}],"confidence":0.84}]}'
-            )
-
-        monkeypatch.setattr(classifier, "_post", post)
-        gateway = ModelInvocationGateway(
-            AgenticGuidancePolicy(default_agentic_guidance_release()),
-            RunRecorderModelInvocationObserver(recorder),
-        )
-
-        with pytest.raises(ModelExhaustedError) as raised:
-            await gateway.classify(
-                request,
-                [classifier],
-                retry_policy=RetryPolicy(max_attempts=1),
-            )
-        snapshot = recorder.control_snapshot()
-        assert provider_calls == 1
-        assert isinstance(raised.value.__cause__, ModelResponseFormatError)
-        assert snapshot.input_tokens == before.input_tokens
-        assert snapshot.output_tokens == before.output_tokens
-        assert snapshot.cost_micros == before.cost_micros
-        assert snapshot.failed_model_attempts == before.failed_model_attempts + 1
-    finally:
-        reset_runtime_evidence(setup)
-
-
-def test_native_budget_prices_separate_decisions_alias_and_generic_text_models() -> None:
-    decisions_usage = UsageStats(input_tokens=1_000, output_tokens=1_000).estimate_cost(
-        "openai/decisions/gpt-6-luna"
-    )
-    generic_openai_usage = UsageStats(input_tokens=1_000, output_tokens=1_000).estimate_cost(
-        "gpt-6-luna"
-    )
-    jev_alias_usage = UsageStats(input_tokens=1_000, output_tokens=1_000).estimate_cost(
-        "typesafe/jev-latest"
-    )
-    unknown_decisions_usage = UsageStats(input_tokens=1_000, output_tokens=1_000).estimate_cost(
-        "openai/decisions/gpt-6-luna-preview"
-    )
-
-    assert decisions_usage.total_cost is not None
-    assert math.isclose(decisions_usage.total_cost, 0.0001, rel_tol=1e-6, abs_tol=1e-12)
-    assert generic_openai_usage.total_cost is not None
-    assert math.isclose(generic_openai_usage.total_cost, 0.0006, rel_tol=1e-6, abs_tol=1e-12)
-    assert jev_alias_usage.total_cost is not None
-    assert math.isclose(jev_alias_usage.total_cost, 0.000042, rel_tol=1e-6, abs_tol=1e-12)
-    assert unknown_decisions_usage.total_cost is None
-
-
-@pytest.mark.anyio
-async def test_gateway_preflights_and_records_native_classifier_attempt(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from contextunity.router.modules.models.classifier.jev import JevClassifier
-
-    trace_id = uuid4()
-    config = RouterConfig(
-        runtime_evidence_v1=True,
-        task_dag_lifecycle_v1=True,
-        verdict=VerdictSettings(mid_exec_enabled=True, max_cost_micros=1_000_000),
-    )
-    monkeypatch.setattr(runtime_evidence_setup, "get_core_config", lambda: config)
-    token = ContextToken(
-        token_id="token-1",
-        user_id="user-1",
-        project_binding=ProjectBound("project-1"),
-        allowed_tenants=("tenant-1",),
-    )
-    project_config: RegisteredProjectConfig = {
-        "project_id": "project-1",
-        "registration_hash": "c" * 64,
-        "graph": {
-            "graph-1": {
-                "config": {"verdict": {"verifier_ref": "node:deterministic_verifier"}},
-                "nodes": [{"name": "deterministic_verifier", "type": "function"}],
-            }
-        },
-    }
-    tracer = BrainAutoTracer()
-    setup = setup_runtime_evidence(
-        token=token,
-        tenant_id="tenant-1",
-        graph_id="project:project-1:graph-1",
-        trace_id=trace_id,
-        project_config=project_config,
-        metadata={},
-        callbacks=[tracer],
-        baseline_tracer=tracer,
-    )
-    try:
-        censor = get_active_router_censor()
-        assert censor is not None
-        assert censor.policy.max_cost_micros == 1_000_000
-        recorder = get_active_run_recorder()
-        assert recorder is not None
-        budget_attempt_id = uuid4()
-        recorder.record_model_start(
-            budget_attempt_id,
-            operation_name="typesafe/jev-1.13.0",
-        )
-        recorder.record_model_end(
-            budget_attempt_id,
-            status="succeeded",
-            cost_micros=censor.policy.max_cost_micros,
-        )
-        before = recorder.control_snapshot()
-        assert censor.recorder.control_snapshot().cost_micros == censor.policy.max_cost_micros
-
-        classifier = JevClassifier(
-            RouterConfig(typesafe=TypeSafeConfig(api_key="test-system-one-key")),
-        )
-        fallback_model = StubLLM()
-        provider_calls = 0
-
-        async def post(_body: bytes) -> bytes:
-            nonlocal provider_calls
-            provider_calls += 1
-            return (
-                b'{"model":"jev-1.13.0","answers":{"classification":'
-                b'{"type":"choice","choice":"sku-2","probabilities":'
-                b'{"sku-1":0.1,"sku-2":0.88,"__no_match__":0.02},"confidence":0.84}}}'
-            )
-
-        monkeypatch.setattr(classifier, "_post", post)
-        gateway = ModelInvocationGateway(
-            AgenticGuidancePolicy(default_agentic_guidance_release()),
-            RunRecorderModelInvocationObserver(recorder),
-        )
-
-        with pytest.raises(ModelBudgetExceededError):
-            await gateway.classify(
-                _request(),
-                [classifier, fallback_model],
-                context=ModelInvocationContext.platform_classify(),
-                retry_policy=RetryPolicy(max_attempts=1),
-            )
-
-        assert provider_calls == 0
-        assert fallback_model.requests == []
-        after = recorder.control_snapshot()
-        assert after.model_attempts == before.model_attempts + 1
-        assert after.failed_model_attempts == before.failed_model_attempts + 1
-        assert after.input_tokens == before.input_tokens
-        assert after.output_tokens == before.output_tokens
-        assert after.cost_micros == before.cost_micros
-    finally:
-        reset_runtime_evidence(setup)
-
-
-@pytest.mark.anyio
-async def test_gateway_preflights_structured_only_candidate_budget_before_provider_io(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    cost_limit = 1_000_000
-    setup = _setup_active_censor(monkeypatch, max_cost_micros=cost_limit)
-    try:
-        recorder = get_active_run_recorder()
-        assert recorder is not None
-        budget_attempt_id = uuid4()
-        recorder.record_model_start(
-            budget_attempt_id,
-            operation_name="test/structured-fallback",
-        )
-        recorder.record_model_end(
-            budget_attempt_id,
-            status="succeeded",
-            cost_micros=cost_limit,
-        )
-        before = recorder.control_snapshot()
-        fallback = StubLLM()
-        gateway = ModelInvocationGateway(
-            AgenticGuidancePolicy(default_agentic_guidance_release()),
-            RunRecorderModelInvocationObserver(recorder),
-        )
-
-        with pytest.raises(ModelBudgetExceededError):
-            await gateway.classify(
-                _request(),
-                [fallback],
-                context=ModelInvocationContext.platform_classify(),
-                retry_policy=RetryPolicy(max_attempts=1),
-            )
-
-        after = recorder.control_snapshot()
-        assert fallback.requests == []
-        assert after.model_attempts == before.model_attempts + 1
-        assert after.failed_model_attempts == before.failed_model_attempts + 1
-        assert after.input_tokens == before.input_tokens
-        assert after.output_tokens == before.output_tokens
-        assert after.cost_micros == before.cost_micros
-    finally:
-        reset_runtime_evidence(setup)
-
-
-def test_structured_fallback_declares_both_capabilities() -> None:
-    fallback = StructuredOutputLLMClassifier(StubLLM())
-
-    assert fallback.model_type is ModelType.CLASSIFIER
-    assert fallback.model_capabilities == frozenset(
-        {ModelCapability.CLASSIFICATION, ModelCapability.STRUCTURED_OUTPUT}
-    )

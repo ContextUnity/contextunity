@@ -1,6 +1,6 @@
-# Models (Multimodal LLMs + Embeddings)
+# Models (LLMs, Classifiers, and Embeddings)
 
-This package defines the **multimodal model registry contract** used by the cortex and other modules. The interface supports text, image, and audio inputs with **strict capability-based fallback**, automatic retry with backoff, and per-node cost budgeting.
+This package defines native provider models, model pools, and the invocation gateway used by the cortex and platform tools. LLM requests support text, image, and audio inputs. Pool execution enforces model capabilities, retry policy, and budget limits.
 
 ## Multimodal Interface
 
@@ -39,46 +39,55 @@ Examples:
 - `local/llama3.1` (Ollama, OpenAI-compatible)
 - `local-vllm/meta-llama/Llama-3.1-8B-Instruct` (vLLM, OpenAI-compatible)
 
-### Fallback System
+### Native Models and Candidate Pools
 
-Models support **strict capability-based fallback**:
+The registry creates native provider models:
 
 ```python
 from contextunity.router.modules.models.registry import model_registry
 
-# Get model with fallback
-model = model_registry.get_llm_with_fallback(
-    key="vertex/gemini-2.5-flash",
-    fallback_keys=["openai/gpt-5.6-luna", "anthropic/claude-sonnet-4.5"],
-    strategy="fallback",  # sequential
-)
+model = model_registry.create_llm("vertex/gemini-2.5-flash", config=config)
 ```
 
-**Fallback Rules:**
-- Only models supporting **all required modalities** are considered
-- No automatic conversion (e.g., image → text description)
+`ModelRegistry.resolve_llm_candidates` resolves ordered native models into
+`ModelPoolCandidate` values. `ModelInvocationGateway.generate_pool` coordinates
+their execution through `ModelPoolExecutor`, retaining per-attempt accounting
+and terminal telemetry. Provider credentials resolve through the registry and
+`RouterConfig`.
 
-### Fallback Strategies
+Candidates must support the request's required modalities. Capability,
+configuration, authentication, schema, and budget errors fail closed before a
+fallback candidate starts.
 
-- **`fallback` (sequential)**: try candidates in order until one succeeds.
-- **`parallel`**: run all candidates concurrently and return the first success (**generate only**).
-- **`cost-priority`**: same mechanics as `fallback`; you must order your `fallback` list cheapest → most expensive.
+### Pool Strategies
 
-**Streaming rule:** streaming always behaves like **sequential fallback** — we never switch providers mid-stream.
+- **`fallback`**: try candidates in order; advance after retryable exhaustion or quota exhaustion.
+- **`first_win`**: return the first successful result, then cancel and drain the remaining candidates.
+- **`parallel`**: return every candidate's result or error in an identity-keyed map.
+
+Single-response consumers use `fallback`. Text streaming uses a native
+`BaseLLM.stream` through the gateway. Its per-invocation `ModelStream` owns text
+accumulation, completion, and provider cleanup.
 
 ## Type Hierarchy
 
 ```
 BaseModel (Identity: provider, model_name, model_key, _provider_info)
-├── BaseLLM (Text generation: generate(), stream(), retry loop)
-│   ├── OpenAILLM, AnthropicLLM, VertexLLM, GroqLLM, ...
-│   └── FallbackModel (orchestrator: budget_usd, candidate sequencing)
+├── BaseLLM (Text generation and ModelStream lifecycle)
+│   └── OpenAILLM, AnthropicLLM, VertexLLM, GroqLLM, ...
+├── BaseClassifier (Discrete selection)
+│   └── SubQClassifier, OpenAIDecisionClassifier, JevClassifier
 └── BaseEmbeddings (Vector: embed_text(), embed_batch())
 ```
 
 - **`BaseModel`** — identity (provider, model_name, model_key, _provider_info)
-- **`BaseLLM`** — text generation with retry loop, cost estimation, ProviderInfo auto-attach
-- **`FallbackModel`** — orchestrates candidate sequencing + cumulative budget_usd tracking
+- **`BaseLLM`** — native text generation, stream completion, cost estimation, and provider information.
+- **`ModelPoolExecutor`** — candidate scheduling and retry coordination through `RetryExecutor`.
+- **`BudgetManager`** — preflight, reservation, and settlement across candidate attempts.
+
+Structured LLM classification executes a native `BaseLLM` through the gateway
+with a shared typed request/result codec. Native discrete classifiers implement
+`BaseClassifier`.
 
 ## Retry & Cost Governance
 

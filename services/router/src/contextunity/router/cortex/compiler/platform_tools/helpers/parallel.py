@@ -17,6 +17,7 @@ from langchain_core.runnables.config import RunnableConfig
 
 from contextunity.router.cortex.types import GraphState, extract_message_content
 from contextunity.router.modules.models.base import BaseLLM as LLMBaseModel
+from contextunity.router.modules.models.pool_executor import ModelPoolCandidate
 
 from .sql import TokenUsageDict, extract_json, invoke_model
 
@@ -101,7 +102,7 @@ ModelInvokeFunc = Callable[..., Awaitable[tuple[AIMessage, TokenUsageDict]]]
 
 
 async def run_parallel_llm_calls(
-    llm: LLMBaseModel,
+    llm: LLMBaseModel | tuple[ModelPoolCandidate, ...],
     tasks: dict[str, tuple[str, str | None]],
     data_context: str,
     config: RunnableConfig,

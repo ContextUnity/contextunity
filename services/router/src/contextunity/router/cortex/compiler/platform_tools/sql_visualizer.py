@@ -49,6 +49,7 @@ from contextunity.router.cortex.types import (
 )
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.base import BaseLLM as LLMBaseModel
+from contextunity.router.modules.models.pool_executor import ModelPoolCandidate
 
 # Reusable row/column types for narrowing
 RowList = list[JsonMap]
@@ -173,14 +174,17 @@ def make_visualizer_node(
 
         tenant_id = resolve_tenant_from_state(state, binding="router_sql_visualizer")
 
-        create_kwargs: dict[str, str] = {}
         if tenant_id:
-            create_kwargs["tenant_id"] = tenant_id
-
-        llm = model_registry.get_llm_with_fallback(
-            default_model_key,
-            fallback_keys=fallback_keys,
-        )
+            llm_candidates = model_registry.resolve_llm_candidates(
+                default_model_key,
+                fallback_keys=fallback_keys,
+                tenant_id=tenant_id,
+            )
+        else:
+            llm_candidates = model_registry.resolve_llm_candidates(
+                default_model_key,
+                fallback_keys=fallback_keys,
+            )
 
         try:
             project_config: RegisteredProjectConfig = {}
@@ -195,7 +199,7 @@ def make_visualizer_node(
 
                     raise ConfigurationError("visualizer_sub_prompts required in parallel mode.")
                 comps, usage = await _parallel_path(
-                    llm,
+                    llm_candidates,
                     visualizer_sub_prompts,
                     data_context,
                     rows,
@@ -213,7 +217,7 @@ def make_visualizer_node(
 
                     raise ConfigurationError("visualizer_prompt required in single mode.")
                 comps, usage = await _single_path(
-                    llm,
+                    llm_candidates,
                     visualizer_prompt,
                     data_context,
                     rows,
@@ -249,7 +253,7 @@ def make_visualizer_node(
 
 
 async def _single_path(
-    llm: LLMBaseModel,
+    llm: LLMBaseModel | tuple[ModelPoolCandidate, ...],
     prompt: str,
     data_context: str,
     rows: RowList,
@@ -273,7 +277,7 @@ async def _single_path(
 
 
 async def _parallel_path(
-    llm: LLMBaseModel,
+    llm: LLMBaseModel | tuple[ModelPoolCandidate, ...],
     sub_prompts: dict[str, str],
     data_context: str,
     rows: RowList,

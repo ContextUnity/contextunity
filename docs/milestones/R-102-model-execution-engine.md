@@ -1109,7 +1109,7 @@ receipt:
 task_ref: purge-legacy-fallback-wrappers
 target: Purge obsolete FallbackModel, fallback_context, and legacy observer mechanics from Router model registry and gateway
 proof_policy: seam-test-first
-contract_revision: 1
+contract_revision: 2
 depends_on:
 - unified-model-pool-executor
 - classifier-pool-dispatch
@@ -1119,14 +1119,67 @@ scope:
 - services/router/src/contextunity/router/modules/models/classifier/fallback.py
 - services/router/src/contextunity/router/modules/models/invocation_gateway.py
 - services/router/tests/models/test_invocation_fallback_gateway.py
+- services/router/src/contextunity/router/modules/models/fallback_context.py
+- services/router/src/contextunity/router/modules/models/registry/__init__.py
+- services/router/src/contextunity/router/modules/models/registry/types.py
+- services/router/src/contextunity/router/modules/models/langchain_gateway.py
+- services/router/src/contextunity/router/modules/models/model_io_capture.py
+- services/router/src/contextunity/router/modules/models/runtime_gateway.py
+- services/router/src/contextunity/router/cortex/compiler/platform_tools/classify.py
+- services/router/src/contextunity/router/cortex/compiler/platform_tools/helpers/sql_planner.py
+- services/router/src/contextunity/router/cortex/compiler/platform_tools/helpers/sql_verifier.py
+- services/router/src/contextunity/router/cortex/compiler/platform_tools/sql_visualizer.py
+- services/router/src/contextunity/router/cortex/compiler/platform_tools/helpers/sql.py
+- services/router/src/contextunity/router/cortex/compiler/platform_tools/helpers/parallel.py
+- services/router/src/contextunity/router/cortex/compiler/node_executors/telemetry.py
+- services/router/src/contextunity/router/cortex/consolidation/runner.py
+- services/router/src/contextunity/router/modules/transformers/keyphrases.py
+- services/router/src/contextunity/router/modules/transformers/ner.py
+- services/router/tests/models/test_base_classifier.py
+- services/router/tests/models/test_providers.py
+- services/router/tests/models/test_model_registry.py
+- services/router/tests/models/test_langchain_gateway.py
+- services/router/tests/models/test_invocation_gateway.py
+- services/router/tests/unit/test_fallback_logic.py
+- services/router/tests/unit/fallback_logic_support.py
+- services/router/tests/unit/models/test_streaming_state_machine.py
+- services/router/src/contextunity/router/modules/models/README.md
+- docs/adr/0019-router-model-hierarchy-providers-and-capability-dispatch.md
+- services/router/tests/models/test_classifier_budget.py
 status: in_progress
 ```
 
 #### Contract and Acceptance Criteria
-- **Class Removal**: Completely remove `FallbackModel` and `fallback_context` wrappers.
-- **Clean Registry**: `ModelRegistry` resolves multi-candidate policies via `ModelPoolExecutor` instead of constructing recursive `FallbackModel` instances.
-- **Structured LLM Classification**: Structured-output LLM fallback utilizes native `create_llm` execution without legacy observer wrappers, preserving all 32 `platform:classify` tests.
-- **Zero Legacy Compatibility Regressions**: No duplicate v1alpha8 wrappers or dead code remain in the registry.
+- **Class Removal**: Remove `FallbackModel`, `StructuredOutputLLMClassifier`, `fallback_context`, and their observer bridges and exports.
+- **Clean Registry**: Resolve ordered, deduplicated native LLM candidates with the existing `ModelPoolCandidate` contract. Execute multi-candidate policies through `ModelPoolExecutor` with canonical `fallback`, `first_win`, and `parallel` strategies; preserve credential, capability, retry, and budget boundaries.
+- **Production Callers**: Migrate the six live registry-wrapper consumers and their typed helper propagation to native candidate execution. Single-response consumers use `fallback`; pool `parallel` results retain their typed map contract.
+- **Gateway Ownership**: Preserve the public single-model generation and text-stream interfaces. Pool generation uses the existing candidate executor and single-attempt accounting boundary, with one observer path and no nested retry or duplicate budget charge. Preserve model-owned stream completion and cleanup.
+- **Structured LLM Classification**: Use native `create_llm` execution with the shared typed request/result codec and remove classifier observer wrappers. Preserve all 43 current `platform:classify` cases, including validation, instructions, credentials, budget preflight, and output-token configuration.
+- **Coverage and Documentation**: Map retired wrapper tests to retained production-seam coverage, preserve unique failure and cleanup dimensions, and update the model guide and ADR-0019 to the current execution owners.
+- **Zero Legacy Compatibility Regressions**: Remove dead wrapper APIs, imports, and registry strategy aliases. Leave unrelated C0 configuration schemas unchanged.
+
+#### Delivery exception — 2026-10-19
+
+The user authorized delivery past the ACDD blocker for this task. Implementation
+and independent correctness, architecture, and proof reviews are complete. Forge
+BUILD remains blocked by `TASK_SCOPE_INCOMPLETE`: signature validation attempts
+to read the intentionally deleted `fallback_context.py`. Formal REVIEW and
+DELIVER remain pending; this exception records a manual feature-branch delivery.
+The separate Forge repair was cancelled and its task, worktree, and branch removed.
+
+Verification after the final source/test edit:
+
+- `python3 scripts/test_gate.py pre-push </dev/null` exited 0 with
+  `CU_REQUIRE_LIVE=0`: 5,253 passed, 0 failed, 1 skipped. Lean-CTX archive:
+  `a5e2d8ac4d753047` (Forge blackboard 1239 and 1247).
+- Router owner suite: 1,805 passed; architecture: 39 passed; classifier pair:
+  28 passed. Changed Python paths passed Ruff formatting/lint and BasedPyright
+  with 0 errors, warnings, or notes.
+- Normal and importlib Router collection matched: 1,805 selected cases and
+  1,458 normalized IDs. Retired coverage mapping, mutation results, and final
+  independent reviews are recorded in Forge blackboard 1227, 1243, and 1245.
+- User authorization and Forge cleanup are recorded in Forge blackboard 1252.
+  No Forge gate receipt is asserted by this delivery exception.
 
 
 

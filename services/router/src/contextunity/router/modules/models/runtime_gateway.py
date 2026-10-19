@@ -31,12 +31,9 @@ class RuntimeModelInvocationUdbObserver(ModelInvocationObserver):
     def __init__(self, *, identity: ExecutionIdentity, recorder: RunRecorder) -> None:
         self._identity = identity
         self._recorder = recorder
-        self._child_invocation_ids: set[str] = set()
 
     async def on_started(self, attempt: InvocationAttempt, request: ModelRequest) -> None:
-        _ = request
-        if attempt.parent_attempt_id is not None:
-            self._child_invocation_ids.add(str(attempt.invocation_id))
+        _ = attempt, request
 
     async def on_succeeded(
         self,
@@ -48,11 +45,6 @@ class RuntimeModelInvocationUdbObserver(ModelInvocationObserver):
     async def on_failed(self, record: SafeModelTelemetryRecord) -> None:
         if record.status != "failed" or record.fault_class is None:
             return
-        if (
-            record.record_scope == "logical_invocation"
-            and str(record.invocation_id) in self._child_invocation_ids
-        ):
-            return
         fault_ref = await report_model_invocation_failure_evidence(
             identity=self._identity,
             attempt_id=record.attempt_id,
@@ -63,10 +55,6 @@ class RuntimeModelInvocationUdbObserver(ModelInvocationObserver):
         )
         if fault_ref is not None:
             self._recorder.record_fault(fault_ref=fault_ref)
-
-    def fallback_provider_attempt_observer(self) -> ModelInvocationObserver:
-        """Fallback child failures remain UDB-visible under the same identity."""
-        return self
 
 
 def create_runtime_model_invocation_gateway() -> ModelInvocationGateway:

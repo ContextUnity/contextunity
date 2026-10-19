@@ -425,10 +425,10 @@ async def _invoke_classification(
             and ModelCapability.STRUCTURED_OUTPUT in candidate.model.model_capabilities
         ):
             from contextunity.router.modules.models.classifier.fallback import (
-                StructuredOutputLLMClassifier,
+                build_classification_model_request,
             )
 
-            budget_request = StructuredOutputLLMClassifier.build_model_request(
+            budget_request = build_classification_model_request(
                 candidate_request,
                 provider_config=candidate_provider_configs[candidate.candidate_id],
             )

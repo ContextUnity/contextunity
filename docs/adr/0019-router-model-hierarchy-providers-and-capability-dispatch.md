@@ -44,7 +44,7 @@ Router establishes a unified, typed model hierarchy rooted at `BaseModel` in
                │                    │                    │
         OpenAILLM, ...      VertexEmbeddings, ...   OpenAIDecisionClassifier,
                                                     JevClassifier,
-                                                    StructuredOutputLLMClassifier
+                                                    SubQClassifier
 ```
 
 - **`ModelType` Enumeration** (`modules/models/types.py`):
@@ -82,7 +82,12 @@ Provider implementations live strictly in type-specific subdirectories under
 - `modules/models/embeddings/<provider>.py`: Embedding models (`VertexEmbeddings`, `HuggingFaceEmbeddings`).
 - `modules/models/classifier/<provider>.py`: Discrete classification models implementing `BaseClassifier`:
   - Native Decision Adapters: Direct clients communicating with remote discrete decision engines, enforcing bounded choice criteria (`max_choice_criteria`) and structured decision semantics.
-  - Structured Output LLM Adapters: Generative models executing with structured schema enforcement to emulate discrete selection when native classifiers are absent.
+
+Structured-output classification executes a native `BaseLLM` resolved by
+`ModelRegistry.create_llm` through `ModelInvocationGateway`. A shared typed
+request/result codec supplies the structured schema and validates the returned
+selection against the submitted options. `ModelPoolExecutor` owns candidate
+strategies and retry coordination for native models.
 
 **Model Registry** (`modules/models/registry/`):
 - Models register under provider-qualified keys (`<provider>/<model_name>`).

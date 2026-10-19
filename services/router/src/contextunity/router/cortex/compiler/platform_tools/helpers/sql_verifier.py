@@ -98,12 +98,16 @@ async def verify_sql(state: GraphState, config: RunnableConfig) -> StateUpdate:
     )
 
     model_key = read_state_str(state, "model_key")
-    llm = model_registry.get_llm_with_fallback(model_key)
+    llm_candidates = model_registry.resolve_llm_candidates(model_key)
 
     try:
         messages = [SystemMessage(content=str(verifier_prompt)), HumanMessage(content=prompt)]
         response, usage = await invoke_model(
-            llm, messages, config=config, node_name="verifier", state=state
+            llm_candidates,
+            messages,
+            config=config,
+            node_name="verifier",
+            state=state,
         )
         response_content = extract_message_content(response)
 

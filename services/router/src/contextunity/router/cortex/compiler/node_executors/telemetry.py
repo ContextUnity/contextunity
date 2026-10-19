@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from hashlib import sha256
 from typing import TYPE_CHECKING, Literal, TypeVar
 from uuid import UUID
@@ -18,7 +18,7 @@ from contextunity.core.exceptions import (
     PlatformServiceError,
 )
 from contextunity.core.parsing import json_dumps
-from contextunity.core.types import is_json_value, is_object_dict, is_object_list
+from contextunity.core.types import is_json_value, is_object_dict
 from langchain_core.callbacks import dispatch_custom_event
 
 from contextunity.router.core.exceptions import RouterToolTimeout
@@ -28,6 +28,10 @@ from contextunity.router.cortex.types import (
     ToolTelemetryPayload,
     is_registered_project_config,
 )
+from contextunity.router.modules.models.base import BaseLLM
+from contextunity.router.modules.models.invocation_gateway import ModelInvocationResult
+from contextunity.router.modules.models.pool_executor import ModelPoolCandidate
+from contextunity.router.modules.models.types import ModelResponse
 from contextunity.router.modules.observability.tool_effects import ToolAdapterTerminalError
 
 from ...compiler.types import NodeMeta
@@ -39,7 +43,6 @@ if TYPE_CHECKING:
     from langchain_core.messages import BaseMessage
     from langchain_core.runnables.config import RunnableConfig
 
-    from contextunity.router.modules.models.base import BaseLLM
     from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
     from contextunity.router.modules.models.types import ModelRequest, ModelResponse
 
@@ -236,12 +239,13 @@ async def tool_telemetry(
 # ── Model telemetry ─────────────────────────────────────────────────
 
 
-def _resolve_llm_display_name(llm: BaseLLM, fallback_model_name: str = "") -> str:
+def _resolve_llm_display_name(
+    llm: BaseLLM | Sequence[ModelPoolCandidate], fallback_model_name: str = ""
+) -> str:
     """Extract a human-readable model name for trace display.
 
-    Checks ``_candidate_keys`` first (handles ``FallbackModel`` composites),
-    then ``model_key``, then falls back to ``fallback_model_name`` or
-    the class name.
+    Uses the first native pool candidate when given a candidate sequence,
+    then the model key, then the supplied fallback name or class name.
 
     Args:
         llm: Model instance to extract a display name from.
@@ -250,18 +254,12 @@ def _resolve_llm_display_name(llm: BaseLLM, fallback_model_name: str = "") -> st
     Returns:
         A clean model name string for observability dashboards.
     """
-    # model_key is always set by BaseModel.__init__; check _candidate_keys
-    # first because FallbackModel.__init__ sets _model_key to a synthetic
-    # "fallback/..." composite — the first candidate is the actual primary.
-    candidate_keys = getattr(llm, "_candidate_keys", None)
-    if is_object_list(candidate_keys) and candidate_keys:
-        first_candidate = candidate_keys[0]
-        if isinstance(first_candidate, str):
-            return first_candidate
-
-    model_key = getattr(llm, "model_key", None)
-    if isinstance(model_key, str) and model_key and not model_key.startswith("fallback/"):
-        return model_key
+    if isinstance(llm, BaseLLM):
+        model_key = getattr(llm, "model_key", None)
+        if isinstance(model_key, str) and model_key:
+            return model_key
+    elif llm:
+        return llm[0].candidate_id
 
     return fallback_model_name or getattr(llm.__class__, "__name__", "LLM")
 
@@ -318,7 +316,7 @@ def _resolve_prompt_ref(node_name: str, state: GraphState) -> str | None:
 
 
 async def model_telemetry(
-    llm: BaseLLM,
+    llm: BaseLLM | Sequence[ModelPoolCandidate],
     request: ModelRequest,
     config: RunnableConfig | None,
     *,
@@ -354,10 +352,16 @@ async def model_telemetry(
             "prompt_version": prompt_version or invocation_context.prompt_version,
         }
     )
-    result = await gateway.generate(
-        llm,
-        request,
-        context=context,
-        retry_policy=retry_policy,
-    )
+    if not isinstance(llm, BaseLLM):
+        result = await gateway.generate_pool(
+            llm,
+            request,
+            context=context,
+            strategy="fallback",
+            retry_policy=retry_policy,
+        )
+        if not isinstance(result, ModelInvocationResult):
+            raise TypeError("Single-response model telemetry requires fallback strategy")
+        return result.response
+    result = await gateway.generate(llm, request, context=context, retry_policy=retry_policy)
     return result.response

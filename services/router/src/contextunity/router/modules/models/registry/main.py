@@ -12,14 +12,13 @@ from contextunity.router.core import RouterConfig, get_core_config
 from contextunity.router.core.exceptions import RouterRegistryError
 
 from ..base import BaseClassifier, BaseEmbeddings, BaseLLM
+from ..pool_executor import ModelPoolCandidate
 from .core import ModelKey, Registry
-from .fallback import FallbackModel
 from .types import (
     BUILTIN_CHAT_MODELS,
     BUILTIN_CLASSIFIERS,
     BUILTIN_EMBEDDINGS,
     BUILTIN_LLMS,
-    ModelSelectionStrategy,
 )
 
 logger = get_contextunit_logger(__name__)
@@ -363,29 +362,27 @@ class ModelRegistry:
             raise RouterRegistryError(f"Embeddings registry entry '{k}' is not callable")
         return cls(cfg, **kwargs)
 
-    def get_llm_with_fallback(
+    def resolve_llm_candidates(
         self,
         key: str | None = None,
         *,
         fallback_keys: list[str] | None = None,
-        strategy: ModelSelectionStrategy = "fallback",
         config: RouterConfig | None = None,
-        budget_usd: float | None = None,
-    ) -> BaseLLM:
-        """Get a model with fallback support.
+        **kwargs: object,
+    ) -> tuple[ModelPoolCandidate, ...]:
+        """Resolve ordered native LLM candidates for shared pool execution.
 
         Args:
             key: Primary model key (provider/name)
             fallback_keys: List of fallback model keys
-            strategy: Fallback strategy ("fallback", "parallel", "cost-priority")
             config: Configuration object
-            budget_usd: Optional cost ceiling passed to budget-aware selection.
+            **kwargs: Provider constructor arguments applied independently to each candidate.
 
         Returns:
-            Model instance with fallback capabilities
+            Ordered native model candidates with registry keys as identities.
 
         Raises:
-            ModelCapabilityError: If no model supports required modalities
+            RouterRegistryError: If a candidate cannot be resolved or constructed.
         """
         cfg = config or get_core_config()
         primary_key = key or cfg.models.default_llm
@@ -405,15 +402,32 @@ class ModelRegistry:
                 seen.add(k)
                 unique_keys.append(k)
 
-        logger.debug("Model fallback candidates: %s, strategy: %s", unique_keys, strategy)
+        tenant_id = kwargs.get("tenant_id")
+        if not tenant_id:
+            from contextunity.router.core.context import get_current_access_token
+            from contextunity.router.cortex.tenant_resolution import resolve_token_tenant
 
-        return FallbackModel(
-            registry=self,
-            candidate_keys=unique_keys,
-            strategy=strategy,
-            config=cfg,
-            budget_usd=budget_usd,
-        )
+            ctx_token = get_current_access_token()
+            if ctx_token is not None:
+                tenant_id = resolve_token_tenant(
+                    ctx_token,
+                    boundary="LLM candidate registry",
+                )
+
+        candidates: list[ModelPoolCandidate] = []
+        for candidate_key in unique_keys:
+            model_kwargs = dict(kwargs)
+            if tenant_id:
+                model_kwargs["tenant_id"] = tenant_id
+            model = self.create_llm(candidate_key, config=cfg, **model_kwargs)
+            candidates.append(
+                ModelPoolCandidate(
+                    candidate_id=candidate_key,
+                    model=model,
+                )
+            )
+        logger.debug("Resolved native LLM pool candidates: %s", unique_keys)
+        return tuple(candidates)
 
 
 model_registry = ModelRegistry()

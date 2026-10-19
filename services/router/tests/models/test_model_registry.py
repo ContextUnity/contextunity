@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
+from importlib.util import find_spec
 
 import pytest
 from contextunity.core.exceptions import ConfigurationError
@@ -17,7 +18,13 @@ from contextunity.router.core.config import RouterConfig
 from contextunity.router.core.config.providers import AnthropicConfig, OpenAIConfig, VertexConfig
 from contextunity.router.core.exceptions import RouterRegistryError
 from contextunity.router.modules.models.base import BaseEmbeddings, BaseLLM
-from contextunity.router.modules.models.registry import ModelRegistry, model_registry
+from contextunity.router.modules.models.classifier import fallback as classifier_fallback
+from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+from contextunity.router.modules.models.registry import (
+    ModelRegistry,
+    model_registry,
+)
+from contextunity.router.modules.models.registry import main as registry_main
 from contextunity.router.modules.models.registry.types import (
     BUILTIN_CHAT_MODELS,
     BUILTIN_EMBEDDINGS,
@@ -26,8 +33,6 @@ from contextunity.router.modules.models.registry.types import (
 from contextunity.router.modules.models.types import (
     ErrorEvent,
     FinalTextEvent,
-    ModelBudgetExceededError,
-    ModelExhaustedError,
     ModelQuotaExhaustedError,
     ModelRequest,
     ModelResponse,
@@ -95,6 +100,16 @@ class RegistryEmbeddingsProvider(BaseEmbeddings):
         return [[1.0] for _ in texts]
 
 
+def test_legacy_fallback_wrapper_artifacts_are_removed() -> None:
+    """The public registry and classifier modules no longer expose wrappers."""
+    assert not hasattr(ModelRegistry, "get_llm_with_fallback")
+    assert not hasattr(model_registry, "get_llm_with_fallback")
+    assert not hasattr(registry_main, "FallbackModel")
+    assert not hasattr(classifier_fallback, "StructuredOutputLLMClassifier")
+    assert find_spec("contextunity.router.modules.models.fallback_context") is None
+    assert find_spec("contextunity.router.modules.models.registry.fallback") is None
+
+
 class RegistryChatModel(BaseChatModel):
     """Deterministic LangChain chat model registered through the public registry seam."""
 
@@ -148,7 +163,7 @@ def config() -> RouterConfig:
 def test_invalid_model_key_is_rejected_at_registry_ingress(
     registry: ModelRegistry, config: RouterConfig
 ) -> None:
-    with pytest.raises(RouterRegistryError):
+    with pytest.raises(RouterRegistryError, match="LLM key must be 'provider/name'"):
         registry.create_llm("no-slash", config=config)
 
 
@@ -540,167 +555,68 @@ def test_global_registry_rejects_invalid_or_missing_vertex_optional_provider(
         model_registry.create_chat_model("vertex/gemini-test", config=config)
 
 
-@pytest.mark.asyncio
-async def test_registry_fallback_uses_backup_after_terminal_provider_failure(
-    registry: ModelRegistry, config: RouterConfig
-) -> None:
-    @registry.register_llm("primary", "model")
-    class FailingProvider(RegistryProvider):
-        response_text = "primary"
-        fail_generate = True
-
-    _ = FailingProvider
-
-    @registry.register_llm("backup", "model")
-    class BackupProvider(RegistryProvider):
-        response_text = "backup"
-
-    _ = BackupProvider
-
-    model = registry.get_llm_with_fallback(
-        "primary/model", fallback_keys=["backup/model"], config=config
-    )
-
-    response = await model.generate(ModelRequest(parts=[TextPart(text="request")]))
-
-    assert response.text == "backup"
-    assert response.raw_provider.model_key == "test/backup"
-
-
-@pytest.mark.asyncio
-async def test_registry_stream_fallback_skips_initial_error_event(
-    registry: ModelRegistry, config: RouterConfig
-) -> None:
-    @registry.register_llm("primary", "model")
-    class ErrorEventProvider(RegistryProvider):
-        response_text = "primary"
-        initial_stream_error = True
-
-    _ = ErrorEventProvider
-
-    @registry.register_llm("backup", "model")
-    class BackupProvider(RegistryProvider):
-        response_text = "backup"
-
-    _ = BackupProvider
-
-    model = registry.get_llm_with_fallback(
-        "primary/model", fallback_keys=["backup/model"], config=config
-    )
-    events = [event async for event in model.stream(ModelRequest(parts=[TextPart(text="request")]))]
-
-    assert [event.delta for event in events if isinstance(event, TextDeltaEvent)] == ["backup"]
-    assert not any(isinstance(event, ErrorEvent) for event in events)
-
-
-def test_registry_preserves_declared_candidate_order_without_private_inventory(
+def test_registry_resolves_native_candidates_in_declared_order_without_duplicates(
     registry: ModelRegistry, config: RouterConfig
 ) -> None:
     @registry.register_llm("primary", "model")
     class PrimaryProvider(RegistryProvider):
         response_text = "primary"
 
-    _ = PrimaryProvider
-
-    model = registry.get_llm_with_fallback("primary/model", config=config)
-
-    assert model.model_key == "fallback/primary/model"
-
-
-@pytest.mark.asyncio
-async def test_registry_fallback_rejects_over_budget_before_invoking_backup(
-    registry: ModelRegistry, config: RouterConfig
-) -> None:
-    @registry.register_llm("primary", "expensive")
-    class ExpensiveProvider(CostedRegistryProvider):
-        response_text = "primary"
-        cost = 0.10
-
-    _ = ExpensiveProvider
-
-    @registry.register_llm("backup", "cheap")
-    class BackupProvider(CostedRegistryProvider):
-        response_text = "backup"
-        cost = 0.001
-
-        async def _generate(self, request: ModelRequest) -> ModelResponse:
-            del request
-            raise AssertionError("over-budget primary must prevent backup provider invocation")
-
-    _ = BackupProvider
-
-    model = registry.get_llm_with_fallback(
-        "primary/expensive",
-        fallback_keys=["backup/cheap"],
-        config=config,
-        budget_usd=0.05,
-    )
-
-    with pytest.raises(ModelBudgetExceededError, match="0.1000"):
-        await model.generate(ModelRequest(parts=[TextPart(text="request")]))
-
-
-@pytest.mark.asyncio
-async def test_registry_fallback_admits_response_within_cost_budget(
-    registry: ModelRegistry, config: RouterConfig
-) -> None:
-    @registry.register_llm("primary", "affordable")
-    class AffordableProvider(CostedRegistryProvider):
-        response_text = "accepted"
-        cost = 0.001
-
-    _ = AffordableProvider
-
-    model = registry.get_llm_with_fallback(
-        "primary/affordable",
-        config=config,
-        budget_usd=0.05,
-    )
-
-    response = await model.generate(ModelRequest(parts=[TextPart(text="request")]))
-
-    assert response.text == "accepted"
-
-
-@pytest.mark.asyncio
-async def test_registry_fallback_admits_costly_response_without_a_budget(
-    registry: ModelRegistry, config: RouterConfig
-) -> None:
-    @registry.register_llm("primary", "unlimited")
-    class UnlimitedProvider(CostedRegistryProvider):
-        response_text = "accepted"
-        cost = 999.99
-
-    _ = UnlimitedProvider
-
-    model = registry.get_llm_with_fallback("primary/unlimited", config=config)
-
-    response = await model.generate(ModelRequest(parts=[TextPart(text="request")]))
-
-    assert response.text == "accepted"
-
-
-@pytest.mark.asyncio
-async def test_registry_fallback_skips_well_formed_unregistered_provider(
-    registry: ModelRegistry, config: RouterConfig
-) -> None:
     @registry.register_llm("backup", "model")
     class BackupProvider(RegistryProvider):
         response_text = "backup"
 
-    _ = BackupProvider
+    @registry.register_llm("last", "model")
+    class LastProvider(RegistryProvider):
+        response_text = "last"
 
-    model = registry.get_llm_with_fallback(
-        "missing/model", fallback_keys=["backup/model"], config=config
+    _ = PrimaryProvider, BackupProvider, LastProvider
+    config_before = config.model_dump(mode="python")
+
+    candidates = registry.resolve_llm_candidates(
+        "primary/model",
+        fallback_keys=["backup/model", "primary/model", "last/model", "backup/model"],
+        config=config,
     )
 
-    response = await model.generate(ModelRequest(parts=[TextPart(text="request")]))
+    assert [candidate.candidate_id for candidate in candidates] == [
+        "primary/model",
+        "backup/model",
+        "last/model",
+    ]
+    assert [candidate.model.model_key for candidate in candidates] == [
+        "test/primary",
+        "test/backup",
+        "test/last",
+    ]
+    assert config.model_dump(mode="python") == config_before
 
-    assert response.text == "backup"
+
+def test_registry_resolution_fails_closed_before_constructing_an_unknown_primary_backup(
+    registry: ModelRegistry, config: RouterConfig
+) -> None:
+    backup_constructions: list[str] = []
+
+    @registry.register_llm("backup", "model")
+    class BackupProvider(RegistryProvider):
+        response_text = "backup"
+
+        def __init__(self, config: RouterConfig, **kwargs: object) -> None:
+            super().__init__(config, **kwargs)
+            backup_constructions.append("backup")
+
+    _ = BackupProvider
+
+    with pytest.raises(KeyError, match="unknown key 'missing/model'"):
+        registry.resolve_llm_candidates(
+            "missing/model", fallback_keys=["backup/model"], config=config
+        )
+
+    assert backup_constructions == []
 
 
 @pytest.mark.asyncio
-async def test_registry_fallback_redacts_provider_error_text_from_client_failure(
+async def test_native_gateway_redacts_provider_error_text_from_safe_telemetry(
     registry: ModelRegistry, config: RouterConfig
 ) -> None:
     provider_secret = "provider-detail-must-not-reach-client"
@@ -713,12 +629,20 @@ async def test_registry_fallback_redacts_provider_error_text_from_client_failure
 
     _ = FailingProvider
 
-    model = registry.get_llm_with_fallback("primary/failing", config=config)
+    from .test_invocation_fallback_gateway import Capture, gateway
 
-    with pytest.raises(ModelExhaustedError) as error:
-        await model.generate(ModelRequest(parts=[TextPart(text="request")]))
+    candidates = registry.resolve_llm_candidates("primary/failing", config=config)
+    observer = Capture()
+    with pytest.raises(RuntimeError, match=provider_secret):
+        await gateway(observer).generate_pool(
+            candidates,
+            ModelRequest(parts=[TextPart(text="request")]),
+            context=ModelInvocationContext.platform_generation(),
+            strategy="fallback",
+        )
 
-    assert provider_secret not in str(error.value)
+    assert len(observer.failed) == 1
+    assert provider_secret not in repr(observer.failed[0])
 
 
 def test_registry_resolves_explicit_and_configured_credentials_in_order(

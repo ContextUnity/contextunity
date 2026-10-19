@@ -53,11 +53,7 @@ from .budget import (
     reset_active_budget_reservation,
     set_active_budget_reservation,
 )
-from .fallback_context import (
-    FallbackProviderAttemptExecutor,
-    reset_fallback_provider_attempt_executor,
-    set_fallback_provider_attempt_executor,
-)
+from .pool_executor import ModelPoolCandidate, ModelPoolExecutor
 from .provider_usage import provider_usage_schema
 from .streaming import ModelStream
 from .types import (
@@ -67,6 +63,7 @@ from .types import (
     ModelCapabilityError,
     ModelError,
     ModelExhaustedError,
+    ModelPoolStrategy,
     ModelRequest,
     ModelResponse,
     ModelStreamEvent,
@@ -466,15 +463,6 @@ def _is_fail_closed_observer(observer: ModelInvocationObserver) -> bool:
 
 
 @runtime_checkable
-class FallbackProviderAttemptObserver(Protocol):
-    """Supplies the observer permitted to see fallback child attempts."""
-
-    def fallback_provider_attempt_observer(self) -> ModelInvocationObserver:
-        """Return an observer for one provider attempt beneath a logical fallback."""
-        ...
-
-
-@runtime_checkable
 class ToolBoundModelAdapter(Protocol):
     """Typed provider adapter for a LangChain-bound tool invocation."""
 
@@ -573,19 +561,6 @@ class CompositeModelInvocationObserver(ModelInvocationObserver):
                     raise
                 logger.warning("Optional model observer failure reporting failed")
 
-    def fallback_provider_attempt_observer(self) -> ModelInvocationObserver:
-        """Keep child attempts only in observers that explicitly accept them."""
-        child_observers = tuple(
-            observer.fallback_provider_attempt_observer()
-            for observer in self._observers
-            if isinstance(observer, FallbackProviderAttemptObserver)
-        )
-        if not child_observers:
-            return _NoopModelInvocationObserver()
-        if len(child_observers) == 1:
-            return child_observers[0]
-        return CompositeModelInvocationObserver(child_observers)
-
 
 class RunRecorderModelInvocationObserver(ModelInvocationObserver):
     """Make the sole request recorder authoritative for model-attempt evidence."""
@@ -633,10 +608,6 @@ class RunRecorderModelInvocationObserver(ModelInvocationObserver):
             status="cancelled" if record.status == "cancelled" else "failed",
             error_code=record.error_code,
         )
-
-    def fallback_provider_attempt_observer(self) -> ModelInvocationObserver:
-        """Keep provider attempts in the same sole request-scoped recorder."""
-        return self
 
 
 def _normalized_usage(usage: UsageStats | None) -> tuple[int, int, int, int]:
@@ -752,61 +723,6 @@ def _provider_info(model: RouterModel) -> ProviderInfo:
     return model.provider_info
 
 
-class _GatewayFallbackProviderAttemptExecutor(FallbackProviderAttemptExecutor):
-    """Bind one fallback model's provider attempts to its logical invocation."""
-
-    def __init__(
-        self,
-        gateway: "ModelInvocationGateway",
-        logical_attempt: InvocationAttempt,
-        retry_policy: RetryPolicy | None,
-    ) -> None:
-        self._gateway = gateway
-        self._logical_attempt = logical_attempt
-        self._retry_policy = retry_policy
-
-    async def generate(self, model: BaseLLM, request: ModelRequest) -> ModelResponse:
-        """Run one selected candidate as a child provider attempt."""
-        result = await self._gateway.generate_with_retry(
-            model,
-            request,
-            invocation_id=self._logical_attempt.invocation_id,
-            operation=self._logical_attempt.operation,
-            prompt_ref=self._logical_attempt.prompt_ref,
-            prompt_version=self._logical_attempt.prompt_version,
-            parent_attempt_id=self._logical_attempt.attempt_id,
-            record_scope="provider_attempt",
-            observer=self._gateway.fallback_provider_attempt_observer(),
-            retry_policy=self._retry_policy,
-            guidance_evidence=None,
-        )
-        return result.response
-
-    async def stream(
-        self,
-        model: BaseLLM,
-        request: ModelRequest,
-    ) -> AsyncGenerator[ModelStreamEvent, None]:
-        """Run one selected streaming candidate as a child provider attempt."""
-        delegate = self._gateway.stream_attempt(
-            model,
-            request,
-            invocation_id=self._logical_attempt.invocation_id,
-            operation=self._logical_attempt.operation,
-            prompt_ref=self._logical_attempt.prompt_ref,
-            prompt_version=self._logical_attempt.prompt_version,
-            parent_attempt_id=self._logical_attempt.attempt_id,
-            record_scope="provider_attempt",
-            observer=self._gateway.fallback_provider_attempt_observer(),
-            guidance_evidence=None,
-        )
-        try:
-            async for event in delegate:
-                yield event
-        finally:
-            await delegate.aclose()
-
-
 class ModelInvocationGateway:
     """Single Router entry for normalized logical and provider attempts."""
 
@@ -820,6 +736,7 @@ class ModelInvocationGateway:
         self._guidance_policy = guidance_policy
         self._observer: ModelInvocationObserver = observer or _NoopModelInvocationObserver()
         self._registration_hash = registration_hash.value if registration_hash is not None else None
+        self._pool_executor = ModelPoolExecutor()
 
     @staticmethod
     def _reject_policy_overrides(keys: tuple[str, ...]) -> None:
@@ -841,19 +758,6 @@ class ModelInvocationGateway:
             evidence=evidence,
         )
         return request.model_copy(update={"system": system}, deep=True), evidence
-
-    @staticmethod
-    def _is_fallback_model(model: BaseLLM) -> bool:
-        """Identify the registry wrapper without coupling provider implementations to it."""
-        from .registry.fallback import FallbackModel
-
-        return isinstance(model, FallbackModel)
-
-    def fallback_provider_attempt_observer(self) -> ModelInvocationObserver:
-        """Select only observers allowed to receive provider-attempt children."""
-        if isinstance(self._observer, FallbackProviderAttemptObserver):
-            return self._observer.fallback_provider_attempt_observer()
-        return _NoopModelInvocationObserver()
 
     @staticmethod
     async def _notify_started(
@@ -1144,8 +1048,53 @@ class ModelInvocationGateway:
         """Apply the registered caller policy once before any provider attempt."""
         guided_request, guidance_evidence = self._apply_guidance(request, context)
         invocation_id = uuid4()
-        if not self._is_fallback_model(model):
-            return await self.generate_with_retry(
+        return await self.generate_with_retry(
+            model,
+            guided_request,
+            invocation_id=invocation_id,
+            operation="generate",
+            prompt_ref=context.prompt_ref,
+            prompt_version=context.prompt_version,
+            parent_attempt_id=None,
+            record_scope="provider_attempt",
+            observer=self._observer,
+            retry_policy=retry_policy,
+            guidance_evidence=guidance_evidence,
+        )
+
+    async def generate_pool(
+        self,
+        candidates: Sequence[ModelPoolCandidate],
+        request: ModelRequest,
+        *,
+        context: ModelInvocationContext,
+        strategy: ModelPoolStrategy = "fallback",
+        retry_policy: RetryPolicy | None = None,
+        budget_manager: BudgetManager | None = None,
+    ) -> ModelInvocationResult | Mapping[str, ModelInvocationResult | Exception]:
+        """Execute native LLM candidates through the shared Router model pool."""
+        guided_request, guidance_evidence = self._apply_guidance(request, context)
+        required_modalities = guided_request.required_modalities()
+        models: dict[str, BaseLLM] = {}
+        for candidate in candidates:
+            model = candidate.model
+            if not isinstance(model, BaseLLM):
+                raise ModelCapabilityError("Model pool candidate is not a native LLM")
+            if not model.capabilities.supports(required_modalities):
+                raise ModelCapabilityError(
+                    "Model pool candidate does not support the request modalities",
+                    provider_info=model.provider_info,
+                )
+            models[candidate.candidate_id] = model
+
+        policy = retry_policy or RetryPolicy()
+        single_attempt_policy = policy.model_copy(update={"max_attempts": 1})
+        invocation_id = uuid4()
+
+        async def invoke_candidate(candidate: ModelPoolCandidate) -> ModelInvocationResult:
+            """Record and invoke one provider attempt owned by the shared pool."""
+            model = models[candidate.candidate_id]
+            invocation = await self._generate_attempt(
                 model,
                 guided_request,
                 invocation_id=invocation_id,
@@ -1155,38 +1104,31 @@ class ModelInvocationGateway:
                 parent_attempt_id=None,
                 record_scope="provider_attempt",
                 observer=self._observer,
-                retry_policy=retry_policy,
+                retry_policy=single_attempt_policy,
                 guidance_evidence=guidance_evidence,
             )
+            return invocation
 
-        logical_attempt = self._attempt(
-            model,
-            invocation_id=invocation_id,
-            operation="generate",
-            prompt_ref=context.prompt_ref,
-            prompt_version=context.prompt_version,
-            parent_attempt_id=None,
-            guidance_evidence=guidance_evidence,
+        active_budget = budget_manager or get_active_budget_manager()
+        estimates: dict[str, int] = {}
+        if active_budget is not None:
+            for candidate in candidates:
+                estimates[candidate.candidate_id] = models[candidate.candidate_id].estimate_cost(
+                    guided_request
+                )
+
+        return await self._pool_executor.execute(
+            candidates,
+            strategy=strategy,
+            retry_policy=policy,
+            operation=invoke_candidate,
+            budget_manager=active_budget,
+            estimate_cost=(
+                (lambda candidate: estimates[candidate.candidate_id])
+                if active_budget is not None
+                else None
+            ),
         )
-        executor = _GatewayFallbackProviderAttemptExecutor(self, logical_attempt, retry_policy)
-        context_token = set_fallback_provider_attempt_executor(executor)
-        try:
-            return await self._generate_attempt(
-                model,
-                guided_request,
-                invocation_id=invocation_id,
-                operation="generate",
-                prompt_ref=context.prompt_ref,
-                prompt_version=context.prompt_version,
-                parent_attempt_id=None,
-                record_scope="logical_invocation",
-                observer=self._observer,
-                retry_policy=retry_policy,
-                guidance_evidence=guidance_evidence,
-                attempt=logical_attempt,
-            )
-        finally:
-            reset_fallback_provider_attempt_executor(context_token)
 
     async def _classify_attempt(
         self,
@@ -1339,7 +1281,10 @@ class ModelInvocationGateway:
                 reason_code="no_match",
             )
 
-        from .classifier.fallback import StructuredOutputLLMClassifier
+        from .classifier.fallback import (
+            build_classification_model_request,
+            parse_classification_model_response,
+        )
 
         native_candidates = tuple(
             candidate
@@ -1349,18 +1294,11 @@ class ModelInvocationGateway:
             and ModelCapability.CLASSIFICATION in candidate.model_capabilities
             and ModelCapability.STRUCTURED_OUTPUT not in candidate.model_capabilities
         )
-        fallback_candidates: tuple[BaseLLM | StructuredOutputLLMClassifier, ...] = tuple(
+        fallback_candidates: tuple[BaseLLM, ...] = tuple(
             candidate
             for candidate in candidates
-            if (
-                isinstance(candidate, BaseLLM)
-                and ModelCapability.STRUCTURED_OUTPUT in candidate.model_capabilities
-            )
-            or (
-                isinstance(candidate, StructuredOutputLLMClassifier)
-                and ModelCapability.STRUCTURED_OUTPUT in candidate.model_capabilities
-                and ModelCapability.STRUCTURED_OUTPUT in candidate.model.model_capabilities
-            )
+            if isinstance(candidate, BaseLLM)
+            and ModelCapability.STRUCTURED_OUTPUT in candidate.model_capabilities
         )
         if not native_candidates and not fallback_candidates:
             raise ModelCapabilityError("No candidate model supports classification")
@@ -1389,22 +1327,17 @@ class ModelInvocationGateway:
                 raise ModelCapabilityError(
                     "Structured-output fallback requires caller-provided invocation context"
                 )
-            model = (
-                candidate.model
-                if isinstance(candidate, StructuredOutputLLMClassifier)
-                else candidate
-            )
             try:
                 invocation = await self.generate(
-                    model,
-                    StructuredOutputLLMClassifier.build_model_request(
+                    candidate,
+                    build_classification_model_request(
                         request,
                         provider_config=provider_config,
                     ),
                     context=context,
                     retry_policy=retry_policy,
                 )
-                result = StructuredOutputLLMClassifier.parse_model_response(invocation.response)
+                result = parse_classification_model_response(invocation.response)
             except ModelBudgetExceededError:
                 raise
             except ModelError as error:
@@ -1522,40 +1455,9 @@ class ModelInvocationGateway:
         *,
         context: ModelInvocationContext,
     ) -> AsyncIterator[ModelStreamEvent]:
-        """Pin one policy decision for the complete stream and all fallbacks."""
+        """Pin one policy decision for the complete direct model stream."""
         guided_request, guidance_evidence = self._apply_guidance(request, context)
         invocation_id = uuid4()
-        if not self._is_fallback_model(model):
-            delegate = self.stream_attempt(
-                model,
-                guided_request,
-                invocation_id=invocation_id,
-                operation="stream",
-                prompt_ref=context.prompt_ref,
-                prompt_version=context.prompt_version,
-                parent_attempt_id=None,
-                record_scope="provider_attempt",
-                observer=self._observer,
-                guidance_evidence=guidance_evidence,
-            )
-            try:
-                async for event in delegate:
-                    yield event
-            finally:
-                await delegate.aclose()
-            return
-
-        logical_attempt = self._attempt(
-            model,
-            invocation_id=invocation_id,
-            operation="stream",
-            prompt_ref=context.prompt_ref,
-            prompt_version=context.prompt_version,
-            parent_attempt_id=None,
-            guidance_evidence=guidance_evidence,
-        )
-        executor = _GatewayFallbackProviderAttemptExecutor(self, logical_attempt, None)
-        context_token = set_fallback_provider_attempt_executor(executor)
         delegate = self.stream_attempt(
             model,
             guided_request,
@@ -1564,19 +1466,15 @@ class ModelInvocationGateway:
             prompt_ref=context.prompt_ref,
             prompt_version=context.prompt_version,
             parent_attempt_id=None,
-            record_scope="logical_invocation",
+            record_scope="provider_attempt",
             observer=self._observer,
             guidance_evidence=guidance_evidence,
-            attempt=logical_attempt,
         )
         try:
             async for event in delegate:
                 yield event
         finally:
-            try:
-                await delegate.aclose()
-            finally:
-                reset_fallback_provider_attempt_executor(context_token)
+            await delegate.aclose()
 
     async def invoke_tool_bound(
         self,
@@ -1677,7 +1575,6 @@ class ModelInvocationGateway:
 
 __all__ = [
     "CompositeModelInvocationObserver",
-    "FallbackProviderAttemptObserver",
     "InvocationAttempt",
     "InvocationOperation",
     "InvocationStatus",

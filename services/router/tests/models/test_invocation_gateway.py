@@ -128,10 +128,6 @@ class CapturingObserver(ModelInvocationObserver):
     async def on_failed(self, record: SafeModelTelemetryRecord) -> None:
         self.failed.append(record)
 
-    def fallback_provider_attempt_observer(self) -> ModelInvocationObserver:
-        """Capture the child attempts needed by fallback-lineage assertions."""
-        return self
-
 
 class StreamingStubLLM(StubLLM):
     async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelStreamEvent]:

@@ -2,14 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
-# Model selection strategies:
-# - fallback: sequentially try candidates in order until one succeeds.
-# - parallel: run candidates concurrently and return the first success (generate-only).
-# - cost-priority: sequential fallback where you order candidates cheapest → most expensive.
-ModelSelectionStrategy = Literal["fallback", "parallel", "cost-priority"]
-
 # Built-in model mappings
 BUILTIN_LLMS: dict[str, str] = {
     "vertex/*": "contextunity.router.modules.models.llm.vertex.VertexLLM",

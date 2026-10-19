@@ -15,6 +15,7 @@ from langchain_core.runnables.config import RunnableConfig
 from contextunity.router.core import get_core_config
 from contextunity.router.cortex.types import GraphState, extract_message_content
 from contextunity.router.modules.models.base import BaseLLM as LLMBaseModel
+from contextunity.router.modules.models.pool_executor import ModelPoolCandidate
 from contextunity.router.modules.models.types import ModelRequest, TextPart
 
 logger = get_contextunit_logger(__name__)
@@ -113,7 +114,7 @@ def extract_json(text: str) -> JsonMap:
 
 
 async def invoke_model(
-    model: LLMBaseModel,
+    model: LLMBaseModel | Sequence[ModelPoolCandidate],
     messages: Sequence[BaseMessage],
     *,
     config: RunnableConfig | None = None,

@@ -23,7 +23,6 @@ from contextunity.router.service.mixins.execution.runtime_evidence_setup import 
 )
 
 from .invocation_gateway import (
-    FallbackProviderAttemptObserver,
     InvocationAttempt,
     ModelInvocationContext,
     ModelInvocationGateway,
@@ -44,7 +43,7 @@ from .types import (
 )
 
 
-class LangchainModelInvocationObserver(ModelInvocationObserver, FallbackProviderAttemptObserver):
+class LangchainModelInvocationObserver(ModelInvocationObserver):
     """Project one gateway attempt into the existing callback consumer."""
 
     def __init__(
@@ -80,7 +79,7 @@ class LangchainModelInvocationObserver(ModelInvocationObserver, FallbackProvider
         _ = request
         trace_messages = self._redacted_messages()
         run_managers = await callback_manager.on_chat_model_start(
-            serialized={"name": self._display_name},
+            serialized={"name": attempt.model_key or self._display_name},
             messages=[trace_messages],
             invocation_params=self._invocation_params(attempt),
         )
@@ -95,11 +94,10 @@ class LangchainModelInvocationObserver(ModelInvocationObserver, FallbackProvider
         run_manager = self._run_managers.pop(record.attempt_id, None)
         if run_manager is None:
             return
-        is_logical_fallback = record.record_scope == "logical_invocation"
-        input_tokens = 0 if is_logical_fallback else record.input_tokens
-        output_tokens = 0 if is_logical_fallback else record.output_tokens
-        total_tokens = 0 if is_logical_fallback else record.total_tokens
-        cost_micros = 0 if is_logical_fallback else record.cost_micros
+        input_tokens = record.input_tokens
+        output_tokens = record.output_tokens
+        total_tokens = record.total_tokens
+        cost_micros = record.cost_micros
         usage_metadata = {
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
@@ -119,7 +117,7 @@ class LangchainModelInvocationObserver(ModelInvocationObserver, FallbackProvider
             },
             "model_name": record.model_name,
         }
-        if record.provider_details is not None and not is_logical_fallback:
+        if record.provider_details is not None:
             llm_output["provider_usage_details"] = {
                 "schema_id": record.provider_details.schema_id,
                 "values": dict(record.provider_details.values),
@@ -140,10 +138,6 @@ class LangchainModelInvocationObserver(ModelInvocationObserver, FallbackProvider
             else RuntimeError("Model invocation failed")
         )
         await run_manager.on_llm_error(error)
-
-    def fallback_provider_attempt_observer(self) -> ModelInvocationObserver:
-        """Project fallback child attempts into the same redacted callback boundary."""
-        return self
 
 
 def create_langchain_model_invocation_gateway(

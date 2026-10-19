@@ -4,9 +4,17 @@ from unittest.mock import patch
 
 import pytest
 from contextunity.core.manifest.router import RetryPolicy
+from contextunity.core.sdk.types import ClassificationRequest
 
 from contextunity.router.core import RouterConfig
-from contextunity.router.modules.models.classifier.fallback import StructuredOutputLLMClassifier
+from contextunity.router.modules.models.agentic_guidance import (
+    AgenticGuidancePolicy,
+    default_agentic_guidance_release,
+)
+from contextunity.router.modules.models.invocation_gateway import (
+    ModelInvocationContext,
+    ModelInvocationGateway,
+)
 from contextunity.router.modules.models.llm.types import (
     OpenAIProviderConfig,
     ReasoningEffort,
@@ -513,49 +521,81 @@ class TestOpenAILLM:
         assert client.completions.calls[-1]["model"] == "gpt-5.6-luna"
         assert client.completions.calls[-1]["response_format"] == {"type": "json_object"}
 
-    def test_unsupported_openai_model_does_not_declare_structured_fallback(
+    @pytest.mark.anyio
+    async def test_unsupported_openai_model_is_rejected_by_native_classifier_gateway(
         self, config: RouterConfig
     ) -> None:
+        client = provider_test_support.RecordingOpenAIClient(
+            provider_test_support.OpenAIChatCompletion(
+                choices=[
+                    provider_test_support.OpenAIChoice(
+                        message=provider_test_support.OpenAIMessage(content="unused")
+                    )
+                ]
+            )
+        )
         with patch(
             "contextunity.router.modules.models.llm.openai.load_async_openai_client",
-            return_value=provider_test_support.RecordingOpenAIClient(
-                provider_test_support.OpenAIChatCompletion(
-                    choices=[
-                        provider_test_support.OpenAIChoice(
-                            message=provider_test_support.OpenAIMessage(content="unused")
-                        )
-                    ]
-                )
-            ),
+            return_value=client,
         ):
             model = model_registry.create_llm("openai/gpt-5-mini", config=config)
 
         assert ModelCapability.STRUCTURED_OUTPUT not in model.model_capabilities
-        with pytest.raises(ModelCapabilityError, match="structured-output capability"):
-            StructuredOutputLLMClassifier(model)
+        request = ClassificationRequest.model_validate(
+            {"subject": "item", "options": [{"option_id": "a", "description": "item"}]}
+        )
+        gateway = ModelInvocationGateway(
+            AgenticGuidancePolicy(default_agentic_guidance_release()), None
+        )
+        with pytest.raises(
+            ModelCapabilityError, match="No candidate model supports classification"
+        ):
+            await gateway.classify(
+                request,
+                [model],
+                context=ModelInvocationContext.platform_classify(),
+                retry_policy=RetryPolicy(max_attempts=1),
+            )
+        assert client.completions.calls == []
 
-    def test_gpt_56_luna_web_search_does_not_declare_structured_fallback(
+    @pytest.mark.anyio
+    async def test_gpt_56_luna_web_search_is_rejected_by_native_classifier_gateway(
         self, config: RouterConfig
     ) -> None:
+        client = provider_test_support.RecordingOpenAIClient(
+            provider_test_support.OpenAIChatCompletion(
+                choices=[
+                    provider_test_support.OpenAIChoice(
+                        message=provider_test_support.OpenAIMessage(content="unused")
+                    )
+                ]
+            )
+        )
         with patch(
             "contextunity.router.modules.models.llm.openai.load_async_openai_client",
-            return_value=provider_test_support.RecordingOpenAIClient(
-                provider_test_support.OpenAIChatCompletion(
-                    choices=[
-                        provider_test_support.OpenAIChoice(
-                            message=provider_test_support.OpenAIMessage(content="unused")
-                        )
-                    ]
-                )
-            ),
+            return_value=client,
         ):
             model = model_registry.create_llm(
                 "openai/gpt-5.6-luna", config=config, enable_web_search=True
             )
 
         assert ModelCapability.STRUCTURED_OUTPUT not in model.model_capabilities
-        with pytest.raises(ModelCapabilityError, match="structured-output capability"):
-            StructuredOutputLLMClassifier(model)
+        request = ClassificationRequest.model_validate(
+            {"subject": "item", "options": [{"option_id": "a", "description": "item"}]}
+        )
+        gateway = ModelInvocationGateway(
+            AgenticGuidancePolicy(default_agentic_guidance_release()), None
+        )
+        with pytest.raises(
+            ModelCapabilityError, match="No candidate model supports classification"
+        ):
+            await gateway.classify(
+                request,
+                [model],
+                context=ModelInvocationContext.platform_classify(),
+                retry_policy=RetryPolicy(max_attempts=1),
+            )
+        assert client.completions.calls == []
 
     @pytest.mark.anyio
     async def test_json_object_from_provider_config(self, config: RouterConfig) -> None:

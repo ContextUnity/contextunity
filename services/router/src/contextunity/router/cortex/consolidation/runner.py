@@ -26,13 +26,18 @@ from contextunity.core.exceptions import ContextUnityError, PlatformServiceError
 from contextunity.router.core.config.engram_consolidation import EngramConsolidationSettings
 from contextunity.router.core.config.main import RouterConfig
 from contextunity.router.modules.models import model_registry
-from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+from contextunity.router.modules.models.budget import BudgetManager, get_active_budget_manager
+from contextunity.router.modules.models.invocation_gateway import (
+    ModelInvocationContext,
+    ModelInvocationResult,
+)
 from contextunity.router.modules.models.runtime_gateway import (
     create_runtime_model_invocation_gateway,
 )
 from contextunity.router.modules.models.types import (
     ModelBudgetExceededError,
     ModelRequest,
+    ModelResponse,
     TextPart,
 )
 
@@ -278,16 +283,26 @@ class EngramConsolidationRunner:
         generate = self._service.generate_override
         try:
             if generate is None:
-                model = model_registry.get_llm_with_fallback(
+                candidates = model_registry.resolve_llm_candidates(
                     key=settings.effective_model_id(config.models.default_llm),
                     fallback_keys=[],
                     config=config,
-                    budget_usd=settings.max_cost_usd,
                 )
-                result = await create_runtime_model_invocation_gateway().generate(
-                    model, request, context=ModelInvocationContext.platform_generation()
+                budget_manager = BudgetManager(
+                    int(settings.max_cost_usd * 1_000_000),
+                    parent=get_active_budget_manager(),
                 )
-                raw = result.response.text
+                result = await create_runtime_model_invocation_gateway().generate_pool(
+                    candidates,
+                    request,
+                    context=ModelInvocationContext.platform_generation(),
+                    strategy="fallback",
+                    budget_manager=budget_manager,
+                )
+                if not isinstance(result, ModelInvocationResult):
+                    raise TypeError("Engram consolidation requires one model response")
+                invocation_response: ModelResponse = result.response
+                raw = invocation_response.text
             else:
                 raw = await generate(config, request)
         except asyncio.CancelledError:

@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict
 from contextunity.router.core import RouterConfig
 from contextunity.router.core.registry import register_transformer
 from contextunity.router.modules.models import model_registry
+from contextunity.router.modules.models.invocation_gateway import ModelInvocationResult
 from contextunity.router.modules.models.types import ModelRequest, TextPart
 from contextunity.router.modules.transformers._ingestion_helpers import payload_metadata
 
@@ -399,10 +400,9 @@ Return only valid JSON array, no markdown formatting."""
 
         try:
             model_key = self.model or cfg.models.default_llm
-            llm = model_registry.get_llm_with_fallback(
+            llm_candidates = model_registry.resolve_llm_candidates(
                 key=model_key,
                 fallback_keys=[],
-                strategy="fallback",
                 config=cfg,
             )
 
@@ -419,13 +419,15 @@ Return only valid JSON array, no markdown formatting."""
                 create_runtime_model_invocation_gateway,
             )
 
-            response = (
-                await create_runtime_model_invocation_gateway().generate(
-                    llm,
-                    request,
-                    context=ModelInvocationContext.ner_extraction(),
-                )
-            ).response
+            response = await create_runtime_model_invocation_gateway().generate_pool(
+                llm_candidates,
+                request,
+                context=ModelInvocationContext.ner_extraction(),
+                strategy="fallback",
+            )
+            if not isinstance(response, ModelInvocationResult):
+                raise TypeError("NER extraction requires a single model response")
+            response = response.response
             response_text = response.text.strip()
 
             # Remove markdown code fences if present

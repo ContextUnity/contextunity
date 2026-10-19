@@ -268,7 +268,7 @@ async def test_direct_model_forwards_post_error_events_without_success_completio
     assert stream.response is None
 
 
-async def test_public_fallback_stream_preserves_model_owned_completion() -> None:
+async def test_public_registry_llm_stream_preserves_model_owned_completion() -> None:
     usage = UsageStats(input_tokens=1, output_tokens=2, total_cost=0.01)
     events = (
         TextDeltaEvent(delta="draft"),
@@ -279,7 +279,6 @@ async def test_public_fallback_stream_preserves_model_owned_completion() -> None
     registry = ModelRegistry()
 
     @registry.register_llm("controlled", "primary")
-    @registry.register_llm("controlled", "backup")
     class RegisteredProvider(ControlledModel):
         def __init__(self, config: RouterConfig, **kwargs: object) -> None:
             del config, kwargs
@@ -287,65 +286,56 @@ async def test_public_fallback_stream_preserves_model_owned_completion() -> None
             providers.append(self)
 
     _ = RegisteredProvider
-    fallback = registry.get_llm_with_fallback(
-        "controlled/primary", fallback_keys=["controlled/backup"], config=RouterConfig()
-    )
-    stream = fallback.stream(request())
-    assert providers == []
+    model = registry.create_llm("controlled/primary", config=RouterConfig())
+    stream = model.stream(request())
+    assert len(providers) == 1
+    assert providers[0].requests == []
 
     observed = [event async for event in stream]
 
     assert len(observed) == len(events)
     assert all(actual is original for actual, original in zip(observed, events, strict=True))
-    assert len(providers) == 2
+    assert len(providers) == 1
     assert providers[0].requests == [request()]
     assert providers[0].stream_closed
-    assert providers[1].requests == []
-    assert not providers[1].stream_closed
-    assert isinstance(stream, CompletionStream), "fallback must inherit the model-owned stream"
+    assert isinstance(stream, CompletionStream)
     assert stream.state == "COMPLETE"
     response = stream.response
     assert response is not None
     assert response.text == "answer"
     assert response.usage is usage
-    assert response.raw_provider == fallback.provider_info
+    assert response.raw_provider == model.provider_info
     await stream.aclose()
     assert stream.response is response
 
 
-async def test_public_fallback_early_close_closes_selected_provider_once() -> None:
+async def test_public_registry_stream_early_close_closes_provider_once() -> None:
     first = TextDeltaEvent(delta="partial")
     later = TextDeltaEvent(delta="must not escape")
     providers: list[ControlledModel] = []
     close_counts = {"primary": 0, "backup": 0}
     registry = ModelRegistry()
     _register_tracking_provider(registry, "primary", (first, later), providers, close_counts)
-    _register_tracking_provider(
-        registry, "backup", (TextDeltaEvent(delta="backup"),), providers, close_counts
-    )
-    fallback = registry.get_llm_with_fallback(
-        "controlled/primary", fallback_keys=["controlled/backup"], config=RouterConfig()
-    )
+    model = registry.create_llm("controlled/primary", config=RouterConfig())
 
-    stream = fallback.stream(request())
-    assert providers == []
+    stream = model.stream(request())
+    assert len(providers) == 1
+    assert providers[0].requests == []
     assert isinstance(stream, CompletionStream)
     assert await anext(stream) is first
-    assert len(providers) == 2
+    assert len(providers) == 1
     assert providers[0].requests == [request()]
-    assert providers[1].requests == []
 
     await stream.aclose()
     await stream.aclose()
 
     assert close_counts == {"primary": 1, "backup": 0}
     assert providers[0].stream_closed
-    assert not providers[1].stream_closed
     assert stream.response is None
     assert await anext(stream, None) is None
 
 
-async def test_public_fallback_propagates_close_failure_without_starting_backup() -> None:
+async def test_public_registry_stream_propagates_close_failure_once() -> None:
     first = TextDeltaEvent(delta="partial")
     providers: list[ControlledModel] = []
     close_counts = {"primary": 0, "backup": 0}
@@ -359,13 +349,8 @@ async def test_public_fallback_propagates_close_failure_without_starting_backup(
         close_counts,
         close_errors={"primary": cleanup_error},
     )
-    _register_tracking_provider(
-        registry, "backup", (TextDeltaEvent(delta="backup"),), providers, close_counts
-    )
-    fallback = registry.get_llm_with_fallback(
-        "controlled/primary", fallback_keys=["controlled/backup"], config=RouterConfig()
-    )
-    stream = fallback.stream(request())
+    model = registry.create_llm("controlled/primary", config=RouterConfig())
+    stream = model.stream(request())
     assert isinstance(stream, CompletionStream)
     assert await anext(stream) is first
 
@@ -376,37 +361,9 @@ async def test_public_fallback_propagates_close_failure_without_starting_backup(
     assert raised.value is cleanup_error
     assert close_counts == {"primary": 1, "backup": 0}
     assert providers[0].requests == [request()]
-    assert providers[1].requests == []
     assert providers[0].stream_closed
-    assert not providers[1].stream_closed
     assert stream.response is None
     assert await anext(stream, None) is None
-
-
-async def test_public_fallback_closes_error_event_provider_before_backup() -> None:
-    primary_events = (ErrorEvent(error="primary rejected"), TextDeltaEvent(delta="must not escape"))
-    backup_events = (TextDeltaEvent(delta="backup"), FinalTextEvent(text="backup answer"))
-    providers: list[ControlledModel] = []
-    close_counts = {"primary": 0, "backup": 0}
-    registry = ModelRegistry()
-    _register_tracking_provider(registry, "primary", primary_events, providers, close_counts)
-    _register_tracking_provider(registry, "backup", backup_events, providers, close_counts)
-    fallback = registry.get_llm_with_fallback(
-        "controlled/primary", fallback_keys=["controlled/backup"], config=RouterConfig()
-    )
-    stream = fallback.stream(request())
-
-    observed = [event async for event in stream]
-
-    assert all(actual is expected for actual, expected in zip(observed, backup_events, strict=True))
-    assert close_counts == {"primary": 1, "backup": 1}
-    assert providers[0].requests == [request()]
-    assert providers[1].requests == [request()]
-    assert providers[0].stream_closed
-    assert providers[1].stream_closed
-    assert isinstance(stream, CompletionStream)
-    assert stream.response is not None
-    assert stream.response.text == "backup answer"
 
 
 async def test_gateway_observer_receives_final_overwrite_later_delta_and_last_usage() -> None:

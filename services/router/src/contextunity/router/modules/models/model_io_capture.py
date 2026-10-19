@@ -25,7 +25,6 @@ from contextunity.router.modules.observability.run_evidence import ExecutionIden
 from contextunity.router.modules.observability.run_recorder_port import RunRecorder
 
 from .invocation_gateway import (
-    FallbackProviderAttemptObserver,
     InvocationAttempt,
     ModelInvocationObserver,
     RequiredModelInvocationObserver,
@@ -115,7 +114,6 @@ class ModelIOArtifactClient(Protocol):
 class BrainProtectedModelIOObserver(
     ModelInvocationObserver,
     RequiredModelInvocationObserver,
-    FallbackProviderAttemptObserver,
 ):
     """Reserve before provider egress and finalize visible output exactly once."""
 
@@ -140,9 +138,6 @@ class BrainProtectedModelIOObserver(
     @property
     def fail_closed(self) -> bool:
         return self._selection.failure_policy == "required"
-
-    def fallback_provider_attempt_observer(self) -> ModelInvocationObserver:
-        return self
 
     def _artifact_identity(self, attempt: InvocationAttempt) -> ExecutionTraceArtifactIdentity:
         return ExecutionTraceArtifactIdentity(
