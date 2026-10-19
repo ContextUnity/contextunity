@@ -2,16 +2,33 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
+import grpc
 import pytest
-from contextunity.core import ContextToken, TokenBuilder
+from contextunity.core import (
+    ContextToken,
+    ContextUnit,
+    TokenBuilder,
+    contextunit_pb2,
+    create_grpc_metadata_with_token,
+    get_signing_backend,
+    router_pb2_grpc,
+)
 from contextunity.core.config import get_core_config
+from contextunity.core.config.models import RedisConfig
 from contextunity.core.narrowing import as_int
 from contextunity.core.parsing import json_loads
 from contextunity.core.permissions import Permissions
+from contextunity.core.sdk.execution_trace_artifacts import (
+    ExecutionTraceArtifactLifecycleProfile,
+    ProtectedModelIOSettings,
+)
 from contextunity.core.sdk.payload import get_json_dict, get_json_dict_list, get_str
+from contextunity.core.sdk.types import USER_PROMPT_REDACTED_PREVIEW
 from contextunity.core.signing import HmacBackend
 from contextunity.core.token_utils import serialize_token
 from contextunity.core.tokens import ProjectBound
@@ -30,7 +47,7 @@ from contextunity.router.service.mixins.execution.runtime_evidence_setup import 
     RuntimeEvidenceSetup,
 )
 from contextunity.router.service.mixins.execution.types import ExecutionMetadata
-from contextunity.router.service.payloads import ExecuteAgentPayload
+from contextunity.router.service.payloads import ExecuteAgentPayload, ExecuteToolPayload
 
 TENANT_ID = "test-project"
 GRAPH_ID = "project:test-project:runtime-evidence-roundtrip"
@@ -263,6 +280,235 @@ async def test_router_censor_trace_v1_round_trips_through_sqlite_brain_to_forge(
         monkeypatch,
         include_control_verdict=True,
     )
+
+
+def _tool_trace_token(
+    builder: TokenBuilder,
+    *,
+    include_trace_write: bool,
+    user_id: str | None = "tool-trace-user",
+) -> ContextToken:
+    permissions = [Permissions.ROUTER_EXECUTE_TOOL]
+    if include_trace_write:
+        permissions.append(Permissions.TRACE_WRITE)
+    return builder.mint_root(
+        user_ctx={},
+        permissions=tuple(permissions),
+        project_binding=ProjectBound(TENANT_ID),
+        allowed_tenants=(TENANT_ID,),
+        user_id=user_id,
+        ttl_s=3600.0,
+        agent_id="tool-trace-caller",
+    )
+
+
+@pytest.mark.inproc
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("user_id", "capture_policy"),
+    (
+        pytest.param("tool-trace-user", None, id="user"),
+        pytest.param(None, None, id="service"),
+        pytest.param(None, "required", id="service-required-capture-denied"),
+        pytest.param(None, "best_effort", id="service-best-effort-capture-denied"),
+    ),
+)
+async def test_execute_tool_rpc_persists_redacted_trace_and_requires_trace_write(
+    brain_grpc_addr: str,
+    router_grpc_addr: str,
+    token_builder: TokenBuilder,
+    monkeypatch: pytest.MonkeyPatch,
+    user_id: str | None,
+    capture_policy: Literal["required", "best_effort"] | None,
+) -> None:
+    """Persist public ExecuteTool outcomes through the real Brain trace RPC."""
+    from contextunity.router.core.config import RouterConfig
+    from contextunity.router.core.config import reset_core_config as reset_router_config
+    from contextunity.router.core.config import set_core_config as set_router_config
+
+    canary = "execute-tool-private-subject"
+    success_trace_id = uuid4()
+    denied_trace_id = uuid4()
+    capture_denied = user_id is None and capture_policy is not None
+    monkeypatch.setenv("CU_BRAIN_GRPC_URL", brain_grpc_addr)
+    admin_read_token = _runtime_token(token_builder)
+    monkeypatch.setenv(
+        "CU_FORGE_BOOTSTRAP_BEARER",
+        serialize_token(
+            admin_read_token,
+            backend=HmacBackend(TENANT_ID, "test-secret-1234"),
+        ),
+    )
+    router_config = RouterConfig(runtime_evidence_v1=True)
+    protected_io = ProtectedModelIOSettings(
+        protector="shield_rpc",
+        lifecycle_profiles=(
+            ExecutionTraceArtifactLifecycleProfile(profile_id="trace-artifacts-standard", hot_for_days=1),
+        ),
+    )
+    set_router_config(
+        router_config.model_copy(
+            update={
+                "observability_export": router_config.observability_export.model_copy(
+                    update={"protected_model_io": protected_io}
+                )
+            }
+        )
+    )
+    core_config = get_core_config()
+    monkeypatch.setattr(core_config, "local_mode", True)
+    monkeypatch.setattr(core_config, "redis", RedisConfig(enabled=False))
+    monkeypatch.setattr(core_config, "brain_url", brain_grpc_addr)
+    monkeypatch.setattr(core_config.security, "platform_secret", "test-secret-1234")
+    monkeypatch.setattr(core_config.security, "project_secret", "")
+
+    channel = grpc.aio.insecure_channel(router_grpc_addr)
+    try:
+        stub = router_pb2_grpc.RouterServiceStub(channel)
+        registration = ContextUnit(
+            payload={
+                "bundle": {
+                    "project_id": TENANT_ID,
+                    "allowed_tenants": [TENANT_ID],
+                    "graph": {},
+                    "tools": {
+                        "classify": {
+                            "instructions": "Classify the supplied subject.",
+                            "model": "openai/gpt-5-mini",
+                            "model_secret_ref": "SUBQ_API_KEY",
+                        }
+                    },
+                    "policy": {},
+                    "observability": {
+                        "tracing": {
+                            "model_io": {
+                                "capture": "brain_protected",
+                                "failure_policy": capture_policy,
+                            }
+                        }
+                    }
+                    if capture_policy is not None
+                    else {},
+                }
+            },
+            provenance=["inproc:execute_tool_runtime_evidence"],
+        )
+        register_token = token_builder.mint_root(
+            user_ctx={},
+            permissions=(f"tools:register:{TENANT_ID}",),
+            project_binding=ProjectBound(TENANT_ID),
+            allowed_tenants=(TENANT_ID,),
+            user_id="tool-trace-registerer",
+            ttl_s=3600.0,
+        )
+        registration_response = await stub.RegisterManifest(
+            registration.to_protobuf(contextunit_pb2),
+            metadata=create_grpc_metadata_with_token(
+                register_token,
+                backend=get_signing_backend(),
+            ),
+        )
+        assert get_str(ContextUnit.from_protobuf(registration_response).payload, "status") == "ok"
+
+        tool_request = ContextUnit(
+            trace_id=success_trace_id,
+            payload=ExecuteToolPayload(
+                tool_name="classify",
+                project_id=TENANT_ID,
+                payload={
+                    "classification_request": {
+                        "subject": canary,
+                        "options": "invalid-options" if capture_denied else [],
+                    }
+                },
+            ).model_dump(),
+        ).to_protobuf(contextunit_pb2)
+        success_token = _tool_trace_token(token_builder, include_trace_write=True, user_id=user_id)
+        assert success_token.user_id == user_id
+        if capture_denied:
+            with pytest.raises(grpc.aio.AioRpcError) as capture_call:
+                await stub.ExecuteTool(
+                    tool_request,
+                    metadata=create_grpc_metadata_with_token(
+                        success_token,
+                        backend=get_signing_backend(),
+                    ),
+                )
+            assert capture_call.value.code() == grpc.StatusCode.PERMISSION_DENIED
+        else:
+            success_response = await stub.ExecuteTool(
+                tool_request,
+                metadata=create_grpc_metadata_with_token(
+                    success_token,
+                    backend=get_signing_backend(),
+                ),
+            )
+            assert "output" in ContextUnit.from_protobuf(success_response).payload
+
+            denied_request = ContextUnit(
+                trace_id=denied_trace_id,
+                payload=ExecuteToolPayload(
+                    tool_name="classify",
+                    project_id=TENANT_ID,
+                    payload={"classification_request": {"subject": canary, "options": []}},
+                ).model_dump(),
+            ).to_protobuf(contextunit_pb2)
+            tool_only_token = _tool_trace_token(token_builder, include_trace_write=False, user_id=user_id)
+            with pytest.raises(grpc.aio.AioRpcError) as denied_call:
+                await stub.ExecuteTool(
+                    denied_request,
+                    metadata=create_grpc_metadata_with_token(
+                        tool_only_token,
+                        backend=get_signing_backend(),
+                    ),
+                )
+            assert denied_call.value.code() == grpc.StatusCode.INTERNAL
+            denied_details = denied_call.value.details()
+            assert denied_details is not None
+            assert "TRACE_PERSISTENCE_UNAVAILABLE" in denied_details
+    finally:
+        await channel.close()
+        reset_router_config()
+
+    from contextunity.forge.data.brain_admin_client import BrainAdminClient
+
+    async with BrainAdminClient(host=brain_grpc_addr) as forge_client:
+        search_result = await forge_client.admin_search_traces(
+            tenant_id=TENANT_ID,
+            hours=None,
+            limit=20,
+        )
+        traces = search_result.get("traces")
+        if not is_object_list(traces):
+            pytest.fail("Forge admin_search_traces did not return a traces list")
+        success_matches = [
+            trace for trace in traces if is_json_dict(trace) and get_str(trace, "id") == str(success_trace_id)
+        ]
+        denied_matches = [
+            trace for trace in traces if is_json_dict(trace) and get_str(trace, "id") == str(denied_trace_id)
+        ]
+        assert denied_matches == []
+        if capture_denied:
+            assert success_matches == []
+            return
+        assert len(success_matches) == 1
+        detail = await forge_client.admin_get_trace_details(get_str(success_matches[0], "id"))
+
+    if not is_json_dict(detail):
+        pytest.fail("Forge admin_get_trace_details did not return a JSON object")
+    assert get_str(detail, "id") == str(success_trace_id)
+    assert get_str(detail, "terminal_status") == "succeeded"
+    assert get_str(detail, "project_id") == TENANT_ID
+    # Brain's admin projection renders the nullable trace user as an empty string.
+    assert detail.get("user_id") == (user_id or "")
+    assert get_str(detail, "graph_name") == "tool:classify"
+    persisted_metadata = get_json_dict(detail, "metadata")
+    assert get_str(persisted_metadata, "project_id") == TENANT_ID
+    assert get_str(persisted_metadata, "registration_hash")
+    prompt_evidence = get_json_dict_list(detail, "prompt_evidence")
+    assert prompt_evidence
+    assert all(get_str(item, "redacted_preview") == USER_PROMPT_REDACTED_PREVIEW for item in prompt_evidence)
+    assert canary not in json.dumps(detail, sort_keys=True)
 
 
 @pytest.mark.integration_live

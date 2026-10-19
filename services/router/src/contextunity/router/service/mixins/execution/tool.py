@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
@@ -34,7 +35,7 @@ from contextunity.router.modules.models.budget import (
 )
 from contextunity.router.service.decorators import grpc_error_handler
 from contextunity.router.service.helpers import make_response, parse_unit
-from contextunity.router.service.payloads import ExecuteToolPayload
+from contextunity.router.service.payloads import ExecuteAgentPayload, ExecuteToolPayload
 from contextunity.router.service.security import sanitize_for_struct
 
 from .helpers import (
@@ -44,8 +45,18 @@ from .helpers import (
     build_execution_token,
     get_registered_project_config,
 )
+from .preparation import BrainAutoTracer
+from .runtime_evidence_finalizer import (
+    TerminalTracePersistenceError,
+    finalize_runtime_evidence,
+)
+from .runtime_evidence_setup import (
+    get_active_model_io_capture,
+    reset_runtime_evidence,
+    setup_runtime_evidence,
+)
 from .runtime_scope import reset_execution_scope, setup_execution_scope
-from .types import ProjectConfigMap
+from .types import ExecutionMetadata, GraphInput, GraphResult, ProjectConfigMap
 
 if TYPE_CHECKING:
     from contextunity.router.service.execution_ports import DispatcherExecutionPorts
@@ -432,10 +443,27 @@ class ToolExecutionMixin:
         state = require_graph_state(raw_state)
 
         t0 = time.monotonic()
-        result: dict[str, object] = {}
+        result: GraphResult = {}
         token_ref = None
         accum_ref = None
         final_provenance: list[str] = []
+        trace_graph_id = f"tool:{bare_tool}"
+        trace_metadata: ExecutionMetadata = {
+            "agent_id": trace_graph_id,
+            "graph_name": trace_graph_id,
+            "platform": "grpc",
+            "tenant_id": tenant_id,
+        }
+        trace_params = ExecuteAgentPayload(
+            agent_id=trace_graph_id,
+            input=dict(params.payload),
+        )
+        execution_input: GraphInput = dict(params.payload)
+        raw_input_text = (
+            raw_input
+            if isinstance(raw_input, str)
+            else json.dumps(raw_input, sort_keys=True, separators=(",", ":"))
+        )
         execution_scope = setup_execution_scope()
         conductor = project_config.get("conductor")
         if not is_json_dict(conductor):
@@ -453,7 +481,34 @@ class ToolExecutionMixin:
         except ValueError as exc:
             reset_execution_scope(execution_scope)
             raise ConfigurationError(message=str(exc)) from exc
+        baseline_tracer = BrainAutoTracer()
+        try:
+            runtime_evidence = setup_runtime_evidence(
+                token=token,
+                tenant_id=tenant_id,
+                graph_id=trace_graph_id,
+                trace_id=unit.trace_id,
+                project_config=project_config,
+                metadata=trace_metadata,
+                callbacks=[baseline_tracer],
+                baseline_tracer=baseline_tracer,
+            )
+        except BaseException:
+            reset_execution_scope(execution_scope)
+            raise
+        if (
+            runtime_evidence.run_recorder is not None
+            and get_active_model_io_capture().capture == "brain_protected"
+            and not token.user_id
+        ):
+            reset_runtime_evidence(runtime_evidence)
+            reset_execution_scope(execution_scope)
+            raise SecurityError("Protected model-I/O capture requires a user-bound token")
         budget_token = set_active_budget_manager(BudgetManager(manager_limit))
+        execution_failure: BaseException | None = None
+        context_cleanup_error: Exception | None = None
+        finalization_failure: BaseException | None = None
+        wall_ms = 0
         try:
             token_ref = set_current_access_token(execution_token)
             accum_ref = init_provenance_accumulator()
@@ -462,29 +517,81 @@ class ToolExecutionMixin:
             if is_json_dict(raw_result):
                 result = dict(raw_result)
 
-            from contextunity.router.core.context import get_accumulated_provenance
-
-            final_provenance = [str(item) for item in get_accumulated_provenance()]
-        except asyncio.CancelledError:
-            raise
+        except asyncio.CancelledError as exc:
+            execution_failure = exc
         except Exception as exc:
             logger.exception("ExecuteTool '%s' failed: %s", bare_tool, exc)
-            raise
-        finally:
-            if token_ref is not None:
-                try:
-                    reset_current_access_token(token_ref)
-                except Exception as cleanup_error:
-                    logger.warning("Failed to reset execution token context: %s", cleanup_error)
-            if accum_ref is not None:
-                try:
-                    reset_provenance_accumulator(accum_ref)
-                except Exception as cleanup_error:
-                    logger.warning("Failed to reset provenance context: %s", cleanup_error)
-            reset_active_budget_manager(budget_token)
-            reset_execution_scope(execution_scope)
+            execution_failure = exc
+        except BaseException as exc:
+            execution_failure = exc
+
+        if accum_ref is not None:
+            try:
+                from contextunity.router.core.context import get_accumulated_provenance
+
+                final_provenance = [str(item) for item in get_accumulated_provenance()]
+            except Exception as cleanup_error:
+                context_cleanup_error = cleanup_error
+                logger.warning("Failed to read tool provenance during cleanup: %s", cleanup_error)
+        if token_ref is not None:
+            try:
+                reset_current_access_token(token_ref)
+            except Exception as cleanup_error:
+                context_cleanup_error = context_cleanup_error or cleanup_error
+                logger.warning("Failed to reset execution token context: %s", cleanup_error)
+        if accum_ref is not None:
+            try:
+                reset_provenance_accumulator(accum_ref)
+            except Exception as cleanup_error:
+                context_cleanup_error = context_cleanup_error or cleanup_error
+                logger.warning("Failed to reset provenance context: %s", cleanup_error)
 
         wall_ms = int((time.monotonic() - t0) * 1000)
+        terminal_failure = execution_failure or context_cleanup_error
+        try:
+            await finalize_runtime_evidence(
+                setup=runtime_evidence,
+                failure=terminal_failure,
+                result=result,
+                token=execution_token,
+                tenant_id=tenant_id,
+                params=trace_params,
+                metadata=runtime_evidence.metadata,
+                effective_user_id=token.user_id,
+                graph_name=trace_graph_id,
+                wall_ms=wall_ms,
+                last_user_msg=raw_input_text,
+                guard_result=None,
+                execution_input=execution_input,
+                terminal_writer=self._execution_ports.terminal_writer,
+            )
+        except TerminalTracePersistenceError as exc:
+            if terminal_failure is None:
+                finalization_failure = exc
+            else:
+                logger.error(
+                    "ExecuteTool runtime evidence persistence failed while preserving primary failure"
+                )
+        except BaseException as exc:
+            finalization_failure = exc
+        finally:
+            try:
+                reset_active_budget_manager(budget_token)
+            except Exception as cleanup_error:
+                context_cleanup_error = context_cleanup_error or cleanup_error
+                logger.warning("Failed to reset budget context: %s", cleanup_error)
+            try:
+                reset_execution_scope(execution_scope)
+            except Exception as cleanup_error:
+                context_cleanup_error = context_cleanup_error or cleanup_error
+                logger.warning("Failed to reset execution scope: %s", cleanup_error)
+
+        if execution_failure is not None:
+            raise execution_failure
+        if context_cleanup_error is not None:
+            raise context_cleanup_error
+        if finalization_failure is not None:
+            raise finalization_failure
 
         response_payload = {
             "output": sanitize_for_struct(result),

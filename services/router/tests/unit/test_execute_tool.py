@@ -24,6 +24,7 @@ from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import ContextUnitPayload, WireValue
 from grpc.aio import Metadata
 
+from contextunity.router.core.config import get_core_config
 from contextunity.router.modules.models.base import BaseModel
 from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
 from contextunity.router.service.dispatcher_service import DispatcherService
@@ -77,7 +78,10 @@ def _set_auth(token: ContextToken) -> None:
 
 
 @pytest.fixture
-def servicer() -> DispatcherService:
+def servicer(monkeypatch: pytest.MonkeyPatch) -> DispatcherService:
+    # These tests cover tool behavior and authorization independently of the
+    # runtime evidence contract, which has its own gate-on seam and RPC tests.
+    monkeypatch.setattr(get_core_config(), "runtime_evidence_v1", False)
     service = DispatcherService(execution_ports=default_dispatcher_execution_ports())
     project_configs = getattr(service, "_project_configs")
     project_configs["tenant-test"] = {

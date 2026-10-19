@@ -933,14 +933,72 @@ receipt:
 task_ref: execute-tool-durable-traces
 target: Connect ExecuteTool RPC to Brain Durable Execution Trace pipeline emitting TerminalTraceSnapshot, with secondary OTLP telemetry forwarding
 proof_policy: seam-test-first
-contract_revision: 1
+contract_revision: 4
 depends_on:
 - classifier-pool-dispatch
 scope:
 - services/router/src/contextunity/router/service/mixins/execution/tool.py
 - services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_finalizer.py
 - services/router/tests/unit/test_execute_tool_traces.py
-status: in_progress
+- tests/integration_inproc/test_runtime_evidence_trace_roundtrip.py
+- services/router/tests/unit/test_execute_tool.py
+status: completed
+receipt:
+  contract_revision: 4
+  passed_at: 2026-10-19T13:49:30.570615727+00:00
+  evidence:
+    command_proof:
+      command: uv run --all-packages pytest services/router/tests/unit/test_execute_tool_traces.py services/router/tests/unit/test_execute_tool.py services/router/tests/unit/test_runtime_evidence_finalizer.py services/router/tests/unit/test_runtime_evidence_setup.py -q --tb=line --strict-markers
+      exit_code: 0
+      tests_passed: 79
+      tests_failed: 0
+  review:
+    review_proof:
+      decision: pass
+      contours:
+        paths:
+          applicable: true
+          evidence: Frozen scoped candidate 95906414a3fcf2533c6610958f9c537ae6cb7b72 compared only admitted paths against full baseline 421f65d3a81af61fbb29291ad0d30ef6a5387758. Changed tool.py, old unit test, inproc test, new seam test, and milestone Contract4 metadata; shared finalizer has no final diff. git status and diff --check clean. No source edits by reviewer.
+        claims:
+          applicable: true
+          evidence: Contract4 AC 949-957 verified. Tool.py 486-506 creates runtime recorder and rejects service caller resolved brain_protected capture for required and best_effort before executor, resetting contexts. Tool.py 520-594 records outcome, passes original verified token.user_id including None at 560, preserves tool failure over persistence error, and cleans contexts. Recorder identity remains token_id for service (runtime_evidence_identity.py 24-30,65). Brain LogTrace validates TRACE_WRITE, tenant, project and nullable user selector (traces.py 55-67; helpers.py 284-289). Shared finalizer 229-289 writes immutable snapshot with same-instance retry, receipt match before optional export; 313-322 resets runtime. New seam test covers error/cancel/retry/redaction/export/nullable user and protected denial; generated RPC inproc covers Brain readback under auth, redaction, denied TRACE_WRITE and both capture policies. Focused79, inproc6, public20, arch39, Router1808, full ordinary PASS archive cd68734a6ea99037; Ruff/BasedPyright clean. F1 is fixed; full service-principal protected artifact support is explicitly deferred per AC957.
+        concurrency:
+          applicable: true
+          evidence: No new shared mutable persistence state in admitted production diff. Shared finalizer.py 229-302 closes one immutable snapshot, retries the same instance twice, requires matching run/trace receipt before OTLP, and isolates export errors. New seam test asserts same-instance attempts and effect order; existing per-request contextvars restored on success/failure/cancel and nested denial.
+        project_isolation:
+          applicable: true
+          evidence: Tool.py 99-142 retains verified token, tenant/project binding and registered project authorization; 381-390 retains declared tool scope check; setup_runtime_evidence.py 311-356 derives project, registration hash, trace identity from trusted config/verified token; Brain traces.py 55-67 enforces TRACE_WRITE, tenant/project/user. Actual inproc RPC verifies service and user trace readback and no persisted trace on denial.
+        administration:
+          applicable: false
+          evidence: Admitted diff changes no schema/migration/profile pin, repository config, privileged hook, or delivery implementation; milestone metadata only Contract4 acceptance. Automatic Forge delivery owns receipt and commit; no manual receipt edits or push.
+  decision: pass
+  rollup:
+    verified_invariants:
+    - 'INV-NATIVE-CLASSIFIER-ARCHITECTURE: SubQ Snap is implemented as a native BaseClassifier (ModelType.CLASSIFIER) in services/router/src/contextunity/router/modules/models/classifier/subq.py following the proven JevClassifier / OpenAIDecisionClassifier architecture. Registered in BUILTIN_CLASSIFIERS under key subq/classifier.'
+    - 'INV-ROUTER-CONFIG-CREDENTIALS: SubQ credentials and settings are defined in RouterConfig.subq via SubQConfig (api_key, base_url, default_model) in services/router/src/contextunity/router/core/config/providers.py and wired to SUBQ_API_KEY / CU_ROUTER_SUBQ_API_KEY in main.py.'
+    - 'INV-BOUNDED-DECISIONS-TRANSPORT: SubQClassifier._post() sends bounded HTTPS POST to https://api.subq.ai/v1/systemone with Bearer token authentication, timeout, byte limits, and redacted credentials in traces, returning structured ClassifierResponse with token usage ($0.05/1M input tokens).'
+    - 'INV-TOOL-API-CAPACITY: The classify invocation declares max_choice_criteria in tool settings and Router forwards it to the selected classifier API invocation configuration. The API adapter raises ConfigurationError before HTTP when serialized criteria exceed that setting, counting reserved API choices such as __no_match__. Capacity is not imposed by Core, Commerce, or provider-global defaults.'
+    - 'INV-UNIFIED-MODEL-POOL-ENGINE: ModelPoolExecutor executes candidate models across all modalities (LLM, Classifier, Embedding) via declared strategies (fallback, first_win, parallel).'
+    - 'INV-FALLBACK-STRATEGY: strategy fallback performs sequential retry across candidates on retryable errors (429, 5xx, timeout, quota). Non-retryable errors fail immediately without retry. Returns a single result.'
+    - 'INV-FIRST-WIN-STRATEGY: strategy first_win races all candidates concurrently (asyncio.wait FIRST_COMPLETED), returns the first valid response, and cancels all remaining tasks. Returns a single result.'
+    - 'INV-PARALLEL-STRATEGY: strategy parallel invokes all candidates concurrently (asyncio.gather), returning a map of all model results ({model_name: result}) for consensus, voting, and auditing.'
+    - 'INV-PER-CANDIDATE-CREDENTIALS: Each candidate in a pool uses its declared secret_ref and settings (e.g. max_choice_criteria), isolating credentials across providers.'
+    - 'INV-TOOL-POOL-DISPATCH: platform:classify dispatches through ModelPoolExecutor with model scoping, enforcing fail-closed boundaries against unconfigured models.'
+    - 'INV-DYNAMIC-INSTRUCTIONS: platform:classify accepts dynamic caller instructions override, falling back to manifest tool defaults when omitted.'
+    - 'INV-PURGE-LEGACY-FALLBACK-ARTIFACTS: Retired LLM-only FallbackModel and broken StructuredOutputLLMClassifier in favor of the unified ModelPoolExecutor.'
+    architectural_notes:
+    - 'decisions: {"scope_extension":"Forge extend_scope admitted services/router/tests/unit/test_execute_tool.py at Build claim5/Contract2; milestone task scope mirrored without status/receipt edits","reason":"Existing tool success fixtures predate tracing, omit trusted registration_hash, and default runtime_evidence_v1=True now correctly denies before tool. Reproduced nodeid alone; not test leakage.","authorized_change":"Test-only explicit gate-off for existing behavioral fixture; new test_execute_tool_traces.py and real inproc proof own gate-on success/security/persistence. Preserve production gate default, registration fail-closed validation and TRACE_WRITE permissions.","functionality":"No functionality beyond current durable-trace contract; no new defaults/permission scope/architecture. Parent owns final ordinary gate after freeze."}'
+    - 'decisions: BUILD submission authority gap: supported scope extension for test_execute_tool.py updated DB scope but source contract digest still differs at revision2. Will bump only task contract revision to3 and sync source authority, then re-admit unchanged source and rerun focused proof if Forge resets claims. Fullordinary terminalPASS archive6d616d396672f380 remains valid for unchanged production/test bytes. No runtime requirements or scope additions.'
+    - 'decisions: {"user_decision":"Variant2: ordinaryservice invocation terminal effective_user_id=originalverified token.user_id (nullable); never synthetic service:<token_id>. Requiredprotectedcapture withoutuser_id rejectedfailclosedbeforeexecution. Fullserviceprincipal artifact support explicitlydeferred separatefuturetask outsidecurrentimplementation.","authority":"Explicit user message this turn","pending_clarification":"Reject brain_protected+best_effort too? User said обов''язковий; sameunavailablerefconflict existsbest_effort. Asyncquestionpending; no dependentpolicy/productionedits.","authorized_preparation":"Samecontractauthor+builder read-only plan exactresolvedpolicyowner and existingtypedpreflight/cleanup seams; Contract4 pendingpolicycompleteness."}'
+    - 'decisions: {"supersedes_blocker":1122,"user_policy_complete":true,"terminal_user_selector":"Originalverified token.user_id, nullable; never synthesizedservice:<token_id>. Recorderprincipal staysverifiedtokenuser/token_id.","capture_admission":"User explicitlyconfirmed reject BOTH required AND best_effort when resolvedcapturebrain_protected and originalverifiedcaller hasnouser_id, before tool/provider execution.","canonical_owner":"ExecuteTool adapter using existing RuntimeEvidenceSetup.run_recorder and public get_active_model_io_capture typedresolvedselection; guard gateoffoutercontexts; resetruntime/executionscopes ondenial.","scope":"No extension: existing5Python paths suffice.","forbidden_effects":["No Brainpermission/validator changes","No Coreartifactidentity/wire changes","No droppingunavailableartifactrefs","No synthetictraceuser","No rawconfigreparse","No editsothercallers"],"deferred":"Fullserviceprincipal support for protectedartifacts is separatefuturetask beyondcurrentscope peruser. This task denies admission ratherthan definingthatidentity.","next":"Freeze safe point, sourceContract4 amendment+sync, sameauthor sensitiveREDCapture guard; samebuilder unifiedF1repair thenallfocused/static/transport/mutation/owner/fullordinary andsame3reviewers."}'
+    review_summary:
+      decision: pass
+      contours:
+        administration: not_applicable
+        claims: accepted
+        concurrency: accepted
+        paths: accepted
+        project_isolation: accepted
 ```
 
 #### Contract and Acceptance Criteria
@@ -949,6 +1007,10 @@ status: in_progress
 - **Brain Persistence**: Persists trace to Brain `LogTrace` via `finalize_runtime_evidence` / `finalize_terminal_trace`, verifying tenant, project, and permissions before returning receipt.
 - **Secondary OTLP Export**: Secondary technical export to OpenTelemetry via `export_terminal_trace_optional` executes strictly *after* successful Brain persistence and isolates exporter errors from the RPC result.
 - **Failure Resilience**: Persistence errors preserve underlying tool execution failures while guaranteeing context cleanup.
+- **Transport Proof**: Exercise `ExecuteTool` through the existing in-process gRPC trace roundtrip harness, verifying Brain persistence and readback under authenticated tenant, project, and permission checks.
+- **Service Identity**: Pass the verified caller's `token.user_id` as the terminal trace's `effective_user_id`, including `None` for service callers. Preserve the recorder's verified principal identity.
+- **Protected Capture Admission**: With runtime evidence enabled, reject resolved `brain_protected` capture for a caller without `user_id` before tool or provider execution, for both `required` and `best_effort`. Restore runtime and execution contexts on rejection.
+- **Deferred Artifact Support**: Full service-principal support for protected artifacts belongs to a separate task. Preserve the current Brain authorization, artifact identity, and unavailable-reference contracts.
 
 ---
 
