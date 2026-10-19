@@ -180,7 +180,7 @@ async def test_exhausted_graph_cost_rejects_provider_before_http(
         (
             "typesafe/jev-unpriced",
             ModelRequest(parts=[TextPart(text="bounded request")]),
-            "GraphRun model price unavailable",
+            "Model price unavailable",
         ),
         (
             "typesafe/jev-1.13.0",

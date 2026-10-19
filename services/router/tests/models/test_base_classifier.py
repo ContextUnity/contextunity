@@ -786,7 +786,7 @@ async def test_gateway_atomically_reserves_budget_before_concurrent_classifier_i
 
 
 @pytest.mark.anyio
-async def test_gateway_releases_classifier_budget_reservation_after_provider_error(
+async def test_gateway_retains_classifier_budget_after_provider_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.router.modules.models.classifier.jev import JevClassifier
@@ -835,20 +835,19 @@ async def test_gateway_releases_classifier_budget_reservation_after_provider_err
             await invoke()
         assert isinstance(raised.value.__cause__, ModelError)
         assert "provider unavailable" in str(raised.value.__cause__)
-        result = await invoke()
+        with pytest.raises(ModelBudgetExceededError):
+            await invoke()
 
         snapshot = recorder.control_snapshot()
-        assert result.status == "selected"
-        assert provider_calls == 2
+        assert provider_calls == 1
         assert snapshot.model_attempts == 2
-        assert snapshot.failed_model_attempts == 1
-        assert snapshot.input_tokens == estimated_input_tokens
+        assert snapshot.failed_model_attempts == 2
     finally:
         reset_runtime_evidence(setup)
 
 
 @pytest.mark.anyio
-async def test_gateway_releases_classifier_budget_reservation_after_cancellation(
+async def test_gateway_retains_classifier_budget_after_cancellation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextunity.router.modules.models.classifier.jev import JevClassifier
@@ -901,14 +900,13 @@ async def test_gateway_releases_classifier_budget_reservation_after_cancellation
         cancelled_call.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cancelled_call
-        result = await invoke()
+        with pytest.raises(ModelBudgetExceededError):
+            await invoke()
 
         snapshot = recorder.control_snapshot()
-        assert result.status == "selected"
-        assert provider_calls == 2
+        assert provider_calls == 1
         assert snapshot.model_attempts == 2
-        assert snapshot.failed_model_attempts == 1
-        assert snapshot.input_tokens == estimated_input_tokens
+        assert snapshot.failed_model_attempts == 2
     finally:
         reset_runtime_evidence(setup)
 
@@ -918,7 +916,7 @@ async def test_gateway_releases_classifier_budget_reservation_after_cancellation
     ["success", "error_event", "provider_error", "cancel", "early_close"],
 )
 @pytest.mark.anyio
-async def test_stream_releases_active_budget_reservation_on_every_terminal_path(
+async def test_stream_keeps_unknown_provider_spend_and_releases_successful_reservation(
     monkeypatch: pytest.MonkeyPatch,
     first_mode: str,
 ) -> None:
@@ -967,13 +965,16 @@ async def test_stream_releases_active_budget_reservation_on_every_terminal_path(
                 assert len(first_events) == 1
                 assert isinstance(first_events[0], ErrorEvent)
 
-        second_events = await consume_stream()
-
-        assert model.calls == 2
-        assert any(isinstance(event, FinalTextEvent) for event in second_events)
+        if first_mode == "success":
+            second_events = await consume_stream()
+            assert model.calls == 2
+            assert any(isinstance(event, FinalTextEvent) for event in second_events)
+        else:
+            with pytest.raises(ModelBudgetExceededError):
+                await consume_stream()
+            assert model.calls == 1
         snapshot = recorder.control_snapshot()
         assert snapshot.model_attempts == 2
-        assert snapshot.cost_micros == 0
     finally:
         reset_runtime_evidence(setup)
 
@@ -983,7 +984,7 @@ async def test_stream_releases_active_budget_reservation_on_every_terminal_path(
     ["success", "provider_error", "cancel", "success_observer_error"],
 )
 @pytest.mark.anyio
-async def test_tool_bound_releases_active_budget_reservation_after_terminal_path(
+async def test_tool_bound_keeps_unknown_provider_spend_and_releases_successful_reservation(
     monkeypatch: pytest.MonkeyPatch,
     first_mode: str,
 ) -> None:
@@ -1026,13 +1027,16 @@ async def test_tool_bound_releases_active_budget_reservation_after_terminal_path
         else:
             await gateway.invoke_tool_bound(adapter, context=context)
 
-        result = await gateway.invoke_tool_bound(adapter, context=context)
-
-        assert result.response.text == "tool-bound response"
-        assert adapter.calls == 2
+        if first_mode in {"provider_error", "cancel"}:
+            with pytest.raises(ModelBudgetExceededError):
+                await gateway.invoke_tool_bound(adapter, context=context)
+            assert adapter.calls == 1
+        else:
+            result = await gateway.invoke_tool_bound(adapter, context=context)
+            assert result.response.text == "tool-bound response"
+            assert adapter.calls == 2
         snapshot = recorder.control_snapshot()
         assert snapshot.model_attempts == 2
-        assert snapshot.cost_micros == 0
     finally:
         reset_runtime_evidence(setup)
 

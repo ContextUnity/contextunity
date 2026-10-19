@@ -13,8 +13,9 @@ import math
 import threading
 import time
 import weakref
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
+from contextvars import Token
+from dataclasses import dataclass, field
 from typing import ClassVar, Literal, Protocol, runtime_checkable
 from uuid import UUID, uuid4
 
@@ -27,6 +28,7 @@ from contextunity.core.sdk.agentic_guidance import (
 )
 from contextunity.core.sdk.provider_usage import ProviderUsageDetails
 from contextunity.core.sdk.types import ClassificationRequest, ClassificationResult
+from contextunity.core.types import WireValue
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..observability.run_evidence import EvidenceHash
@@ -36,10 +38,20 @@ from .base import (
     BaseClassifier,
     BaseLLM,
     close_model_stream,
+    estimate_model_request_cost,
     validate_classifier_result,
 )
 from .base import (
     BaseModel as RouterModel,
+)
+from .budget import (
+    BudgetManager,
+    BudgetReservation,
+    get_active_budget_manager,
+    get_active_budget_reservation,
+    minimum_budget_limit,
+    reset_active_budget_reservation,
+    set_active_budget_reservation,
 )
 from .fallback_context import (
     FallbackProviderAttemptExecutor,
@@ -79,6 +91,8 @@ class _GraphBudgetReservationState:
 
     input_tokens: int = 0
     cost_micros: int = 0
+    run_budget_manager: BudgetManager | None = None
+    pool_budget_managers: dict[str, BudgetManager] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -90,16 +104,27 @@ class _GraphBudgetReservation:
     input_tokens: int = 0
     cost_micros: int = 0
     _released: bool = False
+    _provider_started: bool = False
 
-    def release(self) -> None:
-        """Return the unconsumed estimate to the active run budget once."""
+    @property
+    def provider_started(self) -> bool:
+        """Return whether the attempt crossed the provider I/O boundary."""
+        return self._provider_started
+
+    def mark_provider_started(self) -> None:
+        """Record that this graph attempt may incur provider spend."""
+        self._provider_started = True
+
+    def release(self, *, retain_spend: bool = False) -> None:
+        """Return unused capacity or retain an unknown-spend provider attempt."""
         if self.state is None:
             return
         with _GRAPH_BUDGET_RESERVATION_LOCK:
             if self._released:
                 return
-            self.state.input_tokens -= self.input_tokens
-            self.state.cost_micros -= self.cost_micros
+            if not retain_spend:
+                self.state.input_tokens -= self.input_tokens
+                self.state.cost_micros -= self.cost_micros
             self._released = True
 
 
@@ -107,6 +132,43 @@ _GRAPH_BUDGET_RESERVATION_LOCK = threading.Lock()
 _GRAPH_BUDGET_RESERVATIONS: weakref.WeakKeyDictionary[object, _GraphBudgetReservationState] = (
     weakref.WeakKeyDictionary()
 )
+
+
+def graph_run_budget_manager_for_classification(
+    *,
+    run_limit_micros: int | None,
+    pool_id: str | None,
+    pool_limit_micros: int | None,
+    invocation_limit_micros: int | None,
+) -> BudgetManager | None:
+    """Create a per-call ledger backed by shared GraphRun and model-pool ledgers."""
+    from contextunity.router.service.mixins.execution.runtime_evidence_setup import (
+        get_active_router_censor,
+    )
+
+    censor = get_active_router_censor()
+    if censor is None:
+        return None
+    run_limit = minimum_budget_limit(censor.policy.max_cost_micros, run_limit_micros)
+    with _GRAPH_BUDGET_RESERVATION_LOCK:
+        state = _GRAPH_BUDGET_RESERVATIONS.get(censor.recorder)
+        if state is None:
+            state = _GraphBudgetReservationState()
+            _GRAPH_BUDGET_RESERVATIONS[censor.recorder] = state
+        if state.run_budget_manager is None:
+            state.run_budget_manager = BudgetManager(run_limit)
+        else:
+            state.run_budget_manager.tighten_limit(run_limit)
+        parent = state.run_budget_manager
+        if pool_id is not None:
+            pool_manager = state.pool_budget_managers.get(pool_id)
+            if pool_manager is None:
+                pool_manager = BudgetManager(pool_limit_micros, parent=parent)
+                state.pool_budget_managers[pool_id] = pool_manager
+            else:
+                pool_manager.tighten_limit(pool_limit_micros)
+            parent = pool_manager
+    return BudgetManager(invocation_limit_micros, parent=parent)
 
 
 def _preflight_graph_budget(
@@ -128,13 +190,18 @@ def _preflight_graph_budget(
         raise ModelBudgetExceededError("GraphRun model input cannot be budgeted")
     input_text = request.to_text_prompt(include_system=True)
     estimated_input_tokens = max(1, len(input_text.encode("utf-8")) + 32)
+    effective_model_key = budget_model_key or model_key
+    provider = effective_model_key.partition("/")[0]
+    minimum_cost_micros = estimate_model_request_cost(
+        effective_model_key,
+        provider,
+        request,
+    )
     estimated_usage = UsageStats(
         input_tokens=estimated_input_tokens,
         output_tokens=request.max_output_tokens or 1,
-    ).estimate_cost(budget_model_key or model_key)
-    if estimated_usage.total_cost is None:
-        raise ModelBudgetExceededError("GraphRun model price unavailable")
-    minimum_cost_micros = max(1, math.ceil(estimated_usage.total_cost * 1_000_000))
+        cost_micros=minimum_cost_micros,
+    )
     with _GRAPH_BUDGET_RESERVATION_LOCK:
         snapshot = censor.recorder.control_snapshot()
         state = _GRAPH_BUDGET_RESERVATIONS.get(censor.recorder)
@@ -606,6 +673,67 @@ def _normalized_usage(usage: UsageStats | None) -> tuple[int, int, int, int]:
     )
 
 
+def _usage_cost_micros(usage: UsageStats | None, model_key: str) -> int | None:
+    """Resolve provider usage to canonical integer microdollars when possible."""
+    if usage is None:
+        return None
+    if usage.cost_micros is not None:
+        return usage.cost_micros
+    if usage.total_cost is not None:
+        return max(0, math.ceil(usage.total_cost * 1_000_000))
+    if usage.input_tokens is None and usage.output_tokens is None:
+        return None
+    from .pricing import calculate_model_cost
+
+    estimate = calculate_model_cost(
+        model_key,
+        usage.input_tokens or 0,
+        usage.output_tokens or 0,
+        phase="settlement",
+        provider_details=usage.provider_details,
+    )
+    return max(0, math.ceil(estimate.total_cost * 1_000_000)) if estimate is not None else None
+
+
+async def _reserve_budget_attempt(
+    model: RouterModel,
+    request: ModelRequest,
+) -> tuple[BudgetReservation | None, Token[BudgetReservation | None] | None]:
+    """Reserve estimated spend unless a pool already reserved this attempt."""
+    current = get_active_budget_reservation()
+    if current is not None:
+        return current, None
+    if get_active_budget_manager() is None:
+        return None, None
+    return await _reserve_budget_cost(model.estimate_cost(request))
+
+
+async def _reserve_budget_cost(
+    estimated_cost_micros: int,
+) -> tuple[BudgetReservation | None, Token[BudgetReservation | None] | None]:
+    """Reserve an already-preflighted cost unless a pool holds this attempt."""
+    current = get_active_budget_reservation()
+    if current is not None:
+        return current, None
+    manager = get_active_budget_manager()
+    if manager is None:
+        return None, None
+    reservation = await manager.reserve(estimated_cost_micros)
+    token = set_active_budget_reservation(reservation)
+    return reservation, token
+
+
+async def _settle_budget_attempt(
+    reservation: BudgetReservation | None,
+    usage: UsageStats | None,
+    model_key: str,
+) -> None:
+    """Reconcile actual provider cost or retain the full estimate when unknown."""
+    if reservation is not None and not reservation.is_settled:
+        cost_micros = _usage_cost_micros(usage, model_key)
+        await asyncio.shield(reservation.settle(cost_micros))
+
+
 def _failure_code(error: BaseException) -> str:
     """Map a provider failure to a bounded classification without its message."""
     if isinstance(error, (asyncio.CancelledError, GeneratorExit)):
@@ -907,9 +1035,21 @@ class ModelInvocationGateway:
         )
         await self._notify_started(observer, resolved_attempt, request)
         reservation: _GraphBudgetReservation | None = None
+        budget_reservation: BudgetReservation | None = None
+        budget_token: Token[BudgetReservation | None] | None = None
+        provider_succeeded = False
         try:
             reservation = _preflight_graph_budget(request, resolved_attempt.model_key)
+            budget_reservation, budget_token = await _reserve_budget_attempt(model, request)
+            reservation.mark_provider_started()
+            if budget_reservation is not None:
+                budget_reservation.mark_provider_started()
             response = await model.generate(request, retry_policy=retry_policy)
+            await _settle_budget_attempt(
+                budget_reservation,
+                response.usage,
+                model.budget_model_key,
+            )
             telemetry = self._success_record(
                 resolved_attempt,
                 provider_info=_provider_info(model),
@@ -926,14 +1066,27 @@ class ModelInvocationGateway:
                 )
                 await self._notify_failed(observer, failure)
             finally:
+                if budget_reservation is not None and not budget_reservation.is_settled:
+                    await _settle_budget_attempt(
+                        budget_reservation,
+                        None,
+                        model.budget_model_key,
+                    )
                 if reservation is not None:
-                    reservation.release()
+                    reservation.release(retain_spend=reservation.provider_started)
+                if budget_token is not None:
+                    reset_active_budget_reservation(budget_token)
             raise
         try:
             await self._notify_succeeded(observer, telemetry, response)
+            provider_succeeded = True
             return ModelInvocationResult(response=response, telemetry=telemetry)
         finally:
-            reservation.release()
+            reservation.release(
+                retain_spend=reservation.provider_started and not provider_succeeded,
+            )
+            if budget_token is not None:
+                reset_active_budget_reservation(budget_token)
 
     async def generate_with_retry(
         self,
@@ -1060,15 +1213,30 @@ class ModelInvocationGateway:
         single_attempt_policy = retry_policy.model_copy(update={"max_attempts": 1})
         await self._notify_started(observer, attempt, budget_request)
         reservation: _GraphBudgetReservation | None = None
+        budget_reservation: BudgetReservation | None = None
+        budget_token: Token[BudgetReservation | None] | None = None
+        provider_succeeded = False
         try:
             reservation = _preflight_graph_budget(
                 budget_request,
                 attempt.model_key,
                 budget_model_key=classifier.budget_model_key,
             )
+            budget_reservation, budget_token = await _reserve_budget_attempt(
+                classifier,
+                budget_request,
+            )
+            reservation.mark_provider_started()
+            if budget_reservation is not None:
+                budget_reservation.mark_provider_started()
             classifier_response = await classifier.classify_with_usage(
                 request,
                 retry_policy=single_attempt_policy,
+            )
+            await _settle_budget_attempt(
+                budget_reservation,
+                classifier_response.usage,
+                classifier.budget_model_key,
             )
             usage = classifier_response.usage or reservation.estimated_usage
             provider_info = _provider_info(classifier)
@@ -1093,14 +1261,27 @@ class ModelInvocationGateway:
                 )
                 await self._notify_failed(observer, failure)
             finally:
+                if budget_reservation is not None and not budget_reservation.is_settled:
+                    await _settle_budget_attempt(
+                        budget_reservation,
+                        None,
+                        classifier.budget_model_key,
+                    )
                 if reservation is not None:
-                    reservation.release()
+                    reservation.release(retain_spend=reservation.provider_started)
+                if budget_token is not None:
+                    reset_active_budget_reservation(budget_token)
             raise
         try:
             await self._notify_succeeded(observer, telemetry, response)
+            provider_succeeded = True
             return validate_classifier_result(request, classifier_response.result)
         finally:
-            reservation.release()
+            reservation.release(
+                retain_spend=reservation.provider_started and not provider_succeeded,
+            )
+            if budget_token is not None:
+                reset_active_budget_reservation(budget_token)
 
     async def _classify_with_retry(
         self,
@@ -1144,6 +1325,7 @@ class ModelInvocationGateway:
         *,
         context: ModelInvocationContext | None = None,
         retry_policy: RetryPolicy | None = None,
+        provider_config: Mapping[str, WireValue] | None = None,
     ) -> ClassificationResult:
         """Dispatch a typed classification request by declared model capability.
 
@@ -1217,7 +1399,10 @@ class ModelInvocationGateway:
             try:
                 invocation = await self.generate(
                     model,
-                    StructuredOutputLLMClassifier.build_model_request(request),
+                    StructuredOutputLLMClassifier.build_model_request(
+                        request,
+                        provider_config=provider_config,
+                    ),
                     context=context,
                     retry_policy=retry_policy,
                 )
@@ -1262,10 +1447,17 @@ class ModelInvocationGateway:
         response_text = ""
         provider_iterator: AsyncIterator[ModelStreamEvent] | None = None
         reservation: _GraphBudgetReservation | None = None
+        budget_reservation: BudgetReservation | None = None
+        budget_token: Token[BudgetReservation | None] | None = None
+        provider_succeeded = False
         failure_notified = False
         try:
             try:
                 reservation = _preflight_graph_budget(request, resolved_attempt.model_key)
+                budget_reservation, budget_token = await _reserve_budget_attempt(model, request)
+                reservation.mark_provider_started()
+                if budget_reservation is not None:
+                    budget_reservation.mark_provider_started()
                 provider_iterator = model.stream(request)
                 async for event in provider_iterator:
                     if isinstance(event, TextDeltaEvent):
@@ -1315,9 +1507,20 @@ class ModelInvocationGateway:
                     raw_provider=_provider_info(model),
                 ),
             )
+            provider_succeeded = True
         finally:
+            if budget_reservation is not None and not budget_reservation.is_settled:
+                await _settle_budget_attempt(
+                    budget_reservation,
+                    usage if provider_succeeded else None,
+                    model.budget_model_key,
+                )
             if reservation is not None:
-                reservation.release()
+                reservation.release(
+                    retain_spend=reservation.provider_started and not provider_succeeded,
+                )
+            if budget_token is not None:
+                reset_active_budget_reservation(budget_token)
 
     async def stream(
         self,
@@ -1413,10 +1616,32 @@ class ModelInvocationGateway:
             captured_request,
         )
         reservation: _GraphBudgetReservation | None = None
+        budget_reservation: BudgetReservation | None = None
+        budget_token: Token[BudgetReservation | None] | None = None
+        provider_succeeded = False
         try:
             try:
                 reservation = _preflight_graph_budget(captured_request, attempt.model_key)
+                if (
+                    get_active_budget_manager() is not None
+                    and get_active_budget_reservation() is None
+                ):
+                    estimate = estimate_model_request_cost(
+                        attempt.model_key,
+                        adapter.provider_info.provider,
+                        captured_request,
+                    )
+                    budget_reservation, budget_token = await _reserve_budget_cost(estimate)
+                reservation.mark_provider_started()
+                if budget_reservation is not None:
+                    budget_reservation.mark_provider_started()
                 response = await adapter.invoke_model_response(guidance=guidance)
+                provider_succeeded = True
+                await _settle_budget_attempt(
+                    budget_reservation,
+                    response.usage,
+                    attempt.model_key,
+                )
                 telemetry = self._success_record(
                     attempt,
                     provider_info=adapter.provider_info,
@@ -1424,6 +1649,14 @@ class ModelInvocationGateway:
                     usage=response.usage,
                 )
             except BaseException as error:
+                if budget_reservation is not None and not budget_reservation.is_settled:
+                    await _settle_budget_attempt(
+                        budget_reservation,
+                        None,
+                        attempt.model_key,
+                    )
+                if reservation is not None:
+                    reservation.release(retain_spend=reservation.provider_started)
                 failure = self._failure_record(
                     attempt,
                     provider_info=adapter.provider_info,
@@ -1436,7 +1669,17 @@ class ModelInvocationGateway:
             return ModelInvocationResult(response=response, telemetry=telemetry)
         finally:
             if reservation is not None:
-                reservation.release()
+                reservation.release(
+                    retain_spend=reservation.provider_started and not provider_succeeded,
+                )
+            if budget_reservation is not None and not budget_reservation.is_settled:
+                await _settle_budget_attempt(
+                    budget_reservation,
+                    None,
+                    attempt.model_key,
+                )
+            if budget_token is not None:
+                reset_active_budget_reservation(budget_token)
 
 
 __all__ = [
@@ -1453,4 +1696,5 @@ __all__ = [
     "RunRecorderModelInvocationObserver",
     "SafeModelTelemetryRecord",
     "ToolBoundModelAdapter",
+    "graph_run_budget_manager_for_classification",
 ]

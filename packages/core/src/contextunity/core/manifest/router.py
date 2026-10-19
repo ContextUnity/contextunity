@@ -699,6 +699,15 @@ class RouterGraphConfig(RouterManifestModel):
     verdict: RouterVerdictConfig | None = None
 
 
+class BudgetConfig(RouterStrictModel):
+    """Set a cumulative USD spending ceiling in integer microdollars."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    max_cost_micros: int = Field(ge=0)
+    currency: Literal["USD"]
+
+
 class RouterConductorConfig(RouterManifestModel):
     """``router.config.conductor`` — cost-aware model selection (Phase 3 M05).
 
@@ -711,6 +720,7 @@ class RouterConductorConfig(RouterManifestModel):
     cost_aware_enabled: bool = False
     quality_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
     max_cost_usd: float | None = Field(default=None, gt=0)
+    budget: BudgetConfig | None = None
     default_safe_model: str | None = None
     input_tokens_estimate: int = Field(default=500, ge=1)
     output_tokens_estimate: int = Field(default=200, ge=1)
@@ -823,6 +833,7 @@ class ModelPoolConfig(RouterManifestModel):
         min_length=1,
         description="Ordered list of model candidates",
     )
+    budget: BudgetConfig | None = None
 
 
 class RouterConfigSection(RouterManifestModel):

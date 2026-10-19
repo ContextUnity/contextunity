@@ -532,15 +532,21 @@ observability:
 
 ## 8. Cost Budget Hierarchy & Standalone Model Semantics
 
-ContextUnity enforces strict budget accountability to prevent runaway LLM costs. Manifest configurations declare budget limits across the C0–C3 hierarchy:
+ContextUnity enforces model cost limits at the invocation boundary and reconciles provider spend within each ExecuteTool call or GraphRun. Every budget uses the typed USD microdollar block `budget: {max_cost_micros: <integer>, currency: USD}`. Deployment C0 uses `CU_ROUTER_VERDICT_MAX_COST_MICROS`, which defaults to `100000000`.
 
 ### 8.1 Three-Level Budget Hierarchy
 
 | Level | Source | Manifest / Code Mapping | Behavior |
 | :--- | :--- | :--- | :--- |
-| **Level 1: Local Override (C3)** | Invocation Request | `tool.config.max_cost_micros` or caller `request.budget_micros` | Tightest limit. If specified by caller or tool config, caps execution cost for this specific invocation. |
-| **Level 2: Pool & Project Ceiling (C1/C2)** | Project Manifest | `router.config.model_pools.<pool>.budget` or `router.config.conductor.budget` | Project-wide or pool-wide cost ceiling. Constrains cumulative or per-call pool expenditure. |
-| **Level 3: Model Pricing Preflight (C0/BaseModel)** | Provider Price Table | `BaseModel.estimate_cost(request)` | Model pricing engine. Uses exact prompt and output token rates to compute expected cost *before* issuing network requests. Fails closed with `ModelBudgetExceededError` if expected cost exceeds Level 1 or Level 2 ceilings. |
+| **Level 1: Invocation ceiling (C3)** | Tool declaration and caller config | `tool.config.max_cost_micros` and `ExecuteTool.config.max_cost_micros` | The lower supplied integer ceiling applies to the invocation. |
+| **Level 2: Project and pool ceilings (C1/C2)** | Project manifest | `router.config.conductor.budget` and `router.config.model_pools.<pool>.budget` | Each supplied typed budget narrows the execution ceiling. The pool inherits the project ceiling and can narrow it further. |
+| **Level 3: Deployment ceiling (C0)** | Router deployment config | `CU_ROUTER_VERDICT_MAX_COST_MICROS` | The deployment ceiling narrows every budgeted execution. |
+
+The effective ceiling is the minimum of the supplied invocation, project, pool, and deployment limits. `BaseModel.estimate_cost(request)` performs cold-cache preflight from the canonical price catalog before provider I/O. Billed remote LLM entries require a verified provider API `max_output_tokens` bound with source URL and check date. A request or provider-config output cap narrows the estimate only when the current adapter forwards that cap. Unknown prices, unsupported modalities, invalid limits, and missing bounds raise `ModelBudgetExceededError` before provider I/O. Local zero-cost models remain eligible without a fictitious API output cap. Provider adapters currently use the standard service tier; an unforwarded raw `service_tier` value does not change the estimate.
+
+Classification pool candidates use the existing provider `settings` mapping for generation controls such as `max_output_tokens`, `max_tokens`, and `max_completion_tokens`. Provider aliases follow the adapter's normal precedence, and the same settings are used to build the preflight and provider request. When these settings omit an output limit, preflight prices against the catalog's provider API maximum and the adapter retains its existing default behavior.
+
+Reservations are atomic and scoped to the active ExecuteTool call or GraphRun. A successful provider response reconciles its actual usage. A failed or cancelled attempt with unknown spend retains its full estimate. Fallback reserves each retry as it starts; parallel strategies reserve the sum of all candidate retry estimates before starting any candidate. `first_win` also reserves the concurrent sum, then cancels and drains losing tasks. This keeps cancellation and retry costs within the same ceiling.
 
 ### 8.2 Standalone Model Semantics (Virtual Pools)
 
@@ -553,12 +559,13 @@ router:
       model: openai/gpt-5.6-luna:OPENAI_API_KEY
 ```
 
-1. **Virtual Pool Compilation**: The compiler treats `model` as an implicit, single-candidate virtual pool:
+1. **Virtual Pool Resolution**: Router treats `model` as an implicit, single-candidate virtual pool:
    - Pool name: `__virtual__/<tool_id>`
-   - Strategy: `direct` (single candidate, no fallback)
+   - Strategy: `fallback` (one candidate)
    - Candidates: `[openai/gpt-5.6-luna]` with resolved credential `OPENAI_API_KEY`.
-2. **Budget Inheritance**: The virtual pool inherits the Level 2 project ceiling (`router.config.conductor.budget` or global deployment default).
-3. **Consistency**: All invocations proceed through the unified `ModelPoolExecutor`, eliminating divergent execution paths between single-model and multi-model tools.
+2. **Budget Inheritance**: The virtual pool inherits `router.config.conductor.budget` and the deployment C0 ceiling. It has no separate budget block; the tool declaration and caller limits narrow the inherited ceiling at L1.
+3. **Invocation ceiling**: The tool declaration and caller config limits combine by minimum with the inherited pool and project ceilings.
+4. **Execution lifetime**: Reservations and settled cost accumulate across attempts within the ExecuteTool call or GraphRun. A new execution receives a new ledger.
 
 ---
 

@@ -32,17 +32,33 @@ from contextunity.router.cortex.compiler.platform_tools.helpers.registration imp
 from contextunity.router.cortex.compiler.state_routing import read_state_input
 from contextunity.router.cortex.config_resolution import active_graph_entry
 from contextunity.router.modules.models import model_registry
-from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+from contextunity.router.modules.models.base import BaseLLM
+from contextunity.router.modules.models.budget import (
+    BudgetManager,
+    budget_limit_from_config,
+    get_active_budget_manager,
+    minimum_budget_limit,
+    reset_active_budget_manager,
+    set_active_budget_manager,
+    validate_max_cost_micros,
+)
+from contextunity.router.modules.models.invocation_gateway import (
+    ModelInvocationContext,
+    graph_run_budget_manager_for_classification,
+)
 from contextunity.router.modules.models.pool_executor import (
     ModelPoolCandidate,
     ModelPoolExecutor,
 )
 from contextunity.router.modules.models.types import (
     ModelBudgetExceededError,
+    ModelCapability,
     ModelCapabilityError,
     ModelError,
     ModelExhaustedError,
     ModelPoolStrategy,
+    ModelRequest,
+    TextPart,
 )
 
 if TYPE_CHECKING:
@@ -55,7 +71,7 @@ class _ClassificationPoolEntry:
 
     name: str
     secret_ref: str | None
-    settings: dict[str, object]
+    settings: JsonDict
 
 
 class ClassifyConfig(BaseModel, frozen=True):
@@ -67,6 +83,7 @@ class ClassifyConfig(BaseModel, frozen=True):
     model: str | None = None
     model_secret_ref: str | None = None
     pool: str | None = Field(default=None, min_length=1, max_length=128)
+    max_cost_micros: int | None = Field(default=None, ge=0, strict=True)
     input_key: str = Field(default="classification_request", pattern=r"^[a-z][a-z0-9_]{0,63}$")
     output_key: str = Field(default="classification_result", pattern=r"^[a-z][a-z0-9_]{0,63}$")
     max_choice_criteria: int | None = Field(default=None, ge=1)
@@ -113,6 +130,58 @@ def _result(
     )
 
 
+def _classification_budget_scopes(
+    router_manifest: JsonDict,
+    tool_declaration: JsonDict | None,
+    tool_settings: JsonDict,
+    *,
+    pool_id: str | None,
+    caller_limit: int | None,
+    deployment_limit: int,
+) -> tuple[int | None, int | None, int | None]:
+    """Resolve run, pool, and invocation ceilings without mixing their lifetimes."""
+    router_config = router_manifest.get("config")
+    config = router_config if is_json_dict(router_config) else {}
+    conductor = config.get("conductor")
+    conductor_config = conductor if is_json_dict(conductor) else {}
+    project_budget = conductor_config.get("budget")
+
+    pool_budget: object = None
+    model_pools = config.get("model_pools")
+    if pool_id is not None and is_json_dict(model_pools):
+        pool = model_pools.get(pool_id)
+        if is_json_dict(pool):
+            pool_budget = pool.get("budget")
+
+    declaration_value = (
+        tool_declaration.get("max_cost_micros") if tool_declaration is not None else None
+    )
+    if declaration_value is None:
+        declaration_value = tool_settings.get("max_cost_micros")
+
+    try:
+        declaration_limit = (
+            validate_max_cost_micros(
+                declaration_value,
+                field_name="classification tool declaration max_cost_micros",
+            )
+            if declaration_value is not None
+            else None
+        )
+        run_limit = minimum_budget_limit(
+            deployment_limit,
+            budget_limit_from_config(project_budget, field_name="router conductor budget"),
+        )
+        pool_limit = budget_limit_from_config(pool_budget, field_name="model pool budget")
+        invocation_limit = minimum_budget_limit(
+            declaration_limit,
+            caller_limit,
+        )
+        return run_limit, pool_limit, invocation_limit
+    except ValueError as exc:
+        raise ConfigurationError(str(exc)) from exc
+
+
 async def _execute_classify(
     state: PlatformState,
     config: ClassifyConfig,
@@ -143,6 +212,7 @@ async def _execute_classify(
                 max_choice_criteria=config.max_choice_criteria,
                 pool_override=config.pool,
                 node_instructions=config.instructions,
+                max_cost_micros=config.max_cost_micros,
             )
         except ModelBudgetExceededError:
             raise
@@ -176,12 +246,17 @@ async def _invoke_classification(
     max_choice_criteria: int | None = None,
     pool_override: str | None = None,
     node_instructions: str | None = None,
+    max_cost_micros: int | None = None,
 ) -> ClassificationResult:
     """Resolve a tool pool and invoke each candidate through Router policy."""
     tenant_id, _token = resolve_tenant_and_token(state, binding="classify")
     router_config = get_core_config()
     router_manifest = _router_manifest_from_state(state)
-    tool_declaration = _resolve_classify_tool_declaration(router_manifest, pool_override)
+    tool_declaration = _resolve_classify_tool_declaration(
+        router_manifest,
+        pool_override,
+        active_tool_id=_tool_id_from_state(state),
+    )
     declared_pool = _optional_nonblank_string(
         tool_declaration.get("pool") if tool_declaration is not None else None,
         field_name="classify tool pool",
@@ -194,6 +269,19 @@ async def _invoke_classification(
         field_name="classify tool instructions",
     )
     tool_settings = _tool_settings(tool_declaration)
+    run_budget_limit, pool_budget_limit, invocation_budget_limit = _classification_budget_scopes(
+        router_manifest,
+        tool_declaration,
+        tool_settings,
+        pool_id=pool_id,
+        caller_limit=max_cost_micros,
+        deployment_limit=router_config.verdict.max_cost_micros,
+    )
+    manager_limit = minimum_budget_limit(
+        run_budget_limit,
+        pool_budget_limit,
+        invocation_budget_limit,
+    )
     tool_capacity = _optional_positive_integer(
         tool_settings.get("max_choice_criteria"),
         field_name="classify max_choice_criteria",
@@ -240,7 +328,7 @@ async def _invoke_classification(
 
     # Validate every candidate and prompt before constructing a provider or issuing I/O.
     prepared: list[
-        tuple[str, str | None, dict[str, object], ClassificationRequest, int | None]
+        tuple[str, str | None, JsonDict, ClassificationRequest, int | None, JsonDict]
     ] = []
     request_instructions = (
         request.instructions
@@ -265,6 +353,7 @@ async def _invoke_classification(
             settings.get("max_choice_criteria"),
             field_name=f"classification model {model_key} max_choice_criteria",
         )
+        provider_config = _classification_provider_config(settings, model_key=model_key)
         capacity = candidate_capacity or tool_capacity or max_choice_criteria
         if capacity is not None and model_key != "subq/classifier":
             raise ConfigurationError(
@@ -277,11 +366,14 @@ async def _invoke_classification(
             candidate_request = ClassificationRequest.model_validate(request_data)
         except ValidationError as exc:
             raise ConfigurationError("Classification instructions failed validation") from exc
-        prepared.append((model_key, entry.secret_ref, settings, candidate_request, capacity))
+        prepared.append(
+            (model_key, entry.secret_ref, settings, candidate_request, capacity, provider_config)
+        )
 
     candidates: list[ModelPoolCandidate] = []
     candidate_requests: dict[str, ClassificationRequest] = {}
-    for model_key, secret_ref, settings, candidate_request, capacity in prepared:
+    candidate_provider_configs: dict[str, JsonDict] = {}
+    for model_key, secret_ref, settings, candidate_request, capacity, provider_config in prepared:
         provider_options: dict[str, object] = {"tenant_id": tenant_id}
         if secret_ref is not None:
             provider_options["shield_key_name"] = secret_ref
@@ -303,6 +395,7 @@ async def _invoke_classification(
         )
         candidates.append(candidate)
         candidate_requests[model_key] = candidate_request
+        candidate_provider_configs[model_key] = provider_config
 
     from contextunity.router.modules.models.runtime_gateway import (
         create_runtime_model_invocation_gateway,
@@ -311,6 +404,39 @@ async def _invoke_classification(
     gateway = create_runtime_model_invocation_gateway()
     executor = ModelPoolExecutor()
     fatal_failures: list[ModelBudgetExceededError | ModelCapabilityError] = []
+    active_budget_manager = get_active_budget_manager()
+    budget_token = None
+    if active_budget_manager is None:
+        active_budget_manager = graph_run_budget_manager_for_classification(
+            run_limit_micros=run_budget_limit,
+            pool_id=pool_id,
+            pool_limit_micros=pool_budget_limit,
+            invocation_limit_micros=invocation_budget_limit,
+        )
+        if active_budget_manager is None:
+            active_budget_manager = BudgetManager(manager_limit)
+        budget_token = set_active_budget_manager(active_budget_manager)
+
+    def estimate_candidate_cost(candidate: ModelPoolCandidate) -> int:
+        """Price the provider-bound classification request before scheduling."""
+        candidate_request = candidate_requests[candidate.candidate_id]
+        if (
+            isinstance(candidate.model, BaseLLM)
+            and ModelCapability.STRUCTURED_OUTPUT in candidate.model.model_capabilities
+        ):
+            from contextunity.router.modules.models.classifier.fallback import (
+                StructuredOutputLLMClassifier,
+            )
+
+            budget_request = StructuredOutputLLMClassifier.build_model_request(
+                candidate_request,
+                provider_config=candidate_provider_configs[candidate.candidate_id],
+            )
+        else:
+            budget_request = ModelRequest(
+                parts=[TextPart(text=candidate_request.model_dump_json())],
+            )
+        return candidate.model.estimate_cost(budget_request)
 
     async def invoke_candidate(candidate: ModelPoolCandidate) -> ClassificationResult:
         """Invoke one candidate with its isolated prompt and provider settings."""
@@ -321,6 +447,7 @@ async def _invoke_classification(
                 (candidate.model,),
                 context=ModelInvocationContext.platform_classify(),
                 retry_policy=RetryPolicy(max_attempts=1),
+                provider_config=candidate_provider_configs[candidate.candidate_id],
             )
         except ModelExhaustedError as exc:
             cause = exc.__cause__
@@ -335,16 +462,22 @@ async def _invoke_classification(
             raise
 
     try:
-        result = await executor.execute(
-            candidates,
-            strategy=strategy,
-            retry_policy=RetryPolicy(max_attempts=1),
-            operation=invoke_candidate,
-        )
-    except ModelExhaustedError:
-        if fatal_failures:
-            raise fatal_failures[0]
-        raise
+        try:
+            result = await executor.execute(
+                candidates,
+                strategy=strategy,
+                retry_policy=RetryPolicy(max_attempts=1),
+                operation=invoke_candidate,
+                budget_manager=active_budget_manager,
+                estimate_cost=estimate_candidate_cost,
+            )
+        except ModelExhaustedError:
+            if fatal_failures:
+                raise fatal_failures[0]
+            raise
+    finally:
+        if budget_token is not None:
+            reset_active_budget_manager(budget_token)
     if not isinstance(result, ClassificationResult):
         raise ConfigurationError("Classification pool did not return one typed result")
     return result
@@ -366,6 +499,22 @@ def _router_manifest_from_state(state: PlatformState) -> JsonDict:
             raise ConfigurationError("Router manifest config must be a JSON object")
         return router_manifest
 
+    config: JsonDict = {}
+    policy = project_config.get("policy")
+    if is_json_dict(policy):
+        model_pools = policy.get("model_pools")
+        if is_json_dict(model_pools):
+            config["model_pools"] = model_pools
+    conductor = project_config.get("conductor")
+    if is_json_dict(conductor):
+        config["conductor"] = conductor
+    manifest: JsonDict = {"config": config}
+    standalone_tools = project_config.get("standalone_tools")
+    if is_json_dict(standalone_tools):
+        manifest["tools"] = standalone_tools
+    if config or "tools" in manifest:
+        return manifest
+
     graph_entry = active_graph_entry(state)
     if graph_entry is None:
         return {}
@@ -380,25 +529,42 @@ def _router_manifest_from_state(state: PlatformState) -> JsonDict:
             raise ConfigurationError("Router graph config must be a JSON object")
         return graph_router
 
-    manifest: JsonDict = {"config": graph_config}
+    graph_manifest: JsonDict = {"config": graph_config}
     tool_declarations = graph_config.get("tools")
     if is_json_dict(tool_declarations):
-        manifest["tools"] = tool_declarations
-    return manifest
+        graph_manifest["tools"] = tool_declarations
+    return graph_manifest
+
+
+def _tool_id_from_state(state: PlatformState) -> str | None:
+    """Return the system-selected standalone tool identity from execution metadata."""
+    metadata = state.get("metadata")
+    if not is_object_dict(metadata):
+        return None
+    tool_id = metadata.get("tool_id")
+    if tool_id is None:
+        return None
+    if not isinstance(tool_id, str) or not tool_id.strip():
+        raise ConfigurationError("Router execution tool id must be a nonblank string")
+    return tool_id
 
 
 def _resolve_classify_tool_declaration(
     router_manifest: JsonDict,
     pool_override: str | None,
+    *,
+    active_tool_id: str | None,
 ) -> JsonDict | None:
-    """Select the unique platform:classify declaration bound to the requested pool."""
+    """Select the active platform:classify declaration and requested pool."""
     tools = router_manifest.get("tools")
     if tools is None:
         return None
     if not is_json_dict(tools):
         raise ConfigurationError("Router tool declarations must be a JSON object")
     matches: list[tuple[str, JsonDict]] = []
-    for tool_id, declaration in tools.items():
+    for declared_tool_id, declaration in tools.items():
+        if active_tool_id is not None and declared_tool_id != active_tool_id:
+            continue
         if not is_json_dict(declaration):
             continue
         if declaration.get("tool") != "platform:classify":
@@ -406,7 +572,7 @@ def _resolve_classify_tool_declaration(
         declared_tool_pool = declaration.get("pool")
         if pool_override is not None and declared_tool_pool != pool_override:
             continue
-        matches.append((tool_id, declaration))
+        matches.append((declared_tool_id, declaration))
     if len(matches) == 1:
         return matches[0][1]
     if len(matches) > 1:
@@ -488,7 +654,7 @@ def _resolve_pool_entries(
         secret_refs.append(secret_ref is not None)
         settings = raw_model.get("settings")
         if settings is None:
-            settings_dict: dict[str, object] = {}
+            settings_dict: JsonDict = {}
         elif is_json_dict(settings):
             settings_dict = dict(settings)
         else:
@@ -511,6 +677,26 @@ def _resolve_pool_entries(
             raise ConfigurationError("Classification model override is outside the declared pool")
         entries = [entry for entry in entries if entry.name == selected_model]
     return entries, strategy
+
+
+def _classification_provider_config(settings: JsonDict, *, model_key: str) -> JsonDict:
+    """Validate and retain provider settings for one classification candidate."""
+    provider_config: JsonDict = {
+        key: value
+        for key, value in settings.items()
+        if key not in {"prompt", "max_choice_criteria"}
+    }
+    for field_name in ("max_output_tokens", "max_tokens", "max_completion_tokens"):
+        if field_name not in provider_config:
+            continue
+        value = provider_config[field_name]
+        output_limit = _optional_positive_integer(
+            value,
+            field_name=f"classification model {model_key} {field_name}",
+        )
+        if output_limit is not None:
+            provider_config[field_name] = output_limit
+    return provider_config
 
 
 def _required_nonblank_string(value: object, *, field_name: str) -> str:

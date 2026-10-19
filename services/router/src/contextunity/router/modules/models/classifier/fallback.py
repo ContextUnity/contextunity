@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import ClassVar, override
 
 from contextunity.core.sdk.types import ClassificationRequest, ClassificationResult
+from contextunity.core.types import WireValue
 from pydantic import ValidationError
 
 from ..base import BaseClassifier, BaseLLM
@@ -63,7 +65,11 @@ class StructuredOutputLLMClassifier(BaseClassifier):
         return self._model
 
     @staticmethod
-    def build_model_request(request: ClassificationRequest) -> ModelRequest:
+    def build_model_request(
+        request: ClassificationRequest,
+        *,
+        provider_config: Mapping[str, WireValue] | None = None,
+    ) -> ModelRequest:
         """Encode the canonical request for a JSON-object LLM response."""
         system_instructions = _OUTPUT_INSTRUCTIONS
         if request.instructions is not None:
@@ -72,7 +78,7 @@ class StructuredOutputLLMClassifier(BaseClassifier):
             system=system_instructions,
             parts=[TextPart(text=request.model_dump_json(exclude={"instructions"}))],
             response_format="json_object",
-            max_output_tokens=256,
+            provider_config=dict(provider_config) if provider_config is not None else {},
         )
 
     @staticmethod

@@ -15,6 +15,7 @@ from contextunity.core.project_binding import ProjectBound
 from contextunity.core.types import is_json_dict
 from grpc.aio import ServicerContext
 
+from contextunity.router.core.config import get_core_config
 from contextunity.router.core.context import (
     init_provenance_accumulator,
     reset_current_access_token,
@@ -23,6 +24,14 @@ from contextunity.router.core.context import (
 )
 from contextunity.router.cortex.compiler.node_executors.platform import get_platform_registry
 from contextunity.router.cortex.types import require_graph_state
+from contextunity.router.modules.models.budget import (
+    BudgetManager,
+    budget_limit_from_config,
+    minimum_budget_limit,
+    reset_active_budget_manager,
+    set_active_budget_manager,
+    validate_max_cost_micros,
+)
 from contextunity.router.service.decorators import grpc_error_handler
 from contextunity.router.service.helpers import make_response, parse_unit
 from contextunity.router.service.payloads import ExecuteToolPayload
@@ -150,6 +159,7 @@ class ToolExecutionMixin:
                             "model",
                             "model_secret_ref",
                             "instructions",
+                            "max_cost_micros",
                             "settings",
                         )
                     }
@@ -158,6 +168,7 @@ class ToolExecutionMixin:
                     "model_secret_ref",
                     "instructions",
                     "max_choice_criteria",
+                    "max_cost_micros",
                 ):
                     if (
                         top_level_key in tool_declaration
@@ -215,6 +226,20 @@ class ToolExecutionMixin:
 
         # Merge configs: manifest_tool_config < caller_config
         merged_config: dict[str, object] = {**manifest_tool_config, **caller_config}
+        try:
+            declaration_limit = _optional_cost_limit(
+                manifest_tool_config.get("max_cost_micros"),
+                field_name="standalone tool declaration max_cost_micros",
+            )
+            caller_limit = _optional_cost_limit(
+                caller_config.get("max_cost_micros"),
+                field_name="caller max_cost_micros",
+            )
+            invocation_limit = minimum_budget_limit(declaration_limit, caller_limit)
+        except ValueError as exc:
+            raise ConfigurationError(message=str(exc)) from exc
+        if invocation_limit is not None:
+            merged_config["max_cost_micros"] = invocation_limit
 
         decl_model = tool_declaration.get("model")
         decl_pool = tool_declaration.get("pool")
@@ -227,6 +252,7 @@ class ToolExecutionMixin:
             or {}
         )
         model_pools: Mapping[str, object] = model_pools_raw if is_json_dict(model_pools_raw) else {}
+        selected_pool_budget: object = None
 
         pool_candidate_prompts: dict[str, str] = {}
 
@@ -245,6 +271,7 @@ class ToolExecutionMixin:
                 raise ConfigurationError(
                     message=f"Model pool '{decl_pool}' must be a configuration object."
                 )
+            selected_pool_budget = pool_entry.get("budget")
             raw_candidates = pool_entry.get("models")
             if not isinstance(raw_candidates, (list, tuple)) or not raw_candidates:
                 raise ConfigurationError(
@@ -397,6 +424,7 @@ class ToolExecutionMixin:
         actual_input_key = getattr(tool_config, "input_key", input_key)
         raw_state: dict[str, object] = {
             **payload_data,
+            "metadata": {"project_config": project_config, "tool_id": params.tool_name},
             "dynamic": {actual_input_key: raw_input},
             "tenant_id": tenant_id,
             "__token__": execution_token,
@@ -409,6 +437,23 @@ class ToolExecutionMixin:
         accum_ref = None
         final_provenance: list[str] = []
         execution_scope = setup_execution_scope()
+        conductor = project_config.get("conductor")
+        if not is_json_dict(conductor):
+            router_manifest = project_config.get("router")
+            router_config = router_manifest.get("config") if is_json_dict(router_manifest) else None
+            conductor = router_config.get("conductor") if is_json_dict(router_config) else None
+        project_budget = conductor.get("budget") if is_json_dict(conductor) else None
+        try:
+            manager_limit = minimum_budget_limit(
+                get_core_config().verdict.max_cost_micros,
+                budget_limit_from_config(project_budget, field_name="router conductor budget"),
+                budget_limit_from_config(selected_pool_budget, field_name="model pool budget"),
+                invocation_limit,
+            )
+        except ValueError as exc:
+            reset_execution_scope(execution_scope)
+            raise ConfigurationError(message=str(exc)) from exc
+        budget_token = set_active_budget_manager(BudgetManager(manager_limit))
         try:
             token_ref = set_current_access_token(execution_token)
             accum_ref = init_provenance_accumulator()
@@ -436,6 +481,7 @@ class ToolExecutionMixin:
                     reset_provenance_accumulator(accum_ref)
                 except Exception as cleanup_error:
                     logger.warning("Failed to reset provenance context: %s", cleanup_error)
+            reset_active_budget_manager(budget_token)
             reset_execution_scope(execution_scope)
 
         wall_ms = int((time.monotonic() - t0) * 1000)
@@ -452,3 +498,10 @@ class ToolExecutionMixin:
             trace_id=str(unit.trace_id),
             security=unit.security,
         )
+
+
+def _optional_cost_limit(value: object, *, field_name: str) -> int | None:
+    """Validate an optional standalone declaration or caller cost ceiling."""
+    if value is None:
+        return None
+    return validate_max_cost_micros(value, field_name=field_name)

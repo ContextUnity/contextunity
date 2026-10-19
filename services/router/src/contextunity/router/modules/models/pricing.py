@@ -62,18 +62,43 @@ class ModelPriceEntry(BaseModel):
     released_on: date
     source_url: StrictStr = Field(min_length=8)
     pricing_url: StrictStr = Field(min_length=8)
+    max_output_tokens: int | None = Field(default=None, ge=1, strict=True)
+    max_output_tokens_source_url: StrictStr | None = Field(default=None, min_length=8)
+    max_output_tokens_verified_at: date | None = None
+    max_output_tokens_note: StrictStr | None = None
     cache_usage_schema_id: StrictStr | None = None
     cache_usage_key: StrictStr | None = None
     rates: tuple[ModelPriceRate, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_cache_contract(self) -> "ModelPriceEntry":
-        """Require a declared input-subset counter before applying cache prices."""
+        """Validate cache metadata and evidence for billed output-token bounds."""
         if (self.cache_usage_schema_id is None) != (self.cache_usage_key is None):
             raise ValueError("cache usage schema and key must be declared together")
         for url in (self.source_url, self.pricing_url):
             if not url.startswith("https://"):
                 raise ValueError("model source URLs must use HTTPS")
+        bound_evidence = (
+            self.max_output_tokens_source_url is not None,
+            self.max_output_tokens_verified_at is not None,
+        )
+        if self.max_output_tokens is None:
+            if any(bound_evidence) or self.max_output_tokens_note is not None:
+                raise ValueError("output token bound evidence requires a declared bound")
+        else:
+            source_url = self.max_output_tokens_source_url
+            verified_at = self.max_output_tokens_verified_at
+            if source_url is None or verified_at is None:
+                raise ValueError("output token bound requires a source URL and check date")
+            if not source_url.startswith("https://"):
+                raise ValueError("output token bound source URL must use HTTPS")
+        if (
+            self.model_type == "llm"
+            and self.provider != "local"
+            and any(rate.output_per_million > 0 for rate in self.rates)
+            and self.max_output_tokens is None
+        ):
+            raise ValueError("billed remote language models require a verified output token bound")
         if self.cache_usage_key is not None:
             schema = provider_usage_schema(self.provider)
             field = schema.field_map().get(self.cache_usage_key) if schema is not None else None

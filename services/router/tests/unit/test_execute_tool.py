@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from typing import Never, override
 
 import grpc
@@ -21,9 +21,10 @@ from contextunity.core.sdk.types import (
     ClassificationResult,
 )
 from contextunity.core.tokens import ProjectBound
-from contextunity.core.types import ContextUnitPayload
+from contextunity.core.types import ContextUnitPayload, WireValue
 from grpc.aio import Metadata
 
+from contextunity.router.modules.models.base import BaseModel
 from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
 from contextunity.router.service.dispatcher_service import DispatcherService
 from contextunity.router.service.execution_ports import default_dispatcher_execution_ports
@@ -166,6 +167,7 @@ async def test_execute_tool_with_candidates_calls_gateway(
     _set_auth(token)
 
     captured_request: ClassificationRequest | None = None
+    captured_provider_config: Mapping[str, WireValue] | None = None
 
     class MockGateway:
         async def classify(
@@ -174,9 +176,11 @@ async def test_execute_tool_with_candidates_calls_gateway(
             candidates: tuple[object, ...],
             context: ModelInvocationContext,
             retry_policy: RetryPolicy | None,
+            provider_config: Mapping[str, WireValue] | None = None,
         ) -> ClassificationResult:
-            nonlocal captured_request
+            nonlocal captured_provider_config, captured_request
             captured_request = request
+            captured_provider_config = provider_config
             return ClassificationResult(
                 status="selected",
                 selected_option_id="opt-1",
@@ -185,7 +189,7 @@ async def test_execute_tool_with_candidates_calls_gateway(
             )
 
     def _mock_candidates(*_args: object, **_kwargs: object) -> tuple[object, ...]:
-        return (object(),)
+        return (BaseModel(provider="local", model_name="test-candidate"),)
 
     monkeypatch.setattr(
         "contextunity.router.modules.models.runtime_gateway.create_runtime_model_invocation_gateway",
@@ -227,6 +231,7 @@ async def test_execute_tool_with_candidates_calls_gateway(
     # Assert captured request has manifest instructions
     assert captured_request is not None
     assert captured_request.instructions == "Default manifest instructions for classification."
+    assert captured_provider_config == {}
 
 
 @pytest.mark.asyncio
@@ -447,7 +452,7 @@ async def test_execute_tool_nested_config_preserves_model_keys(
     def _mock_candidates(key: str, **kwargs: object) -> tuple[object, ...]:
         captured_candidates["key"] = key
         captured_candidates.update(kwargs)
-        return (object(),)
+        return (BaseModel(provider="local", model_name="test-candidate"),)
 
     class MockGateway:
         async def classify(self, *args: object, **kwargs: object) -> ClassificationResult:
@@ -729,7 +734,7 @@ async def test_execute_tool_model_shorthand_and_settings_unpacking(
     def _mock_candidates(key: str, **kwargs: object) -> tuple[object, ...]:
         captured_candidates["key"] = key
         captured_candidates.update(kwargs)
-        return (object(),)
+        return (BaseModel(provider="local", model_name="test-candidate"),)
 
     class MockGateway:
         async def classify(self, *args: object, **kwargs: object) -> ClassificationResult:

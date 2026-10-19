@@ -33,6 +33,7 @@ from contextunity.router.cortex.router_censor import GraphRunControlPolicy
 from contextunity.router.cortex.router_censor_runtime import RouterCensorRuntime
 from contextunity.router.cortex.types import GraphState, NodeFunc, require_graph_state
 from contextunity.router.modules.models.base import BaseClassifier, BaseLLM
+from contextunity.router.modules.models.budget import BudgetManager
 from contextunity.router.modules.models.classifier import subq as subq_classifier_module
 from contextunity.router.modules.models.llm import jevai
 from contextunity.router.modules.models.llm import openai as openai_llm
@@ -42,9 +43,9 @@ from contextunity.router.modules.models.pool_executor import (
 )
 from contextunity.router.modules.models.types import (
     ModelBudgetExceededError,
-    ModelCapabilityError,
     ModelError,
     ModelPoolStrategy,
+    ModelRequest,
 )
 from contextunity.router.modules.observability.run_evidence import (
     CorrelationContext,
@@ -208,7 +209,11 @@ async def test_classify_rejects_missing_prompt_sources_before_provider_io(
         provider_http_calls.append(request)
         return httpx.Response(503, request=request)
 
-    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    _mock_system_one(
+        monkeypatch,
+        httpx.MockTransport(respond),
+        max_cost_micros=100_000_000,
+    )
     registry = PlatformToolRegistry()
     register_classify_tool(registry)
     config = registry.validate_config("classify", {})
@@ -578,6 +583,8 @@ async def test_platform_classify_uses_pool_candidate_prompt_through_pool_executo
         strategy: ModelPoolStrategy,
         retry_policy: RetryPolicy,
         operation: Callable[[ModelPoolCandidate], Awaitable[ClassificationResult]],
+        budget_manager: BudgetManager | None = None,
+        estimate_cost: Callable[[ModelPoolCandidate], int] | None = None,
     ) -> ClassificationResult | Mapping[str, ClassificationResult | Exception]:
         pool_executions.append(
             (
@@ -592,6 +599,8 @@ async def test_platform_classify_uses_pool_candidate_prompt_through_pool_executo
             strategy=strategy,
             retry_policy=retry_policy,
             operation=operation,
+            budget_manager=budget_manager,
+            estimate_cost=estimate_cost,
         )
 
     monkeypatch.setattr(ModelPoolExecutor, "execute", observe_pool_execution)
@@ -890,6 +899,7 @@ async def test_compiled_platform_node_uses_capable_openai_json_fallback(
     _mock_system_one(
         monkeypatch,
         httpx.MockTransport(lambda _request: pytest.fail("native provider must not be called")),
+        max_cost_micros=100_000_000,
     )
     openai_client = _mock_openai_chat(monkeypatch, response_text=result_text)
     registry, config = _registered_executor(
@@ -941,7 +951,11 @@ async def test_compiled_platform_node_dispatches_native_openai_decisions(
             },
         )
 
-    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    _mock_system_one(
+        monkeypatch,
+        httpx.MockTransport(respond),
+        max_cost_micros=100_000_000,
+    )
     registry, config = _registered_executor(
         model_key="openai/decisions",
         instructions="Choose the supplier SKU that matches the catalog item.",
@@ -1045,7 +1059,7 @@ async def test_unsupported_openai_model_fails_closed_before_provider_call(
     openai_client = _mock_openai_chat(monkeypatch)
     registry, config = _registered_executor(model_key="openai/gpt-5-mini")
 
-    with pytest.raises(ModelCapabilityError, match="No candidate model supports classification"):
+    with pytest.raises(ModelBudgetExceededError, match="Model price unavailable"):
         await registry.get("classify").executor(_state(_request()), config)
     assert openai_client.completions.calls == []
 
@@ -1187,7 +1201,11 @@ async def test_compiled_classify_preserves_valid_model_routes(
             )
         return httpx.Response(503)
 
-    _mock_system_one(monkeypatch, httpx.MockTransport(respond))
+    _mock_system_one(
+        monkeypatch,
+        httpx.MockTransport(respond),
+        max_cost_micros=100_000_000,
+    )
     core_cfg = classify.get_core_config().model_copy(
         update={
             "models": classify.get_core_config().models.model_copy(
@@ -1245,9 +1263,267 @@ async def test_compiled_classify_preserves_valid_model_routes(
         assert provider_http_calls == []
         assert len(openai_client.completions.calls) == 1
         assert openai_client.completions.calls[0]["model"] == "gpt-6-luna"
+        forwarded_output_bounds = {
+            name: openai_client.completions.calls[0][name]
+            for name in ("max_tokens", "max_completion_tokens")
+            if name in openai_client.completions.calls[0]
+        }
+        assert forwarded_output_bounds == {}
     else:
         assert len(provider_http_calls) == 1
         assert openai_client.completions.calls == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("setting_name", "output_limit"),
+    [("max_output_tokens", 64), ("max_tokens", 96), ("max_completion_tokens", 128)],
+)
+async def test_structured_classification_forwards_pool_provider_output_settings(
+    monkeypatch: pytest.MonkeyPatch,
+    setting_name: str,
+    output_limit: int,
+) -> None:
+    _mock_system_one(
+        monkeypatch,
+        httpx.MockTransport(lambda _request: pytest.fail("native provider must not be called")),
+    )
+    result_text = json.dumps(
+        {
+            "status": "selected",
+            "selected_option_id": "sku-2",
+            "reason_code": "selected",
+            "confidence": 0.92,
+            "margin": 0.64,
+        }
+    )
+    openai_client = _mock_openai_chat(monkeypatch, response_text=result_text)
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    config = registry.validate_config(
+        "classify",
+        {"pool": "configured_classifier", "input_key": "classification_request"},
+    )
+    assert isinstance(config, ClassifyConfig)
+    from contextunity.router.modules.models.base import BaseModel
+
+    original_estimate_cost = BaseModel.estimate_cost
+    estimated_requests: list[ModelRequest] = []
+
+    def capture_estimate(model: BaseModel, request: ModelRequest) -> int:
+        if model.model_key == "openai/gpt-6-luna":
+            estimated_requests.append(request)
+        return original_estimate_cost(model, request)
+
+    monkeypatch.setattr(BaseModel, "estimate_cost", capture_estimate)
+    settings: JsonDict = {
+        "prompt": "Choose one of the submitted options.",
+        setting_name: output_limit,
+    }
+    graph_config: JsonDict = {
+        "model_pools": {
+            "configured_classifier": {
+                "type": "llm",
+                "strategy": "fallback",
+                "models": [{"name": "openai/gpt-6-luna", "settings": settings}],
+            }
+        }
+    }
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    result = await node(_state(_request(), graph_config=graph_config), {})
+
+    decision = result["classification_result"]
+    assert is_json_dict(decision)
+    assert decision["selected_option_id"] == "sku-2"
+    assert estimated_requests
+    assert estimated_requests[0].max_output_tokens is None
+    assert estimated_requests[0].provider_config == {setting_name: output_limit}
+    assert len(openai_client.completions.calls) == 1
+    call = openai_client.completions.calls[0]
+    forwarded = {key: call[key] for key in ("max_tokens", "max_completion_tokens") if key in call}
+    assert forwarded in (
+        {"max_tokens": output_limit},
+        {"max_completion_tokens": output_limit},
+    )
+
+
+@pytest.mark.anyio
+async def test_structured_classification_preflight_and_sdk_use_provider_alias_precedence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _mock_system_one(
+        monkeypatch,
+        httpx.MockTransport(lambda _request: pytest.fail("native provider must not be called")),
+    )
+    result_text = json.dumps(
+        {
+            "status": "selected",
+            "selected_option_id": "sku-2",
+            "reason_code": "selected",
+            "confidence": 0.92,
+            "margin": 0.64,
+        }
+    )
+    openai_client = _mock_openai_chat(monkeypatch, response_text=result_text)
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    config = registry.validate_config(
+        "classify",
+        {"pool": "configured_classifier", "input_key": "classification_request"},
+    )
+    assert isinstance(config, ClassifyConfig)
+    provider_settings: JsonDict = {
+        "prompt": "Choose one of the submitted options.",
+        "max_output_tokens": 64,
+        "max_tokens": 96,
+        "max_completion_tokens": 128,
+    }
+    graph_config: JsonDict = {
+        "model_pools": {
+            "configured_classifier": {
+                "type": "llm",
+                "strategy": "fallback",
+                "models": [
+                    {
+                        "name": "openai/gpt-6-luna",
+                        "settings": provider_settings,
+                    }
+                ],
+            }
+        }
+    }
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    from contextunity.router.modules.models.base import BaseModel
+
+    original_estimate_cost = BaseModel.estimate_cost
+    estimated_requests: list[ModelRequest] = []
+
+    def capture_estimate(model: BaseModel, request: ModelRequest) -> int:
+        if model.model_key == "openai/gpt-6-luna":
+            estimated_requests.append(request)
+        return original_estimate_cost(model, request)
+
+    monkeypatch.setattr(BaseModel, "estimate_cost", capture_estimate)
+    result = await node(_state(_request(), graph_config=graph_config), {})
+
+    decision = result["classification_result"]
+    assert is_json_dict(decision)
+    assert decision["selected_option_id"] == "sku-2"
+    assert len(estimated_requests) == 1
+    assert estimated_requests[0].provider_config == {
+        "max_output_tokens": 64,
+        "max_tokens": 96,
+        "max_completion_tokens": 128,
+    }
+    assert estimated_requests[0].max_output_tokens is None
+    assert len(openai_client.completions.calls) == 1
+    call = openai_client.completions.calls[0]
+    forwarded = {key: call[key] for key in ("max_tokens", "max_completion_tokens") if key in call}
+    assert forwarded in (
+        {"max_tokens": 64},
+        {"max_completion_tokens": 64},
+    )
+
+
+@pytest.mark.anyio
+async def test_structured_classification_budget_denial_uses_catalog_output_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider_http_calls: list[httpx.Request] = []
+    _mock_system_one(
+        monkeypatch,
+        httpx.MockTransport(
+            lambda request: provider_http_calls.append(request) or httpx.Response(503)
+        ),
+        max_cost_micros=1,
+    )
+    openai_client = _mock_openai_chat(monkeypatch)
+    registry, config = _registered_executor(model_key="openai/gpt-6-luna")
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    from contextunity.router.modules.models.base import BaseModel
+
+    original_estimate_cost = BaseModel.estimate_cost
+    estimated_requests: list[ModelRequest] = []
+
+    def capture_estimate(model: BaseModel, request: ModelRequest) -> int:
+        if model.model_key == "openai/gpt-6-luna":
+            estimated_requests.append(request)
+        return original_estimate_cost(model, request)
+
+    monkeypatch.setattr(BaseModel, "estimate_cost", capture_estimate)
+
+    with pytest.raises(ModelBudgetExceededError):
+        await node(_state(_request()), {})
+
+    assert estimated_requests
+    assert estimated_requests[0].max_output_tokens is None
+    assert estimated_requests[0].provider_config == {}
+    assert provider_http_calls == []
+    assert openai_client.completions.calls == []
+
+
+@pytest.mark.anyio
+async def test_structured_classification_budget_denial_uses_configured_output_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider_http_calls: list[httpx.Request] = []
+    _mock_system_one(
+        monkeypatch,
+        httpx.MockTransport(
+            lambda request: provider_http_calls.append(request) or httpx.Response(503)
+        ),
+        max_cost_micros=1,
+    )
+    openai_client = _mock_openai_chat(monkeypatch)
+    registry = PlatformToolRegistry()
+    register_classify_tool(registry)
+    config = registry.validate_config(
+        "classify",
+        {"pool": "configured_classifier", "input_key": "classification_request"},
+    )
+    assert isinstance(config, ClassifyConfig)
+    provider_settings: JsonDict = {
+        "prompt": "Choose one of the submitted options.",
+        "max_tokens": 64,
+    }
+    graph_config: JsonDict = {
+        "model_pools": {
+            "configured_classifier": {
+                "type": "llm",
+                "strategy": "fallback",
+                "models": [
+                    {
+                        "name": "openai/gpt-6-luna",
+                        "settings": provider_settings,
+                    }
+                ],
+            }
+        }
+    }
+    node = _compiled_classify_node(registry, config, monkeypatch)
+
+    from contextunity.router.modules.models.base import BaseModel
+
+    original_estimate_cost = BaseModel.estimate_cost
+    estimated_requests: list[ModelRequest] = []
+
+    def capture_estimate(model: BaseModel, request: ModelRequest) -> int:
+        if model.model_key == "openai/gpt-6-luna":
+            estimated_requests.append(request)
+        return original_estimate_cost(model, request)
+
+    monkeypatch.setattr(BaseModel, "estimate_cost", capture_estimate)
+    with pytest.raises(ModelBudgetExceededError):
+        await node(_state(_request(), graph_config=graph_config), {})
+
+    assert estimated_requests
+    assert estimated_requests[0].provider_config == {"max_tokens": 64}
+    assert estimated_requests[0].max_output_tokens is None
+    assert provider_http_calls == []
+    assert openai_client.completions.calls == []
 
 
 @pytest.mark.anyio

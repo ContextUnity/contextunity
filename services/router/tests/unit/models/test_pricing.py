@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date
 from decimal import Decimal
 
@@ -14,13 +15,20 @@ from contextunity.forge.dashboard.pages.cost import (
     estimate_trace_cost,
 )
 
+from contextunity.router.modules.models.base import BaseModel
 from contextunity.router.modules.models.pricing import (
+    ModelPriceEntry,
     calculate_model_cost,
     get_default_model,
     get_model_price,
     load_price_catalog,
 )
-from contextunity.router.modules.models.types import UsageStats
+from contextunity.router.modules.models.types import (
+    ModelBudgetExceededError,
+    ModelRequest,
+    TextPart,
+    UsageStats,
+)
 
 
 def test_usage_cost_uses_cold_rate_before_call_and_cache_rate_after_call() -> None:
@@ -259,3 +267,95 @@ def test_embedding_models_pricing_and_zero_output() -> None:
     assert emb_with_output is not None
     assert emb_with_output.output_cost == Decimal("0")
     assert emb_with_output.total_cost == Decimal("0.02")
+
+
+def test_billed_model_api_output_bounds_have_catalog_provenance() -> None:
+    """Every billed LLM has its verified synchronous provider output bound."""
+    expected_bounds = {
+        "openai/gpt-6-astra": 128_000,
+        "openai/gpt-6.1-sol": 128_000,
+        "openai/gpt-6-luna": 128_000,
+        "anthropic/claude-fable-5-1": 128_000,
+        "anthropic/claude-opus-5-5": 128_000,
+        "anthropic/claude-sonnet-5-5": 128_000,
+        "anthropic/claude-haiku-5-5": 128_000,
+        "vertex/gemini-3.7-flash": 65_536,
+        "vertex/gemini-2.5-flash-lite": 65_536,
+        "vertex/gemini-4-argon": 1_048_576,
+        "inception/mercury-2.5": 65_536,
+    }
+    for model_key, expected in expected_bounds.items():
+        entry = get_model_price(model_key)
+        assert entry is not None
+        assert entry.max_output_tokens == expected
+        assert entry.max_output_tokens_source_url is not None
+        assert entry.max_output_tokens_source_url.startswith("https://")
+        assert entry.max_output_tokens_verified_at == date(2026, 10, 19)
+
+    argon = get_model_price("vertex/gemini-4-argon")
+    assert argon is not None
+    assert "SDK continuation" in (argon.max_output_tokens_note or "")
+
+
+@pytest.mark.parametrize("invalid_bound", [0, True, 128_000.5, -1])
+def test_billed_model_output_bound_schema_rejects_invalid_caps(
+    invalid_bound: object,
+) -> None:
+    """Remote LLM API caps must be positive whole integers."""
+    entry = get_model_price("openai/gpt-6-astra")
+    assert entry is not None
+
+    invalid_cap = entry.model_dump()
+    invalid_cap["max_output_tokens"] = invalid_bound
+    with pytest.raises(ValueError):
+        ModelPriceEntry.model_validate(invalid_cap)
+
+    invalid_evidence = entry.model_dump()
+    invalid_evidence["max_output_tokens_source_url"] = "http://provider.example/models"
+    with pytest.raises(ValueError, match="must use HTTPS"):
+        ModelPriceEntry.model_validate(invalid_evidence)
+
+    missing_date = entry.model_dump()
+    missing_date["max_output_tokens_verified_at"] = None
+    with pytest.raises(ValueError, match="requires a source URL and check date"):
+        ModelPriceEntry.model_validate(missing_date)
+
+    missing_bound = entry.model_dump()
+    missing_bound["max_output_tokens"] = None
+    missing_bound["max_output_tokens_source_url"] = None
+    missing_bound["max_output_tokens_verified_at"] = None
+    with pytest.raises(ValueError, match="require a verified output token bound"):
+        ModelPriceEntry.model_validate(missing_bound)
+
+
+def test_preflight_uses_forwarded_output_limit_and_effective_standard_tier() -> None:
+    """Request token precedence narrows output cost and ignored flex cannot under-reserve."""
+    model = BaseModel(provider="openai", model_name="gpt-6-luna")
+    request = ModelRequest(
+        parts=[TextPart(text="probe")],
+        provider_config={"max_completion_tokens": 12, "service_tier": "flex"},
+    )
+    with_flex_key = model.estimate_cost(request)
+    without_flex_key = model.estimate_cost(
+        request.model_copy(update={"provider_config": {"max_completion_tokens": 12}})
+    )
+    expected = calculate_model_cost(
+        model.model_key,
+        len("probe") + 32,
+        12,
+        phase="preflight",
+        service_tier="standard",
+        cached_input_tokens=0,
+    )
+
+    assert expected is not None
+    assert with_flex_key == without_flex_key
+    assert with_flex_key == math.ceil(expected.total_cost * 1_000_000)
+
+
+def test_unknown_billed_model_fails_preflight_while_zero_cost_local_model_passes() -> None:
+    """Unknown prices fail before spend while known local zero-cost entries remain usable."""
+    request = ModelRequest(parts=[TextPart(text="probe")])
+    with pytest.raises(ModelBudgetExceededError, match="price unavailable"):
+        BaseModel(provider="openai", model_name="unverified-model").estimate_cost(request)
+    assert BaseModel(provider="local", model_name="custom-model").estimate_cost(request) == 0

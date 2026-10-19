@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
@@ -22,8 +23,10 @@ from contextunity.core.sdk.types import (
     validate_classification_result,
 )
 
+from .pricing import calculate_model_cost, get_model_price
 from .types import (
     ClassifierResponse,
+    ModelBudgetExceededError,
     ModelCapabilities,
     ModelCapability,
     ModelRequest,
@@ -32,8 +35,80 @@ from .types import (
     ModelStreamEvent,
     ModelType,
     ProviderInfo,
+    TextPart,
     UsageEvent,
 )
+
+
+def _request_output_bound(request: ModelRequest, provider: str) -> int | None:
+    """Return the output-token limit selected by the current provider adapter."""
+    if request.max_output_tokens is not None:
+        return _positive_output_limit(request.max_output_tokens)
+    provider_keys = (
+        ("max_output_tokens", "max_tokens", "max_completion_tokens")
+        if provider == "openai"
+        else ("max_output_tokens", "max_tokens")
+    )
+    for key in provider_keys:
+        value = request.provider_config.get(key)
+        if value:
+            return _positive_output_limit(value)
+    return None
+
+
+def _positive_output_limit(value: object) -> int:
+    """Require a positive integer output limit supplied at a typed boundary."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ModelBudgetExceededError("Model output token bound is invalid")
+    return value
+
+
+def estimate_model_request_cost(
+    model_key: str,
+    provider: str,
+    request: ModelRequest,
+) -> int:
+    """Estimate a provider-bound text request in integer USD micros.
+
+    The estimate uses the model catalog's verified output limit unless the
+    request carries a narrower limit that its provider adapter forwards.
+    """
+    if any(not isinstance(part, TextPart) for part in request.parts):
+        raise ModelBudgetExceededError("Model request input cannot be budgeted")
+    price_entry = get_model_price(model_key)
+    if price_entry is None:
+        raise ModelBudgetExceededError("Model price unavailable")
+    explicit_output_limit = _request_output_bound(request, provider)
+    has_output_price = any(rate.output_per_million > 0 for rate in price_entry.rates)
+    api_output_limit = price_entry.max_output_tokens
+    if has_output_price and api_output_limit is None:
+        raise ModelBudgetExceededError("Model output token bound unavailable")
+    if explicit_output_limit is not None and api_output_limit is not None:
+        output_tokens = min(explicit_output_limit, api_output_limit)
+    elif explicit_output_limit is not None:
+        output_tokens = explicit_output_limit
+    elif api_output_limit is not None:
+        output_tokens = api_output_limit
+    elif has_output_price:
+        raise ModelBudgetExceededError("Model output token bound unavailable")
+    else:
+        output_tokens = 0
+
+    # Current provider adapters do not forward service_tier, so standard is
+    # the effective charged tier even when an ignored raw key is present.
+    input_text = request.to_text_prompt(include_system=True)
+    input_tokens = max(1, len(input_text.encode("utf-8")) + 32)
+    estimate = calculate_model_cost(
+        model_key,
+        input_tokens,
+        output_tokens,
+        phase="preflight",
+        service_tier="standard",
+        cached_input_tokens=0,
+    )
+    if estimate is None:
+        raise ModelBudgetExceededError("Model price unavailable for preflight")
+    return math.ceil(estimate.total_cost * 1_000_000)
 
 
 @runtime_checkable
@@ -101,6 +176,51 @@ class BaseModel(ABC):
     def budget_model_key(self) -> str:
         """Return the price-table key used for Router budget preflight."""
         return self.model_key
+
+    def estimate_output_tokens(self, request: ModelRequest) -> int:
+        """Return the greatest output token count the provider can produce.
+
+        Explicit request or provider limits take precedence when the current
+        adapter forwards them. The verified catalog limit bounds every request.
+
+        Raises:
+            ModelBudgetExceededError: If a billed model lacks a verified output bound.
+        """
+        price_entry = get_model_price(self.budget_model_key)
+        if price_entry is None:
+            raise ModelBudgetExceededError("Model price unavailable")
+        explicit_output_limit = _request_output_bound(request, self.provider_info.provider)
+        has_output_price = any(rate.output_per_million > 0 for rate in price_entry.rates)
+        api_output_limit = price_entry.max_output_tokens
+        if has_output_price and api_output_limit is None:
+            raise ModelBudgetExceededError("Model output token bound unavailable")
+        if explicit_output_limit is not None and api_output_limit is not None:
+            return min(explicit_output_limit, api_output_limit)
+        if explicit_output_limit is not None:
+            return explicit_output_limit
+        if api_output_limit is not None:
+            return api_output_limit
+        if has_output_price:
+            raise ModelBudgetExceededError("Model output token bound unavailable")
+        return 0
+
+    def estimate_cost(self, request: ModelRequest) -> int:
+        """Estimate one request's cold-cache provider cost in integer USD micros.
+
+        Text input uses a conservative UTF-8 byte bound. Billed language models
+        require a request output limit or the provider's published API limit in
+        the price catalog. Models with zero output pricing do not need an output
+        token bound.
+
+        Raises:
+            ModelBudgetExceededError: If request modalities, pricing, tier, or
+                billed output bounds cannot be estimated before provider I/O.
+        """
+        return estimate_model_request_cost(
+            self.budget_model_key,
+            self.provider_info.provider,
+            request,
+        )
 
     # ── Retry infrastructure ──────────────────────────────────────────
 

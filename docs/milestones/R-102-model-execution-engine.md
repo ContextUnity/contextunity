@@ -823,7 +823,7 @@ receipt:
 task_ref: standalone-budget-hierarchy
 target: Implement strict 3-level budget hierarchy (Level 1 invocation, Level 2 pool ceiling, Level 3 model pricing preflight) with schema support and virtual pool inheritance
 proof_policy: seam-test-first
-contract_revision: 2
+contract_revision: 5
 depends_on:
 - unified-model-pool-executor
 - unified-model-pricing-catalog
@@ -831,9 +831,89 @@ scope:
 - packages/core/src/contextunity/core/manifest/router.py
 - services/router/src/contextunity/router/modules/models/base.py
 - services/router/src/contextunity/router/modules/models/budget.py
+- services/router/src/contextunity/router/modules/models/pool_executor.py
+- services/router/src/contextunity/router/modules/models/invocation_gateway.py
+- services/router/src/contextunity/router/cortex/compiler/platform_tools/classify.py
 - services/router/src/contextunity/router/service/mixins/execution/tool.py
 - services/router/tests/unit/models/test_budget.py
-status: in_progress
+- services/router/tests/unit/models/__init__.py
+- docs/architecture/manifest-specification.md
+- services/router/src/contextunity/router/modules/models/pricing.py
+- services/router/src/contextunity/router/modules/models/data/model_pricing.yaml
+- services/router/tests/unit/models/test_pricing.py
+- services/router/tests/unit/test_execute_tool.py
+- services/router/tests/models/test_base_classifier.py
+- services/router/tests/unit/cortex/test_classify.py
+- services/router/tests/unit/cortex/test_router_censor_runtime.py
+- services/router/src/contextunity/router/modules/models/classifier/fallback.py
+scope_roots:
+- packages/core/src/contextunity/core/manifest
+- services/router/src/contextunity/router/modules/models
+- services/router/src/contextunity/router/cortex/compiler/platform_tools
+- services/router/src/contextunity/router/service/mixins/execution
+- services/router/tests/unit/models
+- services/router/tests/unit
+- services/router/tests/models
+- docs/architecture
+status: completed
+receipt:
+  contract_revision: 5
+  passed_at: 2026-10-19T11:53:03.792291538+00:00
+  evidence:
+    command_proof:
+      command: uv run --all-packages pytest services/router/tests/unit/test_execute_tool.py services/router/tests/models/test_base_classifier.py services/router/tests/unit/models/test_pool_executor.py services/router/tests/unit/models/test_retry_executor.py services/router/tests/unit/models/test_pricing.py services/router/tests/unit/models/test_budget.py services/router/tests/unit/cortex/test_classify.py services/router/tests/unit/cortex/test_router_censor_runtime.py services/router/tests/models/test_invocation_fallback_gateway.py -q --tb=line
+      exit_code: 0
+      tests_passed: 217
+      tests_failed: 0
+  review:
+    review_proof:
+      decision: pass
+      contours:
+        paths:
+          applicable: true
+          evidence: 'Explicit scoped diff from semantic-pass candidate 08d77c6 to d52a41fe touches exactly six admitted Python files: classify.py, budget.py, invocation_gateway.py, pool_executor.py, test_classify.py, test_budget.py; no milestone or other admitted path changed. All three independent reviewers inspected formatting-only diff and independently verified AST identity for all six, include_attributes=False; tracked hash f11a7761c3a6bab78224b6b0697c1c8ba96d0bc3ad462684dd0b3cfb62cc4459 unchanged; git diff --check clean.'
+        claims:
+          applicable: true
+          evidence: Prior full-scope semantic review on AST-identical candidate confirmed R1 cancellation cleanup after task drain with idempotent settlement and parent ledger reconciliation; P1 first_win aggregate 6+6 denial at ceiling 11 before provider I/O and exact 12 success; P2 same-tenant fresh GraphRun after old run exhaustion, with canonical map-key mutant failing fresh call; D1 virtual-pool docs clarified. Current 217 focused pass, Router 1786 pass, latest post-format ordinary pre-push exit0 archive c5b843edc360aabf, all19 Python paths Ruff format already formatted and Ruff check passed, BasedPyright 0 errors/0 warnings/0 notes.
+        concurrency:
+          applicable: true
+          evidence: 'AST identity preserves reviewed concurrent budget flow: shielded upfront acquisition, drain of first_win/parallel candidate tasks to terminal state, then outer reconciliation of every reservation; pre-start cancelled holds release, started unknown spend stays charged, actual settlement remains idempotent. Pre-repair RED and cleanup-removal mutant three failures showed test sensitivity; current 217 focused and full ordinary gates pass.'
+        project_isolation:
+          applicable: true
+          evidence: AST identity preserves per-recorder GraphRun ledger and typed project/pool classification boundaries. Same tenant with fresh recorder succeeds after old run denies; canonical key-sharing mutation fails fresh call while unfaulted test passes. Direct non-pool GraphRun model calls are outside admitted typed pool claim; no new scope added.
+        administration:
+          applicable: false
+          evidence: This runtime budget task changes no Forge migration, profile, task-store, or privileged delivery mechanism. Formatting only in final differential; Forge delivery gate owns receipt and commit.
+  decision: pass
+  rollup:
+    verified_invariants:
+    - 'INV-NATIVE-CLASSIFIER-ARCHITECTURE: SubQ Snap is implemented as a native BaseClassifier (ModelType.CLASSIFIER) in services/router/src/contextunity/router/modules/models/classifier/subq.py following the proven JevClassifier / OpenAIDecisionClassifier architecture. Registered in BUILTIN_CLASSIFIERS under key subq/classifier.'
+    - 'INV-ROUTER-CONFIG-CREDENTIALS: SubQ credentials and settings are defined in RouterConfig.subq via SubQConfig (api_key, base_url, default_model) in services/router/src/contextunity/router/core/config/providers.py and wired to SUBQ_API_KEY / CU_ROUTER_SUBQ_API_KEY in main.py.'
+    - 'INV-BOUNDED-DECISIONS-TRANSPORT: SubQClassifier._post() sends bounded HTTPS POST to https://api.subq.ai/v1/systemone with Bearer token authentication, timeout, byte limits, and redacted credentials in traces, returning structured ClassifierResponse with token usage ($0.05/1M input tokens).'
+    - 'INV-TOOL-API-CAPACITY: The classify invocation declares max_choice_criteria in tool settings and Router forwards it to the selected classifier API invocation configuration. The API adapter raises ConfigurationError before HTTP when serialized criteria exceed that setting, counting reserved API choices such as __no_match__. Capacity is not imposed by Core, Commerce, or provider-global defaults.'
+    - 'INV-UNIFIED-MODEL-POOL-ENGINE: ModelPoolExecutor executes candidate models across all modalities (LLM, Classifier, Embedding) via declared strategies (fallback, first_win, parallel).'
+    - 'INV-FALLBACK-STRATEGY: strategy fallback performs sequential retry across candidates on retryable errors (429, 5xx, timeout, quota). Non-retryable errors fail immediately without retry. Returns a single result.'
+    - 'INV-FIRST-WIN-STRATEGY: strategy first_win races all candidates concurrently (asyncio.wait FIRST_COMPLETED), returns the first valid response, and cancels all remaining tasks. Returns a single result.'
+    - 'INV-PARALLEL-STRATEGY: strategy parallel invokes all candidates concurrently (asyncio.gather), returning a map of all model results ({model_name: result}) for consensus, voting, and auditing.'
+    - 'INV-PER-CANDIDATE-CREDENTIALS: Each candidate in a pool uses its declared secret_ref and settings (e.g. max_choice_criteria), isolating credentials across providers.'
+    - 'INV-TOOL-POOL-DISPATCH: platform:classify dispatches through ModelPoolExecutor with model scoping, enforcing fail-closed boundaries against unconfigured models.'
+    - 'INV-DYNAMIC-INSTRUCTIONS: platform:classify accepts dynamic caller instructions override, falling back to manifest tool defaults when omitted.'
+    - 'INV-PURGE-LEGACY-FALLBACK-ARTIFACTS: Retired LLM-only FallbackModel and broken StructuredOutputLLMClassifier in favor of the unified ModelPoolExecutor.'
+    architectural_notes:
+    - 'decisions: {"resolution":"User explicitly confirmed only budget: BudgetConfig(max_cost_micros, currency); no budget_usd compatibility field. ADR-0022/0023 govern behavior; virtual pool strategy fallback. Prior authority question in message 1044 is resolved."}'
+    - 'decisions: USER resolved LLM missing-bound question: «ліміт згідно апі провайдера, додати в контракт списку моделей». Extend canonical catalog ModelPriceEntry with strict max_output_tokens for billed LLMs; use provider API maximum when request/provider has no narrower effective bound. Unknown cap remains fail closed; local known zero-cost rows need no fictitious billed API maximum. Forge extend_scope admitted pricing.py, data/model_pricing.yaml, tests/unit/models/test_pricing.py at active claimrev8; source milestone scope and acceptance updated to match. External primary docs checked2026-10-19: OpenAI three latest catalog LLMs128000 https://developers.openai.com/api/docs/models ; Anthropic four current catalog LLMs128000 ordinary Messages (individual model overview URLs on platform.claude.com/docs/en/models; Batch beta300K different endpoint); Google Gemini3.7 Flash65536 https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-3-7-flash ; Gemini2.5FlashLite65536 https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/2-5-flash-lite ; Argon1048576 unified input+output/long decode upper bound (HTTP request caps lower32768/65536; SDK auto-continuation must remain covered) https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-argon ; Mercury2.5=65536 https://docs.inceptionlabs.ai/get-started/models . Builder owns all production/tests updates and provenance. No unrelated pricing or model migrations authorized.'
+    - 'decisions: Output-bound authority clarification verified live exact source: OpenAILLM._generate_chat_completions openai.py196-213 calls OpenAIProviderConfig.get_max_tokens(); llm/types.py74-76 precedence max_output_tokens or max_tokens or max_completion_tokens. Same effective value is forwarded as max_tokens for gpt-6-* or max_completion_tokens for existing gpt-5/o1/o3 branch. Keyword choice alone is no budget escape; unsupported provider keyword rejects. No adapter model migration or openai.py scope expansion authorized/needed for this task. Builder proves actual forwarded cap at real adapter external I/O port using admitted test_budget.py, including request/provider precedence; precise ignored-cap scenario would require fresh investigation. Earlier generic note about max_completion_tokens is subordinate to these live ranges.'
+    - 'decisions: USER explicitly requires removal of existing classifier hardcoded256 and provider limits via same existing settings resolution. Contract5 adds classifier/fallback.py for narrow output-settings/budget hook; future purge-legacy-fallback-wrappers still owns class replacement/removal and must preserve this behavior. extend_scope rejected owner conflict, then authorized source Contract5 amended/synced successfully; all18 paths now admitted, stage contract claim13. No implementation of future purge. Parent contract author will author/run genuine new settings seam RED before builder resumes. Prior 205focused + Router1777pass receipts are valid for pre-change contract4 only, not closure after requested change. C1/run/concurrency and BudgetConfig claims from1058/1066 remain; provider cap provenance1064; current settings precedence1069.'
+    - 'decisions: {"closure":{"candidate":"08d77c6fb8b1262aa487788e8081e2b415f9a929","contract_revision":5,"review_claim_revision":17,"review_worker":"budget-review-sol-correctness-closure-20261019","coverage":"3/3 same independent SOL6high reviewers terminal PASS (correctness, architecture, proof), unchanged full admitted scope; bounded3filerepair","verdict":"PASS; no unresolvedacceptedcontractfinding"},"ledger":[{"id":"BUDGET-R1","origin":"introduced-regression","disposition":"confirmed-fixed","evidence":"Outerexecute owns concurrent reservations; shielded acquisition/drain + final idempotentsettle allafterterminaltasks. Precise2RED preownerrepair1089; current217pass/fullordinary1786Routerpass; currentcleanupmutation3fails1086. Bothfirst_win/parallel, unusedretries,parentchain,startedunknown,actualsettled,sameledgerretry,repeatcancel covered. All3reviewersconfirmed."},{"id":"BUDGET-P1","origin":"pre-existing-missed","disposition":"confirmed-fixed","evidence":"First_win under-sum11 zeroI/O/exact12 positive test608-656; candidateslice ownermutantfails1086; all3reviewersconfirmed."},{"id":"BUDGET-P2","origin":"pre-existing-missed","disposition":"confirmed-fixed","evidence":"Same-tenantnewGraphRun succeedsafteroldrunfails847-869; canonicalkeyownermutation1087failsfreshcall863, normal1pass1089; all3reviewersconfirmed."},{"id":"BUDGET-D1","origin":"introduced-regression","disposition":"confirmed-fixed","evidence":"Virtualpoolinheritance vs caller/toolnarrowing docs562-568 nowmatchesexistingschema; all3reviewersconfirmed."},{"id":"BUDGET-E1","origin":"invalid","disposition":"dismissed-with-evidence","evidence":"16changedPython+3adjacentchecked exact19paths1082/1086, no lintcoveragegap."},{"id":"BUDGET-S1","origin":"invalid","disposition":"dismissed-with-evidence","evidence":"DirectnonpoolGraphRun calls retainexistingCensor; admittedtypedpoolcommonpath isstandalone+graphclassification1058; no newarchitecture authorized."}],"gates":{"focused":"217pass","ordinary":"latestprepush exit0 archiveca8cb357d9c332b5 (allordinaryowners,no externalresources); Router1786pass","static":"Ruffpass19Pythonpaths; BasedPyright0errors0warnings0notes","diff":"clean and hashes1086match","derived":"collectexit0; freshindexd0eff60f beforeclosure"},"delivery_boundary":"Authorize Forge currenttaskdelivery only, automatic local deliverycommit/receipt. No manualcommit, no remote push/tag, no milestone landing or unrelatedtask work. Immutablecandidate; no source/test edits.","working_memory":"no durable candidate; canonicalContract/docs/source own decisions and proof; no diarywrite."}'
+    - 'decisions: {"final_closure":{"candidate":"d52a41fe7241f6857e5976e490337095f39d9d43","contract_revision":5,"review_claim":20,"coverage":"Same3independentSOL6highreviewersallterminalPASS; each independentlycomparedASTall6old/newtreeblobs, exactformat-onlydiff","E2":{"origin":"pre-existing-missed","disposition":"confirmed-fixed","evidence":"Actualdeliveryformatgatefail1093 -> Ruffformat6files -> all19Pythonpaths alreadyformatted -> Ruff/BasedPyrightclean -> focused217/currentordinaryexit0; all3independentlyASTequivalentold08d77c6/newd52a41fe,currentblobsverified."},"prior_findings":"R1/P1/P2/D1 confirmedfixed; E1/S1 dismissedwithevidence1091, semanticcandidate08d77c6 ASTpreserved inall6formattedfiles; allrawfindingsdisposed; no unresolvedfinding."},"current_evidence":{"focused":"217passed","Router_owner":"1786passed6deselected1existingwarning","ordinary":{"command":"python3 scripts/test_gate.py pre-push </dev/null","exit_code":0,"archive":"c5b843edc360aabf","resources":"none","run":"Latestpostformatfreeze"},"format":"19filesalreadyformatted","ruff":"allchecks passed19Pythonpaths","basedpyright":"0errors0warnings0notes19Pythonpaths","diff":"gitdiffcheckclean; trackedhashf11a7761c3a6bab78224b6b0697c1c8ba96d0bc3ad462684dd0b3cfb62cc4459 unchanged","derived":"collectexit0; indexfresh1d4896e4 generation, expectedimpact30nodes"},"authority":"AuthorizelocalForgecurrenttaskdelivery only; no manualcommit/no push/no tag/no milestone landing. Source/test/doc immutable.","working_memory":"no durable candidate; canonicalADR/Contract/source/docsown decisions, routineformatgatefailurealreadycanonical."}'
+    review_summary:
+      decision: pass
+      contours:
+        administration: not_applicable
+        claims: accepted
+        concurrency: accepted
+        paths: accepted
+        project_isolation: accepted
 ```
 
 #### Contract and Acceptance Criteria
@@ -841,6 +921,8 @@ status: in_progress
 - **Level 1 (Invocation Limit)**: Caller or tool declaration can define `max_cost_micros`.
 - **Level 2 (Pool & Project Ceiling)**: Pool enforces cumulative and per-invocation spend limits. Standalone tools declaring a single model compile into implicit virtual pools (`__virtual__/<tool_id>`) that inherit the project's C1 budget ceiling.
 - **Level 3 (Model Pricing Preflight)**: `BaseModel` defines `estimate_cost(request: ModelRequest) -> int` (micros). Prior to initiating network I/O, `BudgetManager` preflights the estimated cost against remaining budget; if exceeded, raises `ModelBudgetExceededError` fail-closed without provider I/O.
+- **Provider Output Bounds**: The authoritative model catalog records each billed LLM's `max_output_tokens` from its provider API contract with source provenance. Preflight uses this bound when the request and provider configuration supply no narrower output limit; unverified bounds fail closed.
+- **Classifier Provider Settings**: Structured LLM classification resolves output limits through the existing per-candidate/provider settings path, with the same precedence as other model calls. Remove the fixed 256-token output limit; absent an explicit effective limit, preflight uses the catalog API bound. The later `purge-legacy-fallback-wrappers` task retains ownership of replacing the legacy wrapper and must preserve this settings behavior.
 - **Accounting & Parity**: Standalone tool invocations participate in the same budget reservation and tracking semantics as graph nodes.
 
 ---
