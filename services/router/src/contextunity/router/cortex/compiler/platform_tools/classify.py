@@ -18,6 +18,7 @@ from contextunity.core.types import JsonDict, is_json_dict, is_object_dict
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from contextunity.router.core.config import get_core_config
+from contextunity.router.cortex.compiler.model_pools import compile_model_pool
 from contextunity.router.cortex.compiler.platform_tools.helpers.base import (
     resolve_tenant_and_token,
 )
@@ -57,6 +58,7 @@ from contextunity.router.modules.models.types import (
     ModelError,
     ModelExhaustedError,
     ModelPoolStrategy,
+    ModelQuotaExhaustedError,
     ModelRequest,
     TextPart,
 )
@@ -214,11 +216,7 @@ async def _execute_classify(
                 node_instructions=config.instructions,
                 max_cost_micros=config.max_cost_micros,
             )
-        except ModelBudgetExceededError:
-            raise
-        except ModelCapabilityError:
-            raise
-        except ModelError:
+        except ModelExhaustedError:
             result = _result(status="uncertain")
         try:
             validate_classification_result(result, request)
@@ -252,10 +250,16 @@ async def _invoke_classification(
     tenant_id, _token = resolve_tenant_and_token(state, binding="classify")
     router_config = get_core_config()
     router_manifest = _router_manifest_from_state(state)
+    active_tool_id = _tool_id_from_state(state)
+    compiler_virtual_pool_id, compiler_virtual_pool = _compiler_virtual_pool_from_state(
+        state,
+        active_tool_id=active_tool_id,
+    )
     tool_declaration = _resolve_classify_tool_declaration(
         router_manifest,
         pool_override,
         active_tool_id=_tool_id_from_state(state),
+        compiler_virtual_pool_id=compiler_virtual_pool_id,
     )
     declared_pool = _optional_nonblank_string(
         tool_declaration.get("pool") if tool_declaration is not None else None,
@@ -300,11 +304,24 @@ async def _invoke_classification(
         )
     )
 
+    if compiler_virtual_pool_id is not None:
+        if pool_id is not None and pool_id != compiler_virtual_pool_id:
+            raise ConfigurationError(
+                "Classification pool override is outside the compiler virtual pool"
+            )
+        pool_id = compiler_virtual_pool_id
+    elif pool_id is None and selected_model is not None and active_tool_id is not None:
+        raise ConfigurationError(
+            "Direct classification models must be compiled into a virtual pool"
+        )
+
     entries, strategy = _resolve_pool_entries(
         router_manifest,
         pool_id=pool_id,
         selected_model=selected_model,
         legacy_model=router_config.models.default_llm,
+        compiler_virtual_pool_id=compiler_virtual_pool_id,
+        compiler_virtual_pool=compiler_virtual_pool,
     )
     if strategy == "parallel":
         raise ConfigurationError(
@@ -374,9 +391,15 @@ async def _invoke_classification(
     candidate_requests: dict[str, ClassificationRequest] = {}
     candidate_provider_configs: dict[str, JsonDict] = {}
     for model_key, secret_ref, settings, candidate_request, capacity, provider_config in prepared:
-        provider_options: dict[str, object] = {"tenant_id": tenant_id}
-        if secret_ref is not None:
-            provider_options["shield_key_name"] = secret_ref
+        if secret_ref is None and not model_registry.has_managed_credentials_for_classification(
+            model_key,
+            config=router_config,
+        ):
+            continue
+        provider_options: dict[str, object] = {
+            "tenant_id": tenant_id,
+            "shield_key_name": secret_ref,
+        }
         if capacity is not None:
             provider_options["max_choice_criteria"] = capacity
         models = model_registry.create_classification_candidates(
@@ -396,6 +419,10 @@ async def _invoke_classification(
         candidates.append(candidate)
         candidate_requests[model_key] = candidate_request
         candidate_provider_configs[model_key] = provider_config
+    if not candidates:
+        raise ConfigurationError(
+            f"Classification model pool {pool_id!r} has no candidates with available credentials"
+        )
 
     from contextunity.router.modules.models.runtime_gateway import (
         create_runtime_model_invocation_gateway,
@@ -403,7 +430,7 @@ async def _invoke_classification(
 
     gateway = create_runtime_model_invocation_gateway()
     executor = ModelPoolExecutor()
-    fatal_failures: list[ModelBudgetExceededError | ModelCapabilityError] = []
+    fatal_failures: list[Exception] = []
     active_budget_manager = get_active_budget_manager()
     budget_token = None
     if active_budget_manager is None:
@@ -455,10 +482,17 @@ async def _invoke_classification(
                 fatal_failures.append(cause)
                 raise cause from None
             if isinstance(cause, ModelError):
-                raise cause from None
+                if not isinstance(
+                    cause, ModelQuotaExhaustedError
+                ) and not candidate.model.is_retryable(cause, RetryPolicy(max_attempts=1)):
+                    fatal_failures.append(cause)
+                raise cause from cause.__cause__
             raise
-        except (ModelBudgetExceededError, ModelCapabilityError) as exc:
-            fatal_failures.append(exc)
+        except Exception as exc:
+            if not isinstance(exc, ModelQuotaExhaustedError) and not candidate.model.is_retryable(
+                exc, RetryPolicy(max_attempts=1)
+            ):
+                fatal_failures.append(exc)
             raise
 
     try:
@@ -554,6 +588,7 @@ def _resolve_classify_tool_declaration(
     pool_override: str | None,
     *,
     active_tool_id: str | None,
+    compiler_virtual_pool_id: str | None,
 ) -> JsonDict | None:
     """Select the active platform:classify declaration and requested pool."""
     tools = router_manifest.get("tools")
@@ -570,14 +605,27 @@ def _resolve_classify_tool_declaration(
         if declaration.get("tool") != "platform:classify":
             continue
         declared_tool_pool = declaration.get("pool")
+        declared_config = declaration.get("config")
+        if declared_tool_pool is None and is_json_dict(declared_config):
+            declared_tool_pool = declared_config.get("pool")
         if pool_override is not None and declared_tool_pool != pool_override:
-            continue
+            declared_model = declaration.get("model")
+            if declared_model is None and is_json_dict(declared_config):
+                declared_model = declared_config.get("model")
+            is_compiler_virtual_binding = (
+                compiler_virtual_pool_id == pool_override
+                and pool_override == f"__virtual__/{declared_tool_id}"
+                and declared_tool_pool is None
+                and isinstance(declared_model, str)
+            )
+            if not is_compiler_virtual_binding:
+                continue
         matches.append((declared_tool_id, declaration))
     if len(matches) == 1:
         return matches[0][1]
     if len(matches) > 1:
         raise ConfigurationError("Classification tool declaration is ambiguous")
-    if pool_override is not None:
+    if pool_override is not None and active_tool_id is None:
         declared_classifiers = [
             declaration
             for declaration in tools.values()
@@ -606,6 +654,8 @@ def _resolve_pool_entries(
     pool_id: str | None,
     selected_model: str | None,
     legacy_model: str,
+    compiler_virtual_pool_id: str | None = None,
+    compiler_virtual_pool: object | None = None,
 ) -> tuple[list[_ClassificationPoolEntry], ModelPoolStrategy]:
     """Resolve and validate candidate declarations before model construction."""
     if pool_id is None:
@@ -615,51 +665,50 @@ def _resolve_pool_entries(
         )
         return [_ClassificationPoolEntry(name=model_key, secret_ref=None, settings={})], "fallback"
 
-    router_config = router_manifest.get("config")
-    if not is_json_dict(router_config):
-        raise ConfigurationError(f"Classification model pool {pool_id!r} is not configured")
-    model_pools = router_config.get("model_pools")
-    if not is_json_dict(model_pools):
-        raise ConfigurationError(f"Classification model pool {pool_id!r} is not configured")
-    pool = model_pools.get(pool_id)
-    if not is_json_dict(pool):
-        raise ConfigurationError(f"Classification model pool {pool_id!r} is not configured")
-    strategy_value = pool.get("strategy")
-    strategies: dict[str, ModelPoolStrategy] = {
-        "fallback": "fallback",
-        "first_win": "first_win",
-        "parallel": "parallel",
-    }
-    if not isinstance(strategy_value, str) or strategy_value not in strategies:
-        raise ConfigurationError(f"Classification model pool {pool_id!r} has an invalid strategy")
-    strategy = strategies[strategy_value]
-    raw_models = pool.get("models")
-    if not isinstance(raw_models, list) or not raw_models:
-        raise ConfigurationError(f"Classification model pool {pool_id!r} must declare models")
+    if compiler_virtual_pool_id is not None:
+        if pool_id != compiler_virtual_pool_id or compiler_virtual_pool is None:
+            raise ConfigurationError("Classification compiler virtual pool identity is invalid")
+        raw_pool = compiler_virtual_pool
+        allow_compiler_virtual_id = True
+    else:
+        router_config = router_manifest.get("config")
+        if not is_json_dict(router_config):
+            raise ConfigurationError(f"Classification model pool {pool_id!r} is not configured")
+        model_pools = router_config.get("model_pools")
+        if not is_json_dict(model_pools):
+            raise ConfigurationError(f"Classification model pool {pool_id!r} is not configured")
+        raw_pool = model_pools.get(pool_id)
+        if not is_json_dict(raw_pool):
+            raise ConfigurationError(f"Classification model pool {pool_id!r} is not configured")
+        allow_compiler_virtual_id = False
+    compiled_pool = compile_model_pool(
+        pool_id,
+        raw_pool,
+        allow_compiler_virtual_id=allow_compiler_virtual_id,
+    )
+    if compiled_pool.type != "classifier" and not (
+        allow_compiler_virtual_id and compiled_pool.type == "llm"
+    ):
+        raise ConfigurationError(
+            f"Classification model pool {pool_id!r} must have type 'classifier'"
+        )
+    strategy: ModelPoolStrategy = compiled_pool.strategy
     entries: list[_ClassificationPoolEntry] = []
     names: set[str] = set()
-    secret_refs: list[bool] = []
-    for index, raw_model in enumerate(raw_models):
-        if not is_json_dict(raw_model):
-            raise ConfigurationError(f"Classification model pool entry {index} must be an object")
-        model_key = _required_nonblank_string(raw_model.get("name"), field_name="pool model name")
-        model_key = validate_model_reference(model_key, field_name="classification model")
+    for candidate in compiled_pool.models:
+        model_key = validate_model_reference(candidate.name, field_name="classification model")
         if model_key in names:
             raise ConfigurationError(f"Classification model pool {pool_id!r} has duplicate models")
         names.add(model_key)
-        secret_ref = _optional_nonblank_string(
-            raw_model.get("secret_ref"),
-            field_name=f"classification model {model_key} secret_ref",
-        )
-        secret_refs.append(secret_ref is not None)
-        settings = raw_model.get("settings")
-        if settings is None:
+        secret_ref = candidate.secret_ref
+        candidate_settings = candidate.settings
+        if candidate_settings is None:
             settings_dict: JsonDict = {}
-        elif is_json_dict(settings):
-            settings_dict = dict(settings)
+        elif is_json_dict(candidate_settings):
+            settings_dict = dict(candidate_settings)
         else:
             raise ConfigurationError(
-                f"Classification model {model_key!r} settings must be an object"
+                f"Classification model {model_key!r} settings must be a JSON object"
             )
         entries.append(
             _ClassificationPoolEntry(
@@ -668,15 +717,34 @@ def _resolve_pool_entries(
                 settings=settings_dict,
             )
         )
-    if any(secret_refs) and not all(secret_refs):
-        raise ConfigurationError(
-            "Every model in a classification pool must declare secret_ref when one candidate does"
-        )
     if selected_model is not None:
         if selected_model not in names:
             raise ConfigurationError("Classification model override is outside the declared pool")
         entries = [entry for entry in entries if entry.name == selected_model]
     return entries, strategy
+
+
+def _compiler_virtual_pool_from_state(
+    state: PlatformState,
+    *,
+    active_tool_id: str | None,
+) -> tuple[str | None, object | None]:
+    """Read a system-created virtual pool only when its id matches the active tool."""
+    metadata = state.get("metadata")
+    if not is_object_dict(metadata):
+        return None, None
+    pool_id = metadata.get("compiler_virtual_model_pool_id")
+    raw_pool = metadata.get("compiler_virtual_model_pool")
+    if pool_id is None and raw_pool is None:
+        return None, None
+    if (
+        not isinstance(pool_id, str)
+        or not isinstance(active_tool_id, str)
+        or pool_id != f"__virtual__/{active_tool_id}"
+        or raw_pool is None
+    ):
+        raise ConfigurationError("Classification compiler virtual pool identity is invalid")
+    return pool_id, raw_pool
 
 
 def _classification_provider_config(settings: JsonDict, *, model_key: str) -> JsonDict:
@@ -697,14 +765,6 @@ def _classification_provider_config(settings: JsonDict, *, model_key: str) -> Js
         if output_limit is not None:
             provider_config[field_name] = output_limit
     return provider_config
-
-
-def _required_nonblank_string(value: object, *, field_name: str) -> str:
-    """Return a required nonblank string from manifest JSON."""
-    resolved = _optional_nonblank_string(value, field_name=field_name)
-    if resolved is None:
-        raise ConfigurationError(f"{field_name} must be a nonblank string")
-    return resolved
 
 
 def _optional_nonblank_string(value: object, *, field_name: str) -> str | None:

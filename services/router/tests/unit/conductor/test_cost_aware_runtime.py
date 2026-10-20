@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from contextunity.router.conductor import ModelCatalogEntry
+from contextunity.router.modules.models.pricing import get_default_model
 
 from .cost_aware_selection_support import CATALOG_PATH, q_evidence
 from .cost_aware_selection_support import (
@@ -34,7 +35,7 @@ class TestConductorConfigManifest:
         assert conductor.cost_aware_enabled is True
         section = RouterConfigSection(
             models=ModelsPolicy(
-                llm=ModelsLLMPolicy(default="openai/gpt-5-mini"),
+                llm=ModelsLLMPolicy(default=get_default_model()),
                 embeddings=ModelsEmbeddingsPolicy(default="vertex/text-embedding-005"),
             ),
             allowed_tools=["brain_search"],
@@ -204,7 +205,7 @@ def test_registered_model_pin_is_projected_from_direct_manifest_domain() -> None
                 "config": {
                     "models": {
                         "llm": {
-                            "default": "openai/gpt-5-mini",
+                            "default": get_default_model(),
                             "pinned_model": "mock/premium",
                         }
                     }

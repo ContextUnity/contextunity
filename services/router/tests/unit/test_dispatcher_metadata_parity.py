@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import pytest
 
+from contextunity.router.modules.models.pricing import get_default_model
 from contextunity.router.service.mixins.execution.metadata_helpers import (
     execution_metadata_from_payload,
 )
@@ -21,11 +22,11 @@ def test_execution_metadata_forwards_model_key_and_system_prompt() -> None:
     """Smoke test: ``execution_metadata_from_payload`` accepts both kwargs."""
     meta = execution_metadata_from_payload(
         {},
-        model_key="openai/gpt-5-mini",
+        model_key=get_default_model(),
         system_prompt="Generate SQL JSON.",
         project_config={"project_id": "sample_project", "allowed_tenants": ["sample_project"]},
     )
-    assert meta.get("model_key") == "openai/gpt-5-mini"
+    assert meta.get("model_key") == get_default_model()
     assert meta.get("system_prompt") == "Generate SQL JSON."
     assert meta.get("project_config") == {
         "project_id": "sample_project",

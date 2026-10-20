@@ -6,7 +6,8 @@ from collections.abc import AsyncIterator, Sequence
 from importlib.util import find_spec
 
 import pytest
-from contextunity.core.exceptions import ConfigurationError
+from contextunity.core.exceptions import ConfigurationError, SecurityError
+from contextunity.core.tokens import TokenBuilder
 from langchain_core.callbacks.manager import CallbackManagerForLLMRun
 from langchain_core.language_models import LanguageModelInput
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -15,11 +16,19 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable
 
 from contextunity.router.core.config import RouterConfig
-from contextunity.router.core.config.providers import AnthropicConfig, OpenAIConfig, VertexConfig
+from contextunity.router.core.config.providers import (
+    AnthropicConfig,
+    OpenAIConfig,
+    SubQConfig,
+    TypeSafeConfig,
+    VertexConfig,
+)
+from contextunity.router.core.context import reset_current_access_token, set_current_access_token
 from contextunity.router.core.exceptions import RouterRegistryError
-from contextunity.router.modules.models.base import BaseEmbeddings, BaseLLM
+from contextunity.router.modules.models.base import BaseClassifier, BaseEmbeddings, BaseLLM
 from contextunity.router.modules.models.classifier import fallback as classifier_fallback
 from contextunity.router.modules.models.invocation_gateway import ModelInvocationContext
+from contextunity.router.modules.models.pricing import get_model_price
 from contextunity.router.modules.models.registry import (
     ModelRegistry,
     model_registry,
@@ -165,6 +174,116 @@ def test_invalid_model_key_is_rejected_at_registry_ingress(
 ) -> None:
     with pytest.raises(RouterRegistryError, match="LLM key must be 'provider/name'"):
         registry.create_llm("no-slash", config=config)
+
+
+def test_registry_distinguishes_omitted_shield_reference_from_explicit_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Omitted Shield references retain token inference while None selects C0 credentials."""
+    from contextunity.router.service import shield_client
+
+    registry = ModelRegistry()
+    registry.register_llm("openai", "test")(RegistryProvider)
+    config = RouterConfig(
+        openai=OpenAIConfig(api_key="managed-openai-key"),
+        shield_url="shield.test",
+    )
+    token = TokenBuilder().mint_root(
+        user_ctx={"user_id": "test-user"},
+        permissions=["shield:secrets:read:tenant-a/api_keys/openai/test"],
+        ttl_s=3600,
+        allowed_tenants=["tenant-a"],
+    )
+    shield_paths: list[tuple[str, str]] = []
+
+    def get_secret(path: str, *, tenant_id: str, shield_url: str | None = None) -> str:
+        _ = shield_url
+        shield_paths.append((path, tenant_id))
+        return "shield-openai-key"
+
+    monkeypatch.setattr(shield_client, "shield_get_secret", get_secret)
+    token_ref = set_current_access_token(token)
+    try:
+        inferred = registry.create_llm("openai/test", config=config, tenant_id="tenant-a")
+        managed = registry.create_llm(
+            "openai/test",
+            config=config,
+            tenant_id="tenant-a",
+            shield_key_name=None,
+        )
+    finally:
+        reset_current_access_token(token_ref)
+
+    assert isinstance(inferred, RegistryProvider)
+    assert isinstance(managed, RegistryProvider)
+    assert inferred.api_key == "shield-openai-key"
+    assert managed.api_key == "managed-openai-key"
+    assert shield_paths == [("tenant-a/api_keys/openai/test", "tenant-a")]
+
+
+def test_registry_explicit_shield_reference_does_not_fall_back_to_local_c0_credentials(
+    registry: ModelRegistry,
+) -> None:
+    """An explicit BYOK reference requires Shield even when local C0 credentials exist."""
+    registry.register_llm("openai", "test")(RegistryProvider)
+    fallback_constructions: list[str] = []
+
+    @registry.register_llm("local", "qwen2.5")
+    class LocalFallbackProvider(RegistryProvider):
+        def __init__(self, config: RouterConfig, **kwargs: object) -> None:
+            super().__init__(config, **kwargs)
+            fallback_constructions.append("local")
+
+    _ = LocalFallbackProvider
+
+    config = RouterConfig(
+        openai=OpenAIConfig(api_key="managed-openai-key"),
+        local_mode=True,
+    )
+
+    with pytest.raises(SecurityError, match="requires a tenant context"):
+        registry.create_llm(
+            "openai/test",
+            config=config,
+            shield_key_name="OPENAI_API_KEY",
+        )
+
+    with pytest.raises(SecurityError, match="requires Shield secret"):
+        registry.create_llm(
+            "openai/test",
+            config=config,
+            tenant_id="tenant-a",
+            shield_key_name="OPENAI_API_KEY",
+        )
+
+    with pytest.raises(SecurityError, match="requires a tenant context"):
+        registry.resolve_llm_candidates(
+            "openai/test",
+            fallback_keys=["local/qwen2.5"],
+            config=config,
+            shield_key_name="OPENAI_API_KEY",
+        )
+
+    with pytest.raises(SecurityError, match="requires Shield secret"):
+        registry.resolve_llm_candidates(
+            "openai/test",
+            fallback_keys=["local/qwen2.5"],
+            config=config,
+            tenant_id="tenant-a",
+            shield_key_name="OPENAI_API_KEY",
+        )
+
+    assert fallback_constructions == []
+
+    caller_authorized = registry.resolve_llm_candidates(
+        "openai/test",
+        config=config,
+        api_key="caller-key",
+        shield_key_name="OPENAI_API_KEY",
+    )
+    assert len(caller_authorized) == 1
+    assert isinstance(caller_authorized[0].model, RegistryProvider)
+    assert caller_authorized[0].model.api_key == "caller-key"
 
 
 @pytest.mark.asyncio
@@ -590,6 +709,185 @@ def test_registry_resolves_native_candidates_in_declared_order_without_duplicate
         "test/last",
     ]
     assert config.model_dump(mode="python") == config_before
+
+
+def test_global_fallback_chain_excludes_frontier_models(
+    registry: ModelRegistry, config: RouterConfig
+) -> None:
+    """Automatic global fallback does not add frontier catalog models."""
+
+    @registry.register_llm("test", "primary")
+    class PrimaryProvider(RegistryProvider):
+        response_text = "primary"
+
+    @registry.register_llm("openai", "gpt-6-astra")
+    class FrontierProvider(RegistryProvider):
+        response_text = "frontier"
+
+    @registry.register_llm("openai", "gpt-6-luna")
+    class BalancedProvider(RegistryProvider):
+        response_text = "balanced"
+
+    _ = PrimaryProvider, FrontierProvider, BalancedProvider
+    configured = config.model_copy(
+        update={
+            "openai": OpenAIConfig(api_key="test-key"),
+            "models": config.models.model_copy(
+                update={
+                    "fallback_llms": ["openai/gpt-6-astra", "openai/gpt-6-luna"],
+                    "allow_global_fallback": True,
+                }
+            ),
+        }
+    )
+
+    candidates = registry.resolve_llm_candidates("test/primary", config=configured)
+
+    assert [candidate.candidate_id for candidate in candidates] == [
+        "test/primary",
+        "openai/gpt-6-luna",
+    ]
+
+    builtin_registry = ModelRegistry()
+    missing_openai_key = config.model_copy(
+        update={
+            "openai": OpenAIConfig(api_key=""),
+            "models": config.models.model_copy(
+                update={
+                    "fallback_llms": ["local/qwen2.5"],
+                    "allow_global_fallback": True,
+                }
+            ),
+        }
+    )
+    candidates_without_managed_key = builtin_registry.resolve_llm_candidates(
+        "openai/gpt-6-luna",
+        config=missing_openai_key,
+    )
+
+    assert [candidate.candidate_id for candidate in candidates_without_managed_key] == [
+        "local/qwen2.5"
+    ]
+    assert candidates_without_managed_key[0].model.model_key == "local/qwen2.5"
+
+    caller_key_registry = ModelRegistry()
+    caller_key_registry.register_llm("openai", "gpt-6-luna")(RegistryProvider)
+    caller_key_registry.register_llm("local", "qwen2.5")(RegistryProvider)
+    candidates_with_caller_key = caller_key_registry.resolve_llm_candidates(
+        "openai/gpt-6-luna",
+        fallback_keys=["local/qwen2.5"],
+        config=missing_openai_key,
+        api_key="caller-key",
+    )
+
+    assert [candidate.candidate_id for candidate in candidates_with_caller_key] == [
+        "openai/gpt-6-luna",
+        "local/qwen2.5",
+    ]
+    caller_key_model = candidates_with_caller_key[0].model
+    assert isinstance(caller_key_model, RegistryProvider)
+    assert caller_key_model.api_key == "caller-key"
+
+    all_missing_registry = ModelRegistry()
+    all_missing_registry.register_llm("openai", "unavailable")(RegistryProvider)
+    all_missing_registry.register_llm("anthropic", "unavailable")(RegistryProvider)
+    no_provider_credentials = RouterConfig(
+        openai=OpenAIConfig(api_key=" "),
+        anthropic=AnthropicConfig(api_key=""),
+    )
+
+    with pytest.raises(RouterRegistryError, match="No eligible LLM candidates"):
+        all_missing_registry.resolve_llm_candidates(
+            "openai/unavailable",
+            fallback_keys=["anthropic/unavailable"],
+            config=no_provider_credentials,
+            api_key=" ",
+        )
+
+
+def test_global_fallback_chain_excludes_models_missing_catalog_tier(
+    registry: ModelRegistry, config: RouterConfig
+) -> None:
+    """Automatic global fallback skips candidates whose tier cannot be verified."""
+
+    @registry.register_llm("test", "primary")
+    class PrimaryProvider(RegistryProvider):
+        response_text = "primary"
+
+    @registry.register_llm("test", "uncataloged")
+    class UncatalogedProvider(RegistryProvider):
+        response_text = "uncataloged"
+
+    @registry.register_llm("openai", "gpt-6-luna")
+    class BalancedProvider(RegistryProvider):
+        response_text = "balanced"
+
+    _ = PrimaryProvider, UncatalogedProvider, BalancedProvider
+    configured = config.model_copy(
+        update={
+            "openai": OpenAIConfig(api_key="test-key"),
+            "models": config.models.model_copy(
+                update={
+                    "fallback_llms": ["test/uncataloged", "openai/gpt-6-luna"],
+                    "allow_global_fallback": True,
+                }
+            ),
+        }
+    )
+
+    candidates = registry.resolve_llm_candidates("test/primary", config=configured)
+
+    assert [candidate.candidate_id for candidate in candidates] == [
+        "test/primary",
+        "openai/gpt-6-luna",
+    ]
+
+
+def test_explicit_fallback_candidate_can_use_frontier_model(
+    registry: ModelRegistry, config: RouterConfig
+) -> None:
+    """An explicitly supplied fallback candidate retains its declared authorization."""
+
+    @registry.register_llm("test", "primary")
+    class PrimaryProvider(RegistryProvider):
+        response_text = "primary"
+
+    @registry.register_llm("openai", "gpt-6-astra")
+    class FrontierProvider(RegistryProvider):
+        response_text = "frontier"
+
+    _ = PrimaryProvider, FrontierProvider
+    configured = config.model_copy(update={"openai": OpenAIConfig(api_key="test-key")})
+    candidates = registry.resolve_llm_candidates(
+        "test/primary",
+        fallback_keys=["openai/gpt-6-astra"],
+        config=configured,
+    )
+
+    assert [candidate.candidate_id for candidate in candidates] == [
+        "test/primary",
+        "openai/gpt-6-astra",
+    ]
+
+
+@pytest.mark.parametrize("model_key", ["jev/classifier", "openai/decisions", "subq/classifier"])
+def test_native_classifier_registry_keys_are_catalog_classifiers_and_resolve_native_adapters(
+    registry: ModelRegistry,
+    model_key: str,
+) -> None:
+    config = RouterConfig(
+        typesafe=TypeSafeConfig(api_key="typesafe-test"),
+        openai=OpenAIConfig(api_key="openai-test"),
+        subq=SubQConfig(api_key="subq-test"),
+    )
+
+    catalog_entry = get_model_price(model_key)
+    candidates = registry.create_classification_candidates(model_key, config=config)
+
+    assert catalog_entry is not None
+    assert catalog_entry.model_type == "classifier"
+    assert len(candidates) == 1
+    assert isinstance(candidates[0], BaseClassifier)
 
 
 def test_registry_resolution_fails_closed_before_constructing_an_unknown_primary_backup(

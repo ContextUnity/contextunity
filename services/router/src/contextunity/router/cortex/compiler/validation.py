@@ -17,6 +17,7 @@ from contextunity.core.manifest.helpers import parse_tool_ref
 from contextunity.core.types import is_object_dict, is_object_list
 
 from contextunity.router.core.exceptions import RouterGraphBuilderError
+from contextunity.router.cortex.compiler.model_pools import validate_model_pools_in_config
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
@@ -78,6 +79,8 @@ def validate_manifest_security(
     allow_generated_nodes: bool = False,
 ) -> None:
     """Validate manifest security invariants before compilation."""
+    validate_model_pools_in_config(config, source="manifest")
+
     # Node count limit — prevents graph bombs
     if len(nodes) > max_nodes:
         raise RouterGraphBuilderError(

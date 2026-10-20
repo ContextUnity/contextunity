@@ -62,8 +62,9 @@ def _shield_stub(shield_url: str | None = None):
 def shield_metadata(*, tenant_id: str | None = None) -> GrpcMetadata:
     """Create gRPC metadata for Router → Shield calls (SPOT, fail-closed).
 
-    Propagates the verified caller token from gRPC auth context, or the
-    attenuated graph token from ``secure_node``. Never mints a local service token.
+    Propagates an active attenuated graph token from ``secure_node``. When no
+    graph token is active, propagates the verified caller token from gRPC auth
+    context. Never mints a local service token.
 
     Args:
         tenant_id: Reserved for future tenant-scoped metadata hints (unused).
@@ -79,10 +80,6 @@ def shield_metadata(*, tenant_id: str | None = None) -> GrpcMetadata:
 
     from contextunity.router.core.context import get_current_access_token
 
-    auth_ctx = get_auth_context()
-    if auth_ctx and auth_ctx.token_string:
-        return (("authorization", f"Bearer {auth_ctx.token_string}"),)
-
     graph_token = get_current_access_token()
     if graph_token is not None:
         from contextunity.core.token_utils.serialization import LocalSigningBackend
@@ -95,6 +92,10 @@ def shield_metadata(*, tenant_id: str | None = None) -> GrpcMetadata:
             )
         token_str = serialize_token(graph_token, backend=backend)
         return (("authorization", f"Bearer {token_str}"),)
+
+    auth_ctx = get_auth_context()
+    if auth_ctx and auth_ctx.token_string:
+        return (("authorization", f"Bearer {auth_ctx.token_string}"),)
 
     raise SecurityError(
         "Router→Shield requires an active ContextToken; "

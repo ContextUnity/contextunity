@@ -62,15 +62,21 @@ class GroqLLM(BaseModel):
 
         resolved_name = (model_name or "").strip() or "llama-3.3-70b-versatile"
         super().__init__(provider="groq", model_name=resolved_name)
-        self._cfg: RouterConfig = config
         self._base_url: str = (
             config.groq.base_url or ""
         ).strip() or "https://api.groq.com/openai/v1"
+        api_key_override = kwargs.pop("api_key", None)
+        api_key = (
+            api_key_override
+            if isinstance(api_key_override, str)
+            else (config.groq.api_key or "skip")
+        )
+        self._api_key: str = api_key
 
         self._client: AsyncOpenAI = AsyncOpenAI(
-            api_key=(config.groq.api_key or "skip"),
+            api_key=api_key,
             base_url=self._base_url,
-            max_retries=config.llm.max_retries,
+            max_retries=0,
         )
         if kwargs:
             logger.debug("Ignoring unsupported GroqLLM kwargs: %s", sorted(kwargs.keys()))
@@ -92,7 +98,7 @@ class GroqLLM(BaseModel):
             return await generate_asr_openai_compat(
                 request,
                 base_url=self._base_url,
-                api_key=self._cfg.groq.api_key,
+                api_key=self._api_key,
                 provider="groq",
                 whisper_model="whisper-large-v3",
             )

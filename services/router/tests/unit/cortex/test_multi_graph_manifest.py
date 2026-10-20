@@ -6,6 +6,7 @@ import pytest
 from contextunity.core.types import JsonDict
 from pydantic import ValidationError
 
+from contextunity.router.modules.models.pricing import get_default_model
 from contextunity.router.service.payloads import GraphEntry, RegisterManifestPayload
 
 _PROJECT_ID = "multi-graph-manifest-project"
@@ -35,13 +36,13 @@ def test_manifest_payload_round_trips_typed_multi_graph_structure() -> None:
     matcher = GraphEntry.model_validate(
         {
             "template": "yaml:retrieval_augmented",
-            "config": {"matcher": {"model": "openai/gpt-5-mini"}},
+            "config": {"matcher": {"model": get_default_model()}},
         }
     )
     gardener = GraphEntry.model_validate(
         {
             "template": "yaml:gardener",
-            "config": {"gardener": {"model": "openai/gpt-5-mini"}},
+            "config": {"gardener": {"model": get_default_model()}},
         }
     )
     payload = RegisterManifestPayload.model_validate(

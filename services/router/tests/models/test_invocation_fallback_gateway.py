@@ -2,12 +2,14 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from typing import ClassVar
 
 import pytest
 from contextunity.core import ContextToken, ContextUnit
 from contextunity.core.manifest.router import RetryPolicy
 from contextunity.core.narrowing import as_json_dict
 from contextunity.core.sdk.provider_usage import ProviderUsageDetails
+from contextunity.core.sdk.types import ClassificationRequest, ClassificationResult
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables.config import RunnableConfig
 
@@ -19,7 +21,7 @@ from contextunity.router.modules.models.agentic_guidance import (
     AgenticGuidancePolicy,
     default_agentic_guidance_release,
 )
-from contextunity.router.modules.models.base import BaseLLM, close_model_stream
+from contextunity.router.modules.models.base import BaseClassifier, BaseLLM, close_model_stream
 from contextunity.router.modules.models.budget import BudgetManager
 from contextunity.router.modules.models.invocation_gateway import (
     InvocationAttempt,
@@ -33,6 +35,7 @@ from contextunity.router.modules.models.pool_executor import ModelPoolCandidate
 from contextunity.router.modules.models.registry import ModelRegistry
 from contextunity.router.modules.models.types import (
     FinalTextEvent,
+    ModelCapability,
     ModelCapabilityError,
     ModelQuotaExhaustedError,
     ModelRateLimitError,
@@ -338,7 +341,8 @@ async def test_pool_provider_result_retains_usage_details_and_settles_exact_spen
     @registry.register_llm("openai", "gpt-6-luna")
     class OpenAIUsageProvider(BaseLLM):
         def __init__(self, config: RouterConfig, **kwargs: object) -> None:
-            del config, kwargs
+            del config
+            assert kwargs["api_key"] == "gateway-usage-test-key"
             super().__init__(provider="openai", model_name="gpt-6-luna")
 
         async def _generate(self, request: ModelRequest) -> ModelResponse:
@@ -365,7 +369,9 @@ async def test_pool_provider_result_retains_usage_details_and_settles_exact_spen
     _ = OpenAIUsageProvider
     capture = Capture()
     budget = BudgetManager(100_000)
-    candidates = registry.resolve_llm_candidates("openai/gpt-6-luna", config=RouterConfig())
+    candidates = registry.resolve_llm_candidates(
+        "openai/gpt-6-luna", config=RouterConfig(), api_key="gateway-usage-test-key"
+    )
     result = await gateway(capture).generate_pool(
         candidates,
         ModelRequest(),
@@ -473,6 +479,63 @@ async def test_registry_candidate_execution_stops_after_fatal_provider_failure()
     assert caught is fatal
     assert [attempt.model_key for attempt in capture.started] == ["test/fatal"]
     assert [record.model_key for record in capture.failed] == ["test/fatal"]
+    assert capture.succeeded == []
+
+
+@pytest.mark.asyncio
+async def test_native_classification_fatal_failure_does_not_start_llm_fallback() -> None:
+    """Fatal native-classifier errors stop the ordered pool before LLM fallback I/O."""
+    calls: list[str] = []
+    fatal = ModelCapabilityError("unsupported classifier request", provider_info=None)
+
+    class FatalClassifier(BaseClassifier):
+        def __init__(self) -> None:
+            super().__init__(provider="test", model_name="fatal-classifier")
+
+        async def _classify(self, request: ClassificationRequest) -> ClassificationResult:
+            del request
+            calls.append("native")
+            raise fatal
+
+    class Fallback(Provider):
+        model_capabilities: ClassVar[frozenset[ModelCapability]] = frozenset(
+            {ModelCapability.TEXT_GENERATION, ModelCapability.STRUCTURED_OUTPUT}
+        )
+
+        def __init__(self) -> None:
+            super().__init__()
+            self._model_name = "classification-fallback"
+            self._model_key = "test/classification-fallback"
+
+        async def _generate(self, request: ModelRequest) -> ModelResponse:
+            del request
+            calls.append("fallback")
+            return ModelResponse(
+                text=(
+                    '{"status":"selected","selected_option_id":"option-1","reason_code":"selected"}'
+                ),
+                raw_provider=self.provider_info,
+            )
+
+    request = ClassificationRequest.model_validate(
+        {
+            "subject": "item",
+            "options": [{"option_id": "option-1", "description": "matching option"}],
+        }
+    )
+    capture = Capture()
+
+    with pytest.raises(ModelCapabilityError) as caught:
+        await gateway(capture).classify(
+            request,
+            (FatalClassifier(), Fallback()),
+            context=ModelInvocationContext.platform_generation(),
+            retry_policy=RetryPolicy(max_attempts=1, backoff="none"),
+        )
+
+    assert caught.value is fatal
+    assert calls == ["native"]
+    assert [record.model_key for record in capture.failed] == ["test/fatal-classifier"]
     assert capture.succeeded == []
 
 

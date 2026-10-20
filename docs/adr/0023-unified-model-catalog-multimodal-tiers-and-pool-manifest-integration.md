@@ -64,7 +64,10 @@ class ModelPoolConfig(RouterManifestModel):
     )
 ```
 
-**Compiler Enforcement**: The Router manifest compiler validates every candidate in `models` against the Catalog. A pool declared with `type: classifier` rejects candidates of type `llm` or `embedding` at compilation time before any runtime initialization.
+**Compiler and Runtime Enforcement (`INV-POOL-MODALITY-ENFORCEMENT`)**:
+- **Manifest Compilation**: The Router manifest compiler validates every candidate in `models` against the Catalog. A pool declared with `type: classifier` rejects candidates of type `llm` or `embedding` at compilation time before any runtime initialization.
+- **Runtime Tool & Resolver Enforcement**: Invocations via `platform:classify` or standalone tool execution enforce that the resolved pool's declared `type` matches the tool's required modality. If a caller or tool attempts to bind a discrete classifier invocation to a pool declared with `type: llm`, or vice versa, the resolver raises `ConfigurationError` / `ModelCapabilityError` fail-closed before any candidate dispatch or network I/O.
+- **Direct Structured LLM Classification**: `platform:classify` preserves direct LLM model declarations through the shared structured classification codec. For standalone tools under `router.tools.<tool_id>`, `ExecuteTool` represents each direct declaration as a single-candidate `__virtual__/<tool_id>` pool with the catalog modality and `fallback` strategy. The rejection of `type: llm` applies to named classifier pool bindings. A manifest-authored pool does not gain this direct-model exception by using the virtual pool name prefix.
 
 ---
 
@@ -95,7 +98,11 @@ To prevent runaway budget exhaustion and decouple callers from volatile model ve
 └───────────────┴───────────────────────────────────┴────────────────────┘
 ```
 
-**Frontier Tier Isolation**: The `frontier` tier is explicitly isolated. Automatic fallback chains, virtual pools, and standard reasoning dispatchers **cannot** escalate to `frontier` models unless the manifest or caller explicitly requests `tier: frontier`.
+**Frontier Tier Isolation (`INV-FRONTIER-TIER-ISOLATION`)**:
+The `frontier` tier is explicitly isolated from automated escalation:
+- **No Implicit Fallback**: Automatic fallback chains, virtual pools, and global fallback model injection in `resolve_llm_candidates` **cannot** escalate to `tier: frontier` models (`openai/gpt-6-astra`, `anthropic/claude-fable-5-1`).
+- **Explicit Manifest/Caller Authorization**: A model belonging to `tier: frontier` can only be invoked if explicitly specified in the declared pool manifest candidate list (`pool.models`) or requested by an authorized caller with explicit override permissions.
+- **Fail-Closed on Exhaustion**: When a fallback chain of `balanced` or `reasoning` models is exhausted, execution terminates fail-closed with `ModelError` / `QuotaExceededError`; it must never fall through to a frontier model.
 
 ---
 
@@ -147,6 +154,11 @@ Candidate credential resolution in model pools follows a strict fallback contrac
 1. **Declared `secret_ref` (BYOK)**: If a pool candidate specifies `secret_ref: "KEY_NAME"`, Router resolves the secret through the project tenant key vault (Shield).
 2. **Omitted `secret_ref` (Managed Platform Fallback)**: If `secret_ref` is omitted or `None`, Router automatically injects its own runtime environment credentials (`RouterConfig.openai.api_key`, `RouterConfig.subq.api_key`, `RouterConfig.anthropic.api_key`). Project manifests do not need to manage provider API keys unless custom billing is required.
 
+These rules apply independently to each model. A pool may combine candidates
+with explicit Shield references and candidates using platform credentials. A
+missing platform key makes that candidate unavailable; other configured
+candidates remain eligible for the declared execution strategy.
+
 ---
 
 ### 8. Budget Hierarchy & Strategy-Budget Matrix
@@ -160,13 +172,22 @@ The Catalog integrates directly with the 3-level budget hierarchy (Level 1 Invoc
 │ fallback    │ Sequential (C0 -> C1 ...) │ Preflights C0 cold rate. If C0 fails, checks residual │
 │             │                           │ budget against C1 rate. Settles actual tokens.        │
 ├─────────────┼───────────────────────────┼───────────────────────────────────────────────────────┤
-│ parallel    │ Concurrent (asyncio.gather│ Preflights sum of cold rates: ∑ Cost(Ci). Fails       │
-│             │                           │ closed if total exceeds budget. Settles all outputs.  │
+│ parallel    │ Concurrent (asyncio.gather│ Reserves A × ∑ Est(Ci) before dispatch, including    │
+│             │                           │ every allowed attempt. Settles all outputs.           │
 ├─────────────┼───────────────────────────┼───────────────────────────────────────────────────────┤
-│ first_win   │ Race (asyncio.wait FIRST) │ Preflights worst-case candidate ceiling: max(Cost(Ci))│
-│             │                           │ to prevent quota breach. Settles actual consumed.     │
+│ first_win   │ Race (asyncio.wait FIRST) │ Reserves A × ∑ Est(Ci) before dispatch. Cancels and   │
+│             │                           │ drains losers, then reconciles every reservation.     │
 └─────────────┴───────────────────────────┴───────────────────────────────────────────────────────┘
 ```
+
+Here `A` is `RetryPolicy.max_attempts`, and `Est(Ci)` is the cold-cache
+preflight estimate in microdollars for one attempt. Both concurrent strategies
+atomically reserve the full sum before provider I/O. Reported usage settles at
+actual cost; started attempts with unknown spend retain their estimate. Unused
+attempt reservations are released.
+
+Project and pool ceilings use `budget: {max_cost_micros: <integer>, currency: USD}`.
+Invocation `max_cost_micros` and the deployment ceiling narrow these limits by minimum.
 
 ---
 

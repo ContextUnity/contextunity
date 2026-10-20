@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Protocol
 import grpc
 import pytest
 
+from contextunity.router.modules.models.pricing import get_default_model
+
 if TYPE_CHECKING:
     from contextunity.core import ContextToken
     from contextunity.core.sdk.types import GrpcMetadata
@@ -62,7 +64,7 @@ def _registration_bundle(
     planner: dict[str, object] = {
         "name": "planner",
         "type": "llm",
-        "model": "openai/gpt-5-mini",
+        "model": get_default_model(),
         "pii_masking": True,
     }
     services: dict[str, object] = {"router": {"enabled": True}, "brain": {"enabled": True}}
@@ -102,7 +104,7 @@ def _registration_bundle(
             }
         },
         "policy": {
-            "models": {"llm": {"default": "openai/gpt-5-mini", "fallback": ["inception/mercury-2"]}}
+            "models": {"llm": {"default": get_default_model(), "fallback": ["inception/mercury-2"]}}
         },
         "services": services,
     }
@@ -371,11 +373,11 @@ async def test_introspection_projects_preserve_registered_projections(
     assert get_json_dict_list(graph, "nodes")[0] == {
         "name": "planner",
         "type": "llm",
-        "model": "openai/gpt-5-mini",
+        "model": get_default_model(),
         "pii_masking": True,
     }
     policy = get_json_dict(project, "policy")
-    assert policy == {"default_llm": "openai/gpt-5-mini", "fallback_llms": ["inception/mercury-2"]}
+    assert policy == {"default_llm": get_default_model(), "fallback_llms": ["inception/mercury-2"]}
     assert get_json_dict(project, "services") == {
         "router": {"enabled": True},
         "brain": {"enabled": True},

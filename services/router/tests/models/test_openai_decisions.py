@@ -16,6 +16,7 @@ from contextunity.router.core.config.providers import OpenAIConfig
 from contextunity.router.modules.models.classifier import openai as openai_decisions
 from contextunity.router.modules.models.classifier.openai import OpenAIDecisionClassifier
 from contextunity.router.modules.models.types import (
+    ModelAuthenticationError,
     ModelError,
     ModelRateLimitError,
     ModelResponseFormatError,
@@ -210,12 +211,17 @@ async def test_missing_credentials_rate_limit_timeout_and_response_bounds_are_ty
         pytest.fail("OpenAI Decisions must not call the provider without Router credentials")
 
     _mock_client(monkeypatch, fail_if_called)
-    with pytest.raises(ModelError, match="credentials unavailable"):
+    with pytest.raises(ModelAuthenticationError, match="credentials unavailable"):
         await _classifier(api_key="").classify(_request())
 
     _mock_client(monkeypatch, lambda _request: httpx.Response(429))
     with pytest.raises(ModelRateLimitError):
         await _classifier().classify(_request())
+
+    for status_code in (401, 403):
+        _mock_client(monkeypatch, lambda _request, status=status_code: httpx.Response(status))
+        with pytest.raises(ModelAuthenticationError):
+            await _classifier().classify(_request())
 
     def timeout(_request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("timeout")

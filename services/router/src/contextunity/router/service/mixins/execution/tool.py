@@ -23,6 +23,7 @@ from contextunity.router.core.context import (
     reset_provenance_accumulator,
     set_current_access_token,
 )
+from contextunity.router.cortex.compiler.model_pools import compile_virtual_model_pool
 from contextunity.router.cortex.compiler.node_executors.platform import get_platform_registry
 from contextunity.router.cortex.types import require_graph_state
 from contextunity.router.modules.models.budget import (
@@ -175,6 +176,7 @@ class ToolExecutionMixin:
                         )
                     }
                 for top_level_key in (
+                    "pool",
                     "model",
                     "model_secret_ref",
                     "instructions",
@@ -196,23 +198,35 @@ class ToolExecutionMixin:
             )
 
         # Unpack settings dictionary if present on tool declaration or inner config
+        virtual_model_settings: dict[str, object] = {}
         declaration_settings = tool_declaration.get("settings")
         if is_json_dict(declaration_settings):
             for sk, sv in declaration_settings.items():
+                if sk not in manifest_tool_config:
+                    virtual_model_settings[sk] = sv
                 manifest_tool_config.setdefault(sk, sv)
         nested_settings = manifest_tool_config.get("settings")
         if is_json_dict(nested_settings):
             manifest_tool_config.pop("settings")
             for sk, sv in nested_settings.items():
+                if sk not in manifest_tool_config:
+                    virtual_model_settings.setdefault(sk, sv)
                 manifest_tool_config.setdefault(sk, sv)
 
         # Unpack settings from caller params.config if present
         caller_config: dict[str, object] = dict(params.config)
+        caller_direct_keys = set(caller_config) - {"settings"}
         caller_settings = caller_config.get("settings")
         if is_json_dict(caller_settings):
             caller_config.pop("settings")
             for sk, sv in caller_settings.items():
+                if sk not in caller_config:
+                    virtual_model_settings[sk] = sv
+                else:
+                    virtual_model_settings.pop(sk, None)
                 caller_config.setdefault(sk, sv)
+        for caller_key in caller_direct_keys:
+            virtual_model_settings.pop(caller_key, None)
 
         # Normalize compact model shorthand ("provider/model:SECRET_REF")
         def _normalize_model_shorthand(cfg_dict: dict[str, object]) -> None:
@@ -253,7 +267,23 @@ class ToolExecutionMixin:
             merged_config["max_cost_micros"] = invocation_limit
 
         decl_model = tool_declaration.get("model")
-        decl_pool = tool_declaration.get("pool")
+        declared_pool = tool_declaration.get("pool")
+        configured_pool = manifest_tool_config.get("pool")
+        if (
+            declared_pool is not None
+            and configured_pool is not None
+            and declared_pool != configured_pool
+        ):
+            raise ConfigurationError(
+                message=(
+                    f"Tool '{params.tool_name}' declares conflicting model pools "
+                    f"'{declared_pool}' and '{configured_pool}'."
+                )
+            )
+        decl_pool = declared_pool if declared_pool is not None else configured_pool
+        bare_tool = target_tool_name.removeprefix("platform:")
+        if decl_pool is not None:
+            merged_config["pool"] = decl_pool
         manifest_model = manifest_tool_config.get("model")
         pinned_model = decl_model or manifest_model
 
@@ -347,9 +377,6 @@ class ToolExecutionMixin:
                                 f"in pool '{decl_pool}'. Permitted candidates: {pool_candidates}."
                             )
                         )
-                else:
-                    merged_config["model"] = pool_candidates[0]
-                    effective_model = pool_candidates[0]
 
             # Resolve secret ref from pool if not already set
             if (
@@ -378,13 +405,42 @@ class ToolExecutionMixin:
                 message=f"Tool '{params.tool_name}' must explicitly declare either 'model' or 'pool'."
             )
 
-        bare_tool = target_tool_name.removeprefix("platform:")
-
         platform_registry = get_platform_registry()
         if not platform_registry.has(bare_tool):
             raise ConfigurationError(
                 message=f"Platform tool '{bare_tool}' is not registered.",
             )
+
+        compiler_virtual_pool_id: str | None = None
+        compiler_virtual_pool: dict[str, object] | None = None
+        if not decl_pool and isinstance(pinned_model, str):
+            if caller_config.get("pool") is not None:
+                raise ConfigurationError(
+                    message=(
+                        f"Tool '{params.tool_name}' has a direct model declaration and cannot "
+                        "accept a caller model-pool override."
+                    )
+                )
+            secret_ref = merged_config.get("model_secret_ref")
+            if secret_ref is not None and not isinstance(secret_ref, str):
+                raise ConfigurationError(message="model_secret_ref must be a string")
+            config_fields = platform_registry.get(bare_tool).config_schema.model_fields
+            candidate_settings = {
+                key: value
+                for key, value in virtual_model_settings.items()
+                if key not in config_fields
+            }
+            for setting_name in candidate_settings:
+                merged_config.pop(setting_name, None)
+            compiler_virtual_pool_id, virtual_pool = compile_virtual_model_pool(
+                params.tool_name,
+                pinned_model,
+                secret_ref=secret_ref,
+                settings=candidate_settings,
+            )
+            compiler_virtual_pool = virtual_pool.model_dump(mode="json")
+            if "pool" in config_fields:
+                merged_config["pool"] = compiler_virtual_pool_id
 
         # Fail-closed scope check
         platform_registry.check_scopes(bare_tool, token)
@@ -433,9 +489,16 @@ class ToolExecutionMixin:
 
         # Prepare state for tool executor. System keys strictly override caller payload keys.
         actual_input_key = getattr(tool_config, "input_key", input_key)
+        execution_metadata: dict[str, object] = {
+            "project_config": project_config,
+            "tool_id": params.tool_name,
+        }
+        if compiler_virtual_pool_id is not None and compiler_virtual_pool is not None:
+            execution_metadata["compiler_virtual_model_pool_id"] = compiler_virtual_pool_id
+            execution_metadata["compiler_virtual_model_pool"] = compiler_virtual_pool
         raw_state: dict[str, object] = {
             **payload_data,
-            "metadata": {"project_config": project_config, "tool_id": params.tool_name},
+            "metadata": execution_metadata,
             "dynamic": {actual_input_key: raw_input},
             "tenant_id": tenant_id,
             "__token__": execution_token,

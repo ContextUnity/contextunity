@@ -1,0 +1,233 @@
+---
+id: P-001
+title: Platform token identity unification
+doc_type: contract
+repository: contextunity
+project: contextunity
+status: planned
+owners:
+- packages/core/src/contextunity/core/
+- services/shield/src/contextunity/shield/
+- services/router/src/contextunity/router/
+depends_on: []
+invariants:
+- 'INV-TOKEN-UUID: Newly issued platform token_id values use canonical UUIDv4 strings across root, delegated, session, and service tokens.'
+- 'INV-TOKEN-AUTHORITY: Token kind, project binding, permissions, issuance time, and revocation authority come from verified signed claims rather than token_id formatting.'
+- 'INV-TOKEN-ATTENUATION: Attenuation preserves token identity and narrows authority; a new issuance receives a new token identity.'
+- 'INV-TOKEN-CRYPTOGRAPHY: UUID identifies a token; existing signatures, signing keys, expiry, and authorization checks authenticate it.'
+---
+
+# Platform token identity unification
+
+## Outcome
+
+Unify `token_id` across the platform on canonical lowercase, hyphenated UUIDv4
+strings. Core owns the shared contract; Shield and service issuers consume it;
+Router and other consumers accept the same identity contract. This is a separate
+platform milestone, discovered during R-102 verification. It does not change
+R-102 model execution contracts or claim that the token defect is fixed.
+
+## Note: current problem and motivation
+
+The current issuers use several incompatible conventions:
+
+| Issuer or consumer | Current identity convention | Source |
+| --- | --- | --- |
+| Core root token | `secrets.token_urlsafe(32)` | [tokens.py](../../packages/core/src/contextunity/core/tokens.py), `TokenBuilder.mint_root` |
+| Shield delegation root | Caller-provided ID or `secrets.token_urlsafe(16)` | [delegation.py](../../services/shield/src/contextunity/shield/delegation.py) |
+| Shield session | `session:<project_id>:<integer timestamp>` | [pki_session.py](../../services/shield/src/contextunity/shield/service/handlers/pki_session.py) |
+| Core service token | Caller-provided stable name, also used by the service-token cache | [tokens.py](../../packages/core/src/contextunity/core/tokens.py), `mint_service_token` |
+| Engram service binding | Requires a UUID token ID | [engram_service_binding.py](../../packages/core/src/contextunity/core/engram_service_binding.py), `EngramServiceBinding.validate_token_claims` |
+
+### Observed failure in R-102
+
+A URL-safe generated token ID can begin with `_` or `-`. Router selects the
+verified `token_id` as the service principal when `user_id` is absent, then
+constructs `ExecutionIdentity`. Its `principal_id` passes through
+`validate_canonical_identifier`, whose grammar requires an initial ASCII letter
+or digit. Consequently, a legitimately issued and verified token can fail
+runtime evidence construction because of its random first character.
+
+Sources: [runtime_evidence_identity.py](../../services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_identity.py)
+and [evidence_validation.py](../../services/router/src/contextunity/router/modules/observability/evidence_validation.py).
+The observed integration failure is
+`test_execute_tool_rpc_persists_redacted_trace_and_requires_trace_write[service-best-effort-capture-denied]`
+in [test_runtime_evidence_trace_roundtrip.py](../../tests/integration_inproc/test_runtime_evidence_trace_roundtrip.py):
+the intended protected-capture denial is preceded by an identifier validation
+failure. This is an issuer/consumer contract mismatch, not invalid credentials.
+
+UUID unification provides a single inspectable and validated identity format,
+removes the random leading-character mismatch, and aligns existing UUID-only
+service bindings with other token families. Independent session issuances also
+receive distinct IDs when issued for the same project within one second.
+Project, token kind, and time become explicit signed claims rather than encoded
+segments of an identifier.
+
+A UUID is an identifier, not a replacement for a bearer token, HMAC secret,
+Ed25519 key, API key, or signature. The motivation is contract consistency and
+issuance identity, not increased credential entropy.
+
+## Authority and required boundaries
+
+Apply [ADR-0017](../adr/0017-auth-runtime-postures-and-signed-project-binding.md)
+and the [security model](../architecture/security-model.md). Preserve the
+existing authentication postures, signed project binding, tenant isolation,
+permissions, expiry, and fail-closed verification.
+
+> [!IMPORTANT]
+> Invariant: Every new token issuance has a canonical UUIDv4 `token_id`.
+> Attenuation retains its parent's token identity and cannot widen authority.
+
+> [!IMPORTANT]
+> Invariant: Session recognition and project-epoch revocation use verified
+> signed claims. Removing a `session:` prefix cannot disable a revocation,
+> renewal, parent-validity, or key-rotation check.
+
+The current session prefix is consumed by
+[backend_resolver.py](../../packages/core/src/contextunity/core/security/backend_resolver.py),
+[pki_session.py](../../services/shield/src/contextunity/shield/service/handlers/pki_session.py),
+and [pki_policy.py](../../services/shield/src/contextunity/shield/service/handlers/pki_policy.py).
+Replace their format-derived authority together with issuance. Freeze the
+shared signed token-kind contract before production edits; do not infer project
+or token kind from a UUID or an unverified key identifier.
+
+Keep stable service identity separate from a token issuance ID. Preserve service
+token reuse while cached, and give a newly minted replacement its own UUID.
+Preserve revocation identifiers and their security semantics; `revocation_id`
+has a distinct role from `token_id`.
+
+Existing signed tokens retain their original signed bytes. The implementation
+contract must specify a bounded expiry/reissuance and compatibility policy for
+existing URL-safe, named, and structured session IDs before enabling strict UUID
+validation. Changing only the generator does not repair existing tokens. Do not
+silently rewrite a verified token ID into a synthetic principal.
+
+Ordinary service traces retain `effective_user_id = token.user_id`, including
+`None`. Both required and best-effort protected capture without `user_id` remain
+rejected before execution. Service-principal artifact support requires separate
+authority and is outside this milestone.
+
+## Tasks in this milestone
+
+### task: canonical-token-identity-contract
+
+```yaml
+task_ref: canonical-token-identity-contract
+target: Define and integrate the shared UUID token identity and signed token-kind contract at Core issuance and serialization boundaries
+proof_policy: seam-test-first
+depends_on: []
+scope:
+- packages/core/src/contextunity/core/tokens.py
+- packages/core/src/contextunity/core/token_utils/
+- packages/core/src/contextunity/core/engram_service_binding.py
+- packages/core/tests/
+- docs/architecture/security-model.md
+```
+
+Inventory root, delegated, session, and service issuance and public consumers.
+Freeze canonical UUIDv4 validation, explicit signed session discrimination,
+service identity/cache semantics, and the bounded old-token policy in Contract.
+Use existing shared types and native ContextUnity exceptions. Extend existing
+tests to prove real signed serialization and verification, attenuation identity,
+malformed input rejection, and the chosen compatibility boundary.
+
+### task: shield-uuid-session-authority
+
+```yaml
+task_ref: shield-uuid-session-authority
+target: Issue UUID delegation and session token identities while preserving session renewal, rotation, and revocation authority through signed claims
+proof_policy: seam-test-first
+depends_on:
+- contextunity/P-001:canonical-token-identity-contract
+scope:
+- services/shield/src/contextunity/shield/delegation.py
+- services/shield/src/contextunity/shield/service/handlers/pki_session.py
+- services/shield/src/contextunity/shield/service/handlers/pki_policy.py
+- packages/core/src/contextunity/core/security/backend_resolver.py
+- packages/core/tests/
+- services/shield/tests/
+```
+
+Migrate all default and caller-supplied issuance paths under the shared contract.
+Exercise the production signer, verifier, renewal, and rotation boundaries.
+Extend existing tests for two issuances at the same clock time, revoked parent
+denial, per-token revocation, project-epoch revocation using precise signed
+issuance time, expiry, project mismatch, and signed-kind tampering. A plain UUID
+replacement that bypasses any session check fails acceptance.
+
+### task: service-and-runtime-token-identity
+
+```yaml
+task_ref: service-and-runtime-token-identity
+contract_revision: 3
+target: Integrate UUID service issuance and platform consumers with stable service cache identity and correct runtime evidence behavior
+proof_policy: seam-test-first
+depends_on:
+- contextunity/P-001:canonical-token-identity-contract
+- contextunity/P-001:shield-uuid-session-authority
+scope:
+- packages/core/src/contextunity/core/tokens.py
+- packages/core/src/contextunity/core/engram_service_binding.py
+- packages/core/src/contextunity/core/authz/
+- packages/core/src/contextunity/core/sdk/
+- packages/core/tests/
+- services/router/src/contextunity/router/service/mixins/execution/
+- services/router/src/contextunity/router/modules/observability/
+- services/router/tests/
+- services/brain/src/contextunity/brain/service/handlers/engrams.py
+- services/brain/tests/
+- tests/integration_inproc/
+```
+
+Trace service-token callers before editing and narrow the task Contract to exact
+files and existing test modules. Preserve stable service cache lookup and
+verified identity propagation while replacing named issuance IDs. Verify the
+Engram UUID boundary and Router runtime evidence through real production calls.
+Cover the observed URL-safe leading-character failure according to the agreed
+old-token policy, without fabricating a user or weakening protected capture.
+
+### task: principal-token-identity-alignment
+
+```yaml
+task_ref: principal-token-identity-alignment
+target: Align runtime principal validation and propagation with the unified UUID token contract and its bounded old-token policy
+proof_policy: seam-test-first
+depends_on:
+- contextunity/P-001:canonical-token-identity-contract
+- contextunity/P-001:shield-uuid-session-authority
+- contextunity/P-001:service-and-runtime-token-identity
+scope:
+- services/router/src/contextunity/router/modules/observability/evidence_validation.py
+- services/router/src/contextunity/router/modules/observability/run_evidence.py
+- services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_identity.py
+- services/router/tests/unit/test_runtime_evidence_identity.py
+- tests/integration_inproc/test_runtime_evidence_trace_roundtrip.py
+- docs/architecture/debug_observability_baseline.md
+```
+
+Resolve [DEF-002](../plans/deferred-backlog.md#def-002-issued-token-id-rejected-as-a-service-principal)
+after UUID issuance and its old-token policy are defined. User principal IDs
+retain their own contract; migrating token IDs does not make user IDs UUID-only.
+Preserve verified principal values verbatim and extend existing identity and RPC
+tests for supported IDs, malformed IDs, ordinary service traces, and both
+protected-capture denials without a user. The temporary compatibility repair was
+cancelled; no production principal validation change is part of this admission.
+
+## Acceptance and delivery evidence
+
+- All newly issued platform token IDs have the same canonical UUIDv4 contract;
+  no issuer retains an alternative default format.
+- Signed serialization, verification, attenuation, service-cache reuse and
+  replacement issuance work through production callers in each applicable
+  authentication posture.
+- Session renewal, rotation, expiry, project/tenant checks, permission narrowing,
+  individual revocation, and project-epoch revocation retain fail-closed proof.
+- The old-token policy is explicit, bounded, and tested; rollout cannot silently
+  invalidate credentials or skip a security check based on their ID format.
+- Ordinary service execution emits evidence with the verified principal and
+  `effective_user_id = None`; protected capture without a user is denied before
+  execution for both capture modes.
+- Extend existing tests for these fixes. Follow `TESTS.md`, owner instructions,
+  Core contract/security guards, the ordinary pre-push gate, and independent
+  review. Record exact commands and results with each task; this planned
+  milestone contains no implementation or completion evidence.

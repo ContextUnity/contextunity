@@ -53,7 +53,12 @@ from contextunity.router.service.payloads import ExecuteAgentPayload, ExecuteToo
 
 from .runtime_evidence_production_support import BrainCapture
 from .test_execute_tool import RecordingServicerContext
-from .test_execute_tool import servicer as servicer
+from .test_execute_tool import (
+    project_config as project_config,
+)
+from .test_execute_tool import (
+    servicer as servicer,
+)
 
 TRACE_ID = UUID("50000000-0000-4000-8000-000000000005")
 SECRET_CANARY = "standalone-tool-private-subject"

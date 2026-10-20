@@ -43,6 +43,7 @@ from contextunity.router.modules.models.types import (
     ModelRequest,
     ModelResponse,
     ModelStreamEvent,
+    ModelTimeoutError,
     ModelType,
     ProviderInfo,
     TextDeltaEvent,
@@ -118,7 +119,7 @@ class StubClassifier(BaseClassifier):
     async def _classify(self, request: ClassificationRequest) -> ClassificationResult:
         self.calls += 1
         if self.fail:
-            raise ModelError("provider unavailable", provider_info=self.provider_info)
+            raise ModelTimeoutError("provider timed out", provider_info=self.provider_info)
         assert request.options
         return self.result or ClassificationResult(
             status="selected",

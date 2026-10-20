@@ -22,6 +22,7 @@ from contextunity.router.cortex.memory.auto_extract_runtime import (
 )
 from contextunity.router.cortex.types import GraphState, require_graph_state
 from contextunity.router.modules.models.base import BaseLLM
+from contextunity.router.modules.models.pricing import get_default_model
 from contextunity.router.modules.models.registry.main import ModelRegistry
 from contextunity.router.modules.models.types import (
     FinalTextEvent,
@@ -109,8 +110,9 @@ def agent_chat_registry(*responses: AIMessage) -> tuple[ModelRegistry, AgentChat
     """Register a deterministic typed chat model through the production registry API."""
     probe = AgentChatProbe(responses=list(responses))
     registry = ModelRegistry()
+    provider, model_name = get_default_model().split("/", 1)
 
-    @registry.register_chat_model("openai", "gpt-5-mini")
+    @registry.register_chat_model(provider, model_name)
     def create_chat_model(config: RouterConfig, **kwargs: object) -> BaseChatModel:
         _ = config, kwargs
         return AgentChatModel(probe=probe)

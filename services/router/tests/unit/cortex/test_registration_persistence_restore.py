@@ -9,6 +9,7 @@ from unit.cortex.persistence_mixin_test_support import (
     harness_state,
 )
 
+from contextunity.router.modules.models.pricing import get_default_model
 from contextunity.router.service.registration_redis import RegistrationRedisStore
 
 _PROJECT_ID = "sample_project-platform"
@@ -21,7 +22,7 @@ def _sample_registration_payload(project_id: str = _PROJECT_ID) -> dict[str, obj
         "project_id": project_id,
         "allowed_tenants": list(_TENANTS),
         "default_graph": "analytics",
-        "policy": {"models": {"llm": {"default": "openai/gpt-5-mini"}}},
+        "policy": {"models": {"llm": {"default": get_default_model()}}},
         "observability": {"tracing": {"transport": "disabled"}},
         "services": {"router": {"enabled": True}, "brain": {"enabled": True}},
         "graph": {
@@ -30,7 +31,7 @@ def _sample_registration_payload(project_id: str = _PROJECT_ID) -> dict[str, obj
                     {
                         "name": "planner",
                         "type": "llm",
-                        "model": "openai/gpt-5-mini",
+                        "model": get_default_model(),
                         "pii_masking": True,
                     },
                     {

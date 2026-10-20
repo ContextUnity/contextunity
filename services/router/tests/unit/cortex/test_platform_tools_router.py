@@ -15,6 +15,7 @@ from contextunity.router.cortex.compiler.platform_tools import register_all_plat
 from contextunity.router.cortex.compiler.platform_tools.extract import ExtractQueryConfig
 from contextunity.router.cortex.compiler.template_loader import load_template, merge_overrides
 from contextunity.router.cortex.types import GraphState, require_graph_state
+from contextunity.router.modules.models.pricing import get_default_model
 
 
 class RouterTestConfig(BaseModel):
@@ -206,11 +207,11 @@ def test_model_swap_override() -> None:
     """A model override changes only the selected template node."""
     merged = merge_overrides(
         rag_template(),
-        {"generate": {"model": "anthropic/claude-sonnet-4-20250514"}},
+        {"generate": {"model": get_default_model(tier="fast")}},
     )
 
     assert next(node for node in merged.nodes if node.name == "generate").model == (
-        "anthropic/claude-sonnet-4-20250514"
+        get_default_model(tier="fast")
     )
     assert template_node("extract_query").model is None
 
@@ -261,21 +262,21 @@ def test_multiple_node_overrides() -> None:
     merged = merge_overrides(
         rag_template(),
         {
-            "generate": {"model": "anthropic/claude-sonnet-4-20250514"},
+            "generate": {"model": get_default_model(tier="fast")},
             "retrieve": {"config": {"tool_config": {"top_k": 5}}},
-            "reflect": {"model": "openai/gpt-4o-mini"},
+            "reflect": {"model": get_default_model(tier="reasoning")},
         },
     )
 
     assert next(node for node in merged.nodes if node.name == "generate").model == (
-        "anthropic/claude-sonnet-4-20250514"
+        get_default_model(tier="fast")
     )
     assert (
         next(node for node in merged.nodes if node.name == "retrieve").config.tool_config["top_k"]
         == 5
     )
-    assert (
-        next(node for node in merged.nodes if node.name == "reflect").model == "openai/gpt-4o-mini"
+    assert next(node for node in merged.nodes if node.name == "reflect").model == get_default_model(
+        tier="reasoning"
     )
 
 

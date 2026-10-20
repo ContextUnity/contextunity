@@ -55,6 +55,9 @@ their execution through `ModelPoolExecutor`, retaining per-attempt accounting
 and terminal telemetry. Provider credentials resolve through the registry and
 `RouterConfig`.
 
+An absent platform credential makes only that candidate unavailable during
+resolution. An explicit `secret_ref` must resolve through Shield.
+
 Candidates must support the request's required modalities. Capability,
 configuration, authentication, schema, and budget errors fail closed before a
 fallback candidate starts.
@@ -93,6 +96,10 @@ with a shared typed request/result codec. Native discrete classifiers implement
 
 ### Three-tier retry hierarchy
 
+`RetryPolicy.max_attempts` controls Router retries. The legacy C0
+`llm.max_retries` setting does not control model execution; provider SDK
+clients disable their internal retries with `max_retries=0`.
+
 ```yaml
 policy:
   models:
@@ -102,7 +109,7 @@ policy:
       timeout_sec: 30
     llm:
       retry:                  # Tier 2: Per-type override
-        retry_on: [rate_limit, timeout, network, response_format]
+        retry_on: [rate_limit, timeout, network]
 
 # Per-node (Tier 3: highest priority):
 nodes:
@@ -110,7 +117,7 @@ nodes:
     config:
       retry:
         max_attempts: 3
-        retry_on: [rate_limit, timeout, network, response_format]
+        retry_on: [rate_limit, timeout, network]
 ```
 
 ### Error taxonomy
@@ -120,7 +127,8 @@ nodes:
 | `ConnectionError` / 5xx | ✅ | ✅ | `network` |
 | `ModelTimeoutError` | ✅ | ✅ | `timeout` |
 | `ModelRateLimitError` | ✅ | ✅ | `rate_limit` |
-| `ModelResponseFormatError` | ✅ (opt-in) | ✅ | `response_format` |
+| `ModelResponseFormatError` | ❌ | ❌ | — |
+| `ModelAuthenticationError` (401/403) | ❌ | ❌ | — |
 | `ModelQuotaExhaustedError` | ❌ | ✅ | — |
 | `ModelBudgetExceededError` | ❌ | ❌ (hard stop) | — |
 
@@ -316,8 +324,8 @@ API keys are **never stored in config**, only via environment:
 1. Subclass `BaseLLM` with proper `_generate()` and `_stream()` implementations
 2. Call `super().__init__(provider="newprovider", model_name=name)` — auto-wires identity, cost estimation, ProviderInfo
 3. Register with `@model_registry.register_llm("provider", "name")`
-4. Convert SDK errors to typed exceptions (`ModelRateLimitError`, `ModelQuotaExhaustedError`)
-5. Set `max_retries=0` in SDK — `BaseLLM.generate()` handles retries natively
+4. Convert SDK errors to native model exceptions, preserving authentication, quota, rate-limit, and network failure semantics.
+5. Set `max_retries=0` in SDK; `RetryExecutor` applies `RetryPolicy.max_attempts` around each accounted provider attempt.
 6. Add optional dependencies to `pyproject.toml`
 7. Update this README
 

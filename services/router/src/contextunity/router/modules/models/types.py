@@ -45,10 +45,7 @@ class ResponseFormat(str, Enum):
     """Strict output contract for LLM nodes.
 
     When ``json_object`` is requested but the model returns invalid JSON,
-    ``ModelResponseFormatError`` is raised.  If ``response_format`` is listed
-    in the active ``RetryPolicy.retry_on``, the same model is retried first.
-    After retry exhaustion the error propagates to ``FallbackModel`` which
-    tries the next candidate.
+    ``ModelResponseFormatError`` is raised as a fatal contract failure.
     """
 
     TEXT = "text"
@@ -298,6 +295,14 @@ class ModelError(ContextUnityError):
         self.provider_info: ProviderInfo | None = provider_info
 
 
+@register_error("ROUTER_MODEL_AUTHENTICATION")
+class ModelAuthenticationError(ModelError):
+    """Raised when provider credentials are missing or rejected."""
+
+    code: str = "ROUTER_MODEL_AUTHENTICATION"
+    message: str = "Model provider authentication failed"
+
+
 @register_error("ROUTER_MODEL_CAPABILITY")
 class ModelCapabilityError(ModelError):
     """Raised when a model doesn't support required modalities."""
@@ -342,8 +347,8 @@ class ModelQuotaExhaustedError(ModelError):
 class ModelResponseFormatError(ModelError):
     """Raised when the model returns a response that violates the requested format.
 
-    E.g. ``response_format=json_object`` was requested but the output is not valid JSON.
-    Extends ``ModelError`` so ``FallbackModel`` catches it and tries the next candidate.
+    A requested ``json_object`` response must contain valid JSON. Schema failures
+    terminate pool execution without retry.
     """
 
     code: str = "ROUTER_MODEL_RESPONSE_FORMAT"
@@ -352,10 +357,7 @@ class ModelResponseFormatError(ModelError):
 
 @register_error("ROUTER_MODEL_BUDGET_EXCEEDED")
 class ModelBudgetExceededError(ModelError):
-    """Raised when cumulative cost exceeds the per-request ``budget_usd`` cap.
-
-    Non-retryable — immediately propagates to ``FallbackModel``.
-    """
+    """Raised when invocation, pool, or project cost exceeds its budget ceiling."""
 
     code: str = "ROUTER_MODEL_BUDGET_EXCEEDED"
     message: str = "Model budget exceeded"
@@ -384,6 +386,7 @@ __all__ = [
     "UsageEvent",
     "ErrorEvent",
     "ModelError",
+    "ModelAuthenticationError",
     "ModelCapabilityError",
     "ModelExhaustedError",
     "ModelTimeoutError",

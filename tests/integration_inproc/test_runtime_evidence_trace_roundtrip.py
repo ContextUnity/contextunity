@@ -33,6 +33,7 @@ from contextunity.core.signing import HmacBackend
 from contextunity.core.token_utils import serialize_token
 from contextunity.core.tokens import ProjectBound
 from contextunity.core.types import is_json_dict, is_object_list
+from contextunity.router.modules.models.pricing import get_default_model, get_model_price
 from contextunity.router.modules.observability.run_evidence import (
     CorrelationContext,
     EvidenceHash,
@@ -260,6 +261,8 @@ async def _assert_terminal_snapshot_roundtrip(
 
 
 @pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.inproc
 async def test_terminal_snapshot_round_trips_through_sqlite_brain_to_forge(
     brain_grpc_addr: str,
     token_builder: TokenBuilder,
@@ -269,6 +272,8 @@ async def test_terminal_snapshot_round_trips_through_sqlite_brain_to_forge(
 
 
 @pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.inproc
 async def test_router_censor_trace_v1_round_trips_through_sqlite_brain_to_forge(
     brain_grpc_addr: str,
     token_builder: TokenBuilder,
@@ -302,6 +307,7 @@ def _tool_trace_token(
     )
 
 
+@pytest.mark.integration
 @pytest.mark.inproc
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
@@ -326,6 +332,10 @@ async def test_execute_tool_rpc_persists_redacted_trace_and_requires_trace_write
     from contextunity.router.core.config import reset_core_config as reset_router_config
     from contextunity.router.core.config import set_core_config as set_router_config
 
+    model_key = get_default_model(model_type="llm", tier="balanced")
+    model_entry = get_model_price(model_key)
+    assert model_entry is not None
+
     canary = "execute-tool-private-subject"
     success_trace_id = uuid4()
     denied_trace_id = uuid4()
@@ -339,7 +349,12 @@ async def test_execute_tool_rpc_persists_redacted_trace_and_requires_trace_write
             backend=HmacBackend(TENANT_ID, "test-secret-1234"),
         ),
     )
-    router_config = RouterConfig(runtime_evidence_v1=True)
+    router_config = RouterConfig.model_validate(
+        {
+            "runtime_evidence_v1": True,
+            model_entry.provider: {"api_key": "test-catalog-api-key"},
+        }
+    )
     protected_io = ProtectedModelIOSettings(
         protector="shield_rpc",
         lifecycle_profiles=(
@@ -373,9 +388,9 @@ async def test_execute_tool_rpc_persists_redacted_trace_and_requires_trace_write
                     "graph": {},
                     "tools": {
                         "classify": {
+                            "tool": "platform:classify",
                             "instructions": "Classify the supplied subject.",
-                            "model": "openai/gpt-5-mini",
-                            "model_secret_ref": "SUBQ_API_KEY",
+                            "model": model_key,
                         }
                     },
                     "policy": {},

@@ -23,6 +23,7 @@ from ..base import BaseLLM
 from ..registry import model_registry
 from ..types import (
     FinalTextEvent,
+    ModelAuthenticationError,
     ModelCapabilities,
     ModelError,
     ModelRateLimitError,
@@ -103,10 +104,9 @@ class JevAILLM(BaseLLM):
     async def _generate(self, request: ModelRequest) -> ModelResponse:
         """Invoke System One and return a closed, validated classification result."""
         if not self._api_key:
-            raise ModelError(
+            raise ModelAuthenticationError(
                 "TypeSafe credentials unavailable",
                 provider_info=self._jev_provider_info(),
-                code="TYPESAFE_CREDENTIALS_UNAVAILABLE",
             )
         envelope = self._parse_envelope(request)
         payload = self._system_one_payload(envelope)
@@ -216,10 +216,9 @@ class JevAILLM(BaseLLM):
                         provider_info=self._jev_provider_info(),
                     )
                 if response.status_code in {401, 403}:
-                    raise ModelError(
+                    raise ModelAuthenticationError(
                         "Jev System One rejected Router credentials",
                         provider_info=self._jev_provider_info(),
-                        code="JEV_AUTH_ERROR",
                     )
                 if 500 <= response.status_code < 600:
                     response.raise_for_status()

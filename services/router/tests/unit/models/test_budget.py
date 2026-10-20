@@ -25,6 +25,7 @@ from contextunity.core.sdk.types import ClassificationRequest
 from contextunity.core.tokens import ProjectBound
 
 from contextunity.router.core.config import RouterConfig
+from contextunity.router.core.config.providers import SubQConfig, TypeSafeConfig
 from contextunity.router.cortex.compiler.platform_registry import PlatformToolRegistry
 from contextunity.router.cortex.compiler.platform_tools.classify import (
     ClassifyConfig,
@@ -44,6 +45,7 @@ from contextunity.router.modules.models.budget import (
     reset_active_budget_manager,
     set_active_budget_manager,
 )
+from contextunity.router.modules.models.classifier.jev import JevClassifier
 from contextunity.router.modules.models.classifier.subq import SubQClassifier
 from contextunity.router.modules.models.invocation_gateway import (
     InvocationAttempt,
@@ -78,12 +80,27 @@ from ..test_execute_tool import (
     cleanup_auth as cleanup_auth,
 )
 from ..test_execute_tool import (
+    project_config as project_config,
+)
+from ..test_execute_tool import (
     servicer as servicer,
 )
 
 pytestmark = pytest.mark.unit
 
 _TaskResultT = TypeVar("_TaskResultT")
+
+
+def _install_test_platform_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Inject configured C0 keys for fake SubQ and TypeSafe provider clients."""
+    config = RouterConfig(
+        subq=SubQConfig(api_key="test-subq-platform-key"),
+        typesafe=TypeSafeConfig(api_key="test-typesafe-platform-key"),
+    )
+    monkeypatch.setattr(
+        "contextunity.router.cortex.compiler.platform_tools.classify.get_core_config",
+        lambda: config,
+    )
 
 
 @dataclass(slots=True)
@@ -658,6 +675,7 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Graph classification reconciles holds and isolates a fresh same-tenant run."""
+    _install_test_platform_credentials(monkeypatch)
     request_data = {
         "subject": "A camping stove",
         "instructions": "Choose the matching item.",
@@ -668,7 +686,7 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
         parts=[TextPart(text=classification_request.model_dump_json())],
     )
     first = SubQClassifier(RouterConfig(), api_key="[REDACTED:API key param]")
-    second = SubQClassifier(RouterConfig(), api_key="[REDACTED:API key param]")
+    second = JevClassifier(RouterConfig(), api_key="[REDACTED:API key param]")
     estimated_cost = first.estimate_cost(budget_request)
     run_limit = estimated_cost * 10
     pool_limit = estimated_cost * 10
@@ -677,7 +695,7 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
     invocation_managers: list[BudgetManager] = []
     for model_key, model in (
         ("subq/classifier", first),
-        ("openai/gpt-6-luna", second),
+        ("jev/classifier", second),
     ):
         estimate = model.estimate_cost
 
@@ -699,8 +717,9 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
     def provider_post(candidate_id: str) -> Callable[[bytes], Coroutine[object, object, bytes]]:
         async def post(_body: bytes) -> bytes:
             provider_calls[candidate_id] += 1
+            response_model = b"subq-snap-preview" if candidate_id == "first" else b"jev-1.13.0"
             return (
-                b'{"model":"subq-snap-preview","answers":{"classification":'
+                b'{"model":"' + response_model + b'","answers":{"classification":'
                 b'{"type":"choice","choice":"opt-1","probabilities":'
                 b'{"opt-1":0.9,"__no_match__":0.1},"confidence":0.9}},'
                 b'"usage":{"input_tokens":20,"output_tokens":0}}'
@@ -717,7 +736,7 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
     def candidates(model_key: str, *_args: object, **_kwargs: object) -> tuple[BaseClassifier, ...]:
         models = {
             "subq/classifier": first,
-            "openai/gpt-6-luna": second,
+            "jev/classifier": second,
         }
         return (models[model_key],)
 
@@ -735,7 +754,7 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
                         "strategy": "first_win",
                         "models": [
                             {"name": "subq/classifier"},
-                            {"name": "openai/gpt-6-luna"},
+                            {"name": "jev/classifier"},
                         ],
                         "budget": pool_budget_config,
                     }
@@ -806,7 +825,7 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
             if frame is not None and frame.f_code.co_name == "_try_candidate":
                 candidate_value = frame.f_locals.get("candidate")
                 if isinstance(candidate_value, ModelPoolCandidate):
-                    if candidate_value.candidate_id == "openai/gpt-6-luna":
+                    if candidate_value.candidate_id == "jev/classifier":
                         cancelled_before_start.add(candidate_value.candidate_id)
                         task.cancel()
         return task
@@ -821,7 +840,7 @@ async def test_graph_first_win_retries_after_prestart_cancelled_candidate(
     finally:
         loop.set_task_factory(original_factory)
 
-    assert cancelled_before_start == {"openai/gpt-6-luna"}
+    assert cancelled_before_start == {"jev/classifier"}
     assert provider_calls["second"] == 0
     assert provider_calls["first"] == 1
     assert len(invocation_managers) == 1
@@ -1030,6 +1049,7 @@ async def test_graph_classify_shares_project_and_named_pool_budgets_per_run(
     budget_scope: str,
 ) -> None:
     """Real graph classification shares typed run/pool ledgers and isolates new tenants."""
+    _install_test_platform_credentials(monkeypatch)
     request_data = {
         "subject": "A camping stove",
         "instructions": "Choose the matching item.",
@@ -1202,6 +1222,7 @@ async def test_standalone_budget_denies_before_provider_io(
     boundary: str,
 ) -> None:
     """Every narrower limit prevents provider I/O, including inherited virtual pools."""
+    _install_test_platform_credentials(monkeypatch)
     token = ContextToken(
         token_id="budget-proof",
         allowed_tenants=("tenant-test",),

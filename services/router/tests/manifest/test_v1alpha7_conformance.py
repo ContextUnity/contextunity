@@ -28,6 +28,7 @@ from google.protobuf.json_format import MessageToDict
 from unit.runtime_evidence_server_support import RuntimeEvidenceContext
 
 from contextunity.router.cortex.types import is_registered_project_config
+from contextunity.router.modules.models.pricing import get_default_model
 from contextunity.router.service.mixins.execution.types import (
     ProjectConfigMap,
     ProjectGraphMap,
@@ -82,11 +83,11 @@ class _DiscoveryService(IntrospectionMixin):
             "graph": {
                 "analytics": {
                     "template": "yaml:retrieval_augmented",
-                    "nodes": [{"name": "planner", "type": "llm", "model": "openai/gpt-5-mini"}],
+                    "nodes": [{"name": "planner", "type": "llm", "model": get_default_model()}],
                     "edges": [{"from": "__start__", "to": "planner"}],
                 }
             },
-            "policy": {"models": {"llm": {"default": "openai/gpt-5-mini"}}},
+            "policy": {"models": {"llm": {"default": get_default_model()}}},
             "services": {"router": {"enabled": True}},
         }
         assert is_registered_project_config(raw_config)
@@ -220,7 +221,7 @@ def _multi_tenant_bundle() -> JsonDict:
         "default_graph": "main",
         "graph": {
             "main": {
-                "nodes": [{"name": "n1", "type": "llm", "model": "openai/gpt-5-mini"}],
+                "nodes": [{"name": "n1", "type": "llm", "model": get_default_model()}],
                 "edges": [{"from_node": "__start__", "to_node": "n1"}],
             }
         },

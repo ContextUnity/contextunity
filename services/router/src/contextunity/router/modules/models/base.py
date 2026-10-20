@@ -232,6 +232,7 @@ class BaseModel(ABC):
         and the trigger is in this model class's ``_RETRYABLE_TRIGGERS`` set.
         """
         from .types import (
+            ModelAuthenticationError,
             ModelBudgetExceededError,
             ModelCapabilityError,
             ModelQuotaExhaustedError,
@@ -243,6 +244,7 @@ class BaseModel(ABC):
             (
                 ModelBudgetExceededError,
                 ModelCapabilityError,
+                ModelAuthenticationError,
                 ModelQuotaExhaustedError,
                 ModelResponseFormatError,
             ),
@@ -271,8 +273,8 @@ class BaseModel(ABC):
             return "timeout"
         if isinstance(error, ModelRateLimitError):
             return "rate_limit"
-        if isinstance(error, httpx.HTTPStatusError):
-            status_code = error.response.status_code
+        status_code = BaseModel._provider_status_code(error)
+        if status_code is not None:
             if status_code == 429:
                 return "rate_limit"
             if 500 <= status_code < 600:
@@ -291,8 +293,8 @@ class BaseModel(ABC):
                 return "timeout"
             if isinstance(cause, httpx.NetworkError):
                 return "network"
-            if isinstance(cause, httpx.HTTPStatusError):
-                status_code = cause.response.status_code
+            status_code = BaseModel._provider_status_code(cause)
+            if status_code is not None:
                 if status_code == 429:
                     return "rate_limit"
                 if 500 <= status_code < 600:
@@ -300,15 +302,48 @@ class BaseModel(ABC):
             cause = cause.__cause__
         return None
 
-    def _normalize_provider_error(self, error: Exception) -> Exception:
-        """Wrap provider 5xx responses at the model boundary and retain their status cause."""
+    @staticmethod
+    def _provider_status_code(error: BaseException) -> int | None:
+        """Return an HTTP status from the transport or OpenAI-compatible SDK."""
         import httpx
 
-        from .types import ModelError
+        if isinstance(error, httpx.HTTPStatusError):
+            return error.response.status_code
+        try:
+            from openai import APIStatusError
+        except ImportError:
+            return None
+        if isinstance(error, APIStatusError):
+            return error.status_code
+        return None
 
-        if not isinstance(error, httpx.HTTPStatusError):
+    def _normalize_provider_error(self, error: Exception) -> Exception:
+        """Normalize HTTP authentication and server failures, retaining their cause."""
+        from .types import ModelAuthenticationError, ModelError, ModelRateLimitError
+
+        status_code = self._provider_status_code(error)
+        if status_code is None:
             return error
-        if not 500 <= error.response.status_code < 600:
+        if status_code in {401, 403}:
+            normalized_auth = ModelAuthenticationError(
+                "Model provider rejected credentials", provider_info=self._provider_info
+            )
+            normalized_auth.__cause__ = error
+            return normalized_auth
+        if status_code == 429:
+            normalized_rate_limit = ModelRateLimitError(
+                "Model provider rate limit reached", provider_info=self._provider_info
+            )
+            normalized_rate_limit.__cause__ = error
+            return normalized_rate_limit
+        if not 500 <= status_code < 600:
+            if 400 <= status_code < 500:
+                normalized = ModelError(
+                    "Model provider rejected the request",
+                    provider_info=self._provider_info,
+                )
+                normalized.__cause__ = error
+                return normalized
             return error
 
         normalized = ModelError(

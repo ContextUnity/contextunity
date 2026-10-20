@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import math
+import random
 import threading
-import time
 import weakref
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
 from contextvars import Token
@@ -55,6 +55,7 @@ from .budget import (
 )
 from .pool_executor import ModelPoolCandidate, ModelPoolExecutor
 from .provider_usage import provider_usage_schema
+from .retry_executor import RetryExecutor
 from .streaming import ModelStream
 from .types import (
     ErrorEvent,
@@ -62,7 +63,6 @@ from .types import (
     ModelCapability,
     ModelCapabilityError,
     ModelError,
-    ModelExhaustedError,
     ModelPoolStrategy,
     ModelRequest,
     ModelResponse,
@@ -736,7 +736,9 @@ class ModelInvocationGateway:
         self._guidance_policy = guidance_policy
         self._observer: ModelInvocationObserver = observer or _NoopModelInvocationObserver()
         self._registration_hash = registration_hash.value if registration_hash is not None else None
-        self._pool_executor = ModelPoolExecutor()
+        retry_executor = RetryExecutor(sleep=asyncio.sleep, uniform=random.uniform)
+        self._retry_executor = retry_executor
+        self._pool_executor = ModelPoolExecutor(retry_executor)
 
     @staticmethod
     def _reject_policy_overrides(keys: tuple[str, ...]) -> None:
@@ -1008,34 +1010,27 @@ class ModelInvocationGateway:
         """Record each retry as a distinct provider attempt before provider I/O."""
         policy = retry_policy or RetryPolicy()
         single_attempt_policy = policy.model_copy(update={"max_attempts": 1})
-        started_at = time.monotonic()
 
-        for retry_index in range(policy.max_attempts):
-            try:
-                return await self._generate_attempt(
-                    model,
-                    request,
-                    invocation_id=invocation_id,
-                    operation=operation,
-                    prompt_ref=prompt_ref,
-                    prompt_version=prompt_version,
-                    parent_attempt_id=parent_attempt_id,
-                    record_scope=record_scope,
-                    observer=observer,
-                    retry_policy=single_attempt_policy,
-                    guidance_evidence=guidance_evidence,
-                )
-            except Exception as error:
-                retryable = model.is_retryable(error, policy)
-                exhausted = retry_index >= policy.max_attempts - 1
-                timed_out = time.monotonic() - started_at >= policy.timeout_sec
-                if not retryable or exhausted or timed_out:
-                    raise
-                delay = model.compute_retry_delay(policy, retry_index)
-                if delay > 0:
-                    await asyncio.sleep(delay)
+        async def invoke() -> ModelInvocationResult:
+            return await self._generate_attempt(
+                model,
+                request,
+                invocation_id=invocation_id,
+                operation=operation,
+                prompt_ref=prompt_ref,
+                prompt_version=prompt_version,
+                parent_attempt_id=parent_attempt_id,
+                record_scope=record_scope,
+                observer=observer,
+                retry_policy=single_attempt_policy,
+                guidance_evidence=guidance_evidence,
+            )
 
-        raise ModelError("Model retry loop ended unexpectedly", provider_info=None)
+        return await self._retry_executor.execute(
+            model=model,
+            operation=invoke,
+            policy=policy,
+        )
 
     async def generate(
         self,
@@ -1223,41 +1218,6 @@ class ModelInvocationGateway:
             if budget_token is not None:
                 reset_active_budget_reservation(budget_token)
 
-    async def _classify_with_retry(
-        self,
-        classifier: BaseClassifier,
-        request: ClassificationRequest,
-        budget_request: ModelRequest,
-        *,
-        invocation_id: UUID,
-        observer: ModelInvocationObserver,
-        retry_policy: RetryPolicy | None,
-    ) -> ClassificationResult:
-        """Record each native classifier retry as a separate provider attempt."""
-        policy = retry_policy or RetryPolicy()
-        started_at = time.monotonic()
-        for retry_index in range(policy.max_attempts):
-            try:
-                return await self._classify_attempt(
-                    classifier,
-                    request,
-                    budget_request,
-                    invocation_id=invocation_id,
-                    observer=observer,
-                    retry_policy=policy,
-                )
-            except Exception as error:
-                retryable = classifier.is_retryable(error, policy)
-                exhausted = retry_index >= policy.max_attempts - 1
-                timed_out = time.monotonic() - started_at >= policy.timeout_sec
-                if not retryable or exhausted or timed_out:
-                    raise
-                delay = classifier.compute_retry_delay(policy, retry_index)
-                if delay > 0:
-                    await asyncio.sleep(delay)
-
-        raise ModelError("Classifier retry loop ended unexpectedly", provider_info=None)
-
     async def classify(
         self,
         request: ClassificationRequest,
@@ -1271,8 +1231,8 @@ class ModelInvocationGateway:
 
         Native classifiers run before structured-output LLM fallbacks regardless
         of candidate ordering. Native dispatch can run without caller context.
-        Structured-output fallback uses the caller-owned context and ``generate()``
-        so Router policy, budget, retry, and telemetry apply.
+        Structured-output fallback applies caller-owned guidance and the shared
+        single-attempt accounting boundary. The pool executor owns retries and fallback.
         """
         if not request.options:
             return ClassificationResult(
@@ -1303,51 +1263,74 @@ class ModelInvocationGateway:
         if not native_candidates and not fallback_candidates:
             raise ModelCapabilityError("No candidate model supports classification")
 
-        failures: list[ModelError] = []
+        ordered_candidates = (*native_candidates, *fallback_candidates)
+        pool_candidates: list[ModelPoolCandidate] = []
+        models_by_candidate: dict[str, RouterModel] = {}
+        invocation_ids: dict[str, UUID] = {}
+        for index, candidate in enumerate(ordered_candidates):
+            candidate_id = f"{index}:{_model_key(candidate)}"
+            pool_candidates.append(ModelPoolCandidate(candidate_id=candidate_id, model=candidate))
+            models_by_candidate[candidate_id] = candidate
+            invocation_ids[candidate_id] = uuid4()
+
+        policy = retry_policy or RetryPolicy()
+        single_attempt_policy = policy.model_copy(update={"max_attempts": 1})
         budget_request = ModelRequest(parts=[TextPart(text=request.model_dump_json())])
-        for classifier in native_candidates:
-            try:
-                result = await self._classify_with_retry(
-                    classifier,
+        fallback_requests: dict[str, tuple[ModelRequest, AgenticGuidanceEvidence]] = {}
+
+        async def invoke_candidate(candidate: ModelPoolCandidate) -> ClassificationResult:
+            model = models_by_candidate[candidate.candidate_id]
+            invocation_id = invocation_ids[candidate.candidate_id]
+            if isinstance(model, BaseClassifier):
+                return await self._classify_attempt(
+                    model,
                     request,
                     budget_request,
-                    invocation_id=uuid4(),
+                    invocation_id=invocation_id,
                     observer=self._observer,
-                    retry_policy=retry_policy,
+                    retry_policy=single_attempt_policy,
                 )
-            except ModelBudgetExceededError:
-                raise
-            except ModelError as error:
-                failures.append(error)
-                continue
-            return validate_classifier_result(request, result)
 
-        for candidate in fallback_candidates:
+            if not isinstance(model, BaseLLM):
+                raise ModelCapabilityError("Classification candidate has no supported model type")
             if context is None:
                 raise ModelCapabilityError(
                     "Structured-output fallback requires caller-provided invocation context"
                 )
-            try:
-                invocation = await self.generate(
-                    candidate,
-                    build_classification_model_request(
-                        request,
-                        provider_config=provider_config,
-                    ),
-                    context=context,
-                    retry_policy=retry_policy,
+            fallback = fallback_requests.get(candidate.candidate_id)
+            if fallback is None:
+                model_request = build_classification_model_request(
+                    request,
+                    provider_config=provider_config,
                 )
-                result = parse_classification_model_response(invocation.response)
-            except ModelBudgetExceededError:
-                raise
-            except ModelError as error:
-                failures.append(error)
-                continue
-            return validate_classifier_result(request, result)
+                guided_request, guidance_evidence = self._apply_guidance(model_request, context)
+                fallback = (guided_request, guidance_evidence)
+                fallback_requests[candidate.candidate_id] = fallback
+            guided_request, guidance_evidence = fallback
+            invocation = await self._generate_attempt(
+                model,
+                guided_request,
+                invocation_id=invocation_id,
+                operation="generate",
+                prompt_ref=context.prompt_ref,
+                prompt_version=context.prompt_version,
+                parent_attempt_id=None,
+                record_scope="provider_attempt",
+                observer=self._observer,
+                retry_policy=single_attempt_policy,
+                guidance_evidence=guidance_evidence,
+            )
+            return parse_classification_model_response(invocation.response)
 
-        if failures:
-            raise ModelExhaustedError("All classification candidates failed") from failures[-1]
-        raise ModelCapabilityError("No candidate model supports classification")
+        result = await self._pool_executor.execute(
+            pool_candidates,
+            strategy="fallback",
+            retry_policy=policy,
+            operation=invoke_candidate,
+        )
+        if isinstance(result, Mapping):
+            raise ModelCapabilityError("Classification fallback returned multiple outcomes")
+        return validate_classifier_result(request, result)
 
     async def stream_attempt(
         self,

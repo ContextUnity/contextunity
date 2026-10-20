@@ -20,6 +20,7 @@ from contextunity.router.core import RouterConfig
 from ..base import BaseClassifier
 from ..types import (
     ClassifierResponse,
+    ModelAuthenticationError,
     ModelCapability,
     ModelError,
     ModelRateLimitError,
@@ -72,10 +73,9 @@ class JevClassifier(BaseClassifier):
     async def _classify_with_usage(self, request: ClassificationRequest) -> ClassifierResponse:
         """Call System One and preserve its token counts for Router accounting."""
         if not self._api_key:
-            raise ModelError(
+            raise ModelAuthenticationError(
                 "TypeSafe credentials unavailable",
                 provider_info=self._provider_info,
-                code="TYPESAFE_CREDENTIALS_UNAVAILABLE",
             )
         body = self._encode_request(request)
         if len(body) > MAX_REQUEST_BYTES:
@@ -145,10 +145,9 @@ class JevClassifier(BaseClassifier):
                                 provider_info=self._provider_info,
                             )
                         if response.status_code in {401, 403}:
-                            raise ModelError(
+                            raise ModelAuthenticationError(
                                 "Jev System One rejected Router credentials",
                                 provider_info=self._provider_info,
-                                code="JEV_AUTH_ERROR",
                             )
                         if 500 <= response.status_code < 600:
                             response.raise_for_status()

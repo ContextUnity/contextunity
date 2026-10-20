@@ -31,7 +31,6 @@ from contextunity.router.modules.models.types import (
     ModelBudgetExceededError,
     ModelCapability,
     ModelError,
-    ModelExhaustedError,
     ModelRequest,
     ModelResponse,
     ModelResponseFormatError,
@@ -383,10 +382,9 @@ async def test_gateway_retains_classifier_budget_after_provider_error(
                 retry_policy=RetryPolicy(max_attempts=1),
             )
 
-        with pytest.raises(ModelExhaustedError) as raised:
+        with pytest.raises(ModelError, match="provider unavailable") as raised:
             await invoke()
-        assert isinstance(raised.value.__cause__, ModelError)
-        assert "provider unavailable" in str(raised.value.__cause__)
+        assert type(raised.value) is ModelError
         with pytest.raises(ModelBudgetExceededError):
             await invoke()
 
@@ -497,7 +495,7 @@ async def test_decisions_without_provider_usage_fails_closed_at_gateway(
             RunRecorderModelInvocationObserver(recorder),
         )
 
-        with pytest.raises(ModelExhaustedError) as raised:
+        with pytest.raises(ModelResponseFormatError, match="omitted required usage"):
             await gateway.classify(
                 request,
                 [classifier],
@@ -505,7 +503,6 @@ async def test_decisions_without_provider_usage_fails_closed_at_gateway(
             )
         snapshot = recorder.control_snapshot()
         assert provider_calls == 1
-        assert isinstance(raised.value.__cause__, ModelResponseFormatError)
         assert snapshot.input_tokens == before.input_tokens
         assert snapshot.output_tokens == before.output_tokens
         assert snapshot.cost_micros == before.cost_micros

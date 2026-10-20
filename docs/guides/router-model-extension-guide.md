@@ -15,7 +15,7 @@ Runtime models are divided into three native types declared in [`ModelType`](../
 
 | `ModelType` | Base Class | Primary Purpose | SDK Input/Output Seam | Primary Caller Tools |
 |---|---|---|---|---|
-| `LLM` (`"llm"`) | [`BaseLLM`](../../services/router/src/contextunity/router/modules/models/base.py) | Generative autoregressive text generation and agent reasoning | `ChatPrompt`, `GenerationResult` | `router_generate_content`, `router_review_content` |
+| `LLM` (`"llm"`) | [`BaseLLM`](../../services/router/src/contextunity/router/modules/models/base.py) | Generative autoregressive text generation and agent reasoning | `ModelRequest`, `ModelResponse` | `router_generate_content`, `router_review_content` |
 | `EMBEDDINGS` (`"embeddings"`) | [`BaseEmbeddings`](../../services/router/src/contextunity/router/modules/models/base.py) | Vector representations for semantic indexing and search | `list[str]`, `list[list[float]]` | `brain_search`, RAG retrieval nodes |
 | `CLASSIFIER` (`"classifier"`) | [`BaseClassifier`](../../services/router/src/contextunity/router/modules/models/base.py) | Discrete decision-making, scoring, and entity selection | [`ClassificationRequest`](../../packages/core/src/contextunity/core/sdk/types.py), [`ClassificationResult`](../../packages/core/src/contextunity/core/sdk/types.py) | `platform:classify`, standalone tools |
 
@@ -38,62 +38,14 @@ Implement the provider adapter in the corresponding typed directory:
 
 A classifier subclass inherits from [`BaseClassifier`](../../services/router/src/contextunity/router/modules/models/base.py):
 
-```python
-from __future__ import annotations
+Use [`SubQClassifier`](../../services/router/src/contextunity/router/modules/models/classifier/subq.py) as the native HTTP adapter reference:
 
-from contextunity.core.exceptions import ConfigurationError, PlatformServiceError
-from contextunity.core.sdk.types import ClassificationRequest, ClassificationResult
-from contextunity.router.modules.models.base import BaseClassifier
-from contextunity.router.modules.models.types import ModelCapability, ModelType
-
-class ExampleClassifier(BaseClassifier):
-    """Discrete decision classifier adapter for ExampleProvider."""
-
-    model_type = ModelType.CLASSIFIER
-    capabilities = {ModelCapability.CLASSIFICATION}
-
-    def __init__(
-        self,
-        name: str,
-        api_key: str | None = None,
-        base_url: str = "https://api.example.com/v1",
-        timeout_seconds: float = 10.0,
-        max_choice_criteria: int | None = None,
-    ) -> None:
-        super().__init__(name=name)
-        self.api_key = api_key
-        self.base_url = base_url
-        self.timeout_seconds = timeout_seconds
-        self.max_choice_criteria = max_choice_criteria
-
-    async def _classify(
-        self,
-        request: ClassificationRequest,
-    ) -> ClassificationResult:
-        # 1. Enforce fail-closed credentials and boundary preflights before I/O
-        if not self.api_key:
-            raise ConfigurationError(f"Model '{self.name}' requires an API key")
-
-        # 2. Enforce capacity limits if declared
-        if self.max_choice_criteria and len(request.options) > self.max_choice_criteria:
-            raise ConfigurationError(
-                f"Option count {len(request.options)} exceeds maximum criteria {self.max_choice_criteria}"
-            )
-
-        # 3. Execute bounded network call with timeouts and redacted credentials
-        # 4. Map provider payload into typed SDK ClassificationResult
-        return ClassificationResult(
-            decision="selected",
-            selected="opt-1",
-            confidence=0.95,
-            rationale="Exact SKU match",
-        )
-```
-
-Invariants:
-- Never serialize structured classification into faux conversational text prompts.
-- Fail closed with [`ConfigurationError`](../../packages/core/src/contextunity/core/exceptions.py) before initiating network I/O if credentials or option bounds are violated.
-- Redact credentials in all trace, span, and logging metadata.
+- Initialize `BaseClassifier` with `provider` and `model_name`; declare `model_capabilities` containing `ModelCapability.CLASSIFICATION`.
+- Implement `_classify` and `_classify_with_usage` with typed `ClassificationRequest`, `ClassificationResult`, and `ClassifierResponse` values.
+- Return `status`, `selected_option_id`, and `reason_code` in `ClassificationResult`. Validate the selected ID against the submitted options.
+- Raise `ModelAuthenticationError` for missing or rejected provider credentials and `ConfigurationError` for invalid option capacity before I/O. Include reserved choices in the capacity count.
+- Bound network timeouts and response bytes, and redact credentials in trace and logging metadata.
+- Forward candidate settings through the existing provider configuration seam. Keep classifier requests structured.
 
 ### Step 2: Typed C0 Configuration and Environment Resolution
 
@@ -116,14 +68,12 @@ ContextRouter strictly isolates C0 deployment configuration (operator secrets, e
 
 ### Step 3: Registration and Registry Factory Binding
 
-Register native models in [`services/router/src/contextunity/router/modules/models/registry/main.py`](../../services/router/src/contextunity/router/modules/models/registry/main.py):
+Declare native classifier imports in [`services/router/src/contextunity/router/modules/models/registry/types.py`](../../services/router/src/contextunity/router/modules/models/registry/types.py). The factory in [`registry/main.py`](../../services/router/src/contextunity/router/modules/models/registry/main.py) loads these dotted paths lazily:
 
 - For native classifiers, register under `BUILTIN_CLASSIFIERS`:
   ```python
-  BUILTIN_CLASSIFIERS: dict[str, type[BaseClassifier]] = {
-      "jev/classifier": JevClassifier,
-      "openai/decisions": OpenAIDecisionClassifier,
-      "example/classifier": ExampleClassifier,
+  BUILTIN_CLASSIFIERS: dict[str, str] = {
+      "example/classifier": "contextunity.router.modules.models.classifier.example.ExampleClassifier",
   }
   ```
 - Models register under provider-qualified names (`<provider>/<model_name>`).
@@ -146,12 +96,13 @@ router:
     model_pools:
       sku_classifier_pool:
         strategy: fallback
-        candidates:
-          - model: example/classifier
+        type: classifier
+        models:
+          - name: subq/classifier
             secret_ref: tenant-secrets/EXAMPLE_API_KEY
             settings:
               max_choice_criteria: 25
-          - model: openai/decisions-v1
+          - name: openai/decisions
             secret_ref: tenant-secrets/OPENAI_API_KEY
   tools:
     matcher_classify:
@@ -164,7 +115,7 @@ router:
 
 Author focused tests verifying the contract seams:
 1. **Config parsing**: Validates default settings and rejects out-of-range timeouts or malformed URLs.
-2. **Missing credentials**: Proves immediate `ConfigurationError` or `SecurityError` before network dispatch.
+2. **Missing credentials**: Proves `ModelAuthenticationError` before network dispatch; rejected Shield authorization remains `SecurityError`.
 3. **Capacity limits**: Proves immediate error when candidate options exceed declared `max_choice_criteria`.
 4. **Execution and parsing**: Mocked network transport verifies parsing into `ClassificationResult`.
 5. **Pool dispatch**: Verifies execution through [`ModelPoolExecutor`](../../services/router/src/contextunity/router/modules/models/pool_executor.py) under `fallback`, `first_win`, and `parallel` strategies.
@@ -250,8 +201,8 @@ Model candidates execute under one of three strategies. Budget preflight and ded
 | Strategy | Execution Mechanics | Budget Preflight & Deduction | Consistency Guarantees |
 | :--- | :--- | :--- | :--- |
 | **`fallback`** | Sequential ($C_0 \to C_1 \to \dots$). Advances to next candidate only after retryable error or quota exhaustion. | Serial preflight: Before candidate $C_i$ runs, estimated cost is compared against the *residual* budget after deducting costs from failed prior attempts $C_{0..i-1}$. | Strict serial consistency. Token reservations and actual spend are deterministic. |
-| **`parallel`** | Concurrent ensemble (`asyncio.gather`). Invokes all candidates simultaneously for consensus or voting. | Sum preflight: Total invocation cost is $\sum_{i=1}^N \text{cost}(C_i)$. Preflight **must reserve the sum** of all candidates upfront. | Atomic quorum consistency. Prevents partial ensemble execution where candidate A succeeds but candidate B fails mid-way due to budget exhaustion. |
-| **`first_win`** | Concurrent race (`asyncio.wait(FIRST_COMPLETED)`). First validated response wins; other tasks are cancelled (`task.cancel()`). | Ceiling reservation + provider reconciliation: Upstream providers bill for received tokens even if client sockets are aborted. Preflight reserves the worst-case ceiling; after cancellation, actual telemetry settles the balance. | Ceiling reservation with telemetry reconciliation. Protects against budget overrun from concurrent token burn. |
+| **`parallel`** | Concurrent ensemble (`asyncio.gather`). Invokes all candidates simultaneously for consensus or voting. | Atomically reserve `max_attempts × sum(candidate estimates)` before provider I/O. | The reservation covers every candidate and its retry allowance. Reconcile reported usage and release unused attempts. |
+| **`first_win`** | Concurrent race (`asyncio.wait(FIRST_COMPLETED)`). First validated response wins; other tasks are cancelled and drained. | Atomically reserve `max_attempts × sum(candidate estimates)` before provider I/O. Providers can charge losing attempts despite cancellation. | After task drain, settle reported usage, retain estimates for started attempts with unknown spend, and release unused reservations. |
 
 ---
 
@@ -260,7 +211,7 @@ Model candidates execute under one of three strategies. Budget preflight and ded
 ### Where Do Budgets and Prices Originate?
 
 1. **Deployment Ceiling (C0)**: Operator-level limits in `RouterConfig` (`CU_ROUTER_VERDICT_MAX_COST_MICROS`).
-2. **Tenant Policy (C1)**: Tenant manifests (`contextunity.manifest.yaml`) declare pool budgets via `budget_usd` or `max_cost_micros`.
+2. **Tenant Policy (C1)**: Tenant manifests (`contextunity.manifest.yaml`) declare project and pool ceilings via `budget: {max_cost_micros: <integer>, currency: USD}` on the conductor and model pools. Tool and caller `max_cost_micros` limits narrow the invocation ceiling.
 3. **Fail-Closed Narrowing**: C1 can only narrow C0 (`min(c1, c0)`), never widen it.
 4. **Cached Tokens**: Bounded counters are tracked via versioned provider schemas (`ProviderUsageDetails`, e.g. `anthropic.cache_read_input_tokens`, `openai.cached_input_tokens`). Pricing preflight and settlement distinguish between uncached input, cached reads (discounted at provider rates), and cache writes.
 
@@ -268,18 +219,15 @@ Model candidates execute under one of three strategies. Budget preflight and ded
 
 Model rates are maintained in a centralized catalog schema:
 
-1. **Locate or Add Model Entry**: Identify the model key (e.g. `subq/classifier`, `gpt-6-luna`, `claude-sonnet-4.5`).
-2. **Specify Pricing Schema**:
+1. **Locate or Add Model Entry**: Update `services/router/src/contextunity/router/modules/models/data/model_pricing.yaml`. Use the model's canonical provider-qualified ID and exact aliases.
+2. **Specify Pricing Schema**: Each record in the catalog's `models` list declares `model_key`, `provider`, `model_type`, `tier`, `released_on`, `source_url`, `pricing_url`, and per-model `verified_at`. Its `rates` list contains effective dates, input-token bands, and decimal USD prices per million tokens:
    ```yaml
-   "<provider>/<model_name>":
-     provider: "<provider>"
-     input_usd_per_m: <float>       # Rate per 1,000,000 input tokens
-     output_usd_per_m: <float>      # Rate per 1,000,000 output tokens
-     cache_read_usd_per_m: <float>  # Optional: prompt caching read rate per 1M tokens
-     cache_write_usd_per_m: <float> # Optional: prompt caching creation rate per 1M tokens
-     source: "<citation_url>"       # Official provider pricing doc
-     verified_at: "YYYY-MM-DD"
+   rates:
+     - effective_from: "2026-09-03"
+       input_per_million: "0.05"
+       output_per_million: "0"
    ```
+   Declare `cached_input_per_million` and the versioned cache-counter schema when supported. Billed LLMs also require `max_output_tokens` with `max_output_tokens_source_url` and `max_output_tokens_verified_at`. Preserve the actual verification date when copying an existing catalog snapshot.
 3. **Run Validation & Type Check**: Verify that `UsageStats.estimate_cost()` resolves the rates and tests pass (`uv run pytest services/router/tests/unit/`).
 
 ---

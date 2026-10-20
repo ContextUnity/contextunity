@@ -15,6 +15,7 @@ import pytest
 
 from contextunity.router.cortex.compiler.node_config import NodeConfig
 from contextunity.router.cortex.compiler.types import CompilerNodeSpec, ProjectManifest
+from contextunity.router.modules.models.pricing import get_default_model
 
 
 def _nc(**kwargs: object) -> NodeConfig:
@@ -225,11 +226,11 @@ class TestResolveModel:
         )
 
         result = resolve_model(
-            node_spec={"model": "anthropic/claude-sonnet-4-20250514"},
-            graph_config={"model": "openai/gpt-5-mini"},
-            router_defaults=_nc(default_model="openai/gpt-4o"),
+            node_spec={"model": get_default_model(tier="reasoning")},
+            graph_config={"model": get_default_model()},
+            router_defaults=_nc(default_model=get_default_model(tier="frontier")),
         )
-        assert result == "anthropic/claude-sonnet-4-20250514"
+        assert result == get_default_model(tier="reasoning")
 
     def test_graph_model_fallback(self):
         """Falls back to graph manifest model when node omits model."""
@@ -239,10 +240,10 @@ class TestResolveModel:
 
         result = resolve_model(
             node_spec={"name": "no_model"},
-            graph_config={"model": "openai/gpt-5-mini"},
+            graph_config={"model": get_default_model()},
             router_defaults=NodeConfig(),
         )
-        assert result == "openai/gpt-5-mini"
+        assert result == get_default_model()
 
     def test_router_default_model_fallback(self):
         """Falls back to Router default when graph also omits model."""
@@ -253,9 +254,9 @@ class TestResolveModel:
         result = resolve_model(
             node_spec={},
             graph_config={},
-            router_defaults=_nc(default_model="openai/gpt-4o"),
+            router_defaults=_nc(default_model=get_default_model(tier="frontier")),
         )
-        assert result == "openai/gpt-4o"
+        assert result == get_default_model(tier="frontier")
 
     def test_no_model_anywhere_returns_empty(self):
         """No model at any level → empty string (caller handles)."""

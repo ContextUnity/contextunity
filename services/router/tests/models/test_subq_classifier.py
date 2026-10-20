@@ -18,6 +18,7 @@ from contextunity.router.core.config.providers import SubQConfig
 from contextunity.router.modules.models.base import BaseClassifier
 from contextunity.router.modules.models.registry import ModelRegistry
 from contextunity.router.modules.models.types import (
+    ModelAuthenticationError,
     ModelError,
     ModelRateLimitError,
     ModelResponseFormatError,
@@ -293,7 +294,7 @@ async def test_missing_credentials_fail_before_http_request(
     )
     classifier = ModelRegistry().create_classifier("subq/classifier", config=RouterConfig())
 
-    with pytest.raises(ModelError, match="credentials unavailable") as exc_info:
+    with pytest.raises(ModelAuthenticationError, match="credentials unavailable") as exc_info:
         await classifier.classify(_request())
 
     assert exc_info.value.code == "SUBQ_AUTH_ERROR"
@@ -516,8 +517,8 @@ async def test_response_size_limit_rejects_large_provider_body(
 @pytest.mark.parametrize(
     "status_code,error_type",
     [
-        (401, ModelError),
-        (403, ModelError),
+        (401, ModelAuthenticationError),
+        (403, ModelAuthenticationError),
         (429, ModelRateLimitError),
     ],
 )
@@ -536,7 +537,9 @@ async def test_auth_and_rate_limit_responses_are_typed_and_redacted(
     )
 
     with pytest.raises(error_type) as exc_info:
-        await classifier.classify(_request(), retry_policy=RetryPolicy(max_attempts=1))
+        await classifier.classify(
+            _request(), retry_policy=RetryPolicy(max_attempts=1 if status_code == 429 else 3)
+        )
 
     assert len(requests) == 1
     if status_code in {401, 403}:

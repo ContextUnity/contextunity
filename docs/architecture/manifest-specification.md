@@ -133,14 +133,22 @@ router:
 Model pools provide reusable, resilient groups of AI models with configurable failover or parallel execution strategies. Each candidate model declares its own provider-qualified reference, individual `secret_ref`, and custom settings.
 
 > [!IMPORTANT]
-> Invariant: Model pools execute candidate models across modalities via declared strategies (`fallback`, `first_win`, `parallel`) with per-candidate `secret_ref` and runtime settings isolation. Candidate declarations support both structured mappings and compact string shorthand `<model>:<secret_ref>`.
+> Invariant: Each pool declares one `type` (`llm`, `classifier`, or `embedding`; default `llm`). Router validates every candidate against the authoritative catalog before model initialization. Strategies (`fallback`, `first_win`, `parallel`) apply across these pool types with per-candidate credentials and settings. Candidate declarations support structured mappings and compact string shorthand `<model>:<secret_ref>`.
+
+Named pools bound to `platform:classify` require `type: classifier`. A mismatched
+pool or candidate raises a configuration error before model construction or provider I/O.
+
+Automatic global LLM fallback excludes catalog entries with `tier: frontier`.
+Frontier execution requires an explicit manifest pool candidate or an authorized
+caller selection within its admitted scope, as specified in [ADR-0023](../adr/0023-unified-model-catalog-multimodal-tiers-and-pool-manifest-integration.md).
 
 ```yaml
 router:
   config:
     model_pools:
       fast_classifier:
-        strategy: fallback  # "fallback" | "parallel"
+        type: classifier
+        strategy: fallback  # "fallback" | "first_win" | "parallel"
         models:
           - name: subq/classifier
             secret_ref: SUBQ_API_KEY
@@ -151,15 +159,14 @@ router:
             secret_ref: OPENAI_API_KEY
             settings:
               max_choice_criteria: 255
-          - name: openai/gpt-5.6-luna
-            secret_ref: OPENAI_API_KEY
 
       deep_reasoning:
+        type: llm
         strategy: fallback
         models:
-          - name: openai/gpt-5.6-luna
+          - name: openai/gpt-6-luna
             secret_ref: OPENAI_API_KEY
-          - name: anthropic/claude-3-7-sonnet
+          - name: anthropic/claude-sonnet-5-5
             secret_ref: ANTHROPIC_API_KEY
 ```
 
@@ -169,7 +176,6 @@ For simple candidate declarations without extra settings, string shorthand `<mod
 models:
   - subq/classifier:SUBQ_API_KEY
   - openai/decisions:OPENAI_API_KEY
-  - openai/gpt-5.6-luna:OPENAI_API_KEY
 ```
 
 ### 4.3 Execution Strategies
@@ -182,14 +188,15 @@ router:
     model_pools:
       # 1. Fallback: Sequential failover across providers
       fast_classifier:
+        type: classifier
         strategy: fallback
         models:
           - subq/classifier:SUBQ_API_KEY
           - openai/decisions:OPENAI_API_KEY
-          - openai/gpt-5.6-luna:OPENAI_API_KEY
 
       # 2. First-Win: Concurrent race to minimize tail latency
       latency_sensitive:
+        type: classifier
         strategy: first_win
         models:
           - subq/classifier:SUBQ_API_KEY
@@ -197,10 +204,11 @@ router:
 
       # 3. Parallel: Run all candidates and return all responses
       ensemble_review:
+        type: llm
         strategy: parallel
         models:
-          - openai/gpt-5.6-luna:OPENAI_API_KEY
-          - anthropic/claude-3-7-sonnet:ANTHROPIC_API_KEY
+          - openai/gpt-6-luna:OPENAI_API_KEY
+          - anthropic/claude-sonnet-5-5:ANTHROPIC_API_KEY
 ```
 
 #### 1. `strategy: fallback` (Sequential Failover)
@@ -226,8 +234,8 @@ router:
 - **Return Value**: Returns the results of **all** models as a dictionary keyed by model name:
   ```python
   {
-      "openai/gpt-5.6-luna": ModelResponse(...),
-      "anthropic/claude-3-7-sonnet": ModelResponse(...)
+      "openai/gpt-6-luna": ModelResponse(...),
+      "anthropic/claude-sonnet-5-5": ModelResponse(...)
   }
   ```
 - **Use Case**: Multi-model consensus, majority voting, comparison, auditing, and high-reliability verification.
@@ -249,22 +257,22 @@ router:
     # 1. Project Global Defaults
     models:
       llm:
-        default: openai/gpt-5.6-luna
+        default: openai/gpt-6-luna
         secret_ref: OPENAI_API_KEY
-      classifier:
-        default_pool: standard_classifier
 
     # 2. Named Model Pools
     model_pools:
       standard_classifier:
+        type: classifier
         strategy: fallback
         models:
           - name: openai/decisions
             secret_ref: OPENAI_API_KEY
-          - name: openai/gpt-5.6-luna
-            secret_ref: OPENAI_API_KEY
+          - name: subq/classifier
+            secret_ref: SUBQ_API_KEY
 
       fast_classifier:
+        type: classifier
         strategy: fallback
         models:
           - name: subq/classifier
@@ -273,14 +281,13 @@ router:
               max_choice_criteria: 255
           - name: openai/decisions
             secret_ref: OPENAI_API_KEY
-          - name: openai/gpt-5.6-luna
-            secret_ref: OPENAI_API_KEY
 
   # 3. First-Class Tool Declarations
   tools:
-    # Case A: Default Inheritance (neither model nor pool specified)
+    # Case A: Standard classifier pool
     general_classifier:
       tool: platform:classify
+      pool: standard_classifier
       instructions: "Categorize input into general categories."
 
     # Case B: Pool Scoped (restricted to fast_classifier pool)
@@ -302,8 +309,8 @@ router:
 
 | Tool | Manifest Binding | Allowed Models at Runtime | Default Execution Behavior |
 | :--- | :--- | :--- | :--- |
-| **`general_classifier`** (Case A) | None specified | Inherits `standard_classifier` pool: `['openai/decisions', 'openai/gpt-5.6-luna']` | Executes `openai/decisions` with fallback to `gpt-5.6-luna`. |
-| **`matcher_classify`** (Case B) | `pool: fast_classifier` | Restricted strictly to `['subq/classifier', 'openai/decisions', 'openai/gpt-5.6-luna']` | Executes `subq/classifier` with fallback to `openai/decisions` then `gpt-5.6-luna`. |
+| **`general_classifier`** (Case A) | `pool: standard_classifier` | `['openai/decisions', 'subq/classifier']` | Executes `openai/decisions` with fallback to `subq/classifier`. |
+| **`matcher_classify`** (Case B) | `pool: fast_classifier` | Restricted strictly to `['subq/classifier', 'openai/decisions']` | Uses the complete pool strategy. An explicit admitted model override narrows it to that model. |
 | **`strict_subq_tool`** (Case C) | `model: subq/classifier` | Only `['subq/classifier']`. No overrides or fallbacks allowed. | Always executes `subq/classifier`. |
 
 ---
@@ -332,7 +339,7 @@ async with RouterClient(token=token, tenant_id=tenant_id) as client:
     # -------------------------------------------------------------
     result = await client.execute_tool(
         tool_name="matcher_classify",
-        payload=request.model_dump(mode="json"),
+        payload={"classification_request": request.model_dump(mode="json")},
     )
     # Execution: Tries subq/classifier first; if 429/timeout occurs,
     # fails over to openai/decisions automatically.
@@ -342,28 +349,18 @@ async with RouterClient(token=token, tenant_id=tenant_id) as client:
     # -------------------------------------------------------------
     result = await client.execute_tool(
         tool_name="matcher_classify",
-        payload=request.model_dump(mode="json"),
+        payload={"classification_request": request.model_dump(mode="json")},
         config={"model": "openai/decisions"},
     )
     # Execution: Bypasses SubQ and calls openai/decisions directly,
     # because openai/decisions is an admitted member of 'fast_classifier'.
 
     # -------------------------------------------------------------
-    # 3. Strategy Override (e.g. race to first result)
+    # 3. Dynamic Instructions Override (Tier 1 Prompt)
     # -------------------------------------------------------------
     result = await client.execute_tool(
         tool_name="matcher_classify",
-        payload=request.model_dump(mode="json"),
-        config={"strategy": "first_win"},
-    )
-    # Execution: Dispatches SubQ and OpenAI concurrently; fastest wins.
-
-    # -------------------------------------------------------------
-    # 4. Dynamic Instructions Override (Tier 1 Prompt)
-    # -------------------------------------------------------------
-    result = await client.execute_tool(
-        tool_name="matcher_classify",
-        payload=request.model_dump(mode="json"),
+        payload={"classification_request": request.model_dump(mode="json")},
         config={
             "instructions": "TEST PROMPT: Match only if color and capacity match 100% exactly."
         },
@@ -371,12 +368,12 @@ async with RouterClient(token=token, tenant_id=tenant_id) as client:
     # Execution: Replaces tool manifest instructions with the dynamic test prompt.
 
     # -------------------------------------------------------------
-    # 5. Security / Scope Violation (Fail-Closed)
+    # 4. Security / Scope Violation (Fail-Closed)
     # -------------------------------------------------------------
     try:
         await client.execute_tool(
             tool_name="matcher_classify",
-            payload=request.model_dump(mode="json"),
+            payload={"classification_request": request.model_dump(mode="json")},
             config={"model": "anthropic/claude-3-7-sonnet"},
         )
     except ConfigurationError as exc:
@@ -384,7 +381,7 @@ async with RouterClient(token=token, tenant_id=tenant_id) as client:
         # Output:
         # ConfigurationError: Model 'anthropic/claude-3-7-sonnet' is not permitted
         # for tool 'matcher_classify'. Admitted candidates for pool 'fast_classifier':
-        # ['subq/classifier', 'openai/decisions', 'openai/gpt-5.6-luna'].
+        # ['subq/classifier', 'openai/decisions'].
 ```
 
 ---
@@ -491,6 +488,7 @@ router:
   config:
     model_pools:
       fast_classifier:
+        type: classifier
         strategy: fallback
         models:
           - name: subq/classifier
@@ -502,10 +500,9 @@ router:
             secret_ref: OPENAI_API_KEY
             settings:
               max_choice_criteria: 255
-          - name: openai/gpt-5.6-luna
-            secret_ref: OPENAI_API_KEY
 
       deep_reasoning:
+        type: llm
         strategy: fallback
         models:
           - name: openai/gpt-5.6-luna
@@ -540,7 +537,7 @@ ContextUnity enforces model cost limits at the invocation boundary and reconcile
 | :--- | :--- | :--- | :--- |
 | **Level 1: Invocation ceiling (C3)** | Tool declaration and caller config | `tool.config.max_cost_micros` and `ExecuteTool.config.max_cost_micros` | The lower supplied integer ceiling applies to the invocation. |
 | **Level 2: Project and pool ceilings (C1/C2)** | Project manifest | `router.config.conductor.budget` and `router.config.model_pools.<pool>.budget` | Each supplied typed budget narrows the execution ceiling. The pool inherits the project ceiling and can narrow it further. |
-| **Level 3: Deployment ceiling (C0)** | Router deployment config | `CU_ROUTER_VERDICT_MAX_COST_MICROS` | The deployment ceiling narrows every budgeted execution. |
+| **Level 3: Model pricing preflight** | Authoritative model catalog | `BaseModel.estimate_cost(request)` | Cold-cache cost estimation must fit the remaining effective ceiling before provider I/O. |
 
 The effective ceiling is the minimum of the supplied invocation, project, pool, and deployment limits. `BaseModel.estimate_cost(request)` performs cold-cache preflight from the canonical price catalog before provider I/O. Billed remote LLM entries require a verified provider API `max_output_tokens` bound with source URL and check date. A request or provider-config output cap narrows the estimate only when the current adapter forwards that cap. Unknown prices, unsupported modalities, invalid limits, and missing bounds raise `ModelBudgetExceededError` before provider I/O. Local zero-cost models remain eligible without a fictitious API output cap. Provider adapters currently use the standard service tier; an unforwarded raw `service_tier` value does not change the estimate.
 
@@ -550,22 +547,26 @@ Reservations are atomic and scoped to the active ExecuteTool call or GraphRun. A
 
 ### 8.2 Standalone Model Semantics (Virtual Pools)
 
-When a manifest tool or graph node references a model directly without specifying a named pool:
+When a standalone manifest tool under `router.tools.<tool_id>` references a model directly without specifying a named pool, `ExecuteTool` compiles its invocation into a virtual pool:
 ```yaml
 router:
   tools:
     direct_luna_tool:
-      tool: platform:web_search
-      model: openai/gpt-5.6-luna:OPENAI_API_KEY
+      tool: platform:classify
+      model: openai/gpt-6-luna:OPENAI_API_KEY
 ```
 
 1. **Virtual Pool Resolution**: Router treats `model` as an implicit, single-candidate virtual pool:
    - Pool name: `__virtual__/<tool_id>`
    - Strategy: `fallback` (one candidate)
-   - Candidates: `[openai/gpt-5.6-luna]` with resolved credential `OPENAI_API_KEY`.
+   - Candidates: `[openai/gpt-6-luna]` with resolved credential `OPENAI_API_KEY`.
 2. **Budget Inheritance**: The virtual pool inherits `router.config.conductor.budget` and the deployment C0 ceiling. It has no separate budget block; the tool declaration and caller limits narrow the inherited ceiling at L1.
 3. **Invocation ceiling**: The tool declaration and caller config limits combine by minimum with the inherited pool and project ceilings.
-4. **Execution lifetime**: Reservations and settled cost accumulate across attempts within the ExecuteTool call or GraphRun. A new execution receives a new ledger.
+4. **Execution lifetime**: Reservations and settled cost accumulate across attempts within the ExecuteTool call. A new execution receives a new ledger.
+
+For `platform:classify`, a direct LLM declaration retains structured LLM classification through this compiler-created virtual pool. A named pool bound to `platform:classify` must have `type: classifier`; a manifest-authored `__virtual__/...` name does not grant the direct-model exception.
+
+Provider options for a direct model use the declaration's existing `settings` mapping. Virtual-pool compilation carries these options into its single candidate's `settings`, including output-token aliases resolved by the provider adapter. Tool controls retain their normal configuration validation.
 
 ---
 

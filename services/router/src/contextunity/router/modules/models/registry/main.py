@@ -6,6 +6,7 @@ from threading import RLock
 from typing import Callable, Protocol, TypeGuard
 
 from contextunity.core import get_contextunit_logger
+from contextunity.core.exceptions import SecurityError
 from langchain_core.language_models.chat_models import BaseChatModel
 
 from contextunity.router.core import RouterConfig, get_core_config
@@ -13,6 +14,7 @@ from contextunity.router.core.exceptions import RouterRegistryError
 
 from ..base import BaseClassifier, BaseEmbeddings, BaseLLM
 from ..pool_executor import ModelPoolCandidate
+from ..pricing import get_model_price
 from .core import ModelKey, Registry
 from .types import (
     BUILTIN_CHAT_MODELS,
@@ -22,6 +24,10 @@ from .types import (
 )
 
 logger = get_contextunit_logger(__name__)
+_CLASSIFIER_CREDENTIAL_PROVIDERS: dict[str, str] = {
+    "jev/classifier": "typesafe",
+    "subq/classifier": "subq",
+}
 
 
 class _LLMProviderCtor(Protocol):
@@ -204,10 +210,7 @@ class ModelRegistry:
         """Instantiate a native classifier with Router-resolved credentials."""
         cfg = config or get_core_config()
         normalized_key = key.strip()
-        credential_provider = {
-            "jev/classifier": "typesafe",
-            "subq/classifier": "subq",
-        }.get(normalized_key)
+        credential_provider = _CLASSIFIER_CREDENTIAL_PROVIDERS.get(normalized_key)
         cfg, provider_kwargs = self._provider_constructor_args(
             normalized_key,
             config=cfg,
@@ -238,6 +241,29 @@ class ModelRegistry:
         if normalized_key in BUILTIN_CLASSIFIERS:
             return (self.create_classifier(normalized_key, config=config, **kwargs),)
         return (self.create_llm(normalized_key, config=config, **kwargs),)
+
+    def has_managed_credentials_for_classification(
+        self,
+        key: str,
+        *,
+        config: RouterConfig | None = None,
+    ) -> bool:
+        """Report whether a built-in remote classifier has a configured C0 API key.
+
+        Non-built-in candidates remain eligible because custom and local providers
+        may authenticate without Router-managed provider credentials.
+        """
+        normalized_key = key.strip()
+        if normalized_key not in BUILTIN_CLASSIFIERS:
+            return True
+        cfg = config or get_core_config()
+        provider_name = _CLASSIFIER_CREDENTIAL_PROVIDERS.get(
+            normalized_key,
+            normalized_key.split("/", 1)[0],
+        )
+        provider_config = getattr(cfg, provider_name, None)
+        api_key = getattr(provider_config, "api_key", "")
+        return isinstance(api_key, str) and bool(api_key.strip())
 
     def create_chat_model(
         self, key: str, *, config: RouterConfig | None = None, **kwargs: object
@@ -273,13 +299,19 @@ class ModelRegistry:
         _tid = provider_kwargs.pop("tenant_id", None)
         tenant_id: str | None = str(_tid) if _tid else None
         _ = provider_kwargs.pop("project_id", None)
+        shield_key_was_supplied = "shield_key_name" in provider_kwargs
         _skn = provider_kwargs.pop("shield_key_name", None)
         shield_key_name: str | None = str(_skn) if _skn else None
+
+        if shield_key_name and not tenant_id and "api_key" not in provider_kwargs:
+            raise SecurityError(
+                f"Explicit Shield reference for model {key!r} requires a tenant context"
+            )
 
         if tenant_id and "api_key" not in provider_kwargs:
             # Auto-infer shield_key_name from ContextToken capabilities
             # SecureNode capability stripping leaves exactly one allowed path if a node has a model_secret_ref.
-            if not shield_key_name:
+            if not shield_key_name and not shield_key_was_supplied:
                 try:
                     from contextunity.router.core.context import get_current_access_token
 
@@ -303,15 +335,13 @@ class ModelRegistry:
                 shield_path = f"{tenant_id}/api_keys/{shield_key_name}"
                 shield_url = cfg.shield_url
                 if not shield_url:
-                    if getattr(cfg, "local_mode", False):
+                    if getattr(cfg, "local_mode", False) and not shield_key_was_supplied:
                         provider_name = credential_provider or key.split("/", 1)[0]
                         provider_config = getattr(cfg, provider_name, None)
                         configured_api_key = getattr(provider_config, "api_key", "")
                         if isinstance(configured_api_key, str) and configured_api_key:
                             provider_kwargs["api_key"] = configured_api_key
                     if "api_key" not in provider_kwargs:
-                        from contextunity.core.exceptions import SecurityError
-
                         raise SecurityError(
                             f"Model {key!r} requires Shield secret {shield_path!r}, "
                             "but Router has no Shield endpoint"
@@ -321,8 +351,6 @@ class ModelRegistry:
 
                     secret_val = shield_get_secret(shield_path, tenant_id=tenant_id)
                     if not secret_val:
-                        from contextunity.core.exceptions import SecurityError
-
                         raise SecurityError(f"Shield secret is missing: {shield_path}")
                     provider_kwargs["api_key"] = secret_val
             else:
@@ -392,7 +420,10 @@ class ModelRegistry:
         if fallback_keys:
             candidate_keys.extend(fallback_keys)
         elif cfg.models.allow_global_fallback and cfg.models.fallback_llms:
-            candidate_keys.extend(cfg.models.fallback_llms)
+            for fallback_key in cfg.models.fallback_llms:
+                price_entry = get_model_price(fallback_key)
+                if price_entry is not None and price_entry.tier != "frontier":
+                    candidate_keys.append(fallback_key)
 
         # Remove duplicates while preserving order
         seen: set[str] = set()
@@ -419,13 +450,56 @@ class ModelRegistry:
             model_kwargs = dict(kwargs)
             if tenant_id:
                 model_kwargs["tenant_id"] = tenant_id
-            model = self.create_llm(candidate_key, config=cfg, **model_kwargs)
+
+            candidate_config, provider_kwargs = self._provider_constructor_args(
+                candidate_key,
+                config=cfg,
+                kwargs=model_kwargs,
+            )
+            cls = self._llms.get(candidate_key)
+            if not _is_llm_provider_ctor(cls):
+                raise RouterRegistryError(f"LLM registry entry '{candidate_key}' is not callable")
+
+            provider_name = candidate_key.split("/", 1)[0].replace("-", "_")
+            provider_config = getattr(candidate_config, provider_name, None)
+            configured_api_key = getattr(provider_config, "api_key", None)
+            resolved_api_key = provider_kwargs.get("api_key")
+            has_resolved_api_key = isinstance(resolved_api_key, str) and bool(
+                resolved_api_key.strip()
+            )
+            caller_api_key_supplied = "api_key" in model_kwargs
+            has_configured_api_key = isinstance(configured_api_key, str) and bool(
+                configured_api_key.strip()
+            )
+            explicit_shield_reference = bool(model_kwargs.get("shield_key_name"))
+            if (
+                explicit_shield_reference
+                and not caller_api_key_supplied
+                and not has_resolved_api_key
+            ):
+                raise SecurityError(
+                    f"Explicit Shield reference for model {candidate_key!r} could not be resolved"
+                )
+            api_key_argument_supplied = caller_api_key_supplied or "api_key" in provider_kwargs
+            has_effective_api_key = (
+                has_resolved_api_key if api_key_argument_supplied else has_configured_api_key
+            )
+            if isinstance(configured_api_key, str) and not has_effective_api_key:
+                logger.debug(
+                    "Skipping LLM candidate %s because no provider API key is configured",
+                    candidate_key,
+                )
+                continue
+
+            model = cls(candidate_config, **provider_kwargs)
             candidates.append(
                 ModelPoolCandidate(
                     candidate_id=candidate_key,
                     model=model,
                 )
             )
+        if not candidates:
+            raise RouterRegistryError("No eligible LLM candidates have usable provider credentials")
         logger.debug("Resolved native LLM pool candidates: %s", unique_keys)
         return tuple(candidates)
 

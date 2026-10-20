@@ -71,7 +71,7 @@ class _BaseLocalOpenAI(BaseModel):
         self._client: AsyncOpenAI = AsyncOpenAI(
             base_url=self._base_url,
             api_key=api_key_value,
-            max_retries=config.llm.max_retries,
+            max_retries=0,
         )
         if kwargs:
             logger.debug("Ignoring unsupported local provider kwargs: %s", sorted(kwargs.keys()))

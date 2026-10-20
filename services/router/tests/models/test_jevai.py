@@ -16,6 +16,7 @@ from contextunity.router.modules.models.llm import jevai
 from contextunity.router.modules.models.llm.jevai import JevAILLM
 from contextunity.router.modules.models.registry import model_registry
 from contextunity.router.modules.models.types import (
+    ModelAuthenticationError,
     ModelError,
     ModelRateLimitError,
     ModelRequest,
@@ -198,7 +199,7 @@ async def test_missing_router_key_fails_before_network(monkeypatch: pytest.Monke
 
     _mock_client(monkeypatch, fail_if_called)
 
-    with pytest.raises(ModelError, match="TypeSafe credentials unavailable"):
+    with pytest.raises(ModelAuthenticationError, match="TypeSafe credentials unavailable"):
         await _model(api_key="").generate(ModelRequest(parts=[TextPart(text=_envelope())]))
 
 
@@ -225,6 +226,11 @@ async def test_rate_limits_and_oversized_provider_responses_are_rejected(
     _mock_client(monkeypatch, lambda _request: httpx.Response(429))
     with pytest.raises(ModelRateLimitError):
         await _model().generate(ModelRequest(parts=[TextPart(text=_envelope())]))
+
+    for status_code in (401, 403):
+        _mock_client(monkeypatch, lambda _request, status=status_code: httpx.Response(status))
+        with pytest.raises(ModelAuthenticationError):
+            await _model().generate(ModelRequest(parts=[TextPart(text=_envelope())]))
 
     large_body = json.dumps(_response()) + (" " * 70_000)
     _mock_client(
@@ -399,7 +405,7 @@ async def test_native_jev_classifier_rejects_unknown_choice_and_missing_credenti
 
     _mock_client(monkeypatch, fail_if_called)
     without_key = JevClassifier(RouterConfig(typesafe=TypeSafeConfig(api_key="")))
-    with pytest.raises(ModelError, match="credentials unavailable"):
+    with pytest.raises(ModelAuthenticationError, match="credentials unavailable"):
         await without_key.classify(request)
 
 
@@ -424,6 +430,11 @@ async def test_native_jev_classifier_maps_rate_limits_and_response_bounds(
     _mock_client(monkeypatch, lambda _request: httpx.Response(429))
     with pytest.raises(ModelRateLimitError):
         await classifier.classify(request)
+
+    for status_code in (401, 403):
+        _mock_client(monkeypatch, lambda _request, status=status_code: httpx.Response(status))
+        with pytest.raises(ModelAuthenticationError):
+            await classifier.classify(request)
 
     monkeypatch.setattr(native_jev, "MAX_RESPONSE_BYTES", 16)
     _mock_client(

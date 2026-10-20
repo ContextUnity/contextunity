@@ -15,9 +15,12 @@ from contextunity.forge.dashboard.pages.cost import (
     estimate_trace_cost,
 )
 
+from contextunity.router.modules.models import pricing as model_pricing
 from contextunity.router.modules.models.base import BaseModel
 from contextunity.router.modules.models.pricing import (
+    ModelPriceCatalog,
     ModelPriceEntry,
+    ModelPriceRate,
     calculate_model_cost,
     get_default_model,
     get_model_price,
@@ -118,6 +121,7 @@ def test_catalog_tracks_recent_models_and_scheduled_price_changes() -> None:
     """The catalog enforces the 60-day release cutoff for LLMs and future rate dates."""
     catalog = load_price_catalog()
     assert catalog.minimum_release_date == date(2026, 8, 18)
+    assert all(isinstance(entry.verified_at, date) for entry in catalog.models)
     assert all(
         entry.released_on >= catalog.minimum_release_date
         for entry in catalog.models
@@ -136,10 +140,188 @@ def test_catalog_tracks_recent_models_and_scheduled_price_changes() -> None:
     assert future_rate.input_cost == Decimal("1.65")
 
 
+def test_price_entry_requires_its_own_verification_date() -> None:
+    """A catalog-level date cannot substitute for each model's audit date."""
+    entry = get_model_price("openai/gpt-6-astra")
+    assert entry is not None
+
+    payload = entry.model_dump()
+    payload.pop("verified_at", None)
+    with pytest.raises(ValueError, match="verified_at"):
+        ModelPriceEntry.model_validate(payload)
+
+
+def test_entry_verification_date_is_independent_of_catalog_snapshot_date() -> None:
+    """A model's audit date can differ from the catalog snapshot verification date."""
+    entry = get_model_price("openai/gpt-6-astra")
+    catalog = load_price_catalog()
+    assert entry is not None
+
+    payload = catalog.model_dump()
+    entry_payload = entry.model_dump()
+    entry_payload["verified_at"] = date(2026, 10, 17)
+    payload["models"] = (entry_payload,)
+    independently_verified = ModelPriceCatalog.model_validate(payload)
+
+    assert independently_verified.verified_at == date(2026, 10, 18)
+    assert independently_verified.models[0].verified_at == date(2026, 10, 17)
+
+
+def test_price_rate_rejects_reversed_effective_ranges() -> None:
+    """A rate band must have an inclusive date range and input-token range."""
+    base = {
+        "effective_from": date(2026, 1, 2),
+        "min_input_tokens": 10,
+        "input_per_million": Decimal("1"),
+        "output_per_million": Decimal("1"),
+    }
+    with pytest.raises(ValueError, match="effective_until must not precede"):
+        ModelPriceRate.model_validate(base | {"effective_until": date(2026, 1, 1)})
+    with pytest.raises(ValueError, match="max_input_tokens must not be below"):
+        ModelPriceRate.model_validate(base | {"max_input_tokens": 9})
+
+
+def test_price_entry_rejects_invalid_source_and_cache_contracts() -> None:
+    """Source and provider-cache metadata must match their typed evidence contract."""
+    entry = get_model_price("openai/gpt-6-astra")
+    assert entry is not None
+
+    cache_pair = entry.model_dump()
+    cache_pair["cache_usage_key"] = None
+    with pytest.raises(ValueError, match="must be declared together"):
+        ModelPriceEntry.model_validate(cache_pair)
+
+    source_url = entry.model_dump()
+    source_url["source_url"] = "http://provider.example/model"
+    with pytest.raises(ValueError, match="model source URLs must use HTTPS"):
+        ModelPriceEntry.model_validate(source_url)
+
+    bound_evidence = entry.model_dump()
+    bound_evidence["max_output_tokens"] = None
+    with pytest.raises(ValueError, match="evidence requires a declared bound"):
+        ModelPriceEntry.model_validate(bound_evidence)
+
+    unknown_counter = entry.model_dump()
+    unknown_counter["cache_usage_key"] = "openai.unknown_cache_counter"
+    with pytest.raises(ValueError, match="not declared by the provider schema"):
+        ModelPriceEntry.model_validate(unknown_counter)
+
+    unpriced_cache = entry.model_dump()
+    unpriced_cache["rates"][0]["cached_input_per_million"] = None
+    with pytest.raises(ValueError, match="must price cached input"):
+        ModelPriceEntry.model_validate(unpriced_cache)
+
+
+def test_catalog_rejects_stale_duplicate_and_overlapping_entries() -> None:
+    """Catalog entries must meet release cutoffs and have unique unambiguous rates."""
+    catalog = load_price_catalog()
+    base_payload = catalog.model_dump()
+    astra = get_model_price("openai/gpt-6-astra")
+    assert astra is not None
+
+    stale_entry = astra.model_dump()
+    stale_entry["released_on"] = date(2026, 8, 17)
+    stale_catalog = base_payload | {"models": (stale_entry,)}
+    with pytest.raises(ValueError, match="older than the catalog cutoff"):
+        ModelPriceCatalog.model_validate(stale_catalog)
+
+    duplicate_catalog = base_payload | {"models": (astra.model_dump(), astra.model_dump())}
+    with pytest.raises(ValueError, match="duplicate model-price alias"):
+        ModelPriceCatalog.model_validate(duplicate_catalog)
+
+    overlapping_entry = astra.model_dump()
+    overlapping_entry["rates"] = (overlapping_entry["rates"][0],) * 2
+    overlapping_catalog = base_payload | {"models": (overlapping_entry,)}
+    with pytest.raises(ValueError, match="overlapping price bands"):
+        ModelPriceCatalog.model_validate(overlapping_catalog)
+
+    invalid_cutoff = base_payload | {
+        "minimum_release_date": date(2026, 10, 19),
+        "models": (),
+    }
+    with pytest.raises(ValueError, match="cannot follow verified_at"):
+        ModelPriceCatalog.model_validate(invalid_cutoff)
+
+
+def test_catalog_default_uses_first_matching_noncanonical_tier() -> None:
+    """A catalog fallback resolves matching entries when a tier has no canonical default."""
+    embedding = get_model_price("openai/text-embedding-3-small")
+    assert embedding is not None
+    payload = embedding.model_dump()
+    payload["model_key"] = "openai/custom-embedding"
+    payload["aliases"] = ()
+    payload["tier"] = None
+    entry = ModelPriceEntry.model_validate(payload)
+    catalog = ModelPriceCatalog(
+        schema_version=1,
+        verified_at=date(2026, 10, 18),
+        minimum_release_date=date(2026, 8, 18),
+        models=(entry,),
+    )
+
+    assert catalog.get_default_model(model_type="embedding", tier=None) == entry.model_key
+    with pytest.raises(KeyError, match="No default model"):
+        catalog.get_default_model(model_type="embedding", tier="nonexistent")
+    with pytest.raises(KeyError, match="No default model"):
+        catalog.get_default_model(
+            model_type="unsupported",  # type: ignore[arg-type]
+            tier=None,
+        )
+
+
 def test_unknown_model_names_fail_closed() -> None:
     """Only exact eligible identifiers resolve to a price."""
+    assert get_model_price("") is None
     assert calculate_model_cost("anthropic/claude-sonnet-5-5-preview", 100, 10) is None
     assert calculate_model_cost("openai/gpt-6-luna-preview", 100, 10) is None
+
+
+def test_cost_estimate_rejects_invalid_phase_and_token_totals() -> None:
+    """Invalid runtime values fail closed instead of producing a partial charge."""
+    with pytest.raises(ValueError, match="phase must be"):
+        calculate_model_cost(
+            "openai/gpt-6-luna",
+            1,
+            1,
+            phase="preflightx",  # type: ignore[arg-type]
+        )
+
+    assert calculate_model_cost("openai/gpt-6-luna", -1, 1) is None
+    assert calculate_model_cost("openai/gpt-6-luna", 1, -1) is None
+    assert calculate_model_cost("openai/gpt-6-luna", True, 1) is None
+    assert calculate_model_cost("openai/gpt-6-luna", 1, True) is None
+    assert calculate_model_cost("openai/gpt-6-luna", 1, 1, as_of=date(2026, 8, 17)) is None
+
+
+def test_cost_estimate_rejects_input_below_first_published_band(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An input count below every published band returns no estimate."""
+    entry = ModelPriceEntry(
+        model_key="provider/banded-model",
+        provider="provider",
+        model_type="classifier",
+        released_on=date(2026, 1, 1),
+        verified_at=date(2026, 10, 18),
+        source_url="https://provider.example/models",
+        pricing_url="https://provider.example/pricing",
+        rates=(
+            ModelPriceRate(
+                effective_from=date(2026, 1, 1),
+                min_input_tokens=10,
+                max_input_tokens=20,
+                input_per_million=Decimal("1"),
+                output_per_million=Decimal("0"),
+            ),
+        ),
+    )
+
+    def resolve_entry(_model_key: str) -> ModelPriceEntry:
+        return entry
+
+    monkeypatch.setattr(model_pricing, "get_model_price", resolve_entry)
+
+    assert calculate_model_cost("provider/banded-model", 9, 0) is None
 
 
 def test_openai_decisions_uses_its_published_input_only_rate() -> None:
@@ -246,6 +428,39 @@ def test_local_wildcards_zero_cost_policy() -> None:
     local_price = get_model_price("local/custom-fine-tuned-model")
     assert local_price is not None
     assert local_price.provider == "local"
+    assert local_price.verified_at == date(2026, 10, 18)
+
+    local_with_provider_details = calculate_model_cost(
+        "local/custom-fine-tuned-model",
+        500,
+        100,
+        provider_details=ProviderUsageDetails(schema_id="unknown.provider.schema/v1", values={}),
+    )
+    assert local_with_provider_details is not None
+    assert local_with_provider_details.total_cost == Decimal("0.00")
+
+
+def test_unavailable_provider_usage_schema_keeps_cold_settlement_cost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cache details cannot discount usage when the provider schema is unavailable."""
+
+    def no_provider_schema(_provider: str) -> None:
+        return None
+
+    monkeypatch.setattr(model_pricing, "provider_usage_schema", no_provider_schema)
+    estimate = calculate_model_cost(
+        "anthropic/claude-sonnet-5-5",
+        1_000,
+        100,
+        provider_details=ProviderUsageDetails(
+            schema_id="anthropic.messages.usage/v1",
+            values={"anthropic.cache_read_input_tokens": 500},
+        ),
+    )
+
+    assert estimate is not None
+    assert estimate.total_cost == Decimal("0.003")
 
 
 def test_embedding_models_pricing_and_zero_output() -> None:

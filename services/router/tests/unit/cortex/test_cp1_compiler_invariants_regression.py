@@ -27,6 +27,7 @@ from contextunity.router.cortex.compiler.types import (
 )
 from contextunity.router.cortex.events import BrainEvent
 from contextunity.router.cortex.types import GraphState
+from contextunity.router.modules.models.pricing import get_default_model
 
 
 @runtime_checkable
@@ -89,7 +90,7 @@ def _root_tools_bundle() -> ContextUnitPayload:
         "default_graph": "main",
         "graph": {
             "main": {
-                "nodes": [{"name": "process", "type": "llm", "model": "openai/gpt-5-mini"}],
+                "nodes": [{"name": "process", "type": "llm", "model": get_default_model()}],
                 "edges": [
                     {"from_node": "__start__", "to_node": "process"},
                     {"from_node": "process", "to_node": "__end__"},

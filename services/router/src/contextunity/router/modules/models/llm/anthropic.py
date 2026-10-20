@@ -16,7 +16,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.types import is_object_dict
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-from contextunity.router.core import RouterConfig, set_env_default
+from contextunity.router.core import RouterConfig
 from contextunity.router.modules.models.types import ModelError
 
 from ..base import BaseLLM as BaseModel
@@ -157,10 +157,6 @@ class AnthropicLLM(BaseModel):
             supports_text=True, supports_image=True, supports_audio=False
         )
 
-        # Prefer passing key explicitly; also set env default for libraries that rely on it.
-        if isinstance(api_key, str) and api_key:
-            set_env_default("ANTHROPIC_API_KEY", api_key)
-
         from .langchain_anthropic_boundary import load_chat_anthropic_factory
 
         chat_anthropic_cls = load_chat_anthropic_factory()
@@ -178,15 +174,12 @@ class AnthropicLLM(BaseModel):
             "temperature": resolved_temperature,
             "max_tokens": resolved_max_tokens,
             "timeout": self._cfg.llm.timeout_sec,
+            "max_retries": 0,
         }
         if isinstance(api_key, str) and api_key:
             client_kwargs["api_key"] = api_key
 
-        try:
-            self._client: BaseChatModel = chat_anthropic_cls(**client_kwargs)
-        except TypeError:
-            _ = client_kwargs.pop("api_key", None)
-            self._client = chat_anthropic_cls(**client_kwargs)
+        self._client: BaseChatModel = chat_anthropic_cls(**client_kwargs)
 
     @property
     @override

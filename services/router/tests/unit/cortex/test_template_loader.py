@@ -21,6 +21,7 @@ from contextunity.router.cortex.compiler.types import (
     TemplateNodeOverride,
     normalize_template_node_override,
 )
+from contextunity.router.modules.models.pricing import get_default_model
 
 # ── 4.A.1: Template Loading ───────────────────────────────────────
 
@@ -119,7 +120,7 @@ class TestOverrideMerge:
                 TemplateEdge(from_node="intent", to_node="search"),
                 TemplateEdge(from_node="search", to_node="__end__"),
             ],
-            defaults=TemplateDefaults(model="openai/gpt-4o", temperature=0.3),
+            defaults=TemplateDefaults(model=get_default_model(), temperature=0.3),
             config=TemplateConfig(timeout=60),
         )
 
@@ -131,13 +132,13 @@ class TestOverrideMerge:
 
         tpl = self._make_template()
         overrides: TemplateBuildOverrideInputs = {
-            "intent": {"model": "anthropic/claude-sonnet-4-20250514"}
+            "intent": {"model": get_default_model(tier="fast")}
         }
         result = merge_overrides(tpl, overrides)
 
         # Intent model changed
         intent = next(n for n in result.nodes if n.name == "intent")
-        assert intent.model == "anthropic/claude-sonnet-4-20250514"
+        assert intent.model == get_default_model(tier="fast")
 
         # Search untouched (tool knobs live under tool_config)
         search = next(n for n in result.nodes if n.name == "search")

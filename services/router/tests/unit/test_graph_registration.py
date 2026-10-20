@@ -4,6 +4,7 @@ import pytest
 from contextunity.core.exceptions import ConfigurationError
 
 from contextunity.router.cortex.compiler.types import coerce_compiler_node_spec
+from contextunity.router.modules.models.pricing import get_default_model
 from contextunity.router.service.manifest_template_registration import project_manifest_config
 
 
@@ -11,7 +12,7 @@ def test_project_manifest_config_promotes_nested_max_retries() -> None:
     """Nested config.max_retries must surface at manifest top level for cycle guards."""
     manifest = project_manifest_config(
         {
-            "model": "openai/gpt-5-mini",
+            "model": get_default_model(),
             "config": {"max_retries": 5, "timeout": 30},
         }
     )
@@ -34,7 +35,7 @@ def test_project_manifest_config_prefers_top_level_max_retries() -> None:
 
 def test_project_manifest_config_coerces_float_max_retries() -> None:
     """gRPC/protobuf may deliver whole-number floats — coerce to int."""
-    manifest = project_manifest_config({"max_retries": 2.0, "model_key": "openai/gpt-5-mini"})
+    manifest = project_manifest_config({"max_retries": 2.0, "model_key": get_default_model()})
     assert manifest is not None
     assert manifest.get("max_retries") == 2
 

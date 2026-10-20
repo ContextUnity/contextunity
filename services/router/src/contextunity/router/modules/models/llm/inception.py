@@ -89,7 +89,7 @@ class InceptionLLM(BaseModel):
         self._client: AsyncOpenAI = AsyncOpenAI(
             api_key=final_api_key,
             base_url=self._base_url,
-            max_retries=config.llm.max_retries,
+            max_retries=0,
         )
         if kwargs:
             logger.debug("Ignoring unsupported InceptionLLM kwargs: %s", sorted(kwargs.keys()))
@@ -107,7 +107,7 @@ class InceptionLLM(BaseModel):
     @override
     async def _generate(self, request: ModelRequest) -> ModelResponse:
         """Call the OpenAI-compatible Inception endpoint and return a complete response."""
-        from ..types import ModelQuotaExhaustedError, ModelRateLimitError
+        from ..types import ModelAuthenticationError, ModelRateLimitError
 
         messages = build_native_openai_messages(request)
 
@@ -145,7 +145,7 @@ class InceptionLLM(BaseModel):
             )
         except Exception as e:
             try:
-                from openai import AuthenticationError, RateLimitError
+                from openai import AuthenticationError, PermissionDeniedError, RateLimitError
             except ImportError:
                 raise e
 
@@ -153,9 +153,9 @@ class InceptionLLM(BaseModel):
                 raise ModelRateLimitError(
                     "Inception API rate limit exceeded", provider_info=provider_info
                 ) from e
-            if isinstance(e, AuthenticationError):
-                raise ModelQuotaExhaustedError(
-                    "Inception API authentication failed", provider_info=provider_info
+            if isinstance(e, (AuthenticationError, PermissionDeniedError)):
+                raise ModelAuthenticationError(
+                    "Inception API rejected credentials", provider_info=provider_info
                 ) from e
             raise
 

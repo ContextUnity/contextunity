@@ -15,6 +15,7 @@ from grpc.aio import Metadata, ServicerContext
 from langchain_core.runnables import RunnableConfig
 
 from contextunity.router.cortex.types import GraphNodeExecutor
+from contextunity.router.modules.models.pricing import get_default_model
 from contextunity.router.modules.observability.run_evidence import TerminalTraceSnapshot
 from contextunity.router.service.dispatcher_service import DispatcherService
 from contextunity.router.service.execution_ports import DispatcherExecutionPorts
@@ -220,8 +221,8 @@ def runtime_evidence_registration_bundle(
     if verdict_enabled:
         config["verdict"] = {"verifier_ref": "node:verifier"}
         graph_entry["nodes"] = [
-            {"name": "verifier", "type": "llm", "model": "openai/gpt-5-mini"},
-            {"name": NODE_NAME, "type": "llm", "model": "openai/gpt-5-mini"},
+            {"name": "verifier", "type": "llm", "model": get_default_model()},
+            {"name": NODE_NAME, "type": "llm", "model": get_default_model()},
         ]
         graph_entry["edges"] = [
             {"from_node": "__start__", "to_node": "verifier"},

@@ -3,6 +3,7 @@ verified_at: "2026-10-18"
 minimum_release_date: "2026-08-18"
 models:
   - model_key: openai/gpt-6-astra
+    verified_at: "2026-10-18"
     aliases: [gpt-6-astra]
     provider: openai
     model_type: llm
@@ -30,6 +31,7 @@ models:
         output_per_million: "75"
 
   - model_key: openai/gpt-6.1-sol
+    verified_at: "2026-10-18"
     aliases: [gpt-6.1-sol]
     provider: openai
     model_type: llm
@@ -57,6 +59,7 @@ models:
         output_per_million: "15"
 
   - model_key: openai/gpt-6-luna
+    verified_at: "2026-10-18"
     aliases: [gpt-6-luna]
     provider: openai
     model_type: llm
@@ -84,7 +87,8 @@ models:
         output_per_million: "0.75"
 
   - model_key: openai/decisions/gpt-6-luna
-    aliases: []
+    verified_at: "2026-10-18"
+    aliases: [openai/decisions]
     provider: openai
     model_type: classifier
     tier: null
@@ -99,6 +103,7 @@ models:
         output_per_million: "0"
 
   - model_key: anthropic/claude-fable-5-1
+    verified_at: "2026-10-18"
     aliases: [claude-fable-5-1]
     provider: anthropic
     model_type: llm
@@ -120,6 +125,7 @@ models:
         output_per_million: "50"
 
   - model_key: anthropic/claude-opus-5-5
+    verified_at: "2026-10-18"
     aliases: [claude-opus-5-5]
     provider: anthropic
     model_type: llm
@@ -141,6 +147,7 @@ models:
         output_per_million: "20"
 
   - model_key: anthropic/claude-sonnet-5-5
+    verified_at: "2026-10-18"
     aliases: [claude-sonnet-5-5]
     provider: anthropic
     model_type: llm
@@ -162,6 +169,7 @@ models:
         output_per_million: "10"
 
   - model_key: anthropic/claude-haiku-5-5
+    verified_at: "2026-10-18"
     aliases: [claude-haiku-5-5]
     provider: anthropic
     model_type: llm
@@ -189,6 +197,7 @@ models:
         output_per_million: "2.50"
 
   - model_key: vertex/gemini-4-argon
+    verified_at: "2026-10-18"
     aliases: [gemini-4-argon]
     provider: vertex
     model_type: llm
@@ -217,6 +226,7 @@ models:
         output_per_million: "22"
 
   - model_key: vertex/gemini-3.7-flash
+    verified_at: "2026-10-18"
     aliases: [gemini-3.7-flash, gemini-3.8-flash, vertex/gemini-3.8-flash]
     provider: vertex
     model_type: llm
@@ -244,6 +254,7 @@ models:
         output_per_million: "8.25"
 
   - model_key: vertex/gemini-2.5-flash-lite
+    verified_at: "2026-10-18"
     aliases: [gemini-2.5-flash-lite]
     provider: vertex
     model_type: llm
@@ -265,6 +276,7 @@ models:
         output_per_million: "0.40"
 
   - model_key: inception/mercury-2.5
+    verified_at: "2026-10-18"
     aliases: [mercury-2.5]
     provider: inception
     model_type: llm
@@ -283,7 +295,8 @@ models:
         output_per_million: "0.75"
 
   - model_key: typesafe/jev-latest
-    aliases: [jev-latest, typesafe/jev-1.13.0, jev-1.13.0]
+    verified_at: "2026-10-18"
+    aliases: [jev-latest, typesafe/jev-1.13.0, jev-1.13.0, jev/classifier]
     provider: typesafe
     model_type: classifier
     tier: null
@@ -298,6 +311,7 @@ models:
         output_per_million: "0"
 
   - model_key: subq/subq-snap-preview
+    verified_at: "2026-10-18"
     aliases: [subq-snap-preview, subq/classifier]
     provider: subq
     model_type: classifier
@@ -313,6 +327,7 @@ models:
         output_per_million: "0"
 
   - model_key: openai/text-embedding-3-small
+    verified_at: "2026-10-18"
     aliases: [text-embedding-3-small]
     provider: openai
     model_type: embedding
@@ -328,6 +343,7 @@ models:
         output_per_million: "0"
 
   - model_key: openai/text-embedding-3-large
+    verified_at: "2026-10-18"
     aliases: [text-embedding-3-large]
     provider: openai
     model_type: embedding
@@ -343,6 +359,7 @@ models:
         output_per_million: "0"
 
   - model_key: voyage/voyage-4
+    verified_at: "2026-10-18"
     aliases: [voyage-4]
     provider: voyage
     model_type: embedding
@@ -358,6 +375,7 @@ models:
         output_per_million: "0"
 
   - model_key: voyage/voyage-4-lite
+    verified_at: "2026-10-18"
     aliases: [voyage-4-lite]
     provider: voyage
     model_type: embedding
@@ -373,6 +391,7 @@ models:
         output_per_million: "0"
 
   - model_key: vertex/text-embedding-005
+    verified_at: "2026-10-18"
     aliases: [text-embedding-005]
     provider: vertex
     model_type: embedding
@@ -388,6 +407,7 @@ models:
         output_per_million: "0"
 
   - model_key: vertex/gemini-embedding-001
+    verified_at: "2026-10-18"
     aliases: [gemini-embedding-001]
     provider: vertex
     model_type: embedding

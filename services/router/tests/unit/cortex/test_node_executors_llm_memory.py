@@ -8,6 +8,7 @@ from contextunity.router.cortex.compiler.node_executors.llm import (
     make_llm_node,
 )
 from contextunity.router.cortex.compiler.types import CompilerNodeSpec, ProjectManifest
+from contextunity.router.modules.models.pricing import get_default_model
 from contextunity.router.modules.models.types import ModelRequest
 
 from .node_executor_test_support import make_state, model_registry_for, model_response
@@ -161,10 +162,11 @@ async def test_llm_node_prompt_ref_uses_shield_prompt_when_enabled(
 
     from contextunity.router.core.config import RouterConfig, reset_core_config, set_core_config
 
+    model_key = get_default_model()
     node_spec: CompilerNodeSpec = {
         "name": "planner",
         "type": "llm",
-        "model": "openai/gpt-5-mini",
+        "model": model_key,
         "prompt_ref": "src/prompts.py::PLANNER_PROMPT",
         "config": {"state_output_key": "answer"},
     }
@@ -191,7 +193,7 @@ async def test_llm_node_prompt_ref_uses_shield_prompt_when_enabled(
         allowed_tenants=("tenant-b",),
         permissions=(
             "shield:secrets:read",
-            "shield:secrets:read:tenant-b/api_keys/openai/gpt-5-mini",
+            f"shield:secrets:read:tenant-b/api_keys/{model_key}",
         ),
     )
     state = make_state(
@@ -215,7 +217,7 @@ async def test_llm_node_prompt_ref_uses_shield_prompt_when_enabled(
     executor = make_llm_node(
         node_spec,
         manifest,
-        ports=_llm_runtime_ports("openai/gpt-5-mini", "done", requests),
+        ports=_llm_runtime_ports(model_key, "done", requests),
     )
     token_ref = set_current_access_token(token)
     set_core_config(RouterConfig(shield_url="test-shield"))

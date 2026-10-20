@@ -21,6 +21,7 @@ from contextunity.router.core import RouterConfig
 from ..base import BaseClassifier
 from ..types import (
     ClassifierResponse,
+    ModelAuthenticationError,
     ModelCapability,
     ModelError,
     ModelRateLimitError,
@@ -137,7 +138,7 @@ class SubQClassifier(BaseClassifier):
                 max_choice_criteria=self._max_choice_criteria,
             )
         if not self._api_key:
-            raise ModelError(
+            raise ModelAuthenticationError(
                 "SubQ credentials unavailable",
                 provider_info=self._provider_info,
                 code="SUBQ_AUTH_ERROR",
@@ -215,7 +216,7 @@ class SubQClassifier(BaseClassifier):
                                 provider_info=self._provider_info,
                             )
                         if response.status_code in {401, 403}:
-                            raise ModelError(
+                            raise ModelAuthenticationError(
                                 "SubQ rejected Router credentials",
                                 provider_info=self._provider_info,
                                 code="SUBQ_AUTH_ERROR",

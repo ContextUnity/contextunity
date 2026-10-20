@@ -8,6 +8,7 @@ from contextunity.core.types import JsonDict, JsonValue
 from pydantic import TypeAdapter, ValidationError
 
 from contextunity.router.core.exceptions import RouterGraphBuilderError
+from contextunity.router.cortex.compiler.builder import build_local_graph
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
     CompilerNodeSpec,
@@ -104,6 +105,70 @@ def test_node_count_boundary(count: int, limit: int, raises: bool) -> None:
             _validate(nodes, max_nodes=limit)
     else:
         _validate(nodes, max_nodes=limit)
+
+
+@pytest.mark.parametrize(
+    ("candidate_name", "expected_error"),
+    [
+        ("openai/gpt-6-luna", "does not match catalog type"),
+        ("catalog/missing-classifier", "missing from the model catalog"),
+    ],
+)
+def test_build_local_graph_rejects_invalid_model_pool_catalog_before_compilation(
+    candidate_name: str,
+    expected_error: str,
+) -> None:
+    manifest = _manifest(
+        config={
+            "model_pools": {
+                "native_classifier": {
+                    "type": "classifier",
+                    "strategy": "fallback",
+                    "models": [{"name": candidate_name}],
+                }
+            }
+        }
+    )
+
+    with pytest.raises(ConfigurationError, match=expected_error):
+        build_local_graph([], [], manifest)
+
+
+def test_build_local_graph_rejects_classifier_tool_bound_to_llm_pool() -> None:
+    manifest = _manifest(
+        config={
+            "model_pools": {
+                "text_generation": {
+                    "type": "llm",
+                    "strategy": "fallback",
+                    "models": [{"name": "openai/gpt-6-luna"}],
+                }
+            },
+            "standalone_tools": {
+                "classify": {"tool": "platform:classify", "pool": "text_generation"}
+            },
+        }
+    )
+
+    with pytest.raises(ConfigurationError, match="platform:classify.*classifier pool"):
+        build_local_graph([], [], manifest)
+
+
+def test_build_local_graph_reserves_virtual_pool_ids_for_compiler() -> None:
+    manifest = _manifest(
+        config={
+            "model_pools": {
+                "__virtual__/classify": {
+                    "type": "classifier",
+                    "strategy": "fallback",
+                    "models": [{"name": "subq/classifier"}],
+                }
+            }
+        }
+    )
+
+    with pytest.raises(ConfigurationError, match="reserved for compiler-created model pools"):
+        build_local_graph([], [], manifest)
 
 
 @pytest.mark.parametrize(

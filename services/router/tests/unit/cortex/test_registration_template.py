@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from contextunity.router.core.registry import Registry
 from contextunity.router.cortex.compiler.metadata import CompiledNodeMetadataCollector
 from contextunity.router.cortex.types import CortexGraph, RunnableGraphFactory
+from contextunity.router.modules.models.pricing import get_default_model
 from contextunity.router.service import graph_registration
 from contextunity.router.service.graph_registration_runtime import RegisteredGraphFactory
 from contextunity.router.service.payloads import GraphEntry
@@ -36,7 +37,7 @@ def test_yaml_template_normalizes_runtime_and_preserves_override_output(
         "temperature": 0.125,
         "provider_config": provider_config,
     }
-    model_override = "anthropic/claude-sonnet-4-20250514"
+    model_override = get_default_model(tier="fast")
     graph = GraphEntry.model_validate(
         {
             "name": "my_rag",

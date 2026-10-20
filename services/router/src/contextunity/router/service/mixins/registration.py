@@ -223,6 +223,12 @@ class RegistrationMixin:
                 f"Registration denied for project '{project_id}': {decision.reason}"
             )
 
+        from contextunity.router.cortex.compiler.model_pools import (
+            validate_registered_model_pools,
+        )
+
+        validate_registered_model_pools(bundle)
+
         is_matched = await self._check_manifest_hash(project_id, server_manifest_hash)
         if is_matched:
             logger.debug(

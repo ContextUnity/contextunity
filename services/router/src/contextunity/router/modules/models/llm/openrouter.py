@@ -67,11 +67,17 @@ class OpenRouterLLM(BaseModel):
         self._base_url: str = (
             config.openrouter.base_url or ""
         ).strip() or "https://openrouter.ai/api/v1"
+        api_key_override = kwargs.pop("api_key", None)
+        api_key = (
+            api_key_override
+            if isinstance(api_key_override, str)
+            else (config.openrouter.api_key or "skip")
+        )
 
         self._client: AsyncOpenAI = AsyncOpenAI(
-            api_key=(config.openrouter.api_key or "skip"),
+            api_key=api_key,
             base_url=self._base_url,
-            max_retries=config.llm.max_retries,
+            max_retries=0,
         )
         if kwargs:
             logger.debug("Ignoring unsupported OpenRouterLLM kwargs: %s", sorted(kwargs.keys()))

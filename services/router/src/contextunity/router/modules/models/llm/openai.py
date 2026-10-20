@@ -68,10 +68,10 @@ def _model_capabilities_for_instance(
 
 def _raise_typed_openai_error(exc: Exception, provider_info: ProviderInfo) -> None:
     """Re-raise OpenAI SDK exceptions as typed model errors."""
-    from ..types import ModelQuotaExhaustedError, ModelRateLimitError
+    from ..types import ModelAuthenticationError, ModelRateLimitError
 
     try:
-        from openai import AuthenticationError, RateLimitError
+        from openai import AuthenticationError, PermissionDeniedError, RateLimitError
     except ImportError:
         return  # SDK not available — let caller re-raise original
 
@@ -79,9 +79,9 @@ def _raise_typed_openai_error(exc: Exception, provider_info: ProviderInfo) -> No
         raise ModelRateLimitError(
             "OpenAI rate limit exceeded", provider_info=provider_info
         ) from exc
-    if isinstance(exc, AuthenticationError):
-        raise ModelQuotaExhaustedError(
-            "OpenAI authentication failed (quota or billing)", provider_info=provider_info
+    if isinstance(exc, (AuthenticationError, PermissionDeniedError)):
+        raise ModelAuthenticationError(
+            "OpenAI credentials were rejected", provider_info=provider_info
         ) from exc
 
 
@@ -157,6 +157,7 @@ class OpenAILLM(BaseModel):
         api_key = kwargs.pop("api_key", self._cfg.openai.api_key or None)
         base_url = kwargs.pop("base_url", None)
         api_key_str = api_key if isinstance(api_key, str) else self._cfg.openai.api_key
+        self._api_key = api_key_str
         base_url_str = base_url if isinstance(base_url, str) else None
 
         if kwargs:
@@ -188,7 +189,7 @@ class OpenAILLM(BaseModel):
             return await generate_asr_openai_compat(
                 request,
                 base_url="https://api.openai.com/v1",
-                api_key=self._cfg.openai.api_key,
+                api_key=self._api_key,
                 provider="openai",
                 whisper_model="whisper-1",
             )

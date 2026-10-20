@@ -1,6 +1,6 @@
 """Public SDK-boundary tests for supplementary model providers."""
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -11,7 +11,13 @@ from contextunity.router.core.config.providers import (
     InceptionConfig,
 )
 from contextunity.router.modules.models.registry import model_registry
-from contextunity.router.modules.models.types import ModelRequest, TextPart
+from contextunity.router.modules.models.types import (
+    AudioPart,
+    ModelRequest,
+    ModelResponse,
+    ProviderInfo,
+    TextPart,
+)
 
 # isort: split
 import models.provider_test_support as provider_test_support
@@ -27,8 +33,20 @@ def config() -> RouterConfig:
 
 
 class TestExtraProviders:
+    @pytest.mark.parametrize(
+        ("model_key", "provider"),
+        [
+            ("groq/llama-3.3-70b-versatile", "groq"),
+            ("openai/gpt-6-luna", "openai"),
+            ("openrouter/openai/gpt-5.6-luna", "openrouter"),
+            ("inception/mercury-2", "inception"),
+            ("runpod/test-model", "runpod"),
+            ("local/test-model", "local"),
+            ("local-vllm/test-model", "local-vllm"),
+        ],
+    )
     @pytest.mark.anyio
-    async def test_groq_generate(self, config: RouterConfig) -> None:
+    async def test_groq_generate(self, config: RouterConfig, model_key: str, provider: str) -> None:
         client = provider_test_support.RecordingOpenAIClient(
             provider_test_support.OpenAIChatCompletion(
                 choices=[
@@ -38,13 +56,41 @@ class TestExtraProviders:
                 ]
             )
         )
-        with patch("openai.AsyncOpenAI", return_value=client):
-            model = model_registry.create_llm("groq/llama-3.3-70b-versatile", config=config)
+        constructor_kwargs: dict[str, object] = {}
+
+        def build_client(**kwargs: object) -> provider_test_support.RecordingOpenAIClient:
+            constructor_kwargs.update(kwargs)
+            return client
+
+        with patch("openai.AsyncOpenAI", side_effect=build_client):
+            model = model_registry.create_llm(model_key, config=config, api_key="tenant-key")
 
         response = await model.generate(ModelRequest(parts=[TextPart(text="Hello")]))
 
         assert response.text == "Groq response"
-        assert response.raw_provider.provider == "groq"
+        assert response.raw_provider.provider == provider
+        assert constructor_kwargs["api_key"] == "tenant-key"
+        assert constructor_kwargs["max_retries"] == 0
+        if provider in {"groq", "openai"}:
+            asr_response = ModelResponse(
+                text="transcribed audio",
+                raw_provider=ProviderInfo(
+                    provider="groq",
+                    model_name="llama-3.3-70b-versatile",
+                    model_key=model_key,
+                ),
+            )
+            with patch(
+                f"contextunity.router.modules.models.llm.{provider}.generate_asr_openai_compat",
+                new_callable=AsyncMock,
+                return_value=asr_response,
+            ) as asr_call:
+                await model.generate(
+                    ModelRequest(parts=[AudioPart(mime="audio/wav", data_b64="YQ==")])
+                )
+
+            assert asr_call.await_args is not None
+            assert asr_call.await_args.kwargs["api_key"] == "tenant-key"
 
     @pytest.mark.anyio
     async def test_hf_hub_generate_text(self, config: RouterConfig) -> None:

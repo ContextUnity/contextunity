@@ -21,6 +21,11 @@ invariants:
 - 'INV-TOOL-POOL-DISPATCH: platform:classify dispatches through ModelPoolExecutor with model scoping, enforcing fail-closed boundaries against unconfigured models.'
 - 'INV-DYNAMIC-INSTRUCTIONS: platform:classify accepts dynamic caller instructions override, falling back to manifest tool defaults when omitted.'
 - 'INV-PURGE-LEGACY-FALLBACK-ARTIFACTS: Retired LLM-only FallbackModel and broken StructuredOutputLLMClassifier in favor of the unified ModelPoolExecutor.'
+- 'INV-TOOL-POOL-PRESERVATION: ExecuteTool and platform tool compilers MUST preserve declared model pools intact and dispatch through ModelPoolExecutor without collapsing pools into a single candidate.'
+- 'INV-GATEWAY-NO-RETRY-LOOPS: ModelInvocationGateway contains no internal retry or classification candidate loops; all retry and fallback behavior delegates exclusively to RetryExecutor and ModelPoolExecutor.'
+- 'INV-POOL-MODALITY-ENFORCEMENT: ModelPoolConfig.type is validated by compiler and runtime resolvers to guarantee candidate modality homogeneity fail-closed before provider I/O.'
+- 'INV-FRONTIER-TIER-ISOLATION: Fallback chains and runtime candidate resolution are prohibited from escalating to tier: frontier models unless explicitly authorized in the pool manifest candidate list or caller override.'
+- 'INV-VIRTUAL-POOL-COMPILATION: Standalone tools (router.tools.<tool_id>) with direct model bindings compile at ExecuteTool ingress into formal __virtual__/<tool_id> pools; virtual pools do not apply to internal Cortex graph nodes or transformers.'
 depends_on:
 - R-002
 started_at: 2026-10-18T05:00:00+00:00
@@ -1143,6 +1148,8 @@ scope:
 - services/router/tests/unit/test_fallback_logic.py
 - services/router/tests/unit/fallback_logic_support.py
 - services/router/tests/unit/models/test_streaming_state_machine.py
+- services/router/src/contextunity/router/service/mixins/execution/tool.py
+- services/router/tests/unit/test_execute_tool.py
 - services/router/src/contextunity/router/modules/models/README.md
 - docs/adr/0019-router-model-hierarchy-providers-and-capability-dispatch.md
 - services/router/tests/models/test_classifier_budget.py
@@ -1152,6 +1159,11 @@ status: in_progress
 #### Contract and Acceptance Criteria
 - **Class Removal**: Remove `FallbackModel`, `StructuredOutputLLMClassifier`, `fallback_context`, and their observer bridges and exports.
 - **Clean Registry**: Resolve ordered, deduplicated native LLM candidates with the existing `ModelPoolCandidate` contract. Execute multi-candidate policies through `ModelPoolExecutor` with canonical `fallback`, `first_win`, and `parallel` strategies; preserve credential, capability, retry, and budget boundaries.
+- **ExecuteTool Pool Preservation**: Ingress execution seam (`tool.py`) preserves declared tool pools and candidate lists without pre-selecting `candidates[0].model` into `merged_config["model"]`. Tool execution forwards the full pool to `classify.py` to enable multi-candidate fallback and first_win execution. Admitted caller model overrides apply strictly to that invocation when the candidate is in the pool.
+- **Gateway Retry De-duplication**: Remove duplicate internal retry loops in `ModelInvocationGateway.generate` and native classifier loops in `invocation_gateway.py`. Ingress methods delegate retries exclusively to `RetryExecutor` and candidate orchestration to `ModelPoolExecutor`.
+- **Modality Validation (`pool.type`)**: Manifest compilation and platform tool resolvers enforce `ModelPoolConfig.type` fail-closed. Classify tools reject named non-classifier pools before candidate dispatch. Direct LLM declarations retain structured classification through compiler-created virtual pools; a manifest-authored virtual-looking pool name does not grant this exception.
+- **Frontier Tier Escalation Prevention**: `resolve_llm_candidates()` strictly excludes `tier: frontier` models from implicit global fallback addition unless explicitly declared in the manifest pool or requested by authorized override.
+- **Formal Virtual Pools**: Standalone tools declared under `router.tools.<tool_id>` with a direct model and no pool compile through `ExecuteTool` into formal `__virtual__/<tool_id>` pools evaluated under `fallback` strategy. Virtual pools apply strictly to the `ExecuteTool` standalone ingress seam and do not alter internal Cortex graph node executors or transformers.
 - **Production Callers**: Migrate the six live registry-wrapper consumers and their typed helper propagation to native candidate execution. Single-response consumers use `fallback`; pool `parallel` results retain their typed map contract.
 - **Gateway Ownership**: Preserve the public single-model generation and text-stream interfaces. Pool generation uses the existing candidate executor and single-attempt accounting boundary, with one observer path and no nested retry or duplicate budget charge. Preserve model-owned stream completion and cleanup.
 - **Structured LLM Classification**: Use native `create_llm` execution with the shared typed request/result codec and remove classifier observer wrappers. Preserve all 43 current `platform:classify` cases, including validation, instructions, credentials, budget preflight, and output-token configuration.
@@ -1181,5 +1193,80 @@ Verification after the final source/test edit:
 - User authorization and Forge cleanup are recorded in Forge blackboard 1252.
   No Forge gate receipt is asserted by this delivery exception.
 
+#### Reopened acceptance repairs — 2026-10-19
+
+The five acceptance repairs above passed their recorded checks on 2026-10-20.
+Subsequent source audit reopened two gaps: compact standalone model references
+at registration admission, and mixed Shield/platform credentials in classifier
+pools. The user's per-model credential resolution is recorded in Forge blackboard
+1336. These gaps passed focused regressions, independent review, and the fresh
+ordinary gate recorded below.
+The preceding delivery evidence belongs to `e274ec31a`; the repair evidence below
+applies to the current worktree. The user's direct LLM classification clarification
+is recorded in Forge blackboard 1277.
+
+- ExecuteTool preserves complete named pools and creates `__virtual__/<tool_id>`
+  for registered standalone tools with a direct model. Virtual compilation is
+  confined to this ingress seam, as required by INV-VIRTUAL-POOL-COMPILATION.
+- Gateway delegates retries to `RetryExecutor` and candidate orchestration to
+  `ModelPoolExecutor`. Named classify pools require classifier modality; direct
+  standalone LLM classification retains structured output. Catalog validation
+  enforces pool modality, and implicit global fallback excludes frontier models.
+- Provider output bounds reach both budget preflight and the actual SDK request.
+  ExecuteTool regressions cover multi-candidate fallback/first_win, generic
+  registered tools, caller metadata spoofing, and invocation-local settings.
+- Final `python3 scripts/test_gate.py pre-push </dev/null` with
+  `CU_REQUIRE_LIVE=0` exited 0: Router 1,824 passed; root 268 passed. All twelve
+  selected owners passed. Lean-CTX archive: `92dcfbf8d4a15314`.
+- Focused repair tests: 123 passed. After the final fixture visibility repair,
+  ExecuteTool, trace, and budget modules also passed independently (26, 22, and
+  26 cases). Changed Python paths passed Ruff check/format and BasedPyright with
+  0 errors, warnings, or notes. Earlier interrupted and failed runs are retained
+  as such in Forge blackboard; they are superseded by the final successful run.
+- Independent Gateway/registry, architecture, and cumulative proof reviews have
+  no remaining in-scope findings (Forge blackboard 1316, 1320, and 1328).
+  Deliberate-break regressions and production-seam evidence are recorded there.
+
+The subsequent credential and compact-reference repair adds per-model managed
+key availability, explicit `None` selection of platform credentials, and rejection
+of blank references. Explicit Shield references fail closed when Shield is
+unavailable, including local mode. Compact standalone references are split before
+catalog admission, preserving a separately declared reference's precedence.
+The focused four-module run passed 111 cases. Budget fixtures now supply their
+synthetic native-provider keys through RouterConfig; all 26 budget cases passed
+without changing budget assertions. Incremental independent review is clear.
+The final ordinary `pre-push` gate exited 0 (Lean-CTX archive
+`2dea490c6bc60b58`): Router 1,835 passed, root 268 passed, all twelve selected
+owners passed. All 17 changed Python files match the frozen verification hashes.
+The preceding cancelled and failed attempts remain recorded in Forge blackboard.
+
+#### Final repair handoff — 2026-10-20
+
+The final ordinary pre-push gate exited 0 on the repair source (Lean-CTX archive
+`2dd14943e9054a56`): all twelve selected owners ran, Router had 1,876 passing
+tests, and root ordinary had 268. Brain had 1,114 passing tests and one existing
+skip; this is not a zero-skip verification claim. All 58 changed Python files
+passed Ruff check, format check, and BasedPyright with zero errors, warnings,
+or notes. Router in-process transport passed four cases (`2acdeb376e7f5567`).
+Independent repair reviews are recorded in the R-102 Forge blackboard.
+
+Root in-process verification recorded 432 passes and one failure
+(`3fe854f1434783fb`): a valid URL-safe service token ID can be rejected as
+`principal_id`. The user deferred this repair to P-001. The open issue is
+[DEF-002](../plans/deferred-backlog.md#def-002-issued-token-id-rejected-as-a-service-principal),
+with follow-up `contextunity/P-001:principal-token-identity-alignment`.
+The temporary validator/test change was reverted; its passing results do not
+verify the delivered source. An earlier ordinary gate attempt was cancelled
+(`0c2de469037cb8fd`, exit 130); the final successful rerun above supersedes it.
+
+DEF-001 is a separately deferred handler-cleanup issue reproduced without the
+production auth interceptor; production reachability is unconfirmed. It has no
+blocking R-102 admission. Neither deferred issue is asserted fixed here.
+This handoff records the reviewed repairs and explicit deferrals, not an
+all-green root integration result or an automated milestone completion receipt.
+
+Formal Forge BUILD, REVIEW, and DELIVER remain pending under the existing user
+exception for the deleted-file validator blocker. This verification
+record does not assert a Forge delivery receipt.
 
 

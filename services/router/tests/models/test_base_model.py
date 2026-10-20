@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from inspect import isabstract
 
+import httpx
 import pytest
 from contextunity.core.manifest.router import RetryPolicy
 
@@ -12,6 +13,7 @@ from contextunity.router.modules.models.base import AsyncClosableModelStream, Ba
 from contextunity.router.modules.models.types import (
     AudioPart,
     ImagePart,
+    ModelAuthenticationError,
     ModelCapabilities,
     ModelRateLimitError,
     ModelRequest,
@@ -24,6 +26,33 @@ from contextunity.router.modules.models.types import (
     UsageStats,
     VideoPart,
 )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_code", [401, 403])
+async def test_provider_authentication_failure_is_typed_and_never_retried(status_code: int) -> None:
+    request = httpx.Request("POST", "https://provider.example/generate")
+    upstream_request = httpx.Request("POST", "https://provider.example/upstream")
+    upstream_error = httpx.HTTPStatusError(
+        "transient upstream failure",
+        request=upstream_request,
+        response=httpx.Response(503, request=upstream_request),
+    )
+    error = httpx.HTTPStatusError(
+        "credentials rejected",
+        request=request,
+        response=httpx.Response(status_code, request=request),
+    )
+    error.__cause__ = upstream_error
+    model = ControlledModel(failures=(error,))
+    policy = RetryPolicy(max_attempts=3, base_delay_ms=0)
+
+    with pytest.raises(ModelAuthenticationError) as captured:
+        await model.generate(ModelRequest(parts=[TextPart(text="probe")]), retry_policy=policy)
+
+    assert captured.value.__cause__ is error
+    assert not model.is_retryable(captured.value, policy)
+    assert model.attempts == 1
 
 
 class ControlledModel(BaseLLM):

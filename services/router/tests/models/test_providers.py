@@ -1,12 +1,15 @@
 """Public provider seams backed by typed SDK-boundary fakes."""
 
+import os
 from unittest.mock import patch
 
+import httpx2 as sdk_httpx
 import pytest
 from contextunity.core.manifest.router import RetryPolicy
 from contextunity.core.sdk.types import ClassificationRequest
 
 from contextunity.router.core import RouterConfig
+from contextunity.router.core.config.providers import OpenAIConfig
 from contextunity.router.modules.models.agentic_guidance import (
     AgenticGuidancePolicy,
     default_agentic_guidance_release,
@@ -23,8 +26,10 @@ from contextunity.router.modules.models.llm.types import (
 from contextunity.router.modules.models.registry import model_registry
 from contextunity.router.modules.models.types import (
     FinalTextEvent,
+    ModelAuthenticationError,
     ModelCapability,
     ModelCapabilityError,
+    ModelError,
     ModelRateLimitError,
     ModelRequest,
     TextDeltaEvent,
@@ -43,7 +48,9 @@ import models.provider_test_support as provider_test_support
 
 
 @pytest.mark.anyio
-async def test_anthropic_uses_typed_visible_text_and_excludes_reasoning_blocks() -> None:
+async def test_anthropic_uses_typed_visible_text_and_excludes_reasoning_blocks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from langchain_core.messages import AIMessage
 
     client = provider_test_support.AnthropicClientFake(
@@ -56,8 +63,10 @@ async def test_anthropic_uses_typed_visible_text_and_excludes_reasoning_blocks()
         )
     )
 
+    constructor_kwargs: dict[str, object] = {}
+
     def factory(**kwargs: object) -> provider_test_support.AnthropicClientFake:
-        del kwargs
+        constructor_kwargs.update(kwargs)
         return client
 
     with patch(
@@ -71,6 +80,31 @@ async def test_anthropic_uses_typed_visible_text_and_excludes_reasoning_blocks()
 
     assert response.text == "visible response"
     assert "hidden-provider-reasoning" not in response.text
+    assert constructor_kwargs["max_retries"] == 0
+
+    rejected_kwargs: list[dict[str, object]] = []
+
+    def reject_api_key(**kwargs: object) -> provider_test_support.AnthropicClientFake:
+        rejected_kwargs.append(dict(kwargs))
+        raise TypeError("unsupported api_key")
+
+    with patch(
+        "contextunity.router.modules.models.llm.langchain_anthropic_boundary."
+        "load_chat_anthropic_factory",
+        return_value=reject_api_key,
+    ):
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        with pytest.raises(TypeError, match="unsupported api_key"):
+            model_registry.create_llm(
+                "anthropic/claude-sonnet-4.5",
+                config=RouterConfig(),
+                api_key="anthropic-tenant-key",
+            )
+
+    assert len(rejected_kwargs) == 1
+    assert rejected_kwargs[0]["api_key"] == "anthropic-tenant-key"
+    assert rejected_kwargs[0]["max_retries"] == 0
+    assert "ANTHROPIC_API_KEY" not in os.environ
 
 
 @pytest.mark.anyio
@@ -431,39 +465,77 @@ class TestOpenAILLM:
         assert outcome.fallback_reason == "invalid_provider_usage"
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("status_code", "expected_error", "expected_retryable"),
+        [
+            (400, ModelError, False),
+            (401, ModelAuthenticationError, False),
+            (403, ModelAuthenticationError, False),
+            (429, ModelRateLimitError, True),
+            (503, ModelError, True),
+        ],
+    )
     async def test_single_attempt_policy_prevents_retryable_openai_sdk_retry(
-        self, config: RouterConfig, monkeypatch: pytest.MonkeyPatch
+        self,
+        config: RouterConfig,
+        status_code: int,
+        expected_error: type[Exception],
+        expected_retryable: bool,
     ) -> None:
-        client = provider_test_support.RecordingOpenAIClient(
-            provider_test_support.OpenAIChatCompletion(
-                choices=[
-                    provider_test_support.OpenAIChoice(
-                        message=provider_test_support.OpenAIMessage(content="unused")
-                    )
-                ]
+        from openai import AsyncOpenAI as SDKAsyncOpenAI
+
+        requests: list[sdk_httpx.Request] = []
+        sdk_kwargs: dict[str, object] = {}
+        sdk_clients: list[SDKAsyncOpenAI] = []
+
+        def respond(request: sdk_httpx.Request) -> sdk_httpx.Response:
+            requests.append(request)
+            return sdk_httpx.Response(
+                status_code,
+                request=request,
+                json={"error": {"message": "injected provider failure", "type": "error"}},
             )
+
+        def build_sdk_client(
+            *,
+            api_key: str | None = None,
+            organization: str | None = None,
+            base_url: str | None = None,
+            max_retries: int = 2,
+        ) -> SDKAsyncOpenAI:
+            sdk_kwargs["max_retries"] = max_retries
+            client = SDKAsyncOpenAI(
+                api_key=api_key or "test-openai-key",
+                organization=organization,
+                base_url=base_url,
+                max_retries=max_retries,
+                http_client=sdk_httpx.AsyncClient(transport=sdk_httpx.MockTransport(respond)),
+            )
+            sdk_clients.append(client)
+            return client
+
+        runtime_config = config.model_copy(
+            update={"openai": OpenAIConfig(api_key="test-openai-key")}
         )
-        sdk_calls = 0
-
-        async def fail_once(**_kwargs: object) -> object:
-            nonlocal sdk_calls
-            sdk_calls += 1
-            raise ModelRateLimitError("injected rate limit", provider_info=None)
-
-        monkeypatch.setattr(client.completions, "create", fail_once)
-        with patch(
-            "contextunity.router.modules.models.llm.openai.load_async_openai_client",
-            return_value=client,
-        ):
-            model = model_registry.create_llm("openai/gpt-5.4-mini-2026-03-17", config=config)
-
-        with pytest.raises(ModelRateLimitError, match="injected rate limit"):
-            await model.generate(
-                ModelRequest(parts=[TextPart(text="test")]),
-                retry_policy=RetryPolicy(max_attempts=1, backoff="none", retry_on=[]),
+        with patch("openai.AsyncOpenAI", side_effect=build_sdk_client):
+            model = model_registry.create_llm(
+                "openai/gpt-5.4-mini-2026-03-17", config=runtime_config
             )
 
-        assert sdk_calls == 1
+        policy = RetryPolicy(
+            max_attempts=1,
+            backoff="none",
+            retry_on=["rate_limit", "network"],
+        )
+        with pytest.raises(expected_error) as caught:
+            await model.generate(ModelRequest(parts=[TextPart(text="test")]), retry_policy=policy)
+
+        assert type(caught.value) is expected_error
+        assert model.is_retryable(caught.value, policy) is expected_retryable
+        assert sdk_kwargs["max_retries"] == 0
+        assert len(requests) == 1
+        for sdk_client in sdk_clients:
+            await sdk_client.close()
 
     @pytest.mark.anyio
     async def test_json_object_from_model_request(self, config: RouterConfig) -> None:

@@ -11,6 +11,7 @@ from contextunity.router.core.registry import Registry
 from contextunity.router.cortex.compiler import builder
 from contextunity.router.cortex.compiler.types import ProjectManifest, TemplateBuildOverrides
 from contextunity.router.cortex.types import RunnableGraphFactory
+from contextunity.router.modules.models.pricing import get_default_model
 from contextunity.router.service import graph_registration
 from contextunity.router.service.manifest_template_registration import (
     ManifestTemplateBuildRequest,
@@ -27,14 +28,14 @@ def test_build_manifest_template_request_normalizes_ingress_and_runtime() -> Non
             "template": "yaml:retrieval_augmented",
             "config": {"services": {"brain": {"enabled": True}}},
             "runtime": {"timeout": 30},
-            "overrides": {"detect_intent": {"model": "anthropic/claude-sonnet-4-20250514"}},
+            "overrides": {"detect_intent": {"model": get_default_model(tier="fast")}},
         }
     )
 
     request = build_manifest_template_request(graph)
 
     expected_overrides: TemplateBuildOverrides = {
-        "detect_intent": {"model": "anthropic/claude-sonnet-4-20250514"}
+        "detect_intent": {"model": get_default_model(tier="fast")}
     }
     assert request == ManifestTemplateBuildRequest(
         overrides=expected_overrides,

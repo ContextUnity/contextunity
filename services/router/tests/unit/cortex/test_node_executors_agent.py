@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from contextunity.router.cortex.compiler.node_executors.agent import make_agent_node
 from contextunity.router.cortex.compiler.types import CompilerNodeSpec, ProjectManifest
+from contextunity.router.modules.models.pricing import get_default_model
 from contextunity.router.modules.tools.secure import SecureTool
 
 from .node_executor_test_support import (
@@ -35,7 +36,7 @@ async def test_agent_node_global_goal_prompt_ref_injected():
     node_spec: CompilerNodeSpec = {
         "name": "my_agent",
         "type": "agent",
-        "model": "openai/gpt-5-mini",
+        "model": get_default_model(),
         "tools": ["federated:medical_sql"],
         "prompt_ref": "yes",
         "config": {"state_output_key": "answer", "tool_choice": "auto"},
@@ -73,7 +74,7 @@ async def test_agent_node_goal_overrides_graph_goal():
     node_spec: CompilerNodeSpec = {
         "name": "priority_agent",
         "type": "agent",
-        "model": "openai/gpt-5-mini",
+        "model": get_default_model(),
         "tools": ["federated:medical_sql"],
         "goal": "node-level goal",
         "config": {"state_output_key": "answer", "tool_choice": "auto"},
@@ -102,7 +103,7 @@ async def test_agent_node_default_goal_when_manifest_omits_goal():
     node_spec: CompilerNodeSpec = {
         "name": "default_goal_agent",
         "type": "agent",
-        "model": "openai/gpt-5-mini",
+        "model": get_default_model(),
         "tools": ["federated:medical_sql"],
         "config": {"state_output_key": "answer", "tool_choice": "auto"},
     }
@@ -130,7 +131,7 @@ async def test_agent_node_system_prompt_extends_goal_not_persona():
     node_spec: CompilerNodeSpec = {
         "name": "ov_agent",
         "type": "agent",
-        "model": "openai/gpt-5-mini",
+        "model": get_default_model(),
         "tools": ["federated:medical_sql"],
         "prompt_ref": "yes",
         "config": {
@@ -171,7 +172,7 @@ async def test_agent_node_executor_binds_allowed_tools():
     node_spec: CompilerNodeSpec = {
         "name": "agent",
         "type": "agent",
-        "model": "openai/gpt-5-mini",
+        "model": get_default_model(),
         "tools": ["federated:medical_sql"],
         "config": {"state_output_key": "answer", "tool_choice": "auto"},
     }
@@ -241,7 +242,7 @@ async def test_agent_node_rejects_admin_tool_binding_without_admin_graph_flag():
     node_spec: CompilerNodeSpec = {
         "name": "agent",
         "type": "agent",
-        "model": "openai/gpt-5-mini",
+        "model": get_default_model(),
         "tools": ["query_traces"],
         "config": {"state_output_key": "answer"},
     }
@@ -265,7 +266,7 @@ async def test_agent_node_allows_admin_tool_binding_with_admin_graph_flag():
     node_spec: CompilerNodeSpec = {
         "name": "agent",
         "type": "agent",
-        "model": "openai/gpt-5-mini",
+        "model": get_default_model(),
         "tools": ["query_traces"],
         "config": {"state_output_key": "answer", "tool_choice": "auto"},
     }
@@ -288,7 +289,7 @@ async def test_agent_node_rejects_malformed_tool_arguments_before_execution():
     node_spec: CompilerNodeSpec = {
         "name": "agent",
         "type": "agent",
-        "model": "openai/gpt-5-mini",
+        "model": get_default_model(),
         "tools": ["federated:medical_sql"],
         "config": {"state_output_key": "answer"},
     }

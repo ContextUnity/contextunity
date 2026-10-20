@@ -49,7 +49,7 @@ class ModelPriceRate(BaseModel):
 
 
 class ModelPriceEntry(BaseModel):
-    """Canonical aliases, release evidence, and prices for one provider model."""
+    """Canonical aliases, verification evidence, and prices for one provider model."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -60,6 +60,7 @@ class ModelPriceEntry(BaseModel):
     tier: Literal["frontier", "reasoning", "balanced", "fast", "small", "large"] | None = None
     supports_fast_mode: bool = False
     released_on: date
+    verified_at: date
     source_url: StrictStr = Field(min_length=8)
     pricing_url: StrictStr = Field(min_length=8)
     max_output_tokens: int | None = Field(default=None, ge=1, strict=True)
@@ -193,6 +194,7 @@ _LOCAL_PRICE_ENTRY = ModelPriceEntry(
     tier="balanced",
     supports_fast_mode=False,
     released_on=date(2026, 1, 1),
+    verified_at=date(2026, 10, 18),
     source_url="https://github.com/vllm-project/vllm",
     pricing_url="https://github.com/vllm-project/vllm",
     rates=(

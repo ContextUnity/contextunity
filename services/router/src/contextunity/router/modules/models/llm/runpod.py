@@ -59,11 +59,17 @@ class RunPodLLM(BaseModel):
         super().__init__(provider="runpod", model_name=resolved_name)
         self._cfg = config
         self._base_url = (config.runpod.base_url or "").strip()
+        api_key_override = kwargs.pop("api_key", None)
+        api_key = (
+            api_key_override
+            if isinstance(api_key_override, str)
+            else (config.runpod.api_key or "skip")
+        )
 
         self._client = load_async_openai_client(
-            api_key=(config.runpod.api_key or "skip"),
+            api_key=api_key,
             base_url=self._base_url,
-            max_retries=config.llm.max_retries,
+            max_retries=0,
             **kwargs,
         )
 
