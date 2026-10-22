@@ -25,7 +25,7 @@ members = [
 ]
 
 [tool.uv.sources]
-grid-view-spec = { path = "../../../../../projects/grid-view-spec/.worktrees/GV-201-faceted-filter-in-place-refresh", editable = true }
+grid-view-spec = { path = "../../../../../projects/grid-view-spec", editable = true }
 contextunity-cli = { workspace = true }
 contextunity-core = { workspace = true }
 contextunity-django = { workspace = true }

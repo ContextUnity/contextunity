@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.13.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -1042,7 +1042,7 @@ requires-dist = [
     { name = "django-treebeard", specifier = ">=4.7.0" },
     { name = "djangorestframework", specifier = ">=3.14.0" },
     { name = "fastmcp", specifier = ">=4.0.5" },
-    { name = "grid-view-spec", editable = "../../../../../projects/grid-view-spec/.worktrees/GV-201-faceted-filter-in-place-refresh" },
+    { name = "grid-view-spec", editable = "../../../../../projects/grid-view-spec" },
     { name = "grpcio", specifier = ">=1.62.0" },
     { name = "huey", specifier = ">=2.5.0" },
     { name = "lxml", specifier = ">=5.1.0" },
@@ -1104,7 +1104,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "contextunity-core", editable = "packages/core" },
-    { name = "grid-view-spec", extras = ["starlette"], editable = "../../../../../projects/grid-view-spec/.worktrees/GV-201-faceted-filter-in-place-refresh" },
+    { name = "grid-view-spec", extras = ["starlette"], editable = "../../../../../projects/grid-view-spec" },
     { name = "itsdangerous", specifier = ">=2.2.0" },
     { name = "jinja2", specifier = ">=3.1.0" },
     { name = "rich", specifier = ">=13.7.0" },
@@ -2556,7 +2556,7 @@ wheels = [
 [[package]]
 name = "grid-view-spec"
 version = "2.1.2"
-source = { editable = "../../../../../projects/grid-view-spec/.worktrees/GV-201-faceted-filter-in-place-refresh" }
+source = { editable = "../../../../../projects/grid-view-spec" }
 dependencies = [
     { name = "fastmcp" },
     { name = "jinja2" },
