@@ -2,8 +2,6 @@
 id: P-001
 title: Platform token identity unification
 doc_type: contract
-repository: contextunity
-project: contextunity
 status: planned
 owners:
 - packages/core/src/contextunity/core/
@@ -114,7 +112,6 @@ authority and is outside this milestone.
 ```yaml
 task_ref: canonical-token-identity-contract
 target: Define and integrate the shared UUID token identity and signed token-kind contract at Core issuance and serialization boundaries
-proof_policy: seam-test-first
 depends_on: []
 scope:
 - packages/core/src/contextunity/core/tokens.py
@@ -136,7 +133,6 @@ malformed input rejection, and the chosen compatibility boundary.
 ```yaml
 task_ref: shield-uuid-session-authority
 target: Issue UUID delegation and session token identities while preserving session renewal, rotation, and revocation authority through signed claims
-proof_policy: seam-test-first
 depends_on:
 - contextunity/P-001:canonical-token-identity-contract
 scope:
@@ -161,7 +157,6 @@ replacement that bypasses any session check fails acceptance.
 task_ref: service-and-runtime-token-identity
 contract_revision: 3
 target: Integrate UUID service issuance and platform consumers with stable service cache identity and correct runtime evidence behavior
-proof_policy: seam-test-first
 depends_on:
 - contextunity/P-001:canonical-token-identity-contract
 - contextunity/P-001:shield-uuid-session-authority
@@ -191,7 +186,6 @@ old-token policy, without fabricating a user or weakening protected capture.
 ```yaml
 task_ref: principal-token-identity-alignment
 target: Align runtime principal validation and propagation with the unified UUID token contract and its bounded old-token policy
-proof_policy: seam-test-first
 depends_on:
 - contextunity/P-001:canonical-token-identity-contract
 - contextunity/P-001:shield-uuid-session-authority

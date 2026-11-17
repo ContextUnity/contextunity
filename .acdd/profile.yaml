@@ -1,12 +1,23 @@
-# Workspace override. Unspecified gates, commands, policies, and contours use
-# the embedded defaults compiled into contextunity-forge-mcp.
+version: 2
+inherit: code
+gates_merge: patch
+
 commands:
   test:
-    command: "uv run ruff check <paths> && uv run basedpyright --warnings <paths> && uv run --all-packages pytest <path_to_seam_test> -q --tb=line"
-    description: "Targeted ruff check, basedpyright with warnings, and focused seam test."
+    command: "uv run --all-packages pytest {test_filter}"
+    test_filter: "{test}"
+    description: "Focused pytest target from the ContextUnity repository root."
+  build_check:
+    command: "uv run ruff check . && uv run basedpyright --warnings && uv run --all-packages pytest {test_filter}"
+    test_filter: "{test}"
+    description: "Run Ruff check, BasedPyright warnings, and focused pytest target."
+  verify_all:
+    command: "uv run --all-packages pytest"
+    description: "Run full ContextUnity pytest suite."
   pytest:
     command: "uv run --all-packages pytest"
     description: "Focused pytest target from the ContextUnity repository root."
+
 roles:
   contract_author:
     mode: subagent

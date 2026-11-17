@@ -100,14 +100,20 @@ infrastructure/certs/
 # MCP and Agent runtimes
 .playwright-mcp/
 
-!/.forge/
-!/.forge/acdd/
-!/.forge/acdd/**
-!/.forge/frameworks/
-!/.forge/frameworks/**
-.forge/*.sqlite*
-.forge/*.lock
-.forge/*.log
-.forge/*.jsonl
-.forge/tasks/
-.forge/checkpoints.json
+/.worktrees/
+!/.acdd/
+!/.acdd/profile.yaml
+!/.acdd/profiles/
+!/.acdd/profiles/**
+!/.acdd/frameworks/
+!/.acdd/frameworks/**
+.acdd/*.sqlite*
+.acdd/*.lock
+.acdd/*.log
+.acdd/*.json
+.acdd/*.jsonl
+.acdd/run/
+.acdd/tmp/
+**/.acdd/*.sqlite*
+**/.acdd/*.lock
+**/.acdd/*.json

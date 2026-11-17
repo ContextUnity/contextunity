@@ -1,11 +1,14 @@
 ---
+id: PLAN-004
 title: "Provider CLI Subscriptions, Local Execution, and Transport Virtualization"
 doc_type: plan
-status: queued
-area: router
+profile: in_place
+status: planned
 ---
 
 # Provider CLI Subscriptions, Local Execution, and Transport Virtualization
+
+Area: `router` (queued).
 
 ## 1. Executive summary and architectural purpose
 

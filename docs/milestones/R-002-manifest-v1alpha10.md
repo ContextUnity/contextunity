@@ -2,9 +2,7 @@
 id: R-002
 title: Router manifest v1alpha10, standalone tools, and direct execution
 doc_type: contract
-repository: contextunity
-project: contextunity
-status: in_progress
+status: active
 owners:
 - packages/core/src/contextunity/core/manifest/
 - services/router/src/contextunity/router/service/
@@ -15,7 +13,6 @@ invariants:
 - 'INV-EXECUTE-TOOL: RouterService provides ExecuteTool RPC for direct tool invocation with tenant clamping, token attenuation, and provenance tracking.'
 depends_on:
 - R-001
-started_at: 2026-10-16T22:15:00+00:00
 ---
 
 # Router manifest v1alpha10, standalone tools, and direct execution
@@ -42,7 +39,6 @@ This milestone delivers:
 ```yaml
 task_ref: manifest-model-sync
 target: Synchronize manifest models in packages/core and ContextUnity Commerce to canonical format, purging obsolete wrappers (policy, duplicate secrets, rlm_bulk_matcher)
-proof_policy: seam-test-first
 contract_revision: 5
 scope:
 - packages/core/src/contextunity/core/manifest/
@@ -60,50 +56,15 @@ scope:
 - services/router/tests/unit/cortex/test_compiler_builder.py
 status: completed
 receipt:
+  run_id: R-002
+  node_cursor: "task:manifest-model-sync:deliver"
+  gate_id: deliver
+  worker_id: independent_reviewer
+  claim_revision: 1
   contract_revision: 5
-  passed_at: 2026-10-18T16:09:09.062418993+00:00
-  evidence:
-    command_proof:
-      command: uv run --all-packages pytest packages/core/tests/manifest packages/core/tests/test_config.py packages/core/tests/sdk tests/integration_inproc/test_runtime_manifest_contract.py extensions/rag/tests/unit/test_rag_config.py extensions/commerce/tests/test_commerce_manifest.py extensions/commerce/tests/test_classification_manifest.py services/router/tests/unit/cortex/test_compiler_builder.py -q --tb=line --strict-markers
-      exit_code: 0
-      tests_passed: 211
-      tests_failed: 0
-  review:
-    review_proof:
-      decision: pass
-      contours:
-        paths:
-          applicable: true
-          evidence: Same frozen Task1 rev5 snapshot 5b001af was re-reviewed after the last delivery rejection. 21 files remain admitted; no Task1-scoped drift from snapshot, and only the two accepted formatting changes differ from earlier snapshot 2e60d02.
-        claims:
-          applicable: true
-          evidence: Production and focused tests still cover manifest compatibility, typed knowledge_domains, strict policy rejection, Commerce standalone tool declaration, and removal of the RLM builtin. Build proof rev22 records 211 passed; Ruff format/check, Task1-scope BasedPyright, and diff check pass.
-        concurrency:
-          applicable: true
-          evidence: Task2 staged changes are separate; Task1 scope matches its snapshot and no stale mutation occurred. Failed delivery hook was due Task2 test collection, outside Task1.
-        project_isolation:
-          applicable: true
-          evidence: Snapshot contains ContextUnity-owned files only. Traverse remains explicitly deferred by contract rev5, and Commerce keeps project identity.
-        administration:
-          applicable: true
-          evidence: Review worker is distinct from accepted builder r002-manifest-builder-root-delivery-isolation. No Forge profile/receipt configuration changes in candidate; delivery remains Forge-managed.
-  decision: pass
-  rollup:
-    verified_invariants:
-    - 'INV-MANIFEST-V1ALPHA10: contextunity.project.yaml supports apiVersion contextunity/v1alpha10 with direct typed domains. router.config.policy is strictly forbidden.'
-    - 'INV-STANDALONE-TOOLS: router.tools declares direct tools without requiring an artificial router.graph.'
-    - 'INV-MODEL-POOLS-SCHEMA: router.config.model_pools declares named candidate pools with strategy (fallback, first_win, parallel) and per-model secret_ref and settings.'
-    - 'INV-EXECUTE-TOOL: RouterService provides ExecuteTool RPC for direct tool invocation with tenant clamping, token attenuation, and provenance tracking.'
-    architectural_notes:
-    - 'deferred: User directed the work to stop at ContextUnity and explicitly declined creation of a Traverse task/worktree or edits to Traverse''s manifest and tests. Defer projects/traverse/contextunity.project.yaml migration to Traverse-owned work; do not claim it was validated in R-002 ContextUnity scope.'
-    review_summary:
-      decision: pass
-      contours:
-        administration: accepted
-        claims: accepted
-        concurrency: accepted
-        paths: accepted
-        project_isolation: accepted
+  candidate_tree: 90c9a34e793a90c49e8d90180c12828c360fd55e
+  committed_oid: 3c37ebf24cec98522996fd92776459bb02b5850d
+  accepted_at: "2026-10-18T16:09:09.062418993+00:00"
 ```
 
 #### Contract and acceptance criteria
@@ -122,7 +83,6 @@ receipt:
 ```yaml
 task_ref: router-execute-tool
 target: Add ExecuteTool RPC to router.proto, implement ToolExecutionMixin in Router service, support router.tools in manifest, and migrate Commerce classification to ExecuteTool
-proof_policy: seam-test-first
 contract_revision: 6
 scope:
 - packages/core/protos/router.proto
@@ -159,51 +119,15 @@ scope:
 - extensions/commerce/tests/test_matcher_adapter.py
 status: completed
 receipt:
+  run_id: R-002
+  node_cursor: "task:router-execute-tool:deliver"
+  gate_id: deliver
+  worker_id: independent_reviewer
+  claim_revision: 1
   contract_revision: 6
-  passed_at: 2026-10-18T16:51:15.309195236+00:00
-  evidence:
-    command_proof:
-      command: uv run --all-packages pytest services/router/tests/unit/test_execute_tool.py services/router/tests/unit/test_registration_hash_replay.py services/router/tests/unit/cortex/test_classify.py services/router/tests/test_interceptors.py services/router/tests/unit/cortex/test_platform_tools_router.py services/router/tests/unit/cortex/test_platform_tools_services.py extensions/commerce/tests/test_classification_manifest.py extensions/commerce/tests/test_commerce_matcher_sdk_inproc.py extensions/commerce/tests/test_matcher_adapter.py -q --tb=line --strict-markers
-      exit_code: 0
-      tests_passed: 102
-      tests_failed: 0
-  review:
-    review_proof:
-      decision: pass
-      contours:
-        paths:
-          applicable: true
-          evidence: 34/34 snapshot files admitted; live scoped diff from snapshot is empty; five-file repair delta is admitted; unrelated drafts excluded.
-        claims:
-          applicable: true
-          evidence: Full current Commerce manifest/toolkits exercised over authenticated RegisterManifest→SDK ExecuteTool; only candidate creation/gateway are stubbed. Asserts model, secret ref, capacity, and result. Caller credential override fails closed. Permission expectations match router:execute_tool.
-        concurrency:
-          applicable: true
-          evidence: Per-request token/provenance/execution scope reset preserved; no task-store or receipt code changed. Prior registration persistence exposure predates this task.
-        project_isolation:
-          applicable: true
-          evidence: Token-derived tenant, project binding/intersection, declared tool, and system-owned state checks preserved.
-        administration:
-          applicable: true
-          evidence: ExecuteTool permission remains separate from ExecuteNode; no Forge profile, migration, receipt, or Git hook paths changed.
-  decision: pass
-  rollup:
-    verified_invariants:
-    - 'INV-MANIFEST-V1ALPHA10: contextunity.project.yaml supports apiVersion contextunity/v1alpha10 with direct typed domains. router.config.policy is strictly forbidden.'
-    - 'INV-STANDALONE-TOOLS: router.tools declares direct tools without requiring an artificial router.graph.'
-    - 'INV-MODEL-POOLS-SCHEMA: router.config.model_pools declares named candidate pools with strategy (fallback, first_win, parallel) and per-model secret_ref and settings.'
-    - 'INV-EXECUTE-TOOL: RouterService provides ExecuteTool RPC for direct tool invocation with tenant clamping, token attenuation, and provenance tracking.'
-    architectural_notes:
-    - 'deferred: {"owner":"R-102","decision":"ExecuteTool response provenance is part of R-002. Brain RunRecorder/TerminalTraceSnapshot persistence remains deferred to R-102.","evidence":"ADR-0021 describes durable trace parity; docs/milestones/R-102-model-execution-engine.md explicitly lists first-class ExecuteTool integration into the Brain Durable Execution Trace pipeline as deliverable 7 and declares depends_on R-002.","boundary":"R-002 build proves authenticated ExecuteTool RPC, tenant/project clamp, manifest registration, tool response envelope, and response provenance. It does not claim Brain durable trace persistence.","artifact":"/tmp/r002-router-execute-tool-evidence-map.md"}'
-    - 'decisions: {"decision":"Keep SubQ provider implementation in R-102 ownership; do not copy its already-delivered provider task into this R-002 candidate.","rationale":"R-002''s current-manifest production seam must be tested, while R-102 owns services/router/src/contextunity/router/modules/models/classifier/subq.py and registry/types.py. The in-process R-002 proof will register the unmodified Commerce manifest, traverse authenticated ExecuteTool and actual platform classify dispatch, and replace only provider candidate creation/model gateway at the external invocation seam. It will assert subq/classifier, SUBQ_API_KEY and max_choice_criteria=255. R-102 provider integration remains a separate delivered task.","scope_extension":"Added the two Router platform registration tests because the full pre-push run showed they still expected router:execute for the now-distinct router:execute_tool scope."}'
-    review_summary:
-      decision: pass
-      contours:
-        administration: accepted
-        claims: accepted
-        concurrency: accepted
-        paths: accepted
-        project_isolation: accepted
+  candidate_tree: cdf5e54b0bff188bad7b307bbcff18adfb5fb810
+  committed_oid: 75c0a955ba62a2fdce1575346b33df74f7f723e8
+  accepted_at: "2026-10-18T16:51:15.309195236+00:00"
 ```
 
 #### Contract and acceptance criteria

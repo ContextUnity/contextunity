@@ -1,11 +1,14 @@
 ---
+id: PLAN-003
 title: "Capability-based classification and tool dispatch"
 doc_type: plan
-status: queued
-area: router
+profile: in_place
+status: planned
 ---
 
 # Capability-based classification and tool dispatch
+
+Area: `router` (queued).
 
 ## 1. Outcome and architectural purpose
 

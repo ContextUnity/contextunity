@@ -12,16 +12,15 @@ Worktrees live at `.worktrees/<milestone-prefix>-<slug>` for milestones and `.wo
 - Worktree isolation:
   - Every concurrent task MUST be claimed and developed inside its own dedicated worktree:
     `git worktree add .worktrees/<milestone-prefix>-<task-slug> -b task/<task-slug>`
-  - Pass the explicit worktree path to task claim: `task claim <task-id> --worktree "$PWD/.worktrees/<milestone-prefix>-<task-slug>"`.
+  - Pass the explicit worktree path to claim: `acdd claim <node_cursor> --worktree "$PWD/.worktrees/<run_name>-<task_ref>"`.
   - Bootstrap dedicated virtual environment inside the worktree (instant via pre-warmed local uv cache, ~1s):
-    `cd .worktrees/<milestone-prefix>-<task-slug> && uv sync --frozen --all-packages`
+    `cd .worktrees/<run_name>-<task_ref> && uv sync --frozen --all-packages`
   - Never symlink parent `.venv` into task worktree: workspace editable `.pth` files would point to parent worktree source rather than task worktree code. Always run tests and tools via `.venv/bin/pytest` or `uv run`.
   - Never develop concurrent or multiple tasks directly in the primary workspace root.
   - If a task is blocked, its changes remain isolated in its own worktree; do not leave dirty or uncommitted files in the primary workspace root.
 - Task commits:
-  - With `auto_commit: true`, Forge automatically creates the delivery commit and records the receipt in SQLite; do not create duplicate commits.
-  - With `auto_commit: false`, create exactly one scoped task commit containing task changes and the generated receipt after delivery.
-  - Snapshot immutability: Never modify files during `deliver` stage or after `review`. Any edit triggers `TASK_CANDIDATE_MISMATCH`. If delivery fails, restore the worktree to the candidate snapshot before submitting rejection (`task submit --stage deliver --action reject`).
+  - Depending on `git.commit_mode` (`plumbing | cli | manual`), ACDD either creates the delivery commit on `acdd submit` (`save.post: commit`) or verifies `HEAD^{tree}` against the candidate tree; do not create duplicate commits.
+  - Snapshot immutability: Never modify files during `deliver` stage or after `review`. Any edit triggers `TASK_CANDIDATE_MISMATCH`. If delivery fails or candidate drift occurs, rebind via `acdd reopen` or `acdd rollback` before resubmitting.
 - Milestone landing: In the primary worktree, fast-forward the milestone branch (`git merge --ff-only <milestone-branch>`). Only after the fast-forward succeeds, remove the milestone worktree (`git worktree remove .worktrees/<milestone-prefix>-<slug>`) and delete the milestone branch (`git branch -d <milestone-branch>`).
 
 ### Operations requiring explicit user approval
@@ -50,19 +49,19 @@ Worktrees live at `.worktrees/<milestone-prefix>-<slug>` for milestones and `.wo
 ## Documentation and tasks
 
 Read [docs/AGENTS.md](docs/AGENTS.md) for plan taxonomy, milestone admission, and gate order.
-Load `contextunity-forge` before code discovery or task operations, then follow the claim's `workflow_guidance`.
+Load `acdd` before code discovery or task operations, then follow the claim's `workflow_guidance`.
 Run the commands in [docs/runbooks/acdd.md](docs/runbooks/acdd.md).
 Commerce plans and milestones stay under [extensions/commerce/docs/AGENTS.md](extensions/commerce/docs/AGENTS.md).
-Traverse keeps its own plans and milestones in that repository. Synchronize its tasks from this checkout so they land in the shared `.forge/tasks.sqlite`.
+Traverse keeps its own plans and milestones in that repository (`projects/traverse`).
 
 ## Tool routing and code exploration
 
-Agents MUST use ContextUnity Forge MCP (`contextunity-forge` MCP server tools or `contextunity-forge-mcp` CLI) for all code discovery, symbol resolution, architecture navigation, and task lifecycle management:
+Agents MUST use ContextUnity ACDD MCP (`contextunity-acdd` MCP server tools or flat `acdd` CLI) for all code discovery, symbol resolution, architecture navigation, and gate lifecycle management:
 - Symbol lookup and structural impact: `code_map_*` (`code_map_search`, `code_map_inspect`, `code_map_impact`, `code_map_query`).
 - AST code patterns: `ast_grep_search` (or `ast-grep`).
-- Task and milestone lifecycle: `task_*` MCP tools or `contextunity-forge-mcp task`.
-- Source reads and execution: `lean-ctx` (`ctx_read`, `ctx_shell`).
-- Ad-hoc grep/glob scripts for code discovery are prohibited when Forge MCP is active.
+- Run and gate lifecycle: `acdd_*` MCP tools (`acdd_state`, `acdd_claim`, `acdd_verify`, `acdd_submit`, `acdd_blackboard`) or flat `acdd` CLI (`start`, `claim`, `verify`, `submit`, `next`, `status`, `show`, `integrate`, `blackboard`).
+- Source reads and execution: `acdd_read` and `lean-ctx` (`ctx_read`, `ctx_shell`).
+- Ad-hoc grep/glob scripts for code discovery are prohibited when ACDD MCP is active.
 
 ## Docstrings
 
@@ -116,8 +115,8 @@ from live source. Verify material code claims in exact source ranges; record
 any inspection gap. Reviewers use the same current-source evidence.
 
 For codebase orientation, symbol lookup, and relationship discovery, load
-global `contextunity-forge`, then
-[`.agents/skills/contextunity-forge/ADDON.md`](.agents/skills/contextunity-forge/ADDON.md).
+global `acdd`, then
+[`.agents/skills/acdd/ADDON.md`](.agents/skills/acdd/ADDON.md).
 
 For a non-trivial code, schema, configuration, or test change, load
 global `code-quality`, then

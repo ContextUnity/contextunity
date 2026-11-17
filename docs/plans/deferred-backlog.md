@@ -1,11 +1,14 @@
 ---
+id: PLAN-002
 title: "Deferred findings and cross-domain backlog"
 doc_type: plan
-status: deferred
-area: core
+profile: in_place
+status: planned
 ---
 
 # Deferred findings and cross-domain backlog
+
+Area: `core` (deferred).
 
 Central registry for out-of-scope defects, technical debt, and architectural findings discovered during task execution or reviews that cannot be fixed under the discovering task's authority.
 
