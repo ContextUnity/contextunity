@@ -49,6 +49,7 @@ This milestone implements the **Production Seam Test** pattern governed by [`doc
 task_ref: router-inproc-harness-and-registration-builder
 target: Implement RouterHarness in tests/integration_inproc/router/harness.py encapsulating ephemeral gRPC server setup, in-memory Redis, registration bundle builder, and typed client authentication, migrating test_router_inproc_grpc.py
 contract_revision: 1
+depends_on: []
 scope:
   - tests/integration_inproc/router/harness.py
   - tests/integration_inproc/test_router_inproc_grpc.py
@@ -81,6 +82,7 @@ subtasks:
 task_ref: brain-inproc-harness-and-blackboard-unification
 target: Implement BrainHarness in tests/integration_inproc/brain/harness.py encapsulating in-process Brain gRPC server, in-memory SQLite store, tenant token presets, and canonical trace factories
 contract_revision: 1
+depends_on: []
 scope:
   - tests/integration_inproc/brain/harness.py
   - tests/integration_inproc/test_brain_blackboard_inproc_grpc.py
@@ -110,6 +112,9 @@ subtasks:
 task_ref: engram-and-retrieval-test-decomposition
 target: Decompose monolithic 973-line test_engram_consolidation_inproc.py and 700-line test_graph_first_retrieval_contract.py into domain modules under 350 lines each
 contract_revision: 1
+depends_on:
+  - router-inproc-harness-and-registration-builder
+  - brain-inproc-harness-and-blackboard-unification
 scope:
   - tests/integration_inproc/router/test_engram_consolidation_inproc.py
   - tests/integration_inproc/test_graph_first_retrieval_contract.py
@@ -139,6 +144,8 @@ subtasks:
 task_ref: test-architecture-guard-and-documentation-reconciliation
 target: Add static architecture conformance test in tests/contracts/ enforcing harness boundaries and update TESTS.md and docs
 contract_revision: 1
+depends_on:
+  - engram-and-retrieval-test-decomposition
 scope:
   - tests/contracts/test_architecture_testing_boundaries.py
   - docs/architecture/test-harness.md

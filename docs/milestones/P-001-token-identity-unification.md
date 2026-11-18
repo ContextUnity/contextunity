@@ -134,7 +134,7 @@ malformed input rejection, and the chosen compatibility boundary.
 task_ref: shield-uuid-session-authority
 target: Issue UUID delegation and session token identities while preserving session renewal, rotation, and revocation authority through signed claims
 depends_on:
-- contextunity/P-001:canonical-token-identity-contract
+- canonical-token-identity-contract
 scope:
 - services/shield/src/contextunity/shield/delegation.py
 - services/shield/src/contextunity/shield/service/handlers/pki_session.py
@@ -158,8 +158,8 @@ task_ref: service-and-runtime-token-identity
 contract_revision: 3
 target: Integrate UUID service issuance and platform consumers with stable service cache identity and correct runtime evidence behavior
 depends_on:
-- contextunity/P-001:canonical-token-identity-contract
-- contextunity/P-001:shield-uuid-session-authority
+- canonical-token-identity-contract
+- shield-uuid-session-authority
 scope:
 - packages/core/src/contextunity/core/tokens.py
 - packages/core/src/contextunity/core/engram_service_binding.py
@@ -187,9 +187,9 @@ old-token policy, without fabricating a user or weakening protected capture.
 task_ref: principal-token-identity-alignment
 target: Align runtime principal validation and propagation with the unified UUID token contract and its bounded old-token policy
 depends_on:
-- contextunity/P-001:canonical-token-identity-contract
-- contextunity/P-001:shield-uuid-session-authority
-- contextunity/P-001:service-and-runtime-token-identity
+- canonical-token-identity-contract
+- shield-uuid-session-authority
+- service-and-runtime-token-identity
 scope:
 - services/router/src/contextunity/router/modules/observability/evidence_validation.py
 - services/router/src/contextunity/router/modules/observability/run_evidence.py

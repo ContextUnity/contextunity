@@ -2,7 +2,11 @@
 id: R-002
 title: Router manifest v1alpha10, standalone tools, and direct execution
 doc_type: contract
-status: active
+status: completed
+closure:
+  status: completed
+  closed_at: "2026-10-18T16:51:16+00:00"
+  closed_commit: 75c0a955ba62a2fdce1575346b33df74f7f723e8
 owners:
 - packages/core/src/contextunity/core/manifest/
 - services/router/src/contextunity/router/service/

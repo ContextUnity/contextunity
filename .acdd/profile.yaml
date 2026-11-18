@@ -1,24 +1,74 @@
 version: 2
 inherit: code
 gates_merge: patch
+tags:
+  - default
+  - docs
 
 commands:
   test:
-    command: "uv run --all-packages pytest {test_filter}"
+    command: "UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest {test_filter} -q -rA --tb=line --strict-markers"
     test_filter: "{test}"
-    description: "Focused pytest target from the ContextUnity repository root."
+    output:
+      counts:
+        passed: '(?m)\b(\d+) passed\b'
+        failed: '(?m)\b(\d+) failed\b'
+      require_counts: false
+      noise:
+        - '^={3,}'
+        - '^\s*$'
+      tests:
+        passed: '(?m)^PASSED\s+([^\s]+)'
+        failed: '(?m)^FAILED\s+([^\s]+)'
+        ignored: '(?m)^SKIPPED\s+(?:\[\d+\]\s+)?([^\s:]+)'
+    description: "Focused pytest target from the ContextUnity repository root per TESTS.md."
   build_check:
-    command: "uv run ruff check . && uv run basedpyright --warnings && uv run --all-packages pytest {test_filter}"
+    command: "UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run ruff check {scope_target} && UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run basedpyright --project pyrightconfig.json --warnings {scope_target} && UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest {test_filter} -q -rA --tb=line --strict-markers"
     test_filter: "{test}"
-    description: "Run Ruff check, BasedPyright warnings, and focused pytest target."
+    scope_args_by_pattern:
+      "packages/core/**": "packages/core"
+      "packages/cli/**": "packages/cli"
+      "packages/django/**": "packages/django"
+      "services/brain/**": "services/brain"
+      "services/forge/**": "services/forge"
+      "services/router/**": "services/router"
+      "services/shield/**": "services/shield"
+      "services/worker/**": "services/worker"
+      "extensions/commerce/**": "extensions/commerce"
+      "extensions/rag/**": "extensions/rag"
+      "extensions/spatial/**": "extensions/spatial"
+      "tests/**": "tests"
+      "scripts/**": "scripts"
+    output:
+      counts:
+        passed: '(?m)\b(\d+) passed\b'
+        failed: '(?m)\b(\d+) failed\b'
+      require_counts: true
+      noise:
+        - '^={3,}'
+        - '^\s*$'
+      tests:
+        passed: '(?m)^PASSED\s+([^\s]+)'
+        failed: '(?m)^FAILED\s+([^\s]+)'
+        ignored: '(?m)^SKIPPED\s+(?:\[\d+\]\s+)?([^\s:]+)'
+    description: "Run scoped Ruff check, BasedPyright warnings, and focused pytest target per TESTS.md."
   verify_all:
-    command: "uv run --all-packages pytest"
-    description: "Run full ContextUnity pytest suite."
-  pytest:
-    command: "uv run --all-packages pytest"
-    description: "Focused pytest target from the ContextUnity repository root."
+    command: "python3 scripts/test_gate.py pre-push </dev/null"
+    timeout_seconds: 1800
+    output:
+      counts:
+        passed: '(?m)\b(\d+) passed\b'
+        failed: '(?m)\b(\d+) failed\b'
+      require_counts: true
+    description: "Run ContextUnity ordinary pre-push gate suite per TESTS.md."
 
 roles:
+  architect:
+    mode: subagent
+    reuse_on_reject: true
+    models:
+      - 'sol-6.1:xhigh'
+    guidance: "Lead architectural synthesis, ground decisions in repository invariants and extension seams, record the decision on acdd_blackboard, and define per-task slices before task execution."
   contract_author:
     mode: subagent
     reuse_on_reject: true
@@ -33,13 +83,13 @@ roles:
     guidance: "Spawn a fresh builder subagent to implement the approved contract inside the declared allowed_write_scope and verify tests."
   independent_reviewer:
     mode: subagent
-    reuse_on_reject: true
+    reuse_on_reject: false
     models:
       - 'sol-6.1:xhigh'
     guidance: "Use a reviewer worker that is independent from the task builder. Submit review proof across contours, and upon pass claim and submit deliver in the same session."
-  delivery_reviewer:
-    mode: subagent
-    reuse_on_reject: true
-    models:
-      - 'sol-6.1:xhigh'
-    guidance: "Execute delivery under the same independent reviewer authority."
+
+gates:
+  - id: tasks.contract
+    when: "!docs"
+    expected_failure:
+      exit_codes: [1, 2]

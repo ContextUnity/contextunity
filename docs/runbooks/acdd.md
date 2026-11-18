@@ -5,90 +5,98 @@ doc_type: guide
 
 # ACDD local execution
 
-Run these commands from the ContextUnity checkout that owns `.forge/tasks.sqlite`.
-Gate identifiers are `contract`, `build`, `review`, and `deliver`.
+Run these commands from the ContextUnity checkout that owns `.acdd/state.sqlite`.
+ACDD 0.6.1 defines 5 task gates (`contract`, `contract_review`, `build`, `review`, `deliver`)
+and 6 run stages (`blueprint_synthesis.synthesize`, `blueprint_synthesis.review`, `tasks`, `verify`, `integration_review`, `handoff`).
 Plan taxonomy and proof rules are in [docs/AGENTS.md](../AGENTS.md).
 
-## Sync and list
+## Validation and inspection
+
+Validate configuration, profile, and milestone specs fail-closed:
 
 ```sh
-contextunity-forge-mcp task sync
-contextunity-forge-mcp milestone list --status all
-contextunity-forge-mcp task list --milestone <milestone-id> --milestone-status all --status all
+acdd validate
+acdd status
 ```
 
-`task list` without filters returns ready tasks in active milestones.
-A planned milestone stays out of that default list until its first accepted claim.
-
-## Claim and submit
-
-`<task-id>` has the form `{project}/{milestone-id}:{task-ref}` (e.g. `contextunity/R-001:router-domains`).
-`--evidence` is one JSON object. `proof` contains exactly one of `contract_proof`, `command_proof`, `review_proof`, or `delivery_proof`.
-
-# For concurrent tasks, create a dedicated worktree and pass its absolute path:
-# git worktree add .worktrees/<milestone-prefix>-<task-slug> -b task/<task-slug>
-# WORKTREE="$PWD/.worktrees/<milestone-prefix>-<task-slug>"
-contextunity-forge-mcp task claim <task-id> \
-  --stage contract \
-  --worker <worker-id> \
-  --worktree "${WORKTREE:-$PWD}"
-```
+Inspect the active run graph and nodes:
 
 ```sh
-contextunity-forge-mcp task submit <task-id> \
-  --stage contract \
-  --action pass \
-  --evidence '{"task_id":"<task-id>","stage":"contract","claim_revision":1,"contract_revision":1,"worker_id":"<worker-id>","worktree":"<abs-path>","proof":{"contract_proof":{"seam_test_ref":"<nodeid>","red_exit_code":1}}}'
+acdd show <run-id-or-spec>
 ```
 
-Use `red_exit_code` greater than zero for `seam-test-first`.
-Use `0` only when the task's `proof_policy` is `direct-proof` or `deferred-final-test`.
+## Run lifecycle and stages
+
+### 1. Blueprint synthesis (`blueprint_synthesis`)
+
+The architect synthesizes the architectural blueprint, grounding decisions in repository invariants and extension seams, records the decision on blackboard, and defines per-task slices:
 
 ```sh
-contextunity-forge-mcp task claim <task-id> --stage build --worker <builder-id> --worktree "$PWD"
-UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest <path> -q --tb=line
-contextunity-forge-mcp task submit <task-id> \
-  --stage build \
-  --action pass \
-  --evidence '{"task_id":"<task-id>","stage":"build","claim_revision":1,"contract_revision":1,"worker_id":"<builder-id>","worktree":"<abs-path>","proof":{"command_proof":{"command":"uv run --all-packages pytest <path> -q --tb=line","exit_code":0,"tests_passed":1,"tests_failed":0}}}'
+acdd claim blueprint_synthesis.synthesize --worker <architect-id>
+acdd submit blueprint_synthesis.synthesize --action pass --evidence '<blueprint-evidence-json>'
 ```
 
-The `command` string must be the profile command `uv run --all-packages pytest` or that command plus arguments.
-`tests_passed` must be greater than zero and `tests_failed` must be zero.
-
-Review and deliver use a different `--worker` from the accepted builder.
+An independent reviewer reviews and accepts the blueprint:
 
 ```sh
-contextunity-forge-mcp task claim <task-id> --stage review --worker <reviewer-id> --worktree "$PWD"
-contextunity-forge-mcp task submit <task-id> \
-  --stage review \
-  --action pass \
-  --evidence '{"task_id":"<task-id>","stage":"review","claim_revision":1,"contract_revision":1,"worker_id":"<reviewer-id>","worktree":"<abs-path>","proof":{"review_proof":{"decision":"pass","contours":{"paths":{"applicable":true,"evidence":"<what was checked>"},"claims":{"applicable":true,"evidence":"<what was checked>"},"concurrency":{"applicable":true,"evidence":"<what was checked>"},"project_isolation":{"applicable":true,"evidence":"<what was checked>"},"administration":{"applicable":true,"evidence":"<what was checked>"}}}}}'
+acdd claim blueprint_synthesis.review --worker <reviewer-id>
+acdd submit blueprint_synthesis.review --action pass --evidence '<review-evidence-json>'
 ```
 
-Set `applicable` to false and put the reason in `evidence` when a contour does not apply.
-A rejection uses `--action reject`, `decision` `reject`, and `--findings`.
+### 2. Task gates
 
-```sh
-contextunity-forge-mcp task claim <task-id> --stage deliver --worker <deliverer-id> --worktree "$PWD"
-contextunity-forge-mcp task submit <task-id> \
-  --stage deliver \
-  --action pass \
-  --evidence '{"task_id":"<task-id>","stage":"deliver","claim_revision":1,"contract_revision":1,"worker_id":"<deliverer-id>","worktree":"<abs-path>","proof":{"delivery_proof":{}}}'
-```
+Each task advances through 5 discrete gates:
 
-With `auto_commit: true`, this submit creates the task commit. Do not create another commit for the same receipt.
+1. **`contract`** (role: `contract_author`): Author the failing seam test (runtime-red proof). For code tasks, verify fails with expected exit code (e.g. exit 1 or 2 with Python pytest):
+   ```sh
+   acdd claim task:<task-ref>:contract --worker <author-id>
+   acdd verify task:<task-ref>:contract --test <nodeid-or-path>
+   acdd submit task:<task-ref>:contract --action pass
+   ```
 
-## Handoff
+2. **`contract_review`** (role: `independent_reviewer`): Review contract bounds and proof:
+   ```sh
+   acdd claim task:<task-ref>:contract_review --worker <reviewer-id>
+   acdd submit task:<task-ref>:contract_review --action pass --evidence '<review-evidence-json>'
+   ```
 
-After every task is completed:
+3. **`build`** (role: `builder`): Implement the change inside the admitted scope and verify green proof:
+   ```sh
+   acdd claim task:<task-ref>:build --worker <builder-id>
+   acdd verify task:<task-ref>:build --test <nodeid-or-path>
+   acdd submit task:<task-ref>:build --action pass
+   ```
 
-```sh
-python3 scripts/test_gate.py pre-push
-contextunity-forge-mcp milestone handoff <milestone-id> \
-  --verification-command "python3 scripts/test_gate.py pre-push" \
-  --tests-passed <N> \
-  --tests-failed 0
-```
+4. **`review`** (role: `independent_reviewer`): Verify implementation across required contours (`paths`, `claims`, `concurrency`, `project_isolation`, `administration`):
+   ```sh
+   acdd claim task:<task-ref>:review --worker <reviewer-id>
+   acdd submit task:<task-ref>:review --action pass --evidence '<review-evidence-json>'
+   ```
 
-Handoff checks commit ancestry, rewrites landed SHAs, and archives the milestone file.
+5. **`deliver`** (role: `independent_reviewer`): Create delivery snapshot/commit and durable task receipt:
+   ```sh
+   acdd claim task:<task-ref>:deliver --worker <reviewer-id>
+   acdd submit task:<task-ref>:deliver --action pass
+   ```
+
+### 3. Run verification, integration review, and handoff
+
+After all tasks complete:
+
+1. **`verify`**: Run full workspace quality gate:
+   ```sh
+   acdd verify verify
+   acdd submit verify --action pass
+   ```
+
+2. **`integration_review`**: Independent review of integrated changes:
+   ```sh
+   acdd claim integration_review --worker <reviewer-id>
+   acdd submit integration_review --action pass --evidence '<review-evidence-json>'
+   ```
+
+3. **`handoff`**: Archive completed spec into `docs/milestones/archive/` and prune operational run state into `run_tombstones`:
+   ```sh
+   acdd claim handoff --worker <reviewer-id>
+   acdd submit handoff --action pass
+   ```

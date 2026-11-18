@@ -2,9 +2,11 @@
 id: P-201
 title: SDK bootstrap and Django client
 doc_type: contract
-repository: contextunity
-project: contextunity
 status: completed
+closure:
+  status: completed
+  closed_at: '2026-10-14T21:48:55.402838+00:00'
+  closed_commit: 4958504761cbdfa9e546b00b2182b48b4c2655b4
 owners:
 - packages/core/src/contextunity/core/sdk/
 - packages/django/
@@ -16,7 +18,6 @@ invariants:
 - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
 - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
 depends_on: []
-started_at: 2026-10-13T02:23:35+00:00
 ---
 
 # SDK bootstrap and Django client
@@ -60,7 +61,6 @@ handoff:
 ```yaml
 task_ref: bidi-wire-digest
 target: Hash the transmitted protobuf Struct JSON image for BiDi delivery arguments and results while preserving strict receipt integrity and replay boundaries
-proof_policy: seam-test-first
 contract_revision: 1
 depends_on:
 - django-client-bootstrap
@@ -93,54 +93,40 @@ subtasks:
   evidence: 'Real localhost grpc.aio production seam passed 20/20 with zero skips; SDK and Router owner regressions plus helper passed 47; Core contract/security runtime guards exited 0; architecture conformance passed 39. Final post-edit ordinary gate command UV_FROZEN=1 UV_CACHE_DIR=/tmp/contextunity-uv-cache python3 scripts/test_gate.py pre-push exited 0: 5042 passed across all 12 selected owner lanes, 22 marker deselections, zero skips. Brain ingestion extra was frozen-synced in this worktree with no dependency or lock edits. Final terminal archive da2f306e3bb403da.'
 status: completed
 receipt:
-  commit: 4958504761cbdfa9e546b00b2182b48b4c2655b4
+  run_id: P-201
+  node_cursor: task:bidi-wire-digest:deliver
+  gate_id: deliver
+  worker_id: independent_reviewer
+  claim_revision: 1
   contract_revision: 1
-  passed_at: 2026-10-14T21:48:55.402838440+00:00
-  evidence:
-    command_proof:
-      command: uv run ruff check <paths> && uv run basedpyright --warnings <paths> && uv run --all-packages pytest <path_to_seam_test> -q --tb=line
-      exit_code: 0
-      tests_passed: 20
-      tests_failed: 0
-  review:
-    review_proof:
-      decision: pass
-      contours:
-        paths:
-          applicable: true
-          evidence: Exact eight admitted blobs match accepted Build snapshot 02a6eec7e485b8d85d23926b95fae2129e236a5b; baseline e2050567ca4129826bd2ca91905824abffae509c, six admitted dirty paths and empty index. Two owner regression modules unchanged. All edits implement projection, seam/helper proof or wire documentation. No profile/hooks/credentials/Forge/Commerce source edits. Required context refresh writes ignored artifacts. BB486-487.
-        claims:
-          applicable: true
-          evidence: 'Current-source proof: delivery.py208-246 helper; manager189-215 projects args before pending and hashes request.args; bidi672-704 projects post-effect result, hashes/transmits same object, caches unknown non-replay-safe error. Strict digest equality and full identity checks unchanged. Real production localhost gRPC/public SDK/Router seam20pass, owner47pass, unit13pass, Core guards exit0, architecture39pass; lint clean and typing0/0/0. ADR0003/0017/0020 complied. R1 marker closed. Build actual command mapping BB484. Graph baseline gap explicitly disclosed; exact source supplies current helper/callers. BB486-487.'
-        concurrency:
-          applicable: true
-          evidence: Unchanged delivery cache lock/identity fencing and manager pending/resume/terminal handling inspected. Same-key duplicate one-effect and conflicting identity/deadline/cancellation regressions pass. No new transaction, lock ordering, revision or receipt persistence code. Reviewer distinct from accepted builder, claim4/contract1, unchanged frozen candidate; Forge lifecycle uses explicit shared DB and assigned root. Adjacent old unauthorized stream tracking leak attributed to untouched auth-before-finally boundary, not new fixture; one-test exclusion control66pass and separate registered lanes pass. Durable deferred BB485.
-        project_isolation:
-          applicable: true
-          evidence: Dedicated WT and real WT-local .venv only; all lifecycle calls explicit --root WT --db shared task DB and claim --worktree WT. Signed ProjectBound and separate tenant checks remain at manager344-357/bidi624-632/mixin200-212; cross-project/tool/tenant and receipt identity/tamper regressions pass. No linked-workspace profile, host, primary, Commerce domain or symlink source involved; no traversal/path-resolution implementation changed.
-        administration:
-          applicable: true
-          evidence: Protected profile and hooks unchanged. Admin baseline e2050567ca4129826bd2ca91905824abffae509c on parent40fb13e05e3718ba706056d4bfb6d7e84813c546 only reopens P201 and admits this repair; previous3 task bodies/revisions/receipts preserved. No schema/migration/Forge implementation edit. Accepted Build ordinary5042pass0fail0skip archive da2f306e3bb403da and exact logical-command/actual-command mapping BB484 verified. Normal auto-commit delivery under same reviewer authority will run hooks and verify parent/receipt; no manual duplicate commit or remote operation. BB483-487.
-  decision: pass
+  candidate_tree: e6470328deeb7b51056daa579542013b0f812d65
+  committed_oid: 4958504761cbdfa9e546b00b2182b48b4c2655b4
+  accepted_at: '2026-10-14T21:48:55.402838+00:00'
   rollup:
     verified_invariants:
-    - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
-    - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
-    - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
-    - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
-    - 'INV-BIDI-WIRE-DIGEST: Producers hash the actual Struct-decoded JSON image using the existing SHA-256 and sorted-key JSON bytes; receivers require an exact digest match.'
-    - 'INV-BIDI-INTEGRITY: Project, tenant, tool, delivery, operation, idempotency, executor, deadline, and replay checks remain mandatory; digest normalization never authorizes an additional execution.'
-    architectural_notes:
-    - 'decisions: User-authorized 2026-10-15: reopen P-201 and admit the SDK/Router BiDi numeric wire-digest repair as a separate fourth task. Authoritative manifest: /home/oleksii/ContextUnity/worktrees/commerce-release-update/.worktrees/P201-bidi-wire-digest/docs/milestones/P-201-sdk-django-client.md. Scope has eight paths and three pending subtasks; contract_revision=1, proof_policy=seam-test-first. Run lifecycle commands with --root /home/oleksii/ContextUnity/worktrees/commerce-release-update/.worktrees/P201-bidi-wire-digest --db /home/oleksii/ContextUnity/worktrees/commerce-release-update/.forge/tasks.sqlite, and claim that explicit worktree. CLI milestone listing in this root verifies P-201 active, completion 3/4, new task ready. Primary-root MCP task listing has a source-authority gap because primary remains on its unchanged archived manifest; use the admitted worktree root, do not modify primary. Existing completed task records from django-client-bootstrap onward are byte-identical to the prior archive, including all receipts; prior handoff evidence retained in body and active handoff cleared. Milestone protected owners/invariants/dependencies remain unchanged to preserve accepted receipts; this new task explicitly owns the user-authorized Router transport files through scope and producer/consumer description. Exact worktree source: bidi.py:671-690 hashes pre-wire handler result; stream_executors.py:188-203 hashes pre-wire args and :294-301 strictly verifies decoded result. Primary Forge index is navigation only; live worktree reads supply exact-source evidence. Historical numeric mismatch and producer-only proposal: EC-201 blackboard #349/#350. Runtime gates have not run and no pass or completion is claimed.'
-    - 'deferred: {"kind":"pre-existing-router-denial-stream-lifecycle","authority":"Independent current-source Review, approved bounded P201 wire-digest repair. Adjacent findings are recorded under workflow_guidance.review_policy; no scope expansion.","status":"deferred_outside_current_repair","source":[{"path":"services/router/tests/unit/test_stream_executors.py","lines":"405-422","claim":"The unchanged owner test opens the generated ToolExecutorStream on a Router server without the production permission interceptor and intentionally supplies no verified auth context."},{"path":"services/router/src/contextunity/router/service/mixins/stream.py","lines":"61-72,89-96","claim":"track_stream runs before the auth-context None abort; the cleanup try/finally starts after that abort, so untrack_stream is not reached on this existing denial path."},{"path":"services/router/src/contextunity/router/service/stream_executors.py","lines":"82-91,154-162,366-376","claim":"The existing process-local manager retains the unset done Event; drain_all awaits and binds it to a test function loop, and a later function loop cannot await that same Event."},{"path":"tests/integration_inproc/core/test_bidi_wire_digest_inproc.py","lines":"106-112","claim":"The new seam cancellation and drain reaches the retained foreign stream Event. Its own registered streams clean up successfully in the admitted inproc lane."}],"impact":"The unauthenticated stream is denied as intended; retained tracking state can pollute subsequent process-local test loops. The repair does not change the auth-denial handler, stream tracking, or event-loop ownership. The production transport seam uses RouterPermissionInterceptor.","diagnostics":[{"command":"uv run --all-packages pytest tests/integration_inproc/core/test_bidi_wire_digest_inproc.py packages/core/tests/test_delivery_wire_digest.py packages/core/tests/test_sdk_stream.py services/router/tests/unit/test_stream_executors.py -q --tb=line --strict-markers","result":"3 failed, 64 passed, 16 teardown errors","archive":"5397059effde61f9"},{"command":"same explicit four targets with --lf -q --tb=short --strict-markers","result":"4 failed, 63 passed, 15 teardown errors; repeated same retained Event","archive":"99fd0998d0ace291"},{"command":"same four targets with -k ''not test_tool_executor_stream_aborts_unauthenticated_over_generated_grpc_service'' -q --tb=line --strict-markers","result":"66 passed, 1 deselected, 0 errors","archive":"bf789dd8d75089ce"}],"accepted_distinct_lanes":[{"target":"tests/integration_inproc/core/test_bidi_wire_digest_inproc.py","result":"20 passed, 0 failed, 0 skipped, 0 errors","archive":"22c41c05e9a90481"},{"target":"packages/core/tests/test_delivery_wire_digest.py packages/core/tests/test_sdk_stream.py services/router/tests/unit/test_stream_executors.py","result":"47 passed, 0 failed, 0 skipped, 0 errors","archive":"bbbf793c7724ecab"}],"disposition":"Exact-source attribution plus the one-test exclusion control identifies a pre-existing denial-lifecycle defect, not a wire-projection defect or a leak of the new registered seam fixture. Coordinator accepted this disposition. No repair is admitted here; follow-up remains with Router stream lifecycle owner."}'
-    review_summary:
-      decision: pass
-      contours:
-        administration: accepted
-        claims: accepted
-        concurrency: accepted
-        paths: accepted
-        project_isolation: accepted
+      applicable:
+      - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+      - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+      - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+      - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+      - 'INV-BIDI-WIRE-DIGEST: Producers hash the actual Struct-decoded JSON image using the existing SHA-256 and sorted-key JSON bytes; receivers require an exact digest match.'
+      - 'INV-BIDI-INTEGRITY: Project, tenant, tool, delivery, operation, idempotency, executor, deadline, and replay checks remain mandatory; digest normalization never authorizes an additional execution.'
+      verified:
+      - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+      - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+      - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+      - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+      - 'INV-BIDI-WIRE-DIGEST: Producers hash the actual Struct-decoded JSON image using the existing SHA-256 and sorted-key JSON bytes; receivers require an exact digest match.'
+      - 'INV-BIDI-INTEGRITY: Project, tenant, tool, delivery, operation, idempotency, executor, deadline, and replay checks remain mandatory; digest normalization never authorizes an additional execution.'
+    decisions:
+    - 'decisions: User-authorized 2026-10-15: reopen P-201 and admit the SDK/Router BiDi numeric wire-digest repair as a separate fourth task. Authoritative manifest: /home/oleksii/ContextUnity/worktrees/commerce-release-update/.worktrees/P201-bidi-wire-digest/docs/milestones/P-201-sdk-django-client.md. Scope has eight paths and three pending subtasks; contract_revision=1, proof_policy=seam-test-first. Run lifecycle commands with --root /home/oleksii/ContextUnity/worktrees/commerce-release-update/.worktrees/P201-bidi-wire-digest --db /home/oleksii/ContextUnity/worktrees/commerce-release-update/.forge/tasks.sqlite, and claim that explicit worktree. CLI milestone listing in this root verifies P-201 active, completion 3/4, new task ready. Primary-root MCP task listing has a source-authority gap because primary remains on its unchanged archived manifest; use the admitted worktree root, do not modify primary. Existing completed task records from django-client-bootstrap onward are byte-identical
+      to the prior archive, including all receipts; prior handoff evidence retained in body and active handoff cleared. Milestone protected owners/invariants/dependencies remain unchanged to preserve accepted receipts; this new task explicitly owns the user-authorized Router transport files through scope and producer/consumer description. Exact worktree source: bidi.py:671-690 hashes pre-wire handler result; stream_executors.py:188-203 hashes pre-wire args and :294-301 strictly verifies decoded result. Primary Forge index is navigation only; live worktree reads supply exact-source evidence. Historical numeric mismatch and producer-only proposal: EC-201 blackboard #349/#350. Runtime gates have not run and no pass or completion is claimed.'
+    - 'deferred: {"kind":"pre-existing-router-denial-stream-lifecycle","authority":"Independent current-source Review, approved bounded P201 wire-digest repair. Adjacent findings are recorded under workflow_guidance.review_policy; no scope expansion.","status":"deferred_outside_current_repair","source":[{"path":"services/router/tests/unit/test_stream_executors.py","lines":"405-422","claim":"The unchanged owner test opens the generated ToolExecutorStream on a Router server without the production permission interceptor and intentionally supplies no verified auth context."},{"path":"services/router/src/contextunity/router/service/mixins/stream.py","lines":"61-72,89-96","claim":"track_stream runs before the auth-context None abort; the cleanup try/finally starts after that abort, so untrack_stream is not reached on this existing denial path."},{"path":"services/router/src/contextunity/router/service/stream_executors.py","lines":"82-91,154-162,366-376","claim":"The existing process-local manager
+      retains the unset done Event; drain_all awaits and binds it to a test function loop, and a later function loop cannot await that same Event."},{"path":"tests/integration_inproc/core/test_bidi_wire_digest_inproc.py","lines":"106-112","claim":"The new seam cancellation and drain reaches the retained foreign stream Event. Its own registered streams clean up successfully in the admitted inproc lane."}],"impact":"The unauthenticated stream is denied as intended; retained tracking state can pollute subsequent process-local test loops. The repair does not change the auth-denial handler, stream tracking, or event-loop ownership. The production transport seam uses RouterPermissionInterceptor.","diagnostics":[{"command":"uv run --all-packages pytest tests/integration_inproc/core/test_bidi_wire_digest_inproc.py packages/core/tests/test_delivery_wire_digest.py packages/core/tests/test_sdk_stream.py services/router/tests/unit/test_stream_executors.py -q --tb=line --strict-markers","result":"3 failed,
+      64 passed, 16 teardown errors","archive":"5397059effde61f9"},{"command":"same explicit four targets with --lf -q --tb=short --strict-markers","result":"4 failed, 63 passed, 15 teardown errors; repeated same retained Event","archive":"99fd0998d0ace291"},{"command":"same four targets with -k ''not test_tool_executor_stream_aborts_unauthenticated_over_generated_grpc_service'' -q --tb=line --strict-markers","result":"66 passed, 1 deselected, 0 errors","archive":"bf789dd8d75089ce"}],"accepted_distinct_lanes":[{"target":"tests/integration_inproc/core/test_bidi_wire_digest_inproc.py","result":"20 passed, 0 failed, 0 skipped, 0 errors","archive":"22c41c05e9a90481"},{"target":"packages/core/tests/test_delivery_wire_digest.py packages/core/tests/test_sdk_stream.py services/router/tests/unit/test_stream_executors.py","result":"47 passed, 0 failed, 0 skipped, 0 errors","archive":"bbbf793c7724ecab"}],"disposition":"Exact-source attribution plus the one-test exclusion control identifies a pre-existing
+      denial-lifecycle defect, not a wire-projection defect or a leak of the new registered seam fixture. Coordinator accepted this disposition. No repair is admitted here; follow-up remains with Router stream lifecycle owner."}'
+    - 'evidence: {''command_proof'': {''command'': ''uv run ruff check <paths> && uv run basedpyright --warnings <paths> && uv run --all-packages pytest <path_to_seam_test> -q --tb=line'', ''exit_code'': 0, ''tests_passed'': 20, ''tests_failed'': 0}}'
+    review_summary: pass (administration=accepted, claims=accepted, concurrency=accepted, paths=accepted, project_isolation=accepted)
 ```
 
 Apply ADR-0003: tools execute inside the project perimeter through federated BiDi
@@ -226,7 +212,6 @@ pass after integration; focused SDK success cannot substitute for those proofs.
 ```yaml
 task_ref: django-client-bootstrap
 target: Expose isolated packages/django integration package, typed contextunity_client accessor binding ADR-0017 signed project posture, manifest resolution from CU_MANIFEST_PATH or BASE_DIR, and request-bound auth
-proof_policy: seam-test-first
 contract_revision: 16
 invariants:
 - 'INV-DJANGO-TYPING-OWNERSHIP: Every package-owned typing asset for contextunity.django, including any required .pyi, is owned and shipped by packages/django; the monorepo types/django bundle never owns the package contract.'
@@ -283,71 +268,69 @@ subtasks:
 - subtask_ref: retire-django-typing-bundle
   title: Migrate Django API typing into packages/django; retire types/django and types/ only when installed-package and every affected-consumer check prove they are no longer needed
   status: completed
-  evidence: |-
-    Deleted all 43 tracked files under types/ (33 .pyi). The supported host boundary is the ContextUnity workspace plus the linked Traverse PIM at /home/oleksii/ContextUnity/projects/traverse/pim/pyproject.toml. That PIM manifest (lines 7-27) depends on contextunity-ext-commerce and declares only path sources for contextunity-ext-commerce and horoshop-admin; it has no types/, stubPath, or mypy_path setting. Root pyrightconfig.json:51 now selects extensions/commerce/stubs, and no Django package API resolves through types/.
+  evidence: 'Deleted all 43 tracked files under types/ (33 .pyi). The supported host boundary is the ContextUnity workspace plus the linked Traverse PIM at /home/oleksii/ContextUnity/projects/traverse/pim/pyproject.toml. That PIM manifest (lines 7-27) depends on contextunity-ext-commerce and declares only path sources for contextunity-ext-commerce and horoshop-admin; it has no types/, stubPath, or mypy_path setting. Root pyrightconfig.json:51 now selects extensions/commerce/stubs, and no Django package API resolves through types/.
+
     Former .pyi inventory and disposition:
+
     allauth/account/adapter.pyi, allauth/account/models.pyi, allauth/socialaccount/adapter.pyi, allauth/socialaccount/models.pyi — no consumer in the supported ContextUnity/Traverse boundary; retire.
+
     boto3/__init__.pyi — Worker trace_artifact_archive.py dynamically imports boto3 and narrows the object with contextunity.core.narrowing.object_attr; no boto3 stub required.
+
     contextunity/commerce/catalogue/admin/mixins.pyi — Commerce-owned Jazzmin MRO declaration retained at extensions/commerce/stubs/contextunity/commerce/catalogue/admin/mixins.pyi.
+
     django/contrib/admin/views/decorators.pyi, django/forms/__init__.pyi, django/forms/models.pyi, django/forms/widgets.pyi, django/template/__init__.pyi, django/template/base.pyi, django/template/context.pyi, django/template/library.pyi — the eight Django framework overrides remain owned by Commerce at matching extensions/commerce/stubs/django/... paths; they do not belong in packages/django. Root BasedPyright resolves them through Commerce stubPath.
+
     environ/__init__.pyi, environ/environ.pyi — Commerce declares django-environ; the current root strict type check passes after removal, so these legacy overrides are not required.
+
     huey/__init__.pyi, huey/contrib/djhuey/__init__.pyi — retained only at Commerce-owned extensions/commerce/stubs/huey/... paths.
+
     lxml/__init__.pyi, lxml/etree.pyi — Commerce declares lxml; current root strict type check passes without these legacy overrides.
+
     oscar/apps/catalogue/abstract_models.pyi, oscar/apps/catalogue/apps.pyi, oscar/apps/catalogue/models.pyi, oscar/apps/catalogue/views.pyi, oscar/apps/partner/abstract_models.pyi, oscar/apps/partner/models.pyi, oscar/core/application.pyi, oscar/core/loading.pyi — no consumer in the supported ContextUnity/Traverse boundary; retire.
+
     psycopg2/__init__.pyi, psycopg2/extras.pyi — Commerce uses psycopg v3 and no supported-boundary psycopg2 consumer was found; retire.
+
     python_calamine/__init__.pyi — no consumer in the supported ContextUnity/Traverse boundary; retire.
+
     rest_framework/decorators.pyi — retained only at Commerce-owned extensions/commerce/stubs/rest_framework/decorators.pyi.
+
     transliterate/__init__.pyi — Commerce consumer is extensions/commerce/src/contextunity/commerce/core/translations.py; retained only at extensions/commerce/stubs/transliterate/__init__.pyi.
+
     Installed package proof: P-201 focused run built contextunity_django-0.5.0-py3-none-any.whl, SHA-256 6d3247453cba16d30e1a27419e8ea29ad920a0a57c3a8946dacad397af96288a; py.typed is present. The distribution contract checks the installed wheel without repository source paths.
-    Environment and consumer verification: removing the root grid-view-spec editable path source lets the isolated worktree resolve PyPI grid-view-spec==2.1.1; uv sync --all-packages --locked passes. Full uv run --all-packages basedpyright reports 0 errors, 0 warnings, 0 notes. The focused Django/Core/in-process and stale-lock suite reports 48 passed; tests/test_test_gate.py plus scripts/test_gate_selection.py report 38 passed. Ruff over changed P-201 surfaces and git diff --check pass.
+
+    Environment and consumer verification: removing the root grid-view-spec editable path source lets the isolated worktree resolve PyPI grid-view-spec==2.1.1; uv sync --all-packages --locked passes. Full uv run --all-packages basedpyright reports 0 errors, 0 warnings, 0 notes. The focused Django/Core/in-process and stale-lock suite reports 48 passed; tests/test_test_gate.py plus scripts/test_gate_selection.py report 38 passed. Ruff over changed P-201 surfaces and git diff --check pass.'
 status: completed
 receipt:
-  commit: 38b96a4fd79c1043e7f4fb08eed2de8fe67c7faa
+  run_id: P-201
+  node_cursor: task:django-client-bootstrap:deliver
+  gate_id: deliver
+  worker_id: independent_reviewer
+  claim_revision: 1
   contract_revision: 16
-  passed_at: 2026-10-13T19:00:43.460058273+00:00
-  evidence:
-    command_proof:
-      command: uv run --all-packages pytest -o "pythonpath=$PWD $PWD/packages/core/src $PWD/packages/django/src $PWD/packages/cli/src $PWD/services/router/src $PWD/services/brain/src $PWD/services/worker/src $PWD/services/shield/src $PWD/extensions/commerce/src $PWD/extensions/commerce/tests" tests/integration_inproc/core/test_django_sdk_client_inproc.py packages/django/tests packages/core/tests/sdk/test_bootstrap_helpers.py packages/core/tests/sdk/test_bootstrap_loop.py packages/core/tests/sdk/test_bootstrap_client_auth.py packages/core/tests/test_sdk_stream.py tests/contracts/test_django_distribution_contract.py infrastructure/ansible/tests/test_security_deployment.py::test_stale_workspace_lock_blocks_export extensions/commerce/tests/test_pim_router_client.py extensions/commerce/tests/test_pim_assistant_turn.py extensions/commerce/tests/test_pim_assistant_runtime_graph.py -q --tb=line
-      exit_code: 0
-      tests_passed: 68
-      tests_failed: 0
-      log: |-
-        Executed the exact command with UV_FROZEN=1, UV_NO_SYNC=1, and UV_PROJECT_ENVIRONMENT=$PWD/.venv; no CU_PLATFORM_SECRET override. Pytest: 68 passed, 0 failed, one external LangChain PendingDeprecationWarning; exit 0.
-        Root BasedPyright: UV_FROZEN=1 UV_NO_SYNC=1 UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv run --all-packages basedpyright --project pyrightconfig.json --warnings -> 0 errors, 0 warnings, 0 notes.
-        Ruff check on changed P-201 Python surface -> All checks passed. Ruff format --check on changed surface -> 26 files already formatted; explicit three reviewer paths -> 3 files already formatted.
-        git diff --check -> exit 0. uv sync --all-packages --locked -> exit 0, Checked 268 packages. uv lock --check --offline -> exit 0. Commerce tree resolves contextunity-django 0.5.0 and PyPI grid-view-spec 2.1.1.
-        Only the three reviewer-named files were reformatted. The additional unchanged Commerce runtime graph test was preserved. Blackboard #80 contains the detailed evidence.
-  review:
-    review_proof:
-      decision: pass
-      contours:
-        paths:
-          applicable: true
-          evidence: 'Exact snapshot delta `git diff --name-status 48bb979 de0faac` contains only three previously rejected hook paths: packages/core/src/contextunity/core/sdk/bootstrap/loop.py, packages/core/src/contextunity/core/sdk/bootstrap/preparation.py, tests/contracts/test_django_distribution_contract.py. All three are in Contract rev16 scope and current file hashes match de0faac blobs. `git diff --check` and snapshot delta check clean; no staged paths. Out-of-scope dirty milestone docs and untracked .forge/index.db remain excluded from snapshot. All 43 tracked `types/` files remain absent.'
-        claims:
-          applicable: true
-          evidence: 'Three-file delta is solely Ruff formatting: blank lines before nested functions, wrapping an unchanged `_log_retry` call, and reflowing unchanged wheel-test assertions/comprehension. No expression, branch, argument, or assertion changed. Prior review-passed Commerce fix remains byte-identical to 48bb979: manifest declares contextunity-django>=0.5.0 and PIM router_client re-exports contextunity.django.contextunity_client, satisfying Contract rev16:209-213. Named in-process real Router auth/bootstrap/lifecycle seam, installed-wheel typing test, and 13 Commerce stubs unchanged. Accepted build #72: 68 passed, zero failed; BasedPyright 0 errors/0 warnings/0 notes; Ruff check and changed-surface format pass.'
-        concurrency:
-          applicable: true
-          evidence: 'Formatting of bootstrap/loop.py changes only whitespace in session-backend nested function and `_log_retry` call. Shared _ProjectRuntime identity/lock, per-call bearer ContextVar reset, lease handoff/release, and stream shutdown are unchanged from review-passed 48bb979 (packages/core/src/contextunity/core/sdk/client.py:58-118,187-205,254-316; bootstrap/api.py:53-90,310-344). Accepted build #72 exercises in-process shared registration/ToolExecutorStream and overlapping request auth.'
-        project_isolation:
-          applicable: true
-          evidence: No project boundary, workspace path, manifest resolution, or auth validation changed in de0faac delta. Django accessor continues signed ProjectBound and key-owner checks before RPC (packages/django/src/contextunity/django/client.py:31-92); Core preparation resolves canonical manifest (bootstrap/preparation.py:54-116, unchanged except blank line at 139). Completed Forge `retire-django-typing-bundle` evidence remains present and types/ absent in candidate.
-        administration:
-          applicable: true
-          evidence: 'Prior deliver rejection was precisely Git pre-commit Ruff format --check on these three paths; accepted build #72 reports all 26 changed Python files formatted plus explicit three paths, Ruff check clean, `git diff --check` clean, locked sync 268 packages and offline lock check exit 0. No Forge profile/config, migration, receipt, or lockfile changes in de0faac delta. Forge task shows Contract rev16, build #72 passed, review worker distinct from builder p201_rev16_format_repair_20261013; delivery remains gated until this review passes.'
-  decision: pass
+  candidate_tree: 16915bfbb9e0e455f3da8210f9884445b64de9e2
+  committed_oid: 38b96a4fd79c1043e7f4fb08eed2de8fe67c7faa
+  accepted_at: '2026-10-13T19:00:43.460058+00:00'
   rollup:
     verified_invariants:
-    - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
-    - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
-    - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
-    - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
-    - 'INV-DJANGO-TYPING-OWNERSHIP: Every package-owned typing asset for contextunity.django, including any required .pyi, is owned and shipped by packages/django; the monorepo types/django bundle never owns the package contract.'
-    - 'INV-DJANGO-TYPING-PACKAGE-SURFACE: The installed packages/django distribution resolves its public API without repository-local types/django or stubPath; unrelated third-party stubs remain owned by their consuming modules.'
-    - 'INV-DJANGO-REQUEST-CREDENTIAL-ISOLATION: Request credentials may be held by a request-scoped client facade or provider for its calls, but never by process-shared runtime state or another request.'
-    architectural_notes:
-    - 'decisions: {"decision":"P-201 contract revision 5 owns the public typing contract for contextunity.django in packages/django. Retire the monorepo types/django bundle only after replacing required third-party typing coverage and validating installed-package support.","evidence":["Read-only audit found 33 tracked .pyi files and active dependencies in root uv workspace/lock, Pyright config, Forge ownership, CI, deployment workspace checks, scripts, and published host documentation.","The root BasedPyright configuration currently inherits types/django/pyrightconfig.base.json and points consumers at its stubs.","External host repositories were not inspected; public setup guidance is in scope and must move to the installable typed package before retirement.","Commerce source edits are sequenced after commerce/EC-001:catalogue-models."],"disposition":"Added Forge subtask retire-django-typing-bundle. Deletion is a subtask outcome after migration proof, not an assumption that the current directory is already safe to remove."}'
+      applicable:
+      - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+      - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+      - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+      - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+      - 'INV-DJANGO-TYPING-OWNERSHIP: Every package-owned typing asset for contextunity.django, including any required .pyi, is owned and shipped by packages/django; the monorepo types/django bundle never owns the package contract.'
+      - 'INV-DJANGO-TYPING-PACKAGE-SURFACE: The installed packages/django distribution resolves its public API without repository-local types/django or stubPath; unrelated third-party stubs remain owned by their consuming modules.'
+      - 'INV-DJANGO-REQUEST-CREDENTIAL-ISOLATION: Request credentials may be held by a request-scoped client facade or provider for its calls, but never by process-shared runtime state or another request.'
+      verified:
+      - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+      - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+      - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+      - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+      - 'INV-DJANGO-TYPING-OWNERSHIP: Every package-owned typing asset for contextunity.django, including any required .pyi, is owned and shipped by packages/django; the monorepo types/django bundle never owns the package contract.'
+      - 'INV-DJANGO-TYPING-PACKAGE-SURFACE: The installed packages/django distribution resolves its public API without repository-local types/django or stubPath; unrelated third-party stubs remain owned by their consuming modules.'
+      - 'INV-DJANGO-REQUEST-CREDENTIAL-ISOLATION: Request credentials may be held by a request-scoped client facade or provider for its calls, but never by process-shared runtime state or another request.'
+    decisions:
+    - 'decisions: {"decision":"P-201 contract revision 5 owns the public typing contract for contextunity.django in packages/django. Retire the monorepo types/django bundle only after replacing required third-party typing coverage and validating installed-package support.","evidence":["Read-only audit found 33 tracked .pyi files and active dependencies in root uv workspace/lock, Pyright config, Forge ownership, CI, deployment workspace checks, scripts, and published host documentation.","The root BasedPyright configuration currently inherits types/django/pyrightconfig.base.json and points consumers at its stubs.","External host repositories were not inspected; public setup guidance is in scope and must move to the installable typed package before retirement.","Commerce source edits are sequenced after commerce/EC-001:catalogue-models."],"disposition":"Added Forge subtask retire-django-typing-bundle. Deletion is a subtask outcome after migration proof, not an assumption that the current directory
+      is already safe to remove."}'
     - 'decisions: {"contract_revision":6,"claim_revision":15,"decision":"The auth seam remains one public Django-to-gRPC test. Its two successful overlapping requests use distinct signed Authorization tokens with distinct caller identities and the same manifest ProjectBound. Separate tampered-signature and valid-other-project tokens must fail before an additional Router RPC. The typing-bundle migration remains a separate pending build subtask with its own acceptance/evidence.","resolved_blockers":["Rev5 token wording ambiguity resolved in rev6.","Separate typing-subtask proof-policy question resolved by independent build acceptance."],"scope_boundary":"No production or type-consumer edits in contract; only the designated auth-seam test, its evidence map, and required .gitignore block."}'
     - 'decisions: User clarification: any public types or package-specific stubs for `contextunity.django` belong inside `packages/django`, not the monorepo `types/django` bundle. Contract rev7 invariants INV-DJANGO-TYPING-OWNERSHIP and INV-DJANGO-TYPING-PACKAGE-SURFACE capture this. Keep consumer-owned third-party stubs with their consumers; Commerce-specific overrides belong to Commerce. The retirement subtask must distinguish package-owned Django contracts from third-party/consumer stubs and may remove `types/` only after installed-package and affected-consumer proof.'
     - 'decisions: User clarified the typing ownership boundary: every typing asset describing the contextunity.django package, including any package-specific .pyi if needed, belongs inside and ships with packages/django. The monorepo types/django bundle must not own the package API contract. Third-party stubs remain with their actual consuming modules; remove types/django and the root types/ directory only after every remaining in-repository and external consumer has a verified disposition. This matches the local P-201 milestone rev11 wording and the typing invariants in Forge rev8. Contract re-admission is still required because Forge sync currently reports AUTHORITY_GAP.'
@@ -356,14 +339,9 @@ receipt:
     - 'decisions: User decision (2026-10-13): do not add Django release tags, alter the release verifier, or add a publish-contextdjango job. Leave `.github/scripts/verify-release-tag.sh` untouched. Continue only runtime unification, Django integration selection/dependency in CI, and the stale Forge workspace marker. Current P-201 contract line 102 still requires the release route; this user decision supersedes that acceptance for implementation authority, but the stored contract must be narrowed/replaced through Forge before claiming the release portion as accepted. No release-scope path expansion or sync is authorized.'
     - 'decisions: User decision recorded: Django release tags, release verifier changes, and a publish-contextdjango job are out of scope and deferred. Do not implement or admit release-scope expansion; do not edit .github/scripts/verify-release-tag.sh or add Django release-tag/publish routes. Continue only P-201 runtime unification, Django integration selection/dependency in CI, and removal of the stale Forge marker. The current milestone acceptance line 102 still contains release-tag/verifier/publish requirements at contract rev12; this decision supersedes that requirement for this repair, but no milestone/contract file or task scope is being changed here. The Forge build gate may still require an authorized contract revision to remove/defer line 102 before final acceptance. No stash or non-scope state touched.'
     - 'decisions: User decision (2026-10-13): P-201 milestone line 102 release route is deferred and excluded from current work. Do not implement release-tag triggers, tag verifier changes, or a publish job. This decision supersedes line 102 for this task; leave release files unchanged. Continue with Django package CI integration selection/dependency and the other accepted P-201 findings.'
-    review_summary:
-      decision: pass
-      contours:
-        administration: accepted
-        claims: accepted
-        concurrency: accepted
-        paths: accepted
-        project_isolation: accepted
+    - 'evidence: {''command_proof'': {''command'': ''uv run --all-packages pytest -o "pythonpath=$PWD $PWD/packages/core/src $PWD/packages/django/src $PWD/packages/cli/src $PWD/services/router/src $PWD/services/brain/src $PWD/services/worker/src $PWD/services/shield/src $PWD/extensions/commerce/src $PWD/extensions/commerce/tests" tests/integration_inproc/core/test_django_sdk_client_inproc.py packages/django/tests packages/core/tests/sdk/test_bootstrap_helpers.py packages/core/tests/sdk/test_bootstrap_loop.py packages/core/tests/sdk/test_bootstrap_client_auth.py packages/core/tests/test_sdk_stream.py tests/contracts/test_django_distribution_contract.py infrastructure/ansible/tests/test_security_deployment.py::test_stale_workspace_lock_blocks_export extensions/commerce/tests/test_pim_router_client.py extensions/commerce/tests/test_pim_assistant_turn.py extensions/commerce/tests/test_pim_assistant_runtime_graph.py -q --tb=line'', ''exit_code'': 0, ''tests_passed'': 68, ''tests_failed'': 0,
+      ''log'': ''Executed the exact command with UV_FROZEN=1, UV_NO_SYNC=1, and UV_PROJECT_ENVIRONMENT=$PWD/.venv; no CU_PLATFORM_SECRET override. Pytest: 68 passed, 0 failed, one external LangChain PendingDeprecationWarning; exit 0.\nRoot BasedPyright: UV_FROZEN=1 UV_NO_SYNC=1 UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv run --all-packages basedpyright --project pyrightconfig.json --warnings -> 0 errors, 0 warnings, 0 notes.\nRuff check on changed P-201 Python surface -> All checks passed. Ruff format --check on changed surface -> 26 files already formatted; explicit three reviewer paths -> 3 files already formatted.\ngit diff --check -> exit 0. uv sync --all-packages --locked -> exit 0, Checked 268 packages. uv lock --check --offline -> exit 0. Commerce tree resolves contextunity-django 0.5.0 and PyPI grid-view-spec 2.1.1.\nOnly the three reviewer-named files were reformatted. The additional unchanged Commerce runtime graph test was preserved. Blackboard #80 contains the detailed evidence.''}}'
+    review_summary: pass (administration=accepted, claims=accepted, concurrency=accepted, paths=accepted, project_isolation=accepted)
 ```
 
 #### Contract and acceptance criteria
@@ -497,7 +475,6 @@ Subtask acceptance and evidence:
 ```yaml
 task_ref: in-process-runtime
 target: Bridge synchronous Router streaming through the P-201-owned project runtime with bounded delivery, cancellation, and cleanup while preserving the existing explicit-host stream API
-proof_policy: seam-test-first
 contract_revision: 7
 depends_on:
 - django-client-bootstrap
@@ -509,53 +486,35 @@ scope:
 - packages/core/src/contextunity/core/sdk/clients/router/async_client.py
 status: completed
 receipt:
-  commit: 487a1bf88a8bb9d5ac2af153cacd4a4680e3a2cc
+  run_id: P-201
+  node_cursor: task:in-process-runtime:deliver
+  gate_id: deliver
+  worker_id: independent_reviewer
+  claim_revision: 1
   contract_revision: 7
-  passed_at: 2026-10-14T04:53:45.483860+00:00
-  evidence:
-    command_proof:
-      command: uv run --all-packages pytest packages/core/tests/sdk/test_sync_bridge.py tests/integration_inproc/core/test_django_sync_client_inproc.py -q --tb=line --strict-markers -rA
-      exit_code: 0
-      tests_passed: 10
-      tests_failed: 0
-      log: 'Focused SDK/runtime proof ran with UV_FROZEN=1 and UV_CACHE_DIR=/tmp/contextunity-uv-cache; exit 0; 10 passed, 0 failed, 0 skipped, 0 deselected. Receipt archive 3214f610de74d9d9. Corrected final tree manifest SHA256 18369b874cd8380068378695b8f7ab7f0c9e5936677f25f81741eecebfd9e20e; tracked diff SHA256 bf4bc0c302e24c2d3bca9d0e7043b4b0e3f372ae1856478af473f02baa174094; baseline 9d2bf07df64e964dee7ac4c8c1117b8893308f83. Final ordinary pre-push command UV_FROZEN=1 UV_CACHE_DIR=/tmp/contextunity-uv-cache python3 scripts/test_gate.py pre-push exited 0 on fresh archive c933cabe7a485388 (archive SHA256 1a8d6f094130314f209cfa5c0180f25bb11ccc4ac141aabe8fe9417342137a92, mtime 2026-10-14 07:48:51 +0300). Per-lane: Core canonical selected owner exit 0 at 100%, exact totals hidden by double-quiet; CLI 146 passed, 0 failed, 0 skipped, 0 deselected; Django package exit 0 with nine green progress dots and quiet summary; Brain 1115 passed, 0 failed, 0 skipped, 4 deselected; Forge 155 passed, 0 failed, 0 skipped, 0 deselected; Router 1584 passed, 0 failed, 0 skipped, 6 deselected; Shield 320 passed, 0 failed, 0 skipped, 4 deselected; Worker 150 passed, 0 failed, 0 skipped, 0 deselected; Commerce 31 passed, 0 failed, 0 skipped, 0 deselected; RAG 88 passed, 0 failed, 0 skipped, 8 deselected; Spatial 1 passed, 0 failed, 0 skipped, 0 deselected; Root 265 passed, 0 failed, 0 skipped, 0 deselected. Supplementary full Core run with addopts override: exit 0, 1104 passed, 0 failed, 0 skipped, 0 deselected. BasedPyright: exit 0, 0 errors/warnings/notes. Ruff check and format check on five admitted paths plus git diff --check: exit 0. Architecture: exit 0, 39 passed, 0 failed, 0 skipped, 0 deselected. Core runtime boundary guards exit 0; quiet output omitted exact totals. collect-llm-context.sh exit 0. The worktree remained frozen through final pre-push. Different-owner Router server cleanup ContextVar error is separately documented; no server change or full server cleanup claim.'
-  review:
-    review_proof:
-      decision: pass
-      contours:
-        paths:
-          applicable: true
-          evidence: Forge task inspect Contract rev7 admits exactly five Core SDK/source/test paths. Synthetic candidate c561acb797d68221a2238c6a33a3e41c2e44c778 has exactly those five paths; `git ls-tree -r` blob IDs a16211c,4c1a2dd,e7bfc4f,179c9e6,bb48242 exactly match `git hash-object` on each current worktree file. HEAD remains baseline 9d2bf07df64e964dee7ac4c8c1117b8893308f83; `git diff --binary | sha256sum` is bf4bc0c302e24c2d3bca9d0e7043b4b0e3f372ae1856478af473f02baa174094; `git diff --check` clean; no staged, generated, profile, credentials, or neighboring project changes. The sole additional dirty milestone document is accepted Contract-rev7 authority metadata, excluded from task candidate snapshot, with rev7 scope/claims and prior task receipt only.
-        claims:
-          applicable: true
-          evidence: 'Contract rev7 lines 308-329 target sync stream through request-bound runtime, bounded delivery/cancellation/cleanup, explicit-host preservation. sync_bridge.py:176-244 bounds heartbeat queue, propagates source failures including CancelledError and closes worker; :259-338 bridges one event per blocking next, closes async source and own explicit-host RouterClient; :341-399 preserves host and client options, rejects their combination. client.py:227-355 bounds runtime data queue at 2 with separate terminal/wake, drains buffered data before terminal, resets bearer :300-326; facade closes runtime iterator :498-515. async_client.py:376-399 retains and cancels the individual gRPC call. Named real seam tests/integration_inproc/core/test_django_sync_client_inproc.py:256-401 uses public Django accessor, signed request, real localhost grpc.aio Router server/interceptor via conftest.py:484-512, continuous graph, read spy, channel tracking; companion :404-550 asserts runtime bound4; :553-676 source error after full queue; :679-803 closes runtime with full queue, drains buffered events and asserts bounded terminal, graph stop and channel shutdown. Unit test_sync_bridge.py covers explicit host, heartbeat bound/close, source errors, upstream cancellation empty/full, and queued worker. Accepted Build claim15 and blackboard #183 report focused 10 passed, full ordinary pre-push exit0, supplementary Core 1104 passed, workspace BasedPyright 0, architecture 39, Ruff/format/diff clean. No reviewer-run tests.'
-        concurrency:
-          applicable: true
-          evidence: _ProjectRuntime per-call pump sets request bearer in its own task and resets in finally (client.py:300-326), so shared _CurrentBearerProvider/client/channel carry no persistent request bearer; caller close cancels pending handoff and only its pump, waits for completion within 2s (:360-384). Separate terminal state avoids error/end deadlock behind a full queue (:228-269,319-355). Heartbeat bridge uses a maxsize=2 queue, cancellation event/lock and pending task callback, bounded worker join (sync_bridge.py:90-147,176-244,311-338). Runtime shutdown cancellation signals a terminal after buffered events; real full-queue runtime-close test :679-803 exercises that interleaving. Aggregate application read cap7, facade cap4, graph stop within 2s, same channel unary follow-up are asserted in real in-process tests. Forge transaction/revision/receipt concurrency criteria are not altered by this SDK task.
-        project_isolation:
-          applicable: true
-          evidence: Runtime identity remains process/manifest/project/Router URL key (client.py:69-75,408-421), and request bearer stays on ContextUnityClient facade plus per-pump ContextVar (client.py:27-39,429-460). The Django request test signs ProjectBound token and observes Router access validator identities through real interceptor/localhost gRPC (inproc test :145-168,201-219,256-401,404-550,679-803). sync_router_stream rejects conflicting host+request client and explicit-host path remains independent (sync_bridge.py:341-399). No task identifier, Forge workspace/profile, symlink, traversal, or cross-project path logic changed by candidate.
-        administration:
-          applicable: true
-          evidence: 'Contract rev7 is Forge-admitted and Build claim15 passed before independent Review claim16; reviewer worker codex-review-p201-inproc-runtime-20261014 differs from accepted builder codex-build-p201-inproc-runtime-20261014. Candidate baseline and five blobs verified exactly; no profile/configuration, migration, schema, lockfile, hook, credential, or protected service edits. Build #183 documents fresh ordinary pre-push archive c933cabe7a485388 exit0, focused 10 passed, workspace BasedPyright 0 and Ruff/format/diff clean; canonical Core/Django double-quiet exact totals correctly left unavailable, supplementary Core 1104 passed. Git delivery commit/receipt is a later Deliver gate and is not claimed at Review. Separate pre-existing Router server ContextVar cleanup ValueError, logged under #179 and source agent.py:326 -> runtime_scope.py:31 -> run_cache.py:46, remains outside P201 scope and is not asserted fixed.'
-  decision: pass
+  candidate_tree: e1213d99de6d208663c13e67d6c7eef69d728cbf
+  committed_oid: 487a1bf88a8bb9d5ac2af153cacd4a4680e3a2cc
+  accepted_at: '2026-10-14T04:53:45.483860+00:00'
   rollup:
     verified_invariants:
-    - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
-    - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
-    - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
-    - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
-    architectural_notes:
+      applicable:
+      - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+      - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+      - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+      - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+      verified:
+      - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+      - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+      - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+      - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+    decisions:
     - 'decisions: RESOLVED FOR CONTRACT AUTHORING (blocker #123): Coordinator independently verified the assigned `.worktrees/P201-in-process-runtime` document is the 344-line admitted milestone source; its in-process-runtime task at lines 310-319 is contract rev6 and matches Forge task_manage inspect (target, proof_policy, dependency, and exact three scope paths). Its frontmatter line 17 contains the accepted strong INV-SDK-BOOTSTRAP-COMPATIBILITY (_ProjectRuntime-owned event loop and Router transport; no separate cu-bootstrap thread or synchronous Router channel) matching claim revision 11 applicable_invariants. The primary-root draft is older (224 lines, task rev4) and `milestone show` resolves stale root task data. Do not copy/sync primary milestone docs or change metadata. Contract authoring may proceed from claim revision 11/rev6.'
-    - 'deferred: Deferred Router-owned cleanup defect (outside contextunity/P-201:in-process-runtime Contract rev7 five-file scope): corrected real-gRPC focused archive 3214f610de74d9d9 captures stream cancellation/async-generator athrow followed by `ValueError: Token ... was created in a different Context`. Committed server path `services/router/src/contextunity/router/service/mixins/execution/agent.py:276-328` warns on access/provenance reset and calls `reset_execution_scope` at :326; `services/router/src/contextunity/router/service/mixins/execution/runtime_scope.py:29-31` reaches `services/router/src/contextunity/router/cortex/brain_reads/run_cache.py:40-46`, where `ContextVar.reset` raises across contexts. Server sources were unchanged by the P-201 SDK candidate. Accepted P-201 proof establishes client bounded reads, graph stop, per-call cancellation, bearer isolation and shared-channel reuse; it does not establish clean Router server context cleanup. Route a separate Router owner task/authority for this defect; no P-201 scope expansion or claim that it is fixed.'
-    review_summary:
-      decision: pass
-      contours:
-        administration: accepted
-        claims: accepted
-        concurrency: accepted
-        paths: accepted
-        project_isolation: accepted
+    - 'deferred: Deferred Router-owned cleanup defect (outside contextunity/P-201:in-process-runtime Contract rev7 five-file scope): corrected real-gRPC focused archive 3214f610de74d9d9 captures stream cancellation/async-generator athrow followed by `ValueError: Token ... was created in a different Context`. Committed server path `services/router/src/contextunity/router/service/mixins/execution/agent.py:276-328` warns on access/provenance reset and calls `reset_execution_scope` at :326; `services/router/src/contextunity/router/service/mixins/execution/runtime_scope.py:29-31` reaches `services/router/src/contextunity/router/cortex/brain_reads/run_cache.py:40-46`, where `ContextVar.reset` raises across contexts. Server sources were unchanged by the P-201 SDK candidate. Accepted P-201 proof establishes client bounded reads, graph stop, per-call cancellation, bearer isolation and shared-channel reuse; it does not establish clean Router server context cleanup. Route a separate Router owner task/authority
+      for this defect; no P-201 scope expansion or claim that it is fixed.'
+    - 'evidence: {''command_proof'': {''command'': ''uv run --all-packages pytest packages/core/tests/sdk/test_sync_bridge.py tests/integration_inproc/core/test_django_sync_client_inproc.py -q --tb=line --strict-markers -rA'', ''exit_code'': 0, ''tests_passed'': 10, ''tests_failed'': 0, ''log'': ''Focused SDK/runtime proof ran with UV_FROZEN=1 and UV_CACHE_DIR=/tmp/contextunity-uv-cache; exit 0; 10 passed, 0 failed, 0 skipped, 0 deselected. Receipt archive 3214f610de74d9d9. Corrected final tree manifest SHA256 18369b874cd8380068378695b8f7ab7f0c9e5936677f25f81741eecebfd9e20e; tracked diff SHA256 bf4bc0c302e24c2d3bca9d0e7043b4b0e3f372ae1856478af473f02baa174094; baseline 9d2bf07df64e964dee7ac4c8c1117b8893308f83. Final ordinary pre-push command UV_FROZEN=1 UV_CACHE_DIR=/tmp/contextunity-uv-cache python3 scripts/test_gate.py pre-push exited 0 on fresh archive c933cabe7a485388 (archive SHA256 1a8d6f094130314f209cfa5c0180f25bb11ccc4ac141aabe8fe9417342137a92, mtime 2026-10-14 07:48:51 +0300). Per-lane:
+      Core canonical selected owner exit 0 at 100%, exact totals hidden by double-quiet; CLI 146 passed, 0 failed, 0 skipped, 0 deselected; Django package exit 0 with nine green progress dots and quiet summary; Brain 1115 passed, 0 failed, 0 skipped, 4 deselected; Forge 155 passed, 0 failed, 0 skipped, 0 deselected; Router 1584 passed, 0 failed, 0 skipped, 6 deselected; Shield 320 passed, 0 failed, 0 skipped, 4 deselected; Worker 150 passed, 0 failed, 0 skipped, 0 deselected; Commerce 31 passed, 0 failed, 0 skipped, 0 deselected; RAG 88 passed, 0 failed, 0 skipped, 8 deselected; Spatial 1 passed, 0 failed, 0 skipped, 0 deselected; Root 265 passed, 0 failed, 0 skipped, 0 deselected. Supplementary full Core run with addopts override: exit 0, 1104 passed, 0 failed, 0 skipped, 0 deselected. BasedPyright: exit 0, 0 errors/warnings/notes. Ruff check and format check on five admitted paths plus git diff --check: exit 0. Architecture: exit 0, 39 passed, 0 failed, 0 skipped, 0 deselected. Core runtime
+      boundary guards exit 0; quiet output omitted exact totals. collect-llm-context.sh exit 0. The worktree remained frozen through final pre-push. Different-owner Router server cleanup ContextVar error is separately documented; no server change or full server cleanup claim.''}}'
+    review_summary: pass (administration=accepted, claims=accepted, concurrency=accepted, paths=accepted, project_isolation=accepted)
 ```
 
 The production seam is `tests/integration_inproc/core/test_django_sync_client_inproc.py::test_sync_router_stream_reuses_request_runtime`. It uses the request-bound Django accessor and a real localhost gRPC server to prove transport reuse, bounded stream delivery, cancellation, and runtime cleanup.
@@ -569,7 +528,6 @@ The in-process proof exercises both two-event handoff queues through the heartbe
 ```yaml
 task_ref: executor-election
 target: Implement the typed runtime directory and OS-backed executor lease consumed by the P-201 bootstrap API hook so one process publishes bootstrap state and runs the BiDi executor while non-owners remain client-only
-proof_policy: seam-test-first
 contract_revision: 7
 depends_on:
 - in-process-runtime
@@ -582,50 +540,30 @@ scope:
 - tests/integration/test_sdk_executor_election_process.py
 status: completed
 receipt:
-  commit: f9138f2dd78bb350f21936c29aa2125be202c205
+  run_id: P-201
+  node_cursor: task:executor-election:deliver
+  gate_id: deliver
+  worker_id: independent_reviewer
+  claim_revision: 1
   contract_revision: 7
-  passed_at: 2026-10-14T05:55:30.288336951+00:00
-  evidence:
-    command_proof:
-      command: uv run --all-packages pytest packages/core/tests/test_config.py packages/core/tests/sdk/test_election.py tests/integration/test_sdk_executor_election_process.py -q --tb=line --strict-markers
-      exit_code: 0
-      tests_passed: 26
-      tests_failed: 0
-  review:
-    review_proof:
-      decision: pass
-      contours:
-        paths:
-          applicable: true
-          evidence: 'Forge task rev7 admits six source/test paths. Synthetic candidate f49d2d699a09dee502976a5eddafb78ff0de2e46 contains exactly those six; each git ls-tree blob ID matches git hash-object of its current worktree file. Git status shows only those six plus own P-201 milestone Contract metadata: rev6-to-7 scope/acceptance and corrected previously accepted in-process-runtime receipt full SHA. HEAD remains e3653d5da52aa35ddb7a3edc27affa49a0629794; no staged, generated, profile, credential, lockfile, or neighboring project files; git diff --check clean.'
-        claims:
-          applicable: true
-          evidence: 'Admitted rev7 milestone lines 380-443 requires centralized sdk_runtime_dir default/override, nonblocking project OS lease before publication, client-only loser, owner lifetime, release/death reacquisition, and real process proof. models.py:205-208,271-277 defines Path default and rejects empty configured path; factory.py:77-80,135-143 maps CU_SDK_RUNTIME_DIR and preserves YAML/default for empty env; test_config.py:101-116,210-228 covers default/YAML/env/reset/empty. election.py:20-111 validates project ID, resolves absolute configured directory, creates SHA256 project lock name, acquires LOCK_EX|LOCK_NB, handles contention as None, fails closed on other errors, and retains fd in lease until idempotent release. Existing public api.py:310-344 claims before bootstrap_runtime_loop/start_bootstrap, returns on loser, releases on start failure; existing client.py:135-164,177-196,386-422 owns lease through bootstrap stop and closes in finally. Root integration test_sdk_executor_election_process.py:87-170 invokes real register_and_start(project_runtime=...) in child processes, and :225-388 proves one same-project owner, different-project independence, configured lock placement, release/reacquire, and owner death. Reviewer independently ran that exact process module: 2 passed in 10.26s. Build #222 records focused 26 passed; final ordinary pre-push archive ec63e04c9c4d4f82 exit0, Brain 1115 passed/0 skipped, root 265 passed, types/Ruff/format clean. Earlier archive be3cbe1f30c555f7 had required fitz skip and is explicitly superseded after frozen ingestion-extra environment repair and exact PDF 1 pass.'
-        concurrency:
-          applicable: true
-          evidence: election.py:48-68 registers at-fork handlers around active lease set/lock; child closes inherited descriptors without LOCK_UN, preventing it from unlocking parent or pinning ownership after owner death. claim_executor_lease:90-110 serializes process-local opens, uses kernel nonblocking flock for competing processes, closes losing descriptors, and retains winning fd; release:20-47 is idempotent and closes owner fd after unlock. Process test :243-304 gates simultaneous same-project contenders and later reacquisition; :311-388 holds fork child alive, proves concurrent loser while owner lives and successor winner after owner termination. Existing runtime close releases only after stopping bootstrap (client.py:397-413). Forge revision/receipt transaction mechanisms are unchanged by this SDK candidate.
-        project_isolation:
-          applicable: true
-          evidence: Election key derives from exact project_id SHA256 and runtime_dir from centralized get_core_config().sdk_runtime_dir.expanduser().resolve() (election.py:84-91); distinct project files can be owned independently. Public process test :225-278 asserts same-project exclusion, other-project ownership, and every lock path inside configured absolute per-test directory; child sets CU_SDK_RUNTIME_DIR before resetting Core config at :96-103. Empty project identity raises ValueError before filesystem mutation (:81-82); path creation/open errors propagate fail closed. No Forge workspace/project identifiers or profile path resolution changed by this task.
-        administration:
-          applicable: true
-          evidence: 'Independent reviewer claim13 worker codex-review-p201-executor-election-proof-20261014 differs from accepted Build12 worker codex-build-p201-executor-election-20261014. Contract rev7 accepted before Build; candidate six blobs and baseline verified. No migration, profile, schema, credential, Git hook, or protected service edit. Own milestone doc contains only admitted task amendment and canonical prior receipt SHA correction. Final Build #222 records ordinary gate archive ec63e04c9c4d4f82 exit0 with no required skip, plus types0/Ruff/format/diff clean; reviewer focused process test 2 passed and worktree status unchanged. Delivery commit, hook, and landed receipt remain Deliver-stage work and are not claimed here.'
-  decision: pass
+  candidate_tree: 053eef546011c1f730a8316ac4d780bbe3ae58b1
+  committed_oid: f9138f2dd78bb350f21936c29aa2125be202c205
+  accepted_at: '2026-10-14T05:55:30.288336+00:00'
   rollup:
     verified_invariants:
-    - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
-    - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
-    - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
-    - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
-    architectural_notes: []
-    review_summary:
-      decision: pass
-      contours:
-        administration: accepted
-        claims: accepted
-        concurrency: accepted
-        paths: accepted
-        project_isolation: accepted
+      applicable:
+      - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+      - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+      - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+      - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+      verified:
+      - 'INV-SDK-SINGLETON-RUNTIME: One process-local SDK runtime per manifest identity with a dedicated event-loop thread, shared channel reuse across requests, and bounded cleanup on close.'
+      - 'INV-SDK-ELECTION: Exactly one worker process per deployment claims the OS election lock in .contextunity/runtime to publish manifest/secrets/schedules and run BiDi ToolExecutorStream. Non-owners run client-only mode.'
+      - 'INV-SDK-DJANGO-INTEGRATION: contextunity.django lives in an isolated packages/django package, hooking into standard ASGI lifespan and WSGI post-fork without overriding the host ASGI factory, exposing contextunity_client() with request-scoped auth binding.'
+      - 'INV-SDK-BOOTSTRAP-COMPATIBILITY: The deprecated bootstrap_django() entrypoint remains framework-neutral and registers through the same process-local _ProjectRuntime-owned event loop and Router transport as the Django integration, without creating a separate cu-bootstrap thread or synchronous Router channel, and preserves existing callers without importing Django into Core.'
+    decisions:
+    - 'evidence: {''command_proof'': {''command'': ''uv run --all-packages pytest packages/core/tests/test_config.py packages/core/tests/sdk/test_election.py tests/integration/test_sdk_executor_election_process.py -q --tb=line --strict-markers'', ''exit_code'': 0, ''tests_passed'': 26, ''tests_failed'': 0}}'
+    review_summary: pass (administration=accepted, claims=accepted, concurrency=accepted, paths=accepted, project_isolation=accepted)
 ```
 
 Add `SharedConfig.sdk_runtime_dir: Path`, defaulting to `.contextunity/runtime`,

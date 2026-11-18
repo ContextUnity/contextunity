@@ -25,7 +25,7 @@ Worktrees live at `.worktrees/<milestone-prefix>-<slug>` for milestones and `.wo
 
 ### Operations requiring explicit user approval
 
-- Commits on primary tracking branches outside Forge automated delivery.
+- Commits on primary tracking branches outside ACDD automated delivery.
 - Dangerous Git operations: History rewrites (`git reset --hard`, destructive rebases, force pushes), branch deletion outside task/milestone cleanup, and repository-level state clearing require explicit user approval.
 - Remote publications: `git push`, tagging, releases, and credential publication require explicit user approval.
 
@@ -89,7 +89,7 @@ dispatching work. On activation or admission failure, stop and report the error;
 do not substitute ordinary agents or direct edits without explicit user approval.
 
 For multi-owner work or any public-interface, security, persistence,
-concurrency, migration, or compatibility change, read the admitted Forge task,
+concurrency, migration, or compatibility change, read the admitted ACDD task,
 its current `workflow_guidance`, the owner's runbook, and the relevant ADRs
 before the first production edit. Record the risk preflight, unresolved authority
 questions, production callers/backends, failure semantics, exact gates, and

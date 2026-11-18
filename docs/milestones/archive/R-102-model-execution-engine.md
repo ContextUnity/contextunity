@@ -2,7 +2,11 @@
 id: R-102
 title: Unified Model Execution Engine, Model Pools, and Dynamic Strategies
 doc_type: contract
-status: active
+status: completed
+closure:
+  status: completed
+  closed_at: "2026-10-20T02:10:02+00:00"
+  closed_commit: de89683ff1e916092c4530884abf088b3de256f3
 owners:
 - services/router/src/contextunity/router/modules/models/
 - services/router/src/contextunity/router/cortex/compiler/platform_tools/
@@ -641,7 +645,17 @@ scope:
 - services/router/src/contextunity/router/modules/models/README.md
 - docs/adr/0019-router-model-hierarchy-providers-and-capability-dispatch.md
 - services/router/tests/models/test_classifier_budget.py
-status: active
+status: completed
+receipt:
+  run_id: R-102
+  node_cursor: "task:purge-legacy-fallback-wrappers:deliver"
+  gate_id: deliver
+  worker_id: independent_reviewer
+  claim_revision: 1
+  contract_revision: 2
+  candidate_tree: cfc1c98b21801090b4c44457322a15aa0b2e60a5
+  committed_oid: e274ec31a3484b3c802054e1d58b20c12b5c9d1b
+  accepted_at: "2026-10-19T19:08:16+00:00"
 ```
 
 #### Contract and Acceptance Criteria
@@ -741,7 +755,7 @@ Independent repair reviews are recorded in the R-102 Forge blackboard.
 Root in-process verification recorded 432 passes and one failure
 (`3fe854f1434783fb`): a valid URL-safe service token ID can be rejected as
 `principal_id`. The user deferred this repair to P-001. The open issue is
-[DEF-002](../plans/deferred-backlog.md#def-002-issued-token-id-rejected-as-a-service-principal),
+[DEF-002](../../plans/deferred-backlog.md#def-002-issued-token-id-rejected-as-a-service-principal),
 with follow-up `contextunity/P-001:principal-token-identity-alignment`.
 The temporary validator/test change was reverted; its passing results do not
 verify the delivered source. An earlier ordinary gate attempt was cancelled

@@ -10,6 +10,11 @@ specs:
     prefixes:
       - P
       - R
+      - B
+      - S
+      - W
+      - F
+      - EC
     digits: 3
   commerce_milestones:
     path: extensions/commerce/docs/milestones
@@ -66,18 +71,6 @@ linked_workspaces:
       - docs
     # Package static assets are built from frontend sources or copied vendors.
     ignore: [static, vendor, vendors, dist, build]
-eligible_suffixes:
-  - .js
-  - .jsx
-  - .proto
-  - .py
-  - .pyi
-  - .toml
-  - .ts
-  - .tsx
-  - .vue
-  - .yaml
-  - .yml
 excluded_directory_names:
   - .venv
   - __pycache__
@@ -94,78 +87,6 @@ excluded_file_names:
   - poetry.lock
   - uv.lock
   - yarn.lock
-excluded_file_suffixes:
-  - -lock.yaml
-  - -lock.yml
-  - .min.js
-  - .min.ts
-fixture_exclusions:
-  - prefix: tests/fixtures
-    allowed_suffixes: [.py, .pyi]
-    deny_if_path_contains: [documentation_sources]
-mandatory_globals: [pyproject.toml]
-root_marker_path: pyproject.toml
-marker_predicates:
-  - path: pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity
-      tool.uv.workspace.members:
-        - packages/core
-        - packages/cli
-        - packages/django
-        - extensions/commerce
-        - extensions/rag
-        - extensions/spatial
-        - services/brain
-        - services/router
-        - services/worker
-        - services/shield
-        - services/forge
-  - path: extensions/commerce/pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity-ext-commerce
-  - path: extensions/rag/pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity-rag
-  - path: extensions/spatial/pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity-spatial
-  - path: packages/cli/pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity-cli
-  - path: packages/django/pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity-django
-  - path: packages/core/pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity-core
-  - path: services/brain/pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity-brain
-  - path: services/forge/pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity-forge
-  - path: services/router/pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity-router
-  - path: services/shield/pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity-shield
-  - path: services/worker/pyproject.toml
-    format: toml
-    fields:
-      project.name: contextunity-worker
 owners:
   "extensions/commerce": commerce
   "extensions/rag": rag
@@ -191,52 +112,3 @@ aliases:
   shield: shield
   spatial: spatial
   worker: worker
-dependencies:
-  brain: [core]
-  cli: [core, brain, forge, router, worker]
-  commerce: [core]
-  core: []
-  django: [core]
-  forge: [core]
-  rag: [core]
-  router: [core, shield]
-  shield: [core]
-  spatial: [core]
-  worker: [core]
-shared_global_roots: ["tests/**"]
-scope_semantics: strict-v1
-symlinks: prune
-languages:
-  - pattern: "**/*.js"
-    parser_id: javascript
-    profile: default
-  - pattern: "**/*.jsx"
-    parser_id: javascript
-    profile: default
-  - pattern: "**/*.proto"
-    parser_id: proto
-    profile: default
-  - pattern: "**/*.py"
-    parser_id: python
-    profile: default
-  - pattern: "**/*.pyi"
-    parser_id: python
-    profile: default
-  - pattern: "**/*.toml"
-    parser_id: toml
-    profile: default
-  - pattern: "**/*.ts"
-    parser_id: typescript
-    profile: default
-  - pattern: "**/*.tsx"
-    parser_id: typescript
-    profile: default
-  - pattern: "**/*.vue"
-    parser_id: vue
-    profile: default
-  - pattern: "**/*.yaml"
-    parser_id: yaml
-    profile: default
-  - pattern: "**/*.yml"
-    parser_id: yaml
-    profile: default
