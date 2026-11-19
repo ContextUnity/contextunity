@@ -1,6 +1,5 @@
 version: 2
 inherit: code
-gates_merge: patch
 tags:
   - default
   - docs
@@ -9,18 +8,6 @@ commands:
   test:
     command: "UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest {test_filter} -q -rA --tb=line --strict-markers"
     test_filter: "{test}"
-    output:
-      counts:
-        passed: '(?m)\b(\d+) passed\b'
-        failed: '(?m)\b(\d+) failed\b'
-      require_counts: false
-      noise:
-        - '^={3,}'
-        - '^\s*$'
-      tests:
-        passed: '(?m)^PASSED\s+([^\s]+)'
-        failed: '(?m)^FAILED\s+([^\s]+)'
-        ignored: '(?m)^SKIPPED\s+(?:\[\d+\]\s+)?([^\s:]+)'
     description: "Focused pytest target from the ContextUnity repository root per TESTS.md."
   build_check:
     command: "UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run ruff check {scope_target} && UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run basedpyright --project pyrightconfig.json --warnings {scope_target} && UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest {test_filter} -q -rA --tb=line --strict-markers"
@@ -39,27 +26,10 @@ commands:
       "extensions/spatial/**": "extensions/spatial"
       "tests/**": "tests"
       "scripts/**": "scripts"
-    output:
-      counts:
-        passed: '(?m)\b(\d+) passed\b'
-        failed: '(?m)\b(\d+) failed\b'
-      require_counts: true
-      noise:
-        - '^={3,}'
-        - '^\s*$'
-      tests:
-        passed: '(?m)^PASSED\s+([^\s]+)'
-        failed: '(?m)^FAILED\s+([^\s]+)'
-        ignored: '(?m)^SKIPPED\s+(?:\[\d+\]\s+)?([^\s:]+)'
     description: "Run scoped Ruff check, BasedPyright warnings, and focused pytest target per TESTS.md."
   verify_all:
     command: "python3 scripts/test_gate.py pre-push </dev/null"
     timeout_seconds: 1800
-    output:
-      counts:
-        passed: '(?m)\b(\d+) passed\b'
-        failed: '(?m)\b(\d+) failed\b'
-      require_counts: true
     description: "Run ContextUnity ordinary pre-push gate suite per TESTS.md."
 
 roles:
@@ -87,9 +57,3 @@ roles:
     models:
       - 'sol-6.1:xhigh'
     guidance: "Use a reviewer worker that is independent from the task builder. Submit review proof across contours, and upon pass claim and submit deliver in the same session."
-
-gates:
-  - id: tasks.contract
-    when: "!docs"
-    expected_failure:
-      exit_codes: [1, 2]

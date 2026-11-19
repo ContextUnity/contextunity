@@ -2,7 +2,6 @@
 id: PLAN-002
 title: "Deferred findings and cross-domain backlog"
 doc_type: plan
-profile: in_place
 status: planned
 ---
 

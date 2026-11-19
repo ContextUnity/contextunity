@@ -2,7 +2,6 @@
 id: PLAN-004
 title: "Provider CLI Subscriptions, Local Execution, and Transport Virtualization"
 doc_type: plan
-profile: in_place
 status: planned
 ---
 

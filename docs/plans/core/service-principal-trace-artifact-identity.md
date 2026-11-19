@@ -2,7 +2,6 @@
 id: PLAN-001
 title: "Service Principal Execution Trace Artifact Identity and Authorization"
 doc_type: plan
-profile: in_place
 status: planned
 ---
 

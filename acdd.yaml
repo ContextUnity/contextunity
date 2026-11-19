@@ -6,7 +6,6 @@ docs:
 specs:
   milestones:
     path: docs/milestones
-    profile: workspace
     prefixes:
       - P
       - R
@@ -18,16 +17,13 @@ specs:
     digits: 3
   commerce_milestones:
     path: extensions/commerce/docs/milestones
-    profile: workspace
     prefixes:
       - EC
     digits: 3
   plans:
     path: docs/plans
-    profile: in_place
   commerce_plans:
     path: extensions/commerce/docs/plans
-    profile: in_place
 state_db: .acdd/state.sqlite
 retain_traces: 20
 modules:

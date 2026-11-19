@@ -2,7 +2,6 @@
 id: PLAN-003
 title: "Capability-based classification and tool dispatch"
 doc_type: plan
-profile: in_place
 status: planned
 ---
 
