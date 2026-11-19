@@ -25,15 +25,9 @@ specs:
   plans:
     path: docs/plans
     profile: in_place
-    prefixes:
-      - PLAN
-    digits: 3
   commerce_plans:
     path: extensions/commerce/docs/plans
     profile: in_place
-    prefixes:
-      - PLAN
-    digits: 3
 state_db: .acdd/state.sqlite
 retain_traces: 20
 modules:
