@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -27,6 +28,8 @@ from contextunity.core.narrowing import (
 )
 from contextunity.core.types import JsonDict
 
+pytestmark = pytest.mark.unit
+
 
 def test_as_str() -> None:
     assert as_str("x") == "x"
@@ -37,6 +40,7 @@ def test_as_str() -> None:
 
 def test_as_int() -> None:
     assert as_int(42) == 42
+    assert as_int(Decimal("42")) == 42
     assert as_int("10") == 10
     assert as_int(3.9) == 3
     assert as_int("abc", default=99) == 99
@@ -44,15 +48,20 @@ def test_as_int() -> None:
     assert as_int(False, default=7) == 7
     assert as_int(None) == 0
     assert as_int("") == 0
+    assert as_int(Decimal("NaN"), default=7) == 7
+    assert as_int(Decimal("Infinity"), default=7) == 7
 
 
 def test_as_float() -> None:
     assert as_float(1.5) == 1.5
+    assert as_float(Decimal("1.5")) == 1.5
     assert as_float(2) == 2.0
     assert as_float("2.5") == 2.5
     assert as_float(True, default=0.0) == 0.0
     assert as_float("abc") == 0.0
     assert as_float(None, default=1.25) == 1.25
+    assert as_float(Decimal("NaN"), default=1.25) == 1.25
+    assert as_float(Decimal("Infinity"), default=1.25) == 1.25
 
 
 def test_as_json_dict_rejects_non_json() -> None:
