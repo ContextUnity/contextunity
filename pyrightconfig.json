@@ -46,7 +46,10 @@
     "**/migrations/**",
     "**/compiled/**",
     "extensions/commerce/src/contextunity/commerce/catalogue/models.py",
-    "extensions/commerce/src/contextunity/commerce/core/models.py"
+    "extensions/commerce/src/contextunity/commerce/core/models.py",
+    "extensions/commerce/scripts/**",
+    "extensions/commerce/stubs/**",
+    "extensions/commerce/tests/test_pim_assistant_matcher_sdk_inproc.py"
   ],
   "stubPath": "extensions/commerce/stubs",
   "venvPath": ".",
