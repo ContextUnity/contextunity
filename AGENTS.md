@@ -88,21 +88,41 @@ For an explicit `/acdd` request, require successful runtime admission before
 dispatching work. On activation or admission failure, stop and report the error;
 do not substitute ordinary agents or direct edits without explicit user approval.
 
+Follow the active `GateProfile` (`.acdd/profile.yaml`, inheriting `code` for
+`blueprint_synthesis.synthesize -> blueprint_synthesis.review -> build -> review
+-> deliver` with `rearchitect` drift recovery, then `run_tests ->
+integration_review -> handoff` and `polish` on terminal failure). Roles and
+models come from `.acdd/profile.yaml`.
+
+- **Worker self-claim & thin coordinator prompt**: The coordinator session MUST
+  NOT call `acdd_claim` / `acdd claim` on a subagent's behalf or pre-author
+  review payloads; launch workers with `(run, node_cursor, worker, worktree)`
+  and instruct them to claim their own gate first, read `docs.instructions`,
+  `ClaimResp.contract`, `ClaimResp.guidance`, `pre_task_slice`, and `blackboard`,
+  and execute edits, `acdd_verify`, and `acdd_submit` inside `ClaimResp.worktree`.
+- **Blueprint & build seam proof**: Complete `blueprint_synthesis` (recording
+  the architectural decision on `acdd_blackboard` and populating `proof.tasks`)
+  before claiming tasks. Author compiling, passing focused seam tests alongside
+  production code directly in `build` (`code.seam`, `exit_code == 0`,
+  `max_net_loc` budgets) without separate runtime-red `contract` steps.
+- **Clone, dead-tail & budget discipline**: Run `code_map_query(operation="duplicates")`
+  and `code_map_query(operation="dead_tails")` before submitting `build` or
+  passing `review` / `integration_review` (workspace-wide on `integration_review`).
+  Builders MUST NEVER self-approve `BUDGET_OVERRIDE`; escalate via
+  `acdd_blackboard` (`topic: decisions`) when clean shared logic exceeds
+  `max_net_loc`. Use `acdd extend-scope` autonomously within admitted roots when
+  implementation or verification requires an adjacent file.
+- **Builder continuity & linear integration**: Reuse the builder session when
+  routing `review` defects back to `build`. Land completed task branches into
+  the run branch strictly via linear `rebase-ff` before `run_tests`.
+
 For multi-owner work or any public-interface, security, persistence,
 concurrency, migration, or compatibility change, read the admitted ACDD task,
-its current `workflow_guidance`, the owner's runbook, and the relevant ADRs
-before the first production edit. Record the risk preflight, unresolved authority
-questions, production callers/backends, failure semantics, exact gates, and
-evidence artifacts in the task Contract. Load the optional `acdd` navigation
-skill only when explicitly requested.
-Author executable focused tests alongside production implementation (TDD / Developer testing);
-never defer testing to an unverified post-review phase. The implementation and its
-tests form a single coherent deliverable.
+its `ClaimResp.guidance`, the owner's runbook, and the relevant ADRs before the
+first production edit. Record the risk preflight, unresolved authority questions,
+production callers/backends, failure semantics, exact gates, and evidence
+artifacts in the task slice or blackboard.
 
-Start from the approved architecture and current task scope. Use Luna 6 xhigh for coding
-and test-authoring agents; use SOL 6 high for independent review agents. The
-direct `builder` implements the complete feature slice along with focused tests;
-direct read-only `reviewer` sessions inspect the stable diff once the slice is ready.
 Avoid micro-cycles: deliver comprehensive slices with coherent review evidence.
 Use [delivery readiness](docs/architecture/delivery-readiness.md),
 [type boundaries](docs/architecture/type-boundaries.md),

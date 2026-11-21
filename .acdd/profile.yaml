@@ -37,23 +37,58 @@ roles:
     mode: subagent
     reuse_on_reject: true
     models:
-      - 'sol-6.1:xhigh'
-    guidance: "Lead architectural synthesis, ground decisions in repository invariants and extension seams, record the decision on acdd_blackboard, and define per-task slices before task execution."
-  contract_author:
-    mode: subagent
-    reuse_on_reject: true
-    models:
-      - 'sol-6.1:high'
-    guidance: "Spawn a dedicated contract author subagent to define the sensitive failing seam test and contract bounds."
+      - gemini-4-neon-xhigh
+      - gemini-4-hydrogen-xhigh
+    guidance: "Synthesize minimal grounded architecture using ACDD MCP navigation, ADR indexes, and canonical owners before proposing changes."
   builder:
     mode: subagent
     reuse_on_reject: true
     models:
-      - 'gpt6-luna:xhigh'
-    guidance: "Spawn a fresh builder subagent to implement the approved contract inside the declared allowed_write_scope and verify tests."
+      - gemini-4-hydrogen-high
+    guidance: "Implement the accepted slice minimally within `admitted_scope` along with focused seam tests; never self-approve `max_net_loc` overrides (`BUDGET_OVERRIDE` requires architect/coordinator/operator)."
   independent_reviewer:
     mode: subagent
     reuse_on_reject: false
     models:
-      - 'sol-6.1:xhigh'
-    guidance: "Use a reviewer worker that is independent from the task builder. Submit review proof across contours, and upon pass claim and submit deliver in the same session."
+      - gemini-4-neon-xhigh
+      - gemini-4-neon-high
+    guidance: "Audit all contours independently with `code_map_impact` and `code_map_query` (`duplicates` & `dead_tails`; workspace-wide on `integration_review`). Reject new clones, `phantom_tested`, `dead_tails`, or `dangling_calls` with structured findings."
+  coordinator:
+    mode: inline
+    reuse_on_reject: true
+    guidance: "Execute inline as the main coordinator agent: orchestrate self-claiming workers with thin prompts, reconcile docs via `agent-instructions`, and synthesize milestone telemetry into gitignored `docs/memories/<spec.name>.md` before submitting `handoff`."
+
+guidance:
+  repo.python:
+    description: "CONTEXTUNITY TYPING, BOUNDARIES & DELIVERY READINESS"
+    criteria:
+      - "Use `contextunity.core.types` / `contextunity.core.sdk.types`, `contextunity.core.narrowing`, and `contextunity.core.sdk.payload`; keep zero `Any` across module/SDK seams and harden Pydantic boundary models (`frozen=True`, `extra=\"forbid\"`, `Literal`, bounded `Field`) per `docs/architecture/type-boundaries.md` and `docs/architecture/code-quality.md`."
+      - "Satisfy `docs/architecture/delivery-readiness.md`: wire a real production caller, resolve configuration fail-closed, enforce security/tenant boundaries, and cover success, gate-off, reject, and missing-evidence paths — no orphan schemas, dead config keys, or test-only production exports."
+      - "Keep `extensions/commerce` decoupled from `contextunity.router.*`, maintain clean-slate `0001_initial` for Commerce catalogue models (no legacy migration chains), and bootstrap task worktrees with `uv sync --frozen --all-packages` (never symlink parent `.venv`)."
+  repo.tests:
+    description: "CONTEXTUNITY SEAM PROOFS & VERIFICATION BUDGETS"
+    criteria:
+      - "Follow `TESTS.md` owner lanes, markers (`not integration and not integration_live and not slow`), and fast in-process/unit isolation (`< 1s` focused checks) without multi-adapter mock bloat."
+      - "Run owner `ruff check`, `basedpyright --project pyrightconfig.json --warnings`, and `tests/test_architecture_conformance.py` / `tests/contracts/test_architecture_*.py` whenever crossing package, service, or typing boundaries."
+  repo.memory_synthesis:
+    description: "PRE-HANDOFF TELEMETRY, DOCS & LLM CONTEXT SYNTHESIS"
+    criteria:
+      - "Before submitting `handoff`, reconcile changed docs against live source/tests, run `./scripts/collect-llm-context.sh`, and analyze the milestone run via `acdd show <run>`, `.acdd/state.sqlite` read-only data (`runs`, `gate_nodes`, `gate_claims`, `gate_traces`, `gate_artifacts`, `blackboard`), and `git log --stat <target_base_commit>..HEAD`."
+      - "Write the structured retrospective to gitignored `docs/memories/<spec.name>.md` covering: (1) telemetry table, (2) what went well, (3) friction/bottlenecks, (4) code quality assessment (types, SSOT, clones/dead_tails, test quality), and (5) concrete rule/profile update recommendations."
+
+gates_patch:
+  - id: blueprint_synthesis.synthesize
+    guidance: [milestone.synthesis, core.execution, code.principles, code.tools, repo.python, hitl.pro]
+  - id: blueprint_synthesis.review
+    guidance: [milestone.blueprint_review, core.review, code.principles, code.tools, repo.python, hitl.pro]
+  - id: tasks.build
+    guidance: [task.code, core.execution, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+  - id: tasks.review
+    guidance: [task.review, core.review, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+  - id: tasks.rearchitect
+    guidance: [task.rearchitect, core.execution, code.principles, code.tools, repo.python, hitl.pro]
+  - id: integration_review
+    guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+  - id: handoff
+    role: coordinator
+    guidance: [milestone.handoff, repo.memory_synthesis, core.execution, hitl.pro]

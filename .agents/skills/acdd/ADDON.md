@@ -42,8 +42,10 @@ canonical ContextUnity repository authority and does not duplicate it.
 - **Test Routing & ACDD Gates**:
   - Use `code_map_tests(selector="...", direction="inbound")` to locate
     specific unit or integration tests covering a changed symbol or module.
-  - Follow the 5 task gates (`contract`, `contract_review`, `build`, `review`, `deliver`)
-    and 6 run stages (`blueprint_synthesis.synthesize`, `blueprint_synthesis.review`, `tasks`, `verify`, `integration_review`, `handoff`).
+  - Follow the ACDD 0.7.0 task gates (`build`, `review`, `deliver`, plus
+    `rearchitect` on architectural drift) and run stages (`blueprint_synthesis.synthesize`,
+    `blueprint_synthesis.review`, `tasks`, `run_tests`, `polish`,
+    `integration_review`, `handoff`).
   - Route tests through [`TESTS.md`](../../../TESTS.md).
 - **Brain SQLite Boundary**:
   - ACDD uses its own independent code-graph index and state database (`.acdd/state.sqlite`). It must never directly

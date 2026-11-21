@@ -74,26 +74,26 @@ Traverse proposals and milestones stay in the Traverse repository.
 
 ## Gates
 
-ACDD 0.6.1 defines 5 task gates and 6 run stages governed by `.acdd/profile.yaml`.
-Claim returns `workflow_guidance` for the current gate. Follow that guidance.
+ACDD 0.7.0 defines task and run stages governed by `.acdd/profile.yaml` (inheriting `code`).
+`acdd_claim` / `acdd claim` returns `ClaimResp.contract` and `ClaimResp.guidance` for the claimed gate. Follow that guidance.
 
 | Task Gate | Role | Proof |
 | --- | --- | --- |
-| `contract` | `contract_author` | `proof: contract` with `expected_failure: { exit_codes: [1, 2] }` |
-| `contract_review` | `independent_reviewer` | `proof: review` over `paths`, `claims` |
-| `build` | `builder` | `proof: command` executing `build_check` |
-| `review` | `independent_reviewer` | `proof: review` over `paths`, `claims`, `concurrency`, `project_isolation`, `administration` |
-| `deliver` | `independent_reviewer` | delivery commit/snapshot and durable task receipt (`save.immutable: true`) |
+| `build` | `builder` | `proof: command` executing `build_check` with compiling, passing seam tests (`code.seam`, `exit_code == 0`) |
+| `review` | `independent_reviewer` | `proof: review` over `paths`, `claims`, `architecture`, `concurrency`, `project_isolation`, `administration` (`fail: build`, `fail_drift: rearchitect`) |
+| `deliver` | `independent_reviewer` | delivery commit/snapshot and durable task receipt (`save.immutable: true`, `save.post: commit`) |
+| `rearchitect` | `architect` | architectural recovery after `architectural_drift` (`fail_drift`), recording decision on `acdd_blackboard` before routing to `build` |
 
 Run stages encompass:
 1. `blueprint_synthesis.synthesize` (role: `architect`, `proof: blueprint`)
 2. `blueprint_synthesis.review` (role: `independent_reviewer`, `proof: review`)
-3. `tasks` (the 5 task gates above)
-4. `verify` (executes `verify_all`: `python3 scripts/test_gate.py pre-push`)
-5. `integration_review` (role: `independent_reviewer`, `proof: review`)
-6. `handoff` (role: `independent_reviewer`, archives spec to `docs/milestones/archive/` with `closure:`)
+3. `tasks` (the task gates above)
+4. `run_tests` (executes `verify_all`: `python3 scripts/test_gate.py pre-push`; routes to `polish` on failure)
+5. `polish` (role: `builder`, scoped remediation when `run_tests` or `integration_review` fails)
+6. `integration_review` (role: `independent_reviewer`, `proof: review` across integrated tree)
+7. `handoff` (role: `coordinator`, archives spec to `docs/milestones/archive/` with `save.post: commit` and writes `docs/memories/<spec.name>.md`)
 
-Review and deliver use a worker id distinct from the accepted builder.
+Review and deliver use a worker id distinct from the accepted builder (`independent_from: [build]`).
 With `save.post: commit`, deliver creates the task commit. Do not create a second commit for the same receipt.
 Copyable commands live in [the ACDD runbook](runbooks/acdd.md).
 

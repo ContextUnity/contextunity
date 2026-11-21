@@ -5,9 +5,9 @@ doc_type: guide
 
 # ACDD local execution
 
-Run these commands from the ContextUnity checkout that owns `.acdd/state.sqlite`.
-ACDD 0.6.1 defines 5 task gates (`contract`, `contract_review`, `build`, `review`, `deliver`)
-and 6 run stages (`blueprint_synthesis.synthesize`, `blueprint_synthesis.review`, `tasks`, `verify`, `integration_review`, `handoff`).
+Run these commands from the ContextUnity checkout or worktree that owns `.acdd/state.sqlite`.
+ACDD 0.7.0 (`.acdd/profile.yaml` inheriting `code`) defines task gates (`build`, `review`, `deliver`, plus `rearchitect` on drift)
+and run stages (`blueprint_synthesis.synthesize`, `blueprint_synthesis.review`, `tasks`, `run_tests`, `polish`, `integration_review`, `handoff`).
 Plan taxonomy and proof rules are in [docs/AGENTS.md](../AGENTS.md).
 
 ## Validation and inspection
@@ -19,84 +19,90 @@ acdd validate
 acdd status
 ```
 
-Inspect the active run graph and nodes:
+Inspect the active run graph and a specific node:
 
 ```sh
-acdd show <run-id-or-spec>
+acdd show <node-cursor>
 ```
 
 ## Run lifecycle and stages
 
-### 1. Blueprint synthesis (`blueprint_synthesis`)
-
-The architect synthesizes the architectural blueprint, grounding decisions in repository invariants and extension seams, records the decision on blackboard, and defines per-task slices:
+Start an isolated milestone run:
 
 ```sh
-acdd claim blueprint_synthesis.synthesize --worker <architect-id>
-acdd submit blueprint_synthesis.synthesize --action pass --evidence '<blueprint-evidence-json>'
+acdd start --spec <spec-id>
+```
+
+### 1. Blueprint synthesis (`blueprint_synthesis`)
+
+The architect synthesizes the architectural blueprint, grounds decisions in repository invariants and canonical owners, records the decision on blackboard, and defines per-task slices (`proof.tasks[<task_ref>]`):
+
+```sh
+acdd claim blueprint_synthesis.synthesize --worker <architect-id> --worktree <worktree-path>
+acdd blackboard --action post --topic decisions --message "<decision-summary>"
+acdd submit blueprint_synthesis.synthesize --action pass --worker <architect-id> --evidence '<blueprint-evidence-json>'
 ```
 
 An independent reviewer reviews and accepts the blueprint:
 
 ```sh
-acdd claim blueprint_synthesis.review --worker <reviewer-id>
-acdd submit blueprint_synthesis.review --action pass --evidence '<review-evidence-json>'
+acdd claim blueprint_synthesis.review --worker <reviewer-id> --worktree <worktree-path>
+acdd submit blueprint_synthesis.review --action pass --worker <reviewer-id> --evidence '<review-evidence-json>'
 ```
 
 ### 2. Task gates
 
-Each task advances through 5 discrete gates:
+Workers self-claim their assigned gate inside a dedicated task worktree (`git worktree add .worktrees/<run>-<task_ref> -b task/<task_ref>` and `uv sync --frozen --all-packages`):
 
-1. **`contract`** (role: `contract_author`): Author the failing seam test (runtime-red proof). For code tasks, verify fails with expected exit code (e.g. exit 1 or 2 with Python pytest):
+1. **`build`** (role: `builder`): Implement the task slice inside admitted scope, author compiling passing seam tests (`code.seam`, `exit_code == 0`), run clone/dead-tail hygiene (`acdd query run duplicates|dead_tails`), verify, and submit:
    ```sh
-   acdd claim task:<task-ref>:contract --worker <author-id>
-   acdd verify task:<task-ref>:contract --test <nodeid-or-path>
-   acdd submit task:<task-ref>:contract --action pass
+   acdd claim <task_ref>.build --worker <builder-id> --worktree <task-worktree>
+   acdd verify <task_ref>.build --worker <builder-id> --test <nodeid-or-path>
+   acdd submit <task_ref>.build --action pass --worker <builder-id>
+   ```
+   Extend scope autonomously within admitted roots when needed:
+   ```sh
+   acdd extend-scope <task_ref>.build --path <relpath-or-glob> --reason "<justification>"
    ```
 
-2. **`contract_review`** (role: `independent_reviewer`): Review contract bounds and proof:
+2. **`review`** (role: `independent_reviewer`): Audit implementation across all declared contours (`paths`, `claims`, `architecture`, `concurrency`, `project_isolation`, `administration`) and check clone/dead-tail hygiene:
    ```sh
-   acdd claim task:<task-ref>:contract_review --worker <reviewer-id>
-   acdd submit task:<task-ref>:contract_review --action pass --evidence '<review-evidence-json>'
+   acdd claim <task_ref>.review --worker <reviewer-id> --worktree <task-worktree>
+   acdd submit <task_ref>.review --action pass --worker <reviewer-id> --evidence '<review-evidence-json>'
+   ```
+   On defect or architectural drift, post blackboard findings and reject with `--findings`:
+   ```sh
+   acdd submit <task_ref>.review --action reject --worker <reviewer-id> --findings '<findings-json>'
    ```
 
-3. **`build`** (role: `builder`): Implement the change inside the admitted scope and verify green proof:
+3. **`deliver`** (role: `independent_reviewer`): Create delivery commit and durable task receipt (same independent reviewer session):
    ```sh
-   acdd claim task:<task-ref>:build --worker <builder-id>
-   acdd verify task:<task-ref>:build --test <nodeid-or-path>
-   acdd submit task:<task-ref>:build --action pass
+   acdd claim <task_ref>.deliver --worker <reviewer-id> --worktree <task-worktree>
+   acdd submit <task_ref>.deliver --action pass --worker <reviewer-id>
    ```
 
-4. **`review`** (role: `independent_reviewer`): Verify implementation across required contours (`paths`, `claims`, `concurrency`, `project_isolation`, `administration`):
-   ```sh
-   acdd claim task:<task-ref>:review --worker <reviewer-id>
-   acdd submit task:<task-ref>:review --action pass --evidence '<review-evidence-json>'
-   ```
-
-5. **`deliver`** (role: `independent_reviewer`): Create delivery snapshot/commit and durable task receipt:
-   ```sh
-   acdd claim task:<task-ref>:deliver --worker <reviewer-id>
-   acdd submit task:<task-ref>:deliver --action pass
-   ```
+Integrate each delivered task branch onto the run branch strictly via linear `rebase-ff`, then remove the temporary task worktree and branch.
 
 ### 3. Run verification, integration review, and handoff
 
-After all tasks complete:
+After all non-cancelled tasks are delivered and integrated into the run worktree:
 
-1. **`verify`**: Run full workspace quality gate:
+1. **`run_tests`**: Claim and execute full workspace verification (`verify_all`: `python3 scripts/test_gate.py pre-push`):
    ```sh
-   acdd verify verify
-   acdd submit verify --action pass
+   acdd claim run_tests --worker <verifier-id> --worktree <run-worktree>
+   acdd verify run_tests --worker <verifier-id>
+   acdd submit run_tests --action pass --worker <verifier-id>
+   ```
+   *(If candidate drift occurs on an immutable gate, reopen via `acdd reopen <node>`, re-verify, and re-submit with the same `--worker`.)*
+
+2. **`integration_review`**: Independent review of integrated changes against `target_base`, workspace-wide clone/dead-tail hygiene, and test runtime budgets:
+   ```sh
+   acdd claim integration_review --worker <reviewer-id> --worktree <run-worktree>
+   acdd submit integration_review --action pass --worker <reviewer-id> --evidence '<review-evidence-json>'
    ```
 
-2. **`integration_review`**: Independent review of integrated changes:
+3. **`handoff`** (role: `coordinator`): Reconcile docs, run `./scripts/collect-llm-context.sh`, write `docs/memories/<spec.name>.md`, archive completed spec into `docs/milestones/archive/`, and prune operational run state into `run_tombstones`:
    ```sh
-   acdd claim integration_review --worker <reviewer-id>
-   acdd submit integration_review --action pass --evidence '<review-evidence-json>'
-   ```
-
-3. **`handoff`**: Archive completed spec into `docs/milestones/archive/` and prune operational run state into `run_tombstones`:
-   ```sh
-   acdd claim handoff --worker <reviewer-id>
-   acdd submit handoff --action pass
+   acdd claim handoff --worker <coordinator-id> --worktree <run-worktree>
+   acdd submit handoff --action pass --worker <coordinator-id>
    ```
