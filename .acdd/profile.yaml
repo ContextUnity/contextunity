@@ -89,6 +89,52 @@ gates_patch:
     guidance: [task.rearchitect, core.execution, code.principles, code.tools, repo.python, hitl.pro]
   - id: integration_review
     guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+  - id: run_tests
+    checks:
+      - check: code.lint
+        with:
+          target: "extensions/commerce/docs"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
+          target: "extensions/commerce/tests"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
+          target: "extensions/commerce/src/contextunity/commerce/core"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
+          target: "extensions/commerce/src/contextunity/commerce/sdk"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
+          target: "extensions/commerce/src/contextunity/commerce/catalogue"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
+          target: "extensions/commerce/src/contextunity/commerce/channels"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
+          target: "extensions/commerce/src/contextunity/commerce/connectors"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
+          target: "extensions/commerce/src/contextunity/commerce/ingestion"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
+          target: "extensions/commerce/src/contextunity/commerce/tasks"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
+          target: "extensions/commerce/src/contextunity/commerce/pim/views"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
+          target: "extensions/commerce/src/contextunity/commerce/pim/templates"
+          categories: [arch, syntax, docs]
   - id: polish
     scope:
       - ".acdd/profile.yaml"
