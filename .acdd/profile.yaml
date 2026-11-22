@@ -89,6 +89,16 @@ gates_patch:
     guidance: [task.rearchitect, core.execution, code.principles, code.tools, repo.python, hitl.pro]
   - id: integration_review
     guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+  - id: polish
+    scope:
+      - ".acdd/profile.yaml"
+      - ".acdd/profiles/**"
+      - "docs/**"
+      - "extensions/commerce/docs/**"
+      - "extensions/commerce/src/contextunity/commerce/tasks/commercial.py"
+      - "extensions/commerce/src/contextunity/commerce/pim/**"
+      - "extensions/commerce/tests/channels/**"
+      - "extensions/commerce/tests/test_brand_deliveries.py"
   - id: handoff
     role: coordinator
     guidance: [milestone.handoff, repo.memory_synthesis, core.execution, hitl.pro]
