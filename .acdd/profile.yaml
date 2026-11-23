@@ -70,6 +70,12 @@ guidance:
     criteria:
       - "Follow `TESTS.md` owner lanes, markers (`not integration and not integration_live and not slow`), and fast in-process/unit isolation (`< 1s` focused checks) without multi-adapter mock bloat."
       - "Run owner `ruff check`, `basedpyright --project pyrightconfig.json --warnings`, and `tests/test_architecture_conformance.py` / `tests/contracts/test_architecture_*.py` whenever crossing package, service, or typing boundaries."
+  repo.commerce_ui:
+    description: "COMMERCE PIM TAILWIND V4, DJANGO-COTTON / SHADCN-DJANGO & PROGRESSIVE UI LINT"
+    criteria:
+      - "Use `Tailwind v4` (`@tailwindcss/browser` vendored) with `@custom-variant dark` and `@theme inline` mapped exclusively to `--cm-*` tokens (`cm-commerce-host.css` / `grid-view-spec`); never introduce `tailwind.config` JS objects, hex theme overrides (`dark:bg-[#...]`), or unpaired `bg-white` surfaces."
+      - "Compose interactive PIM fragments with `django-cotton` + `shadcn-django` primitives (`templates/cotton/`) under `ADR-0004` (`GridViewSpec` macro shell + `HTMX` swaps + bounded `Alpine.data()` islands; zero second JS framework) and English `{% translate %}` source copy."
+      - "Ratchet `extensions/commerce/tests/test_pim_ui_architecture_lint.py` on every PIM UI task: enroll migrated template directories into `ENFORCED_TEMPLATE_PATHS`, codify new lint rules for any recurring defect class before review pass, and purge unreferenced legacy templates/JS/views (`code_map_query` `duplicates` & `dead_tails`)."
   repo.memory_synthesis:
     description: "PRE-HANDOFF TELEMETRY, DOCS & LLM CONTEXT SYNTHESIS"
     criteria:
@@ -78,17 +84,17 @@ guidance:
 
 gates_patch:
   - id: blueprint_synthesis.synthesize
-    guidance: [milestone.synthesis, core.execution, code.principles, code.tools, repo.python, hitl.pro]
+    guidance: [milestone.synthesis, core.execution, code.principles, code.tools, repo.python, repo.commerce_ui, hitl.pro]
   - id: blueprint_synthesis.review
-    guidance: [milestone.blueprint_review, core.review, code.principles, code.tools, repo.python, hitl.pro]
+    guidance: [milestone.blueprint_review, core.review, code.principles, code.tools, repo.python, repo.commerce_ui, hitl.pro]
   - id: tasks.build
-    guidance: [task.code, core.execution, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+    guidance: [task.code, core.execution, code.principles, code.tools, repo.python, repo.tests, repo.commerce_ui, hitl.pro]
   - id: tasks.review
-    guidance: [task.review, core.review, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+    guidance: [task.review, core.review, code.principles, code.tools, repo.python, repo.tests, repo.commerce_ui, hitl.pro]
   - id: tasks.rearchitect
-    guidance: [task.rearchitect, core.execution, code.principles, code.tools, repo.python, hitl.pro]
+    guidance: [task.rearchitect, core.execution, code.principles, code.tools, repo.python, repo.commerce_ui, hitl.pro]
   - id: integration_review
-    guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+    guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, repo.commerce_ui, hitl.pro]
   - id: run_tests
     checks:
       - check: code.lint
@@ -129,6 +135,14 @@ gates_patch:
           categories: [arch, syntax, docs]
       - check: code.lint
         with:
+          target: "extensions/commerce/src/contextunity/commerce/pim/grid"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
+          target: "extensions/commerce/src/contextunity/commerce/pim/templatetags"
+          categories: [arch, syntax, docs]
+      - check: code.lint
+        with:
           target: "extensions/commerce/src/contextunity/commerce/pim/views"
           categories: [arch, syntax, docs]
       - check: code.lint
@@ -140,11 +154,7 @@ gates_patch:
       - ".acdd/profile.yaml"
       - ".acdd/profiles/**"
       - "docs/**"
-      - "extensions/commerce/docs/**"
-      - "extensions/commerce/src/contextunity/commerce/tasks/commercial.py"
-      - "extensions/commerce/src/contextunity/commerce/pim/**"
-      - "extensions/commerce/tests/channels/**"
-      - "extensions/commerce/tests/test_brand_deliveries.py"
+      - "extensions/commerce/**"
   - id: handoff
     role: coordinator
     guidance: [milestone.handoff, repo.memory_synthesis, core.execution, hitl.pro]
