@@ -11,16 +11,18 @@ Worktrees live at `.worktrees/<milestone-prefix>-<slug>` for milestones and `.wo
 
 - Worktree isolation:
   - Every concurrent task MUST be claimed and developed inside its own dedicated worktree:
-    `git worktree add .worktrees/<milestone-prefix>-<task-slug> -b task/<task-slug>`
-  - Pass the explicit worktree path to claim: `acdd claim <node_cursor> --worktree "$PWD/.worktrees/<run_name>-<task_ref>"`.
+    `git worktree add .worktrees/<run_name>-<task_ref> -b task/<task_ref>`
+  - Pass a relative worktree path to claim: `acdd claim <node_cursor> --worker <worker_id> --worktree .worktrees/<run_name>-<task_ref>` (invoke `acdd` on `$PATH` with relative `--root .worktrees/<name>` / `--worktree .worktrees/<name>` instead of repeating `cd /abs/path && /abs/bin/acdd`).
+  - When running `acdd lint` or `acdd verify` concurrently across multiple worktrees, pass an isolated `--db /tmp/acdd-<worktree>.sqlite` consistently across `claim`, `verify`, `lint`, and `submit` to prevent SQLite contention on `.acdd/code-map.sqlite`.
   - Bootstrap dedicated virtual environment inside the worktree (instant via pre-warmed local uv cache, ~1s):
     `cd .worktrees/<run_name>-<task_ref> && uv sync --frozen --all-packages`
   - Never symlink parent `.venv` into task worktree: workspace editable `.pth` files would point to parent worktree source rather than task worktree code. Always run tests and tools via `.venv/bin/pytest` or `uv run`.
   - Never develop concurrent or multiple tasks directly in the primary workspace root.
   - If a task is blocked, its changes remain isolated in its own worktree; do not leave dirty or uncommitted files in the primary workspace root.
 - Task commits:
-  - Depending on `git.commit_mode` (`plumbing | cli | manual`), ACDD either creates the delivery commit on `acdd submit` (`save.post: commit`) or verifies `HEAD^{tree}` against the candidate tree; do not create duplicate commits.
-  - Snapshot immutability: Never modify files during `deliver` stage or after `review`. Any edit triggers `TASK_CANDIDATE_MISMATCH`. If delivery fails or candidate drift occurs, rebind via `acdd reopen` or `acdd rollback` before resubmitting.
+  - With `save.post: commit`, ACDD creates the atomic delivery commit on `acdd submit` and stamps `Acdd-Claim`; do not create duplicate commits.
+  - Snapshot immutability: Never modify files during `deliver` stage or after `review` (`save.immutable: true`). Any edit triggers `TASK_CANDIDATE_MISMATCH`. If delivery fails or candidate drift occurs, rebind via `acdd reopen`, renew verification (`acdd verify`), and obtain independent review before resubmitting.
+  - Linear history integration: Land delivered task branches into the run branch strictly via linear `rebase-ff` (`git rebase <run-branch>` in the task worktree followed by `git merge --ff-only <task-branch>` in the run worktree) — never create non-FF `Merge branch 'task/...'` commits or ad-hoc manual commits on the run branch outside `deliver` / `polish` / `handoff`.
 - Milestone landing: In the primary worktree, fast-forward the milestone branch (`git merge --ff-only <milestone-branch>`). Only after the fast-forward succeeds, remove the milestone worktree (`git worktree remove .worktrees/<milestone-prefix>-<slug>`) and delete the milestone branch (`git branch -d <milestone-branch>`).
 
 ### Operations requiring explicit user approval
@@ -59,7 +61,7 @@ Traverse keeps its own plans and milestones in that repository (`projects/traver
 Agents MUST use ContextUnity ACDD MCP (`contextunity-acdd` MCP server tools or flat `acdd` CLI) for all code discovery, symbol resolution, architecture navigation, and gate lifecycle management:
 - Symbol lookup and structural impact: `code_map_*` (`code_map_search`, `code_map_inspect`, `code_map_impact`, `code_map_query`).
 - AST code patterns: `ast_grep_search` (or `ast-grep`).
-- Run and gate lifecycle: `acdd_*` MCP tools (`acdd_state`, `acdd_claim`, `acdd_verify`, `acdd_submit`, `acdd_blackboard`) or flat `acdd` CLI (`start`, `claim`, `verify`, `submit`, `next`, `status`, `show`, `integrate`, `blackboard`).
+- Run and gate lifecycle: `acdd_*` MCP tools (`acdd_state`, `acdd_claim`, `acdd_verify`, `acdd_submit`, `acdd_blackboard`) or flat `acdd` CLI (`start`, `claim`, `verify`, `submit`, `next`, `status`, `show`, `context`, `blackboard`).
 - Source reads and execution: `acdd_read` and `lean-ctx` (`ctx_read`, `ctx_shell`).
 - Ad-hoc grep/glob scripts for code discovery are prohibited when ACDD MCP is active.
 
@@ -88,33 +90,12 @@ For an explicit `/acdd` request, require successful runtime admission before
 dispatching work. On activation or admission failure, stop and report the error;
 do not substitute ordinary agents or direct edits without explicit user approval.
 
-Follow the active `GateProfile` (`.acdd/profile.yaml`, inheriting `code` for
-`blueprint_synthesis.synthesize -> blueprint_synthesis.review -> build -> review
--> deliver` with `rearchitect` drift recovery, then `run_tests ->
-integration_review -> handoff` and `polish` on terminal failure). Roles and
-models come from `.acdd/profile.yaml`.
+Follow the active `GateProfile` (`.acdd/profile.yaml` for platform specs, `.acdd/profiles/commerce.yaml` automatically via `specs.commerce_milestones.profile: commerce` for `EC-*` specs, `.acdd/profiles/hotfix.yaml` via `--profile hotfix` for localized bugfixes, and embedded `spec_planning` for plans; inheriting `code` for `blueprint_synthesis.synthesize -> blueprint_synthesis.review -> build -> review -> deliver` with `rearchitect` drift recovery, then `run_tests -> integration_review -> handoff` and `polish` on terminal failure). Roles and models come from the active profile.
 
-- **Worker self-claim & thin coordinator prompt**: The coordinator session MUST
-  NOT call `acdd_claim` / `acdd claim` on a subagent's behalf or pre-author
-  review payloads; launch workers with `(run, node_cursor, worker, worktree)`
-  and instruct them to claim their own gate first, read `docs.instructions`,
-  `ClaimResp.contract`, `ClaimResp.guidance`, `pre_task_slice`, and `blackboard`,
-  and execute edits, `acdd_verify`, and `acdd_submit` inside `ClaimResp.worktree`.
-- **Blueprint & build seam proof**: Complete `blueprint_synthesis` (recording
-  the architectural decision on `acdd_blackboard` and populating `proof.tasks`)
-  before claiming tasks. Author compiling, passing focused seam tests alongside
-  production code directly in `build` (`code.seam`, `exit_code == 0`,
-  `max_net_loc` budgets) without separate runtime-red `contract` steps.
-- **Clone, dead-tail & budget discipline**: Run `code_map_query(operation="duplicates")`
-  and `code_map_query(operation="dead_tails")` before submitting `build` or
-  passing `review` / `integration_review` (workspace-wide on `integration_review`).
-  Builders MUST NEVER self-approve `BUDGET_OVERRIDE`; escalate via
-  `acdd_blackboard` (`topic: decisions`) when clean shared logic exceeds
-  `max_net_loc`. Use `acdd extend-scope` autonomously within admitted roots when
-  implementation or verification requires an adjacent file.
-- **Builder continuity & linear integration**: Reuse the builder session when
-  routing `review` defects back to `build`. Land completed task branches into
-  the run branch strictly via linear `rebase-ff` before `run_tests`.
+- **Worker self-claim, CLI fallback & thin coordinator prompt**: The coordinator session MUST NOT call `acdd_claim` / `acdd claim` on a subagent's behalf or pre-author code recipes / `review_evidence` JSON payloads; launch workers with only `(run, node_cursor, worker_id, worktree)` and instruct them to: (1) claim their own gate first, (2) read `docs.instructions`, `ClaimResp.contract`, `ClaimResp.guidance`, `pre_task_slice`, `unresolved_findings`, and `blackboard`, (3) navigate strictly via ACDD MCP (`code_map_*`, `ast_grep_search`, `acdd_read`, `search_docs`/`get_doc`) or—when MCP is unavailable in that harness (e.g. `swarm` workers)—`acdd` CLI equivalents (`acdd read`, `acdd query ...`, `acdd ast grep`, `acdd docs ...`, `acdd lint`), never falling back to `read_file`/`cat`/`sed`/`rg` on indexed code/docs, and (4) execute edits, `acdd verify`, and `acdd submit` inside `ClaimResp.worktree` using relative `--root`/`--worktree` flags. After session compaction, reload gate authority read-only via `acdd context`.
+- **Blueprint & build seam proof**: Complete `blueprint_synthesis` (recording the architectural decision on `acdd_blackboard` and populating `proof.tasks`) before claiming tasks. Author compiling, passing focused seam tests alongside production code directly in `build` (`code.seam`, `exit_code == 0`, `max_net_loc` budgets) without separate runtime-red `contract` steps.
+- **Clone, dead-tail & budget discipline**: Run `code_map_lint` (`acdd lint`) and `code_map_query(operation="duplicates")` / `code_map_query(operation="dead_tails")` before submitting `build` or passing `review` / `integration_review` (workspace-wide on `integration_review`). Builders MUST NEVER self-approve `BUDGET_OVERRIDE`; escalate via `acdd_blackboard` (`topic: decisions`) when clean shared logic exceeds `max_net_loc`. Use `acdd extend-scope` autonomously within admitted roots when implementation or verification requires an adjacent file.
+- **Review rejections, builder continuity & pre-handoff docs scan**: Before rejecting a review, post structured `findings` to `acdd_blackboard` and reference that message ID in `rejection_findings.blackboard_message_id` (`kind: "defect"` for `fail: build`, or `"architectural_drift"` for `fail_drift: rearchitect`). Reuse the builder session when routing `review` defects back to `build`. Before submitting `handoff`, reconcile affected docs via `agent-instructions`, run `./scripts/collect-llm-context.sh`, and write the retrospective to gitignored `docs/memories/<spec.name>.md`.
 
 For multi-owner work or any public-interface, security, persistence,
 concurrency, migration, or compatibility change, read the admitted ACDD task,
@@ -157,12 +138,7 @@ When a commit is explicitly authorized, load the shared `commit-workflow` skill.
 closing review findings, then load
 `.agents/skills/close-review-findings/ADDON.md`. Load `agent-instructions`
 before changing agent guidance.
-For an independently authored contract-seam test, load global
-`test-contract-seam`, then
-[`.agents/skills/test-contract-seam/ADDON.md`](.agents/skills/test-contract-seam/ADDON.md).
-For a typed test-suite split, replacement, deduplication, or removal, load
-global `test-suite-refactor`, then
-[`.agents/skills/test-suite-refactor/ADDON.md`](.agents/skills/test-suite-refactor/ADDON.md).
+For authoring, refactoring, or deduplicating tests, load global `test-suite-rules` and [`TESTS.md`](TESTS.md).
 Repository-specific additions belong in `.agents/skills/<skill>/ADDON.md`; they
 must extend, not shadow, the global base skill.
 Run `./scripts/collect-llm-context.sh` after code/docs stabilize and before final

@@ -13,9 +13,7 @@ Use this skill when editing files in `packages/core` or modifying global config/
    - Before a Core source, test, SDK, config, or proto edit, inspect current
      contracts, callers, tests, relevant ADRs, and live source.
    - If these sources disagree, resolve the ownership and behavior against
-     live source before changing the Core contract. Load
-     [`working-memory`](../working-memory/SKILL.md) if a prior Core decision,
-     incident, or migration constraint may change this contract.
+     live source and accepted ADRs before changing the Core contract.
 
 1. **Contract boundaries (mandatory)**:
    - Read [type boundaries](../../../docs/architecture/type-boundaries.md) for every type, payload, parser, config, or SDK-client change.

@@ -1,0 +1,49 @@
+version: 2
+inherit: .acdd/profile.yaml
+
+guidance:
+  repo.commerce_domain:
+    description: "COMMERCE DOMAIN READ MODELS, SCHEMA AUTHORITY & WORKER INVARIANTS"
+    criteria:
+      - "Keep `extensions/commerce` strictly decoupled from `contextunity.router.*`, preserve clean-slate `0001_initial` schema authority for Commerce catalogue models (no legacy migration chains), and honor `ADR-0010`, `ADR-0015`, `ADR-0016`, `ADR-0020`, and `ADR-0021`."
+      - "Under `ADR-0021`, place canonical taxonomy, `media_mode`-aware media resolution, product/facet projections, and supplier inventory/pricing read aggregations in `catalogue/` and `harvester/` domain read models consumed by SDK read paths and delivery adapters (`pim/`, `mcp/`, `search/`, `api/`); enforce O(1) SQL query budgets with zero deferred-field N+1 queries or unbounded Python cursor scans."
+      - "Verify that any new periodic task in `extensions/commerce/src/contextunity/commerce/tasks/` registers a matching `@db_periodic_task` schedule and idempotent guards (`only_if_changed=True` where applicable)."
+  repo.commerce_ui:
+    description: "COMMERCE PIM PRE-COMPILED TAILWIND V4, DJANGO-COTTON / SHADCN-DJANGO & UI LINT"
+    criteria:
+      - "Use pre-compiled Tailwind v4 CSS (`pim/static/pim/css/vendor/pim-tailwind.css`, rebuilt via `extensions/commerce/scripts/build_pim_tailwind_css.py`) with `@custom-variant dark` and `@theme inline` mapped exclusively to `--cm-*` tokens (`cm-commerce-host.css` / `grid-view-spec`). Keep all build-generated CSS/JS bundles under `static/.../vendor/` (excluded in `acdd.yaml`) and never reintroduce runtime `@tailwindcss/browser` JIT recompilation, `tailwind.config` JS objects, hex theme overrides (`dark:bg-[#...]`), or unpaired `bg-white` surfaces."
+      - "Compose interactive PIM fragments with `django-cotton` (`COTTON_SNAKE_CASED_NAMES=True` -> snake_case filenames under `templates/cotton/`) + `shadcn-django` primitives under `ADR-0004` (`GridViewSpec` macro shell + `HTMX` swaps + bounded `Alpine.data()` islands; zero second JS framework) and English `{% translate %}` source copy."
+      - "Maintain `extensions/commerce/tests/test_pim_ui_architecture_lint.py` (`ENFORCED_TEMPLATE_PATHS`, `CEILING_ORPHAN_TEMPLATES = 0`), keep Playwright selectors language-agnostic via `data-*` attributes, and purge unreferenced legacy templates/JS/views (`code_map_query` `duplicates` & `dead_tails`)."
+
+gates_patch:
+  - id: blueprint_synthesis.synthesize
+    guidance: [milestone.synthesis, core.execution, code.principles, code.tools, repo.python, repo.commerce_domain, repo.commerce_ui, hitl.pro]
+  - id: blueprint_synthesis.review
+    guidance: [milestone.blueprint_review, core.review, code.principles, code.tools, repo.python, repo.commerce_domain, repo.commerce_ui, hitl.pro]
+  - id: tasks.build
+    guidance: [task.code, core.execution, code.principles, code.tools, repo.python, repo.tests, repo.commerce_domain, repo.commerce_ui, hitl.pro]
+  - id: tasks.review
+    guidance: [task.review, core.review, code.principles, code.tools, repo.python, repo.tests, repo.commerce_domain, repo.commerce_ui, hitl.pro]
+  - id: tasks.rearchitect
+    guidance: [task.rearchitect, core.execution, code.principles, code.tools, repo.python, repo.commerce_domain, repo.commerce_ui, hitl.pro]
+  - id: run_tests
+    checks:
+      - check: code.lint
+        with:
+          target: "extensions/commerce"
+          categories:
+            - arch
+            - syntax
+            - docs
+            - cycles
+            - duplicates
+            - dead_tails
+  - id: integration_review
+    guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, repo.commerce_domain, repo.commerce_ui, hitl.pro]
+  - id: polish
+    scope:
+      - ".acdd/profile.yaml"
+      - ".acdd/profiles/**"
+      - "docs/**"
+      - "extensions/commerce/**"
+      - "AGENTS.md"

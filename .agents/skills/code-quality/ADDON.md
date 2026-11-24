@@ -32,5 +32,5 @@ ContextUnity authority and does not duplicate it.
 2. Run Ruff, BasedPyright, and architecture conformance for affected scope.
 3. Escalate to compositional, PATH T, live PostgreSQL, or release proof for
    storage, migration, RLS, transaction, config, process, or service topology.
-4. Load `test-contract-seam` for independently authored contract seams and
-   `test-suite-refactor` for test split/replacement/deduplication/removal.
+4. Load global `test-suite-rules` (with [`TESTS.md`](../../../TESTS.md)) for
+   authoring, refactoring, deduplicating, or removing tests.

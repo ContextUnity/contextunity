@@ -4,6 +4,11 @@ tags:
   - default
   - docs
 
+protected_paths:
+  - "pyproject.toml"
+  - "uv.lock"
+  - ".acdd/profile.yaml"
+
 commands:
   test:
     command: "UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest {test_filter} -q -rA --tb=line --strict-markers"
@@ -59,102 +64,62 @@ roles:
     guidance: "Execute inline as the main coordinator agent: orchestrate self-claiming workers with thin prompts, reconcile docs via `agent-instructions`, and synthesize milestone telemetry into gitignored `docs/memories/<spec.name>.md` before submitting `handoff`."
 
 guidance:
+  code.tools:
+    description: "ACDD NAVIGATION & HYGIENE PROTOCOL"
+    criteria:
+      - "Mandatory ACDD navigation: use MCP (`code_map_*`, `ast_grep_search`, `acdd_read`, `search_docs`, `get_doc`) whenever available; if MCP is unavailable in your harness (e.g. `swarm` workers), you MUST use `acdd` CLI equivalents (`acdd read`, `acdd query search|inspect|impact|tests|overview`, `acdd ast grep`, `acdd docs search|get`, refreshing worktree index via `acdd build`/`acdd delta`)."
+      - "NEVER bypass ACDD with `read_file`, `cat`, `head`, `tail`, `sed`, or bare `grep`/`rg` on indexed code/docs; reserve `rg -n` strictly for unadmitted/gitignored paths or exact literals when indexed text search is insufficient."
+      - "Before deleting or changing public symbols, run `code_map_impact`/`tests`/`prove_removal` (CLI: `acdd query impact|tests|remove`); before submitting any `build`, `polish`, or `review`, run `code_map_lint` (`acdd lint`) and `code_map_query` (`duplicates`, `dead_tails`)."
+      - "When running `acdd lint` or `acdd verify` concurrently across multiple worktrees, pass relative `--root .worktrees/<name>` and an isolated `--db /tmp/acdd-<worktree>.sqlite` consistently across `claim`, `verify`, `lint`, and `submit`."
   repo.python:
     description: "CONTEXTUNITY TYPING, BOUNDARIES & DELIVERY READINESS"
     criteria:
       - "Use `contextunity.core.types` / `contextunity.core.sdk.types`, `contextunity.core.narrowing`, and `contextunity.core.sdk.payload`; keep zero `Any` across module/SDK seams and harden Pydantic boundary models (`frozen=True`, `extra=\"forbid\"`, `Literal`, bounded `Field`) per `docs/architecture/type-boundaries.md` and `docs/architecture/code-quality.md`."
       - "Satisfy `docs/architecture/delivery-readiness.md`: wire a real production caller, resolve configuration fail-closed, enforce security/tenant boundaries, and cover success, gate-off, reject, and missing-evidence paths — no orphan schemas, dead config keys, or test-only production exports."
-      - "Keep `extensions/commerce` decoupled from `contextunity.router.*`, maintain clean-slate `0001_initial` for Commerce catalogue models (no legacy migration chains), and bootstrap task worktrees with `uv sync --frozen --all-packages` (never symlink parent `.venv`)."
+      - "Bootstrap every task worktree with `uv sync --frozen --all-packages` (never symlink parent `.venv`); keep worktree edits strictly inside `admitted_scope`."
   repo.tests:
     description: "CONTEXTUNITY SEAM PROOFS & VERIFICATION BUDGETS"
     criteria:
       - "Follow `TESTS.md` owner lanes, markers (`not integration and not integration_live and not slow`), and fast in-process/unit isolation (`< 1s` focused checks) without multi-adapter mock bloat."
       - "Run owner `ruff check`, `basedpyright --project pyrightconfig.json --warnings`, and `tests/test_architecture_conformance.py` / `tests/contracts/test_architecture_*.py` whenever crossing package, service, or typing boundaries."
-  repo.commerce_ui:
-    description: "COMMERCE PIM TAILWIND V4, DJANGO-COTTON / SHADCN-DJANGO & PROGRESSIVE UI LINT"
-    criteria:
-      - "Use `Tailwind v4` (`@tailwindcss/browser` vendored) with `@custom-variant dark` and `@theme inline` mapped exclusively to `--cm-*` tokens (`cm-commerce-host.css` / `grid-view-spec`); never introduce `tailwind.config` JS objects, hex theme overrides (`dark:bg-[#...]`), or unpaired `bg-white` surfaces."
-      - "Compose interactive PIM fragments with `django-cotton` + `shadcn-django` primitives (`templates/cotton/`) under `ADR-0004` (`GridViewSpec` macro shell + `HTMX` swaps + bounded `Alpine.data()` islands; zero second JS framework) and English `{% translate %}` source copy."
-      - "Ratchet `extensions/commerce/tests/test_pim_ui_architecture_lint.py` on every PIM UI task: enroll migrated template directories into `ENFORCED_TEMPLATE_PATHS`, codify new lint rules for any recurring defect class before review pass, and purge unreferenced legacy templates/JS/views (`code_map_query` `duplicates` & `dead_tails`)."
+      - "In Django pytest suites, use `with override_settings(...):` context managers instead of mixing `@override_settings` decorators with pytest's `settings` fixture so `ROOT_URLCONF` and settings never leak across downstream tests."
   repo.memory_synthesis:
     description: "PRE-HANDOFF TELEMETRY, DOCS & LLM CONTEXT SYNTHESIS"
     criteria:
-      - "Before submitting `handoff`, reconcile changed docs against live source/tests, run `./scripts/collect-llm-context.sh`, and analyze the milestone run via `acdd show <run>`, `.acdd/state.sqlite` read-only data (`runs`, `gate_nodes`, `gate_claims`, `gate_traces`, `gate_artifacts`, `blackboard`), and `git log --stat <target_base_commit>..HEAD`."
+      - "Before submitting `handoff`, reconcile changed docs against live source/tests (using `agent-instructions`), run `./scripts/collect-llm-context.sh`, and analyze the milestone run via `acdd show --run <run>`, `.acdd/state.sqlite` read-only data (`runs`, `gate_nodes`, `gate_claims`, `gate_traces`, `gate_artifacts`, `blackboard`), and `git log --stat <target_base_commit>..HEAD`."
       - "Write the structured retrospective to gitignored `docs/memories/<spec.name>.md` covering: (1) telemetry table, (2) what went well, (3) friction/bottlenecks, (4) code quality assessment (types, SSOT, clones/dead_tails, test quality), and (5) concrete rule/profile update recommendations."
 
 gates_patch:
   - id: blueprint_synthesis.synthesize
-    guidance: [milestone.synthesis, core.execution, code.principles, code.tools, repo.python, repo.commerce_ui, hitl.pro]
+    guidance: [milestone.synthesis, core.execution, code.principles, code.tools, repo.python, hitl.pro]
   - id: blueprint_synthesis.review
-    guidance: [milestone.blueprint_review, core.review, code.principles, code.tools, repo.python, repo.commerce_ui, hitl.pro]
+    guidance: [milestone.blueprint_review, core.review, code.principles, code.tools, repo.python, hitl.pro]
   - id: tasks.build
-    guidance: [task.code, core.execution, code.principles, code.tools, repo.python, repo.tests, repo.commerce_ui, hitl.pro]
-  - id: tasks.review
-    guidance: [task.review, core.review, code.principles, code.tools, repo.python, repo.tests, repo.commerce_ui, hitl.pro]
-  - id: tasks.rearchitect
-    guidance: [task.rearchitect, core.execution, code.principles, code.tools, repo.python, repo.commerce_ui, hitl.pro]
-  - id: integration_review
-    guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, repo.commerce_ui, hitl.pro]
-  - id: run_tests
     checks:
+      - code.seam
       - check: code.lint
         with:
-          target: "extensions/commerce/docs"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/tests"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/src/contextunity/commerce/core"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/src/contextunity/commerce/sdk"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/src/contextunity/commerce/catalogue"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/src/contextunity/commerce/channels"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/src/contextunity/commerce/connectors"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/src/contextunity/commerce/ingestion"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/src/contextunity/commerce/tasks"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/src/contextunity/commerce/pim/grid"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/src/contextunity/commerce/pim/templatetags"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/src/contextunity/commerce/pim/views"
-          categories: [arch, syntax, docs]
-      - check: code.lint
-        with:
-          target: "extensions/commerce/src/contextunity/commerce/pim/templates"
-          categories: [arch, syntax, docs]
+          categories:
+            - arch
+            - syntax
+            - docs
+            - cycles
+            - duplicates
+            - dead_tails
+    guidance: [task.code, core.execution, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+  - id: tasks.review
+    guidance: [task.review, core.review, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
+  - id: tasks.rearchitect
+    guidance: [task.rearchitect, core.execution, code.principles, code.tools, repo.python, hitl.pro]
+  - id: integration_review
+    guidance: [milestone.review, core.review, code.principles, code.tools, repo.python, repo.tests, hitl.pro]
   - id: polish
     scope:
       - ".acdd/profile.yaml"
       - ".acdd/profiles/**"
       - "docs/**"
-      - "extensions/commerce/**"
+      - "extensions/commerce/docs/**"
+      - "AGENTS.md"
   - id: handoff
     role: coordinator
     guidance: [milestone.handoff, repo.memory_synthesis, core.execution, hitl.pro]

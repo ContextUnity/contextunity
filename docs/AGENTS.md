@@ -15,10 +15,8 @@ plan taxonomy, and gate order. Use [README.md](README.md) to navigate the docume
 `docs/plans/` holds proposals. A plan is not executable work.
 `docs/milestones/` holds admitted contracts. ACDD reads and validates those files against `.acdd/profile.yaml`.
 
-Give every plan YAML frontmatter with `title`, `doc_type: plan`, `status`, and `area`.
-Use `status: queued` when the design is ready to admit, `deferred` when it waits on a consumer or phase, and `idea` for an early note.
-Use `area` for the owning domain: `core`, `router`, `brain`, `shield`, `worker`, or `cli`.
-Place a large group in a domain directory such as `docs/plans/router/`. Readiness stays in `status`, not in the directory name.
+Give every plan YAML frontmatter with a descriptive slug `id` (no `PLAN-NNN` prefix), `title`, `doc_type: plan`, and `status` (`planned`, `active`, `completed`, or `cancelled`). Plans use the `spec_planning` profile by default via `acdd.yaml` (`specs.plans.profile: spec_planning`). Do not add unknown keys (`area`, `project`, `repository`) or legacy statuses (`queued`, `deferred`, `idea`) to plan or milestone frontmatter — ACDD 0.7.0 rejects unknown schema fields fail-closed; document owning domain (`core`, `router`, `brain`, `shield`, `worker`, `cli`, `commerce`) and readiness notes in the document body instead.
+Place a large group in a domain directory such as `docs/plans/router/`. Readiness stays in `status` and the plan body, not in the directory name.
 
 `docs/plans/deferred-backlog.md` records out-of-scope defects, technical debt, and findings discovered during task execution or reviews that cannot be fixed under the discovering task's scope.
 - **On discovery**: When an out-of-scope defect is identified, record it in `docs/plans/deferred-backlog.md` with domain, location, failure condition, and discovering task. Do not make unauthorized cross-domain edits.
@@ -59,9 +57,12 @@ Do not step by tens (`010`, `020`).
 | `F-` | `F-00x` | Evidence views over Brain, Worker, and Shield |
 | | `F-10x` | Lab mode and Librarian |
 | | `F-20x` | Review queues |
-| `EC-`| `EC-00x`| Commerce core catalogue and contracts |
-| | `EC-10x`| Storefront and harvester drivers |
-| | `EC-20x`| AI matching and multimodal decisions |
+| `EC-`| `EC-00x`| Catalogue models, domain read models, and the Django package surface |
+| | `EC-10x`| Channel IO and sync |
+| | `EC-20x`| Matcher and federated toolkit registration |
+| | `EC-30x`| PIM workspace |
+| | `EC-40x`| Copilot and content toolkit |
+| | `EC-50x`| Storefront facets and publication |
 
 Service CLI and SDK surfaces belong to that service's band. `P-10x` and `P-20x` are the shared platform tools.
 
@@ -91,7 +92,7 @@ Run stages encompass:
 4. `run_tests` (executes `verify_all`: `python3 scripts/test_gate.py pre-push`; routes to `polish` on failure)
 5. `polish` (role: `builder`, scoped remediation when `run_tests` or `integration_review` fails)
 6. `integration_review` (role: `independent_reviewer`, `proof: review` across integrated tree)
-7. `handoff` (role: `coordinator`, archives spec to `docs/milestones/archive/` with `save.post: commit` and writes `docs/memories/<spec.name>.md`)
+7. `handoff` (role: `coordinator`, archives spec to `<collection>/archive/` such as `docs/milestones/archive/` or `extensions/commerce/docs/milestones/archive/` with `save.post: commit` and writes `docs/memories/<spec.name>.md`)
 
 Review and deliver use a worker id distinct from the accepted builder (`independent_from: [build]`).
 With `save.post: commit`, deliver creates the task commit. Do not create a second commit for the same receipt.
@@ -155,7 +156,8 @@ doc_type: architecture # architecture | adr | api | guide | contract | plan
   `acdd validate`
 - Inspect status and run graph:
   `acdd status`
-  `acdd show <spec>`
+  `acdd show --run <run>`
+  `acdd roadmap <spec-id>`
 - Search and verify specific sections:
   `search_docs` or `get_doc` (or `acdd_read`)
 - Verify a changed page's commands and paths against current source and tests.
