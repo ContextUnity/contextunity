@@ -6,6 +6,7 @@ import json
 import sqlite3
 from collections.abc import Sequence
 
+from contextunity.core.cell_source import CellSourceSubject
 from contextunity.core.search_cells import CellKind, CellVisibility, SearchScope
 from contextunity.core.types import JsonDict
 
@@ -153,6 +154,7 @@ class CellsMixin(SqliteConnectionMixin):
         limit: int = 10,
         offset: int = 0,
         user_id: str | None = None,
+        subject: CellSourceSubject | None = None,
     ) -> list[JsonDict]:
         conn = self._get_connection()
         try:
@@ -164,6 +166,11 @@ class CellsMixin(SqliteConnectionMixin):
                 FROM cells WHERE tenant_id = ?
             """
             params: list[object] = [tenant_id]
+            if subject is not None:
+                if subject.tenant_id != tenant_id:
+                    raise ValueError("query subject tenant_id must match tenant_id")
+                sql += " AND user_id IS ?"
+                params.append(subject.user_id)
             visibility_sql, visibility_params = _visibility_clause(user_id)
             sql += f" AND {visibility_sql}"
             sql += f" AND {CELL_CURRENTNESS_SQL}"

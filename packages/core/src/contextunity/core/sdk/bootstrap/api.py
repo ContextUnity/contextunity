@@ -392,7 +392,7 @@ def resolve_toolkits(manifest: ContextUnityProject) -> None:
     allowlist entries for the methods in their node-local ToolkitRefs after
     exclusions and overrides are applied.
     """
-    if not manifest.router:
+    if not manifest.router or not manifest.router.graph:
         return
 
     from contextunity.core.manifest.models import RouterGraph, RouterNode, RouterNodeMeta, ToolkitOverride, ToolkitRef

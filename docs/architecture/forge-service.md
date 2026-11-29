@@ -1,26 +1,79 @@
 ---
-title: ContextForge architecture
+title: "ContextForge architecture"
 doc_type: architecture
 ---
 
 # ContextForge architecture
 
-ContextForge owns the operator dashboard and operational CLI. Its source is under
-`services/forge/src/contextunity/forge/`.
+ContextForge is the human and supervised-agent workspace service unifying observability dashboards, bounded MCP tools, documentation sync (`ForgeLibrarian`), review queues, and supervised Lab Mode. Source lives under `services/forge/src/contextunity/forge/`.
+
+## Current surfaces
 
 | Surface | Entrypoint | Owner |
 |---|---|---|
-| Dashboard | `python -m contextunity.forge` | `app.py` and `dashboard/` |
-| Operational CLI | `contextunity-forge status|traces|memory` | `cli/` |
+| Web dashboard | `python -m contextunity.forge` | `app.py` and `dashboard/` |
+| Operational CLI | `contextunity-forge status|traces|memory` (and umbrella `contextunity forge ...`) | `cli/` |
+| MCP server *(planned)* | Planned Forge MCP surface (not mounted in `app.py` today) | `mcp/` and `data/` |
 
-## Boundaries and failures
+## Core boundary: Workspace and observer, never authority
 
-The dashboard and operator CLI use Forge configuration and shared Core
-security contracts. Forge accesses Brain through its authenticated gRPC client
-and does not open Brain SQLite.
+ContextForge composes typed owner APIs (`Brain`, `Router`, `Worker`, `Shield`) for human inspection, review workflows, and supervised development without owning domain state or security authority:
+
+- **Zero direct SQL**: Forge accesses upstream data exclusively through authenticated gRPC/SDK clients (such as `BrainAdminClient` in `forge/data/brain_admin_client.py`) and never opens service SQLite files or PostgreSQL tables directly.
+- **Bounded per-domain views**: Observability is split into bounded application queries (Graph Journey, UDB `DebugCase` views, Context Lineage across `BrainCell` → `BrainSynapse` → `BrainEngram`, Worker Operations, TestMan Evaluation Workspace, and metadata-only Security/Tenant evidence) rather than a single platform-wide union or generic event ledger.
+- **Review is evidence, not execution authority**: Forge Review Queues record append-only human verdicts bound to exact subject and `NeuroPath` digests. A Forge review approval never self-mints a Shield `EffectAuthorizationDecision`, alters `WorkerTestMan` metrics, or activates runtime artifacts directly; downstream target owners (`Shield`, `Brain`, `Router`) independently verify receipts before acting.
+- **Ciphertext and secret opacity**: Today Forge inspects metadata and redacted trace/evidence views returned by Brain/Shield RPCs without holding keys or decrypting payloads. Planned ADR-0015 external-object views (`EncryptedExternalObjectRef` records and signed object-protection receipts) will follow the same metadata-only boundary once ADR-0015 external offload is implemented.
+
+> [!IMPORTANT]
+> - INV-FORGE-SERVICE-ISOLATION: ContextForge accesses upstream data exclusively through authenticated gRPC/SDK clients (such as [`BrainAdminClient`](../../services/forge/src/contextunity/forge/data/brain_admin_client.py)) and shared `contextunity.core` contracts (including [`calculate_model_cost`](../../packages/core/src/contextunity/core/pricing.py) in `dashboard/pages/cost.py`) without opening peer databases directly or importing peer services (enforced by `ARCH-FORGE-ISOLATION` in `.acdd/lint/rules.yaml`), and never acts as a token minter, effect-authorization allow source, or autonomous promotion authority.
+
+## Key symbols and inputs/outputs
+
+```mermaid
+flowchart LR
+  Browser["Operator Browser"] --> ASGI["Starlette Dashboard (lifespan, healthz, routes)"]
+  Operator["Operator Shell"] --> CLI["contextunity-forge CLI"]
+  ASGI --> Client["BrainAdminClient + Core SDK Clients"]
+  CLI --> Client
+  Client --> Peers["Brain / Router / Worker / Shield gRPC"]
+```
+
+| Symbol | Role | Inputs / Outputs |
+|---|---|---|
+| [`lifespan`](../../services/forge/src/contextunity/forge/app.py) | Forge ASGI lifecycle manager | Starlette app startup/shutdown -> registers/unregisters Forge HTTP runtime |
+| [`healthz`](../../services/forge/src/contextunity/forge/app.py) | HTTP liveness probe | `GET /healthz` -> `200 OK` `JSONResponse` |
+| [`BrainAdminClient`](../../services/forge/src/contextunity/forge/data/brain_admin_client.py) | Authenticated Brain admin gRPC client | Operator bearer + bounded query args -> Brain traces, memory, and UDB views |
+
+## ForgeLibrarian and documentation-as-memory
+
+`ForgeLibrarian` orchestrates continuous documentation synchronization and drift detection (additions, edits, renames, deletions, and source-hash mismatches across docs, ADRs, `.proto` contracts, and config schemas) exclusively through canonical `_doc` `BrainCell` APIs (`IngestDocument`, `DeleteDocument`, `SearchCells`). It introduces no duplicate documentation database or competing MCP search authority.
+
+## Self-evolving platform loop and `NeuroPath`
+
+ContextUnity separates read-only architectural assistance, candidate generation, sandbox verification, human review, and target activation across distinct service owners:
+
+1. **Headless Lab read kernel (`B-101`)**: default-off CLI/MCP read-only memory kernel indexing allowlisted blueprints into `_doc` `BrainCells` (`scope_path = system.blueprints.*`) and answering source-linked Graph-First queries without proposing patches or mutating state.
+2. **Candidate generation with Immune Memory Recall (`R-301` `RouterArchitect`)**: queries governed durable `Procedure BrainEngrams`, active `UDB` `DebugCase` anti-patterns, and low-Q `BrainSynapse` paths before emitting immutable `ArtifactCandidateRef` and `TaskDAGPlanCandidate` proposals plus `NeuroPath` Checkpoint 1 (`generated`) with zero auto-registration or execution.
+3. **Deterministic classification (`S-202` Shield `Constitution`)**: inspects candidate plans, patches, and scripts via deterministic rule/AST checks (`allow_sandbox | require_human_review | deny`), locking policy- or auth-touching changes to human review (`NeuroPath` Checkpoint 2).
+4. **Isolated execution & evaluation (`W-102` `WorkerSandman` + `W-201`/`W-202` `WorkerTestMan`)**: runs classified candidates in ephemeral sandboxes and produces immutable `TestRunRecord` / `EvaluationSummary` bundles (`NeuroPath` Checkpoint 3).
+5. **Supervised review, Q-feedback & Lab Mode (`F-201` / `F-202`)**: Forge Review Queues record append-only human verdicts (`NeuroPath` Checkpoint 4) and emit Brain `ReportOutcomeObservation` Q-feedback; Forge Lab Mode wraps coding-agent adapters inside `ContextToken`-scoped worktrees and packages high-Q `Procedure BrainEngrams` + recurring `UDB` patterns into candidate manifest/template workflow diffs.
+6. **Target-owner promotion & HITL activation (`B-202` / `F-202` / `B-501`)**: `Brain` promotes governed procedure `BrainEngrams` (auto-recalled on subsequent runs), `F-202` syncs human-approved manifest diffs to `Shield`/`Router`, and `Router`/`Shield` gate `seed:*` installations only after independently verifying the complete `NeuroPath` receipt chain.
+
+### Governed `lab://` MCP resource scheme
+
+Lab tools expose read-only context over canonical owner APIs through closed `lab://` URIs (unknown schemes and path escapes fail closed):
+
+| URI pattern | Backing owner | Purpose |
+|---|---|---|
+| `lab://docs/{package}` | Brain `_doc` | Cached external package/framework documentation |
+| `lab://blueprints/{id}` | Brain `_doc` (`system.blueprints.*`) | Indexed ContextUnity architecture, ADR, and milestone sections |
+| `lab://experience/{pattern}` | Brain `BrainSynapse` | High-Q positive experience patterns |
+| `lab://negative/{fault_class}` | Brain UDB / low-Q `BrainSynapse` | Recurring fault cases and negative experience |
+| `lab://engram/{engram_id}` | Brain `BrainEngram` / `Engram View` | Compiled doctrine and procedures |
+| `lab://step0/{module_path}` | ACDD / Forge code-map & `_doc` | Structural module ownership and seam summary |
+| `lab://review/{review_id}` | Forge Review Queues | Candidate proposal and evaluation evidence bundle |
+| `lab://audit/{finding_id}` | Brain `_audit` + Shield signature | Signed derived audit finding |
 
 ## Verification
 
-Use [TESTS.md](../../TESTS.md) for the Forge owner suite and process tests.
-Use [operator authentication](../reference/operator-auth.md) for dashboard
-and CLI credentials.
+Use [TESTS.md](../../TESTS.md) for the Forge owner suite and process tests. Use [operator authentication](../reference/operator-auth.md) for dashboard and CLI credentials.

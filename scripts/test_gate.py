@@ -56,6 +56,38 @@ def uv() -> list[str]:
     return [executable, "run"]
 
 
+def acdd() -> str | None:
+    """Resolve the ACDD CLI binary when available in PATH or ~/.local/bin."""
+    found = shutil.which("acdd")
+    if found is not None:
+        return found
+    local = Path.home() / ".local" / "bin" / "acdd"
+    return str(local) if local.is_file() and os.access(local, os.X_OK) else None
+
+
+def run_acdd_gates(*, keep_going: bool) -> int:
+    """Run ACDD validation, docs link check, and architectural/docs lint."""
+    executable = acdd()
+    if executable is None:
+        if os.environ.get("CU_REQUIRE_ACDD", "0") == "1":
+            print("✗ acdd binary not found while CU_REQUIRE_ACDD=1", file=sys.stderr)
+            return 1
+        return 0
+    commands = (
+        [executable, "build"],
+        [executable, "validate"],
+        [executable, "docs", "check"],
+        [executable, "lint", "--categories", "arch,docs"],
+    )
+    failed = False
+    for command in commands:
+        code = run(command, cwd=ROOT)
+        failed |= code != 0
+        if code and not keep_going:
+            return code
+    return int(failed)
+
+
 def clean_environment() -> dict[str, str]:
     environment = os.environ.copy()
     for name in (
@@ -209,18 +241,6 @@ def run_owners(
         ),
         "shield": (pytest_command("services/shield/tests", "-m", MARKERS, *extra), ROOT),
         "worker": (pytest_command("services/worker/tests", "-m", MARKERS, *extra), ROOT),
-        "commerce": (
-            pytest_command(
-                "tests/test_django_imports.py",
-                "tests/test_django_typing_runtime.py",
-                "tests/test_orm_contracts.py",
-                *extra,
-                all_packages=False,
-            ),
-            ROOT / "extensions" / "commerce",
-        ),
-        "rag": (pytest_command("extensions/rag/tests", "-m", MARKERS, *extra), ROOT),
-        "spatial": (pytest_command("extensions/spatial/tests", "-m", MARKERS, *extra), ROOT),
         "root": (
             pytest_command(
                 "tests",
@@ -375,7 +395,7 @@ def main() -> int:
             "live",
         ),
     )
-    parser.add_argument("resource", nargs="?", choices=("brain", "router", "commerce", "rag", "worker"))
+    parser.add_argument("resource", nargs="?", choices=("brain", "router", "worker"))
     parser.add_argument("--keep-going", action="store_true")
     args, pytest_args = parser.parse_known_args()
     if args.mode == "staged":
@@ -402,6 +422,10 @@ def main() -> int:
     code = run_owners(selection.owners, keep_going=args.keep_going, extra=pytest_args)
     if code and not args.keep_going:
         return code
+    if args.mode == "pre-push":
+        code |= run_acdd_gates(keep_going=args.keep_going)
+        if code and not args.keep_going:
+            return code
     if live == "1":
         for resource in selection.resources:
             code |= live_router() if resource == "router" else live_postgres(resource)

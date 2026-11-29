@@ -1,0 +1,31 @@
+---
+id: BKL-SHIELD-004
+title: "Shield mTLS per-service RPC allowlist and decrypt anomaly alerting"
+doc_type: backlog
+status: planned
+services:
+  - shield
+  - core
+kind: deferred
+priority: medium
+problem: "Transport-level mTLS is already implemented in shield/tls.py, but Shield does not yet extract client certificate CNs to enforce per-service RPC allowlists or emit anomaly alerts on suspicious decrypt volume / tenant scanning."
+trigger: "Promote for multi-service production hardening after Shield core (S-001..S-201) lands."
+depends_on:
+  - S-201
+owners:
+  - services/shield/src/contextunity/shield/tls.py
+  - services/shield/src/contextunity/shield/service/interceptors.py
+  - services/shield/src/contextunity/shield/audit.py
+---
+
+# Shield mTLS per-service RPC allowlist and decrypt anomaly alerting
+
+## Baseline already in code
+
+`services/shield/src/contextunity/shield/tls.py` already implements gRPC TLS and mutual TLS (`TLSConfig.is_mtls`, `create_secure_channel`, `create_server_credentials(require_client_cert=True)`).
+
+## Remaining hardening layers
+
+1. **`ServiceIdentityInterceptor`**: extract peer certificate CN/SAN from the mTLS handshake, map to service identity (`router`, `worker`, `forge`, `brain`), and enforce a per-service RPC allowlist stacked on top of `ContextToken` permissions.
+2. **Environment isolation verification**: guarantee `SHIELD_MASTER_KEY` / `SHIELD_ENCRYPTION_KEY` never exist in non-Shield service containers.
+3. **Audit anomaly alerting**: emit high/critical alerts on abnormal decrypt rates, `secret.access_denied` bursts, cross-tenant scanning, and orphan decrypts.

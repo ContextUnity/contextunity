@@ -15,12 +15,9 @@ if TYPE_CHECKING:
         get_last_user_query,
     )
     from contextunity.router.cortex.dispatcher import invoke_dispatcher, stream_dispatcher
-    from contextunity.router.modules.retrieval.rag.models import Citation, RetrievedDoc
 
 __all__ = [
     "get_last_user_query",
-    "Citation",
-    "RetrievedDoc",
     "build_graph",
     "compile_graph",
     "reset_graph",
@@ -36,14 +33,6 @@ def __getattr__(name: str) -> object:
         from contextunity.router.cortex.core_state import get_last_user_query
 
         return get_last_user_query
-    if name == "Citation":
-        from contextunity.router.modules.retrieval.rag.models import Citation
-
-        return Citation
-    if name == "RetrievedDoc":
-        from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
-
-        return RetrievedDoc
     if name == "build_graph":
         from contextunity.router.cortex.builder import build_graph
 

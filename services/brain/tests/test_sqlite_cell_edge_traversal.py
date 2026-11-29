@@ -19,9 +19,8 @@ from contextunity.core.cell_edges import (
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.search_cells import CellVisibility, SearchScope
@@ -355,7 +354,11 @@ async def test_traversal_excludes_replaced_source_managed_target(tmp_path: Path)
                 operation_id=uuid4(),
                 subject=subject,
                 expected_revision_id=expected_revision_id,
-                source=KnowledgeSourceRef(source_key=source_key),
+                source=CellSourceRef(
+                    source_key=source_key,
+                    source_uri=f"source://{source_key}",
+                    kind="knowledge",
+                ),
                 scope_path="graph.currentness",
                 visibility="tenant",
                 normalization_profile=profile,
@@ -363,7 +366,8 @@ async def test_traversal_excludes_replaced_source_managed_target(tmp_path: Path)
                     CellSourceRecord(
                         record_key="root",
                         search_text=content,
-                        presentation=KnowledgePresentation(filename=f"{source_key}.md"),
+                        title=f"{source_key}.md",
+                        payload={"filename": f"{source_key}.md"},
                     ),
                 ),
             ),

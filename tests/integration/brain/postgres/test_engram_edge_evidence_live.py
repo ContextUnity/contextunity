@@ -34,9 +34,8 @@ from contextunity.core.cell_edges import (
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.engram_resolution import ResolveEngramsByEvidenceRefsRequest
@@ -74,8 +73,12 @@ async def postgres_store(brain_test_dsn: str) -> AsyncGenerator[PostgresBrainSto
         yield store
 
 
-async def _source_cell(store: PostgresBrainStore, *, tenant_id: str, key: str) -> tuple[UUID, KnowledgeSourceRef, UUID]:
-    source_ref = KnowledgeSourceRef(source_key=key)
+async def _source_cell(store: PostgresBrainStore, *, tenant_id: str, key: str) -> tuple[UUID, CellSourceRef, UUID]:
+    source_ref = CellSourceRef(
+        source_key=key,
+        source_uri=f"source://{key}",
+        kind="knowledge",
+    )
     source = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
@@ -89,7 +92,8 @@ async def _source_cell(store: PostgresBrainStore, *, tenant_id: str, key: str) -
                 CellSourceRecord(
                     record_key="record",
                     search_text=f"Current source evidence {key}",
-                    presentation=KnowledgePresentation(filename=f"{key}.txt"),
+                    title=f"{key}.txt",
+                    payload={"filename": f"{key}.txt"},
                 ),
             ),
         ),
@@ -105,7 +109,7 @@ async def _advance_source(
     store: PostgresBrainStore,
     *,
     tenant_id: str,
-    source: KnowledgeSourceRef,
+    source: CellSourceRef,
     revision_id: UUID,
 ) -> None:
     _ = await store.apply_cell_source_command(
@@ -121,7 +125,8 @@ async def _advance_source(
                 CellSourceRecord(
                     record_key="replacement",
                     search_text="Replacement endpoint source evidence",
-                    presentation=KnowledgePresentation(filename="replacement.txt"),
+                    title="replacement.txt",
+                    payload={"filename": "replacement.txt"},
                 ),
             ),
         ),

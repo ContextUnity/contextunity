@@ -1,3 +1,7 @@
 """Router integration fixture registration."""
 
-pytest_plugins = ("tests.integration.router.registration_support",)
+from __future__ import annotations
+
+from tests.integration.router.registration_support import live_router_config
+
+__all__ = ["live_router_config"]

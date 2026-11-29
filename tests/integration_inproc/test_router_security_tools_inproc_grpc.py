@@ -141,3 +141,14 @@ class TestPublicShieldScanIntegration:
         result = await _invoke_public_scan("transport")
         assert result == {"success": False, "allowed": False, "blocked": True}
         assert scan_harness.evidence.texts[-1] == "transport"
+
+    @pytest.mark.asyncio
+    async def test_typed_grpc_scan_fails_closed_without_in_process_fallback_when_unconfigured(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import contextunity.router.modules.tools.security_tools as security_tools
+
+        monkeypatch.setattr(security_tools, "_grpc_stub", None)
+        set_core_config(RouterConfig(local_mode=True, shield_url=""))
+        result = await _invoke_public_scan("clean")
+        assert result == {"success": False, "allowed": False, "blocked": True}

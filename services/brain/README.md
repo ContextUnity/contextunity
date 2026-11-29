@@ -1,9 +1,25 @@
+---
+title: "ContextBrain"
+doc_type: guide
+---
+
 # ContextBrain
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](../../LICENSE)
 
-ContextBrain is the **knowledge storage and private ingestion service** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It owns vector search, canonical CellEdges, and typed Conversation History on PostgreSQL or SQLite.
+ContextBrain is the tenant-scoped persistence, retrieval, graph, trace, and memory service of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It owns canonical source revisions, vector search, CellEdges, and typed Conversation History on PostgreSQL or SQLite. Producer extensions own document loading, parsing, normalization, and publication orchestration; Brain validates and stores normalized source commands through its authenticated API.
+
+> **Canonical architecture & invariants:** [ContextBrain architecture](../../docs/architecture/brain-service.md), [Cell-source lifecycle](../../docs/architecture/cell-source-lifecycle.md).
+
+## Key Entrypoints
+
+| Symbol | Role |
+|---|---|
+| [`BrainService`](src/contextunity/brain/service/brain_service.py) | Unified Brain gRPC servicer |
+| [`PostgresBrainStore`](src/contextunity/brain/storage/postgres/store/__init__.py) | PostgreSQL + pgvector + RLS production store |
+| [`SqliteBrainStore`](src/contextunity/brain/storage/sqlite/store.py) | Local SQLite parity store (`768`-d default) |
+| [`BrainConfig`](src/contextunity/brain/core/config/main.py) | Typed C0 Brain configuration |
 
 ---
 
@@ -31,8 +47,7 @@ uv run alembic upgrade head
 ### Running the Service
 
 ```bash
-export EMBEDDER_TYPE="openai"
-export OPENAI_API_KEY="sk-..."
+export CU_BRAIN_EMBEDDING_PROVIDER="onnx" # default: local ONNX EmbeddingGemma (768-d)
 uv run python -m contextunity.brain
 ```
 
@@ -54,7 +69,7 @@ src/contextunity/brain/
 ├── storage/postgres/           # PostgreSQL + pgvector (primary store)
 │   ├── store/                  # Modular mixins (search, graph, conversation history)
 │   └── schema.py               # DDL definitions
-├── ingestion/                  # Private source normalization and CellEdge staging
+├── source_lifecycle/           # Canonical source revision validation and persistence
 ├── payloads.py                 # Pydantic validation models
 └── core/                       # Config, registry, interfaces
 ```
@@ -67,13 +82,14 @@ All modules follow the 400-Line Code Scale standard. The `BrainService` uses a m
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `POSTGRES_DSN` | — | PostgreSQL connection string (required) |
+| `POSTGRES_DSN` | — | PostgreSQL connection string (empty uses local SQLite via `CU_BRAIN_SQLITE_PATH`) |
 | `BRAIN_PORT` | `50051` | gRPC server port |
 | `BRAIN_TENANTS` | — | Comma-separated allowed tenants |
-| `EMBEDDER_TYPE` | auto | `openai` or `local` |
-| `PGVECTOR_DIM` | `1536` | Vector dimensions (must match embedder) |
-| `OPENAI_API_KEY` | — | Required for OpenAI embeddings |
-| `REDIS_URL` | — | Embedding cache (optional, falls back to in-memory LRU) |
+| `CU_BRAIN_EMBEDDING_PROVIDER` | `onnx` | `onnx`, `openai`, `ollama`, `vllm`, `sentence_transformers`, or `deterministic` (requires `CU_BRAIN_DEBUG=true`) |
+| `PGVECTOR_DIM` / `CU_BRAIN_EMBEDDING_DIMENSION` | `768` | Vector dimensions (`postgres.vector_dim` must equal `embeddings.dimension`) |
+| `CU_BRAIN_EMBEDDING_ENDPOINT` | — | Complete HTTP embeddings endpoint for `openai`, `ollama`, or `vllm` |
+| `CU_BRAIN_EMBEDDING_API_KEY` | — | Credential for external HTTP embedding providers |
+| `BRAIN_ENGRAMS_ENABLED` | `false` | Enable curated Markdown Engrams |
 | `BRAIN_ENGRAM_VIEW_ENABLED` | `false` | Enable disposable, parent-pinned Engram Views |
 
 ---
@@ -102,7 +118,7 @@ Only the `brain_admin` role can bypass RLS (used by Brain Admin / ContextForge d
 ## Curated Engrams
 
 Engrams are curated, source-backed Brain records. Their public payload contract
-is defined in [`contextunity.core.engrams`](../../packages/core/src/contextunity/core/engrams.py).
+is defined in [contextunity.core.engrams](../../packages/core/src/contextunity/core/engrams.py).
 `BRAIN_ENGRAMS_ENABLED` and `engrams.enabled` resolve to the same Brain gate;
 the default is off. Enable the feature explicitly with a consistent environment
 or Brain configuration value.
@@ -161,5 +177,5 @@ status is disposable and does not change the canonical Engram lifecycle.
 
 ## Further Reading
 
-- **Full Documentation**: [ContextBrain on Astro Site](../../website/src/content/docs/brain/)
+- **Full Documentation**: [ContextBrain Docs](../../docs/architecture/brain-service.md)
 - **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)

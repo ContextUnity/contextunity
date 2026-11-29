@@ -6,13 +6,8 @@ from hashlib import sha256
 from uuid import UUID
 
 from contextunity.core.cell_source import (
-    BookPresentation,
     CellSourceCommand,
     CellSourceRecord,
-    DocumentationPresentation,
-    KnowledgePresentation,
-    VideoPresentation,
-    WebPresentation,
 )
 
 from contextunity.brain.graph_enrichment import ImmutableSourceRevisionSnapshot, SnapshotMember
@@ -24,39 +19,13 @@ type ManifestSnapshotRow = tuple[
 
 
 def record_title(*, record: CellSourceRecord) -> str | None:
-    """Project the declared presentation label into the canonical Cell title."""
-    presentation = record.presentation.model_dump(mode="json")
-    for field in (
-        "title",
-        "book_title",
-        "source_title",
-        "session_title",
-        "video_name",
-        "filename",
-        "symbol",
-    ):
-        value = presentation.get(field)
-        if isinstance(value, str):
-            return value
-    return None
+    """Project the declared record title into the canonical Cell title."""
+    return record.title
 
 
 def record_reference(*, record: CellSourceRecord) -> tuple[str | None, str | None, str | None]:
-    """Project closed SnapshotMember/v1 reference fields from typed presentation."""
-    presentation = record.presentation
-    if isinstance(presentation, DocumentationPresentation):
-        return presentation.symbol, presentation.source_path, None
-    if isinstance(presentation, WebPresentation):
-        return presentation.title, presentation.url, None
-    if isinstance(presentation, VideoPresentation):
-        locator = presentation.video_url
-        anchor = presentation.timestamp if locator is not None else None
-        return presentation.video_name, locator, anchor
-    if isinstance(presentation, KnowledgePresentation):
-        return presentation.filename, None, None
-    if isinstance(presentation, BookPresentation):
-        return presentation.chapter, None, None
-    return presentation.session_title or presentation.source_title, None, None
+    """Project SnapshotMember/v1 reference fields from open CellSourceRecord."""
+    return record.title, record.url or record.locator, record.anchor
 
 
 def accepted_revision_snapshot(

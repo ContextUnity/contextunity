@@ -15,7 +15,7 @@ from alembic.script import ScriptDirectory
 _VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
 _BRAIN_ROOT = Path(__file__).resolve().parents[1]
 _REVISION = "0001_brain_v1_canonical"
-_DDL_DIGEST = "af348198a742e6526bc04f3aa302cce2c7c1e3332549b8c0d32d6944c4927ca1"
+_DDL_DIGEST = "94ddc59c6fc0e6c4b5b1c7d4fd008a3378e94d726c15c438a6a93003398174c0"
 
 
 def _is_object_tuple(value: object) -> TypeGuard[tuple[object, ...]]:

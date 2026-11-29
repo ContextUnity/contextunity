@@ -25,10 +25,9 @@ from contextunity.core import ContextToken, brain_pb2_grpc
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
     DeleteCellSourceCommand,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.config import SharedSecurityConfig
@@ -136,7 +135,11 @@ def _source_command(*, user_id: str | None = None) -> CellSourceCommand:
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id=_TENANT_ID, user_id=user_id),
         expected_revision_id=None,
-        source=KnowledgeSourceRef(source_key=f"purge-policy-{uuid4().hex}"),
+        source=CellSourceRef(
+            source_key=f"purge-policy-{uuid4().hex}",
+            source_uri="source://purge-policy",
+            kind="knowledge",
+        ),
         scope_path="purge.policy",
         visibility="tenant",
         normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
@@ -144,7 +147,8 @@ def _source_command(*, user_id: str | None = None) -> CellSourceCommand:
             CellSourceRecord(
                 record_key="root",
                 search_text="purge-policy source record",
-                presentation=KnowledgePresentation(filename="purge-policy.md"),
+                title="purge-policy.md",
+                payload={"filename": "purge-policy.md"},
             ),
         ),
     )

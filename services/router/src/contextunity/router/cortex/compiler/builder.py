@@ -227,9 +227,7 @@ def build_from_template(
     validates, and links all nodes and transitions.
 
     Args:
-        template_name: The name or identifier of the template to load (e.g., 'gardener',
-            'retrieval_augmented'). Semantically supports alias redirection for deprecated
-            keys (`rag_retrieval`, `sql_analytics`).
+        template_name: The name of the template to load (e.g., 'gardener', 'enricher').
         overrides: Optional mapping of node-specific parameter overrides to customize template execution.
         config: Optional project/tenant configuration manifest to merge with the template defaults.
         max_nodes: Hard ceiling limit for total node count in the final compiled graph.
@@ -248,28 +246,6 @@ def build_from_template(
         load_template,
         merge_overrides,
     )
-
-    # Apply deprecation aliases (Phase 6.8)
-    if template_name in ("rag_retrieval", "sql_analytics"):
-        logger.warning(
-            (
-                "DEPRECATED: Template '%s' is deprecated. "
-                "It will seamlessly alias to 'retrieval_augmented'. "
-                "Please migrate to 'retrieval_augmented' with data_sources."
-            ),
-            template_name,
-        )
-        # Ensure config provides legacy fallback data source
-        config = config or {}
-        inner_config_raw = config.get("config")
-        inner_config = dict(inner_config_raw) if is_object_dict(inner_config_raw) else {}
-        if "data_sources" not in inner_config:
-            if template_name == "rag_retrieval":
-                inner_config["data_sources"] = [{"type": "vector", "binding": "default_vector"}]
-            else:
-                inner_config["data_sources"] = [{"type": "sql", "binding": "default_sql"}]
-            _ = config.setdefault("config", inner_config)
-        template_name = "retrieval_augmented"
 
     # Load + validate template
     template = load_template(template_name)

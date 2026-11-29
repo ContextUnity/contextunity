@@ -8,12 +8,9 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
-    VideoPresentation,
-    VideoSourceRef,
 )
 
 from contextunity.brain.core.config import reset_core_config, set_core_config
@@ -29,11 +26,12 @@ async def assert_graph_job_binds_to_reread_snapshot(
     *,
     tenant_id: str,
 ) -> None:
+    video_id = f"video-{uuid4().hex}"
     command = CellSourceCommand(
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id=tenant_id, user_id="snapshot-graph-owner"),
         expected_revision_id=None,
-        source=VideoSourceRef(video_id=f"video-{uuid4().hex}"),
+        source=CellSourceRef(source_key=video_id, source_uri=f"video://{video_id}", kind="video"),
         scope_path="graph.snapshot_digest",
         visibility="tenant",
         normalization_profile=NormalizationProfile(profile_id="video", profile_version="1.0.0"),
@@ -41,12 +39,15 @@ async def assert_graph_job_binds_to_reread_snapshot(
             CellSourceRecord(
                 record_key="presentation",
                 search_text="revision-bound video source",
-                presentation=VideoPresentation(
-                    video_id="video-proof",
-                    video_name="Presentation title",
-                    video_url="https://video.example/presentation",
-                    timestamp="12:34",
-                ),
+                title="Presentation title",
+                url="https://video.example/presentation",
+                anchor="12:34",
+                payload={
+                    "video_id": "video-proof",
+                    "video_name": "Presentation title",
+                    "video_url": "https://video.example/presentation",
+                    "timestamp": "12:34",
+                },
             ),
         ),
     )
@@ -93,11 +94,14 @@ async def assert_invalid_source_owner_rejects_graph_trigger(
     tenant_id: str,
 ) -> None:
     owner = "system:source"
+    source_key = f"invalid-graph-owner-{uuid4().hex}"
     command = CellSourceCommand(
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id=tenant_id, user_id=owner),
         expected_revision_id=None,
-        source=KnowledgeSourceRef(source_key=f"invalid-graph-owner-{uuid4().hex}"),
+        source=CellSourceRef(
+            source_key=source_key, source_uri=f"source://{source_key}", kind="knowledge"
+        ),
         scope_path="graph.invalid_owner",
         visibility="tenant",
         normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
@@ -105,7 +109,8 @@ async def assert_invalid_source_owner_rejects_graph_trigger(
             CellSourceRecord(
                 record_key="record",
                 search_text="invalid graph owner",
-                presentation=KnowledgePresentation(filename="invalid-owner.txt"),
+                title="invalid-owner.txt",
+                payload={"filename": "invalid-owner.txt"},
             ),
         ),
     )

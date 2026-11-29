@@ -241,7 +241,7 @@ def load_template(template_name: str) -> TemplateDefinition:
     Discovery via ``importlib.resources`` from the ``cortex/graphs/compiler/templates`` package.
 
     Args:
-        template_name: Template identifier (e.g., 'retrieval_augmented', 'gardener').
+        template_name: Template identifier (e.g., 'gardener', 'enricher').
 
     Returns:
         Validated, frozen TemplateDefinition.

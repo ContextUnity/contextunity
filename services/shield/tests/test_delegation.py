@@ -49,6 +49,7 @@ class TestDelegationChain:
         assert token.chain[0].index == 0
         assert token.effective_permissions == ("admin:read", "admin:write")
         assert token.effective_tenants == ("tenant_b",)
+        assert token.token_id.startswith("tok-")
         assert token.revocation_id is not None
 
     def test_verify_root(self, signer: Ed25519Backend, verifier: Ed25519Backend) -> None:

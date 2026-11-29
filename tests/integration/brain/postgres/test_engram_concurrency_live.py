@@ -21,9 +21,8 @@ from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.engrams import (
@@ -77,7 +76,11 @@ async def _candidate(
             operation_id=uuid4(),
             subject=CellSourceSubject(tenant_id=tenant),
             expected_revision_id=None,
-            source=KnowledgeSourceRef(source_key=source_key),
+            source=CellSourceRef(
+                source_key=source_key,
+                source_uri=f"source://{source_key}",
+                kind="knowledge",
+            ),
             scope_path="project.engram",
             visibility="tenant",
             normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
@@ -85,7 +88,8 @@ async def _candidate(
                 CellSourceRecord(
                     record_key="source",
                     search_text="Canonical source for concurrent curation",
-                    presentation=KnowledgePresentation(filename="source.txt"),
+                    title="source.txt",
+                    payload={"filename": "source.txt"},
                 ),
             ),
         ),

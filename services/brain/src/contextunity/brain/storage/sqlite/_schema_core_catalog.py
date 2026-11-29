@@ -68,8 +68,7 @@ def core_catalog_statements() -> tuple[str, ...]:
             user_id              TEXT,
             identity_hash        TEXT NOT NULL,
             source_family        TEXT NOT NULL CHECK (source_family IN ('ingestion','documentation')),
-            ingestion_kind       TEXT CHECK (ingestion_kind IS NULL OR ingestion_kind IN\
- ('knowledge','book','qa','video','web')),
+            ingestion_kind       TEXT,
             source_key           TEXT NOT NULL,
             scope_path           TEXT,
             visibility           TEXT NOT NULL CHECK (visibility IN ('tenant','user')),
@@ -86,7 +85,7 @@ def core_catalog_statements() -> tuple[str, ...]:
             UNIQUE (tenant_id, source_id),
             CHECK (
                 (source_family = 'documentation' AND ingestion_kind IS NULL)
-                OR (source_family = 'ingestion' AND ingestion_kind IS NOT NULL)
+                OR (source_family = 'ingestion')
             ),
             FOREIGN KEY (tenant_id, source_id, current_revision_id)
                 REFERENCES cell_source_revisions(tenant_id, source_id, revision_id)

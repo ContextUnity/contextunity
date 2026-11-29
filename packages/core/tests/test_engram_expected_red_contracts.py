@@ -9,9 +9,8 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
     decode_cell_source_command,
 )
@@ -77,7 +76,7 @@ def test_cell_source_command_parses_owner_resolved_redaction_status(redaction_st
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id="tenant-a"),
         expected_revision_id=None,
-        source=KnowledgeSourceRef(source_key="source-a"),
+        source=CellSourceRef(source_uri="urn:knowledge:source-a", source_key="source-a"),
         scope_path="engram.redaction",
         visibility="tenant",
         normalization_profile=NormalizationProfile(profile_id="expected-red", profile_version="1.0.0"),
@@ -85,7 +84,6 @@ def test_cell_source_command_parses_owner_resolved_redaction_status(redaction_st
             CellSourceRecord(
                 record_key="record-a",
                 search_text="source content must not escape redaction errors",
-                presentation=KnowledgePresentation(filename="source.txt"),
             ),
         ),
     ).model_dump(mode="json")

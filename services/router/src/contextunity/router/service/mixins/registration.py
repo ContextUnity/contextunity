@@ -63,7 +63,7 @@ def _validate_graph_key_field_consistency(
     configuration error — the key IS the id.
 
     Args:
-        graph_key: The YAML map key (e.g. 'cu-rag').
+        graph_key: The YAML map key (e.g. 'cu-base').
         field_name: GraphEntry field name.
         field_value: The explicit field value from GraphEntry, or None.
 

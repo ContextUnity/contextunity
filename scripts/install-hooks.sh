@@ -3,6 +3,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
 HOOKS_DIR="$(git -C "$REPO_ROOT" rev-parse --git-path hooks)"
 cat > "$HOOKS_DIR/pre-push" <<'EOF'
 #!/usr/bin/env bash
@@ -14,7 +15,7 @@ EOF
 chmod +x "$HOOKS_DIR/pre-push"
 
 if [[ -x "$REPO_ROOT/.venv/bin/uv" ]] || command -v uv &>/dev/null; then
-  (cd "$REPO_ROOT" && uv run pre-commit install)
+  (cd "$REPO_ROOT" && uv run pre-commit install -f)
   cat > "$HOOKS_DIR/pre-commit" <<'EOF'
 #!/usr/bin/env bash
 # Resolve pre-commit from the worktree where Git invoked the shared hook.

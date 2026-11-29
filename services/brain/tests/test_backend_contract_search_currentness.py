@@ -9,9 +9,8 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.search_cells import SearchCellsMetadataFilter, SearchScope
@@ -32,7 +31,11 @@ async def test_search_currentness_filters_stale_source_cells_before_candidate_li
     store = SqliteBrainStore(db_path=str(tmp_path / "currentness.sqlite3"), vector_dim=8)
     subject = CellSourceSubject(tenant_id="tenant-a")
     profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
-    source = KnowledgeSourceRef(source_key="candidate-limit-source")
+    source = CellSourceRef(
+        source_key="candidate-limit-source",
+        source_uri="source://candidate-limit-source",
+        kind="knowledge",
+    )
     query_text = "currentness candidate marker"
     created = await store.apply_cell_source_command(
         command=CellSourceCommand(
@@ -47,7 +50,8 @@ async def test_search_currentness_filters_stale_source_cells_before_candidate_li
                 CellSourceRecord(
                     record_key=f"stale-{index:03d}",
                     search_text=f"{query_text} stale {index}",
-                    presentation=KnowledgePresentation(filename="currentness.txt"),
+                    title="currentness.txt",
+                    payload={"filename": "currentness.txt"},
                 )
                 for index in range(101)
             ),
@@ -109,7 +113,8 @@ async def test_search_currentness_filters_stale_source_cells_before_candidate_li
                 CellSourceRecord(
                     record_key="current",
                     search_text=f"{query_text} current",
-                    presentation=KnowledgePresentation(filename="currentness.txt"),
+                    title="currentness.txt",
+                    payload={"filename": "currentness.txt"},
                 ),
             ),
         ),
@@ -154,7 +159,11 @@ async def test_sqlite_vector_search_removes_superseded_source_vectors(
     tenant_id = "tenant-a"
     subject = CellSourceSubject(tenant_id=tenant_id)
     profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
-    source = KnowledgeSourceRef(source_key="vector-currentness-source")
+    source = CellSourceRef(
+        source_key="vector-currentness-source",
+        source_uri="source://vector-currentness-source",
+        kind="knowledge",
+    )
     created = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
@@ -168,7 +177,8 @@ async def test_sqlite_vector_search_removes_superseded_source_vectors(
                 CellSourceRecord(
                     record_key="root",
                     search_text="superseded vector source",
-                    presentation=KnowledgePresentation(filename="vector-currentness.md"),
+                    title="vector-currentness.md",
+                    payload={"filename": "vector-currentness.md"},
                 ),
             ),
         ),
@@ -199,7 +209,8 @@ async def test_sqlite_vector_search_removes_superseded_source_vectors(
                 CellSourceRecord(
                     record_key="root",
                     search_text="current vector source",
-                    presentation=KnowledgePresentation(filename="vector-currentness.md"),
+                    title="vector-currentness.md",
+                    payload={"filename": "vector-currentness.md"},
                 ),
             ),
         ),

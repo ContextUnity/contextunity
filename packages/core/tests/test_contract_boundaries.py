@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 
 import pytest
-from contextunity.core import ContextUnit
+from contextunity.core import ContextUnit, contextunit_pb2
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.narrowing import as_json_dict
+from contextunity.core.sdk.clients.router import RouterClient
 from contextunity.core.sdk.interfaces import BaseTransformer, JsonConfigurableTransformer
 from contextunity.core.sdk.payload import (
     get_json_value,
@@ -24,6 +26,61 @@ from contextunity.core.sdk.responses import (
 )
 from contextunity.core.types import ContextUnitPayload, is_object_list
 from contextunity.router.modules.models.types import ModelRequest, TextPart
+
+
+class _RouterStreamCall:
+    """Protocol-faithful async stream returned by the fake Router transport."""
+
+    def __init__(self, payloads: list[ContextUnitPayload]) -> None:
+        self._payloads = iter(payloads)
+        self.cancel_calls = 0
+
+    def __aiter__(self) -> _RouterStreamCall:
+        return self
+
+    async def __anext__(self) -> contextunit_pb2.ContextUnit:
+        try:
+            payload = next(self._payloads)
+        except StopIteration as exc:
+            raise StopAsyncIteration from exc
+        return ContextUnit(payload=payload).to_protobuf(contextunit_pb2)
+
+    def cancel(self) -> bool:
+        self.cancel_calls += 1
+        return True
+
+
+class _RouterStreamTransport:
+    """Fake only the unavailable gRPC channel while using RouterClient's real stub."""
+
+    def __init__(self, payloads: list[ContextUnitPayload]) -> None:
+        self.call = _RouterStreamCall(payloads)
+
+    @staticmethod
+    def _unexpected_rpc(*args: object, **kwargs: object) -> object:
+        _ = (args, kwargs)
+        raise AssertionError("unexpected Router RPC")
+
+    def unary_unary(self, method: str, *args: object, **kwargs: object) -> Callable[..., object]:
+        _ = (method, args, kwargs)
+        return self._unexpected_rpc
+
+    def unary_stream(self, method: str, *args: object, **kwargs: object) -> Callable[..., object]:
+        _ = (args, kwargs)
+        if method.endswith("/StreamAgent"):
+            return lambda *rpc_args, **rpc_kwargs: self.call
+        return self._unexpected_rpc
+
+    def stream_stream(self, method: str, *args: object, **kwargs: object) -> Callable[..., object]:
+        _ = (method, args, kwargs)
+        return self._unexpected_rpc
+
+    async def close(self) -> None:
+        return None
+
+
+def _bearer_for_router_stream() -> str:
+    return "test-router-stream-token"
 
 
 class JsonTransformerForTest(JsonConfigurableTransformer):
@@ -130,3 +187,79 @@ def test_router_model_request_accepts_recursive_metadata() -> None:
     items = nested.get("list")
     assert is_object_list(items)
     assert as_json_dict(items[-1]) == {"deep": True}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_router_stream_agent_forwards_generic_text_and_tool_events(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RouterClient preserves the open event tags needed by streaming consumers."""
+    payloads: list[ContextUnitPayload] = [
+        {"event_type": "text_delta", "delta": "Hello", "node": "generate"},
+        {
+            "event_type": "tool_start",
+            "call_id": "call-1",
+            "name": "render_citation",
+            "public_args": {"citation": {"id": "cell-1"}},
+        },
+        {"event_type": "tool_end", "call_id": "call-1", "name": "render_citation"},
+    ]
+    transport = _RouterStreamTransport(payloads)
+
+    def create_channel(
+        target: str,
+        config: object | None = None,
+        *,
+        tls_server_name_override: str | None = None,
+    ) -> _RouterStreamTransport:
+        _ = (target, config, tls_server_name_override)
+        return transport
+
+    monkeypatch.setattr("contextunity.core.grpc_utils.create_channel", create_channel)
+    client = RouterClient(host="localhost:9", token=_bearer_for_router_stream)
+
+    events = [event async for event in client.stream_agent("project:graph")]
+
+    assert [event[0] for event in events] == ["text_delta", "tool_start", "tool_end"]
+    assert events[0][1]["delta"] == "Hello"
+    assert events[0][1]["node"] == "generate"
+    assert events[1][1]["public_args"] == {"citation": {"id": "cell-1"}}
+    assert events[2][1]["call_id"] == "call-1"
+    assert transport.call.cancel_calls == 0
+    await client.close()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_router_stream_agent_cancels_rpc_when_consumer_closes_early(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Closing the SDK iterator cancels the live Router RPC in its cleanup path."""
+    transport = _RouterStreamTransport(
+        [
+            {"event_type": "text_delta", "delta": "partial", "node": "generate"},
+            {"event_type": "result", "answer": "complete"},
+        ]
+    )
+
+    def create_channel(
+        target: str,
+        config: object | None = None,
+        *,
+        tls_server_name_override: str | None = None,
+    ) -> _RouterStreamTransport:
+        _ = (target, config, tls_server_name_override)
+        return transport
+
+    monkeypatch.setattr("contextunity.core.grpc_utils.create_channel", create_channel)
+    client = RouterClient(host="localhost:9", token=_bearer_for_router_stream)
+    stream = client.stream_agent("project:graph")
+
+    event_type, payload, _metrics = await stream.__anext__()
+    await stream.aclose()
+
+    assert event_type == "text_delta"
+    assert payload["delta"] == "partial"
+    assert transport.call.cancel_calls == 1
+    await client.close()

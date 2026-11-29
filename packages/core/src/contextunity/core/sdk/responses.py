@@ -261,7 +261,8 @@ class ExecuteNodeWireFields(TypedDict, total=False):
 StreamPayload: TypeAlias = ContextUnitPayload
 """Single ``StreamAgent`` / ``StreamDispatcher`` wire payload.
 
-Router sets ``event_type`` (``progress`` | ``result`` | ``brain_event`` | ``done`` | ``error``)
+ Router sets ``event_type`` (``progress`` | ``result`` | ``brain_event`` | ``text_delta`` |
+ ``tool_start`` | ``tool_end`` | ``done`` | ``error``)
 and may spill arbitrary graph state keys alongside envelope fields (``node``, ``step``, …).
 Domain output keys (``answer``, ``matches``, …) live here — not in core TypedDicts.
 """

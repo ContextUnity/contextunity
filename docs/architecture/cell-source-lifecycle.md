@@ -6,40 +6,53 @@ doc_type: architecture
 # Cell-source lifecycle
 
 The Brain source aggregate is the only authority for source-managed Cells. A
-producer submits a complete normalized revision through `IngestDocument`; Brain
-does not open files or URLs and does not run loaders, plugins, or models.
+producer submits a complete normalized revision through `IngestDocument`. The
+Brain source-lifecycle path does not open files or URLs, run ingestion loaders
+or plugins, or normalize source text. Brain runs embedding models through its
+embedding service.
+
+> [!IMPORTANT]
+> - INV-CELL-SOURCE-OPEN-CONTRACT: Source revisions use open format-agnostic [`CellSourceRef`](../../packages/core/src/contextunity/core/cell_source.py) and [`CellSourceRecord`](../../packages/core/src/contextunity/core/cell_source.py) contracts scoped by [`CellSourceSubject`](../../packages/core/src/contextunity/core/cell_source.py); Brain never hardcodes adapter-specific presentation schemas or closed normalization-profile allowlists.
+
+## Key symbols and inputs/outputs
+
+| Symbol | Role | Inputs / Outputs |
+|---|---|---|
+| [`CellSourceRef`](../../packages/core/src/contextunity/core/cell_source.py) | Logical source identity | `(kind, source_uri, source_key)` -> bounded canonical source ref |
+| [`CellSourceRecord`](../../packages/core/src/contextunity/core/cell_source.py) | Format-agnostic manifest member | `(record_key, search_text, title/url/locator/anchor/page_*, optional raw_content_hash, separately validated payload)` -> one source manifest record |
+| [`CellSourceSubject`](../../packages/core/src/contextunity/core/cell_source.py) | Token-bound owner subject | `(tenant_id, user_id)` -> token-bound command ownership on `IngestDocument` and exact owner filter on `QueryCells` |
 
 ## Typed axes
 
 The contract keeps independent meanings independent:
 
-- `source_family` is `ingestion` or `document`.
-- `ingestion_kind` is present only for ingestion sources and is one of
-  `knowledge`, `book`, `qa`, `video`, or `web`.
+- `source_family` is `documentation` when `CellSourceRef.kind` is
+  `"documentation"`; it is `ingestion` for every other kind.
+- `CellSourceRef.kind` is an optional open string. Core bounds a declared value
+  to 1–128 characters and 128 UTF-8 bytes; Brain records non-documentation
+  values as `ingestion_kind`.
 - `producer_source_type` is derived from verified authority by Brain.
-- `cell_kind` is the persisted Cell classification selected by the accepted
-  normalization profile.
-- source identity is either the ingestion identity union or the opaque
-  `DocumentSourceRef.document_key`.
+- `cell_kind` uses Brain's canonical tenant-owned Cell-kind projection.
+- source identity includes tenant, optional user, scope path, source family,
+  optional ingestion kind, and source key.
 - transport is the Core SDK/gRPC `ContextUnit`; it is not taxonomy.
 
-Brain accepts only the closed normalization registry. The five ingestion
-profiles and `documentation-symbols@1.0.0` are versioned independently. Unknown
-IDs, versions, or family/kind combinations fail before storage mutation.
+Core validates profile IDs as 1–128 characters beginning with an alphanumeric
+and containing only alphanumerics, `.`, `_`, or `-`. Profile versions use numeric
+`major.minor.patch` syntax with an optional alphanumeric, dot, or hyphen
+prerelease suffix and a 5–64 character bound. Brain accepts declared profiles
+that meet this Core contract as provenance and records their IDs and versions
+with the source revision. Brain resolves trusted adapter evidence only for the
+recognized `documentation-symbols` profile.
 
 ## Generic document records
 
-Core exposes no adapter-specific documentation taxonomy. Each complete document
-record contains:
-
-- a stable `record_key` and normalized `search_text`;
-- `SourceRecordReference {label, locator, anchor?}` for generic citation;
-- optional canonical tagged `adapter_detail` bytes.
-
-Brain validates bounds and canonical base64 but never decodes adapter semantics.
-An adapter may define a private envelope without changing Core or Brain.
-Reference fields are materialized for current RAG reads; private detail remains
-revision-manifest evidence and is not Cell metadata.
+Core exposes no adapter-specific documentation taxonomy. `CellSourceRecord`
+contains `record_key` and `search_text`, optional `title`, `url`, `locator`,
+`anchor`, `page_start`, `page_end`, and `raw_content_hash` fields, plus a
+canonical JSON `payload`. Core validates the bounded fields, canonicalizes the
+payload, and rejects undeclared fields. Brain materializes the record fields and
+payload in source-managed Cell metadata.
 
 ## Revisions, CAS, and replay
 
@@ -74,14 +87,28 @@ SQLite and PostgreSQL implement the same storage predicate. Search, query, get,
 traversal, embedding work, and CellEdge validation consume it and fail closed for
 replaced, deleted, malformed, or purged provenance.
 
+`BrainClient.query_cells` and `query_all_cells` accept an optional typed
+`CellSourceSubject` selector to filter stored cells to an exact `(tenant_id, user_id)`
+owner before pagination in both SQLite and PostgreSQL without weakening requester
+visibility checks.
+
 `UpsertCell` remains the non-source-managed mutation API. It cannot mutate a
 manifest-owned Cell; callers must not fabricate a source identity for generic
 memory or traces.
 
 ## Extension boundary
 
-Add a new semantic ingestion kind by adding a versioned private normalization
-profile and explicitly extending the closed Brain registry. Add a new document
-adapter by defining its private envelope and mapping it to generic record fields.
-Neither extension adds a Brain codec, an open metadata map, a compatibility
-decoder, or another aggregate authority table.
+External consumer extensions (such as `contextunity-ext-kb`) own file and
+document loaders, format plugins, normalization, and publication orchestration.
+Brain accepts the resulting normalized source command, records declared profiles
+as provenance, establishes canonical revision state, authorizes publication, and
+persists the resulting cells.
+
+Extensions may declare a new non-documentation `CellSourceRef.kind` without a
+Brain registry change. Core bounds the open kind value, and Brain records it as
+`ingestion_kind`; `kind="documentation"` selects the documentation family.
+Extensions declare normalization profiles using Core's ID and version syntax.
+Brain records each declaration as provenance and resolves trusted adapter
+evidence only for `documentation-symbols`. A document adapter maps its data
+into the generic record fields and JSON payload. Brain stores that payload
+without an adapter-specific codec or compatibility decoder.

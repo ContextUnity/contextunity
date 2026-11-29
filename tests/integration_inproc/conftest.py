@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from contextunity.shield.config import ShieldConfig
     from contextunity.worker.config import WorkerConfig
     from contextunity.worker.engines.base import BaseTaskEngine
+
     from tests.integration.brain.postgres.support import migrated_postgres_store
 else:
     from tests.integration.brain.postgres.support import migrated_postgres_store

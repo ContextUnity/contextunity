@@ -26,9 +26,8 @@ from contextunity.core.cell_edges import (
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.engrams import EngramCommand, EngramKind, EngramQuery, ProposeEngramInput
@@ -70,7 +69,11 @@ async def _source_cell(store: PostgresBrainStore, *, tenant_id: str, key: str) -
             operation_id=uuid4(),
             subject=CellSourceSubject(tenant_id=tenant_id),
             expected_revision_id=None,
-            source=KnowledgeSourceRef(source_key=key),
+            source=CellSourceRef(
+                source_key=key,
+                source_uri=f"source://{key}",
+                kind="knowledge",
+            ),
             scope_path="project.engram",
             visibility="tenant",
             normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
@@ -78,7 +81,8 @@ async def _source_cell(store: PostgresBrainStore, *, tenant_id: str, key: str) -
                 CellSourceRecord(
                     record_key="record",
                     search_text=f"Current source evidence {key}",
-                    presentation=KnowledgePresentation(filename=f"{key}.txt"),
+                    title=f"{key}.txt",
+                    payload={"filename": f"{key}.txt"},
                 ),
             ),
         ),

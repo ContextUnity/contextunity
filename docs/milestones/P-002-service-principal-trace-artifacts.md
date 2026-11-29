@@ -3,11 +3,21 @@ id: P-002
 title: Service Principal Execution Trace Artifact Identity and Authorization
 doc_type: contract
 status: planned
+services:
+  - core
+  - brain
+  - router
+  - shield
+  - worker
+release: "0.7"
 owners:
-- packages/core/src/contextunity/core/sdk/
-- services/brain/src/contextunity/brain/
-- services/router/src/contextunity/router/
-- services/shield/src/contextunity/shield/
+- packages/core/src/contextunity/core/sdk/execution_trace_artifacts.py
+- packages/core/src/contextunity/core/sdk/execution_trace.py
+- packages/core/src/contextunity/core/sdk/types.py
+- services/brain/src/contextunity/brain/service/handlers/trace_artifact_auth.py
+- services/brain/src/contextunity/brain/payloads/terminal_trace_identity.py
+- services/router/src/contextunity/router/modules/models/model_io_capture.py
+- services/shield/src/contextunity/shield/trace_artifact_protector.py
 - services/worker/src/contextunity/worker/trace_artifact_archive.py
 invariants:
 - 'INV-ARTIFACT-SERVICE-PRINCIPAL: ExecutionTraceArtifactIdentity supports verified service principal identities without synthetic user fabrication. user_id is nullable when token.token_id is present and cryptographically verified.'
@@ -31,7 +41,7 @@ authorization currently require a non-empty user identity. This milestone
 replaces that capture restriction only after the complete service-principal
 path is verified.
 
-The source proposal is [service principal artifact identity](../plans/core/service-principal-trace-artifact-identity.md).
+The source proposal is [service principal artifact identity](../plans/archive/service-principal-trace-artifact-identity.md).
 [P-001](P-001-token-identity-unification.md) owns token issuance, UUID transition
 and accepted principal identifier syntax, including DEF-002. P-002 consumes that
 contract; it does not change token generation or grant permissions by token shape.
@@ -92,6 +102,9 @@ explicit admission gap, never permission to weaken a principal check.
 
 ```yaml
 task_ref: artifact-identity-service-principal
+depends_on:
+  - R-102
+  - P-001
 target: Support nullable user_id and verified service principal identity in ExecutionTraceArtifactIdentity and wire serialization
 contract_revision: 2
 scope:

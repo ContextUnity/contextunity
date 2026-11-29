@@ -1,12 +1,28 @@
+---
+title: "ContextUnity CLI"
+doc_type: guide
+---
+
 # ContextUnity CLI
 
 > **`contextunity`** — unified entry point for the local ContextUnity platform.
+>
+> **Canonical architecture & invariants:** [CLI architecture](../../docs/architecture/cli-architecture.md).
 
 ## Overview
 
-The CLI package orchestrates core services (Brain, Router, Worker, Forge) for local development. It also provides data management commands for the local Brain storage backend.
+The CLI package orchestrates locally managed core services (Brain, Router, Worker, and Forge), probes optional external Shield integration when configured, and provides typed remote administration commands.
 
 **Entry point**: `contextunity` (installed via `[project.scripts]` in `pyproject.toml`).
+
+## Key Entrypoints
+
+| Symbol | Role |
+|---|---|
+| [`app`](src/contextunity/cli/main.py) | Root Typer CLI dispatching local and service-backed commands |
+| [`get_cli_config`](src/contextunity/cli/config.py) | Network-free `CliConfig` loader |
+| [`LocalSupervisor`](src/contextunity/cli/local/supervisor.py) | Foreground local service process-group supervisor |
+| [`UserSystemdManager`](src/contextunity/cli/local/systemd.py) | Profile-scoped `systemd --user` unit manager |
 
 ## Command Reference
 

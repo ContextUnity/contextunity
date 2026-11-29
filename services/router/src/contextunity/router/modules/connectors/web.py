@@ -1,6 +1,6 @@
 """Web connectors (raw sources).
 Per `.cursorrules` ALL web-fetching/searching code belongs under connectors.
-- `WebSearchConnector` (key: "web"): Google CSE site-limited search → RetrievedDoc units
+- `WebSearchConnector` (key: "web"): Google CSE site-limited search → ContextUnit objects
 - `WebScraperConnector` (key: "web_scraper"): stub for full-page scraping
 """
 
@@ -21,7 +21,6 @@ from contextunity.router.core import (
     get_core_config,
 )
 from contextunity.router.modules.observability.scoped_observation import observation_scope
-from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
 
 logger = get_contextunit_logger(__name__)
 
@@ -110,7 +109,7 @@ def _normalize_http_url(link: object, alt: object) -> str | None:
 
 
 class WebSearchConnector(BaseConnector):
-    """Google CSE connector (site-limited) that yields RetrievedDoc units."""
+    """Google CSE connector (site-limited) that yields ContextUnit objects."""
 
     def __init__(
         self,
@@ -208,9 +207,9 @@ class WebSearchConnector(BaseConnector):
                     )
                 logger.info("DEBUG_WEB_SEARCH: raw CSE preview=%s", preview)
 
-            def _extract_docs(raw_results: list[dict[str, object]]) -> list[RetrievedDoc]:
-                """Validate raw CSE results: normalise URLs, enforce domain whitelist, build ``RetrievedDoc`` list."""
-                docs: list[RetrievedDoc] = []
+            def _extract_docs(raw_results: list[dict[str, object]]) -> list[dict[str, object]]:
+                """Validate raw CSE results: normalise URLs, enforce domain whitelist, build doc dicts."""
+                docs: list[dict[str, object]] = []
                 invalid_links: list[object] = []
                 rejected: list[tuple[str, str]] = []
                 for r in raw_results or []:
@@ -227,12 +226,13 @@ class WebSearchConnector(BaseConnector):
                     title = r.get("title")
                     snippet = r.get("snippet") or r.get("content") or ""
                     docs.append(
-                        RetrievedDoc(
-                            source_type="web",
-                            title=title if isinstance(title, str) else link,
-                            url=link,
-                            content=str(snippet),
-                        )
+                        {
+                            "source_type": "web",
+                            "title": title if isinstance(title, str) else link,
+                            "url": link,
+                            "snippet": str(snippet),
+                            "content": str(snippet),
+                        }
                     )
                 # Filter-to-zero diagnostics (always on).
                 if raw_results and not docs:
@@ -266,7 +266,13 @@ class WebSearchConnector(BaseConnector):
             )
             for d in docs:
                 unit = ContextUnit(
-                    payload={"content": d, "url": d.url},
+                    payload={
+                        "title": d["title"],
+                        "url": d["url"],
+                        "snippet": d["snippet"],
+                        "content": d["content"],
+                        "source_type": d["source_type"],
+                    },
                     provenance=["connector:web"],
                     modality="text",
                 )

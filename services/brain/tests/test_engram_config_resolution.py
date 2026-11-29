@@ -16,9 +16,8 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.engrams import EngramCommand, EngramEvidenceUuidRef, EngramKind, EngramQuery
@@ -213,7 +212,11 @@ async def _source_cell_id(store: SqliteBrainStore) -> UUID:
             operation_id=uuid4(),
             subject=CellSourceSubject(tenant_id="tenant-a", user_id="user-a"),
             expected_revision_id=None,
-            source=KnowledgeSourceRef(source_key="config-resolution-source"),
+            source=CellSourceRef(
+                source_key="config-resolution-source",
+                source_uri="source://config-resolution-source",
+                kind="knowledge",
+            ),
             scope_path="tenant_a.config_resolution",
             visibility="user",
             normalization_profile=NormalizationProfile(
@@ -223,7 +226,8 @@ async def _source_cell_id(store: SqliteBrainStore) -> UUID:
                 CellSourceRecord(
                     record_key="source:1",
                     search_text="config resolution source material",
-                    presentation=KnowledgePresentation(filename="config-resolution.md"),
+                    title="config-resolution.md",
+                    payload={"filename": "config-resolution.md"},
                 ),
             ),
         ),

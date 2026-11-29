@@ -104,9 +104,12 @@ infrastructure/certs/
 
 /.worktrees/
 !/.acdd/
-!/.acdd/profile.yaml
-!/.acdd/profiles/
-!/.acdd/profiles/**
+!/.acdd/workflows/
+!/.acdd/workflows/**
+!/.acdd/specs/
+!/.acdd/specs/**
+!/.acdd/lint/
+!/.acdd/lint/**
 !/.acdd/frameworks/
 !/.acdd/frameworks/**
 .acdd/*.sqlite*
@@ -114,6 +117,8 @@ infrastructure/certs/
 .acdd/*.log
 .acdd/*.json
 .acdd/*.jsonl
+.acdd/reports/
+.acdd/.acdd-stage-*
 .acdd/run/
 .acdd/tmp/
 **/.acdd/*.sqlite*

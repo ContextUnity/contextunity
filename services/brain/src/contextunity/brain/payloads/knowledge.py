@@ -1,5 +1,6 @@
 """Payloads for Brain knowledge and canonical cell operations."""
 
+from contextunity.core.cell_source import CellSourceSubject
 from contextunity.core.sdk.types import StrictPayloadModel
 from contextunity.core.search_cells import CellKind, CellVisibility, ScopePath
 from contextunity.core.types import JsonDict
@@ -31,6 +32,7 @@ class QueryCellsPayload(StrictPayloadModel):
 
     tenant_id: str | None = None
     user_id: str | None = None
+    subject: CellSourceSubject | None = None
     query_text: str | None = None
     cell_kind: str | None = None
     source_type: str | None = None

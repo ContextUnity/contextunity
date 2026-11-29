@@ -11,16 +11,11 @@ from contextunity.core.braincell_identity import (
     canonical_braincell_content_hash,
 )
 from contextunity.core.cell_source import (
-    BookSourceRef,
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceResult,
     DeleteCellSourceCommand,
-    DocumentSourceRef,
-    KnowledgeSourceRef,
-    QaSourceRef,
-    VideoSourceRef,
-    WebSourceRef,
     cell_source_command_hash,
     cell_source_record_bytes,
 )
@@ -46,31 +41,11 @@ class ResolvedAdapterEvidence:
     digest: str
 
 
-@dataclass(frozen=True)
-class _NormalizationProfileAuthority:
-    source_family: str
-    ingestion_kind: str | None
-    adapter_evidence: ResolvedAdapterEvidence | None = None
-
-
 _DOCUMENT_ADAPTER_EVIDENCE = ResolvedAdapterEvidence(
     name="document-normalizer",
     version="1.0.0",
     digest="sha256:" + sha256(b"document-normalizer/v1").hexdigest(),
 )
-
-_NORMALIZATION_PROFILES: dict[tuple[str, str], _NormalizationProfileAuthority] = {
-    ("knowledge", "1.0.0"): _NormalizationProfileAuthority("ingestion", "knowledge"),
-    ("book", "1.0.0"): _NormalizationProfileAuthority("ingestion", "book"),
-    ("qa", "1.0.0"): _NormalizationProfileAuthority("ingestion", "qa"),
-    ("video", "1.0.0"): _NormalizationProfileAuthority("ingestion", "video"),
-    ("web", "1.0.0"): _NormalizationProfileAuthority("ingestion", "web"),
-    ("documentation-symbols", "1.0.0"): _NormalizationProfileAuthority(
-        "documentation",
-        None,
-        _DOCUMENT_ADAPTER_EVIDENCE,
-    ),
-}
 
 type PurgeDecision = Literal["allow", "deny", "unknown"]
 
@@ -114,57 +89,44 @@ class OperatorGateSourcePurgePolicy:
 
 
 def resolve_normalization_evidence(command: CellSourceCommand) -> ResolvedAdapterEvidence | None:
-    """Resolve trusted adapter evidence only from Brain's approved profile registry."""
-    profile = (
-        command.normalization_profile.profile_id,
-        command.normalization_profile.profile_version,
-    )
-    authority = _NORMALIZATION_PROFILES.get(profile)
-    if authority is None:
-        raise BrainValidationError(message="Unsupported normalization profile")
-    actual = (source_family(command.source), ingestion_kind(command.source))
-    if actual != (authority.source_family, authority.ingestion_kind):
-        raise BrainValidationError(
-            message="Normalization profile does not match the source family and ingestion kind"
-        )
-    return authority.adapter_evidence
+    """Resolve trusted adapter evidence for recognized normalization profiles."""
+    if command.normalization_profile.profile_id == "documentation-symbols":
+        return _DOCUMENT_ADAPTER_EVIDENCE
+    return None
 
 
 def validate_normalization_profile(command: CellSourceCommand) -> None:
-    """Accept only a registered normalization profile for the source's typed kind."""
-    resolve_normalization_evidence(command)
+    """Accept any declared normalization profile and record it as audit provenance."""
+    if (
+        not command.normalization_profile.profile_id
+        or not command.normalization_profile.profile_version
+    ):
+        raise BrainValidationError(
+            message="Normalization profile requires valid profile_id and profile_version"
+        )
 
 
 def source_key(command_source: object) -> str:
     """Project one strict source variant to its stable kind-owned key."""
-    if isinstance(command_source, KnowledgeSourceRef):
+    if isinstance(command_source, CellSourceRef):
         return command_source.source_key
-    if isinstance(command_source, BookSourceRef):
-        return command_source.book_key
-    if isinstance(command_source, QaSourceRef):
-        return command_source.session_key
-    if isinstance(command_source, VideoSourceRef):
-        return command_source.video_id
-    if isinstance(command_source, WebSourceRef):
-        return command_source.crawl_seed_url
-    if isinstance(command_source, DocumentSourceRef):
-        return command_source.source_path
+    key = getattr(command_source, "source_key", None)
+    if isinstance(key, str):
+        return key
     raise BrainValidationError(message="Unknown Cell-source variant")
 
 
 def source_family(command_source: object) -> str:
-    return "documentation" if isinstance(command_source, DocumentSourceRef) else "ingestion"
+    if getattr(command_source, "kind", None) == "documentation":
+        return "documentation"
+    return "ingestion"
 
 
 def ingestion_kind(command_source: object) -> str | None:
-    if isinstance(
-        command_source,
-        KnowledgeSourceRef | BookSourceRef | QaSourceRef | VideoSourceRef | WebSourceRef,
-    ):
-        return command_source.ingestion_kind
-    if isinstance(command_source, DocumentSourceRef):
+    if getattr(command_source, "kind", None) == "documentation":
         return None
-    raise BrainValidationError(message="Unknown Cell-source variant")
+    kind = getattr(command_source, "kind", None)
+    return str(kind) if kind is not None else None
 
 
 def source_identity_hash(command: CellSourceCommand | DeleteCellSourceCommand) -> str:
@@ -198,21 +160,28 @@ def record_metadata(
     revision_id: str,
     ordinal: int,
 ) -> JsonDict:
-    """Build clean presentation metadata plus immutable lifecycle provenance."""
-    metadata = JsonDict(record.presentation.model_dump(mode="json"))
-    metadata.update(
-        {
-            "source_family": source_family(command.source),
-            "ingestion_kind": ingestion_kind(command.source),
-            "source_key": source_key(command.source),
-            "source_id": source_id,
-            "source_revision_id": revision_id,
-            "source_record_key": record.record_key,
-            "source_record_ordinal": ordinal,
-            "normalization_profile_id": command.normalization_profile.profile_id,
-            "normalization_profile_version": command.normalization_profile.profile_version,
-        }
-    )
+    """Build clean format-agnostic metadata plus immutable lifecycle provenance."""
+    metadata: JsonDict = {
+        "kind": command.source.kind,
+        "source_family": source_family(command.source),
+        "ingestion_kind": ingestion_kind(command.source),
+        "source_key": source_key(command.source),
+        "source_uri": command.source.source_uri,
+        "source_id": source_id,
+        "source_revision_id": revision_id,
+        "source_record_key": record.record_key,
+        "source_record_ordinal": ordinal,
+        "normalization_profile_id": command.normalization_profile.profile_id,
+        "normalization_profile_version": command.normalization_profile.profile_version,
+        "title": record.title,
+        "url": record.url,
+        "locator": record.locator,
+        "anchor": record.anchor,
+        "page_start": record.page_start,
+        "page_end": record.page_end,
+        "raw_content_hash": record.raw_content_hash,
+        "payload": record.payload,
+    }
     return metadata
 
 

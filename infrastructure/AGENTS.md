@@ -15,6 +15,7 @@
   schema initialization; it does not create, verify, retain, restore, or
   require a backup, and it never adopts, migrates, copies, or preserves legacy
   documentation data.
+
 ## Ansible playbook tests
 
 These are **deploy-only**. They are not in root `testpaths`, pre-push, or

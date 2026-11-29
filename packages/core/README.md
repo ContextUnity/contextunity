@@ -1,11 +1,25 @@
+---
+title: "ContextUnity Core"
+doc_type: guide
+---
+
 # ContextUnity Core
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](../../LICENSE)
 
 ContextUnity Core is the **Kernel** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. It provides shared types, gRPC contracts, security tokens, and service SDKs used by every service in the mesh.
 
-> **Zero business logic.** Core is purely infrastructure.
+> **Canonical architecture & invariants:** [Core contracts](../../docs/architecture/core-contracts.md), [ContextUnit protocol](../../docs/architecture/contextunit-protocol.md), [Type boundaries](../../docs/architecture/type-boundaries.md).
+
+## Key Entrypoints
+
+| Symbol | Role |
+|---|---|
+| [`ServiceConfig`](src/contextunity/core/config/models.py) / [`load_service_config`](src/contextunity/core/config/factory.py) | Layered network-free C0 service configuration |
+| [`to_protobuf`](src/contextunity/core/sdk/contextunit.py) / [`from_protobuf`](src/contextunity/core/sdk/contextunit.py) | Explicit `ContextUnit` domain-to-protobuf conversion |
+| [`TokenBuilder`](src/contextunity/core/tokens.py) / [`serialize_token`](src/contextunity/core/token_utils/serialization.py) | `ContextToken` minting, attenuation, and wire signing |
+| [`CellSourceRef`](src/contextunity/core/cell_source.py) / [`CellSourceRecord`](src/contextunity/core/cell_source.py) | Open format-agnostic cell-source lifecycle contracts |
 
 ---
 
@@ -200,9 +214,9 @@ Shield and registers only prompt references plus versions with Router.
 
 ## Further Reading
 
-- **Full Documentation**: [ContextCore on Astro Site](../../website/src/content/docs/core/)
+- **Full Documentation**: [ContextUnity Core Docs](https://contextunity.com/docs/architecture/type-boundaries/)
 - **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)
 
 ## License
 
-This project is licensed under the terms specified in [LICENSE.md](LICENSE.md).
+This project is licensed under the Apache License 2.0 — see [LICENSE](../../LICENSE).

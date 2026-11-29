@@ -1,0 +1,28 @@
+name: Notify Website on Docs Update
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/**"
+      - "README.md"
+      - "TESTS.md"
+
+jobs:
+  dispatch-website:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger contextunity-website docs-updated dispatch
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "WEBSITE_DISPATCH_TOKEN secret not set; skipping dispatch."
+            exit 0
+          fi
+          gh api \
+            --method POST \
+            -H "Accept: application/vnd.github+json" \
+            /repos/ContextUnity/contextunity-website/dispatches \
+            -f event_type="docs-updated"

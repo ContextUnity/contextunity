@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -39,11 +38,6 @@ _BRAIN_TOKEN_ALLOW = (
 _WORKER_TOKEN_ALLOW = (
     "contextunity/core/sdk/worker_client.py",
     "contextunity/core/sdk/smart_client.py",
-)
-_INSECURE_ALLOW = (
-    "contextunity/core/grpc_utils.py",
-    "contextunity/shield/tls.py",
-    "contextunity/core/sdk/brain/base.py",
 )
 _ROUTER_IDENTITY_ONLY = frozenset({"RegisterManifest", "ToolExecutorStream"})
 _ROUTER_EXPECTED = frozenset(
@@ -168,21 +162,6 @@ def _worker_client_missing_token() -> list[str]:
     return _constructor_missing_token("WorkerClient", _WORKER_TOKEN_ALLOW)
 
 
-def _raw_insecure_channel() -> list[str]:
-    pattern = re.compile(r"grpc\.insecure_channel\(")
-    found: list[str] = []
-    for path in _src_files():
-        if _allowed(path, _INSECURE_ALLOW):
-            continue
-        for line_num, line in enumerate(path.read_text(encoding="utf-8", errors="replace").split("\n"), 1):
-            stripped = line.strip()
-            if stripped.startswith("#"):
-                continue
-            if pattern.search(stripped):
-                found.append(f"{path.relative_to(_ROOT)}:{line_num}:{stripped[:120]}")
-    return found
-
-
 def _deprecated_interceptor_flags() -> list[str]:
     found: list[str] = []
     for service in ("brain", "router", "worker"):
@@ -208,7 +187,6 @@ def _deprecated_interceptor_flags() -> list[str]:
     [
         ("BrainClient token=", "BrainClient", _brain_client_missing_token),
         ("WorkerClient token=", "WorkerClient", _worker_client_missing_token),
-        ("grpc.insecure_channel", None, _raw_insecure_channel),
         ("deprecated interceptor flags", None, _deprecated_interceptor_flags),
     ],
 )

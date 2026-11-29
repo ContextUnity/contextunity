@@ -1,6 +1,6 @@
 [project]
 name = "contextunity-brain"
-version = "0.18.0"
+version = "0.6.0"
 description = "Semantic Memory service for ContextUnity — knowledge storage, vector search, private ingestion, and gRPC-native API with PostgreSQL + pgvector"
 readme = "README.md"
 requires-python = "==3.13.*"
@@ -31,7 +31,7 @@ dependencies = [
     "grpcio>=1.60.0",
     "protobuf>=4.25.0",
     "PyYAML>=6.0",
-    "contextunity-core>=0.7.0",
+    "contextunity-core>=0.6.0",
     "psycopg[binary]>=3.1.0",
     "psycopg-pool>=3.2.0",
     "redis>=5.0.0",
@@ -73,13 +73,6 @@ integrations = [
     "google-api-python-client>=2.100.0,<3.0.0",
     "google-auth>=2.25.0,<3.0.0",
     "google-auth-oauthlib>=1.2.0,<2.0.0",
-]
-# Ingestion capabilities
-ingestion = [
-    "trafilatura>=1.6.0",
-    "pymupdf4llm>=0.0.10",
-    "pymupdf-layout>=0.0.0",
-    "beautifulsoup4>=4.12.0",
 ]
 # Observability
 observability = [
@@ -128,7 +121,7 @@ nlp = [
 ]
 # Everything (for development/testing, excludes torch-dependent extras)
 all = [
-    "contextunity-brain[vertex,storage,integrations,ingestion,observability]"
+    "contextunity-brain[vertex,storage,integrations,observability]"
 ]
 
 # Experimental / optional bundle (may be unsatisfiable depending on resolver + platform)

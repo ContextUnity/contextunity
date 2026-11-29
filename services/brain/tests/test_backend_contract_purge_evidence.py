@@ -17,10 +17,9 @@ from contextunity.core.cell_edges import (
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
     DeleteCellSourceCommand,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.search_cells import SearchScope
@@ -41,7 +40,11 @@ async def assert_purge_removes_cell_edge_evidence_dependency(
 ) -> None:
     """Purge removes an edge whose only source dependency is immutable evidence."""
     subject = CellSourceSubject(tenant_id=tenant_id)
-    source = KnowledgeSourceRef(source_key="purge-evidence-dependency")
+    source = CellSourceRef(
+        source_key="purge-evidence-dependency",
+        source_uri="source://purge-evidence-dependency",
+        kind="knowledge",
+    )
     created = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
@@ -57,7 +60,8 @@ async def assert_purge_removes_cell_edge_evidence_dependency(
                 CellSourceRecord(
                     record_key="root",
                     search_text="purge-bound source evidence",
-                    presentation=KnowledgePresentation(filename="purge-evidence.md"),
+                    title="purge-evidence.md",
+                    payload={"filename": "purge-evidence.md"},
                 ),
             ),
         ),

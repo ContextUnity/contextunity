@@ -10,12 +10,12 @@ class TestPromptResolver:
     """resolve_prompt_ref() loads prompt text and applies ctx_ parameters."""
 
     def test_resolve_known_prompt_returns_string(self):
-        """4.18: resolve_prompt_ref('rag_intent') → non-empty prompt string."""
+        """4.18: resolve_prompt_ref('intent') → non-empty prompt string."""
         from contextunity.router.cortex.compiler.prompt_resolver import (
             resolve_prompt_ref,
         )
 
-        result = resolve_prompt_ref("rag_intent")
+        result = resolve_prompt_ref("intent")
         assert isinstance(result, str)
         assert len(result) > 0
 

@@ -5,11 +5,9 @@ from __future__ import annotations
 from .storage import (
     BrainProvider,
     GCSProvider,
-    VertexProvider,
 )
 
 __all__ = [
     "BrainProvider",
     "GCSProvider",
-    "VertexProvider",
 ]

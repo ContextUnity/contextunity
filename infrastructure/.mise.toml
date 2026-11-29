@@ -81,7 +81,7 @@ run = "./scripts/publish-pypi.sh $1 --test"
 description = "Lint all services"
 run = """
 cd $CU_ROOT
-for svc in packages/core services/router services/brain services/worker extensions/commerce services/shield; do
+for svc in packages/core packages/cli packages/django services/router services/brain services/worker services/shield services/forge; do
   if [ -f "$svc/.mise.toml" ]; then
     echo "=== Linting $svc ==="
     (cd "$svc" && mise run lint) || true

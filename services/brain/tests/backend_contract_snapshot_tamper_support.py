@@ -9,10 +9,9 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceResult,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 
@@ -28,12 +27,15 @@ async def _create_snapshot_tamper_fixture(
     *,
     tenant_id: str,
 ) -> tuple[CellSourceResult, str | None, str, str, str]:
+    source_key = f"tamper-source-{uuid4().hex}"
     created = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
             subject=CellSourceSubject(tenant_id=tenant_id),
             expected_revision_id=None,
-            source=KnowledgeSourceRef(source_key=f"tamper-source-{uuid4().hex}"),
+            source=CellSourceRef(
+                source_key=source_key, source_uri=f"source://{source_key}", kind="knowledge"
+            ),
             scope_path="tamper.source",
             visibility="tenant",
             normalization_profile=NormalizationProfile(
@@ -43,7 +45,8 @@ async def _create_snapshot_tamper_fixture(
                 CellSourceRecord(
                     record_key="root",
                     search_text="durable snapshot tamper proof",
-                    presentation=KnowledgePresentation(filename="tamper.txt"),
+                    title="tamper.txt",
+                    payload={"filename": "tamper.txt"},
                 ),
             ),
         ),

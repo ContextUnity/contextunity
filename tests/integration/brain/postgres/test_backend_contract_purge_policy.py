@@ -19,10 +19,9 @@ from contextunity.core import brain_pb2_grpc, contextunit_pb2
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
     DeleteCellSourceCommand,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
     decode_cell_source_result_from_contextunit,
     encode_cell_source_command,
@@ -44,7 +43,11 @@ async def test_postgres_purge_dependency_limit_counts_hidden_deleted_source_cell
 ) -> None:
     """Purge accounting sees non-current Cells that its authorized delete can erase."""
     tenant_id = f"purge-dependency-bound-{uuid4().hex}"
-    source = KnowledgeSourceRef(source_key="purge-dependency-bound")
+    source = CellSourceRef(
+        source_key="purge-dependency-bound",
+        source_uri="source://purge-dependency-bound",
+        kind="knowledge",
+    )
     subject = CellSourceSubject(tenant_id=tenant_id)
     profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
     created = await postgres_store.apply_cell_source_command(
@@ -60,7 +63,8 @@ async def test_postgres_purge_dependency_limit_counts_hidden_deleted_source_cell
                 CellSourceRecord(
                     record_key="root",
                     search_text="dependency-bound source record",
-                    presentation=KnowledgePresentation(filename="purge-bound.txt"),
+                    title="purge-bound.txt",
+                    payload={"filename": "purge-bound.txt"},
                 ),
             ),
         ),
@@ -121,7 +125,11 @@ async def test_postgres_production_handler_reaches_policy_authorized_purge(
 ) -> None:
     """Deliberate mutation proof: the public RPC physically purges durable rows."""
     tenant_id = f"postgres-handler-purge-{uuid4().hex}"
-    source = KnowledgeSourceRef(source_key="handler-authorized-purge")
+    source = CellSourceRef(
+        source_key="handler-authorized-purge",
+        source_uri="source://handler-authorized-purge",
+        kind="knowledge",
+    )
     subject = CellSourceSubject(tenant_id=tenant_id)
     profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
     secret = "postgres-handler-purge-secret"
@@ -166,7 +174,8 @@ async def test_postgres_production_handler_reaches_policy_authorized_purge(
                             CellSourceRecord(
                                 record_key="root",
                                 search_text="authorized handler purge source",
-                                presentation=KnowledgePresentation(filename="handler-purge.txt"),
+                                title="handler-purge.txt",
+                                payload={"filename": "handler-purge.txt"},
                             ),
                         ),
                     )

@@ -25,6 +25,7 @@ from contextunity.core.braincell_identity import (
     BrainCellIdentityInput,
     canonical_braincell_content_hash,
 )
+from contextunity.core.cell_source import CellSourceSubject
 from contextunity.core.config import SharedSecurityConfig
 from contextunity.core.config.models import RedisConfig
 from contextunity.core.exceptions import PlatformServiceError
@@ -165,9 +166,9 @@ def _source_command(
         "expected_revision_id": expected_revision_id,
         "reactivate_deleted": False,
         "source": {
-            "source_family": "ingestion",
-            "ingestion_kind": "knowledge",
             "source_key": "document-1",
+            "source_uri": "source://document-1",
+            "kind": "knowledge",
         },
         "scope_path": "tenant_a.documents",
         "visibility": "tenant",
@@ -176,7 +177,8 @@ def _source_command(
             {
                 "record_key": "root",
                 "search_text": "bounded document",
-                "presentation": {"kind": "knowledge", "filename": "test.md"},
+                "title": "test.md",
+                "payload": {"filename": "test.md"},
             }
         ],
     }
@@ -270,6 +272,7 @@ async def test_query_validates_complete_page_before_first_streamed_message(tmp_p
             limit: int = 10,
             offset: int = 0,
             user_id: str | None = None,
+            subject: CellSourceSubject | None = None,
         ) -> list[JsonDict]:
             rows = await super().query_cells(
                 tenant_id=tenant_id,
@@ -281,6 +284,7 @@ async def test_query_validates_complete_page_before_first_streamed_message(tmp_p
                 limit=limit,
                 offset=offset,
                 user_id=user_id,
+                subject=subject,
             )
             return [*rows, {"id": "corrupt", "cell_kind": "not-a-cell-kind"}]
 
@@ -304,6 +308,93 @@ async def test_query_validates_complete_page_before_first_streamed_message(tmp_p
 
     assert error.value.code() is grpc.StatusCode.INTERNAL
     assert received == []
+
+
+@pytest.mark.asyncio
+async def test_query_cells_exact_subject_is_independent_of_requester_visibility(
+    tmp_path: Path,
+    config: BrainConfig,
+) -> None:
+    store = SqliteBrainStore(db_path=str(tmp_path / "subject-query.sqlite3"), vector_dim=8)
+    await store.upsert_cell(
+        tenant_id="tenant-a",
+        cell_id="owner-null",
+        cell_kind="fact",
+        content="tenant owned cell",
+        visibility="tenant",
+    )
+    await store.upsert_cell(
+        tenant_id="tenant-a",
+        cell_id="owner-a-tenant",
+        user_id="user-a",
+        cell_kind="fact",
+        content="owner tenant-visible cell",
+        visibility="tenant",
+    )
+    await store.upsert_cell(
+        tenant_id="tenant-a",
+        cell_id="owner-a-private",
+        user_id="user-a",
+        cell_kind="fact",
+        content="owner private cell",
+        visibility="private",
+    )
+
+    async with _server(_service(store), config) as host:
+        async with _client(host, Permissions.BRAIN_READ, user_id="user-a") as client:
+            visible = await client.query_all_cells(
+                tenant_id="tenant-a",
+                user_id="user-a",
+                page_size=1,
+            )
+            exact_user = await client.query_all_cells(
+                tenant_id="tenant-a",
+                user_id="user-a",
+                subject=CellSourceSubject(tenant_id="tenant-a", user_id="user-a"),
+                page_size=1,
+            )
+            with pytest.raises(PlatformServiceError) as null_subject_denied:
+                await client.query_all_cells(
+                    user_id="user-a",
+                    subject=CellSourceSubject(tenant_id="tenant-a", user_id=None),
+                    page_size=1,
+                )
+            assert null_subject_denied.value.details["upstream_rpc"] == "QueryCells"
+            with pytest.raises(PlatformServiceError) as user_denied:
+                await client.query_cells(subject=CellSourceSubject(tenant_id="tenant-a", user_id="user-b"))
+            assert user_denied.value.details["upstream_rpc"] == "QueryCells"
+            with pytest.raises(ValueError, match="subject tenant_id"):
+                await client.query_cells(
+                    tenant_id="tenant-a",
+                    subject=CellSourceSubject(tenant_id="tenant-b", user_id=None),
+                )
+        async with _client(host, Permissions.BRAIN_READ) as service_reader:
+            exact_null_owner = await service_reader.query_all_cells(
+                user_id="platform",
+                subject=CellSourceSubject(tenant_id="tenant-a", user_id=None),
+                page_size=1,
+            )
+        channel = grpc.aio.insecure_channel(host)
+        stub = brain_pb2_grpc.BrainServiceStub(channel)
+        try:
+            with pytest.raises(grpc.aio.AioRpcError) as tenant_mismatch:
+                async for _ in stub.QueryCells(
+                    ContextUnit(
+                        payload={
+                            "tenant_id": "tenant-a",
+                            "subject": {"tenant_id": "tenant-b", "user_id": None},
+                        }
+                    ).to_protobuf(contextunit_pb2),
+                    metadata=grpc_metadata(Permissions.BRAIN_READ),
+                ):
+                    pass
+        finally:
+            await channel.close()
+
+    assert {cell["id"] for cell in visible} == {"owner-null", "owner-a-tenant", "owner-a-private"}
+    assert {cell["id"] for cell in exact_user} == {"owner-a-tenant", "owner-a-private"}
+    assert [cell["id"] for cell in exact_null_owner] == ["owner-null"]
+    assert tenant_mismatch.value.code() is grpc.StatusCode.PERMISSION_DENIED
 
 
 @pytest.mark.asyncio

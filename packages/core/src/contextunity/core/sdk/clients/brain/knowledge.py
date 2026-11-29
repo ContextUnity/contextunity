@@ -25,6 +25,7 @@ from contextunity.core.cell_edges import (
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceResult,
+    CellSourceSubject,
     DeleteCellSourceCommand,
     decode_cell_source_command,
     decode_cell_source_result_from_contextunit,
@@ -219,6 +220,7 @@ class KnowledgeMixin(_MixinBase):
         self,
         *,
         tenant_id: str | None = None,
+        subject: CellSourceSubject | None = None,
         query_text: str | None = None,
         cell_kind: str | None = None,
         source_type: str | None = None,
@@ -228,7 +230,11 @@ class KnowledgeMixin(_MixinBase):
         offset: int = 0,
         user_id: str | None = None,
     ) -> list[ContextUnitPayload]:
-        """Query canonical BrainCells with optional filters."""
+        """Query canonical BrainCells with optional visibility and exact subject filters."""
+        if subject is not None:
+            if tenant_id is not None and tenant_id != subject.tenant_id:
+                raise ValueError("query subject tenant_id must match tenant_id")
+            tenant_id = subject.tenant_id
         payload: ContextUnitPayload = {
             "query_text": query_text,
             "cell_kind": cell_kind,
@@ -242,6 +248,8 @@ class KnowledgeMixin(_MixinBase):
             payload["tenant_id"] = tenant_id
         if user_id is not None:
             payload["user_id"] = user_id
+        if subject is not None:
+            payload["subject"] = subject.model_dump(mode="json")
         unit = ContextUnit(payload=payload, provenance=["sdk:brain_client:query_cells"])
         req = unit.to_protobuf(self._cu_pb2)
         out: list[ContextUnitPayload] = []
@@ -254,6 +262,7 @@ class KnowledgeMixin(_MixinBase):
         self,
         *,
         tenant_id: str | None = None,
+        subject: CellSourceSubject | None = None,
         query_text: str | None = None,
         cell_kind: str | None = None,
         source_type: str | None = None,
@@ -276,6 +285,7 @@ class KnowledgeMixin(_MixinBase):
             requested = min(page_size, max_items - len(records))
             page = await self.query_cells(
                 tenant_id=tenant_id,
+                subject=subject,
                 query_text=query_text,
                 cell_kind=cell_kind,
                 source_type=source_type,

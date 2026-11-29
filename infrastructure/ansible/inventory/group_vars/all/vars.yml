@@ -5,7 +5,7 @@
 ansible_python_interpreter: /usr/bin/python3
 uv_bin: /usr/local/bin/uv
 cu_controller_uv_bin: uv
-cu_uv_version: "0.9.26"
+cu_uv_version: "0.12.21"
 
 # -- Per-service install directories --
 # Used in templates: /opt/contextunity/{{ svc }}
@@ -33,7 +33,7 @@ redis_maxmemory: "2gb"
 redis_maxmemory_policy: "allkeys-lru"
 
 # -- Temporal --
-temporal_version: "1.25.2"
+temporal_version: "1.27.2"
 temporal_ui_version: "2.34.0"
 
 # -- Logging --

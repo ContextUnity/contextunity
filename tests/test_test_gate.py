@@ -27,18 +27,6 @@ from scripts import test_gate
         (("unexpected/runtime.py",), False, test_gate.ALL_OWNERS, ()),
         (("services/brain/src/contextunity/brain/storage/store.py",), False, ("brain",), ("brain",)),
         (("services/router/src/contextunity/router/cortex/checkpoint.py",), False, ("router",), ("router",)),
-        (
-            ("extensions/commerce/src/contextunity/commerce/catalogue/models.py",),
-            False,
-            ("commerce",),
-            ("commerce",),
-        ),
-        (
-            ("extensions/rag/tests/integration_live/test_postgres_fixture_transfer.py",),
-            False,
-            ("rag",),
-            ("rag",),
-        ),
         (("docs/guide.md",), True, test_gate.ALL_OWNERS, ()),
     ],
 )
@@ -146,6 +134,11 @@ def test_required_live_pre_push_rejects_an_unavailable_revision_range(monkeypatc
         test_gate.main()
 
 
+def _pass_acdd_gates(*, keep_going: bool = False) -> int:
+    del keep_going
+    return 0
+
+
 def test_ordinary_pre_push_falls_back_to_all_owners_for_an_unavailable_range(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -162,6 +155,7 @@ def test_ordinary_pre_push_falls_back_to_all_owners_for_an_unavailable_range(
     monkeypatch.delenv("CU_REQUIRE_LIVE", raising=False)
     monkeypatch.setattr(test_gate, "push_paths", unavailable)
     monkeypatch.setattr(test_gate, "run_owners", capture)
+    monkeypatch.setattr(test_gate, "run_acdd_gates", _pass_acdd_gates)
 
     assert test_gate.main() == 0
     assert selected == [test_gate.ALL_OWNERS]
@@ -294,6 +288,7 @@ def test_ordinary_pre_push_never_runs_live_resources(monkeypatch: pytest.MonkeyP
         ],
     )
     monkeypatch.setattr(test_gate, "run_owners", pass_owners)
+    monkeypatch.setattr(test_gate, "run_acdd_gates", _pass_acdd_gates)
     monkeypatch.setattr(test_gate, "live_postgres", fail_live)
 
     assert test_gate.main() == 0
@@ -325,6 +320,7 @@ def test_live_pre_push_runs_selected_resource(monkeypatch: pytest.MonkeyPatch) -
         lambda: ["tests/integration/brain/postgres/test_v1_alembic_clean_live.py"],
     )
     monkeypatch.setattr(test_gate, "run_owners", pass_owners)
+    monkeypatch.setattr(test_gate, "run_acdd_gates", _pass_acdd_gates)
     monkeypatch.setattr(test_gate, "live_postgres", capture_live)
 
     assert test_gate.main() == 0
@@ -360,11 +356,39 @@ def test_live_router_pre_push_does_not_provision_postgres(monkeypatch: pytest.Mo
         lambda: ["tests/integration/test_router_registration_push_live.py"],
     )
     monkeypatch.setattr(test_gate, "run_owners", pass_owners)
+    monkeypatch.setattr(test_gate, "run_acdd_gates", _pass_acdd_gates)
     monkeypatch.setattr(test_gate, "isolated_postgres", fail_postgres)
     monkeypatch.setattr(test_gate, "live_router", capture_router)
 
     assert test_gate.main() == 0
     assert resources == ["router"]
+
+
+def test_run_acdd_gates_runs_build_validate_docs_and_lint(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[tuple[str, ...]] = []
+    monkeypatch.setattr(test_gate, "acdd", lambda: "/usr/local/bin/acdd")
+
+    def capture(command: list[str], **_kwargs: object) -> int:
+        commands.append(tuple(command))
+        return 0
+
+    monkeypatch.setattr(test_gate, "run", capture)
+
+    assert test_gate.run_acdd_gates(keep_going=False) == 0
+    assert commands == [
+        ("/usr/local/bin/acdd", "build"),
+        ("/usr/local/bin/acdd", "validate"),
+        ("/usr/local/bin/acdd", "docs", "check"),
+        ("/usr/local/bin/acdd", "lint", "--categories", "arch,docs"),
+    ]
+
+
+def test_run_acdd_gates_requires_binary_when_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(test_gate, "acdd", lambda: None)
+    monkeypatch.setenv("CU_REQUIRE_ACDD", "1")
+    assert test_gate.run_acdd_gates(keep_going=False) == 1
+    monkeypatch.setenv("CU_REQUIRE_ACDD", "0")
+    assert test_gate.run_acdd_gates(keep_going=False) == 0
 
 
 def test_live_router_excludes_optional_slow_provider_tests(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -632,16 +656,13 @@ def test_script_is_the_only_executable_test_orchestrator() -> None:
     assert hook_scripts == []
 
 
-def test_ci_routes_split_gate_and_extension_owners() -> None:
+def test_ci_routes_split_gate_and_core_owners() -> None:
     workflow = (test_gate.ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
     assert workflow.count("'scripts/test_gate*.py'") >= 2
     tooling_filter = workflow.split("            tooling:\n", 1)[1].split("            docs:\n", 1)[0]
     assert "              - 'scripts/test_writer_gates.py'\n" in tooling_filter
     assert "build-tooling-tests:" in workflow
-    assert "build-extensions:" in workflow
-    for owner in ("commerce", "rag", "spatial"):
-        assert f"needs.changes.outputs.{owner} == 'true'" in workflow
 
 
 def test_filter_errors_and_warnings_isolates_diagnostics_and_ignores_noise() -> None:

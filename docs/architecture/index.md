@@ -14,14 +14,17 @@ Architecture documentation index for ContextUnity.
 - [Worker Temporal runtime](worker-temporal.md)
 - [Shield service](shield-service.md)
 - [Forge service](forge-service.md)
-- [Commerce platform](commerce-platform.md)
 
 ## Shared contracts and boundaries
 
 - [Core contracts](core-contracts.md)
 - [ContextUnit protocol](contextunit-protocol.md)
+- [Cell source lifecycle](cell-source-lifecycle.md)
+- [Document graph enrichment](document-graph-enrichment.md)
 - [Type boundaries](type-boundaries.md)
 - [Security model](security-model.md)
+- [Platform boundary](platform-boundary.md)
+- [Manifest specification](manifest-specification.md)
 - [Project and tenant registration](project-tenant-registration.md)
 - [Local and production parity](local-prod-parity.md)
 

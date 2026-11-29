@@ -23,9 +23,8 @@ from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.engrams import (
@@ -85,7 +84,11 @@ async def _source_fixture(
             operation_id=uuid4(),
             subject=CellSourceSubject(tenant_id=tenant_id),
             expected_revision_id=None,
-            source=KnowledgeSourceRef(source_key=f"engram-lookup-{uuid4().hex}"),
+            source=CellSourceRef(
+                source_key=f"engram-lookup-{uuid4().hex}",
+                source_uri="source://engram-lookup",
+                kind="knowledge",
+            ),
             scope_path=scope_path,
             visibility="tenant",
             normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
@@ -93,7 +96,8 @@ async def _source_fixture(
                 CellSourceRecord(
                     record_key="source:1",
                     search_text="exact persisted source fixture",
-                    presentation=KnowledgePresentation(filename="engram-lookup.txt"),
+                    title="engram-lookup.txt",
+                    payload={"filename": "engram-lookup.txt"},
                 ),
             ),
         ),

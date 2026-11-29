@@ -8,9 +8,8 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 
@@ -30,11 +29,14 @@ async def assert_exact_replay_survives_c0_limit_narrowing(
     *,
     tenant_id: str,
 ) -> None:
+    source_key = f"replay-after-limit-{uuid4().hex}"
     command = CellSourceCommand(
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id=tenant_id, user_id="snapshot-graph-owner"),
         expected_revision_id=None,
-        source=KnowledgeSourceRef(source_key=f"replay-after-limit-{uuid4().hex}"),
+        source=CellSourceRef(
+            source_key=source_key, source_uri=f"source://{source_key}", kind="knowledge"
+        ),
         scope_path="replay.limit_change",
         visibility="tenant",
         normalization_profile=NormalizationProfile(
@@ -45,12 +47,14 @@ async def assert_exact_replay_survives_c0_limit_narrowing(
             CellSourceRecord(
                 record_key="one",
                 search_text="first replay record",
-                presentation=KnowledgePresentation(filename="replay.txt"),
+                title="replay.txt",
+                payload={"filename": "replay.txt"},
             ),
             CellSourceRecord(
                 record_key="two",
                 search_text="second replay record",
-                presentation=KnowledgePresentation(filename="replay.txt"),
+                title="replay.txt",
+                payload={"filename": "replay.txt"},
             ),
         ),
     )
@@ -78,7 +82,10 @@ async def assert_accepted_current_enqueues_before_a_following_replacement(
     *,
     tenant_id: str,
 ) -> None:
-    source = KnowledgeSourceRef(source_key=f"atomic-graph-{uuid4().hex}")
+    source_key = f"atomic-graph-{uuid4().hex}"
+    source = CellSourceRef(
+        source_key=source_key, source_uri=f"source://{source_key}", kind="knowledge"
+    )
     first = CellSourceCommand(
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id=tenant_id, user_id="atomic-graph-owner"),
@@ -91,7 +98,8 @@ async def assert_accepted_current_enqueues_before_a_following_replacement(
             CellSourceRecord(
                 record_key="one",
                 search_text="first",
-                presentation=KnowledgePresentation(filename="first.txt"),
+                title="first.txt",
+                payload={"filename": "first.txt"},
             ),
         ),
     )

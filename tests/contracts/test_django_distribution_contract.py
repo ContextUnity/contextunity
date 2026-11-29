@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -80,8 +81,11 @@ def test_contextunity_django_wheel_ships_typed_public_api(tmp_path: Path) -> Non
     assert required_files <= packaged_files, (
         f"Django wheel is missing typed public API files: {sorted(required_files - packaged_files)}"
     )
+    expected_version = tomllib.loads((repo_root / "packages/django/pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]["version"]
     assert "Name: contextunity-django\n" in metadata
-    assert "Version: 0.5.0\n" in metadata
+    assert f"Version: {expected_version}\n" in metadata
     assert not any(path.startswith("types/django/") for path in packaged_files), (
         "The Django wheel must not ship the monorepo typing bundle"
     )
@@ -128,7 +132,8 @@ def typed_consumer(request: HttpRequest) -> ContextUnityClient:
         ),
         encoding="utf-8",
     )
-    basedpyright = shutil.which("basedpyright")
+    venv_basedpyright = Path(sys.executable).parent / "basedpyright"
+    basedpyright = str(venv_basedpyright) if venv_basedpyright.is_file() else shutil.which("basedpyright")
     assert basedpyright is not None, "basedpyright executable is required for installed-wheel typing verification"
     type_check = subprocess.run(
         [
@@ -146,4 +151,4 @@ def typed_consumer(request: HttpRequest) -> ContextUnityClient:
     assert type_check.returncode == 0, (
         f"Installed Django wheel type check failed:\n{type_check.stdout}\n{type_check.stderr}"
     )
-    print(f"WHEEL_PROOF filename={wheel.name} sha256={wheel_digest} py.typed=present version=0.5.0")
+    print(f"WHEEL_PROOF filename={wheel.name} sha256={wheel_digest} py.typed=present version={expected_version}")

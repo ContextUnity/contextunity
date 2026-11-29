@@ -12,7 +12,7 @@ placements and the infrastructure adapters that may differ.
 
 | Doc | Role |
 |-----|------|
-| [architecture.md](../../architecture.md) | Service map |
+| [index.md](index.md) | Architecture & service map |
 | [worker-temporal.md](worker-temporal.md) | Worker PATH L vs PATH T operations |
 | [cli-architecture.md](cli-architecture.md) | `contextunity local up` |
 | [security-model.md](security-model.md) | Token / Shield posture |

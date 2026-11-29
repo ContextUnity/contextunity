@@ -104,4 +104,15 @@ def test_compiler_node_projection_rejects_tool_bindings_without_type() -> None:
         coerce_compiler_node_spec({"name": "bad", "tool_binding": "federated:sql"})
 
 
+@pytest.mark.parametrize("enabled", [True, False])
+def test_compiler_node_projection_preserves_explicit_pii_policy(enabled: bool) -> None:
+    spec = coerce_compiler_node_spec({"name": "retrieve", "type": "tool", "pii_masking": enabled})
+    assert spec.get("pii_masking") is enabled
+
+
+def test_compiler_node_projection_leaves_absent_pii_policy_to_runtime_default() -> None:
+    spec = coerce_compiler_node_spec({"name": "retrieve", "type": "tool"})
+    assert "pii_masking" not in spec
+
+
 pytestmark = pytest.mark.ordinary

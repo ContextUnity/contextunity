@@ -90,8 +90,7 @@ def cells_catalog_statements(vector_dim: int) -> tuple[str, ...]:
             user_id              TEXT NULL,
             identity_hash        TEXT NOT NULL,
             source_family        TEXT NOT NULL CHECK (source_family IN ('ingestion','documentation')),
-            ingestion_kind       TEXT NULL CHECK (ingestion_kind IS NULL OR ingestion_kind IN ('knowledge',\
-'book','qa','video','web')),
+            ingestion_kind       TEXT NULL,
             source_key           TEXT NOT NULL,
             scope_path           LTREE NULL,
             visibility           TEXT NOT NULL CHECK (visibility IN ('tenant','user')),
@@ -108,7 +107,7 @@ def cells_catalog_statements(vector_dim: int) -> tuple[str, ...]:
             UNIQUE (tenant_id, source_id),
             CHECK (
                 (source_family = 'documentation' AND ingestion_kind IS NULL)
-                OR (source_family = 'ingestion' AND ingestion_kind IS NOT NULL)
+                OR (source_family = 'ingestion')
             )
         );
         """,

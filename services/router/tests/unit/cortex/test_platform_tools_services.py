@@ -41,14 +41,11 @@ _BINDINGS_BY_CATEGORY: dict[str, dict[str, tuple[tuple[str, ...], str] | None]] 
         "worker_register_schedules": (("worker:execute",), "worker"),
     },
     "ingest": {"router_file_download": (("router:execute",), "router")},
-    "rag": {
+    "graph": {
         "router_extract_query": None,
         "router_detect_intent": None,
-        "router_retrieve": None,
-        "router_ground": None,
         "router_generate": None,
         "router_reflect": None,
-        "router_suggest": None,
         "router_format_output": None,
         "router_synthesize_results": None,
         "router_web_search": None,
@@ -81,7 +78,7 @@ def test_all_bindings_registered(monkeypatch: pytest.MonkeyPatch) -> None:
             assert bindings.isdisjoint(other_bindings)
     for _, bindings in category_bindings:
         expected_universe.update(bindings)
-    assert len(expected_universe) == 41
+    assert len(expected_universe) == 38
 
     fresh_registry = PlatformToolRegistry()
     register_all_platform_tools(fresh_registry)
@@ -98,7 +95,7 @@ def test_all_bindings_registered(monkeypatch: pytest.MonkeyPatch) -> None:
             get_platform_required_scopes("router_missing_binding")
         assert isolated_registry.list_bindings() == sorted(expected_universe)
 
-        assert all(metadata is None for metadata in _BINDINGS_BY_CATEGORY["rag"].values())
+        assert all(metadata is None for metadata in _BINDINGS_BY_CATEGORY["graph"].values())
         for _, bindings in _BINDINGS_BY_CATEGORY.items():
             for binding, metadata in bindings.items():
                 if metadata is None:

@@ -144,15 +144,36 @@ def test_core_manifest_example_validates() -> None:
 
 
 def test_rag_manifest_v1alpha8_preserves_brain_knowledge_domains() -> None:
-    """Keep the existing RAG manifest valid through its production parser."""
-    manifest_path = Path(__file__).resolve().parents[4] / "extensions/rag/contextunity.project.yaml"
-    payload = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    """Keep v1alpha8 brain.knowledge_domains parsing valid without external extension files."""
+    payload = yaml.safe_load(
+        """
+apiVersion: contextunity/v1alpha8
+kind: ContextUnityProject
+project:
+  id: cu-rag
+  name: ContextUnity RAG
+services:
+  router:
+    enabled: false
+  brain:
+    enabled: true
+  worker:
+    enabled: false
+  shield:
+    enabled: false
+brain:
+  tenant_scope: single
+  capabilities:
+    - knowledge_graph
+    - search
+"""
+    )
 
     project = ContextUnityProject.model_validate(as_json_dict(payload))
 
     assert project.apiVersion == "contextunity/v1alpha8"
     assert project.brain is not None
-    assert project.brain.knowledge_domains == ["books", "videos", "qa"]
+    assert project.brain.capabilities == ["knowledge_graph", "search"]
 
 
 def test_project_bootstrap_resolves_model_secrets_from_direct_domain(
@@ -709,16 +730,14 @@ def test_router_requires_graph_or_tools(minimal_sample_project_payload: JsonObje
         _parse(payload)
 
 
-def test_brain_section_preserves_typed_knowledge_domains(minimal_sample_project_payload: JsonObject) -> None:
-    """Parse the existing BrainSection knowledge-domain list into its typed field."""
+def test_brain_section_rejects_removed_knowledge_domains(minimal_sample_project_payload: JsonObject) -> None:
+    """Reject removed legacy BrainSection knowledge_domains field."""
     payload = deepcopy(minimal_sample_project_payload)
     brain = as_json_dict(payload["brain"])
     brain["knowledge_domains"] = ["brands", "technologies"]
 
-    project = _parse(payload)
-
-    assert project.brain is not None
-    assert project.brain.knowledge_domains == ["brands", "technologies"]
+    with pytest.raises(ValidationError, match="knowledge_domains"):
+        _parse(payload)
 
 
 def test_router_model_pools_v1alpha10(minimal_sample_project_payload: JsonObject) -> None:

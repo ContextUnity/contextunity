@@ -12,7 +12,18 @@ explicit postures with the same RPC shapes and different admitted authorities.
 See [ADR-0017](../adr/0017-auth-runtime-postures-and-signed-project-binding.md).
 
 > [!IMPORTANT]
-> Invariant: Every service boundary verifies the caller and enforces its required permission and tenant or project scope before the protected operation.
+> - INV-SECURITY-FAIL-CLOSED-AUTH: Every protected service RPC verifies the caller — via [`ServicePermissionInterceptor`](../../packages/core/src/contextunity/core/security/interceptors.py) on standard gRPC surfaces, or handler-owned authentication on protected Shield PKI/policy RPCs (excluding unauthenticated public-key lookup `GetProjectPublicKey`) and Router [`RegisterManifest`](../../services/router/src/contextunity/router/service/mixins/registration.py) — and enforces the operation's required permission plus its operation-specific authority check: request tenant scope ([`can_access_tenant`](../../packages/core/src/contextunity/core/tokens.py)) on domain RPCs, signed project binding ([`resolve_verified_project_binding`](../../packages/core/src/contextunity/core/auth_posture.py)) on token-bound infrastructure boundaries under ADR-0017, or project-admin bearer verification against the stored credential hash and requested project match on Shield policy administration (`SyncProjectPolicy`).
+
+## Key symbols and inputs/outputs
+
+| Symbol | Role | Inputs / Outputs |
+|---|---|---|
+| [`ServicePermissionInterceptor`](../../packages/core/src/contextunity/core/security/interceptors.py) | Unified gRPC authz interceptor | gRPC metadata + `rpc_permission_map` -> verified token context or `UNAUTHENTICATED`/`PERMISSION_DENIED` (protected bypassed Shield PKI/policy RPCs authenticate inside `PKIHandler`; `GetProjectPublicKey` returns public verifier material without caller auth) |
+| [`resolve_auth_runtime_posture`](../../packages/core/src/contextunity/core/auth_posture.py) | Deployment x Shield posture matrix | `(local_mode, shield_enabled)` -> [`AuthRuntimePosture`](../../packages/core/src/contextunity/core/auth_posture.py) |
+| [`resolve_verified_project_binding`](../../packages/core/src/contextunity/core/auth_posture.py) | Post-signature project binding check | `(token, authority, verifier_project_id, allow_legacy_project)` -> bound project identity |
+| [`build_verifier_backend`](../../packages/core/src/contextunity/core/security/backend_resolver.py) | Token `kid` verifier factory | Raw token string + Shield config -> HMAC/Ed25519 verifier backend or `None` when rejected/unresolvable |
+| [`TokenBuilder`](../../packages/core/src/contextunity/core/tokens.py) | Root/attenuated token builder | Principal, tenant, permissions -> `ContextToken` object; signed wire serialization is owned by [`serialize_token`](../../packages/core/src/contextunity/core/token_utils/serialization.py) |
+| [`can_access_tenant`](../../packages/core/src/contextunity/core/tokens.py) | Request tenant scope guard | `(tenant_id)` -> `bool` enforced by service handlers on domain RPCs (e.g., Brain `QueryCells` / `SearchCells`) |
 
 ## Authentication Postures (Always On)
 Security is **always enforced** across the ecosystem. There is no toggle to disable authentication or verification.

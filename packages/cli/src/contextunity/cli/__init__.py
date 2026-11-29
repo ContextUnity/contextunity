@@ -1,3 +1,8 @@
 """ContextUnity CLI — unified local development interface."""
 
-__version__ = "0.3.1"
+import importlib.metadata
+
+try:
+    __version__ = importlib.metadata.version("contextunity-cli")
+except importlib.metadata.PackageNotFoundError:
+    __version__ = "0.6.0"

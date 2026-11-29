@@ -8,10 +8,9 @@ from contextunity.core.cell_edges import UuidCellEdgeEvidenceRef
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
     DeleteCellSourceCommand,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 
@@ -27,7 +26,11 @@ async def assert_replaced_source_is_absent_from_all_currentness_consumers(
 ) -> None:
     """Exercise reader, lease completion, and CellEdge validation through storage."""
     subject = CellSourceSubject(tenant_id=tenant_id)
-    source = KnowledgeSourceRef(source_key="wave2-currentness-consumer")
+    source = CellSourceRef(
+        source_key="wave2-currentness-consumer",
+        source_uri="source://wave2-currentness-consumer",
+        kind="knowledge",
+    )
     profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
     created = await store.apply_cell_source_command(
         command=CellSourceCommand(
@@ -42,7 +45,8 @@ async def assert_replaced_source_is_absent_from_all_currentness_consumers(
                 CellSourceRecord(
                     record_key="root",
                     search_text="obsolete wave two currentness marker",
-                    presentation=KnowledgePresentation(filename="wave2-currentness.md"),
+                    title="wave2-currentness.md",
+                    payload={"filename": "wave2-currentness.md"},
                 ),
             ),
         ),
@@ -76,7 +80,8 @@ async def assert_replaced_source_is_absent_from_all_currentness_consumers(
                 CellSourceRecord(
                     record_key="root",
                     search_text="current wave two currentness marker",
-                    presentation=KnowledgePresentation(filename="wave2-currentness.md"),
+                    title="wave2-currentness.md",
+                    payload={"filename": "wave2-currentness.md"},
                 ),
             ),
         ),

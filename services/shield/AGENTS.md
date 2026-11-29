@@ -21,16 +21,16 @@ Run from monorepo root (`contextunity/`) unless noted.
 
 ## Type hardening & skills
 
-gRPC metadata must accept `tuple`, `list`, and `grpc.aio.Metadata` (see `test_security.py` / §8.1). Token fields come from `ContextToken`, never from payload identity keys.
+gRPC metadata must accept `tuple`, `list`, and `grpc.aio.Metadata` (see `packages/core/tests/test_security.py` / [type-boundaries.md §8.1](../../docs/architecture/type-boundaries.md)). Token fields come from `ContextToken`, never from payload identity keys.
 
 | Trigger | Skill |
 |---------|-------|
 | New security feature / policy surface / auth flow | `security-implementation` |
-| Typing, JSON/gRPC, secrets payloads, basedpyright | type boundaries + `type-validation` + [`TESTS.md`](../../TESTS.md) |
+| Typing, JSON/gRPC, secrets payloads, basedpyright | [type boundaries](../../docs/architecture/type-boundaries.md) + `core-contract-change` + [`TESTS.md`](../../TESTS.md) |
 | Interceptors, scopes, policy | `security-implementation` |
-| Core crypto / tokens | Core invariants + type boundaries |
-| Bug / regression | `diagnose` |
-| Implementation loop | `builder` |
+| Core crypto / tokens | `core-contract-change` + [type boundaries](../../docs/architecture/type-boundaries.md) |
+| Bug / regression | `close-review-findings` |
+| Tests authoring/refactoring | `test-suite-rules` |
 
 Workflows: [type boundaries](../../docs/architecture/type-boundaries.md), [`TESTS.md`](../../TESTS.md), and `security-implementation`. Monorepo: [AGENTS.md](../../AGENTS.md).
 

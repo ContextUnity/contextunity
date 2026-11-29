@@ -8,10 +8,10 @@ from uuid import UUID
 import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
+    CellSourceRef,
     CellSourceResult,
     CellSourceSubject,
     DeleteCellSourceCommand,
-    KnowledgeSourceRef,
 )
 from contextunity.core.config.env import read_credential
 from contextunity.core.parsing import json_dumps
@@ -124,35 +124,34 @@ def test_source_lifecycle_c0_defaults_and_environment_mapping(
 
 @pytest.mark.asyncio
 async def test_source_lifecycle_c0_bound_rejects_before_storage_write() -> None:
-    command = CellSourceCommand.model_validate_json(
-        json_dumps(
+    raw_command: dict[str, object] = {
+        "schema": "contextunity.cell-source-command/v1",
+        "operation_id": "00000000-0000-0000-0000-000000000001",
+        "subject": {"tenant_id": "tenant-a"},
+        "expected_revision_id": None,
+        "source": {
+            "source_key": "knowledge-a",
+            "source_uri": "source://knowledge-a",
+            "kind": "knowledge",
+        },
+        "visibility": "tenant",
+        "normalization_profile": {"profile_id": "knowledge", "profile_version": "1.0.0"},
+        "records": [
             {
-                "schema": "contextunity.cell-source-command/v1",
-                "operation_id": "00000000-0000-0000-0000-000000000001",
-                "subject": {"tenant_id": "tenant-a"},
-                "expected_revision_id": None,
-                "source": {
-                    "source_family": "ingestion",
-                    "ingestion_kind": "knowledge",
-                    "source_key": "knowledge-a",
-                },
-                "visibility": "tenant",
-                "normalization_profile": {"profile_id": "knowledge", "profile_version": "1.0.0"},
-                "records": [
-                    {
-                        "record_key": "one",
-                        "search_text": "first",
-                        "presentation": {"kind": "knowledge"},
-                    },
-                    {
-                        "record_key": "two",
-                        "search_text": "second",
-                        "presentation": {"kind": "knowledge"},
-                    },
-                ],
-            }
-        )
-    )
+                "record_key": "one",
+                "search_text": "first",
+                "title": "first",
+                "payload": {},
+            },
+            {
+                "record_key": "two",
+                "search_text": "second",
+                "title": "second",
+                "payload": {},
+            },
+        ],
+    }
+    command = CellSourceCommand.model_validate_json(json_dumps(raw_command))
 
     class Storage(SqliteBrainStore):
         async def get_cell_source_replay(
@@ -198,9 +197,9 @@ async def test_source_lifecycle_c0_bounds_include_persisted_presentation() -> No
                 "subject": {"tenant_id": "tenant-a"},
                 "expected_revision_id": None,
                 "source": {
-                    "source_family": "ingestion",
-                    "ingestion_kind": "knowledge",
                     "source_key": "knowledge-presentation",
+                    "source_uri": "source://knowledge-presentation",
+                    "kind": "knowledge",
                 },
                 "visibility": "tenant",
                 "normalization_profile": {"profile_id": "knowledge", "profile_version": "1.0.0"},
@@ -208,7 +207,8 @@ async def test_source_lifecycle_c0_bounds_include_persisted_presentation() -> No
                     {
                         "record_key": "one",
                         "search_text": "x",
-                        "presentation": {"kind": "knowledge", "filename": "p" * 128},
+                        "title": "t",
+                        "payload": {"data": "p" * 128},
                     }
                 ],
             }
@@ -251,35 +251,34 @@ async def test_source_lifecycle_c0_bounds_include_persisted_presentation() -> No
 
 @pytest.mark.asyncio
 async def test_source_lifecycle_exact_replay_survives_c0_limit_narrowing() -> None:
-    command = CellSourceCommand.model_validate_json(
-        json_dumps(
+    raw_command: dict[str, object] = {
+        "schema": "contextunity.cell-source-command/v1",
+        "operation_id": "00000000-0000-0000-0000-000000000003",
+        "subject": {"tenant_id": "tenant-a"},
+        "expected_revision_id": None,
+        "source": {
+            "source_key": "replay-after-limit-change",
+            "source_uri": "source://replay-after-limit-change",
+            "kind": "knowledge",
+        },
+        "visibility": "tenant",
+        "normalization_profile": {"profile_id": "knowledge", "profile_version": "1.0.0"},
+        "records": [
             {
-                "schema": "contextunity.cell-source-command/v1",
-                "operation_id": "00000000-0000-0000-0000-000000000003",
-                "subject": {"tenant_id": "tenant-a"},
-                "expected_revision_id": None,
-                "source": {
-                    "source_family": "ingestion",
-                    "ingestion_kind": "knowledge",
-                    "source_key": "replay-after-limit-change",
-                },
-                "visibility": "tenant",
-                "normalization_profile": {"profile_id": "knowledge", "profile_version": "1.0.0"},
-                "records": [
-                    {
-                        "record_key": "one",
-                        "search_text": "first",
-                        "presentation": {"kind": "knowledge"},
-                    },
-                    {
-                        "record_key": "two",
-                        "search_text": "second",
-                        "presentation": {"kind": "knowledge"},
-                    },
-                ],
-            }
-        )
-    )
+                "record_key": "one",
+                "search_text": "first",
+                "title": "first",
+                "payload": {},
+            },
+            {
+                "record_key": "two",
+                "search_text": "second",
+                "title": "second",
+                "payload": {},
+            },
+        ],
+    }
+    command = CellSourceCommand.model_validate_json(json_dumps(raw_command))
     receipt = CellSourceResult(
         outcome="created",
         source_id=UUID("11111111-1111-4111-8111-111111111111"),
@@ -331,7 +330,11 @@ async def test_source_purge_requires_c0_gate_and_explicit_allow_decision() -> No
     command = DeleteCellSourceCommand(
         operation_id=UUID("00000000-0000-0000-0000-000000000004"),
         subject=CellSourceSubject(tenant_id="tenant-a"),
-        source=KnowledgeSourceRef(source_key="purge-source"),
+        source=CellSourceRef(
+            source_key="purge-source",
+            source_uri="source://purge-source",
+            kind="knowledge",
+        ),
         scope_path=None,
         expected_revision_id=UUID("11111111-1111-4111-8111-111111111111"),
         purge=True,

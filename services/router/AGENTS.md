@@ -33,10 +33,9 @@ Apply the monorepo writable-UV-cache and direct-heavy-gate rules.
 
 | Trigger | Route |
 |---|---|
-| Typing, JSON/gRPC, payload boundary | type boundaries + `type-validation` + [`TESTS.md`](../../TESTS.md) |
+| Typing, JSON/gRPC, payload boundary | [type boundaries](../../docs/architecture/type-boundaries.md) + `core-contract-change` + [`TESTS.md`](../../TESTS.md) |
 | gRPC scopes, interceptors, Shield | `security-implementation` |
-| Graph/platform tool | approved architecture plan → `builder` |
-| Bug/test failure | `diagnose` |
-| Implementation | `tdd` |
+| Graph/platform tool | `contract-planning` + `code-quality` |
+| Bug/test failure | `close-review-findings` + `test-suite-rules` |
 | Model/provider extension, new model type | [model extension guide](../../docs/guides/router-model-extension-guide.md) |
 | External project | [router integration](../../.agents/skills/router-integration/SKILL.md) |

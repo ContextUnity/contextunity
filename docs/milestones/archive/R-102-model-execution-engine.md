@@ -754,9 +754,8 @@ Independent repair reviews are recorded in the R-102 Forge blackboard.
 
 Root in-process verification recorded 432 passes and one failure
 (`3fe854f1434783fb`): a valid URL-safe service token ID can be rejected as
-`principal_id`. The user deferred this repair to P-001. The open issue is
-[DEF-002](../../plans/deferred-backlog.md#def-002-issued-token-id-rejected-as-a-service-principal),
-with follow-up `contextunity/P-001:principal-token-identity-alignment`.
+`principal_id`. The user deferred this repair to P-001 (`DEF-002`, now tracked in
+[P-001](../../milestones/P-001-token-identity-unification.md#task-principal-token-identity-alignment)).
 The temporary validator/test change was reverted; its passing results do not
 verify the delivered source. An earlier ordinary gate attempt was cancelled
 (`0c2de469037cb8fd`, exit 130); the final successful rerun above supersedes it.

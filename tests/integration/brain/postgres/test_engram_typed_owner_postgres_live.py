@@ -16,9 +16,8 @@ from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.engram_audience import ProjectEngramAudience, TenantEngramAudience
@@ -94,7 +93,11 @@ async def _granted_selection(
     tenant_id = audience.tenant_id
     source_key = f"typed-owner-{uuid4().hex}"
     scope_path = f"typed_owner.{uuid4().hex}"
-    source = KnowledgeSourceRef(source_key=source_key)
+    source = CellSourceRef(
+        source_key=source_key,
+        source_uri=f"source://{source_key}",
+        kind="knowledge",
+    )
     created = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
@@ -108,7 +111,8 @@ async def _granted_selection(
                 CellSourceRecord(
                     record_key="source",
                     search_text=f"Selected source for typed owner {source_key}",
-                    presentation=KnowledgePresentation(filename="owner-source.md"),
+                    title="owner-source.md",
+                    payload={"filename": "owner-source.md"},
                 ),
             ),
         ),

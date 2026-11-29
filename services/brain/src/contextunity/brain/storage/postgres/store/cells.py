@@ -5,6 +5,7 @@ from __future__ import annotations
 from abc import ABC
 from collections.abc import Sequence
 
+from contextunity.core.cell_source import CellSourceSubject
 from contextunity.core.search_cells import CellKind, CellVisibility, SearchScope
 from contextunity.core.types import JsonDict
 from psycopg.errors import InsufficientPrivilege, UniqueViolation
@@ -154,6 +155,7 @@ class CellsMixin(PostgresStoreBase, ABC):
         limit: int = 10,
         offset: int = 0,
         user_id: str | None = None,
+        subject: CellSourceSubject | None = None,
     ) -> list[JsonDict]:
         """Query canonical Cells with explicit public visibility parity."""
         async with await self.tenant_connection(tenant_id, user_id=user_id) as conn:
@@ -163,6 +165,11 @@ class CellsMixin(PostgresStoreBase, ABC):
                 "limit": limit,
                 "offset": offset,
             }
+            if subject is not None:
+                if subject.tenant_id != tenant_id:
+                    raise ValueError("query subject tenant_id must match tenant_id")
+                where_clauses.append("user_id IS NOT DISTINCT FROM %(subject_user_id)s")
+                params["subject_user_id"] = subject.user_id
             visibility_sql, visibility_params = _visibility_filter(user_id)
             where_clauses.append(visibility_sql)
             where_clauses.append(CELL_CURRENTNESS_SQL)

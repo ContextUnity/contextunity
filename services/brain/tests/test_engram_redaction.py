@@ -12,9 +12,8 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.engrams import (
@@ -37,7 +36,11 @@ def _source_command(*, source_key: str, redaction_status: RedactionStatus) -> Ce
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id=TENANT_ID),
         expected_revision_id=None,
-        source=KnowledgeSourceRef(source_key=source_key),
+        source=CellSourceRef(
+            source_key=source_key,
+            source_uri=f"source://{source_key}",
+            kind="knowledge",
+        ),
         scope_path="tenant_a.engrams",
         visibility="tenant",
         normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
@@ -45,7 +48,8 @@ def _source_command(*, source_key: str, redaction_status: RedactionStatus) -> Ce
             CellSourceRecord(
                 record_key="source:1",
                 search_text="SECRET redacted source bytes",
-                presentation=KnowledgePresentation(filename="redacted.md"),
+                title="redacted.md",
+                payload={"filename": "redacted.md"},
             ),
         ),
     )

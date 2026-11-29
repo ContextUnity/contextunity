@@ -7,22 +7,11 @@ from uuid import uuid4
 
 import pytest
 from contextunity.core.cell_source import (
-    BookPresentation,
-    BookSourceRef,
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    DocumentationPresentation,
-    DocumentSourceRef,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
-    QaPresentation,
-    QaSourceRef,
-    VideoPresentation,
-    VideoSourceRef,
-    WebPresentation,
-    WebSourceRef,
 )
 from contextunity.core.udb import (
     DebugCaseQuery,
@@ -201,42 +190,71 @@ async def _assert_allowlisted_profile_kind_pairs(
 ) -> None:
     cases = (
         (
-            KnowledgeSourceRef(source_key="profile-proof-knowledge"),
-            KnowledgePresentation(filename="knowledge.md"),
+            CellSourceRef(
+                kind="knowledge",
+                source_uri="urn:knowledge:profile-proof",
+                source_key="profile-proof-knowledge",
+            ),
             "knowledge",
+            "Universal knowledge title",
         ),
         (
-            BookSourceRef(book_key="profile-proof-book"),
-            BookPresentation(book_title="Profile Proof Book"),
+            CellSourceRef(
+                kind="book",
+                source_uri="urn:book:profile-proof",
+                source_key="profile-proof-book",
+            ),
             "book",
+            "Profile Proof Book",
         ),
         (
-            QaSourceRef(session_key="profile-proof-qa"),
-            QaPresentation(question="Question", answer="Answer"),
+            CellSourceRef(
+                kind="qa",
+                source_uri="urn:qa:profile-proof",
+                source_key="profile-proof-qa",
+            ),
             "qa",
+            "Q&A Session",
         ),
         (
-            VideoSourceRef(video_id="profile-proof-video"),
-            VideoPresentation(video_id="profile-proof-video"),
+            CellSourceRef(
+                kind="video",
+                source_uri="urn:video:profile-proof",
+                source_key="profile-proof-video",
+            ),
             "video",
+            "Profile Proof Video",
         ),
         (
-            WebSourceRef(crawl_seed_url="https://example.test/profile-proof"),
-            WebPresentation(url="https://example.test/profile-proof"),
+            CellSourceRef(
+                kind="web",
+                source_uri="https://example.test/profile-proof",
+                source_key="profile-proof-web",
+            ),
             "web",
+            "Web Page Title",
         ),
         (
-            DocumentSourceRef(source_path="docs/profile-proof.md"),
-            DocumentationPresentation(
-                source_path="docs/profile-proof.md",
-                symbol="profile-proof",
-                doc_type="architecture",
+            CellSourceRef(
+                kind="documentation",
+                source_uri="urn:doc:profile-proof",
+                source_key="docs/profile-proof.md",
             ),
             "documentation-symbols",
+            "Profile Proof Doc",
+        ),
+        (
+            CellSourceRef(
+                kind="custom_domain",
+                source_uri="urn:custom:domain:1",
+                source_key="profile-proof-custom",
+            ),
+            "community-custom-profile",
+            "Custom Domain Title",
         ),
     )
     subject = CellSourceSubject(tenant_id=tenant_id)
-    for index, (source, presentation, profile_id) in enumerate(cases):
+    for index, (source, profile_id, title) in enumerate(cases):
         result = await store.apply_cell_source_command(
             command=CellSourceCommand(
                 operation_id=uuid4(),
@@ -252,8 +270,9 @@ async def _assert_allowlisted_profile_kind_pairs(
                 records=(
                     CellSourceRecord(
                         record_key="root",
-                        search_text=f"{profile_id} allowlist proof",
-                        presentation=presentation,
+                        search_text=f"{profile_id} open record proof",
+                        title=title,
+                        url=f"https://example.test/{source.source_key}",
                     ),
                 ),
             ),

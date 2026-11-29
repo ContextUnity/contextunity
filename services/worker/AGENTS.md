@@ -27,12 +27,11 @@ Use `from __future__ import annotations` when annotating with `TYPE_CHECKING` im
 
 | Trigger | Skill |
 |---------|-------|
-| New workflow / job / schedule / dual-runtime product path | approved architecture plan → `builder` |
-| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | type boundaries + `type-validation` + [`TESTS.md`](../../TESTS.md) |
-| Core config / exceptions | Core invariants + type boundaries |
-| Bug / regression | `diagnose` |
-| Implementation loop | `builder` |
-| Full suite / pre-push / Postgres lanes | [`TESTS.md`](../../TESTS.md) |
+| New workflow / job / schedule / dual-runtime product path | `contract-planning` + `code-quality` |
+| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | [type boundaries](../../docs/architecture/type-boundaries.md) + `core-contract-change` + [`TESTS.md`](../../TESTS.md) |
+| Core config / exceptions | `core-contract-change` + [type boundaries](../../docs/architecture/type-boundaries.md) |
+| Bug / regression | `close-review-findings` |
+| Tests & runtime lanes | `test-suite-rules` + [`TESTS.md`](../../TESTS.md) |
 
 Workflows: [type boundaries](../../docs/architecture/type-boundaries.md), [`TESTS.md`](../../TESTS.md), and [independent review](../../docs/testing/independent-review.md). Monorepo: [AGENTS.md](../../AGENTS.md).
 

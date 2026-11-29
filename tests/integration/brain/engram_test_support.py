@@ -33,10 +33,9 @@ from contextunity.core.cell_edges import (
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
     DeleteCellSourceCommand,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.config import SharedSecurityConfig
@@ -109,7 +108,7 @@ def unavailable_evidence(kind: UnavailableEvidenceKind) -> EngramEvidenceRef:
 class SourceCellFixture:
     """Public metadata for one real canonical source member."""
 
-    source: KnowledgeSourceRef
+    source: CellSourceRef
     source_id: UUID
     revision_id: UUID
     cell_id: UUID
@@ -234,7 +233,12 @@ async def source_cell(
     visibility: Literal["user", "tenant"] = "user",
 ) -> SourceCellFixture:
     """Create one current source through the public lifecycle boundary."""
-    source_ref = KnowledgeSourceRef(source_key=source_key or f"engram-source-{uuid4().hex}")
+    key = source_key or f"engram-source-{uuid4().hex}"
+    source_ref = CellSourceRef(
+        source_key=key,
+        source_uri=f"source://{key}",
+        kind="knowledge",
+    )
     source = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
@@ -248,7 +252,8 @@ async def source_cell(
                 CellSourceRecord(
                     record_key="source:1",
                     search_text="operator-approved source material",
-                    presentation=KnowledgePresentation(filename="engram-source.md"),
+                    title="engram-source.md",
+                    payload={"filename": "engram-source.md"},
                 ),
             ),
         ),
@@ -285,7 +290,8 @@ async def advance_source_cell(store: BrainStorageProtocol, fixture: SourceCellFi
                 CellSourceRecord(
                     record_key="source:replacement",
                     search_text="replacement source material",
-                    presentation=KnowledgePresentation(filename="replacement.md"),
+                    title="replacement.md",
+                    payload={"filename": "replacement.md"},
                 ),
             ),
         ),

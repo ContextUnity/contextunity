@@ -1,6 +1,6 @@
 [project]
 name = "contextunity-forge"
-version = "0.1.0"
+version = "0.6.0"
 description = "ContextForge operator dashboard and operational CLI for ContextUnity"
 readme = "README.md"
 requires-python = "==3.13.*"

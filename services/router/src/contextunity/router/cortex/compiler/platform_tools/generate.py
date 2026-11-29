@@ -5,30 +5,38 @@ This keeps the direct-mode graph free of registry registration side effects.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
-from typing import ClassVar, Protocol
+import math
+import re
+from collections.abc import Awaitable, Callable, Sequence
+from typing import ClassVar, Literal, Protocol, cast
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.narrowing import as_str
-from contextunity.core.types import is_object_list
+from contextunity.core.types import is_object_dict, is_object_list
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import override
 
-from contextunity.router.cortex.compiler.platform_tools.prompts import (
-    NO_RESULTS_RESPONSE,
-    RAG_SYSTEM_PROMPT,
-)
+from contextunity.router.cortex.compiler.platform_tools.prompts import NO_RESULTS_RESPONSE
 from contextunity.router.cortex.config_resolution import get_node_manifest_config
 from contextunity.router.cortex.types import GraphState, StateUpdate, extract_message_content
 from contextunity.router.cortex.utils.messages import format_conversation_history
 from contextunity.router.cortex.utils.pipeline import pipeline_log
 from contextunity.router.modules.models import model_registry
 from contextunity.router.modules.models.base import BaseLLM
-from contextunity.router.modules.models.types import ModelRequest, TextPart
-from contextunity.router.modules.retrieval.rag.models import RetrievedDoc
+from contextunity.router.modules.models.types import ModelPart, ModelRequest, TextPart
 
 from .no_results import no_results_response
+
+DEFAULT_GENERATE_PROMPT = """You are a helpful assistant. Use the provided sources to answer the user's question.
+
+=== TEXT SOURCES ===
+{context}
+
+USER QUESTION:
+{query}
+
+Respond with only the answer text."""
 
 
 class GenerateConfig(BaseModel, frozen=True):
@@ -39,6 +47,7 @@ class GenerateConfig(BaseModel, frozen=True):
     model: str | None = None
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: int = Field(default=4000, ge=1, le=128000)
+    allow_input_options: bool = False
 
 
 logger = get_contextunit_logger(__name__)
@@ -48,11 +57,11 @@ def _dynamic_str(dyn: dict[str, object], key: str, *, default: str = "") -> str:
     return as_str(dyn.get(key, default), default=default)
 
 
-def _format_context(docs: Sequence[RetrievedDoc]) -> str:
+def _format_context(docs: Sequence[object]) -> str:
     """Join retrieved document contents into a ``---``-delimited context block.
 
     Args:
-        docs: Sequence of retrieved documents from the RAG pipeline.
+        docs: Sequence of retrieved document representations.
 
     Returns:
         Concatenated context string, or empty string if no documents.
@@ -62,9 +71,13 @@ def _format_context(docs: Sequence[RetrievedDoc]) -> str:
 
     parts: list[str] = []
     for doc in docs:
-        content = doc.content
-        if not content:
-            content = ""
+        content = ""
+        if is_object_dict(doc):
+            content = str(doc.get("content") or "")
+        elif hasattr(doc, "content"):
+            content = str(getattr(doc, "content") or "")
+        elif isinstance(doc, str):
+            content = doc
         parts.append(f"---\n{content}")
 
     return "\n\n".join(parts)
@@ -72,7 +85,7 @@ def _format_context(docs: Sequence[RetrievedDoc]) -> str:
 
 def _build_rag_prompt(
     messages: Sequence[BaseMessage],
-    retrieved_docs: list[RetrievedDoc],
+    retrieved_docs: Sequence[object],
     user_query: str,
     platform: str = "api",
     *,
@@ -80,16 +93,16 @@ def _build_rag_prompt(
     no_results_message: str = "",
     rag_system_prompt_override: str = "",
 ) -> list[BaseMessage]:
-    """Build the prompt for RAG generation.
+    """Build the prompt for generation with context.
 
     Args:
         messages: Conversation history
-        retrieved_docs: Retrieved documents from storage providers
+        retrieved_docs: Retrieved documents from storage providers or upstream nodes
         user_query: Current user query
         platform: Platform source (used for tracing only)
         style_prompt: Optional persona/style instructions
         no_results_message: Custom no-results message
-        rag_system_prompt_override: Custom RAG system prompt
+        rag_system_prompt_override: Custom system prompt
 
     Returns:
         List of messages to send to the LLM
@@ -100,7 +113,7 @@ def _build_rag_prompt(
         override = no_results_message.strip()
         system_content = override if override else NO_RESULTS_RESPONSE
     else:
-        tmpl = rag_system_prompt_override.strip() or RAG_SYSTEM_PROMPT
+        tmpl = rag_system_prompt_override.strip() or DEFAULT_GENERATE_PROMPT
         system_content = tmpl.format(
             query=user_query,
             context=context,
@@ -145,11 +158,17 @@ def _last_nonempty_assistant_text(messages: list[BaseMessage]) -> str:
     return ""
 
 
-async def _run_generation(model_instance: BaseLLM, request: ModelRequest) -> str:
+async def _run_generation(
+    model_instance: BaseLLM,
+    request: ModelRequest,
+    *,
+    on_delta: Callable[[str], Awaitable[None]] | None = None,
+) -> str:
     """Stream LLM output and accumulate into a complete response string.
 
-    Handles ``text_delta``, ``final_text``, and ``error`` event types.
-    Prefers ``final_text`` if it is at least as long as accumulated deltas.
+    Handles ``text_delta``, ``final_text``, and ``error`` event types. A final
+    value may append a missing suffix; a value that contradicts emitted deltas
+    fails the run.
 
     Args:
         model_instance: Model with streaming capability.
@@ -172,16 +191,165 @@ async def _run_generation(model_instance: BaseLLM, request: ModelRequest) -> str
         event_type = getattr(event, "event_type", None)
         if event_type == "text_delta":
             delta_raw: object = getattr(event, "delta", "")
-            full_content += delta_raw if isinstance(delta_raw, str) else str(delta_raw)
+            delta = delta_raw if isinstance(delta_raw, str) else str(delta_raw)
+            full_content += delta
+            if on_delta is not None and delta:
+                await on_delta(delta)
         elif event_type == "final_text":
             text_value_raw: object = getattr(event, "text", "")
             final_text = text_value_raw if isinstance(text_value_raw, str) else str(text_value_raw)
-            if len(final_text) >= len(full_content):
+            if not full_content:
                 full_content = final_text
+                if on_delta is not None and final_text:
+                    await on_delta(final_text)
+            elif final_text.startswith(full_content):
+                suffix = final_text[len(full_content) :]
+                full_content = final_text
+                if on_delta is not None and suffix:
+                    await on_delta(suffix)
+            elif final_text != full_content:
+                raise RuntimeError("Final generation text contradicts emitted text deltas")
         elif event_type == "error":
-            logger.error("Generation error: %s", getattr(event, "error", "unknown"))
+            raise RuntimeError("Model invocation failed")
 
     return full_content
+
+
+_MODEL_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9][A-Za-z0-9._:-]{0,199}\Z")
+_MAX_SAFE_STRUCT_INTEGER = 2**53 - 1
+
+
+def _normalize_max_tokens(value: object) -> int:
+    """Accept exact integer values carried by native Python and protobuf Struct data."""
+    if type(value) is int:
+        normalized = value
+    elif (
+        type(value) is float
+        and math.isfinite(value)
+        and value.is_integer()
+        and abs(value) <= _MAX_SAFE_STRUCT_INTEGER
+    ):
+        normalized = int(value)
+    else:
+        raise ValueError("dynamic.generation.max_tokens must be an integer from 1 to 128000")
+    if not 1 <= normalized <= 128000:
+        raise ValueError("dynamic.generation.max_tokens must be an integer from 1 to 128000")
+    return normalized
+
+
+def _trusted_input_options_enabled(state: GraphState) -> bool:
+    node_spec = get_node_manifest_config(state, "generate")
+    node_config = node_spec.get("config")
+    if not is_object_dict(node_config):
+        return False
+    tool_config = node_config.get("tool_config")
+    return is_object_dict(tool_config) and tool_config.get("allow_input_options") is True
+
+
+def _generic_message_parts(messages_raw: object) -> list[ModelPart]:
+    """Validate serialized chat inputs and convert them to provider-neutral text parts."""
+    if not isinstance(messages_raw, Sequence) or isinstance(messages_raw, (str, bytes)):
+        raise ValueError("messages must be a list")
+    messages = cast(Sequence[object], messages_raw)
+    parts: list[ModelPart] = []
+    for message in messages:
+        role: Literal["user", "assistant"] | None
+        if isinstance(message, BaseMessage):
+            if isinstance(message, HumanMessage):
+                role = "user"
+            elif isinstance(message, AIMessage):
+                role = "assistant"
+            else:
+                role = None
+            text = extract_message_content(message)
+        elif is_object_dict(message):
+            role_raw = message.get("role")
+            if role_raw == "user":
+                role = "user"
+            elif role_raw == "assistant":
+                role = "assistant"
+            else:
+                role = None
+            content_raw = message.get("content")
+            text = content_raw if isinstance(content_raw, str) else ""
+        else:
+            raise ValueError("message must be a chat message object")
+        if role is None or not text:
+            raise ValueError("messages may contain only non-empty user and assistant text")
+        parts.append(TextPart(role=role, text=text))
+    if not parts:
+        raise ValueError("at least one chat message is required")
+    return parts
+
+
+def parse_generic_generation_input(
+    state: GraphState,
+) -> tuple[str, str, float, int, list[ModelPart]]:
+    """Validate and normalize generic model settings and chat messages.
+
+    Args:
+        state: Graph state carrying the exact dynamic generation envelope and messages.
+
+    Returns:
+        The system prompt, model key, temperature, output token bound, and message parts.
+
+    Raises:
+        ValueError: If the envelope, configured values, or chat messages are invalid.
+    """
+    dynamic = state.get("dynamic", {})
+    generation_raw = dynamic.get("generation") if is_object_dict(dynamic) else None
+    if not is_object_dict(generation_raw):
+        raise ValueError("dynamic.generation must be an object")
+    if set(generation_raw) != {"system", "model", "temperature", "max_tokens"}:
+        raise ValueError("dynamic.generation has an invalid shape")
+
+    system = generation_raw.get("system")
+    model = generation_raw.get("model")
+    temperature_raw = generation_raw.get("temperature")
+    max_tokens_raw = generation_raw.get("max_tokens")
+    if not isinstance(system, str) or not system.strip() or len(system) > 20000:
+        raise ValueError("dynamic.generation.system must be non-empty text up to 20000 characters")
+    if not isinstance(model, str) or not _MODEL_KEY.fullmatch(model):
+        raise ValueError("dynamic.generation.model must be a provider/model key")
+    if type(temperature_raw) is int:
+        temperature = float(temperature_raw)
+    elif type(temperature_raw) is float:
+        temperature = temperature_raw
+    else:
+        raise ValueError("dynamic.generation.temperature must be a number from 0 to 2")
+    if not math.isfinite(temperature) or not 0.0 <= temperature <= 2.0:
+        raise ValueError("dynamic.generation.temperature must be a number from 0 to 2")
+    max_tokens = _normalize_max_tokens(max_tokens_raw)
+
+    parts = _generic_message_parts(state.get("messages", []))
+    return system, model, temperature, max_tokens, parts
+
+
+async def _generic_generation(state: GraphState) -> StateUpdate:
+    """Stream Base-prepared messages and settings through the shared model gateway."""
+    if not _trusted_input_options_enabled(state):
+        raise ValueError("Trusted generate node does not allow input generation options")
+    system, model_key, temperature, max_tokens, parts = parse_generic_generation_input(state)
+    model_instance = model_registry.create_llm(model_key)
+    request = ModelRequest(
+        system=system,
+        parts=parts,
+        temperature=temperature,
+        max_output_tokens=max_tokens,
+    )
+
+    async def publish_delta(delta: str) -> None:
+        from langchain_core.callbacks.manager import adispatch_custom_event
+
+        await adispatch_custom_event("text_delta", {"delta": delta, "node": "generate"})
+
+    full_content = await _run_generation(model_instance, request, on_delta=publish_delta)
+    if not full_content:
+        raise RuntimeError("Model invocation returned no text")
+    return {
+        "messages": [AIMessage(content=full_content)],
+        "dynamic": {"generation_complete": True},
+    }
 
 
 def _build_model_request(
@@ -261,11 +429,9 @@ class RAGStrategy(IntentStrategy):
         dyn = state.get("dynamic", {})
         messages = state.get("messages", [])
         retrieved_docs_raw = dyn.get("retrieved_docs", [])
-        retrieved_docs: list[RetrievedDoc] = []
+        retrieved_docs: list[object] = []
         if is_object_list(retrieved_docs_raw):
-            for raw_doc in retrieved_docs_raw:
-                if isinstance(raw_doc, RetrievedDoc):
-                    retrieved_docs.append(raw_doc)
+            retrieved_docs = list(retrieved_docs_raw)
         user_query_raw = dyn.get("user_query", "")
         user_query = user_query_raw if isinstance(user_query_raw, str) else ""
         platform_raw = dyn.get("platform", "api")
@@ -315,7 +481,7 @@ class RAGStrategy(IntentStrategy):
         full_content = await _run_generation(llm, request)
 
         if not full_content.strip():
-            full_content = "We apologize, but we encountered an issue generating a response. Please try again later."
+            raise RuntimeError("Model invocation returned no text")
 
         return {
             "messages": [AIMessage(content=full_content)],
@@ -448,6 +614,8 @@ async def generate_response(state: GraphState) -> StateUpdate:
         State update from the selected strategy.
     """
     dyn = state.get("dynamic", {})
+    if is_object_dict(dyn) and "generation" in dyn:
+        return await _generic_generation(state)
     intent_raw = dyn.get("intent", "rag")
     intent = intent_raw if isinstance(intent_raw, str) else "rag"
 
@@ -464,19 +632,7 @@ async def generate_response(state: GraphState) -> StateUpdate:
     logger.debug("Generate: intent=%s strategy=%s", intent, type(strategy).__name__)
     pipeline_log("generate.dispatch", intent=intent)
 
-    try:
-        return await strategy.generate(state)
-    except Exception:  # graceful-degrade: tool failure returns empty result
-        logger.exception("Generation failed for intent: %s", intent)
-        return {
-            "messages": [
-                AIMessage(content="I apologize, but I encountered an error. Please try again.")
-            ],
-            "dynamic": {
-                "citations": dyn.get("citations", []),
-                "generation_complete": True,
-            },
-        }
+    return await strategy.generate(state)
 
 
 __all__ = ["generate_response"]

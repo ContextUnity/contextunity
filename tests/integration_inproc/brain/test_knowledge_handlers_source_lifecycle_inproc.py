@@ -41,7 +41,11 @@ def _documentation_command(
 ) -> dict[str, object]:
     command = source_command(tenant_id="_doc")
     command["operation_id"] = operation_id
-    command["source"] = {"source_family": "documentation", "source_path": source_path}
+    command["source"] = {
+        "source_key": source_path,
+        "source_uri": f"file://{source_path}",
+        "kind": "documentation",
+    }
     command["scope_path"] = source_path.removesuffix(".md").replace("/", ".")
     command["normalization_profile"] = {
         "profile_id": "documentation-symbols",
@@ -50,8 +54,8 @@ def _documentation_command(
     record: dict[str, object] = {
         "record_key": "root",
         "search_text": "documentation lifecycle content",
-        "presentation": {
-            "kind": "documentation",
+        "title": source_path,
+        "payload": {
             "source_path": source_path,
             "symbol": "lifecycle",
             "doc_type": "architecture",
@@ -79,9 +83,9 @@ async def test_delete_canonical_subject_logically_removes_source_cells(tmp_path:
                     "operation_id": "55555555-5555-4555-8555-555555555555",
                     "subject": {"tenant_id": "tenant-a", "user_id": None},
                     "source": {
-                        "source_family": "ingestion",
-                        "ingestion_kind": "knowledge",
                         "source_key": "document-1",
+                        "source_uri": "source://document-1",
+                        "kind": "knowledge",
                     },
                     "scope_path": "tenant_a.documents",
                     "expected_revision_id": str(created.revision_id),
@@ -112,54 +116,74 @@ async def test_delete_canonical_subject_logically_removes_source_cells(tmp_path:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("profile_id", "source", "presentation"),
+    ("profile_id", "source", "record_data"),
     (
         (
             "knowledge",
             {
-                "source_family": "ingestion",
-                "ingestion_kind": "knowledge",
                 "source_key": "knowledge",
+                "source_uri": "source://knowledge",
+                "kind": "knowledge",
             },
-            {"kind": "knowledge", "filename": "knowledge.md"},
+            {"title": "knowledge.md", "payload": {"filename": "knowledge.md"}},
         ),
         (
             "book",
-            {"source_family": "ingestion", "ingestion_kind": "book", "book_key": "book"},
-            {"kind": "book", "book_title": "Book", "page_start": 1, "page_end": 1},
+            {
+                "source_key": "book",
+                "source_uri": "source://book",
+                "kind": "book",
+            },
+            {"title": "Book", "page_start": 1, "page_end": 1},
         ),
         (
             "qa",
-            {"source_family": "ingestion", "ingestion_kind": "qa", "session_key": "qa"},
-            {"kind": "qa", "question": "Q", "answer": "A"},
+            {
+                "source_key": "qa",
+                "source_uri": "source://qa",
+                "kind": "qa",
+            },
+            {"title": "Q", "payload": {"question": "Q", "answer": "A"}},
         ),
         (
             "video",
-            {"source_family": "ingestion", "ingestion_kind": "video", "video_id": "video"},
             {
+                "source_key": "video",
+                "source_uri": "source://video",
                 "kind": "video",
-                "video_id": "video",
-                "video_name": "Video",
-                "timestamp_seconds": 0,
+            },
+            {
+                "title": "Video",
+                "payload": {
+                    "video_id": "video",
+                    "video_name": "Video",
+                    "timestamp_seconds": 0,
+                },
             },
         ),
         (
             "web",
             {
-                "source_family": "ingestion",
-                "ingestion_kind": "web",
-                "crawl_seed_url": "https://example.test",
+                "source_key": "web",
+                "source_uri": "https://example.test",
+                "kind": "web",
             },
-            {"kind": "web", "url": "https://example.test"},
+            {"url": "https://example.test"},
         ),
         (
             "documentation-symbols",
-            {"source_family": "documentation", "source_path": "docs/allowed.md"},
             {
+                "source_key": "docs/allowed.md",
+                "source_uri": "file://docs/allowed.md",
                 "kind": "documentation",
-                "source_path": "docs/allowed.md",
-                "symbol": "allowed",
-                "doc_type": "architecture",
+            },
+            {
+                "title": "docs/allowed.md",
+                "payload": {
+                    "source_path": "docs/allowed.md",
+                    "symbol": "allowed",
+                    "doc_type": "architecture",
+                },
             },
         ),
     ),
@@ -169,14 +193,16 @@ async def test_allowlisted_source_profile_kind_pairs_persist_lifecycle(
     config: BrainConfig,
     profile_id: str,
     source: dict[str, object],
-    presentation: dict[str, object],
+    record_data: dict[str, object],
 ) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / f"{profile_id}.sqlite3"), vector_dim=8)
     command = source_command(tenant_id="_doc")
     command["source"] = source
     command["scope_path"] = f"docs.{profile_id.replace('-', '_')}"
     command["normalization_profile"] = {"profile_id": profile_id, "profile_version": "1.0.0"}
-    command["records"] = [{"record_key": "root", "search_text": "persisted", "presentation": presentation}]
+    record: dict[str, object] = {"record_key": "root", "search_text": "persisted"}
+    record.update(record_data)
+    command["records"] = [record]
     permissions = (Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE)
     async with server(service(store), config) as host:
         async with client(host, *permissions, tenant_id="_doc") as brain:
@@ -199,42 +225,27 @@ async def test_allowlisted_source_profile_kind_pairs_persist_lifecycle(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("profile_id", "source", "presentation"),
+    ("profile_id", "profile_version"),
     (
-        (
-            "unknown-profile",
-            {"source_family": "ingestion", "ingestion_kind": "knowledge", "source_key": "bad"},
-            {"kind": "knowledge", "filename": "bad.md"},
-        ),
-        (
-            "knowledge",
-            {"source_family": "documentation", "source_path": "docs/bad.md"},
-            {
-                "kind": "documentation",
-                "source_path": "docs/bad.md",
-                "symbol": "bad",
-                "doc_type": "architecture",
-            },
-        ),
+        ("", "1.0.0"),
+        ("knowledge", ""),
     ),
-    ids=("unknown-profile", "profile-kind-mismatch"),
+    ids=("empty-profile-id", "empty-profile-version"),
 )
 async def test_source_profile_rejections_leave_no_lifecycle_mutation(
     tmp_path: Path,
     config: BrainConfig,
     profile_id: str,
-    source: dict[str, object],
-    presentation: dict[str, object],
+    profile_version: str,
 ) -> None:
     store = SqliteBrainStore(db_path=str(tmp_path / "profile.sqlite3"), vector_dim=8)
     command = source_command(tenant_id="_doc")
-    command["source"] = source
     command["scope_path"] = "docs.profile_rejection"
-    command["normalization_profile"] = {"profile_id": profile_id, "profile_version": "1.0.0"}
-    command["records"] = [{"record_key": "root", "search_text": "must not persist", "presentation": presentation}]
+    command["normalization_profile"] = {"profile_id": profile_id, "profile_version": profile_version}
+    command["records"] = [{"record_key": "root", "search_text": "must not persist"}]
     async with server(service(store), config) as host:
         async with client(host, Permissions.BRAIN_WRITE, Permissions.DOCS_WRITE, tenant_id="_doc") as brain:
-            with pytest.raises(PlatformServiceError, match="(?i)normalization profile"):
+            with pytest.raises((PlatformServiceError, ValueError)):
                 await brain.ingest_document(command=command)
     _assert_empty_lifecycle(store)
 

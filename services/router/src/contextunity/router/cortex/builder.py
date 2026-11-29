@@ -138,7 +138,7 @@ def build_graph(
         raise RouterGraphBuilderError(f"router.override_path object is not callable: {raw}")
 
     # Determine graph key
-    key = graph_name or (cfg.router.graph or "rag_retrieval").strip() or "rag_retrieval"
+    key = graph_name or (cfg.router.graph or "dispatcher").strip() or "dispatcher"
 
     # Check registry first (user-registered graphs)
     if graph_registry.has(key):
@@ -156,8 +156,6 @@ def build_graph(
         return build_dispatcher_graph()
 
     builtin_graphs = {
-        "rag_retrieval": lambda: build_from_template("retrieval_augmented"),
-        "sql_analytics": lambda: build_from_template("retrieval_augmented"),
         # Domain templates (compose universal router_* platform tools)
         "gardener": lambda: build_from_template("gardener"),
         "enricher": lambda: build_from_template("enricher"),

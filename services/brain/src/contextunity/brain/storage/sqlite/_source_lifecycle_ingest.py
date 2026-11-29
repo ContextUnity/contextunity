@@ -11,6 +11,7 @@ from contextunity.core.cell_source import (
     cell_source_command_hash,
 )
 
+from contextunity.brain.core.config.main import get_core_config
 from contextunity.brain.core.exceptions import (
     SourceLifecycleStateError,
     StaleSourceRevisionError,
@@ -37,6 +38,7 @@ from contextunity.brain.source_lifecycle._graph_snapshot import (
     record_reference,
 )
 
+from ..embedding_jobs import embedding_idempotency_key
 from ._source_lifecycle_common import ManifestRow, SourceLifecycleCommonMixin, manifest_hash
 
 
@@ -191,6 +193,25 @@ class SourceLifecycleIngestMixin(SourceLifecycleCommonMixin):
                     )
                 )
             manifest_digest = manifest_hash(cell_rows)
+            embedding_jobs_queued = 0
+            config = get_core_config()
+            if config.embedding_enrichment.enabled:
+                profile = config.embeddings.space_id
+                for _ordinal, _record_key, cell_id, content_hash, *_rest in cell_rows:
+                    job_id = str(uuid.uuid4())
+                    key = embedding_idempotency_key(
+                        tenant_id=tenant_id,
+                        cell_id=cell_id,
+                        content_hash=content_hash,
+                        profile=profile,
+                    )
+                    cursor.execute(
+                        """INSERT INTO cell_embedding_jobs (job_id, tenant_id, cell_id, content_hash,
+                           profile, status, attempt, idempotency_key)
+                           VALUES (?, ?, ?, ?, ?, 'pending', 0, ?)""",
+                        (job_id, tenant_id, cell_id, content_hash, profile, key),
+                    )
+                    embedding_jobs_queued += 1
             cursor.execute(
                 """INSERT INTO cell_source_revisions (revision_id, source_id, tenant_id,
                    revision_number, operation_id, command_hash, operation_kind,
@@ -198,7 +219,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleCommonMixin):
                    redaction_status, resolved_adapter_name, resolved_adapter_version, resolved_adapter_digest,
                    manifest_hash, applied_outcome, result_state, parent_revision_id,
                    record_count, embedding_jobs_queued) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                   'active', ?, ?, 0)""",
+                   'active', ?, ?, ?)""",
                 (
                     revision_id,
                     source_id,
@@ -218,6 +239,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleCommonMixin):
                     outcome,
                     previous_revision_id,
                     len(cell_rows),
+                    embedding_jobs_queued,
                 ),
             )
             cursor.executemany(
@@ -268,7 +290,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleCommonMixin):
                 else None,
                 state="active",
                 record_count=len(cell_rows),
-                embedding_jobs_queued=0,
+                embedding_jobs_queued=embedding_jobs_queued,
             )
         except Exception:
             conn.rollback()

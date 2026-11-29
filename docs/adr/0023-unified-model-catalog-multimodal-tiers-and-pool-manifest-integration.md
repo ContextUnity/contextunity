@@ -26,7 +26,7 @@ ContextRouter adopts an authoritative, catalog-driven architecture governing mod
 
 ### 1. Unified Authoritative Model Catalog (SSOT)
 
-All supported models, provider mappings, capability tiers, and pricing bands are centralized into a single authoritative YAML file (`services/router/src/contextunity/router/modules/models/data/model_pricing.yaml`) validated by a typed Pydantic engine (`pricing.py`):
+All supported models, provider mappings, capability tiers, and pricing bands are centralized into a single authoritative YAML file (`packages/core/src/contextunity/core/data/model_pricing.yaml`) validated by a typed Pydantic engine (`packages/core/src/contextunity/core/pricing.py`, re-exported by `services/router/src/contextunity/router/modules/models/pricing.py`):
 
 1. **Single Source of Truth**: All ad-hoc price tables (`_PRICE_TABLE`, `_COST_TABLE`) are permanently deprecated and purged. All token cost calculations (`UsageStats.estimate_cost`, budget preflight, and telemetry settlement) delegate exclusively to `ModelPriceCatalog`.
 2. **Pydantic Model Schema (`ModelPriceEntry`)**:
@@ -64,7 +64,9 @@ class ModelPoolConfig(RouterManifestModel):
     )
 ```
 
-**Compiler and Runtime Enforcement (`INV-POOL-MODALITY-ENFORCEMENT`)**:
+> [!IMPORTANT]
+> - INV-POOL-MODALITY-ENFORCEMENT: Manifest pool compilation ([`compile_model_pool`](../../services/router/src/contextunity/router/cortex/compiler/model_pools.py)) enforces strict catalog-to-pool modality parity across declared pool types ("llm", "classifier", "embedding"), and runtime classifier resolution ([`_resolve_pool_entries`](../../services/router/src/contextunity/router/cortex/compiler/platform_tools/classify.py)) rejects named non-classifier pools fail-closed while preserving compiler-owned direct structured-LLM virtual pools for classification.
+
 - **Manifest Compilation**: The Router manifest compiler validates every candidate in `models` against the Catalog. A pool declared with `type: classifier` rejects candidates of type `llm` or `embedding` at compilation time before any runtime initialization.
 - **Runtime Tool & Resolver Enforcement**: Invocations via `platform:classify` or standalone tool execution enforce that the resolved pool's declared `type` matches the tool's required modality. If a caller or tool attempts to bind a discrete classifier invocation to a pool declared with `type: llm`, or vice versa, the resolver raises `ConfigurationError` / `ModelCapabilityError` fail-closed before any candidate dispatch or network I/O.
 - **Direct Structured LLM Classification**: `platform:classify` preserves direct LLM model declarations through the shared structured classification codec. For standalone tools under `router.tools.<tool_id>`, `ExecuteTool` represents each direct declaration as a single-candidate `__virtual__/<tool_id>` pool with the catalog modality and `fallback` strategy. The rejection of `type: llm` applies to named classifier pool bindings. A manifest-authored pool does not gain this direct-model exception by using the virtual pool name prefix.
@@ -98,11 +100,13 @@ To prevent runaway budget exhaustion and decouple callers from volatile model ve
 └───────────────┴───────────────────────────────────┴────────────────────┘
 ```
 
-**Frontier Tier Isolation (`INV-FRONTIER-TIER-ISOLATION`)**:
-The `frontier` tier is explicitly isolated from automated escalation:
-- **No Implicit Fallback**: Automatic fallback chains, virtual pools, and global fallback model injection in `resolve_llm_candidates` **cannot** escalate to `tier: frontier` models (`openai/gpt-6-astra`, `anthropic/claude-fable-5-1`).
-- **Explicit Manifest/Caller Authorization**: A model belonging to `tier: frontier` can only be invoked if explicitly specified in the declared pool manifest candidate list (`pool.models`) or requested by an authorized caller with explicit override permissions.
-- **Fail-Closed on Exhaustion**: When a fallback chain of `balanced` or `reasoning` models is exhausted, execution terminates fail-closed with `ModelError` / `QuotaExceededError`; it must never fall through to a frontier model.
+> [!IMPORTANT]
+> - INV-FRONTIER-TIER-ISOLATION: Automatic global fallback injection in [`resolve_llm_candidates`](../../services/router/src/contextunity/router/modules/models/registry/main.py) filters out `"frontier"`-tier models so lower-tier requests do not silently escalate via global fallbacks; configured defaults (`default_llm`), explicit `fallback_keys`, and directly bound standalone virtual-pool models pass through as explicit selections outside that filter, while broader caller-permission gating on explicit frontier selection remains architectural policy.
+
+The `"frontier"` tier isolation splits between the live runtime guard and broader architectural policy:
+- **Live Automatic Global-Fallback Guard**: [`resolve_llm_candidates`](../../services/router/src/contextunity/router/modules/models/registry/main.py) filters out `"frontier"`-tier models (`openai/gpt-6-astra`, `anthropic/claude-fable-5-1`) when injecting configured global fallbacks; if lower-tier candidates exhaust without an explicitly declared frontier candidate, execution fails closed with `ModelError` / `QuotaExceededError`.
+- **Explicit Selections Outside the Global-Fallback Filter**: A deployment-configured `default_llm`, explicitly supplied `fallback_keys`, and directly bound standalone tool virtual pools (`__virtual__/<tool_id>`) are not filtered by tier in `resolve_llm_candidates` or `ModelPoolExecutor`.
+- **Architectural Policy (Planned Enforcement)**: Restricting explicit frontier-model invocations solely to declared pool manifests or permission-checked caller overrides is an accepted architectural policy beyond the current global-fallback guard.
 
 ---
 

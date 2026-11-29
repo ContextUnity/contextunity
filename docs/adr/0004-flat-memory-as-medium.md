@@ -35,12 +35,17 @@ contracts.
 ## Blackboard contract
 
 Brain exposes `WriteBlackboard`, `ReadBlackboard`, and
-`PruneExpiredBlackboard`. Writes return a UUID reference. Reads accept batches
-of UUIDs, resolve tenant scope from the verified token, and exclude expired
-records. Pruning is tenant-scoped.
+`PruneExpiredBlackboard`. Writes return a UUID reference. Payload reads accept
+batches of UUIDs, resolve tenant scope from the verified token, and exclude
+expired records. When menu-visible `BlackboardSticker/v1` headers are enabled
+(planned in `R-201`), `ListBlackboardMetadata` may return bounded, non-expired
+sticker metadata (`id`, `sticker_kind`, `content_hash`, timestamps) within an
+explicit non-empty `scope_path` without returning payload bytes; full payload
+retrieval still requires `ReadBlackboard` by record IDs. Pruning is
+tenant-scoped.
 
 > [!IMPORTANT]
-> Invariant: Blackboard reads stay bounded to caller-supplied record IDs and verified tenant scope; Blackboard does not provide tenant-wide listing, watch, or self-scheduling.
+> Invariant: Blackboard payload reads stay bounded to caller-supplied record IDs and verified tenant scope, and optional sticker discovery stays bounded to metadata-only headers within an explicit non-empty `scope_path`; Blackboard never provides tenant-wide listing, payload dumps, watch streams, or self-scheduling.
 
 Graph admission uses Router-declared conditions. A Blackboard write does not
 admit or schedule a node. Durable handoff and recovery evidence stay with their

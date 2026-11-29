@@ -15,7 +15,7 @@ JSON trees, gRPC payloads, and Pydantic domain models. It captures lessons from 
 [`TESTS.md`](../../TESTS.md)
 
 > [!IMPORTANT]
-> Invariant: Values cross representation layers only through explicit validators; data that claims JSON passes recursive L2 validation before it enters a JSON contract.
+> - INV-TYPE-BOUNDARIES-STRICT-SEAMS: Values cross representation layers (`L0 -> L4`) only through explicit validators; data claiming JSON passes recursive L2 validation ([`is_json_value`](../../packages/core/src/contextunity/core/types.py) / [`is_json_dict`](../../packages/core/src/contextunity/core/types.py)) before entering a JSON contract, while open L3 maps ([`StreamPayload`](../../packages/core/src/contextunity/core/sdk/responses.py) / `ContextUnitPayload`) are sanitized explicitly at the protobuf conversion boundary ([`to_protobuf`](../../packages/core/src/contextunity/core/sdk/contextunit.py)).
 
 ---
 
@@ -92,7 +92,7 @@ JsonValue = str | int | ...  # local redefinition
 ## 3. Parse Boundary (`contextunity.core.parsing`)
 
 **Only module** that may call `json.loads` / `json.dumps` inside `packages/core/src`
-(enforced by `TestJsonParsingBoundary`).
+(enforced by `INV-CORE-JSON-LOADS-THROUGH-PARSING` and `INV-CORE-JSON-DUMPS-THROUGH-PARSING`).
 
 ```python
 from contextunity.core.parsing import json_loads, json_dumps, yaml_load
@@ -293,9 +293,14 @@ fields; callers inspect ``error`` / ``message`` envelope keys when present.
 StreamPayload = ContextUnitPayload  # discriminant: payload["event_type"]
 ```
 
-Router sets ``event_type`` (`progress` | `result` | `brain_event` | `done` | ``error``)
-and may spill arbitrary graph keys (``answer``, ``matches``, ``node``, …). Core guards
-(``is_result_event``, …) check the discriminant only; they do **not** enumerate graph fields.
+Router sets ``event_type`` (`progress` | `result` | `brain_event` | `text_delta` |
+`tool_start` | `tool_end` | `done` | ``error``) and may spill arbitrary graph keys
+(``answer``, ``matches``, ``node``, …). Text deltas carry ``delta`` and ``node``;
+tool lifecycle events carry ``call_id`` and ``name``, with ``public_args`` only when
+the producer has explicitly selected public data. The SDK passes these stream tags
+through as open payloads and cancels the active RPC when a consumer closes early.
+Core guards (``is_result_event``, …) check the discriminant only; they do **not**
+enumerate graph fields.
 
 ### Federated delivery wire (`delivery/v1`)
 

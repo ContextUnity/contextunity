@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 import pytest
+from contextunity.core.types import is_json_dict
 
 from contextunity.router.modules.observability.astream_tracer_replay import (
     replay_astream_event_to_tracer,
@@ -47,6 +48,34 @@ async def test_replay_preserves_a_chain_with_non_json_input() -> None:
 
     assert len(tracer.get_nested_steps()) == 1
     assert tracer.find_span_by_node("planner") is not None
+
+
+@pytest.mark.parametrize(
+    ("event_type", "fields"),
+    [
+        ("text_delta", {"delta": "partial", "node": "generate"}),
+        (
+            "tool_start",
+            {
+                "call_id": "citation-1",
+                "name": "render_citation",
+                "public_args": {"citation": {"id": "cell-1", "title": "Public source"}},
+            },
+        ),
+        ("tool_end", {"call_id": "citation-1", "name": "render_citation"}),
+    ],
+)
+def test_generic_public_stream_events_survive_wire_sanitization(
+    event_type: str,
+    fields: dict[str, object],
+) -> None:
+    """Router wire sanitization preserves the generic stream event contract."""
+    payload = {"event_type": event_type, **fields}
+
+    sanitized = sanitize_for_struct(payload)
+
+    assert is_json_dict(sanitized)
+    assert sanitized == payload
 
 
 pytestmark = pytest.mark.ordinary

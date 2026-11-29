@@ -8,12 +8,9 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
     DeleteCellSourceCommand,
-    DocumentationPresentation,
-    DocumentSourceRef,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
     cell_source_command_hash,
 )
@@ -40,7 +37,9 @@ async def assert_source_lifecycle_contract(
     tenant_id: str,
     postgres_dsn: str | None = None,
 ) -> None:
-    source = KnowledgeSourceRef(source_key="parity-source")
+    source = CellSourceRef(
+        source_key="parity-source", source_uri="source://parity-source", kind="knowledge"
+    )
     subject = CellSourceSubject(tenant_id=tenant_id)
     profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
     created = await store.apply_cell_source_command(
@@ -56,7 +55,8 @@ async def assert_source_lifecycle_contract(
                 CellSourceRecord(
                     record_key="first",
                     search_text="first canonical source revision",
-                    presentation=KnowledgePresentation(filename="parity.txt"),
+                    title="parity.txt",
+                    payload={"filename": "parity.txt"},
                 ),
             ),
         ),
@@ -74,7 +74,8 @@ async def assert_source_lifecycle_contract(
             CellSourceRecord(
                 record_key="second",
                 search_text="second canonical source revision",
-                presentation=KnowledgePresentation(filename="parity.txt"),
+                title="parity.txt",
+                payload={"filename": "parity.txt"},
             ),
         ),
     )
@@ -100,7 +101,8 @@ async def assert_source_lifecycle_contract(
                 CellSourceRecord(
                     record_key="second",
                     search_text="conflicting operation reuse",
-                    presentation=KnowledgePresentation(filename="parity.txt"),
+                    title="parity.txt",
+                    payload={"filename": "parity.txt"},
                 ),
             )
         }
@@ -117,7 +119,11 @@ async def assert_source_lifecycle_contract(
             ),
             producer_source_type="manual",
         )
-    private_source = KnowledgeSourceRef(source_key="private-parity-source")
+    private_source = CellSourceRef(
+        source_key="private-parity-source",
+        source_uri="source://private-parity-source",
+        kind="knowledge",
+    )
     private_subject = CellSourceSubject(tenant_id=tenant_id, user_id="private-owner")
     private_command = CellSourceCommand(
         operation_id=uuid4(),
@@ -131,7 +137,8 @@ async def assert_source_lifecycle_contract(
             CellSourceRecord(
                 record_key="private",
                 search_text="private source revision",
-                presentation=KnowledgePresentation(filename="private-parity.txt"),
+                title="private-parity.txt",
+                payload={"filename": "private-parity.txt"},
             ),
         ),
     )
@@ -176,8 +183,12 @@ async def assert_source_lifecycle_contract(
         scope_path="parity.private_source",
     )
     assert [row["content"] for row in private_rows] == ["private source revision"]
-    source_path = f"docs/managed-{uuid4().hex}.md"
-    documentation_source = DocumentSourceRef(source_path=source_path)
+    source_path = "docs/source-parity.md"
+    documentation_source = CellSourceRef(
+        kind="documentation",
+        source_key=source_path,
+        source_uri=f"file://{source_path}",
+    )
     documentation_created = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
@@ -194,11 +205,13 @@ async def assert_source_lifecycle_contract(
                 CellSourceRecord(
                     record_key="root",
                     search_text="managed documentation source",
-                    presentation=DocumentationPresentation(
-                        source_path=source_path,
-                        symbol="root",
-                        doc_type="architecture",
-                    ),
+                    title="managed documentation source",
+                    locator=source_path,
+                    payload={
+                        "source_path": source_path,
+                        "symbol": "root",
+                        "doc_type": "architecture",
+                    },
                 ),
             ),
         ),
@@ -225,11 +238,13 @@ async def assert_source_lifecycle_contract(
                 CellSourceRecord(
                     record_key="root",
                     search_text="other workspace documentation source",
-                    presentation=DocumentationPresentation(
-                        source_path=source_path,
-                        symbol="root",
-                        doc_type="architecture",
-                    ),
+                    title="other workspace documentation source",
+                    locator=source_path,
+                    payload={
+                        "source_path": source_path,
+                        "symbol": "root",
+                        "doc_type": "architecture",
+                    },
                 ),
             ),
         ),
@@ -357,7 +372,8 @@ async def assert_source_lifecycle_contract(
                 CellSourceRecord(
                     record_key="third",
                     search_text="reactivated canonical source revision",
-                    presentation=KnowledgePresentation(filename="parity.txt"),
+                    title="parity.txt",
+                    payload={"filename": "parity.txt"},
                 ),
             ),
         ),
@@ -553,7 +569,11 @@ async def assert_postgres_purge_fault_rolls_back_and_does_not_leak_authorization
     """Fail after authorized dependent delete, then prove rollback and GUC isolation."""
     from psycopg.errors import RaiseException
 
-    source = KnowledgeSourceRef(source_key="purge-fault-injection-source")
+    source = CellSourceRef(
+        source_key="purge-fault-injection-source",
+        source_uri="source://purge-fault-injection-source",
+        kind="knowledge",
+    )
     subject = CellSourceSubject(tenant_id=tenant_id)
     profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
     created = await store.apply_cell_source_command(
@@ -569,7 +589,8 @@ async def assert_postgres_purge_fault_rolls_back_and_does_not_leak_authorization
                 CellSourceRecord(
                     record_key="root",
                     search_text="postgres purge fault-injection source",
-                    presentation=KnowledgePresentation(filename="purge-fault.txt"),
+                    title="purge-fault.txt",
+                    payload={"filename": "purge-fault.txt"},
                 ),
             ),
         ),

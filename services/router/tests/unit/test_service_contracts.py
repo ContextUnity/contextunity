@@ -300,6 +300,7 @@ class TestManifestV1Alpha5:
             }
         )
         # After v1alpha8: each graph's id auto-set from its key
+        assert section.graph is not None
         assert section.graph["rag-graph"].id == "rag-graph"
         assert section.graph["sql-graph"].id == "sql-graph"
 
@@ -403,6 +404,127 @@ class TestRouterGraphLocalContract:
         assert is_json_dict(graph_config)
         assert graph_config["goal"] == "Graph goal"
         assert graph_config["persona"] == "Graph persona"
+
+
+# ============================================================================
+# Router Kernel Purity Contract (BS-301)
+# ============================================================================
+
+
+def test_router_kernel_purity_contract():
+    """Proves Router is a pure domain-agnostic execution kernel (BS-301 / INV-ROUTER-KERNEL-PURITY)."""
+    import importlib.util
+
+    assert importlib.util.find_spec("contextunity.router.modules.retrieval") is None, (
+        "Legacy retrieval monolith must be purged from Router"
+    )
+    assert importlib.util.find_spec("contextunity.router.modules.protocols.agui") is None, (
+        "Dead router agui protocol modules must be purged from Router"
+    )
+    assert (
+        importlib.util.find_spec("contextunity.router.modules.providers.storage.vertex_search")
+        is None
+    ), "vertex_search storage adapter must be purged"
+    assert (
+        importlib.util.find_spec("contextunity.router.modules.providers.storage.vertex_grounding")
+        is None
+    ), "vertex_grounding storage adapter must be purged"
+    assert (
+        importlib.util.find_spec("contextunity.router.modules.providers.storage.vertex") is None
+    ), "vertex storage adapter must be purged"
+    assert (
+        importlib.util.find_spec("contextunity.router.modules.providers.storage.gcs") is not None
+    ), "GCS generic cloud storage provider must be preserved"
+    assert importlib.util.find_spec("contextunity.router.modules.models.llm.vertex") is not None, (
+        "Vertex chat LLM model provider must be preserved"
+    )
+
+    import contextunity.router.cortex as cortex
+
+    assert not hasattr(cortex, "Citation"), "cortex must not export domain Citation"
+    assert not hasattr(cortex, "RetrievedDoc"), "cortex must not export domain RetrievedDoc"
+
+    from contextunity.core.exceptions import ConfigurationError
+
+    from contextunity.router.cortex.compiler.template_loader import load_template
+
+    with pytest.raises(ConfigurationError, match="retrieval_augmented"):
+        load_template("retrieval_augmented")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("url", "enabled", "api_key", "query", "domains", "expected_count", "expected_calls"),
+    [
+        ("https://docs.example.org/page", True, "test-key", "question", ["example.org"], 1, 1),
+        ("https://example.org.evil.test/page", True, "test-key", "question", ["example.org"], 0, 1),
+        ("https://docs.example.org/page", False, "test-key", "question", ["example.org"], 0, 0),
+        ("https://docs.example.org/page", True, "", "question", ["example.org"], 0, 0),
+        ("https://docs.example.org/page", True, "test-key", "  ", ["example.org"], 0, 0),
+        ("https://docs.example.org/page", True, "test-key", "question", [], 0, 0),
+    ],
+)
+async def test_web_connector_generic_payload_contract(
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    enabled: bool,
+    api_key: str,
+    query: str,
+    domains: list[str],
+    expected_count: int,
+    expected_calls: int,
+) -> None:
+    """Emit generic source units after configuration and domain admission."""
+    import sys
+    from types import ModuleType
+
+    from contextunity.router.core.config.providers import GoogleCSEConfig
+    from contextunity.router.modules.connectors import web
+
+    calls: list[str] = []
+
+    class SearchTransport:
+        def __init__(self, *, google_api_key: str, google_cse_id: str) -> None:
+            assert google_api_key == "test-key"
+            assert google_cse_id == "test-engine"
+
+        def results(
+            self,
+            *,
+            query: str,
+            num_results: int,
+            search_params: dict[str, str] | None = None,
+        ) -> list[dict[str, object]]:
+            calls.append(query)
+            assert num_results == 3
+            assert search_params == {"siteSearch": "example.org", "siteSearchFilter": "i"}
+            return [{"title": "Source title", "link": url, "snippet": "Source excerpt"}]
+
+    module = ModuleType("langchain_google_community.search")
+    monkeypatch.setattr(module, "GoogleSearchAPIWrapper", SearchTransport, raising=False)
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    config = web.get_core_config().model_copy(
+        update={"google_cse": GoogleCSEConfig(enabled=enabled, api_key=api_key, cx="test-engine")}
+    )
+    monkeypatch.setattr(web, "get_core_config", lambda: config)
+
+    connector = web.WebSearchConnector(
+        query=query, allowed_domains=domains, max_results_per_domain=3
+    )
+    units = [unit async for unit in connector.connect()]
+
+    assert len(units) == expected_count
+    assert len(calls) == expected_calls
+    if units:
+        assert units[0].payload == {
+            "title": "Source title",
+            "url": url,
+            "snippet": "Source excerpt",
+            "content": "Source excerpt",
+            "source_type": "web",
+        }
+        assert units[0].provenance == ["connector:web"]
+        assert units[0].modality == "text"
 
 
 pytestmark = pytest.mark.contract

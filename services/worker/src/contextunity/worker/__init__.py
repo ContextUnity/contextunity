@@ -19,7 +19,12 @@ Usage:
     await run_workers()
 """
 
-__version__ = "0.1.0"
+import importlib.metadata
+
+try:
+    __version__ = importlib.metadata.version("contextunity-worker")
+except importlib.metadata.PackageNotFoundError:
+    __version__ = "0.6.0"
 
 from .config import WorkerConfig, get_config
 from .core import (

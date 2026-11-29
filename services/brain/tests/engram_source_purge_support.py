@@ -7,10 +7,9 @@ from uuid import UUID, uuid4
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
     DeleteCellSourceCommand,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.engrams import EngramCommand, EngramEvidenceUuidRef, EngramKind
@@ -37,9 +36,13 @@ class AllowPurge:
 
 async def apply_source(
     store: BrainStorageProtocol, *, tenant_id: str, source_key: str, scope_path: str | None = None
-) -> tuple[KnowledgeSourceRef, UUID, UUID]:
+) -> tuple[CellSourceRef, UUID, UUID]:
     """Create one canonical source member through the storage boundary."""
-    source = KnowledgeSourceRef(source_key=source_key)
+    source = CellSourceRef(
+        source_key=source_key,
+        source_uri=f"source://{source_key}",
+        kind="knowledge",
+    )
     source_scope = scope_path or f"purge.engrams.{source_key.replace('-', '_')}"
     created = await store.apply_cell_source_command(
         command=CellSourceCommand(
@@ -56,7 +59,8 @@ async def apply_source(
                 CellSourceRecord(
                     record_key="source",
                     search_text=f"Source bytes compiled into an Engram: {source_key}",
-                    presentation=KnowledgePresentation(filename="source.md"),
+                    title="source.md",
+                    payload={"filename": "source.md"},
                 ),
             ),
         ),
@@ -75,7 +79,7 @@ async def advance_source(
     store: BrainStorageProtocol,
     *,
     tenant_id: str,
-    source: KnowledgeSourceRef,
+    source: CellSourceRef,
     revision_id: UUID,
     scope_path: str | None = None,
 ) -> UUID:
@@ -96,7 +100,8 @@ async def advance_source(
                 CellSourceRecord(
                     record_key="replacement",
                     search_text="Replacement source member",
-                    presentation=KnowledgePresentation(filename="replacement.md"),
+                    title="replacement.md",
+                    payload={"filename": "replacement.md"},
                 ),
             ),
         ),
@@ -130,7 +135,7 @@ async def purge(
     store: BrainStorageProtocol,
     *,
     tenant_id: str,
-    source: KnowledgeSourceRef,
+    source: CellSourceRef,
     revision_id: UUID,
     max_dependency_rows: int,
     scope_path: str | None = None,

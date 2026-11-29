@@ -10,9 +10,8 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.engrams import (
@@ -81,7 +80,11 @@ async def _source_cell_id(store: SqliteBrainStore) -> UUID:
             operation_id=uuid4(),
             subject=CellSourceSubject(tenant_id=TENANT_ID, user_id=USER_ID),
             expected_revision_id=None,
-            source=KnowledgeSourceRef(source_key=source_key),
+            source=CellSourceRef(
+                source_key=source_key,
+                source_uri=f"source://{source_key}",
+                kind="knowledge",
+            ),
             scope_path=scope_path,
             visibility="tenant",
             normalization_profile=NormalizationProfile(
@@ -91,7 +94,8 @@ async def _source_cell_id(store: SqliteBrainStore) -> UUID:
                 CellSourceRecord(
                     record_key="source",
                     search_text="terminal transition source",
-                    presentation=KnowledgePresentation(filename="source.md"),
+                    title="source.md",
+                    payload={"filename": "source.md"},
                 ),
             ),
         ),

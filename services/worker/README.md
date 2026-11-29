@@ -1,12 +1,26 @@
+---
+title: "ContextWorker"
+doc_type: guide
+---
+
 # ContextWorker
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](../../LICENSE)
 [![Temporal](https://img.shields.io/badge/workflows-Temporal-purple.svg)](https://temporal.io/)
 
 ContextWorker is the **Background Processing Engine** of the [ContextUnity](https://github.com/ContextUnity) ecosystem. **Temporal** is the primary durable workflow backend; **Huey** (`engines/huey_engine.py`) supports lightweight local/Redis queues when Temporal is unavailable.
 
-> **Worker contains NO business logic.** It provides infrastructure only.
+> **Canonical architecture & invariants:** [ContextWorker architecture](../../docs/architecture/worker-temporal.md).
+
+## Key Entrypoints
+
+| Symbol | Role |
+|---|---|
+| [`WorkerService`](src/contextunity/worker/service.py) | Worker gRPC servicer dispatching to the configured execution engine |
+| [`WorkerConfig`](src/contextunity/worker/config.py) | Typed C0 Worker configuration with fail-closed memory gate validation |
+| [`HueyEngine`](src/contextunity/worker/engines/huey_engine.py) | Local PATH L task engine invoking shared `run_*` business bodies |
+| [`TemporalEngine`](src/contextunity/worker/engines/temporal_engine.py) | Production PATH T durable workflow & schedule engine |
 
 ---
 
@@ -122,13 +136,13 @@ src/contextunity/worker/
 
 ## Further Reading
 
-- **Full Documentation**: [ContextWorker on Astro Site](../../website/src/content/docs/worker/)
+- **Full Documentation**: [ContextWorker Docs](../../docs/architecture/worker-temporal.md)
 - **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)
 - **Temporal Documentation**: [docs.temporal.io](https://docs.temporal.io/)
 
 ## License
 
-This project is licensed under the terms specified in [LICENSE.md](LICENSE.md).
+This project is licensed under the Apache License 2.0 — see [LICENSE](../../LICENSE).
 ## Shield authentication
 
 Autonomous Worker jobs use the same bootstrap flow as Router registration.

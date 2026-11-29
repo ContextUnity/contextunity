@@ -107,8 +107,7 @@ _FROZEN_CATALOG_SQL: tuple[str, ...] = (
     "            identity_hash        TEXT NOT NULL,\n"
     "            source_family        TEXT NOT NULL CHECK (source_family IN "
     "('ingestion','documentation')),\n"
-    "            ingestion_kind       TEXT NULL CHECK (ingestion_kind IS NULL OR ingestion_kind IN "
-    "('knowledge','book','qa','video','web')),\n"
+    "            ingestion_kind       TEXT NULL,\n"
     "            source_key           TEXT NOT NULL,\n"
     "            scope_path           LTREE NULL,\n"
     "            visibility           TEXT NOT NULL CHECK (visibility IN ('tenant','user')),\n"
@@ -126,7 +125,7 @@ _FROZEN_CATALOG_SQL: tuple[str, ...] = (
     "            UNIQUE (tenant_id, source_id),\n"
     "            CHECK (\n"
     "                (source_family = 'documentation' AND ingestion_kind IS NULL)\n"
-    "                OR (source_family = 'ingestion' AND ingestion_kind IS NOT NULL)\n"
+    "                OR (source_family = 'ingestion')\n"
     "            )\n"
     "        );\n"
     "        ",

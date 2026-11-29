@@ -211,9 +211,9 @@ def fetch_introspection_registrations(
     timeout_s: float = 3,
 ) -> list[IntrospectionProjectWire]:
     """Call ``IntrospectRegistrations`` and return parsed project contracts."""
-    import grpc
     from contextunity.core import router_pb2_grpc
     from contextunity.core.contextunit_pb2 import ContextUnit
+    from contextunity.core.grpc_utils import create_channel_sync
     from contextunity.core.signing import get_signing_backend
     from contextunity.core.token_utils import create_grpc_metadata_with_token
     from contextunity.core.tokens import PlatformBound
@@ -232,7 +232,7 @@ def fetch_introspection_registrations(
         payload["project_id"] = project_id
 
     unit = ContextUnit(payload=payload)
-    channel = grpc.insecure_channel(router_url)
+    channel = create_channel_sync(router_url)
     try:
         stub = router_pb2_grpc.RouterServiceStub(channel)
         response = stub.IntrospectRegistrations(unit, metadata=metadata, timeout=timeout_s)

@@ -24,18 +24,18 @@ def test_build_manifest_template_request_normalizes_ingress_and_runtime() -> Non
     """The adapter returns the compiler request without folding runtime into config."""
     graph = GraphEntry.model_validate(
         {
-            "name": "my_rag",
-            "template": "yaml:retrieval_augmented",
+            "name": "my_gardener",
+            "template": "yaml:gardener",
             "config": {"services": {"brain": {"enabled": True}}},
             "runtime": {"timeout": 30},
-            "overrides": {"detect_intent": {"model": get_default_model(tier="fast")}},
+            "overrides": {"classify": {"model": get_default_model(tier="fast")}},
         }
     )
 
     request = build_manifest_template_request(graph)
 
     expected_overrides: TemplateBuildOverrides = {
-        "detect_intent": {"model": get_default_model(tier="fast")}
+        "classify": {"model": get_default_model(tier="fast")}
     }
     assert request == ManifestTemplateBuildRequest(
         overrides=expected_overrides,
@@ -50,10 +50,10 @@ def test_build_manifest_template_request_normalizes_ingress_and_runtime() -> Non
 @pytest.mark.parametrize(
     "overrides",
     [
-        pytest.param({"generate": {}}, id="empty"),
-        pytest.param({"generate": {"name": "renamed"}}, id="unsafe-name"),
-        pytest.param({"generate": {"response_format": "yaml"}}, id="invalid-response-format"),
-        pytest.param({"generate": {"type": "custom"}}, id="invalid-node-type"),
+        pytest.param({"classify": {}}, id="empty"),
+        pytest.param({"classify": {"name": "renamed"}}, id="unsafe-name"),
+        pytest.param({"classify": {"response_format": "yaml"}}, id="invalid-response-format"),
+        pytest.param({"classify": {"type": "custom"}}, id="invalid-node-type"),
     ],
 )
 def test_public_registration_rejects_invalid_overrides_without_mutation(
@@ -77,7 +77,7 @@ def test_public_registration_rejects_invalid_overrides_without_mutation(
     monkeypatch.setattr(registry, "graph_registry", isolated_registry)
     monkeypatch.setattr(builder, "build_from_template", compiler_must_not_run)
     graph = GraphEntry.model_validate(
-        {"name": "invalid", "template": "yaml:retrieval_augmented", "overrides": overrides}
+        {"name": "invalid", "template": "yaml:gardener", "overrides": overrides}
     )
 
     with pytest.raises(ConfigurationError):

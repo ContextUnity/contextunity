@@ -16,9 +16,6 @@ ALL_OWNERS = (
     "router",
     "shield",
     "worker",
-    "commerce",
-    "rag",
-    "spatial",
     "root",
 )
 OWNER_PREFIXES = {
@@ -30,9 +27,6 @@ OWNER_PREFIXES = {
     "services/router/": "router",
     "services/shield/": "shield",
     "services/worker/": "worker",
-    "extensions/commerce/": "commerce",
-    "extensions/rag/": "rag",
-    "extensions/spatial/": "spatial",
     "tests/": "root",
     "scripts/": "root",
 }
@@ -62,19 +56,8 @@ RESOURCE_PATTERNS = {
         "tests/integration_inproc/test_router_inproc_grpc.py",
         "tests/integration/router/**",
     ),
-    "commerce": (
-        "extensions/commerce/commerce_postgres_test_settings.py",
-        "extensions/commerce/src/**/migrations/**",
-        "extensions/commerce/src/**/models.py",
-        "extensions/commerce/src/**/models/**",
-        "extensions/commerce/tests/test_taxonomy_migration_postgres_live.py",
-    ),
-    "rag": (
-        "extensions/rag/src/contextunity/rag/db/postgres/**",
-        "extensions/rag/tests/integration_live/**",
-    ),
 }
-DOC_PREFIXES = ("docs/", ".agents/", ".kilo/", "website/")
+DOC_PREFIXES = ("docs/", ".agents/")
 
 
 class PushRangeUnavailable(RuntimeError):

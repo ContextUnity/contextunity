@@ -184,63 +184,37 @@ async def shield_scan(
     context: str = "",
     validators: list[str] | None = None,
 ) -> SecurityResult:
-    """Scan text for prompt injection, jailbreak attempts, and PII leaks."""
+    """Scan text for prompt injection, jailbreak attempts, and PII leaks via Shield gRPC."""
     try:
         use_rpc = _use_rpc()
     except Exception:
         return _fail_closed_security_result()
 
-    if use_rpc:
-        try:
-            response = _grpc_call(
-                "Scan",
-                {
-                    "text": text,
-                    "context": context,
-                    "validators": validators or [],
-                },
-            )
-        except Exception:
-            return _fail_closed_security_result()
-        wire_response = _validated_shield_scan_response(response)
-        if wire_response is None:
-            return _fail_closed_security_result()
-        return {
-            "success": True,
-            "allowed": wire_response["allowed"],
-            "blocked": wire_response["blocked"],
-            "threats": wire_response["threats"],
-            "risk_score": wire_response["risk_score"],
-            "severity": wire_response["severity"],
-            "latency_ms": wire_response["latency_ms"],
-        }
+    if not use_rpc:
+        return _fail_closed_security_result()
 
-    from contextunity.shield import PIIValidator, RAGContextValidator, Shield
-
-    shield = Shield()
-    if validators:
-        configured_validators: list[object] = getattr(shield, "_validators", [])
-        if "pii" in validators:
-            configured_validators.append(PIIValidator())
-        if "rag_context" in validators:
-            configured_validators.append(RAGContextValidator())
-
-    scan_result = shield.check(user_input=text, context=context)
+    try:
+        response = _grpc_call(
+            "Scan",
+            {
+                "text": text,
+                "context": context,
+                "validators": validators or [],
+            },
+        )
+    except Exception:
+        return _fail_closed_security_result()
+    wire_response = _validated_shield_scan_response(response)
+    if wire_response is None:
+        return _fail_closed_security_result()
     return {
         "success": True,
-        "allowed": scan_result.allowed,
-        "blocked": scan_result.blocked,
-        "threats": [
-            {
-                "validator": flag.validator,
-                "reason": flag.reason,
-                "severity": flag.severity.name,
-            }
-            for flag in scan_result.flags
-        ],
-        "risk_score": scan_result.severity.value / 3.0,
-        "severity": scan_result.severity.name,
-        "latency_ms": scan_result.latency_ms,
+        "allowed": wire_response["allowed"],
+        "blocked": wire_response["blocked"],
+        "threats": wire_response["threats"],
+        "risk_score": wire_response["risk_score"],
+        "severity": wire_response["severity"],
+        "latency_ms": wire_response["latency_ms"],
     }
 
 

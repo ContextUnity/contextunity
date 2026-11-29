@@ -154,7 +154,9 @@ def test_catalog_artifact_loader_rejects_nonstandard_constants_with_typed_fixtur
     ("catalog_key", "value", "message"),
     (
         ("profile", "170000", "server or session settings"),
+        ("profile", "150004", "server or session settings"),
         ("extensions", "0.7.0", "extension versions"),
+        ("extensions", "0.9.0", "extension versions"),
     ),
 )
 def test_catalog_artifact_loader_rejects_incompatible_runtime_assumptions_with_typed_fixture(
@@ -201,6 +203,14 @@ def test_runtime_normalizes_only_a_pristine_dynamic_schema_bootstrap_acl() -> No
 
     validate_catalog_snapshot(
         _runtime_snapshot(pristine, schema_name=dynamic_schema), schema_name=dynamic_schema
+    )
+    newer_patch = (
+        pristine.with_value("profile", 0, 1, "160016")
+        .with_value("profile", 0, 2, "16.16 (Debian 16.16-1.pgdg12+1)")
+        .with_value("extensions", -1, 1, "0.8.7")
+    )
+    validate_catalog_snapshot(
+        _runtime_snapshot(newer_patch, schema_name=dynamic_schema), schema_name=dynamic_schema
     )
 
     for mutation in (

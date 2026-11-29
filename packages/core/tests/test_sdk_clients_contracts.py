@@ -9,8 +9,10 @@ from uuid import UUID
 
 import pytest
 from contextunity.core import contextunit_pb2
+from contextunity.core.cell_source import CellSourceSubject
 from contextunity.core.sdk.clients import BrainClient
 from contextunity.core.sdk.clients import router as router_module
+from contextunity.core.sdk.clients.brain.knowledge import KnowledgeMixin
 from contextunity.core.sdk.clients.shield import ShieldClient as ShieldClientImpl
 from contextunity.core.sdk.clients.worker import WorkerClient
 from contextunity.core.sdk.contextunit import ContextUnit
@@ -457,6 +459,25 @@ async def test_brain_client_query_all_cells(monkeypatch: pytest.MonkeyPatch, mod
     cells = await client.query_all_cells(tenant_id="tenant-a", page_size=2, max_items=10)
     assert trace.offsets == [0, 2, 4]
     assert [cell["id"] for cell in cells] == ["cell-0", "cell-1", "cell-2", "cell-3", "cell-4"]
+    assert "subject" not in trace.by_rpc["QueryCells"]
+
+
+@pytest.mark.asyncio
+async def test_brain_client_query_all_cells_serializes_exact_subject(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, trace = _connect(monkeypatch, BrainClient)
+    assert isinstance(client, BrainClient)
+
+    cells = await KnowledgeMixin.query_all_cells(
+        client,
+        tenant_id="tenant-a",
+        subject=CellSourceSubject(tenant_id="tenant-a", user_id="user-a"),
+        page_size=2,
+        max_items=10,
+    )
+
+    assert [cell["id"] for cell in cells] == ["cell-0", "cell-1", "cell-2", "cell-3", "cell-4"]
+    assert trace.offsets == [0, 2, 4]
+    assert trace.by_rpc["QueryCells"]["subject"] == {"tenant_id": "tenant-a", "user_id": "user-a"}
 
 
 @pytest.mark.asyncio

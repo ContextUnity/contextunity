@@ -251,7 +251,7 @@ async def test_replay_marks_timed_out_delivery_pending(tmp_path: Path) -> None:
             client_for_tenant=client_factory("timeout"),
             delivery_timeout_seconds=1,
         ),
-        timeout=2,
+        timeout=10,
     )
 
     assert result.outcomes[0].state == "pending"

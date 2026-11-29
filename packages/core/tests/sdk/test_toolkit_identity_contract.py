@@ -184,6 +184,7 @@ def _main_config(project: ContextUnityProject) -> JsonObject:
 
 def _main_graph(project: ContextUnityProject) -> RouterGraph:
     assert project.router is not None
+    assert project.router.graph is not None
     return project.router.graph["main"]
 
 
@@ -837,6 +838,7 @@ def test_public_bootstrap_expands_node_local_toolkits_to_agent_allowlist(
     ]
     assert node.tools == []
     assert project.router is not None
+    assert project.router.graph is not None
     project.router.default_graph = "main-v2"
     project.router.graph["main-v2"] = project.router.graph.pop("main")
     calls = _capture_bootstrap_calls(monkeypatch)

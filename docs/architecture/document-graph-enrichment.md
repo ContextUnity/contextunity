@@ -40,7 +40,7 @@ or token work.
 
 The closed `SnapshotMember/v1` member contains ordinal, record key, content and
 SHA-256 content hash, manifest Cell ID, nullable title and reference fields,
-scope path, and source visibility. All keys are present; missing presentation
+scope path, and source visibility. All keys are present; missing title
 or reference values are `null`. Members are persisted in contiguous ordinal
 order; record keys are unique; an anchor requires a locator. Snapshot fields and
 members are canonical UTF-8 JSON with sorted keys, and `snapshot_digest` is the

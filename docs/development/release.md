@@ -1,118 +1,42 @@
 ---
-title: "Release & mirror workflow"
+title: "Release & versioning policy"
 doc_type: guide
 ---
 
-# Release & mirror workflow
+# Release & versioning policy
 
-ContextUnity is developed in the **monorepo** (`contextunity`). Open-source packages are mirrored to standalone GitHub repositories and published to PyPI **per service**, with independent versions.
+ContextUnity is developed and released directly from the **open-source monorepo** (`ContextUnity/contextunity`). All workspace packages are published to PyPI **synchronously** under a single lockstep version (`vX.Y.Z`).
 
-## Two layers
+## Lockstep versioning rule
 
-| Layer | Trigger | What happens |
-|-------|---------|--------------|
-| **Sync** | `push` → `main` | Mirror changed packages to public repos with **path-filtered** commit messages |
-| **Release** | per-service tag | Verify version, run CI gate, publish to PyPI, create GitHub Release in mirror repo |
+Every package in a given `X.Y.*` minor release is guaranteed to be wire- and contract-compatible:
 
-Sync and release are intentionally separate. A merge commit may touch several services; you release only the ones that are ready.
+- `contextunity-core 0.6.x` ↔ `contextunity-router 0.6.x` ↔ `contextunity-brain 0.6.x` ↔ `contextunity-worker 0.6.x` ↔ `contextunity-cli 0.6.x` ↔ `contextunity-django 0.6.x` ↔ `contextunity-shield 0.6.x` ↔ `contextunity-forge 0.6.x`
 
-## Mirror mapping
+Never bump an individual service or package version independently of the release tag.
 
-| Monorepo path | Mirror repo | PyPI package | Release tag prefix |
-|---------------|-------------|--------------|-------------------|
-| `packages/core/` | `ContextUnity/contextcore` | `contextunity-core` | `contextcore-v` |
-| `services/brain/` | `ContextUnity/contextbrain` | `contextunity-brain` | `contextbrain-v` |
-| `services/router/` | `ContextUnity/contextrouter` | `contextunity-router` | `contextrouter-v` |
-| `services/worker/` | `ContextUnity/contextworker` | `contextunity-worker` | `contextworker-v` |
-| `packages/cli/` | — (no mirror) | `contextunity-cli` | `contextunity-cli-v` |
+## Published packages
 
-Services that depend on core include `packages/core/**` in their path filters. Mirror commit messages list commits that touched **both** the service directory and `packages/core/`.
+| Workspace path | PyPI package |
+|---|---|
+| `packages/core/` | `contextunity-core` |
+| `packages/cli/` | `contextunity-cli` |
+| `packages/django/` | `contextunity-django` |
+| `services/brain/` | `contextunity-brain` |
+| `services/router/` | `contextunity-router` |
+| `services/worker/` | `contextunity-worker` |
+| `services/shield/` | `contextunity-shield` |
+| `services/forge/` | `contextunity-forge` |
 
-`contextshield`, `contextview`, and `contextworkshop` are **not** mirrored or published by CI.
+## Releasing a new version
 
-## Router public API removal
-
-`contextunity.router.get_dispatcher_service` is no longer a package-root public API.
-External callers must use Router gRPC or manifest-driven execution; in-process
-callers may use the supported `invoke_dispatcher` or `stream_dispatcher` entry
-points. Repository-internal dispatcher code must use the concrete runtime owner,
-`contextunity.router.cortex.services.dispatcher.get_dispatcher_service`, which is
-not a supported external API.
-
-## Commit messages in mirror repos
-
-On each `main` push, CI builds a per-service message from:
+1. Align `version = "X.Y.Z"` across the root `pyproject.toml` and every workspace package `pyproject.toml`.
+2. Merge to `main` and ensure CI (`lint`, `typecheck`, `integration`) is green.
+3. Create and push a single annotated release tag:
 
 ```bash
-git log "${BEFORE}..${AFTER}" --format='%s' -- <service-paths...>
+git tag -a v0.6.0 -m "Release v0.6.0"
+git push origin v0.6.0
 ```
 
-Example mirror commit in `contextrouter`:
-
-```
-Sync contextrouter
-
-- fix(router): structured federated skip payload
-- fix(core): token scope validation
-
-Synced from https://github.com/ContextUnity/contextunity/commit/abc123
-```
-
-Use **conventional commits with scope** (`fix(router):`, `feat(brain):`, `fix(core):`) so multi-service merges produce readable per-repo history.
-
-## Releasing one service
-
-1. Bump `version` in the package `pyproject.toml`.
-2. Merge to `main` (mirror sync runs automatically after CI).
-3. Create and push a **service-specific** tag on the release commit:
-
-```bash
-# Router only
-git tag -a contextrouter-v0.20.1 -m "fix(router): federated skip handling"
-git push origin contextrouter-v0.20.1
-```
-
-4. CI verifies that `contextrouter-v0.20.1` matches `services/router/pyproject.toml`, runs lint/typecheck/integration, publishes `contextunity-router` to PyPI, and creates `v0.20.1` GitHub Release in `ContextUnity/contextrouter`.
-
-### Multi-service merge, staggered releases
-
-Same merge SHA, different tags when each service is ready:
-
-```bash
-git tag -a contextrouter-v0.20.1 -m "fix(router): ..."
-git push origin contextrouter-v0.20.1
-
-# later, same commit
-git tag -a contextbrain-v0.15.3 -m "feat(brain): ingestion stage"
-git push origin contextbrain-v0.15.3
-```
-
-## Tag rules
-
-| Rule | Example |
-|------|---------|
-| Format | `<prefix>-v<semver>` |
-| Prefix | `contextcore`, `contextbrain`, `contextrouter`, `contextworker`, `contextunity-cli` |
-| Version | Must equal `version` in that package's `pyproject.toml` |
-| Annotated tags | Recommended — message becomes PyPI mirror release notes |
-
-Legacy monorepo tag `v*` is **no longer** used for PyPI publish.
-
-## Local publish
-
-```bash
-./infrastructure/scripts/publish-pypi.sh router          # services/router
-./infrastructure/scripts/publish-pypi.sh core --test   # packages/core via script alias
-```
-
-CI publish uses `uv publish` with PyPI trusted publishing (OIDC).
-
-## CI reference
-
-Workflow: [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
-
-Scripts:
-
-- [`.github/scripts/mirror-commit-message.sh`](../../.github/scripts/mirror-commit-message.sh)
-- [`.github/scripts/verify-release-tag.sh`](../../.github/scripts/verify-release-tag.sh)
-- [`.github/scripts/release-notes.sh`](../../.github/scripts/release-notes.sh)
+4. CI (`.github/workflows/ci.yml`) verifies that `vX.Y.Z` matches `pyproject.toml`, runs the full test matrix, publishes all packages to PyPI via `uv publish` (OIDC Trusted Publishing), and creates a GitHub Release on `ContextUnity/contextunity`.

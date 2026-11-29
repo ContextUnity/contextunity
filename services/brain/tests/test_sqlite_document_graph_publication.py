@@ -10,9 +10,8 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 
@@ -38,7 +37,11 @@ async def _publishing_graph(
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id="tenant-a", user_id="user-a"),
         expected_revision_id=None,
-        source=KnowledgeSourceRef(source_key="document-graph-source"),
+        source=CellSourceRef(
+            source_key="document-graph-source",
+            source_uri="source://document-graph-source",
+            kind="knowledge",
+        ),
         scope_path="documents.private",
         visibility="user",
         normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
@@ -46,7 +49,8 @@ async def _publishing_graph(
             CellSourceRecord(
                 record_key="document:1",
                 search_text="locked source",
-                presentation=KnowledgePresentation(filename="source.txt"),
+                title="source.txt",
+                payload={"filename": "source.txt"},
             ),
         ),
     )
