@@ -5,10 +5,7 @@ doc_type: architecture
 
 # ContextBrain architecture
 
-ContextBrain is the tenant-scoped persistence, retrieval, graph, trace, and
-memory service. Its public boundary is the Brain gRPC contract in
-`packages/core/protos/brain.proto`; service code is under
-`services/brain/src/contextunity/brain/`.
+ContextBrain is the tenant-scoped persistence, graph-first retrieval, execution-evidence, and memory service. Its public boundary is the Brain gRPC contract in `packages/core/protos/brain.proto`; service code lives under `services/brain/src/contextunity/brain/`.
 
 ## Runtime layers
 
@@ -16,196 +13,136 @@ memory service. Its public boundary is the Brain gRPC contract in
 |---|---|---|
 | server and interceptors | `service/server.py`, `service/interceptors.py` | gRPC lifecycle, token verification, request context |
 | application service | `service/brain_service.py` | RPC dispatch and shared dependencies |
-| handlers | `service/handlers/` | memory, knowledge, embedding, taxonomy, traces, blackboard, synapses, commerce, admin |
-| stores | `storage/postgres/`, `storage/sqlite/` | production and local persistence with equivalent tenant semantics |
-| transient analytics | `storage/duckdb_store.py` | bounded DuckDB matching/analytics paths |
+| handlers | `service/handlers/` | cells, document lifecycle, cell edges, engrams, conversation history, synapses, traces, UDB, blackboard, embeddings, admin |
+| stores | `storage/postgres/`, `storage/sqlite/` | production PostgreSQL (with RLS) and local SQLite parity stores |
+| transient analytics | `storage/duckdb_store.py` | bounded DuckDB matching and analytical paths |
 | embedding providers | `service/embeddings/` | deterministic, ONNX, HTTP, and sentence-transformers adapters |
+| reward math | `reward_constants.py` | named Q-value deltas, `apply_delta`, `clamp_q`, and bit-identical `q_composite` |
 | configuration | `core/config/` | pure parse/validation followed by runtime endpoint resolution |
 
-Production startup requires `POSTGRES_DSN`. Local CLI startup uses
-`create_local_brain` with `SqliteBrainStore` and the configured
-`CU_BRAIN_SQLITE_PATH` (default `~/.contextunity/brain_local.sqlite3`). Clients
-never open that SQLite file; the Brain process owns storage and exposes gRPC.
+Production startup requires `POSTGRES_DSN`. Local CLI startup uses `create_local_brain` with `SqliteBrainStore` and the configured `CU_BRAIN_SQLITE_PATH` (default `~/.contextunity/brain_local.sqlite3`). Clients never open that SQLite file directly; the Brain process owns storage and exposes authenticated gRPC.
 
 > [!IMPORTANT]
-> Invariant: Brain owns its persistence connection and durable record lifecycle;
-> clients access Brain data through the authenticated service boundary.
+> - INV-BRAIN-AUTHENTICATED-BOUNDARY: [`BrainService`](../../services/brain/src/contextunity/brain/service/brain_service.py) owns its persistence stores ([`PostgresBrainStore`](../../services/brain/src/contextunity/brain/storage/postgres/store/__init__.py) and [`SqliteBrainStore`](../../services/brain/src/contextunity/brain/storage/sqlite/store.py)) and durable record lifecycle; clients access Brain data exclusively through the authenticated gRPC service boundary.
+> - INV-BRAIN-STORAGE-OWNER: PostgreSQL driver usage (`psycopg`, `psycopg_pool`) inside ContextBrain is confined to `services/brain/src/contextunity/brain/storage/**`.
+> - INV-BRAIN-HANDLERS-NO-RAW-DB: Brain gRPC handlers (`services/brain/src/contextunity/brain/service/handlers/**`) never import raw database drivers (`psycopg`, `psycopg_pool`, `sqlite3`, `asyncpg`) directly; all persistence passes through storage abstractions.
 
-## Text knowledge ingestion
+## Key symbols and inputs/outputs
 
-`TextPlugin` loads `.txt` and `.md` files as knowledge sources. Its `transform`
-method requires a taxonomy path, groups paragraphs near 1000 characters, and
-creates one `ShadowRecord` per group. A long paragraph remains intact and can
-exceed that target size. Each record carries enriched retrieval text plus
-`struct_data` containing the source filename and a short description. Its
-`_extract_taxonomy_terms` helper ranks matching `all_keywords` entries by
-substring frequency, returning at most ten.
+```mermaid
+flowchart LR
+  Clients["gRPC Clients (Router / Worker / Forge / SDK)"] --> Interceptor["BrainPermissionInterceptor"]
+  Interceptor --> Service["BrainService"]
+  Service --> Handlers["service/handlers/*"]
+  Handlers --> PG["PostgresBrainStore (pgvector + RLS)"]
+  Handlers --> SQLite["SqliteBrainStore (Local PATH L)"]
+  Handlers --> Embed["service/embeddings/*"]
+```
 
-## RPC families
+| Symbol | Role | Inputs / Outputs |
+|---|---|---|
+| [`BrainService`](../../services/brain/src/contextunity/brain/service/brain_service.py) | Unified Brain gRPC servicer | Authenticated `ContextUnit` / proto RPCs -> tenant-scoped persistence & retrieval responses |
+| [`PostgresBrainStore`](../../services/brain/src/contextunity/brain/storage/postgres/store/__init__.py) | Production PostgreSQL + pgvector store | Tenant-scoped queries under RLS -> durable rows, vector search, graph & engram records |
+| [`SqliteBrainStore`](../../services/brain/src/contextunity/brain/storage/sqlite/store.py) | Local SQLite parity store | Local `db_path` + `vector_dim` (`768` default) -> local Brain persistence |
+| [`BrainConfig`](../../services/brain/src/contextunity/brain/core/config/main.py) | Typed C0 Brain configuration | YAML + env mappings -> validated `BrainConfig` (checks `postgres.vector_dim == embeddings.dimension`) |
 
-`packages/core/protos/brain.proto` is the exact method inventory. The implemented
-families include:
+## Five memory modules and system tenants
 
-- semantic and graph search, KG relation creation, and general upsert;
-- memory query/write, typed cells, conversation history, and synapses;
-- embedding capability, durable embedding jobs, and enrichment support;
-- terminal Execution Trace, protected trace-artifact lifecycle, and admin observability;
-- taxonomy, blackboard, commerce matching, and DuckDB matching.
+ContextBrain organizes cognitive state across five distinct modules rather than a generic CRUD table or event bus (see [ADR-0004](../adr/0004-flat-memory-as-medium.md) and [ADR-0007](../adr/0007-governance-is-not-storage.md)):
 
-Do not document an RPC by an old helper name. Verify it in `brain.proto`, then
-verify the handler and store call path.
+| Module | Canonical table | Responsibility | Boundary |
+|---|---|---|---|
+| **Blackboard** | `blackboard` | TTL-managed PassByRef pointer store (`WriteBlackboard`, `ReadBlackboard`, `PruneExpiredBlackboard`) | Never schedules agents, merges hypotheses, or stores durable knowledge |
+| **BrainCell** | `cells` | Atomic facts, user/project knowledge, and `_doc` documentation chunks (`SearchCells`, `UpsertCell`, `QueryCells`, `GetCell`) | Source-managed cells mutate only via canonical document revisions (`IngestDocument`, `DeleteDocument`) |
+| **BrainSynapse** | `synapses` | Experience records with 3D Q-values (`q_action`, `q_hypothesis`, `q_relevance`), derived `q_composite`, and fault attribution (`RecordSynapse`, `QuerySynapses`, `UpdateSynapseQ`, `ReportOutcomeObservation`) | Distinct from semantic `cell_edges`; infra/upstream faults never penalize agent Q-values |
+| **CellEdges** | `cell_edges` | Typed, revision-bound semantic relationships between `BrainCell` endpoints (`CreateCellEdges`, `ReviseCellEdges`, `TraverseCellGraph`) | Enforces endpoint currentness and scope visibility |
+| **BrainEngram** | `engrams` | Curated canonical Markdown knowledge plus derived `Engram View` / `EngramIndex` projections (`ProposeEngram`, `CurateEngram`, `GetEngram`, `QueryEngrams`, `GetEngramView`) | Canonical Markdown is sole durable truth; `Engram View` is disposable and regeneratable |
+
+Separate non-memory evidence stores coexist in Brain without being conflated with episodic or semantic memory (see [ADR-0014](../adr/0014-execution-trace-udb-observability-boundary.md)):
+- **Conversation History** (`conversation_records`): `AppendConversationRecord`, `QueryConversationHistory`, `GetConversationHistoryStats`, `ApplyConversationRetention`.
+- **Execution Trace** (`execution_traces`) and protected trace artifacts: `LogTrace`, `GetTraces`, `ReserveExecutionTraceArtifact`, `FinalizeExecutionTraceArtifact`, `GetExecutionTraceArtifact`, `ArchiveExecutionTraceArtifact`, `RestoreExecutionTraceArtifact`, `PurgeExecutionTraceArtifact`.
+- **UniversalDebugBus (UDB)**: negative-experience and recovery tracking via `ReportFaultOccurrence`, `ReportMitigationAttempt`, `ReportRecoveryEvidence`, `ResolveDebugCase`, `ReopenDebugCase`, `GetDebugCase`, `QueryDebugCases`, `QueryRecurringFaults`.
+
+### System tenants
+
+| Tenant | Purpose | Access policy |
+|---|---|---|
+| `_system` | Internal platform health and operational state | Internal service views only; never blanket-visible |
+| `_doc` | Documentation-as-memory (`BrainCell` chunks for docs, ADRs, configs, plans) | Requires `docs:read` / `docs:write` scopes and documentation record kinds; metadata visibility/lifecycle never widens token ACL |
+| `_test` | Golden evaluation fixtures and depersonalized test data | Excluded from production retrieval, consolidation, Q-aging, and distillation unless explicitly authorized |
+| `_audit` | Target system scope for Shield-signed derived audit findings keyed by `subject_tenant_id` | Stores derived metadata/findings only; raw tenant evidence stays in its owning tenant store |
+
+> [!IMPORTANT]
+> Invariant: System tenants (`_doc`, `_test`, `_audit`, `_system`) never use blanket `USING (true)` RLS policies; empty `allowed_tenants` grants zero tenant access unless explicit `admin:all` authority is verified.
+
+## Graph-First, Vector-Fallback retrieval cascade
+
+Router's Graph-First memory read path follows [ADR-0011](../adr/0011-graph-first-vector-fallback.md) behind the Router C0 gate `graph_first_retrieval.enabled` (default `false`), using bounded Brain RPCs (`SearchCells`, `TraverseCellGraph`, `ResolveEngramsByEvidenceRefs`, `GetEngramView`, `GetEngram`) and treating vector similarity strictly as a fallback within that path:
+
+1. **Tenant and `scope_path` boundary**: token-derived tenant plus `AuthorizedSearchScope` (`tenant`, `exact`, or bounded `descendants`) narrows the candidate space first.
+2. **Exact, structured, and lexical seeding**: structured predicates (`governance_state`, `q_composite`, `source_type`, metadata) and lexical `tsvector` / BM25 ranking select bounded initial `BrainCell` seeds.
+3. **Knowledge graph expansion (`TraverseCellGraph`)**: bounded multi-hop `cell_edges` traversal discovers semantically related `BrainCells` and edges from those seeds.
+4. **Reverse `BrainEngram` resolution**: Brain's batched reverse lookup resolves active `BrainEngrams` whose closed source refs contain the discovered evidence, preferring verified `Engram View` / `EngramIndex` or canonical Markdown under the Router's context budget.
+5. **Single-pass vector fallback**: only when structured/lexical seeding is insufficient, bounded `pgvector` / `sqlite-vec` similarity produces fallback `BrainCell` seeds that pass once through the same scope check, `CellEdges` expansion, and reverse `BrainEngram` lookup before raw vector hits fill any remaining budget (never triggering a recursive vector pass).
+
+## Source authority, dual lifecycle axes, and anti-resurrection
+
+Brain is the sole owner of document source identity, immutable accepted revisions, current chunk manifests, and deletion tombstones (`IngestDocument`, `DeleteDocument`):
+
+- Producers submit complete normalized source revisions; generic `UpsertCell` cannot overwrite manifest-owned document cells.
+- Logical deletion (`DeleteDocument`) atomically removes a source from current reads while retaining a durable tombstone so stale snapshots, caches, or `ContextSeed` imports cannot silently resurrect deleted sources.
+- Compiled memory eligibility resolves over two orthogonal axes:
+  - `materialization_state`: `draft | active | superseded | archived | rejected`;
+  - `governance_state`: `provisional | review_required | durable | deprecated | blocked`.
+  Planned `B-201` governance enforces eight durable-promotion gates (`tenant`, `source`, `novelty`, `relevance`, `contradiction`, `evidence`, `redaction`, `review`), derived `Engram View` states (`generated | verified | stale | regenerate_required | blocked`), and `_doc` documentation lifecycle states (`draft | review | published | deprecated | blocked` with independent `private | tenant | public` ACLs). Missing, tombstoned, or scope-withdrawn upstream sources render dependent Engram reads unavailable or force verified fallback.
 
 ### Engram source grants and consolidation
 
-Brain owns source grants, the active publisher for each Tenant audience,
-canonical engrams, and operation receipts. `SetTenantEngramAuthority`,
-`GrantEngramSource`, and `RevokeEngramSourceGrant` require both `brain:write`
-and `admin:write`, a verified project binding, and the exact tenant. Grant
-changes use compare-and-swap revisions and pin current source revisions;
-replaced or revoked sources cannot enter a new selection.
+Brain owns source grants, the active publisher for each Tenant audience, canonical engrams, and operation receipts (`SetTenantEngramAuthority`, `GrantEngramSource`, `RevokeEngramSourceGrant`, `SelectEngramSources`, `CheckEngramSourceEligibility`, `RecordEngramOperationAttempt`, `FinalizeEngramConsolidation`, `GetEngramOperationReceipt`). Grant changes use compare-and-swap revisions and pin current source revisions; replaced or revoked sources cannot enter a new selection.
 
-`SelectEngramSources` returns bounded current sources for an exact Project or
-Tenant audience and a half-open UTC window. Tenant selection also pins the
-current publisher authority revision. `CheckEngramSourceEligibility` uses the
-same signed audience and publisher checks, then returns only whether a current
-grant remains usable; it does not return source metadata.
-`RecordEngramOperationAttempt` and
-`FinalizeEngramConsolidation` write the Brain-owned `engram_operations` row;
-`GetEngramOperationReceipt` reads the same row. A selection with no usable
-sources finishes as `no_change` without a canonical engram. A commit stores
-the canonical engram and its terminal receipt in one transaction. Replay uses
-the exact audience, operation identifier, and input digest, and rejects a
-conflicting attempt.
-
-Canonical Project and Tenant engrams have explicit typed owners. Existing User
-engram reads retain their exact user scope and cannot return those service
-owned records. The Router orchestrates selection and model generation; Brain
-validates the selected evidence and remains the only persistence owner.
+Canonical Project and Tenant engrams have explicit typed owners. Existing User engram reads retain their exact user scope and cannot return service-owned records. Router orchestrates scheduled selection and model drafting; Brain validates evidence and remains the sole persistence owner.
 
 ### Engram View reads
 
-Brain provides four typed, unary Engram View RPCs: `GetEngramView`,
-`FocusEngramView`, `ExpandEngramView`, and `GetEngramViewCells`. Their SDK
-methods use strict payload models. Every call carries the exact parent pins
-`engram_id`, `expected_revision`, `expected_source_hash`, and
-`expected_content_hash`, plus a token-authorized narrowing `SearchScope`.
-`FocusEngramView` accepts one bounded `line_id`; `ExpandEngramView` accepts one
-declared closed evidence reference; `GetEngramViewCells` accepts one to 128
-declared BrainCell identifiers.
+Brain provides four unary Engram View RPCs: `GetEngramView`, `FocusEngramView`, `ExpandEngramView`, and `GetEngramViewCells`. Every call carries the exact parent pins `engram_id`, `expected_revision`, `expected_source_hash`, and `expected_content_hash`, plus a token-authorized narrowing `SearchScope`.
 
-Brain reauthorizes the canonical parent and validates every pin before it reads
-the derived projection. `GetEngramView` returns a valid View only when all pins
-match; an absent or stale projection is unavailable, not a degraded View.
-`FocusEngramView`, `ExpandEngramView`, and `GetEngramViewCells` therefore do
-not accept unpinned or open-ended selectors. View generation runs after the
-canonical transaction as best effort. The projection and its status are derived
-and disposable; neither changes canonical Markdown, Engram lifecycle, or
-authorization.
+Brain reauthorizes the canonical parent and validates every pin before reading the derived projection. Absent or stale projections reject as unavailable rather than returning degraded data. Router performs a separately authorized canonical `GetEngram` read before using Markdown as a fallback.
 
-`ExpandEngramView` materializes only a typed current canonical BrainCell source
-or exact current CellEdge revision whose declared closed reference still
-matches. `GetEngramViewCells` materializes only typed current BrainCell sources
-for declared identifiers and rejects the entire request on any absent, foreign,
-stale, or mismatched source. These operations do not decode View sections or
-recreate canonical source content from the projection.
-They retain the authorized project and exact or descendant `SearchScope` for
-every canonical Cell and CellEdge read, rejecting tenant-visible source members
-outside that scope.
+## BrainSynapse Q-value math and outcome attribution
 
-Router performs a separately authorized canonical Engram read before using
-Markdown as a fallback. It rechecks the canonical record after a missing or
-rejected View and does not use fallback content when that recheck fails or the
-record is no longer eligible.
+All Q-value reward deltas live in `services/brain/src/contextunity/brain/reward_constants.py` (initial Q = `0.5`, range `[0.0, 1.0]`, `LEARNING_RATE = 0.1`):
 
-## Memory-read bulkhead
+- **Update formula**: `apply_delta` computes `clamp_q(q_old + delta * LEARNING_RATE)`.
+- **Composite score**: `q_composite` computes `q_action * 0.5 + q_hypothesis * 0.3 + q_relevance * 0.2` in unrounded IEEE 754 float64 so PostgreSQL `GENERATED ALWAYS AS` columns and `SqliteBrainStore` produce bit-identical scores, weighted at query time by `LIFECYCLE_WEIGHTS`.
+- **Fault isolation**: `REWARD_NODE_SUCCESS` (`+0.05`) and `PENALTY_AGENT_FAULT` (`-0.30`) adjust local execution quality, whereas `infra_fault`, `upstream_fault`, `policy_fault`, and `reference_fault` never penalize agent Q-values.
+- **Session & planner attribution**: `REWARD_SESSION_CONTINUED` (`+0.03`) and `PENALTY_SESSION_ABANDONED` (`-0.05`) decay across hops via `DISCOUNT_FACTOR` (`0.7 ** distance_from_terminal`); planner paths apply `REWARD_PATH_SUCCESS` (`+0.05`) and `PENALTY_PATH_FAILURE` (`-0.15`).
+- **Single-Synapse operator override (`UpdateSynapseQ`)**: explicit per-Synapse operator verdicts (`REVIEW_VERIFIED_SET_Q = 0.9`, `REVIEW_REJECTED_SET_Q = 0.1`) pass `review_id` to `UpdateSynapseQ` and apply idempotent override (`SET`) semantics tracked in `metadata.processed_reward_events`.
+- **Delayed trace outcome attribution (`ReportOutcomeObservation`)**: external domain and review observations (`verified_success | verified_failure | neutral`, e.g. `operator_review/v1`) submit `(trace_id, graph_run_id, verdict_digest, idempotency_key)` behind `synapses.outcome_resolver_enabled`; Brain resolves `FinalVerdict.attribution_candidates` via role-scoped reward deltas in the transactional `outcome_synapse_effects` ledger without callers supplying Synapse IDs or Q values (`REWARD_OUTCOME_POSITIVE` / `PENALTY_OUTCOME_NEGATIVE` remain available in `reward_policy.apply_pipeline_outcome_reward` for terminal-only trajectory policies).
 
-Brain independently protects the canonical retrieval RPCs used by Router and
-other clients: `SearchCells`, `QueryCells`, `QueryConversationHistory`, and
-`QuerySynapses`. `read_bulkhead` is on by default and uses round-robin tenant
-queues, global/per-tenant active limits, global/per-tenant queue limits, and one
-server deadline covering both bulkhead acquisition and handler work. Saturation maps to
-gRPC `RESOURCE_EXHAUSTED`; deadline expiry maps to `DEADLINE_EXCEEDED`.
-Configuration replacement rebuilds the process-local scheduler. This service
-boundary is not disabled when Router's optional client controls are gate-off.
-Operators configure it with `CU_BRAIN_READ_BULKHEAD_ENABLED`,
-`CU_BRAIN_READ_BULKHEAD_GLOBAL_LIMIT`,
-`CU_BRAIN_READ_BULKHEAD_PER_TENANT_LIMIT`,
-`CU_BRAIN_READ_BULKHEAD_DEADLINE_MS`, `CU_BRAIN_READ_BULKHEAD_MAX_QUEUE`, and
-`CU_BRAIN_READ_BULKHEAD_PER_TENANT_QUEUE_LIMIT`.
+## Flat Memory threat model (`FM-1..FM-8`)
 
-## Canonical scope-path retrieval
+| Threat | Vector | Architectural mitigation |
+|---|---|---|
+| **FM-1 External network caller** | Unauthenticated gRPC access | Mandatory `ContextToken` verification at gRPC interceptor boundary |
+| **FM-2 Compromised graph node** | Prompt-injected node attempting lateral reads | Per-node capability stripping in Router + PostgreSQL RLS + `AuthorizedSearchScope` |
+| **FM-3 Database operator boundary** | Direct SQL access on PostgreSQL | Least-privilege app DB role (`NO BYPASSRLS`), infrastructure encryption at rest, and ADR-0015 ciphertext-only external backups (no blanket field encryption on searchable Flat Memory rows) |
+| **FM-4 Poisoned memory synthesis** | Adversarial inputs promoted into durable facts | Source-type confidence caps (`< 1.0` for auto-extracted/imported items), Curator validation, planned `Memory Linter` + `WorkerAuditor` checks, and Forge human review |
+| **FM-5 Cross-tenant Q manipulation** | Writing `synapses` or observations for another tenant | Token tenant enforcement + RLS on `synapses` + admin-authenticated `ReportOutcomeObservation` |
+| **FM-6 Distillation poisoning** | High-Q injected experience entering future adapters | Conservative promotion gates, human review override, `_test` exclusion, and golden-holdout evaluation |
+| **FM-7 Blackboard scope escape** | Writing/listing Blackboard outside allowed `scope_path` | Token tenant + `scope_path` validation on `WriteBlackboard` and `ReadBlackboard` |
+| **FM-8 Operator credential compromise** | Stolen Forge/admin session reading memory views | Short-lived project/tenant-scoped Shield sessions, audited admin actions, and zero raw secret/key exposure in Brain |
 
-`SearchCells` is the sole semantic/hybrid BrainCell search RPC. Core owns one
-strict `SearchCellsRequest`, one universal `SearchScope`, tagged cell/summary
-stream items, and the EOF-validated `SearchCellsResult`. `SearchScope` explicitly
-selects `tenant`, `exact`, or `descendants`; only descendants carries a bounded
-`max_depth`. Every caller handles the terminal `applied` or `gate_off` summary.
-There is no cells-only decoder, capability marker, versioned alias, or fallback.
+## Memory-read bulkhead and scope-path retrieval
 
-Brain validates the request and token-selected tenant before composing one
-`SearchCellsAuthority`. Its private authorizer resolves the Core scope into an
-`AuthorizedSearchScope` before the uniform gate, bulkhead, embedder, or storage.
-SQLite and Postgres apply equivalent tenant, visibility, source, metadata, exact,
-and descendant predicates. Validation and authorization remain transport
-failures; gate-off is the only non-applied successful summary and contains no
-cells.
+`read_bulkhead` is enabled by default across `SearchCells`, `QueryCells`, `QueryConversationHistory`, and `QuerySynapses`, enforcing round-robin tenant queues, global/per-tenant concurrency and queue limits, and a unified deadline (`RESOURCE_EXHAUSTED` on saturation, `DEADLINE_EXCEEDED` on timeout). Configure via `CU_BRAIN_READ_BULKHEAD_*`.
 
-The Brain-owned `search_cells.enabled` gate defaults to `true`. Emergency
-`false` applies uniformly to all modes after authorization and before dependency
-I/O. `search_cells.max_descendant_depth` defaults to `8` and may narrow, but never
-clamp or widen, Core's hard maximum of `64`. Environment overrides are
-`CU_BRAIN_SEARCH_CELLS_ENABLED` and
-`CU_BRAIN_SEARCH_CELLS_MAX_DESCENDANT_DEPTH`.
+`SearchCells` validates `SearchCellsRequest` and token tenant into `AuthorizedSearchScope` (`tenant`, `exact`, or bounded `descendants`, `max_descendant_depth = 8`) before gate, bulkhead, embedder, or store execution. `QueryCells` (`BrainClient.query_cells` / `query_all_cells`) accepts an optional typed `CellSourceSubject` selector to filter stored cells to an exact `(tenant_id, user_id)` owner before pagination in both SQLite and PostgreSQL. `search_cells.enabled` (`SearchCellsConfig.enabled`) defaults to `true`, whereas `synapses.enabled`, `udb.enabled`, `cell_edges.enabled`, `engrams.enabled`, and `engram_view.enabled` default to `false`.
 
-Tenant identity comes only from the verified token. `_doc` retrieval additionally
-requires `docs:read` and the documentation source type. `_test` is readable only
-when the verified token explicitly includes that tenant; production graph tokens
-do not receive it. Policy rejection is not reported to UDB; queue, deadline and
-Brain-unavailable failures retain the existing infrastructure recovery path.
+## Storage, migrations, and configuration
 
-## Storage and isolation
+`PostgresBrainStore` applies transaction-scoped tenant context and RLS; `SqliteBrainStore` enforces equivalent predicates in local mode. Vector dimension is fixed at `768` (`PGVECTOR_DIM`) and must match the configured embedding provider (`core/config/providers.py`). `0001_brain_v1_canonical` is the canonical schema baseline and fails closed on mismatched historical catalogs.
 
-`PostgresBrainStore` is the production store and applies transaction-scoped tenant
-context and RLS when enabled. `SqliteBrainStore` is the local parity store and
-applies tenant filters in service/store logic. `BRAIN_SCHEMA` selects the Postgres schema; the server
-ensures the current schema at startup, including enabled commerce structures.
-
-The embedding dimension is a contract: the canonical PostgreSQL migration fixes
-the vector dimension at 768, and the configured provider dimension must agree.
-The default provider profile is defined in `core/config/providers.py`; operators
-should inspect effective configuration for the selected model names.
-
-`0001_brain_v1_canonical` is the only Alembic root and installs the complete
-Brain schema and RLS catalog, including Engram and operation-receipt tables,
-into a clean schema. It rejects historical revision IDs and an empty ledger
-paired with existing target-schema objects before Brain DDL. An exact canonical
-revision is accepted only when the installed catalog still matches the startup
-validation artifact. Existing databases need an explicit backup/rebuild or a
-separately authorized data-migration path; this migration does not stamp or
-delete existing Brain data.
-
-Documentation access is a special `_doc` policy. It requires documentation
-scopes and documentation record kinds; visibility/lifecycle metadata is not an
-independent authorization system.
-
-## Configuration authority
-
-`BrainConfig` and its environment mappings live in `core/config/`. Important
-production inputs include `POSTGRES_DSN`, pool and RLS settings, `PGVECTOR_DIM`,
-embedding provider/model/dimension settings, `BRAIN_SCHEMA`,
-`CU_BRAIN_SEARCH_CELLS_ENABLED`,
-`CU_BRAIN_SEARCH_CELLS_MAX_DESCENDANT_DEPTH`, and service identity.
-`CU_BRAIN_SQLITE_PATH` is a local-store setting, not a production substitute for
-Postgres.
-
-`engram_view.enabled` / `BRAIN_ENGRAM_VIEW_ENABLED` defaults to `false`. If
-YAML and its environment counterpart are both set, they must be equal; Brain
-rejects startup on a conflict before normal configuration precedence applies.
-Engram View evidence is typed JSON; obsolete derived rows fail closed and later
-permitted curation may replace them.
-
-Configuration parsing performs no Redis or mesh I/O. Runtime startup resolves
-endpoints once and installs the resolved singleton.
+`BrainConfig` parses without network/mesh I/O; endpoints resolve once at startup. `engram_view.enabled` / `BRAIN_ENGRAM_VIEW_ENABLED` defaults to `false` and rejects conflicting YAML vs env values at startup.
 
 ## Development
 
@@ -215,6 +152,4 @@ cd packages/core && ./compile_protos.sh
 uv run pytest services/brain/tests
 ```
 
-SDK clients are under `packages/core/src/contextunity/core/sdk/clients/brain/`.
-Contract changes require protobuf regeneration, adapter updates, production
-caller coverage, store parity tests, and authentication/tenant reject tests.
+SDK clients live under `packages/core/src/contextunity/core/sdk/clients/brain/`.

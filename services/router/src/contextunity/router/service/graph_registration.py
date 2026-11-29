@@ -6,7 +6,7 @@ from contextunity.core import get_contextunit_logger
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.manifest.helpers import parse_tool_ref as _parse_tool_binding
 from contextunity.core.manifest.router import RouterEdge, RouterNode
-from contextunity.core.types import is_json_dict, is_object_dict, is_object_list
+from contextunity.core.types import is_json_dict
 
 from contextunity.router.cortex.compiler.types import (
     CompilerEdgeSpec,
@@ -84,9 +84,6 @@ def _validate_template_federated_tools(
         if kind == "federated" and tool_name:
             required.add(tool_name)
 
-    if template_name == "retrieval_augmented" and not _retrieval_augmented_uses_sql(config):
-        required.discard("sql_execute")
-
     resolved_tools = resolved_tools or {}
     satisfied = set(available_tools)
     for logical_name, actual_name in resolved_tools.items():
@@ -102,22 +99,6 @@ def _validate_template_federated_tools(
                 f"Available: {sorted(satisfied)}."
             ),
         )
-
-
-def _retrieval_augmented_uses_sql(config: ProjectManifest | None) -> bool:
-    """Return whether retrieval_augmented config declares a SQL data source."""
-    if not config:
-        return False
-    raw_config = config.get("config")
-    if not is_object_dict(raw_config):
-        return False
-    raw_sources = raw_config.get("data_sources")
-    if not is_object_list(raw_sources):
-        return False
-    for raw_source in raw_sources:
-        if is_object_dict(raw_source) and raw_source.get("type") == "sql":
-            return True
-    return False
 
 
 def _compile_yaml_graph(

@@ -15,10 +15,9 @@ from contextunity.core.cell_edges import (
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceResult,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.search_cells import SearchScope
@@ -48,7 +47,11 @@ async def assert_traversal_excludes_replaced_source_managed_target(
                 operation_id=uuid4(),
                 subject=subject,
                 expected_revision_id=expected_revision_id,
-                source=KnowledgeSourceRef(source_key=source_key),
+                source=CellSourceRef(
+                    source_key=source_key,
+                    source_uri=f"source://{source_key}",
+                    kind="knowledge",
+                ),
                 scope_path=scope_path,
                 visibility="tenant",
                 normalization_profile=profile,
@@ -56,7 +59,8 @@ async def assert_traversal_excludes_replaced_source_managed_target(
                     CellSourceRecord(
                         record_key="root",
                         search_text=content,
-                        presentation=KnowledgePresentation(filename=f"{source_key}.md"),
+                        title=f"{source_key}.md",
+                        payload={"filename": f"{source_key}.md"},
                     ),
                 ),
             ),

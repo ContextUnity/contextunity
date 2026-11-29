@@ -26,9 +26,8 @@ from contextunity.core import (
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    DocumentationPresentation,
-    DocumentSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.exceptions import PlatformServiceError
@@ -97,7 +96,11 @@ def _documentation_command(
         subject=CellSourceSubject(tenant_id=tenant_id, user_id=None),
         expected_revision_id=None,
         reactivate_deleted=False,
-        source=DocumentSourceRef(source_path=source_path),
+        source=CellSourceRef(
+            kind="documentation",
+            source_uri=f"file://{source_path}",
+            source_key=source_path,
+        ),
         scope_path=None,
         visibility="tenant",
         normalization_profile=NormalizationProfile(
@@ -108,11 +111,12 @@ def _documentation_command(
             CellSourceRecord(
                 record_key="markdown:1",
                 search_text=search_text,
-                presentation=DocumentationPresentation(
-                    source_path=source_path,
-                    symbol="markdown:1",
-                    doc_type="markdown",
-                ),
+                title=source_path,
+                payload={
+                    "source_path": source_path,
+                    "symbol": "markdown:1",
+                    "doc_type": "markdown",
+                },
             ),
         ),
     )

@@ -25,24 +25,21 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
     Generic tools use ``make_platform_executor`` (single error-handling path).
     Tools with non-standard signatures provide a custom ``_platform_execute``.
     """
-    # ── RAG pipeline tools (7 generic + 1 custom) ───────────────────
+    # ── Platform execution tools ────────────────────────────────────
     from . import (
         extract,
         formatter,
         generate,
-        ground,
         intent,
         no_results,
         reflect,
-        retrieve,
-        suggest,
         synthesizer,
         web_search,
     )
     from .helpers.base import make_platform_executor
     from .helpers.registration import ToolRegistrationSpec, register_tool_specs
 
-    _GENERIC_RAG = [
+    _GENERIC_TOOLS = [
         # (binding, function, config_class, scopes)
         (
             "router_extract_query",
@@ -57,30 +54,12 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
             ["router:execute"],
         ),
         (
-            "router_retrieve",
-            retrieve.retrieve_documents,
-            retrieve.RetrieveConfig,
-            ["router:execute", "brain:read"],
-        ),
-        (
-            "router_ground",
-            ground.generate_with_native_grounding,
-            ground.GroundConfig,
-            ["router:execute"],
-        ),
-        (
             "router_generate",
             generate.generate_response,
             generate.GenerateConfig,
             ["router:execute"],
         ),
         ("router_reflect", reflect.reflect_interaction, reflect.ReflectConfig, ["router:execute"]),
-        (
-            "router_suggest",
-            suggest.generate_search_suggestions,
-            suggest.SuggestConfig,
-            ["router:execute"],
-        ),
         (
             "router_format_output",
             formatter.format_output,
@@ -110,7 +89,7 @@ def register_all_platform_tools(registry: PlatformToolRegistry) -> None:
                 config_schema=config_cls,
                 required_scopes=scopes,
             )
-            for binding, func, config_cls, scopes in _GENERIC_RAG
+            for binding, func, config_cls, scopes in _GENERIC_TOOLS
         ],
     )
 

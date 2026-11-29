@@ -12,10 +12,9 @@ from contextunity.brain.storage.postgres.store.helpers import PgConnection
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceResult,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.narrowing import as_int, tuple_item_at
@@ -36,7 +35,12 @@ async def test_postgres_immutable_source_reread_holds_replacement_lock(
     from psycopg import AsyncConnection
 
     tenant_id = f"postgres-snapshot-lock-{uuid4().hex}"
-    source = KnowledgeSourceRef(source_key=f"snapshot-lock-{uuid4().hex}")
+    source_key = f"snapshot-lock-{uuid4().hex}"
+    source = CellSourceRef(
+        source_key=source_key,
+        source_uri=f"source://{source_key}",
+        kind="knowledge",
+    )
     first_command = CellSourceCommand(
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id=tenant_id),
@@ -49,7 +53,8 @@ async def test_postgres_immutable_source_reread_holds_replacement_lock(
             CellSourceRecord(
                 record_key="root",
                 search_text="snapshot lock A",
-                presentation=KnowledgePresentation(filename="snapshot-lock.txt"),
+                title="snapshot-lock.txt",
+                payload={"filename": "snapshot-lock.txt"},
             ),
         ),
     )
@@ -65,7 +70,8 @@ async def test_postgres_immutable_source_reread_holds_replacement_lock(
                 CellSourceRecord(
                     record_key="root",
                     search_text="snapshot lock B",
-                    presentation=KnowledgePresentation(filename="snapshot-lock.txt"),
+                    title="snapshot-lock.txt",
+                    payload={"filename": "snapshot-lock.txt"},
                 ),
             ),
         }

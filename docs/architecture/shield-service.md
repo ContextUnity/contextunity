@@ -7,11 +7,50 @@ doc_type: architecture
 
 `services/shield` owns the Shield gRPC service, project key operations, secret access, firewall checks, and execution trace artifact protection.
 
+## Canonical Shield actors and four control boundaries
+
+ContextShield organizes its cryptographic and policy responsibilities across four canonical actors:
+
+| Actor | Responsibility | Current / target modules |
+|---|---|---|
+| **`ShieldVault`** | Encrypted secret custody (`env`, `sqlite`, and planned multi-instance `postgres` in `S-001`) with project/tenant/path isolation | `secrets/`, `service/handlers/secrets.py` |
+| **`ShieldCipher`** | Purpose-bound payload protection (`TraceArtifactProtector` today; `ADR-0015` envelope encryption with KEK-wrapped ephemeral per-object DEKs, O(1) `wrapped_dek` KEK epoch re-wrap, and emergency `AtomicShadowSwap` in `S-101`/`S-201`) | `trace_artifact_protector.py`, `crypto/` |
+| **`ShieldSigner`** | Ed25519/KMS session and artifact signing, key epochs, revocation generations, non-self-widening delegation, and `platform-admin` cross-tenant grants (`S-002`) | `signing/`, `delegation.py`, `revocation.py`, `service/handlers/pki*.py` |
+| **`ShieldSentry`** | Input/output firewall scanning (`Scan`), deterministic `Constitution` candidate classification (`S-202`), and pre-provider `Effect Authorization` (`S-101`) | `firewall/`, `policy.py` |
+
+Platform security separates four orthogonal mechanisms that never substitute for one another:
+1. **`ContextToken` attenuation**: coarse per-node/per-call tenant, project, and permission envelope.
+2. **`Agentic Ethos` (`AgenticGuidanceEnvelope`)**: Router-injected behavioral prompt guidance on classified agentic model calls only — never cited as action permission.
+3. **`Constitution` (`S-202`)**: deterministic rule/AST classification of autonomous candidate plans, patches, and scripts before sandbox execution (`allow_sandbox | require_human_review | deny`).
+4. **`Effect Authorization` (`S-101`)**: enforceable pre-provider Shield decision (`EffectAuthorizationDecision` + transactional `SecurityAuditRecord`) verified immediately before external side effects (S3 offload PUT, sandbox launch, tenant erasure).
+
+> [!IMPORTANT]
+> - INV-SHIELD-SERVICE-ISOLATION: [`ShieldService`](../../services/shield/src/contextunity/shield/service/shield_service.py) owns secret custody, firewall scanning, project PKI ([`PKIHandler`](../../services/shield/src/contextunity/shield/service/handlers/pki.py)), and artifact encryption ([`TraceArtifactProtector`](../../services/shield/src/contextunity/shield/trace_artifact_protector.py)) without importing peer service implementations (enforced by `ARCH-SHIELD-ISOLATION`); model confidence, `AgenticGuidanceEnvelope` presence, Forge human review, or AOT compilation never substitute for a fresh intent-bound `EffectAuthorizationDecision` at an external effect boundary.
+
+## Key symbols and inputs/outputs
+
+```mermaid
+flowchart LR
+  Callers["Router / Worker / CLI / SDK"] --> Interceptor["ShieldPermissionInterceptor"]
+  Interceptor --> Service["ShieldService"]
+  Service --> Firewall["firewall/ (Scan)"]
+  Service --> Secrets["SecretsHandler (Vault)"]
+  Service --> PKI["PKIHandler (Auth + Public Key Lookup)"]
+  Service --> Protector["TraceArtifactProtector (Encrypt/Decrypt)"]
+  PKI --> DB["ShieldDB (SQLite; Postgres planned S-001)"]
+```
+
+| Symbol | Role | Inputs / Outputs |
+|---|---|---|
+| [`ShieldService`](../../services/shield/src/contextunity/shield/service/shield_service.py) | Shield gRPC servicer | `Scan`, `GetSecret`/`PutSecret`/`ListSecrets`/`RotateSecret`, `Encrypt`/`Decrypt`, PKI RPCs -> `ContextUnit` responses |
+| [`PKIHandler`](../../services/shield/src/contextunity/shield/service/handlers/pki.py) | Per-project PKI & policy handler | Authenticated project/admin requests (`IssueSessionToken`, `RotateProjectKey`, `SyncProjectPolicy`) plus unauthenticated public verifier lookup (`GetProjectPublicKey`, validates `project_id` without caller token check) |
+| [`TraceArtifactProtector`](../../services/shield/src/contextunity/shield/trace_artifact_protector.py) | Purpose-bound trace artifact cipher | `protect(ProtectExecutionTraceArtifactRequest) -> ProtectedExecutionTraceArtifactEnvelope`; `unprotect(UnprotectExecutionTraceArtifactRequest) -> UnprotectedExecutionTraceArtifact` |
+
 ## Entrypoint and request flow
 
 `contextunity.shield.__main__` starts the Typer application in `contextunity.shield.cli`. The `serve` command starts `contextunity.shield.service.server.serve`, which loads `ShieldConfig`, installs `ShieldPermissionInterceptor`, constructs `ShieldService`, and registers it with gRPC.
 
-For RPCs covered by the permission map, the interceptor verifies the ContextToken and required permission before dispatch. The project PKI methods `IssueSessionToken`, `GetProjectPublicKey`, `RotateProjectKey`, and `SyncProjectPolicy` bypass that interceptor and perform their own project or admin-token checks in `PKIHandler`.
+For RPCs covered by the permission map, the interceptor verifies the ContextToken and required permission before dispatch. The project PKI methods `IssueSessionToken`, `RotateProjectKey`, and `SyncProjectPolicy` bypass that interceptor and perform their own project or admin-token checks in `PKIHandler`; `GetProjectPublicKey` also bypasses the interceptor and validates `project_id` to return public verifier key metadata without a caller token check.
 
 `ShieldService` composes the firewall, `SecretsHandler`, `PKIHandler`, `ShieldDB`, and an optional `TraceArtifactProtector`. The firewall is configured to fail closed. Outside dev mode, service initialization requires `SHIELD_MASTER_KEY` so project private keys are encrypted at rest.
 

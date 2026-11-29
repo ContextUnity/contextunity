@@ -131,8 +131,8 @@ class ExecuteNodePayload(StrictPayloadModel):
 
     Request payload structure:
     {
-        "graph_name": "retrieval_augmented",
-        "node_name": "router_generate",
+        "graph_name": "cu-base",
+        "node_name": "generate",
         "state": {"messages": [...]},
         "config_overrides": {"configurable": {...}}
     }
@@ -211,7 +211,7 @@ class GraphEntry(StrictPayloadModel):
         None,
         min_length=1,
         max_length=128,
-        description="YAML template source, e.g. yaml:retrieval_augmented.",
+        description="YAML template source, e.g. yaml:gardener.",
     )
     builtin: Literal["dispatcher"] | None = Field(
         None,
@@ -291,7 +291,7 @@ class RegisterManifestPayload(StrictPayloadModel):
                 "allowed_tenants": ["my-project"],
                 "default_graph": "main",
                 "graph": {
-                    "main": {"template": "yaml:retrieval_augmented"},
+                    "main": {"template": "yaml:enricher"},
                     "gardener": {"template": "yaml:gardener"}
                 },
                 "tools": [...],

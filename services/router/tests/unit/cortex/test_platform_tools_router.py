@@ -63,14 +63,14 @@ def router_registry() -> PlatformToolRegistry:
     return registry
 
 
-def rag_template():
-    """Load the production RAG template through its parser boundary."""
-    return load_template("retrieval_augmented")
+def sample_template():
+    """Load a production template through its parser boundary."""
+    return load_template("gardener")
 
 
 def template_node(template_name: str):
     """Return a named template node, preserving a concise assertion seam."""
-    return next(node for node in rag_template().nodes if node.name == template_name)
+    return next(node for node in sample_template().nodes if node.name == template_name)
 
 
 def test_router_prefix_registration_exposes_service_name() -> None:
@@ -89,22 +89,25 @@ def test_router_prefix_registration_exposes_service_name() -> None:
     assert registration.service_prefix == "router"
 
 
-def test_rag_registrations_have_expected_bindings_and_permissions() -> None:
-    """The production registration table preserves RAG bindings and Brain access."""
+def test_platform_registrations_have_expected_bindings_and_permissions() -> None:
+    """The production registration table preserves active platform tools and purges legacy RAG tools."""
     registry = router_registry()
-    expected_rag = {
+    active_tools = {
         "router_extract_query",
         "router_detect_intent",
-        "router_retrieve",
-        "router_ground",
         "router_generate",
         "router_reflect",
-        "router_suggest",
         "router_no_results",
     }
+    purged_tools = {
+        "router_retrieve",
+        "router_ground",
+        "router_suggest",
+    }
 
-    assert expected_rag <= set(registry.list_bindings())
-    assert registry.get("router_retrieve").required_scopes == ["router:execute", "brain:read"]
+    bindings = set(registry.list_bindings())
+    assert active_tools <= bindings
+    assert purged_tools.isdisjoint(bindings)
 
 
 def test_classifier_is_registered_as_a_typed_router_decision_tool() -> None:
@@ -191,11 +194,11 @@ async def test_platform_node_default_output_wraps_router_state_update() -> None:
     assert result["_last_node"] == "extract_query"
 
 
-def test_retrieval_template_parses_with_explicit_tool_bindings() -> None:
+def test_gardener_template_parses_with_explicit_tool_bindings() -> None:
     """The template parser preserves its identity and explicit tool contracts."""
-    template = rag_template()
+    template = sample_template()
 
-    assert (template.name, template.version) == ("retrieval_augmented", "1.0")
+    assert (template.name, template.version) == ("gardener", "1.0")
     assert all(
         node.tool_binding is not None
         and node.tool_binding.startswith(("router_", "platform:", "federated:"))
@@ -206,83 +209,82 @@ def test_retrieval_template_parses_with_explicit_tool_bindings() -> None:
 def test_model_swap_override() -> None:
     """A model override changes only the selected template node."""
     merged = merge_overrides(
-        rag_template(),
-        {"generate": {"model": get_default_model(tier="fast")}},
+        sample_template(),
+        {"classify": {"model": get_default_model(tier="fast")}},
     )
 
-    assert next(node for node in merged.nodes if node.name == "generate").model == (
+    assert next(node for node in merged.nodes if node.name == "classify").model == (
         get_default_model(tier="fast")
     )
-    assert template_node("extract_query").model is None
+    assert template_node("fetch_products").model is None
 
 
-def test_retrieval_config_override() -> None:
-    """A retrieval config override deep-merges without changing output routing."""
+def test_classify_config_override() -> None:
+    """A tool config override deep-merges without changing output routing."""
     merged = merge_overrides(
-        rag_template(),
-        {"retrieve": {"config": {"tool_config": {"top_k": 20, "rerank": False}}}},
+        sample_template(),
+        {
+            "classify": {
+                "config": {"tool_config": {"taxonomy_key": "custom_tax", "response_format": "json"}}
+            }
+        },
     )
-    retrieve = next(node for node in merged.nodes if node.name == "retrieve")
+    classify = next(node for node in merged.nodes if node.name == "classify")
 
-    assert retrieve.config.tool_config["top_k"] == 20
-    assert retrieve.config.tool_config["rerank"] is False
-    assert retrieve.config.output_mode == "direct"
+    assert classify.config.tool_config["taxonomy_key"] == "custom_tax"
+    assert classify.config.output_mode == "direct"
 
 
 def test_prompt_ref_override() -> None:
     """A prompt reference override updates the selected template node."""
-    merged = merge_overrides(rag_template(), {"detect_intent": {"prompt_ref": "custom_intent_v2"}})
+    merged = merge_overrides(sample_template(), {"classify": {"prompt_ref": "custom_classify_v2"}})
 
     assert (
-        next(node for node in merged.nodes if node.name == "detect_intent").prompt_ref
-        == "custom_intent_v2"
+        next(node for node in merged.nodes if node.name == "classify").prompt_ref
+        == "custom_classify_v2"
     )
 
 
 def test_type_escalation_blocked() -> None:
     """Overrides cannot change a node type into a more privileged executor."""
     with pytest.raises(ConfigurationError, match="Cannot change node type"):
-        merge_overrides(rag_template(), {"generate": {"type": "llm"}})
+        merge_overrides(sample_template(), {"classify": {"type": "llm"}})
 
 
 def test_phantom_node_blocked() -> None:
     """Overrides cannot create a node absent from the parsed template."""
     with pytest.raises(ConfigurationError, match="non-existent"):
-        merge_overrides(rag_template(), {"phantom_node": {"model": "evil/model"}})
+        merge_overrides(sample_template(), {"phantom_node": {"model": "evil/model"}})
 
 
 def test_unsafe_key_rejected() -> None:
     """Overrides reject node-identity mutation keys."""
     with pytest.raises(ConfigurationError, match="unsafe keys"):
-        merge_overrides(rag_template(), {"generate": {"name": "evil_name"}})
+        merge_overrides(sample_template(), {"classify": {"name": "evil_name"}})
 
 
 def test_multiple_node_overrides() -> None:
     """Independent overrides can be applied to multiple known template nodes."""
     merged = merge_overrides(
-        rag_template(),
+        sample_template(),
         {
-            "generate": {"model": get_default_model(tier="fast")},
-            "retrieve": {"config": {"tool_config": {"top_k": 5}}},
-            "reflect": {"model": get_default_model(tier="reasoning")},
+            "classify": {"model": get_default_model(tier="fast")},
+            "deterministic_pass": {"config": {"output_mode": "direct"}},
         },
     )
 
-    assert next(node for node in merged.nodes if node.name == "generate").model == (
+    assert next(node for node in merged.nodes if node.name == "classify").model == (
         get_default_model(tier="fast")
     )
     assert (
-        next(node for node in merged.nodes if node.name == "retrieve").config.tool_config["top_k"]
-        == 5
-    )
-    assert next(node for node in merged.nodes if node.name == "reflect").model == get_default_model(
-        tier="reasoning"
+        next(node for node in merged.nodes if node.name == "deterministic_pass").config.output_mode
+        == "direct"
     )
 
 
 def test_empty_overrides_returns_same_template() -> None:
     """Empty overrides preserve the parsed template object."""
-    template = rag_template()
+    template = sample_template()
 
     assert merge_overrides(template, {}) == template
 
@@ -290,13 +292,13 @@ def test_empty_overrides_returns_same_template() -> None:
 def test_tool_binding_override() -> None:
     """A known node may select a different explicit router tool binding."""
     merged = merge_overrides(
-        rag_template(),
-        {"retrieve": {"tool_binding": "router_custom_retrieve"}},
+        sample_template(),
+        {"classify": {"tool_binding": "router_custom_classify"}},
     )
 
     assert (
-        next(node for node in merged.nodes if node.name == "retrieve").tool_binding
-        == "router_custom_retrieve"
+        next(node for node in merged.nodes if node.name == "classify").tool_binding
+        == "router_custom_classify"
     )
 
 

@@ -1,11 +1,24 @@
+---
+title: "ContextShield"
+doc_type: guide
+---
+
 # ContextShield
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
-[![License](https://img.shields.io/badge/license-Commercial-red.svg)](LICENSE.md)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](../../LICENSE)
 
 ContextShield is the **AI Firewall and Security Layer** for the [ContextUnity](https://github.com/ContextUnity) ecosystem — prompt injection detection, policy engine, compliance auditing, token management, and per-project admin PKI.
 
-> **Enterprise Service** — requires a commercial license.
+> **Canonical architecture & invariants:** [ContextShield architecture](../../docs/architecture/shield-service.md), [Security model](../../docs/architecture/security-model.md).
+
+## Key Entrypoints
+
+| Symbol | Role |
+|---|---|
+| [`ShieldService`](src/contextunity/shield/service/shield_service.py) | Shield gRPC servicer (`Scan`, Secrets, `Encrypt`/`Decrypt`, PKI RPCs) |
+| [`PKIHandler`](src/contextunity/shield/service/handlers/pki.py) | Authenticated project PKI/policy RPCs plus unauthenticated `GetProjectPublicKey` lookup |
+| [`TraceArtifactProtector`](src/contextunity/shield/trace_artifact_protector.py) | Purpose-bound execution trace artifact encryption (`protect` / `unprotect`) |
 
 ---
 
@@ -72,9 +85,9 @@ Production: `systemd-creds` for secret provisioning (checks `CREDENTIALS_DIRECTO
 
 ## Further Reading
 
-- **Full Documentation**: [ContextShield on Astro Site](../../website/src/content/docs/shield.mdx)
+- **Full Documentation**: [ContextShield Docs](../../docs/architecture/shield-service.md)
 - **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)
 
 ## License
 
-This project is licensed under a commercial license.
+This project is licensed under the Apache License 2.0 — see [LICENSE](../../LICENSE).

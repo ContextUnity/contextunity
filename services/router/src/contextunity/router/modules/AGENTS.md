@@ -12,7 +12,6 @@ graphs, and `service/` handles gRPC ingress.
 | `observability/` | Run/prompt/tool-effect evidence and optional OTLP export |
 | `protocols/` | External protocol schema and mapping |
 | `providers/` | Router sink, storage, and rate-limit adapter |
-| `retrieval/` | Read-path orchestration, ranking, and citations |
 | `tools/` | Manifest-driven platform tool registration and `SecureTool` enforcement |
 | `transformers/` | `ContextUnit` enrichment adapter |
 | `types/` | Router-local wire type |

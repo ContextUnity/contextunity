@@ -10,9 +10,8 @@ from uuid import uuid4
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 
@@ -62,7 +61,11 @@ def graph_source_command() -> CellSourceCommand:
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id="tenant-a", user_id="graph-owner"),
         expected_revision_id=None,
-        source=KnowledgeSourceRef(source_key="document-graph-publication"),
+        source=CellSourceRef(
+            source_key="document-graph-publication",
+            source_uri="source://document-graph-publication",
+            kind="knowledge",
+        ),
         scope_path="documents.private",
         visibility="tenant",
         normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
@@ -70,7 +73,8 @@ def graph_source_command() -> CellSourceCommand:
             CellSourceRecord(
                 record_key="document:1",
                 search_text="locked source",
-                presentation=KnowledgePresentation(filename="document-graph-publication.txt"),
+                title="document-graph-publication.txt",
+                payload={"filename": "document-graph-publication.txt"},
             ),
         ),
     )

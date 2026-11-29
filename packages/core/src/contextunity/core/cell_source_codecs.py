@@ -5,8 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from contextunity.core.parsing import json_dumps
-from contextunity.core.types import ContextUnitPayload, is_object_mapping, is_object_sequence
+from contextunity.core.types import ContextUnitPayload, is_json_dict, is_object_mapping, is_object_sequence
 from pydantic import ValidationError
+
+PROTOBUF_STRUCT_MIN_SAFE_INTEGER = -9_007_199_254_740_991
+PROTOBUF_STRUCT_MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
 if TYPE_CHECKING:
     from .cell_source import CellSourceCommand, CellSourceResult, DeleteCellSourceCommand
@@ -33,7 +36,7 @@ def _models() -> tuple[type[CellSourceCommand], type[CellSourceResult], type[Del
 
 
 def _has_required_schema(payload: object, expected: str) -> bool:
-    return is_object_mapping(payload) and payload.get("schema") == expected
+    return is_json_dict(payload) and payload.get("schema") == expected
 
 
 def encode_cell_source_command(command: CellSourceCommand) -> ContextUnitPayload:
@@ -46,34 +49,67 @@ def decode_cell_source_command(payload: object) -> CellSourceCommand:
         raise ValueError("invalid Cell-source command payload")
     try:
         return command.model_validate_json(json_dumps(payload))
-    except ValidationError as error:
+    except (ValidationError, TypeError) as error:
         raise ValueError("invalid Cell-source command payload") from error
 
 
 def _decode_contextunit_integral_number(value: object, *, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, float) or not value.is_integer():
         raise ValueError(f"{field} must be an integral protobuf Struct number")
-    return int(value)
+    int_value = int(value)
+    if not (PROTOBUF_STRUCT_MIN_SAFE_INTEGER <= int_value <= PROTOBUF_STRUCT_MAX_SAFE_INTEGER):
+        raise ValueError(f"{field} exceeds Struct lossless integer range")
+    return int_value
 
 
-def _decode_contextunit_presentation(presentation: object) -> ContextUnitPayload:
-    if not is_object_mapping(presentation):
-        raise ValueError("presentation must be an object")
+def _decode_contextunit_payload_value(value: object) -> object:
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if is_object_sequence(value):
+        return [_decode_contextunit_payload_value(item) for item in value]
+    if is_object_mapping(value):
+        return {str(k): _decode_contextunit_payload_value(v) for k, v in value.items()}
+    return value
+
+
+def _decode_contextunit_source(source: object) -> ContextUnitPayload:
+    if not is_object_mapping(source):
+        raise ValueError("source must be an object")
     decoded: ContextUnitPayload = {}
-    for key, value in presentation.items():
+    for key, value in source.items():
         if not isinstance(key, str):
-            raise ValueError("presentation keys must be strings")
-        decoded[key] = (
-            _decode_contextunit_integral_number(value, field=key)
-            if key in {"page_start", "page_end", "phase"} and value is not None
-            else value
-        )
+            raise ValueError("source keys must be strings")
+        if key == "payload" and is_object_mapping(value):
+            decoded[key] = _decode_contextunit_payload_value(value)
+        else:
+            decoded[key] = value
+    return decoded
+
+
+def _decode_contextunit_record(record: object) -> ContextUnitPayload:
+    if not is_object_mapping(record):
+        raise ValueError("record must be an object")
+    decoded: ContextUnitPayload = {}
+    for key, value in record.items():
+        if not isinstance(key, str):
+            raise ValueError("record keys must be strings")
+        if key in {"page_start", "page_end"} and value is not None:
+            decoded[key] = _decode_contextunit_integral_number(value, field=key)
+        elif key == "payload" and is_object_mapping(value):
+            decoded[key] = _decode_contextunit_payload_value(value)
+        else:
+            decoded[key] = value
     return decoded
 
 
 def decode_cell_source_command_from_contextunit(payload: ContextUnitPayload) -> CellSourceCommand:
     decoded: ContextUnitPayload = {}
     for key, value in payload.items():
+        if key == "source":
+            decoded[key] = _decode_contextunit_source(value)
+            continue
         if key != "records":
             decoded[key] = value
             continue
@@ -83,17 +119,7 @@ def decode_cell_source_command_from_contextunit(payload: ContextUnitPayload) -> 
         for record in value:
             if not is_object_mapping(record):
                 raise ValueError("record must be an object")
-            records.append(
-                {
-                    record_key: _decode_contextunit_presentation(record_value)
-                    if record_key == "presentation" and record_value is not None
-                    else record_value
-                    for record_key, record_value in record.items()
-                    if isinstance(record_key, str)
-                }
-            )
-            if len(records[-1]) != len(record):
-                raise ValueError("record keys must be strings")
+            records.append(_decode_contextunit_record(record))
         decoded[key] = records
     return decode_cell_source_command(decoded)
 
@@ -108,7 +134,7 @@ def decode_delete_cell_source_command(payload: object) -> DeleteCellSourceComman
         raise ValueError("invalid Cell-source delete payload")
     try:
         return delete.model_validate_json(json_dumps(payload))
-    except ValidationError as error:
+    except (ValidationError, TypeError) as error:
         raise ValueError("invalid Cell-source delete payload") from error
 
 
@@ -122,7 +148,7 @@ def decode_cell_source_result(payload: object) -> CellSourceResult:
         raise ValueError("invalid Cell-source result payload")
     try:
         return result.model_validate_json(json_dumps(payload))
-    except ValidationError as error:
+    except (ValidationError, TypeError) as error:
         raise ValueError("invalid Cell-source result payload") from error
 
 

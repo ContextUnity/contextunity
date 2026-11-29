@@ -9,9 +9,8 @@ from contextunity.brain.storage.postgres import CellSearchResult, PostgresBrainS
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 
@@ -47,7 +46,11 @@ async def _seed(store: PostgresBrainStore) -> None:
 async def _replace_source_record(store: PostgresBrainStore) -> None:
     subject = CellSourceSubject(tenant_id="tenant-a")
     profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
-    source = KnowledgeSourceRef(source_key="scope-currentness")
+    source = CellSourceRef(
+        source_key="scope-currentness",
+        source_uri="source://scope-currentness",
+        kind="knowledge",
+    )
     created = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
@@ -61,7 +64,8 @@ async def _replace_source_record(store: PostgresBrainStore) -> None:
                 CellSourceRecord(
                     record_key=f"stale-{index:03d}",
                     search_text=f"scope currentness marker stale {index}",
-                    presentation=KnowledgePresentation(filename="scope currentness marker"),
+                    title="scope currentness marker",
+                    payload={"filename": "scope currentness marker"},
                 )
                 for index in range(101)
             ),
@@ -81,7 +85,8 @@ async def _replace_source_record(store: PostgresBrainStore) -> None:
                 CellSourceRecord(
                     record_key="current",
                     search_text="scope currentness marker current",
-                    presentation=KnowledgePresentation(filename="scope.txt"),
+                    title="scope.txt",
+                    payload={"filename": "scope.txt"},
                 ),
             ),
         ),

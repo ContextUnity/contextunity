@@ -8,9 +8,8 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 
@@ -72,12 +71,15 @@ async def _graph_replay_request(
     *,
     tenant_id: str,
 ) -> GraphEnrichmentRequest:
+    source_key = f"graph-replay-{uuid4().hex}"
     source = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
             subject=CellSourceSubject(tenant_id=tenant_id, user_id="graph-owner"),
             expected_revision_id=None,
-            source=KnowledgeSourceRef(source_key=f"graph-replay-{uuid4().hex}"),
+            source=CellSourceRef(
+                source_key=source_key, source_uri=f"source://{source_key}", kind="knowledge"
+            ),
             scope_path="graph.replay",
             visibility="tenant",
             normalization_profile=NormalizationProfile(
@@ -87,7 +89,8 @@ async def _graph_replay_request(
                 CellSourceRecord(
                     record_key="record",
                     search_text="semantic replay source",
-                    presentation=KnowledgePresentation(filename="semantic-replay.txt"),
+                    title="semantic-replay.txt",
+                    payload={"filename": "semantic-replay.txt"},
                 ),
             ),
         ),

@@ -12,6 +12,7 @@ from services.brain.tests._storage_parity_bulk_cells import (
     assert_authority_conflict_rolls_back,
     assert_bulk_round_trip,
     assert_currentness_conflict_rolls_back,
+    assert_exact_subject_query_parity,
     assert_hash_rejection_rolls_back,
     assert_singleton_bulk_matches_upsert_cell,
     assert_tenant_conflict_rolls_back,
@@ -54,6 +55,11 @@ class TestBulkCellPostgresParity:
 
     async def test_postgres_bulk_upsert_round_trips_canonical_cells(self, postgres_store: PostgresBrainStore) -> None:
         await assert_bulk_round_trip(postgres_store)
+
+    async def test_postgres_query_filters_exact_subject_without_changing_visibility(
+        self, postgres_store: PostgresBrainStore
+    ) -> None:
+        await assert_exact_subject_query_parity(postgres_store)
 
     async def test_postgres_singleton_bulk_matches_upsert_cell_canonical_outcome(
         self, postgres_store: PostgresBrainStore

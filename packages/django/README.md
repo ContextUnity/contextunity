@@ -1,8 +1,23 @@
+---
+title: "ContextUnity Django Integration"
+doc_type: guide
+---
+
 # ContextUnity Django Integration
 
 `contextunity-django` installs the typed `contextunity.django` integration for
 Django hosts. The package resolves the manifest from `CU_MANIFEST_PATH` when
 configured and otherwise from Django `BASE_DIR`.
+
+> **Canonical architecture & invariants:** [Core contracts](../../docs/architecture/core-contracts.md), [Security model](../../docs/architecture/security-model.md).
+
+## Key Entrypoints
+
+| Symbol | Role |
+|---|---|
+| [`ContextUnityConfig`](src/contextunity/django/apps.py) | Django `AppConfig` registration |
+| [`contextunity_client`](src/contextunity/django/client.py) | Request-authenticated `ContextUnityClient` factory verifying bearer project binding |
+| [`configured_base_dir`](src/contextunity/django/client.py) | Optional Django `BASE_DIR` resolver |
 
 Install `contextunity-django` in the Django host and add
 `contextunity.django.apps.ContextUnityConfig` to `INSTALLED_APPS`. A Django

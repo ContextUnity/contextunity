@@ -35,7 +35,7 @@ class TestTemplateBuilderIntegration:
         """Override for nonexistent node → ConfigurationError."""
         with pytest.raises(ConfigurationError, match="phantom_node"):
             self._build_from_template(
-                "retrieval_augmented",
+                "gardener",
                 overrides={"phantom_node": {"model": "bad"}},
                 config={"services": {"brain": {"enabled": True}}},
             )

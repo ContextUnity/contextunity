@@ -20,10 +20,9 @@ from contextunity.core.authz.context import VerifiedAuthContext
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
     DeleteCellSourceCommand,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.engrams import EngramQuery
@@ -140,7 +139,11 @@ async def test_cli_curate_postgres_record_is_read_by_router_then_hidden_after_so
     monkeypatch: pytest.MonkeyPatch,
     live_engram_config: BrainConfig,
 ) -> None:
-    source = KnowledgeSourceRef(source_key="engram-curation-source")
+    source = CellSourceRef(
+        source_key="engram-curation-source",
+        source_uri="source://engram-curation-source",
+        kind="knowledge",
+    )
     created_source = await postgres_store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
@@ -154,7 +157,8 @@ async def test_cli_curate_postgres_record_is_read_by_router_then_hidden_after_so
                 CellSourceRecord(
                     record_key="source:1",
                     search_text="operator-approved source material",
-                    presentation=KnowledgePresentation(filename="engram-source.md"),
+                    title="engram-source.md",
+                    payload={"filename": "engram-source.md"},
                 ),
             ),
         ),

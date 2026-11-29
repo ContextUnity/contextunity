@@ -11,10 +11,9 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceResult,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 
@@ -48,7 +47,12 @@ async def test_sqlite_snapshot_read_holds_source_replacement_lock(
     """
 
     tenant_id = f"sqlite-snapshot-lock-{uuid4().hex}"
-    source = KnowledgeSourceRef(source_key=f"snapshot-lock-{uuid4().hex}")
+    source_key = f"snapshot-lock-{uuid4().hex}"
+    source = CellSourceRef(
+        source_key=source_key,
+        source_uri=f"source://{source_key}",
+        kind="knowledge",
+    )
     first_command = CellSourceCommand(
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id=tenant_id),
@@ -61,7 +65,8 @@ async def test_sqlite_snapshot_read_holds_source_replacement_lock(
             CellSourceRecord(
                 record_key="root",
                 search_text="snapshot lock A",
-                presentation=KnowledgePresentation(filename="snapshot-lock.txt"),
+                title="snapshot-lock.txt",
+                payload={"filename": "snapshot-lock.txt"},
             ),
         ),
     )
@@ -92,7 +97,8 @@ async def test_sqlite_snapshot_read_holds_source_replacement_lock(
                     CellSourceRecord(
                         record_key="root",
                         search_text="snapshot lock B",
-                        presentation=KnowledgePresentation(filename="snapshot-lock.txt"),
+                        title="snapshot-lock.txt",
+                        payload={"filename": "snapshot-lock.txt"},
                     ),
                 ),
             }

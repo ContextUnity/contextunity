@@ -11,6 +11,8 @@ from ..execution_trace_v1_migration import convert_historic_execution_trace, con
 from ._schema_catalog_validation import (
     _durable_catalog,
     _vector_catalog_is_canonical,
+    sqlite_v1_pre_p202_catalog_is_canonical,
+    sqlite_v1_pre_retirement_catalog_is_canonical,
     sqlite_v1_pre_trace_catalog_is_canonical,
     sqlite_v1_pre_trace_without_retirement_catalog_is_canonical,
 )
@@ -24,7 +26,14 @@ _SOURCE_TABLES = ("cell_sources", "cell_source_revisions")
 def upgrade_canonical_source_catalog(db: sqlite3.Connection, *, vector_dim: int) -> None:
     """Extend an exact predecessor inside the caller's schema transaction."""
     catalog = json.dumps(_durable_catalog(db), separators=(",", ":"), ensure_ascii=True)
-    if hashlib.sha256(catalog.encode()).hexdigest() != _PRE_ENGRAM_CATALOG_SHA256:
+    digest = hashlib.sha256(catalog.encode()).hexdigest()
+    if not (
+        digest == _PRE_ENGRAM_CATALOG_SHA256
+        or sqlite_v1_pre_p202_catalog_is_canonical(db, vector_dim=vector_dim)
+        or sqlite_v1_pre_trace_catalog_is_canonical(db, vector_dim=vector_dim)
+        or sqlite_v1_pre_trace_without_retirement_catalog_is_canonical(db, vector_dim=vector_dim)
+        or sqlite_v1_pre_retirement_catalog_is_canonical(db, vector_dim=vector_dim)
+    ):
         return
     if not _vector_catalog_is_canonical(db, vector_dim=vector_dim):
         return

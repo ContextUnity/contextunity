@@ -10,10 +10,9 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceResult,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.types import JsonDict
@@ -119,6 +118,73 @@ async def assert_bulk_round_trip(store: BrainCellStorageProtocol) -> None:
         assert stored is not None
         stored_contents.append(stored["content"])
     assert stored_contents == ["bulk alpha content", "bulk beta content"]
+
+
+async def assert_exact_subject_query_parity(store: BrainCellStorageProtocol) -> None:
+    await store.upsert_cell(
+        tenant_id=TENANT,
+        cell_id="subject-null-owner",
+        cell_kind="fact",
+        content="tenant-owned cell",
+        visibility="tenant",
+    )
+    await store.upsert_cell(
+        tenant_id=TENANT,
+        cell_id="subject-owner-tenant",
+        user_id="owner-a",
+        cell_kind="fact",
+        content="owner tenant-visible cell",
+        visibility="tenant",
+    )
+    await store.upsert_cell(
+        tenant_id=TENANT,
+        cell_id="subject-owner-private",
+        user_id="owner-a",
+        cell_kind="fact",
+        content="owner private cell",
+        visibility="private",
+    )
+    requester_visible = await store.query_cells(tenant_id=TENANT, user_id="owner-a")
+    exact_owner = await store.query_cells(
+        tenant_id=TENANT,
+        user_id="owner-a",
+        subject=CellSourceSubject(tenant_id=TENANT, user_id="owner-a"),
+        limit=1,
+        offset=0,
+    )
+    exact_owner_page_two = await store.query_cells(
+        tenant_id=TENANT,
+        user_id="owner-a",
+        subject=CellSourceSubject(tenant_id=TENANT, user_id="owner-a"),
+        limit=1,
+        offset=1,
+    )
+    exact_null_owner = await store.query_cells(
+        tenant_id=TENANT,
+        user_id="owner-a",
+        subject=CellSourceSubject(tenant_id=TENANT, user_id=None),
+    )
+
+    def cell_ids(rows: list[JsonDict]) -> list[str]:
+        ids: list[str] = []
+        for row in rows:
+            cell_id = row.get("id")
+            if not isinstance(cell_id, str):
+                raise AssertionError("queried cell must have a string identifier")
+            ids.append(cell_id)
+        return ids
+
+    assert set(cell_ids(requester_visible)) == {
+        "subject-null-owner",
+        "subject-owner-tenant",
+        "subject-owner-private",
+    }
+    assert len(exact_owner) == len(exact_owner_page_two) == 1
+    assert set(cell_ids(exact_owner) + cell_ids(exact_owner_page_two)) == {
+        "subject-owner-tenant",
+        "subject-owner-private",
+    }
+    assert cell_ids(exact_null_owner) == ["subject-null-owner"]
 
 
 async def assert_hash_rejection_rolls_back(store: BrainCellStorageProtocol) -> None:
@@ -231,7 +297,11 @@ async def assert_currentness_conflict_rolls_back(
             operation_id=uuid4(),
             subject=CellSourceSubject(tenant_id=TENANT),
             expected_revision_id=None,
-            source=KnowledgeSourceRef(source_key="bulk-currentness-source"),
+            source=CellSourceRef(
+                source_key="bulk-currentness-source",
+                source_uri="source://bulk-currentness-source",
+                kind="knowledge",
+            ),
             scope_path=source_path,
             visibility="tenant",
             normalization_profile=NormalizationProfile(
@@ -241,7 +311,8 @@ async def assert_currentness_conflict_rolls_back(
                 CellSourceRecord(
                     record_key="protected",
                     search_text="current protected source content",
-                    presentation=KnowledgePresentation(filename="currentness.txt"),
+                    title="currentness.txt",
+                    payload={"filename": "currentness.txt"},
                 ),
             ),
         ),
@@ -287,6 +358,11 @@ class BulkCellParityMixin:
         self, sqlite_store: SqliteBrainStore, run: AsyncRun
     ) -> None:
         run(assert_bulk_round_trip(sqlite_store))
+
+    def test_sqlite_query_filters_exact_subject_without_changing_visibility(
+        self, sqlite_store: SqliteBrainStore, run: AsyncRun
+    ) -> None:
+        run(assert_exact_subject_query_parity(sqlite_store))
 
     def test_sqlite_singleton_bulk_matches_upsert_cell_canonical_outcome(
         self, sqlite_store: SqliteBrainStore, run: AsyncRun

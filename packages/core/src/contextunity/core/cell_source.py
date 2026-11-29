@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import math
 import unicodedata
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Literal, Self
 from uuid import UUID
 
 from contextunity.core.search_cells import ScopePath
+from contextunity.core.types import JsonDict
 from pydantic import ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from .cell_source_base import CellSourcePayloadModel
+
+PROTOBUF_STRUCT_MIN_SAFE_INTEGER = -9_007_199_254_740_991
+PROTOBUF_STRUCT_MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
 if TYPE_CHECKING:
     from .cell_source_codecs import (
@@ -36,9 +40,9 @@ type CellSourceState = Literal["active", "deleted", "purged"]
 type CellSourceOutcome = Literal["created", "replaced", "reactivated", "deleted", "purged"]
 type CellSourceVisibility = Literal["tenant", "user"]
 type CellSourceRedactionStatus = Literal["not_redacted", "redacted"]
-type IngestionKind = Literal["knowledge", "book", "qa", "video", "web"]
 type BoundedKey = Annotated[str, StringConstraints(min_length=1, max_length=2048)]
 type BoundedPresentationText = Annotated[str, StringConstraints(min_length=1, max_length=4096)]
+type BoundedSourceKind = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 
 class CellSourceSubject(CellSourcePayloadModel):
@@ -59,134 +63,79 @@ class NormalizationProfile(CellSourcePayloadModel):
     )
 
 
-class KnowledgeSourceRef(CellSourcePayloadModel):
-    source_family: Literal["ingestion"] = "ingestion"
-    ingestion_kind: Literal["knowledge"] = "knowledge"
-    source_key: BoundedKey
-
-
-class BookSourceRef(CellSourcePayloadModel):
-    source_family: Literal["ingestion"] = "ingestion"
-    ingestion_kind: Literal["book"] = "book"
-    book_key: BoundedKey
-
-
-class QaSourceRef(CellSourcePayloadModel):
-    source_family: Literal["ingestion"] = "ingestion"
-    ingestion_kind: Literal["qa"] = "qa"
-    session_key: BoundedKey
-
-
-class VideoSourceRef(CellSourcePayloadModel):
-    source_family: Literal["ingestion"] = "ingestion"
-    ingestion_kind: Literal["video"] = "video"
-    video_id: BoundedKey
-
-
-class WebSourceRef(CellSourcePayloadModel):
-    source_family: Literal["ingestion"] = "ingestion"
-    ingestion_kind: Literal["web"] = "web"
-    crawl_seed_url: BoundedKey
-
-
-class DocumentSourceRef(CellSourcePayloadModel):
-    """Canonical repository-relative documentation identity."""
-
-    source_family: Literal["documentation"] = "documentation"
-    source_path: str = Field(min_length=1, max_length=1024)
-
-    @field_validator("source_path")
-    @classmethod
-    def validate_source_path(cls, value: str) -> str:
-        _validate_nfc_text(value, field="source_path", max_bytes=1024)
-        path = PurePosixPath(value)
-        if (
-            "\\" in value
-            or path.is_absolute()
-            or value != path.as_posix()
-            or any(part in {"", ".", ".."} for part in path.parts)
-        ):
-            raise ValueError("source_path must be a normalized repository-relative POSIX path")
+def _canonicalize_payload_value(value: object, *, path: str) -> object:
+    if value is None or isinstance(value, (str, bool)):
         return value
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            raise ValueError(f"{path} must not contain non-finite numbers")
+        if value.is_integer():
+            int_val = int(value)
+            if not (PROTOBUF_STRUCT_MIN_SAFE_INTEGER <= int_val <= PROTOBUF_STRUCT_MAX_SAFE_INTEGER):
+                raise ValueError(
+                    f"{path} integer {int_val} exceeds Struct lossless integer range "
+                    f"[{PROTOBUF_STRUCT_MIN_SAFE_INTEGER}, {PROTOBUF_STRUCT_MAX_SAFE_INTEGER}]"
+                )
+            return int_val
+        return value
+    if isinstance(value, int):
+        if not (PROTOBUF_STRUCT_MIN_SAFE_INTEGER <= value <= PROTOBUF_STRUCT_MAX_SAFE_INTEGER):
+            raise ValueError(
+                f"{path} integer {value} exceeds Struct lossless integer range "
+                f"[{PROTOBUF_STRUCT_MIN_SAFE_INTEGER}, {PROTOBUF_STRUCT_MAX_SAFE_INTEGER}]"
+            )
+        return value
+    if isinstance(value, (list, tuple)):
+        from typing import cast
+
+        sequence = cast(list[object] | tuple[object, ...], value)
+        return [_canonicalize_payload_value(item, path=f"{path}[{idx}]") for idx, item in enumerate(sequence)]
+    if isinstance(value, dict):
+        from typing import cast
+
+        mapping = cast(dict[object, object], value)
+        result: dict[str, object] = {}
+        for key, item in mapping.items():
+            if not isinstance(key, str):
+                raise ValueError(f"{path} keys must be strings")
+            result[key] = _canonicalize_payload_value(item, path=f"{path}.{key}")
+        return result
+    raise ValueError(f"{path} contains non-JSON serializable value: {type(value).__name__}")
 
 
-type CellSourceRef = (
-    KnowledgeSourceRef | BookSourceRef | QaSourceRef | VideoSourceRef | WebSourceRef | DocumentSourceRef
-)
+def cell_source_ref_bytes(source: CellSourceRef) -> int:
+    """Return the UTF-8 budget of one source reference and its payload."""
+    from contextunity.core.parsing import json_dumps
+
+    canonical = json_dumps(source.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
+    return len(canonical.encode("utf-8"))
 
 
-class KnowledgePresentation(CellSourcePayloadModel):
-    kind: Literal["knowledge"] = "knowledge"
-    filename: BoundedPresentationText | None = None
-    description: BoundedPresentationText | None = None
+class CellSourceRef(CellSourcePayloadModel):
+    """Open identity for one logical source managed by the Cell-source lifecycle."""
 
+    kind: BoundedSourceKind | None = None
+    source_uri: BoundedKey
+    source_key: BoundedKey
+    payload: JsonDict = Field(default_factory=dict)
 
-class BookPresentation(CellSourcePayloadModel):
-    kind: Literal["book"] = "book"
-    book_title: BoundedPresentationText
-    chapter: BoundedPresentationText | None = None
-    page_start: int | None = Field(default=None, ge=1)
-    page_end: int | None = Field(default=None, ge=1)
-    quote: str | None = Field(default=None, max_length=CELL_SOURCE_MAX_RECORD_BYTES)
-    keywords: tuple[BoundedPresentationText, ...] = Field(default=(), max_length=256, strict=False)
+    @field_validator("payload")
+    @classmethod
+    def validate_payload(cls, value: JsonDict) -> JsonDict:
+        from typing import cast
+
+        canonical = _canonicalize_payload_value(value, path="source.payload")
+        return cast(JsonDict, canonical)
 
     @model_validator(mode="after")
-    def validate_pages(self) -> Self:
-        if self.page_start is not None and self.page_end is not None and self.page_end < self.page_start:
-            raise ValueError("page_end must not precede page_start")
+    def validate_source_ref(self) -> Self:
+        if self.kind is not None:
+            _validate_nfc_text(self.kind, field="kind", max_bytes=128)
+        _validate_nfc_text(self.source_uri, field="source_uri", max_bytes=2048)
+        _validate_nfc_text(self.source_key, field="source_key", max_bytes=2048)
+        if cell_source_ref_bytes(self) > CELL_SOURCE_MAX_RECORD_BYTES:
+            raise ValueError("source metadata exceeds the UTF-8 byte budget")
         return self
-
-
-class QaPresentation(CellSourcePayloadModel):
-    kind: Literal["qa"] = "qa"
-    session_title: BoundedPresentationText | None = None
-    source_title: BoundedPresentationText | None = None
-    speaker: BoundedPresentationText | None = None
-    question: str | None = Field(default=None, max_length=CELL_SOURCE_MAX_RECORD_BYTES)
-    answer: str | None = Field(default=None, max_length=CELL_SOURCE_MAX_RECORD_BYTES)
-    keywords: tuple[BoundedPresentationText, ...] = Field(default=(), max_length=256, strict=False)
-
-
-class VideoPresentation(CellSourcePayloadModel):
-    kind: Literal["video"] = "video"
-    video_id: BoundedKey
-    video_name: BoundedPresentationText | None = None
-    video_url: BoundedKey | None = None
-    timestamp: BoundedPresentationText | None = None
-    timestamp_seconds: float | None = Field(default=None, ge=0.0)
-    quote: str | None = Field(default=None, max_length=CELL_SOURCE_MAX_RECORD_BYTES)
-    keywords: tuple[BoundedPresentationText, ...] = Field(default=(), max_length=256, strict=False)
-
-
-class WebPresentation(CellSourcePayloadModel):
-    kind: Literal["web"] = "web"
-    title: BoundedPresentationText | None = None
-    url: BoundedKey
-    summary: str | None = Field(default=None, max_length=CELL_SOURCE_MAX_RECORD_BYTES)
-    quote: str | None = Field(default=None, max_length=CELL_SOURCE_MAX_RECORD_BYTES)
-
-
-class DocumentationPresentation(CellSourcePayloadModel):
-    kind: Literal["documentation"] = "documentation"
-    source_path: str = Field(min_length=1, max_length=1024)
-    symbol: BoundedPresentationText
-    doc_type: BoundedPresentationText
-
-    @field_validator("source_path")
-    @classmethod
-    def validate_source_path(cls, value: str) -> str:
-        return DocumentSourceRef.validate_source_path(value)
-
-
-type CellSourcePresentation = Annotated[
-    KnowledgePresentation
-    | BookPresentation
-    | QaPresentation
-    | VideoPresentation
-    | WebPresentation
-    | DocumentationPresentation,
-    Field(discriminator="kind"),
-]
 
 
 def _validate_nfc_text(
@@ -205,20 +154,47 @@ def _validate_nfc_text(
 
 
 class CellSourceRecord(CellSourcePayloadModel):
-    """One exact member of a complete source revision manifest."""
+    """One format-agnostic member of a complete source revision manifest."""
 
     record_key: str = Field(min_length=1, max_length=2048)
     search_text: str = Field(min_length=1, max_length=CELL_SOURCE_MAX_RECORD_BYTES)
-    presentation: CellSourcePresentation
+    title: BoundedPresentationText | None = None
+    url: BoundedKey | None = None
+    locator: BoundedKey | None = None
+    anchor: BoundedPresentationText | None = None
+    page_start: int | None = Field(default=None, ge=1, le=PROTOBUF_STRUCT_MAX_SAFE_INTEGER)
+    page_end: int | None = Field(default=None, ge=1, le=PROTOBUF_STRUCT_MAX_SAFE_INTEGER)
+    raw_content_hash: str | None = None
+    payload: JsonDict = Field(default_factory=dict)
+
+    @field_validator("payload")
+    @classmethod
+    def validate_payload(cls, value: JsonDict) -> JsonDict:
+        from typing import cast
+
+        canonical = _canonicalize_payload_value(value, path="record.payload")
+        return cast(JsonDict, canonical)
 
     @model_validator(mode="after")
     def validate_record(self) -> Self:
+        _validate_nfc_text(self.record_key, field="record_key", max_bytes=2048)
         _validate_nfc_text(
             self.search_text,
             field="search_text",
             max_bytes=CELL_SOURCE_MAX_RECORD_BYTES,
             control_free=False,
         )
+        for field, value, max_bytes in (
+            ("title", self.title, 4096),
+            ("url", self.url, 2048),
+            ("locator", self.locator, 2048),
+            ("anchor", self.anchor, 4096),
+            ("raw_content_hash", self.raw_content_hash, CELL_SOURCE_MAX_RECORD_BYTES),
+        ):
+            if value is not None:
+                _validate_nfc_text(value, field=field, max_bytes=max_bytes)
+        if self.page_start is not None and self.page_end is not None and self.page_end < self.page_start:
+            raise ValueError("page_end must not precede page_start")
         if cell_source_record_bytes(self) > CELL_SOURCE_MAX_RECORD_BYTES:
             raise ValueError("source record exceeds the UTF-8 byte budget")
         return self
@@ -267,20 +243,11 @@ class CellSourceCommand(CellSourceWireModel):
         record_keys = tuple(record.record_key for record in self.records)
         if len(set(record_keys)) != len(record_keys):
             raise ValueError("record_key values must be unique within a source revision")
-        total_bytes = sum(cell_source_record_bytes(record) for record in self.records)
+        total_bytes = cell_source_ref_bytes(self.source) + sum(
+            cell_source_record_bytes(record) for record in self.records
+        )
         if total_bytes > CELL_SOURCE_MAX_REVISION_BYTES:
             raise ValueError("source revision exceeds the UTF-8 byte budget")
-        if isinstance(self.source, DocumentSourceRef):
-            if any(
-                not isinstance(record.presentation, DocumentationPresentation)
-                or record.presentation.source_path != self.source.source_path
-                for record in self.records
-            ):
-                raise ValueError("documentation records require matching typed documentation presentations")
-        else:
-            expected_kind = self.source.ingestion_kind
-            if any(record.presentation.kind != expected_kind for record in self.records):
-                raise ValueError("record presentation kind must match the ingestion source variant")
         return self
 
 
@@ -337,11 +304,9 @@ __all__ = (
     "CELL_SOURCE_MAX_RECORD_BYTES",
     "CELL_SOURCE_MAX_REVISION_BYTES",
     "CELL_SOURCE_RESULT_SCHEMA",
-    "BookPresentation",
-    "BookSourceRef",
+    "BoundedSourceKind",
     "CellSourceCommand",
     "CellSourceOutcome",
-    "CellSourcePresentation",
     "CellSourceRecord",
     "CellSourceRedactionStatus",
     "CellSourceRef",
@@ -350,20 +315,12 @@ __all__ = (
     "CellSourceSubject",
     "CellSourceVisibility",
     "DeleteCellSourceCommand",
-    "DocumentationPresentation",
-    "DocumentSourceRef",
-    "IngestionKind",
-    "KnowledgePresentation",
-    "KnowledgeSourceRef",
     "NormalizationProfile",
-    "QaPresentation",
-    "QaSourceRef",
-    "VideoPresentation",
-    "VideoSourceRef",
-    "WebPresentation",
-    "WebSourceRef",
+    "PROTOBUF_STRUCT_MAX_SAFE_INTEGER",
+    "PROTOBUF_STRUCT_MIN_SAFE_INTEGER",
     "cell_source_command_hash",
     "cell_source_record_bytes",
+    "cell_source_ref_bytes",
     "decode_cell_source_command",
     "decode_cell_source_command_from_contextunit",
     "decode_cell_source_result",

@@ -213,9 +213,18 @@ class CellWriteHandlersMixin(BrainHandlerBase):
         token = extract_token_from_context(context)
         validate_token_for_read(unit, token, context, required_permission=Permissions.BRAIN_READ)
         params = QueryCellsPayload.model_validate(unit.payload or {})
-        tenant_id = resolve_tenant_id(token, params.tenant_id)
+        requested_tenant_id = params.tenant_id
+        if requested_tenant_id is None and params.subject is not None:
+            requested_tenant_id = params.subject.tenant_id
+        tenant_id = resolve_tenant_id(token, requested_tenant_id)
         validate_tenant_access(token, tenant_id, context)
         validate_user_access(token, params.user_id, context)
+        if params.subject is not None:
+            if params.subject.tenant_id != tenant_id:
+                raise SecurityError(
+                    message="Cell subject tenant does not match the authorized query tenant"
+                )
+            validate_user_access(token, params.subject.user_id, context)
         async with get_brain_read_bulkhead().acquire(tenant_id):
             results = await self.storage.query_cells(
                 tenant_id=tenant_id,
@@ -227,6 +236,7 @@ class CellWriteHandlersMixin(BrainHandlerBase):
                 limit=params.limit,
                 offset=params.offset,
                 user_id=params.user_id,
+                subject=params.subject,
             )
         projected_results = [
             (

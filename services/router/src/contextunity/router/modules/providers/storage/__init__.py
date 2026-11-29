@@ -18,10 +18,8 @@ from __future__ import annotations
 
 from .brain import BrainProvider
 from .gcs import GCSProvider
-from .vertex import VertexProvider
 
 __all__ = [
     "BrainProvider",
     "GCSProvider",
-    "VertexProvider",
 ]

@@ -18,7 +18,7 @@ pytestmark = pytest.mark.contract
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _WRITER_GATE_PATH = _REPO_ROOT / "scripts/test_writer_gates.py"
-_ACTIVE_GUIDANCE_PATHS = (".kilo/agent/test-writer.md",)
+_ACTIVE_GUIDANCE_PATHS: tuple[str, ...] = ()
 _EXTERNAL_ROOT_REQUIREMENT = re.compile(
     r"must\s+be\s+existing,\s+absolute,\s+resolved,\s+and\s+non-overlapping\s+with\s+this\s+repository"
 )

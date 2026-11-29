@@ -80,14 +80,14 @@ async def _seed_engram(host: str, token: ContextToken) -> EngramRecord:
     from contextunity.core.cell_source import (
         CellSourceCommand,
         CellSourceRecord,
+        CellSourceRef,
         CellSourceSubject,
-        DocumentationPresentation,
-        DocumentSourceRef,
         NormalizationProfile,
     )
     from contextunity.core.engrams import EngramCommand, EngramEvidenceUuidRef, EngramKind
     from contextunity.core.sdk import BrainClient
 
+    source_path = "docs/composite-p95.md"
     async with BrainClient(host=host, token=token, tenant_id="tenant-a") as client:
         created = await client.ingest_document(
             command=CellSourceCommand(
@@ -95,7 +95,11 @@ async def _seed_engram(host: str, token: ContextToken) -> EngramRecord:
                 subject=CellSourceSubject(tenant_id="tenant-a", user_id="user-a"),
                 expected_revision_id=None,
                 reactivate_deleted=False,
-                source=DocumentSourceRef(source_path="docs/composite-p95.md"),
+                source=CellSourceRef(
+                    kind="documentation",
+                    source_uri=f"file://{source_path}",
+                    source_key=source_path,
+                ),
                 scope_path="project.composite",
                 visibility="user",
                 normalization_profile=NormalizationProfile(profile_id="documentation-symbols", profile_version="1.0.0"),
@@ -103,16 +107,22 @@ async def _seed_engram(host: str, token: ContextToken) -> EngramRecord:
                     CellSourceRecord(
                         record_key="composite-p95-anchor",
                         search_text="composite p95 anchor",
-                        presentation=DocumentationPresentation(
-                            source_path="docs/composite-p95.md", symbol="p95-anchor", doc_type="markdown"
-                        ),
+                        title=source_path,
+                        payload={
+                            "source_path": source_path,
+                            "symbol": "p95-anchor",
+                            "doc_type": "markdown",
+                        },
                     ),
                     CellSourceRecord(
                         record_key="composite-p95-edge",
                         search_text="composite p95 edge",
-                        presentation=DocumentationPresentation(
-                            source_path="docs/composite-p95.md", symbol="p95-edge", doc_type="markdown"
-                        ),
+                        title=source_path,
+                        payload={
+                            "source_path": source_path,
+                            "symbol": "p95-edge",
+                            "doc_type": "markdown",
+                        },
                     ),
                 ),
             )

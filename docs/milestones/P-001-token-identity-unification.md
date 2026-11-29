@@ -3,10 +3,22 @@ id: P-001
 title: Platform token identity unification
 doc_type: contract
 status: planned
+services:
+  - core
+  - shield
+  - router
+release: "0.6"
 owners:
-- packages/core/src/contextunity/core/
-- services/shield/src/contextunity/shield/
-- services/router/src/contextunity/router/
+- packages/core/src/contextunity/core/tokens.py
+- packages/core/src/contextunity/core/token_utils/
+- packages/core/src/contextunity/core/engram_service_binding.py
+- packages/core/src/contextunity/core/security/backend_resolver.py
+- packages/core/src/contextunity/core/authz/
+- services/shield/src/contextunity/shield/delegation.py
+- services/shield/src/contextunity/shield/service/handlers/pki_session.py
+- services/shield/src/contextunity/shield/service/handlers/pki_policy.py
+- services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_identity.py
+- services/router/src/contextunity/router/modules/observability/evidence_validation.py
 depends_on: []
 invariants:
 - 'INV-TOKEN-UUID: Newly issued platform token_id values use canonical UUIDv4 strings across root, delegated, session, and service tokens.'
@@ -117,7 +129,7 @@ scope:
 - packages/core/src/contextunity/core/tokens.py
 - packages/core/src/contextunity/core/token_utils/
 - packages/core/src/contextunity/core/engram_service_binding.py
-- packages/core/tests/
+- packages/core/tests/test_tokens.py
 - docs/architecture/security-model.md
 ```
 
@@ -140,8 +152,8 @@ scope:
 - services/shield/src/contextunity/shield/service/handlers/pki_session.py
 - services/shield/src/contextunity/shield/service/handlers/pki_policy.py
 - packages/core/src/contextunity/core/security/backend_resolver.py
-- packages/core/tests/
-- services/shield/tests/
+- packages/core/tests/security/
+- services/shield/tests/test_pki_session.py
 ```
 
 Migrate all default and caller-supplied issuance paths under the shared contract.
@@ -164,14 +176,14 @@ scope:
 - packages/core/src/contextunity/core/tokens.py
 - packages/core/src/contextunity/core/engram_service_binding.py
 - packages/core/src/contextunity/core/authz/
-- packages/core/src/contextunity/core/sdk/
-- packages/core/tests/
+- packages/core/src/contextunity/core/sdk/identity.py
+- packages/core/tests/test_engram_service_binding.py
 - services/router/src/contextunity/router/service/mixins/execution/
 - services/router/src/contextunity/router/modules/observability/
-- services/router/tests/
+- services/router/tests/unit/test_runtime_evidence_identity.py
 - services/brain/src/contextunity/brain/service/handlers/engrams.py
-- services/brain/tests/
-- tests/integration_inproc/
+- services/brain/tests/test_engram_service_binding.py
+- tests/integration_inproc/test_runtime_evidence_trace_roundtrip.py
 ```
 
 Trace service-token callers before editing and narrow the task Contract to exact
@@ -199,7 +211,7 @@ scope:
 - docs/architecture/debug_observability_baseline.md
 ```
 
-Resolve [DEF-002](../plans/deferred-backlog.md#def-002-issued-token-id-rejected-as-a-service-principal)
+Resolve `DEF-002` (where a verified token without `user_id` whose `token_id` begins with `_` or `-` is rejected by `validate_canonical_identifier`)
 after UUID issuance and its old-token policy are defined. User principal IDs
 retain their own contract; migrating token IDs does not make user IDs UUID-only.
 Preserve verified principal values verbatim and extend existing identity and RPC

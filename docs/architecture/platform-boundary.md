@@ -10,26 +10,20 @@ behavior, and optional domain extensions.
 
 ## Package ownership
 
-Shared libraries live under `packages/`, service implementations under
-`services/`, and domain extensions under `extensions/`. Commerce and RAG
-provide domain-specific behavior as extensions; Spatial is present as a
-scaffold. Their models and defaults do not become shared Core contracts.
+Shared libraries live under `packages/` (`core`, `cli`, `django`) and platform services live under `services/` (`brain`, `router`, `shield`, `worker`, `forge`). Domain extensions (such as `contextunity-ext-kb` and `contextunity-ext-commerce`) live in standalone repositories and consume public platform contracts (`contextunity-core`, gRPC, manifests). Their domain models and defaults never become shared Core contracts.
 
 > [!IMPORTANT]
-> Invariant: Shared packages and services do not depend on optional extensions
-> to provide a platform capability. Extension-specific behavior stays behind
-> the owning extension boundary.
+> - INV-PLATFORM-NO-EXTENSION-COUPLING: Shared packages and platform services never import optional domain extensions (`contextunity.kb`, `contextunity.commerce`); extension-specific schemas, migrations, and workflows stay in their owning extension repository.
 
 ## Configuration and tenant data
 
 Reusable platform code does not embed customer names, project tenant IDs,
 credentials, deployment URLs, customer prompts, or domain-specific catalog
 defaults. Runtime configuration enters through the owning typed configuration
-surface; tenant-owned data remains under the owning service's tenant checks.
+surface ([`load_service_config`](../../packages/core/src/contextunity/core/config/factory.py)); tenant-owned data remains under the owning service's tenant checks ([`can_access_tenant`](../../packages/core/src/contextunity/core/tokens.py)), while signed project binding is enforced separately via [`resolve_verified_project_binding`](../../packages/core/src/contextunity/core/auth_posture.py).
 
 > [!IMPORTANT]
-> Invariant: A package default or caller-supplied business value cannot replace
-> configuration ownership or widen the verified tenant scope.
+> - INV-PLATFORM-TENANT-SCOPE-CEILING: A package default or caller-supplied business value never replaces configuration ownership or widens the verified tenant scope enforced by [`can_access_tenant`](../../packages/core/src/contextunity/core/tokens.py).
 
 ## Change and verification boundary
 

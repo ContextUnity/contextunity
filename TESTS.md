@@ -33,12 +33,12 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache \
 
 | Location | Owner and boundary | Required markers |
 | --- | --- | --- |
-| `packages/core/tests/` | Core unit, parser, SDK, manifest, and deterministic component behavior | `unit` where applicable |
+| `packages/core/tests/` | Core unit, parser, pricing, SDK, manifest, and deterministic component behavior | `unit` where applicable |
 | `packages/cli/tests/` | CLI parsing, commands, local composition, and deterministic process adapters | owner convention |
+| `packages/django/tests/` | Django SDK client, middleware, and typing integration | owner convention |
 | `services/<service>/tests/` | Service-owned unit and deterministic component behavior | owner convention |
 | `services/forge/tests/dashboard/` | Dashboard and Brain-data projections | owner convention |
-| `extensions/<extension>/tests/` | Extension-owned unit/component behavior | owner convention |
-| `tests/contracts/` | Static architecture, source, schema, metadata, and gate contracts | `contract` |
+| `tests/contracts/` | Alias/dataflow guards, schema/metadata/wheel contracts, and gate contracts (structural/dependency bans live in `.acdd/lint/rules.yaml`) | `contract` |
 | `tests/integration_inproc/` | Real `grpc.aio` localhost servers, production servicers/interceptors, generated clients, and SDK round-trips | `integration`, `inproc` |
 | `tests/integration/cli/` | Real CLI processes and service lifecycle | `integration` |
 | `tests/integration/brain/postgres/` | Brain PostgreSQL, RLS, migrations, concurrency, restart, and durable parity | `integration`, `integration_live` |
@@ -47,7 +47,6 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache \
 | `tests/integration/worker/` | Worker process, Temporal, Docker, or runtime behavior | `integration`; add `integration_live` for external state |
 | `tests/tooling/` | Repository test tooling and split-parity utilities | `contract` where static-only |
 | `services/brain/benchmarks/` | Explicit performance contracts | `slow` or owner marker |
-| `infrastructure/ansible/tests/` | Deploy-only Ansible verification, outside ordinary gates | explicit invocation only |
 
 Keep a test with the narrowest production owner. Do not move a test into an
 integration directory merely because it has several collaborators. Split mixed
@@ -83,11 +82,14 @@ metadata-only test is not transport proof.
 
 ## Ordinary And Staged Gates
 
-`scripts/test_gate.py pre-push` runs every lightweight owner serially and excludes
-`integration`, `integration_live`, and `slow`. Resource paths are classified
-but launch Docker only when
-`CU_REQUIRE_LIVE=1`; ordinary push must remain infrastructure-free. A manual
-clean-worktree invocation runs the all-lightweight baseline.
+`scripts/test_gate.py pre-push` runs every lightweight owner (`core`, `cli`, `django`, `brain`, `forge`, `router`, `shield`, `worker`, `root`) serially excluding `integration`, `integration_live`, and `slow`, then runs ACDD workspace gates (`acdd build`, `acdd validate`, `acdd docs check`, `acdd lint --categories arch,docs`) when `acdd` is installed (fail-closed when `CU_REQUIRE_ACDD=1`). Resource paths launch Docker only when `CU_REQUIRE_LIVE=1`; ordinary push remains infrastructure-free. A manual clean-worktree invocation runs the all-lightweight baseline.
+
+## Test Authoring And Architecture Guards
+
+Load `test-suite-rules` before authoring, modifying, or refactoring tests:
+- Assert observable behavior through real production callers and stores; isolate only external boundaries and clean up temporary resources (`BEFORE == AFTER`).
+- Put static dependency, cycle, single-owner, and AST pattern boundaries in `.acdd/lint/rules.yaml` + `.acdd/lint/zones.yaml` (or inline `` ```acdd-rule `` blocks in `docs/architecture/*.md`), not Python regex/grep test scripts.
+- Reserve `tests/contracts/` and owner unit guards strictly for checks requiring Python AST dataflow/alias tracking, call cardinality, Pydantic/manifest introspection, lockfiles, deployment YAML, or runtime imports.
 
 Pre-commit uses `scripts/test_gate.py staged`: it runs lint, staged-owner
 lightweight tests, and type checking for every staged Python file.
@@ -145,12 +147,17 @@ UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest tests/integ
 # Root process integration without live resources
 UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest tests/integration \
   -m 'integration and not integration_live' -q --tb=line --strict-markers
+
+# Root contract, architecture, and tooling guards
+UV_CACHE_DIR=/tmp/contextunity-uv-cache uv run --all-packages pytest tests \
+  --ignore=tests/integration --ignore=tests/integration_inproc \
+  -m 'not integration and not integration_live and not slow' -q --tb=line --strict-markers
+
+# ACDD workspace validation and architectural/docs lint
+acdd build && acdd validate && acdd docs check && acdd lint --categories arch,docs
 ```
 
-Commerce's ordinary gate is the three Django contract modules selected by
-`scripts/test_gate.py`. RAG and Spatial ordinary tests are their package test
-trees. Package-specific `AGENTS.md` files own only narrower fixtures and
-invariants.
+Extension repositories (`contextunity-ext-commerce`, `contextunity-ext-kb`) own their own `TESTS.md` and CI lanes in their respective Git repositories. Package-specific `AGENTS.md` files own only narrower fixtures and invariants.
 
 ## Named Heavy And Live Gates
 
@@ -158,8 +165,6 @@ invariants.
 | --- | --- | --- |
 | Brain PostgreSQL/RLS/migrations | `python3 scripts/test_gate.py live brain` | matching paths only with `CU_REQUIRE_LIVE=1` |
 | Router Redis | `python3 scripts/test_gate.py live router` | matching paths only with `CU_REQUIRE_LIVE=1`; required selection is `integration_live and not slow` |
-| Commerce PostgreSQL | `python3 scripts/test_gate.py live commerce` | matching paths only with `CU_REQUIRE_LIVE=1` |
-| RAG PostgreSQL | `python3 scripts/test_gate.py live rag` | matching paths only with `CU_REQUIRE_LIVE=1` |
 | Worker live runtime | `CU_COMPOSE_E2E=1 CU_PLATFORM_SECRET=... python3 scripts/test_gate.py live worker` | explicit only |
 | Worker Temporal | owner Temporal integration lane | explicit only |
 | CLI process | `tests/integration/cli/` | explicit only |
@@ -167,10 +172,7 @@ invariants.
 With `CU_REQUIRE_LIVE=1`, pre-push provisions only resources matched by the
 changed paths.
 
-The Commerce and RAG wrappers provision isolated PostgreSQL on a dynamic
-loopback port and clean only their generated Compose project. The Brain gate
-uses `BRAIN_TEST_DSN` or its owned host/network-aware setup. Required gates fail
-when infrastructure is absent or when required tests skip.
+The Brain gate uses `BRAIN_TEST_DSN` or its owned host/network-aware setup. Required gates fail when infrastructure is absent or when required tests skip.
 
 Optional Router provider/evaluation modules carry `integration`,
 `integration_live`, and `slow`. They are excluded from the required Redis lane,

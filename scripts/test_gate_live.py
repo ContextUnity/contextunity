@@ -188,15 +188,9 @@ def run_live_postgres(
     required_test: Callable[[Sequence[str], dict[str, str]], int],
 ) -> int:
     """Run the PostgreSQL-backed gate for one supported owner."""
-    variables = {"brain": "BRAIN_TEST_DSN", "commerce": "COMMERCE_TEST_DSN", "rag": "RAG_TEST_DSN"}
+    variables = {"brain": "BRAIN_TEST_DSN"}
     nodes = {
         "brain": ("tests/integration/brain/postgres",),
-        "commerce": (
-            "extensions/commerce/tests/test_initial_migrations_postgres_live.py::test_fresh_initial_schema_and_repeat_migrate",
-            "extensions/commerce/tests/harvester/test_currency.py::DealerSourceCurrencyRateTest::test_dealer_delete_cascades",
-            "extensions/commerce/tests/harvester/test_currency.py::test_persist_fx_rates_restores_one_from_file_rate_after_second_source_run",
-        ),
-        "rag": ("extensions/rag/tests/integration_live/test_postgres_fixture_transfer.py",),
     }
     variable = variables[owner]
     configured = os.environ.get(variable, "").strip()

@@ -1,0 +1,9 @@
+version: 2
+# Workflow for updating ContextUnity platform documentation, ADRs, READMEs, and LLM context.
+inherit: documentation
+
+commands:
+  docs_check:
+    command: "acdd lint --categories docs && ./scripts/collect-llm-context.sh"
+    description: "Validate docs links/anchors/invariants and regenerate LLM context bundle."
+    timeout_seconds: 300

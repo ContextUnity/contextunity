@@ -24,4 +24,6 @@ Language:
 
 Respond with ONLY the answer text."""
 
-__all__ = ["NO_RESULTS_PROMPT"]
+NO_RESULTS_RESPONSE = "I couldn't find relevant content for your question in the available sources."
+
+__all__ = ["NO_RESULTS_PROMPT", "NO_RESULTS_RESPONSE"]

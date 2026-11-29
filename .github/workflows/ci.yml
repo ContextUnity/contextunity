@@ -4,11 +4,7 @@ on:
   push:
     branches: [main]
     tags:
-      - "contextcore-v*"
-      - "contextbrain-v*"
-      - "contextrouter-v*"
-      - "contextworker-v*"
-      - "contextunity-cli-v*"
+      - "v*"
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -39,17 +35,13 @@ jobs:
       contextforge: ${{ steps.filter.outputs.contextforge }}
       cli: ${{ steps.filter.outputs.cli }}
       integration_tests: ${{ steps.filter.outputs.integration_tests }}
-      commerce: ${{ steps.filter.outputs.commerce }}
-      rag: ${{ steps.filter.outputs.rag }}
-      spatial: ${{ steps.filter.outputs.spatial }}
       typing: ${{ steps.filter.outputs.typing }}
       tooling: ${{ steps.filter.outputs.tooling }}
       any_quality: ${{ steps.aggregate.outputs.any_quality }}
-      docs: ${{ steps.filter.outputs.docs }}
       is_release: ${{ steps.release.outputs.is_release }}
       release_service: ${{ steps.release.outputs.release_service }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 2
 
@@ -57,25 +49,9 @@ jobs:
         id: release
         run: |
           case "${GITHUB_REF}" in
-            refs/tags/contextcore-v*)
+            refs/tags/v*)
               echo "is_release=true" >> "$GITHUB_OUTPUT"
-              echo "release_service=contextcore" >> "$GITHUB_OUTPUT"
-              ;;
-            refs/tags/contextbrain-v*)
-              echo "is_release=true" >> "$GITHUB_OUTPUT"
-              echo "release_service=contextbrain" >> "$GITHUB_OUTPUT"
-              ;;
-            refs/tags/contextrouter-v*)
-              echo "is_release=true" >> "$GITHUB_OUTPUT"
-              echo "release_service=contextrouter" >> "$GITHUB_OUTPUT"
-              ;;
-            refs/tags/contextworker-v*)
-              echo "is_release=true" >> "$GITHUB_OUTPUT"
-              echo "release_service=contextworker" >> "$GITHUB_OUTPUT"
-              ;;
-            refs/tags/contextunity-cli-v*)
-              echo "is_release=true" >> "$GITHUB_OUTPUT"
-              echo "release_service=cli" >> "$GITHUB_OUTPUT"
+              echo "release_service=all" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "is_release=false" >> "$GITHUB_OUTPUT"
@@ -83,7 +59,7 @@ jobs:
               ;;
           esac
 
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -128,16 +104,6 @@ jobs:
               - 'services/brain/**'
               - 'services/router/**'
               - 'scripts/test_gate*.py'
-            commerce:
-              - 'extensions/commerce/**'
-              - 'types/django/**'
-              - 'packages/core/**'
-            rag:
-              - 'extensions/rag/**'
-              - 'packages/core/**'
-            spatial:
-              - 'extensions/spatial/**'
-              - 'packages/core/**'
             typing:
               - 'pyrightconfig.json'
               - 'pyproject.toml'
@@ -155,16 +121,7 @@ jobs:
               - 'scripts/verify_split_parity.py'
               - 'scripts/split_parity/**'
               - 'tests/tooling/**'
-              - '.kilo/kilo.json'
-              - '.kilo/agent/**'
-              - '.agents/plugins/contextunity-dev/**'
-              - '.agents/skills/commerce-operations/**'
-              - '.agents/skills/router-integration/**'
-              - '.agents/skills/commit-workflow/**'
-              - '.agents/skills/type-validation/**'
-            docs:
               - 'docs/**'
-              - 'website/**'
 
       - name: Aggregate change flags
         id: aggregate
@@ -178,9 +135,6 @@ jobs:
                 "${{ steps.filter.outputs.contextforge }}" == "true" || \
                 "${{ steps.filter.outputs.cli }}" == "true" || \
                 "${{ steps.filter.outputs.integration_tests }}" == "true" || \
-                "${{ steps.filter.outputs.commerce }}" == "true" || \
-                "${{ steps.filter.outputs.rag }}" == "true" || \
-                "${{ steps.filter.outputs.spatial }}" == "true" || \
                 "${{ steps.filter.outputs.typing }}" == "true" || \
                 "${{ steps.filter.outputs.tooling }}" == "true" ]]; then
             echo "any_quality=true" >> "$GITHUB_OUTPUT"
@@ -199,7 +153,7 @@ jobs:
       needs.changes.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -212,7 +166,7 @@ jobs:
       needs.changes.outputs.is_release == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
       - run: uv run basedpyright --project pyrightconfig.json --warnings
 
@@ -227,7 +181,7 @@ jobs:
       needs.changes.outputs.release_service == 'contextcore'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
       - name: Prepare standalone pyproject.toml
         run: sed -i '/\[tool\.uv\.sources\]/,$d' packages/core/pyproject.toml
@@ -241,7 +195,7 @@ jobs:
     if: needs.changes.outputs.contextdjango == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
       - run: uv build --package contextunity-django
       - run: uv run basedpyright packages/django/src --warnings
@@ -255,13 +209,13 @@ jobs:
       needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
+      - run: uv run basedpyright services/forge/src --warnings
+      - run: uv run pytest services/forge/tests/ -q --tb=line --strict-markers
       - name: Prepare standalone pyproject.toml
         run: sed -i '/\[tool\.uv\.sources\]/,$d' services/forge/pyproject.toml
       - run: uv build --package contextunity-forge
-      - run: uv run basedpyright services/forge/src --warnings
-      - run: uv run pytest services/forge/tests/ -q --tb=line --strict-markers
 
   build-cli:
     name: build (contextunity-cli)
@@ -271,7 +225,7 @@ jobs:
       needs.changes.outputs.release_service == 'cli'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
       - run: uv build --package contextunity-cli
       - run: uv run basedpyright packages/cli/src --warnings
@@ -287,7 +241,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: ankane/pgvector:latest
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -299,22 +253,22 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
-      - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/brain/pyproject.toml
-      - run: uv build --package contextunity-brain
-      - name: Initialize Brain Postgres schema
-        working-directory: services/brain
-        run: uv run python -m scripts.init_brain
-        env:
-          POSTGRES_DSN: postgresql://test:test@localhost:5432/test_brain
       - run: uv run pytest services/brain/tests/ -v --tb=short
         env:
           # The pytest suite's live-Postgres fixtures gate on BRAIN_TEST_DSN
           # specifically. Without this, every
           # BRAIN_TEST_DSN-gated parity test in this suite silently skips.
           BRAIN_TEST_DSN: postgresql://test:test@localhost:5432/test_brain
+      - name: Initialize Brain Postgres schema
+        working-directory: services/brain
+        run: uv run python -m scripts.init_brain
+        env:
+          POSTGRES_DSN: postgresql://test:test@localhost:5432/test_brain
+      - name: Prepare standalone pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/brain/pyproject.toml
+      - run: uv build --package contextunity-brain
 
   build-integration-tests:
     name: build (integration tests)
@@ -330,7 +284,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: ankane/pgvector:latest
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -342,18 +296,26 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
-      - name: Initialize Brain Postgres schema
-        working-directory: services/brain
-        run: uv run python -m scripts.init_brain
-        env:
-          POSTGRES_DSN: postgresql://test:test@localhost:5432/test_brain
       # Root suites span core+brain+router plus public CLI cross-process lifecycles.
       # They require the full workspace install because they import across packages.
-      - run: uv run pytest tests/integration tests/connectors tests/contracts tests/integration_inproc tests/tooling tests/test_*.py --ignore=tests/integration/worker/test_live_runtime_execution.py -v --tb=short
+      - name: Install TOON reference runner dependencies
+        run: npm --prefix services/router/tests/toon_reference ci --no-audit --no-fund
+      - name: Root live Brain PostgreSQL integration
+        run: uv run --all-packages pytest tests/integration/brain/postgres -v --tb=short --strict-markers
         env:
           BRAIN_TEST_DSN: postgresql://test:test@localhost:5432/test_brain
+      - name: Root integration, contracts, inproc, tooling, and guard suites
+        run: >-
+          uv run --all-packages pytest
+          tests/integration
+          tests/contracts
+          tests/integration_inproc
+          tests/tooling
+          tests/test_*.py
+          --ignore=tests/integration/worker/test_live_runtime_execution.py
+          -m 'not integration_live' -v --tb=short --strict-markers
 
   build-contextrouter:
     name: build (contextrouter)
@@ -363,20 +325,19 @@ jobs:
       needs.changes.outputs.release_service == 'contextrouter'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
-      - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/router/pyproject.toml
-      - run: uv build --package contextunity-router
       - name: Test
         run: |
           # Live Redis is an explicit manual lane: its controlled gate owns
           # Compose provisioning, endpoint probing, test selection, and cleanup.
           # Run python3 scripts/test_gate.py live router when required.
           uv run --all-packages pytest services/router/tests/ \
-            --ignore=services/router/tests/integration \
             -m 'not integration_live' \
             -q --tb=line --strict-markers --timeout=60
+      - name: Prepare standalone pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/router/pyproject.toml
+      - run: uv build --package contextunity-router
 
   build-contextworker:
     name: build (contextworker)
@@ -386,16 +347,16 @@ jobs:
       needs.changes.outputs.release_service == 'contextworker'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
-      - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/worker/pyproject.toml
-      - run: uv build --package contextunity-worker
       - name: Test
         run: |
           if [ -d "services/worker/tests" ]; then
             uv run pytest services/worker/tests/ -v --tb=short
           fi
+      - name: Prepare standalone pyproject.toml
+        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/worker/pyproject.toml
+      - run: uv build --package contextunity-worker
 
   build-contextshield:
     name: build (contextshield)
@@ -403,40 +364,10 @@ jobs:
     if: needs.changes.outputs.contextshield == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
       - run: uv build --package contextunity-shield
       - run: uv run pytest services/shield/tests/ -v --tb=short
-
-  build-extensions:
-    name: build (extensions)
-    needs: [changes, lint]
-    if: >-
-      needs.changes.outputs.commerce == 'true' ||
-      needs.changes.outputs.rag == 'true' ||
-      needs.changes.outputs.spatial == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-env
-      - name: Test Commerce
-        if: needs.changes.outputs.commerce == 'true'
-        working-directory: extensions/commerce
-        run: >-
-          uv run pytest tests/test_django_imports.py tests/test_django_typing_runtime.py
-          tests/test_orm_contracts.py -q --tb=line --strict-markers
-      - name: Test RAG
-        if: needs.changes.outputs.rag == 'true'
-        run: >-
-          uv run --all-packages pytest extensions/rag/tests
-          -m 'not integration and not integration_live and not slow'
-          -q --tb=line --strict-markers
-      - name: Test Spatial
-        if: needs.changes.outputs.spatial == 'true'
-        run: >-
-          uv run --all-packages pytest extensions/spatial/tests
-          -m 'not integration and not integration_live and not slow'
-          -q --tb=line --strict-markers
 
   build-tooling-tests:
     name: build (test tooling)
@@ -444,7 +375,7 @@ jobs:
     if: needs.changes.outputs.tooling == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
       - run: >-
           uv run --all-packages pytest tests/tooling tests/test_test_gate.py
@@ -492,8 +423,11 @@ jobs:
       (needs.changes.outputs.cli != 'true' && needs.changes.outputs.release_service != 'cli' || needs.build-cli.result == 'success' || needs.build-cli.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-env
+
+      - name: Install TOON reference runner dependencies
+        run: npm --prefix services/router/tests/toon_reference ci --no-audit --no-fund
 
       - name: Root tests (contract + inproc + guards + conformance)
         run: |
@@ -502,16 +436,8 @@ jobs:
             tests/integration_inproc \
             tests/test_service_mesh_auth.py \
             tests/test_token_compliance.py \
-            tests/test_commerce_contract_boundaries.py \
             tests/test_architecture_conformance.py \
-            -v --tb=short --strict-markers
-
-      - name: Commerce ORM contract tests (Tier A/B)
-        run: |
-          cd extensions/commerce && uv run pytest \
-            tests/test_django_imports.py \
-            tests/test_orm_contracts.py \
-            -q --strict-markers
+            -m 'not integration_live' -v --tb=short --strict-markers
 
       - name: Full monorepo test matrix
         run: |
@@ -519,382 +445,59 @@ jobs:
           uv run --all-packages pytest \
             packages/*/tests/ \
             services/*/tests/ \
-            extensions/*/tests/ \
-            --ignore=services/router/tests/integration \
-            --ignore=extensions/rag/tests \
-            --ignore=extensions/commerce/tests \
-            --ignore=extensions/spatial/tests \
             -m 'not integration_live' -v --tb=short --strict-markers
 
   # ═══════════════════════════════════════════════
-  # Stage 5a: Deploy docs (independent, only when docs changed)
+  # Stage 5c: Lockstep Release & PyPI Publish (tag vX.Y.Z)
   # ═══════════════════════════════════════════════
-  deploy-docs:
-    name: Deploy docs
-    needs: [changes]
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      github.event_name == 'push' &&
-      needs.changes.outputs.docs == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v3
-        with:
-          version: 9
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24.12.0"
-          cache: "pnpm"
-          cache-dependency-path: website/pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm --config.engine-strict=true install --frozen-lockfile
-        working-directory: website
-
-      - name: Build Astro site
-        run: pnpm run build
-        working-directory: website
-
-      - name: Add CNAME and .nojekyll
-        run: |
-          echo "contextunity.com" > website/dist/CNAME
-          touch website/dist/.nojekyll
-
-      - name: Build docs mirror commit message
-        id: docs_msg
-        run: .github/scripts/mirror-commit-message.sh docs website
-
-      - name: Push to ContextUnity/docs
-        uses: cpina/github-action-push-to-another-repository@55306faa4ed53b815ae49e564af8cfb359d32ae2
-        env:
-          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
-        with:
-          source-directory: "website/dist"
-          target-directory: ""
-          destination-github-username: "ContextUnity"
-          destination-repository-name: "docs"
-          user-email: bot@contextunity.com
-          target-branch: main
-          commit-message: ${{ steps.docs_msg.outputs.msg }}
-
-  # ═══════════════════════════════════════════════
-  # Stage 5b: Mirror repos (only actually changed service, after integration)
-  # ═══════════════════════════════════════════════
-  mirror-contextcore:
-    name: Mirror contextcore
-    needs: [changes, lint, typecheck, integration]
-    if: >-
-      always() && !cancelled() &&
-      github.ref == 'refs/heads/main' &&
-      github.event_name == 'push' &&
-      needs.changes.outputs.contextcore == 'true' &&
-      needs.lint.result == 'success' &&
-      needs.typecheck.result == 'success' &&
-      needs.integration.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' packages/core/pyproject.toml
-      - name: Build mirror commit message
-        id: mirror_msg
-        run: .github/scripts/mirror-commit-message.sh contextcore packages/core
-      - name: Push to ContextUnity/contextcore
-        uses: cpina/github-action-push-to-another-repository@55306faa4ed53b815ae49e564af8cfb359d32ae2
-        env:
-          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
-        with:
-          source-directory: "packages/core"
-          target-directory: ""
-          destination-github-username: "ContextUnity"
-          destination-repository-name: "contextcore"
-          user-email: bot@contextunity.com
-          target-branch: main
-          commit-message: ${{ steps.mirror_msg.outputs.msg }}
-
-  mirror-contextbrain:
-    name: Mirror contextbrain
-    needs: [changes, lint, typecheck, integration]
-    if: >-
-      always() && !cancelled() &&
-      github.ref == 'refs/heads/main' &&
-      github.event_name == 'push' &&
-      needs.changes.outputs.contextbrain == 'true' &&
-      needs.lint.result == 'success' &&
-      needs.typecheck.result == 'success' &&
-      needs.integration.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/brain/pyproject.toml
-      - name: Build mirror commit message
-        id: mirror_msg
-        run: .github/scripts/mirror-commit-message.sh contextbrain services/brain packages/core
-      - name: Push to ContextUnity/contextbrain
-        uses: cpina/github-action-push-to-another-repository@55306faa4ed53b815ae49e564af8cfb359d32ae2
-        env:
-          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
-        with:
-          source-directory: "services/brain"
-          target-directory: ""
-          destination-github-username: "ContextUnity"
-          destination-repository-name: "contextbrain"
-          user-email: bot@contextunity.com
-          target-branch: main
-          commit-message: ${{ steps.mirror_msg.outputs.msg }}
-
-  mirror-contextrouter:
-    name: Mirror contextrouter
-    needs: [changes, lint, typecheck, integration]
-    if: >-
-      always() && !cancelled() &&
-      github.ref == 'refs/heads/main' &&
-      github.event_name == 'push' &&
-      needs.changes.outputs.contextrouter == 'true' &&
-      needs.lint.result == 'success' &&
-      needs.typecheck.result == 'success' &&
-      needs.integration.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/router/pyproject.toml
-      - name: Build mirror commit message
-        id: mirror_msg
-        run: .github/scripts/mirror-commit-message.sh contextrouter services/router packages/core
-      - name: Push to ContextUnity/contextrouter
-        uses: cpina/github-action-push-to-another-repository@55306faa4ed53b815ae49e564af8cfb359d32ae2
-        env:
-          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
-        with:
-          source-directory: "services/router"
-          target-directory: ""
-          destination-github-username: "ContextUnity"
-          destination-repository-name: "contextrouter"
-          user-email: bot@contextunity.com
-          target-branch: main
-          commit-message: ${{ steps.mirror_msg.outputs.msg }}
-
-  mirror-contextworker:
-    name: Mirror contextworker
-    needs: [changes, lint, typecheck, integration]
-    if: >-
-      always() && !cancelled() &&
-      github.ref == 'refs/heads/main' &&
-      github.event_name == 'push' &&
-      needs.changes.outputs.contextworker == 'true' &&
-      needs.lint.result == 'success' &&
-      needs.typecheck.result == 'success' &&
-      needs.integration.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/worker/pyproject.toml
-      - name: Build mirror commit message
-        id: mirror_msg
-        run: .github/scripts/mirror-commit-message.sh contextworker services/worker packages/core
-      - name: Push to ContextUnity/contextworker
-        uses: cpina/github-action-push-to-another-repository@55306faa4ed53b815ae49e564af8cfb359d32ae2
-        env:
-          API_TOKEN_GITHUB: ${{ secrets.GH_PAT_MIRROR }}
-        with:
-          source-directory: "services/worker"
-          target-directory: ""
-          destination-github-username: "ContextUnity"
-          destination-repository-name: "contextworker"
-          user-email: bot@contextunity.com
-          target-branch: main
-          commit-message: ${{ steps.mirror_msg.outputs.msg }}
-
-  # ═══════════════════════════════════════════════
-  # Stage 5c: Publish to PyPI (per-service release tags, after integration)
-  # Tag format: <service>-v<semver> (e.g. contextrouter-v0.20.1)
-  # ═══════════════════════════════════════════════
-  publish-contextcore:
-    name: Publish contextcore
+  publish-release:
+    name: Publish lockstep release
     needs: [changes, lint, typecheck, integration]
     if: >-
       always() && !cancelled() &&
       github.event_name == 'push' &&
-      startsWith(github.ref, 'refs/tags/contextcore-v') &&
+      startsWith(github.ref, 'refs/tags/v') &&
       needs.lint.result == 'success' &&
       needs.typecheck.result == 'success' &&
       needs.integration.result == 'success'
     runs-on: ubuntu-latest
+    environment: pypi
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-env
-      - name: Verify release tag matches pyproject version
-        run: .github/scripts/verify-release-tag.sh
-      - name: Build release notes
-        run: .github/scripts/release-notes.sh > /tmp/release-notes.md
-      - run: uv build --package contextunity-core
-      - name: Publish to PyPI
-        run: uv publish
-      - name: Create GitHub Release in contextcore
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT_MIRROR }}
+      - name: Verify lockstep tag matches all pyproject versions
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          VERSION="${TAG#contextcore-v}"
-          gh release create "v${VERSION}" \
-            --repo "ContextUnity/contextcore" \
-            --title "v${VERSION}" \
-            --notes-file /tmp/release-notes.md \
-            --target main
-
-  publish-cli:
-    name: Publish contextunity-cli
-    needs: [changes, lint, typecheck, integration]
-    if: >-
-      always() && !cancelled() &&
-      github.event_name == 'push' &&
-      startsWith(github.ref, 'refs/tags/contextunity-cli-v') &&
-      needs.lint.result == 'success' &&
-      needs.typecheck.result == 'success' &&
-      needs.integration.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup-env
-      - name: Verify release tag matches pyproject version
-        run: .github/scripts/verify-release-tag.sh
-      - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' packages/cli/pyproject.toml
-      - run: uv build --package contextunity-cli
-      - name: Publish to PyPI
-        run: uv publish
-
-  publish-contextbrain:
-    name: Publish contextbrain
-    needs: [changes, lint, typecheck, integration]
-    if: >-
-      always() && !cancelled() &&
-      github.event_name == 'push' &&
-      startsWith(github.ref, 'refs/tags/contextbrain-v') &&
-      needs.lint.result == 'success' &&
-      needs.typecheck.result == 'success' &&
-      needs.integration.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup-env
-      - name: Verify release tag matches pyproject version
-        run: .github/scripts/verify-release-tag.sh
-      - name: Build release notes
-        run: .github/scripts/release-notes.sh > /tmp/release-notes.md
-      - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/brain/pyproject.toml
-      - run: uv build --package contextunity-brain
-      - name: Publish to PyPI
-        run: uv publish
-      - name: Create GitHub Release in contextbrain
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT_MIRROR }}
+          TAG_VERSION="${GITHUB_REF_NAME#v}" python3 - <<'PY'
+          import os, pathlib, sys, tomllib
+          tag_version = os.environ["TAG_VERSION"]
+          paths = [
+              pathlib.Path("pyproject.toml"),
+              *sorted(pathlib.Path("packages").glob("*/pyproject.toml")),
+              *sorted(pathlib.Path("services").glob("*/pyproject.toml")),
+          ]
+          mismatches = []
+          for path in paths:
+              version = tomllib.loads(path.read_text(encoding="utf-8"))["project"]["version"]
+              if version != tag_version:
+                  mismatches.append(f"{path}: {version} != {tag_version}")
+          if mismatches:
+              print("Lockstep version mismatch:\n" + "\n".join(mismatches), file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified lockstep version {tag_version} across {len(paths)} manifests")
+          PY
+      - name: Build all workspace packages
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          VERSION="${TAG#contextbrain-v}"
-          gh release create "v${VERSION}" \
-            --repo "ContextUnity/contextbrain" \
-            --title "v${VERSION}" \
-            --notes-file /tmp/release-notes.md \
-            --target main
-
-  publish-contextrouter:
-    name: Publish contextrouter
-    needs: [changes, lint, typecheck, integration]
-    if: >-
-      always() && !cancelled() &&
-      github.event_name == 'push' &&
-      startsWith(github.ref, 'refs/tags/contextrouter-v') &&
-      needs.lint.result == 'success' &&
-      needs.typecheck.result == 'success' &&
-      needs.integration.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup-env
-      - name: Verify release tag matches pyproject version
-        run: .github/scripts/verify-release-tag.sh
-      - name: Build release notes
-        run: .github/scripts/release-notes.sh > /tmp/release-notes.md
-      - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/router/pyproject.toml
-      - run: uv build --package contextunity-router
-      - name: Publish to PyPI
+          for pkg in contextunity-core contextunity-cli contextunity-django contextunity-brain contextunity-router contextunity-worker contextunity-shield contextunity-forge; do
+            uv build --package "$pkg"
+          done
+      - name: Publish to PyPI (OIDC Trusted Publishing)
         run: uv publish
-      - name: Create GitHub Release in contextrouter
+      - name: Create GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GH_PAT_MIRROR }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          VERSION="${TAG#contextrouter-v}"
-          gh release create "v${VERSION}" \
-            --repo "ContextUnity/contextrouter" \
-            --title "v${VERSION}" \
-            --notes-file /tmp/release-notes.md \
-            --target main
-
-  publish-contextworker:
-    name: Publish contextworker
-    needs: [changes, lint, typecheck, integration]
-    if: >-
-      always() && !cancelled() &&
-      github.event_name == 'push' &&
-      startsWith(github.ref, 'refs/tags/contextworker-v') &&
-      needs.lint.result == 'success' &&
-      needs.typecheck.result == 'success' &&
-      needs.integration.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup-env
-      - name: Verify release tag matches pyproject version
-        run: .github/scripts/verify-release-tag.sh
-      - name: Build release notes
-        run: .github/scripts/release-notes.sh > /tmp/release-notes.md
-      - name: Prepare standalone pyproject.toml
-        run: sed -i '/\[tool\.uv\.sources\]/,$d' services/worker/pyproject.toml
-      - run: uv build --package contextunity-worker
-      - name: Publish to PyPI
-        run: uv publish
-      - name: Create GitHub Release in contextworker
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT_MIRROR }}
-        run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          VERSION="${TAG#contextworker-v}"
-          gh release create "v${VERSION}" \
-            --repo "ContextUnity/contextworker" \
-            --title "v${VERSION}" \
-            --notes-file /tmp/release-notes.md \
-            --target main
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes

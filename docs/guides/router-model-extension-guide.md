@@ -17,7 +17,7 @@ Runtime models are divided into three native types declared in [`ModelType`](../
 |---|---|---|---|---|
 | `LLM` (`"llm"`) | [`BaseLLM`](../../services/router/src/contextunity/router/modules/models/base.py) | Generative autoregressive text generation and agent reasoning | `ModelRequest`, `ModelResponse` | `router_generate_content`, `router_review_content` |
 | `EMBEDDINGS` (`"embeddings"`) | [`BaseEmbeddings`](../../services/router/src/contextunity/router/modules/models/base.py) | Vector representations for semantic indexing and search | `list[str]`, `list[list[float]]` | `brain_search`, RAG retrieval nodes |
-| `CLASSIFIER` (`"classifier"`) | [`BaseClassifier`](../../services/router/src/contextunity/router/modules/models/base.py) | Discrete decision-making, scoring, and entity selection | [`ClassificationRequest`](../../packages/core/src/contextunity/core/sdk/types.py), [`ClassificationResult`](../../packages/core/src/contextunity/core/sdk/types.py) | `platform:classify`, standalone tools |
+| `CLASSIFIER` (`"classifier"`) | [`BaseClassifier`](../../services/router/src/contextunity/router/modules/models/base.py) | Discrete decision-making, scoring, and entity selection | [`ClassificationRequest`](../../packages/core/src/contextunity/core/sdk/models.py), [`ClassificationResult`](../../packages/core/src/contextunity/core/sdk/models.py) | `platform:classify`, standalone tools |
 
 Each model instance declares its supported [`ModelCapability`](../../services/router/src/contextunity/router/modules/models/types.py) flags (such as `TEXT_GENERATION`, `EMBEDDING`, `CLASSIFICATION`, `STRUCTURED_OUTPUT`, or `TOOL_CALLING`). Callers route by capability, not vendor identity.
 
@@ -219,7 +219,7 @@ Model candidates execute under one of three strategies. Budget preflight and ded
 
 Model rates are maintained in a centralized catalog schema:
 
-1. **Locate or Add Model Entry**: Update `services/router/src/contextunity/router/modules/models/data/model_pricing.yaml`. Use the model's canonical provider-qualified ID and exact aliases.
+1. **Locate or Add Model Entry**: Update `packages/core/src/contextunity/core/data/model_pricing.yaml`. Use the model's canonical provider-qualified ID and exact aliases.
 2. **Specify Pricing Schema**: Each record in the catalog's `models` list declares `model_key`, `provider`, `model_type`, `tier`, `released_on`, `source_url`, `pricing_url`, and per-model `verified_at`. Its `rates` list contains effective dates, input-token bands, and decimal USD prices per million tokens:
    ```yaml
    rates:

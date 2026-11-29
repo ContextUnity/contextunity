@@ -158,7 +158,6 @@ class BrainSection(ManifestModel):
 
     tenant_scope: Literal["single", "multi"]
     capabilities: list[str]
-    knowledge_domains: list[str] | None = None
     storage_policy: BrainStoragePolicy | None = None
 
 

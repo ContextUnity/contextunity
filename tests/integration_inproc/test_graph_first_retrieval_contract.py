@@ -92,9 +92,8 @@ async def test_compiled_router_uses_the_public_graph_first_reader_for_terminal_n
     from contextunity.core.cell_source import (
         CellSourceCommand,
         CellSourceRecord,
+        CellSourceRef,
         CellSourceSubject,
-        DocumentationPresentation,
-        DocumentSourceRef,
         NormalizationProfile,
     )
     from contextunity.core.engrams import (
@@ -206,7 +205,11 @@ async def test_compiled_router_uses_the_public_graph_first_reader_for_terminal_n
                     subject=CellSourceSubject(tenant_id="tenant-a", user_id="user-a"),
                     expected_revision_id=None,
                     reactivate_deleted=False,
-                    source=DocumentSourceRef(source_path="docs/graph-first.md"),
+                    source=CellSourceRef(
+                        kind="documentation",
+                        source_uri="file://docs/graph-first.md",
+                        source_key="docs/graph-first.md",
+                    ),
                     scope_path=None,
                     visibility="tenant",
                     normalization_profile=NormalizationProfile(
@@ -216,11 +219,12 @@ async def test_compiled_router_uses_the_public_graph_first_reader_for_terminal_n
                         CellSourceRecord(
                             record_key="graph-first:1",
                             search_text="graph-first resolver marker",
-                            presentation=DocumentationPresentation(
-                                source_path="docs/graph-first.md",
-                                symbol="graph-first:1",
-                                doc_type="markdown",
-                            ),
+                            title="docs/graph-first.md",
+                            payload={
+                                "source_path": "docs/graph-first.md",
+                                "symbol": "graph-first:1",
+                                "doc_type": "markdown",
+                            },
                         ),
                     ),
                 )
@@ -396,9 +400,8 @@ async def test_compiled_router_falls_back_once_to_distinct_materialized_semantic
     from contextunity.core.cell_source import (
         CellSourceCommand,
         CellSourceRecord,
+        CellSourceRef,
         CellSourceSubject,
-        DocumentationPresentation,
-        DocumentSourceRef,
         NormalizationProfile,
     )
     from contextunity.core.config import SharedSecurityConfig
@@ -510,7 +513,11 @@ async def test_compiled_router_falls_back_once_to_distinct_materialized_semantic
                         subject=CellSourceSubject(tenant_id="tenant-a", user_id="user-a"),
                         expected_revision_id=None,
                         reactivate_deleted=False,
-                        source=DocumentSourceRef(source_path=source_path),
+                        source=CellSourceRef(
+                            kind="documentation",
+                            source_uri=f"file://{source_path}",
+                            source_key=source_path,
+                        ),
                         scope_path=None,
                         visibility="tenant",
                         normalization_profile=NormalizationProfile(
@@ -520,11 +527,12 @@ async def test_compiled_router_falls_back_once_to_distinct_materialized_semantic
                             CellSourceRecord(
                                 record_key=record_key,
                                 search_text=search_text,
-                                presentation=DocumentationPresentation(
-                                    source_path=source_path,
-                                    symbol=record_key,
-                                    doc_type="markdown",
-                                ),
+                                title=source_path,
+                                payload={
+                                    "source_path": source_path,
+                                    "symbol": record_key,
+                                    "doc_type": "markdown",
+                                },
                             ),
                         ),
                     )

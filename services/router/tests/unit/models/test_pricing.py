@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from contextunity.core import pricing as model_pricing
 from contextunity.core.sdk.provider_usage import ANTHROPIC_USAGE_SCHEMA_V1, ProviderUsageDetails
 from contextunity.forge.dashboard.pages.cost import (
     estimate_cost as estimate_forge_cost,
@@ -15,7 +16,6 @@ from contextunity.forge.dashboard.pages.cost import (
     estimate_trace_cost,
 )
 
-from contextunity.router.modules.models import pricing as model_pricing
 from contextunity.router.modules.models.base import BaseModel
 from contextunity.router.modules.models.pricing import (
     ModelPriceCatalog,

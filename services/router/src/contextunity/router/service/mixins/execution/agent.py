@@ -213,6 +213,47 @@ class AgentExecutionMixin(UnaryAgentExecutionMixin):
                             )
                         continue
 
+                    if kind == "on_custom_event" and name in {
+                        "text_delta",
+                        "tool_start",
+                        "tool_end",
+                    }:
+                        data = event.get("data")
+                        if is_object_dict(data):
+                            stream_payload: dict[str, object] = {"event_type": name}
+                            call_id = data.get("call_id")
+                            tool_name = data.get("name")
+                            if name == "text_delta":
+                                delta = data.get("delta")
+                                node = data.get("node")
+                                if (
+                                    isinstance(delta, str)
+                                    and delta
+                                    and isinstance(node, str)
+                                    and node
+                                ):
+                                    stream_payload.update({"delta": delta, "node": node})
+                                else:
+                                    continue
+                            elif (
+                                isinstance(call_id, str)
+                                and call_id
+                                and isinstance(tool_name, str)
+                                and tool_name
+                            ):
+                                stream_payload.update({"call_id": call_id, "name": tool_name})
+                                public_args = data.get("public_args")
+                                if name == "tool_start" and is_json_dict(public_args):
+                                    stream_payload["public_args"] = public_args
+                            else:
+                                continue
+                            yield make_response(
+                                payload=_payload_dict(sanitize_for_struct(stream_payload)),
+                                trace_id=str(unit.trace_id),
+                                security=unit.security,
+                            )
+                        continue
+
                     is_graph_node = name in graph_nodes
                     is_graph_root = name == "LangGraph"
 

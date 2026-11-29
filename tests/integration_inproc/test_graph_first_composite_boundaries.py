@@ -99,14 +99,14 @@ async def _seed_engram(
     from contextunity.core.cell_source import (
         CellSourceCommand,
         CellSourceRecord,
+        CellSourceRef,
         CellSourceSubject,
-        DocumentationPresentation,
-        DocumentSourceRef,
         NormalizationProfile,
     )
     from contextunity.core.engrams import EngramCommand, EngramEvidenceUuidRef, EngramKind
     from contextunity.core.sdk import BrainClient
 
+    source_path = f"docs/{tenant_id}-{seed_id}.md"
     async with BrainClient(host=host, token=token, tenant_id=tenant_id) as client:
         created = await client.ingest_document(
             command=CellSourceCommand(
@@ -114,7 +114,11 @@ async def _seed_engram(
                 subject=CellSourceSubject(tenant_id=tenant_id, user_id="user-a"),
                 expected_revision_id=None,
                 reactivate_deleted=False,
-                source=DocumentSourceRef(source_path=f"docs/{tenant_id}-{seed_id}.md"),
+                source=CellSourceRef(
+                    kind="documentation",
+                    source_uri=f"file://{source_path}",
+                    source_key=source_path,
+                ),
                 scope_path=None,
                 visibility=visibility,
                 normalization_profile=NormalizationProfile(profile_id="documentation-symbols", profile_version="1.0.0"),
@@ -122,9 +126,12 @@ async def _seed_engram(
                     CellSourceRecord(
                         record_key=f"{tenant_id}:{seed_id}",
                         search_text=marker,
-                        presentation=DocumentationPresentation(
-                            source_path=f"docs/{tenant_id}-{seed_id}.md", symbol=seed_id, doc_type="markdown"
-                        ),
+                        title=source_path,
+                        payload={
+                            "source_path": source_path,
+                            "symbol": seed_id,
+                            "doc_type": "markdown",
+                        },
                     ),
                 ),
             )

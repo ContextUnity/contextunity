@@ -1,8 +1,21 @@
+---
+title: "ContextForge"
+doc_type: guide
+---
+
 # ContextForge
 
 Operator observability dashboard and operational CLI.
 
-Architecture: [docs/architecture/forge-service.md](../../docs/architecture/forge-service.md)
+> **Canonical architecture & invariants:** [ContextForge architecture](../../docs/architecture/forge-service.md).
+
+## Key Entrypoints
+
+| Symbol | Role |
+|---|---|
+| [`lifespan`](src/contextunity/forge/app.py) | Starlette ASGI lifecycle manager for the Forge web dashboard |
+| [`healthz`](src/contextunity/forge/app.py) | `GET /healthz` liveness endpoint |
+| [`BrainAdminClient`](src/contextunity/forge/data/brain_admin_client.py) | Authenticated Brain Admin gRPC client for bounded observability queries |
 
 ## Auth (local)
 

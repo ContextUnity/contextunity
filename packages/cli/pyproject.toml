@@ -1,6 +1,6 @@
 [project]
 name = "contextunity-cli"
-version = "0.3.1"
+version = "0.6.0"
 description = "ContextUnity CLI — unified local development interface for the ContextUnity service mesh"
 readme = "README.md"
 requires-python = "==3.13.*"

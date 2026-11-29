@@ -14,11 +14,10 @@ from contextunity.brain.storage.postgres.store.source_lifecycle_common import ma
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceResult,
     CellSourceSubject,
     DeleteCellSourceCommand,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
     cell_source_command_hash,
 )
@@ -38,7 +37,11 @@ async def test_postgres_concurrent_first_create_replays_exact_operation(
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id=tenant_id, user_id="atomic-graph-owner"),
         expected_revision_id=None,
-        source=KnowledgeSourceRef(source_key=f"first-create-{uuid4().hex}"),
+        source=CellSourceRef(
+            source_key=f"first-create-{uuid4().hex}",
+            source_uri="source://first-create",
+            kind="knowledge",
+        ),
         scope_path="concurrent.first_create",
         visibility="tenant",
         normalization_profile=NormalizationProfile(
@@ -49,7 +52,8 @@ async def test_postgres_concurrent_first_create_replays_exact_operation(
             CellSourceRecord(
                 record_key="root",
                 search_text="concurrent first creation",
-                presentation=KnowledgePresentation(filename="concurrent.txt"),
+                title="concurrent.txt",
+                payload={"filename": "concurrent.txt"},
             ),
         ),
     )
@@ -85,7 +89,8 @@ async def test_postgres_concurrent_first_create_replays_exact_operation(
                 CellSourceRecord(
                     record_key="root",
                     search_text="concurrent replacement",
-                    presentation=KnowledgePresentation(filename="concurrent.txt"),
+                    title="concurrent.txt",
+                    payload={"filename": "concurrent.txt"},
                 ),
             ),
         }
@@ -129,7 +134,11 @@ async def test_postgres_concurrent_operation_reuse_with_different_commands_is_ty
             operation_id=operation_id,
             subject=CellSourceSubject(tenant_id=tenant_id),
             expected_revision_id=None,
-            source=KnowledgeSourceRef(source_key=source_key),
+            source=CellSourceRef(
+                source_key=source_key,
+                source_uri=f"source://{source_key}",
+                kind="knowledge",
+            ),
             scope_path="concurrent.operation_conflict",
             visibility="tenant",
             normalization_profile=profile,
@@ -137,7 +146,8 @@ async def test_postgres_concurrent_operation_reuse_with_different_commands_is_ty
                 CellSourceRecord(
                     record_key="root",
                     search_text=f"operation conflict {source_key}",
-                    presentation=KnowledgePresentation(filename="conflict.txt"),
+                    title="conflict.txt",
+                    payload={"filename": "conflict.txt"},
                 ),
             ),
         )
@@ -192,7 +202,12 @@ async def test_postgres_concurrent_delete_replays_exact_operation(
     from contextunity.brain.storage.postgres.store import source_lifecycle_delete
 
     tenant_id = f"postgres-delete-replay-{uuid4().hex}"
-    source = KnowledgeSourceRef(source_key=f"delete-replay-{uuid4().hex}")
+    source_key = f"delete-replay-{uuid4().hex}"
+    source = CellSourceRef(
+        source_key=source_key,
+        source_uri=f"source://{source_key}",
+        kind="knowledge",
+    )
     subject = CellSourceSubject(tenant_id=tenant_id)
     created = await postgres_store.apply_cell_source_command(
         command=CellSourceCommand(
@@ -210,7 +225,8 @@ async def test_postgres_concurrent_delete_replays_exact_operation(
                 CellSourceRecord(
                     record_key="root",
                     search_text="concurrent delete replay",
-                    presentation=KnowledgePresentation(filename="delete.txt"),
+                    title="delete.txt",
+                    payload={"filename": "delete.txt"},
                 ),
             ),
         ),

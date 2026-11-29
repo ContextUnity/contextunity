@@ -1,6 +1,6 @@
 [project]
 name = "contextunity-core"
-version = "0.8.1"
+version = "0.6.0"
 description = "The Kernel of ContextUnity — shared type system, gRPC contracts, ContextUnit protocol, and security tokens for the entire service mesh"
 readme = "README.md"
 requires-python = "==3.13.*"
@@ -44,6 +44,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"contextunity.core" = ["py.typed", "data/*.yaml"]
 
 [build-system]
 requires = ["setuptools>=77.0"]

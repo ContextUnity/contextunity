@@ -28,6 +28,16 @@ def graph_registry(monkeypatch: pytest.MonkeyPatch) -> Registry[RunnableGraphFac
     return isolated_registry
 
 
+_GARDENER_TOOLS = {
+    "export_products_for_normalization",
+    "run_deterministic_pass",
+    "update_normalized_products",
+}
+_ENRICHER_TOOLS = {
+    "export_product_for_enrichment",
+}
+
+
 def test_yaml_template_normalizes_runtime_and_preserves_override_output(
     graph_registry: Registry[RunnableGraphFactory],
 ) -> None:
@@ -40,12 +50,12 @@ def test_yaml_template_normalizes_runtime_and_preserves_override_output(
     model_override = get_default_model(tier="fast")
     graph = GraphEntry.model_validate(
         {
-            "name": "my_rag",
-            "template": "yaml:retrieval_augmented",
+            "name": "my_gardener",
+            "template": "yaml:gardener",
             "config": {"services": {"brain": {"enabled": True}}},
             "runtime": {"timeout": 30},
             "overrides": {
-                "detect_intent": {
+                "classify": {
                     "model": model_override,
                     "config": nested_override,
                 }
@@ -53,22 +63,24 @@ def test_yaml_template_normalizes_runtime_and_preserves_override_output(
         }
     )
     assert graph.overrides is not None
-    registered_name = graph_registration.register_graph_for_project("test_project", graph)
+    registered_name = graph_registration.register_graph_for_project(
+        "test_project", graph, available_tools=_GARDENER_TOOLS
+    )
     factory = graph_registry.get(registered_name)
 
-    assert registered_name == "project:test_project:my_rag"
+    assert registered_name == "project:test_project:my_gardener"
     assert graph_registry.list_keys() == [registered_name]
     assert isinstance(factory, RegisteredGraphFactory)
     assert factory.build() is not None
     assert factory.metadata.source == "template"
-    assert factory.metadata.template_name == "retrieval_augmented"
-    assert factory.metadata.overrides[0].node_name == "detect_intent"
+    assert factory.metadata.template_name == "gardener"
+    assert factory.metadata.overrides[0].node_name == "classify"
     assert json.loads(factory.metadata.overrides[0].values_json) == {
         "config": nested_override,
         "model": model_override,
     }
     compiled_node = next(
-        node for node in factory.metadata.compiled_nodes if node.name == "detect_intent"
+        node for node in factory.metadata.compiled_nodes if node.name == "classify"
     )
     provider_config["routing"]["region"] = "us"
     nested_override["temperature"] = 0.9
@@ -115,10 +127,12 @@ def test_secure_attachment_failure_leaves_metadata_and_registry_unpublished(
         graph_registration_runtime, "CompiledNodeMetadataCollector", CapturingCollector
     )
     monkeypatch.setattr(CortexGraph, "add_node", fail_secure_attachment)
-    graph = GraphEntry.model_validate({"name": "broken", "template": "yaml:retrieval_augmented"})
+    graph = GraphEntry.model_validate({"name": "broken", "template": "yaml:gardener"})
 
     with pytest.raises(RuntimeError, match="secure node attachment failed"):
-        graph_registration.register_graph_for_project("test_project", graph)
+        graph_registration.register_graph_for_project(
+            "test_project", graph, available_tools=_GARDENER_TOOLS
+        )
 
     assert len(collectors) == 1
     assert collectors[0].freeze() == ()
@@ -135,7 +149,8 @@ def test_registry_consumer_resolves_registered_graph_factory(
     monkeypatch.setattr(execution_helpers, "graph_registry", graph_registry)
     registered_name = graph_registration.register_graph_for_project(
         "test_project",
-        GraphEntry.model_validate({"name": "consumer", "template": "yaml:retrieval_augmented"}),
+        GraphEntry.model_validate({"name": "consumer", "template": "yaml:gardener"}),
+        available_tools=_GARDENER_TOOLS,
     )
     factory = graph_registry.get(registered_name)
 
@@ -143,24 +158,6 @@ def test_registry_consumer_resolves_registered_graph_factory(
 
     assert resolved.name == registered_name
     assert resolved.graph is factory.build()
-
-
-def test_retrieval_augmented_sql_source_requires_sql_execute(
-    graph_registry: Registry[RunnableGraphFactory],
-) -> None:
-    """SQL retrieval fails closed until the required federated tool exists."""
-    graph = GraphEntry.model_validate(
-        {
-            "name": "my_rag",
-            "template": "yaml:retrieval_augmented",
-            "config": {"data_sources": [{"type": "sql", "binding": "default_sql"}]},
-        }
-    )
-
-    with pytest.raises(ConfigurationError, match="sql_execute"):
-        graph_registration.register_graph_for_project("test_project", graph)
-
-    assert graph_registry.list_keys() == []
 
 
 def test_missing_yaml_template_leaves_registry_unmodified(
@@ -186,11 +183,11 @@ def test_graph_entry_rejects_non_yaml_template_at_manifest_ingress() -> None:
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"generate": {"response_format": "yaml"}},
-        {"generate": {"name": "renamed"}},
-        {"generate": {"response_format": 3}},
-        {"generate": {}},
-        pytest.param({"generate": {"type": "custom"}}, id="invalid-node-type"),
+        {"classify": {"response_format": "yaml"}},
+        {"classify": {"name": "renamed"}},
+        {"classify": {"response_format": 3}},
+        {"classify": {}},
+        pytest.param({"classify": {"type": "custom"}}, id="invalid-node-type"),
     ],
 )
 def test_manifest_override_rejection_leaves_registry_unchanged(
@@ -199,7 +196,7 @@ def test_manifest_override_rejection_leaves_registry_unchanged(
 ) -> None:
     """Public manifest ingress rejects every malformed override before compilation."""
     graph = GraphEntry.model_validate(
-        {"name": "bad", "template": "yaml:retrieval_augmented", "overrides": overrides}
+        {"name": "bad", "template": "yaml:gardener", "overrides": overrides}
     )
 
     with pytest.raises(ConfigurationError):
@@ -215,13 +212,15 @@ def test_compiler_rejects_exact_override_without_registry_mutation(
     graph = GraphEntry.model_validate(
         {
             "name": "broken",
-            "template": "yaml:retrieval_augmented",
+            "template": "yaml:gardener",
             "overrides": {"phantom_node": {"model": "bad"}},
         }
     )
 
     with pytest.raises(ConfigurationError, match="phantom_node"):
-        graph_registration.register_graph_for_project("test_project", graph)
+        graph_registration.register_graph_for_project(
+            "test_project", graph, available_tools=_GARDENER_TOOLS
+        )
 
     assert graph_registry.list_keys() == []
 
@@ -232,11 +231,13 @@ def test_deregister_project_graphs_removes_each_unique_graph(
     """Public deregistration removes every graph registered through its public seam."""
     matcher = graph_registration.register_graph_for_project(
         "test_project",
-        GraphEntry.model_validate({"name": "matcher", "template": "yaml:retrieval_augmented"}),
+        GraphEntry.model_validate({"name": "matcher", "template": "yaml:gardener"}),
+        available_tools=_GARDENER_TOOLS,
     )
     chat = graph_registration.register_graph_for_project(
         "test_project",
-        GraphEntry.model_validate({"name": "chat", "template": "yaml:retrieval_augmented"}),
+        GraphEntry.model_validate({"name": "chat", "template": "yaml:enricher"}),
+        available_tools=_ENRICHER_TOOLS,
     )
     project_graphs = {
         "test_project": {

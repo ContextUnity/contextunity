@@ -9,9 +9,8 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 
@@ -37,7 +36,11 @@ def _command(*, tenant_id: str, user_id: str | None) -> CellSourceCommand:
         operation_id=uuid4(),
         subject=CellSourceSubject(tenant_id=tenant_id, user_id=user_id),
         expected_revision_id=None,
-        source=KnowledgeSourceRef(source_key="graph-source"),
+        source=CellSourceRef(
+            source_key="graph-source",
+            source_uri="source://graph-source",
+            kind="knowledge",
+        ),
         scope_path="documents.graph",
         visibility="tenant",
         normalization_profile=NormalizationProfile(profile_id="knowledge", profile_version="1.0.0"),
@@ -45,7 +48,8 @@ def _command(*, tenant_id: str, user_id: str | None) -> CellSourceCommand:
             CellSourceRecord(
                 record_key="record-1",
                 search_text="graph source remains ingestible",
-                presentation=KnowledgePresentation(filename="graph-source.txt"),
+                title="graph-source.txt",
+                payload={"filename": "graph-source.txt"},
             ),
         ),
     )

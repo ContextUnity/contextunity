@@ -21,8 +21,15 @@ non-empty chain for raw local construction.
 ## Boundary rule
 
 > [!IMPORTANT]
-> Invariant: Protobuf messages cross into typed SDK/domain models only at an
-> explicit adapter boundary; domain code does not rely on implicit conversion.
+> - INV-CONTEXTUNIT-EXPLICIT-ADAPTER: Protobuf messages cross into typed SDK/domain `ContextUnit` models only at an explicit adapter boundary ([`to_protobuf`](../../packages/core/src/contextunity/core/sdk/contextunit.py) / [`from_protobuf`](../../packages/core/src/contextunity/core/sdk/contextunit.py)); domain code never passes raw protobuf messages.
+
+## Key symbols and inputs/outputs
+
+| Symbol | Role | Inputs / Outputs |
+|---|---|---|
+| [`to_protobuf`](../../packages/core/src/contextunity/core/sdk/contextunit.py) | Domain-to-wire `ContextUnit` encoder | Pydantic `ContextUnit` (`unit_id`, `trace_id`, `parent_unit_id`, `modality`, open `payload` carrying domain keys, `provenance`, `chain_of_thought`, `metrics`, `security` read/write `SecurityScopes` lists, `created_at`) -> protobuf `ContextUnit` |
+| [`from_protobuf`](../../packages/core/src/contextunity/core/sdk/contextunit.py) | Wire-to-domain decoder | Protobuf `ContextUnit` -> validated Pydantic `ContextUnit` |
+| [`verify_unit_access`](../../packages/core/src/contextunity/core/tokens.py) | Unit authorization guard | `(token, unit, *, operation="read")` -> `None`, `ConfigurationError` on invalid `operation`, or permission denial when unauthorized |
 
 Application code uses the Pydantic model. gRPC adapters convert explicitly at
 the wire boundary with `to_protobuf` and `from_protobuf`. Do not pass protobuf

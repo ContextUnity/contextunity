@@ -173,14 +173,8 @@ async def test_production_interceptor_maps_allow_or_deny(
             ("brain:read", "memory:read", "trace:read"),
             ("brain:write", "brain:embed"),
         ),
-        (
-            "contextunity.commerce.core.brain_token.get_brain_service_token",
-            None,
-            ("brain:read", "brain:write", "trace:write"),
-            (),
-        ),
     ],
-    ids=["router", "worker", "view-read-only", "commerce"],
+    ids=["router", "worker", "view-read-only"],
 )
 def test_service_brain_tokens_cover_required_permissions(
     import_path: str,

@@ -29,10 +29,10 @@ __all__ = [
 ]
 
 try:
-    __version__ = importlib.metadata.version("contextunity.router")
-except Exception:  # noqa: BLE001
+    __version__ = importlib.metadata.version("contextunity-router")
+except importlib.metadata.PackageNotFoundError:
     # Fallback for editable/dev environments where metadata may be unavailable.
-    __version__ = "0.0.0"
+    __version__ = "0.6.0"
 
 
 def __getattr__(name: str) -> object:

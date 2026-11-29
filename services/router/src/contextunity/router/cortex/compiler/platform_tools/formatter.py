@@ -2,7 +2,7 @@
 
 Analyzes intermediate_results to determine optimal output format:
 - Tabular data → structured table/chart representation
-- Text content → markdown with citations
+- Text content → markdown
 - Mixed → combined format with clear sections
 
 This is the final output shaping step before reflect/end.
@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import ClassVar
 
 from contextunity.core import get_contextunit_logger
-from contextunity.core.types import JsonDict, is_json_dict, is_object_dict, is_object_list
+from contextunity.core.types import is_object_dict, is_object_list
 from pydantic import BaseModel, ConfigDict, Field
 
 from contextunity.router.cortex.types import GraphState, StateUpdate
@@ -32,7 +32,6 @@ class FormatterConfig(BaseModel, frozen=True):
         description="Output format: auto-detect, force table, markdown, or json",
     )
     max_table_rows: int = Field(default=50, ge=1, le=1000)
-    include_citations: bool = Field(default=True)
     include_metadata: bool = Field(default=False)
 
 
@@ -76,21 +75,6 @@ def _format_table(data: list[dict[str, object]], max_rows: int) -> str:
     return "\n".join(lines)
 
 
-def _format_citations(sources: list[JsonDict]) -> str:
-    """Format source citations."""
-    if not sources:
-        return ""
-
-    lines = ["\n---\n**Sources:**"]
-    for i, src in enumerate(sources[:10], 1):
-        title = src.get("title", src.get("id", f"Source {i}"))
-        score = src.get("score", "")
-        score_str = f" (relevance: {score:.2f})" if isinstance(score, (int, float)) else ""
-        lines.append(f"{i}. {title}{score_str}")
-
-    return "\n".join(lines)
-
-
 def format_output(state: GraphState) -> StateUpdate:
     """Adaptive output formatter — shapes response based on content type.
 
@@ -103,8 +87,6 @@ def format_output(state: GraphState) -> StateUpdate:
     fmt = fmt_raw if isinstance(fmt_raw, str) else "auto"
     max_rows_raw = config.get("max_table_rows", 50)
     max_rows = max_rows_raw if isinstance(max_rows_raw, int) else 50
-    include_citations_raw = config.get("include_citations", True)
-    include_citations = include_citations_raw if isinstance(include_citations_raw, bool) else True
 
     detected = _detect_format(state, fmt)
     results = state.get("intermediate_results", {})
@@ -141,13 +123,6 @@ def format_output(state: GraphState) -> StateUpdate:
         content = existing_output.get("content", "")
         if content:
             formatted_parts.append(str(content))
-
-    # Add citations if available
-    if include_citations:
-        sources = results.get("sources", results.get("retrieved_documents", []))
-        if is_object_list(sources) and sources:
-            typed_sources: list[JsonDict] = [src for src in sources if is_json_dict(src)]
-            formatted_parts.append(_format_citations(typed_sources))
 
     formatted_content = "\n\n".join(formatted_parts) if formatted_parts else ""
 

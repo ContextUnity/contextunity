@@ -36,9 +36,9 @@ The payload and its reference have separate contracts:
 
 ## Required behavior if implemented
 
-An offload implementation must validate source identity and bounds, protect bytes through an authorized Shield path, write to an operator-approved destination, verify ciphertext, and commit the logical pointer only after the owner validates a protection receipt. Reads must reauthorize the logical reference and validate identity, key epoch, and integrity before returning bounded plaintext.
+An offload implementation must validate source identity and bounds, protect bytes through an authorized Shield path, write to an operator-approved destination, verify ciphertext, and commit the logical pointer only after the owner validates a protection receipt. Ciphertext chunk authentication binds immutable payload identity `(tenant, project, purpose, object_id, schema_version, chunk_index)` under a per-object data-encryption key (`DEK`), while the signed receipt and reference carry `(wrapping_key_epoch, wrapped_dek)`. Reads must reauthorize the logical reference and validate identity, wrapping-key epoch, receipt signature, and ciphertext integrity before returning bounded plaintext.
 
-Rotation must write and verify replacement ciphertext before the pointer owner performs a version-checked update. The old object and key epoch remain available until no live reference needs them. Object-addressing or deduplication does not replace the owner's pointer update.
+Routine wrapping-key (`KEK`) epoch rotation re-wraps `wrapped_dek` under the new `wrapping_key_epoch` and commits a newly signed protection receipt through the owner's version-checked pointer update without rewriting immutable object ciphertext; post-rotation reads must still authenticate and decrypt the existing ciphertext. Emergency `DEK` or object-compromise rotation writes and verifies replacement shadow ciphertext under a fresh `DEK` before the pointer owner performs a version-checked update, keeping the prior object and key epoch available until no live reference needs them. Object-addressing or deduplication does not replace the owner's pointer update.
 
 ## Current implementation boundary
 

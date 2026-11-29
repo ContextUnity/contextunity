@@ -3,11 +3,47 @@ title: "ContextWorker and Temporal"
 doc_type: architecture
 ---
 
-# ContextWorker and Temporal
+# ContextWorker and Dual-Runtime Execution
 
-ContextWorker owns durable/background execution. Its gRPC service, execution
-engines, job implementations, and runtime registry live under
-`services/worker/src/contextunity/worker/`.
+ContextWorker owns durable background workflows, heavy compute jobs, isolated code execution, evaluation gates, and derived audit runs. Its gRPC service, execution engines, job implementations, and runtime registry live under `services/worker/src/contextunity/worker/`.
+
+## Inherited kernel, five actors, and PATH L / PATH T parity
+
+ContextWorker exposes one closed workflow registry and engine-neutral `run_*` business bodies shared across two execution adapters (`PATH L` local `HueyEngine` and `PATH T` production `TemporalEngine`) over durable `WorkflowRunRecord` state (`W-001`):
+
+| Actor | Role | Target C0 flag (`worker.yml`) |
+|---|---|---|
+| **`WorkerRunner`** | Trusted platform workflows (`memory_synthesis`, `embedding_enrichment`, tenant lifecycle orchestration, and `ADR-0016` durable `RouterGraphDagWorkflow` orchestration calling bounded Router `GraphRun`s) | `worker.runner.enabled` |
+| **`WorkerStrongman`** | Resource-budgeted (CPU/RAM/GPU/timeout) heavy batch jobs with cooperative cancellation and `ADR-0015` encrypted external outputs (`W-101`) | `worker.strongman.enabled` |
+| **`WorkerSandman`** | Isolated ephemeral Linux sandbox execution (`ExecuteCode`) gated by Shield `Constitution` (`S-202`) and `SandboxExecutionIntent` (`S-101`) with zero host-process fallback (`W-102`) | `worker.sandman.enabled` (`sandman.provider: none` default) |
+| **`WorkerTestMan`** | Deterministic, calibrated-oracle, and hybrid evaluation suites producing immutable `TestRunRecord` and `EvaluationSummary` bundles (`W-201`) | `worker.testman.enabled` |
+| **`WorkerAuditor`** | Scoped compliance and `Memory Linter` check execution emitting only Shield-signed derived findings to `_audit` without policy or mutation authority (`W-201`/`B-201`) | `worker.auditor.enabled` |
+
+> [!IMPORTANT]
+> - INV-WORKER-SERVICE-ISOLATION: [`WorkerService`](../../services/worker/src/contextunity/worker/service.py) owns mechanical durability, retries, budgets, and engine-neutral workflow dispatch ([`prepare_registered_workflow`](../../services/worker/src/contextunity/worker/jobs/workflow_dispatch.py), [`HueyEngine`](../../services/worker/src/contextunity/worker/engines/huey_engine.py), [`TemporalEngine`](../../services/worker/src/contextunity/worker/engines/temporal_engine.py)) without importing peer service implementations (enforced by `ARCH-WORKER-ISOLATION`), selecting LLM prompts/tools, holding long-lived Shield keys (`ADR-0015`), or mutating Brain domain pointers directly.
+
+## Key symbols and inputs/outputs
+
+```mermaid
+flowchart LR
+  Callers["CLI / Router Callers"] --> Service["WorkerService (gRPC)"]
+  Service --> Huey["HueyEngine (PATH L local)"]
+  Service --> Temporal["TemporalEngine (PATH T durable)"]
+  Huey --> Prepare["prepare_registered_workflow (validate & resolve)"]
+  Temporal --> Prepare
+  Huey --> Jobs["jobs/* (run_prepared_workflow / activities)"]
+  Temporal --> Jobs
+  Service -. "RegisterSchedules" .-> Temporal
+  Jobs --> Peers["Brain / Router / Shield gRPC Clients"]
+```
+
+| Symbol | Role | Inputs / Outputs |
+|---|---|---|
+| [`WorkerService`](../../services/worker/src/contextunity/worker/service.py) | Worker gRPC servicer | Authenticated workflow/schedule RPCs -> dispatched engine status & results |
+| [`WorkerConfig`](../../services/worker/src/contextunity/worker/config.py) | Typed C0 Worker configuration | YAML + env vars -> validated `WorkerConfig` (`validate_memory_runtime_gates` fails closed) |
+| [`prepare_registered_workflow`](../../services/worker/src/contextunity/worker/jobs/workflow_dispatch.py) | Engine-neutral workflow resolver | `(workflow_type, workflow_args, tenant_id)` -> `RegisteredWorkflowInvocation` shared by Huey and Temporal |
+| [`HueyEngine`](../../services/worker/src/contextunity/worker/engines/huey_engine.py) | Local PATH L task engine | `start_workflow(...)` -> executes shared `run_*` business bodies locally |
+| [`TemporalEngine`](../../services/worker/src/contextunity/worker/engines/temporal_engine.py) | Production PATH T durable engine | `start_workflow(...)` / `register_schedules(...)` -> Temporal workflows and schedules |
 
 ## Execution paths
 

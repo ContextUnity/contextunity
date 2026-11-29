@@ -50,8 +50,42 @@ REQUIRED_EXTENSION_VERSIONS = (
     ("pgcrypto", "1.3"),
     ("vector", "0.8.1"),
 )
+_MIN_EXTENSION_VERSIONS: dict[str, tuple[int, ...]] = {
+    "ltree": (1, 2),
+    "pgcrypto": (1, 3),
+    "vector": (0, 8, 1),
+}
+_CANONICAL_EXTENSION_SERIES: dict[str, str] = dict(REQUIRED_EXTENSION_VERSIONS)
 _CANONICAL_SCHEMA_OWNER = "isolated_test"
 _CANONICAL_SCHEMA_ACL = "{isolated_test=UC/isolated_test,brain_app=U/isolated_test}"
+
+
+def _parse_extension_version(version: str) -> tuple[int, ...] | None:
+    parts = version.split(".")
+    if not parts or any(not part.isdecimal() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
+def _canonical_extension_row(
+    row: tuple[CatalogScalar, ...],
+) -> tuple[tuple[CatalogScalar, ...], bool]:
+    ext_name, ext_version, ext_owner = row
+    if not isinstance(ext_name, str) or not isinstance(ext_version, str):
+        return row, False
+    minimum = _MIN_EXTENSION_VERSIONS.get(ext_name)
+    if minimum is None:
+        return row, False
+    parsed = _parse_extension_version(ext_version)
+    if parsed is None or len(parsed) != len(minimum):
+        return row, False
+    if parsed[0] != minimum[0]:
+        return row, False
+    if minimum[0] == 0 and parsed[1] != minimum[1]:
+        return row, False
+    if parsed < minimum:
+        return row, False
+    return (ext_name, _CANONICAL_EXTENSION_SERIES[ext_name], ext_owner), True
 
 
 def catalog_ddl_digest(*, vector_dimension: int = VECTOR_DIMENSION) -> str:
@@ -339,15 +373,22 @@ def catalog_from_json_text(
         raise ValueError("PostgreSQL catalog artifact has unsupported server or session settings")
     if vector_dimension != VECTOR_DIMENSION:
         raise ValueError("PostgreSQL catalog artifact has an unsupported vector dimension")
-    if require_canonical_extension_versions:
-        extension_versions = tuple((row[0], row[1]) for row in catalog["extensions"])
-        if extension_versions != REQUIRED_EXTENSION_VERSIONS:
-            raise ValueError("PostgreSQL catalog artifact has unsupported extension versions")
+    canonical_extensions: list[tuple[CatalogScalar, ...]] = []
+    extensions_supported = tuple(ext_row[0] for ext_row in catalog["extensions"]) == tuple(
+        _MIN_EXTENSION_VERSIONS
+    )
+    for ext_row in catalog["extensions"]:
+        canonical_row, row_supported = _canonical_extension_row(ext_row)
+        canonical_extensions.append(canonical_row)
+        extensions_supported = extensions_supported and row_supported
+    if require_canonical_extension_versions and not extensions_supported:
+        raise ValueError("PostgreSQL catalog artifact has unsupported extension versions")
+    catalog["extensions"] = tuple(canonical_extensions)
     catalog["profile"] = (
         (
             POSTGRESQL_DEPARSE_PROFILE,
-            version_num,
-            server_version,
+            str(POSTGRESQL_MAJOR * 10000),
+            f"{POSTGRESQL_MAJOR}.x",
             standard_strings,
             bytea_output,
             "brain",

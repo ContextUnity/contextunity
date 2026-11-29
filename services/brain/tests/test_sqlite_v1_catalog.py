@@ -12,6 +12,7 @@ from contextunity.brain.core.exceptions import BrainCellDataContractError
 from contextunity.brain.storage.sqlite._schema_catalog_validation import (
     sqlite_v1_catalog_is_canonical,
     sqlite_v1_pre_consolidation_catalog_is_canonical,
+    sqlite_v1_pre_p202_catalog_is_canonical,
     sqlite_v1_pre_retirement_catalog_is_canonical,
     sqlite_v1_pre_trace_catalog_is_canonical,
 )
@@ -113,7 +114,11 @@ def _create_predecessor_catalog(path: Path, *, pre_trace: bool) -> None:
     with sqlite3.connect(path) as db:
         db.execute("PRAGMA foreign_keys=ON")
         for statement in (
-            core_catalog_statements()
+            (
+                _pre_source_domain_core_catalog_statements()
+                if pre_trace
+                else core_catalog_statements()
+            )
             + graph_statements
             + runtime_catalog_statements()
             + engram_catalog_statements()
@@ -128,6 +133,52 @@ def _create_predecessor_catalog(path: Path, *, pre_trace: bool) -> None:
                 ("brain_schema_baseline", "v1"),
             ),
         )
+
+
+def _pre_source_domain_core_catalog_statements() -> tuple[str, ...]:
+    """Recreate the released source-kind constraints removed by the CellSource cutover."""
+    statements: list[str] = []
+    kind_constraint = (
+        "ingestion_kind       TEXT CHECK (ingestion_kind IS NULL OR ingestion_kind IN "
+        "('knowledge','book','qa','video','web')),"
+    )
+    family_constraint = (
+        "(source_family = 'documentation' AND ingestion_kind IS NULL)\n"
+        "                OR (source_family = 'ingestion' AND ingestion_kind IS NOT NULL)"
+    )
+    replacements = {
+        "ingestion_kind       TEXT,": 0,
+        "                OR (source_family = 'ingestion')": 0,
+    }
+    for statement in core_catalog_statements():
+        if "ingestion_kind       TEXT," in statement:
+            statement = statement.replace("ingestion_kind       TEXT,", kind_constraint, 1)
+            replacements["ingestion_kind       TEXT,"] += 1
+        if "                OR (source_family = 'ingestion')" in statement:
+            statement = statement.replace(
+                "(source_family = 'documentation' AND ingestion_kind IS NULL)\n"
+                "                OR (source_family = 'ingestion')",
+                family_constraint,
+                1,
+            )
+            replacements["                OR (source_family = 'ingestion')"] += 1
+        statements.append(statement)
+    assert replacements == {
+        "ingestion_kind       TEXT,": 1,
+        "                OR (source_family = 'ingestion')": 1,
+    }
+    return tuple(statements)
+
+
+def _replace_source_catalog_with_historical_constraints(path: Path) -> None:
+    """Install exact pre-cutover source DDL in an otherwise current empty catalog."""
+    with sqlite3.connect(path) as db:
+        db.execute("PRAGMA foreign_keys=OFF")
+        for table in ("cell_source_revision_cells", "cell_source_revisions", "cell_sources"):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+            db.execute(f"DROP TABLE {table}")
+        for statement in _pre_source_domain_core_catalog_statements():
+            db.execute(statement)
 
 
 def _add_retired_tables(path: Path) -> None:
@@ -163,6 +214,7 @@ async def test_dropping_current_traversal_index_restores_previous_catalog(
 ) -> None:
     path = tmp_path / "current.sqlite3"
     store = SqliteBrainStore(db_path=str(path), vector_dim=8)
+    _replace_source_catalog_with_historical_constraints(path)
     await store.upsert_cell(
         tenant_id="tenant-a",
         cell_id="cell-a",
@@ -379,6 +431,7 @@ def test_exact_pre_retirement_catalog_drops_retired_tables_and_preserves_cells(
 ) -> None:
     path = tmp_path / "pre-retirement.sqlite3"
     SqliteBrainStore(db_path=str(path), vector_dim=8)
+    _replace_source_catalog_with_historical_constraints(path)
     _add_retired_tables(path)
     with sqlite3.connect(path) as db:
         assert sqlite_v1_pre_retirement_catalog_is_canonical(db, vector_dim=8)
@@ -388,6 +441,65 @@ def test_exact_pre_retirement_catalog_drops_retired_tables_and_preserves_cells(
     with upgraded.get_sqlite_connection() as db:
         assert sqlite_v1_catalog_is_canonical(db, vector_dim=8)
         _assert_no_retired_tables(db)
+
+
+def test_exact_pre_p202_catalog_upgrades_and_accepts_custom_ingestion_kind(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "pre-p202.sqlite3"
+    SqliteBrainStore(db_path=str(path), vector_dim=8)
+    _replace_source_catalog_with_historical_constraints(path)
+    with sqlite3.connect(path) as db:
+        assert sqlite_v1_pre_p202_catalog_is_canonical(db, vector_dim=8)
+        trace_sql = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='execution_traces'"
+        ).fetchone()[0]
+        assert "contextunity.execution-trace/v1" in trace_sql
+        _assert_no_retired_tables(db)
+
+    SqliteBrainStore(db_path=str(path), vector_dim=8)
+    reopened = SqliteBrainStore(db_path=str(path), vector_dim=8)
+    with reopened.get_sqlite_connection() as db:
+        assert sqlite_v1_catalog_is_canonical(db, vector_dim=8)
+        db.execute(
+            "INSERT INTO cell_sources(source_id,tenant_id,identity_hash,source_family,"
+            "ingestion_kind,source_key,visibility,redaction_status,owner_source_type,state,"
+            "revision_number) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "source-custom-kind",
+                "tenant-custom-kind",
+                "identity-custom-kind",
+                "ingestion",
+                "custom-connector",
+                "connector://external/resource",
+                "tenant",
+                "not_redacted",
+                "custom-connector",
+                "active",
+                0,
+            ),
+        )
+        assert tuple(
+            db.execute(
+                "SELECT ingestion_kind,source_key FROM cell_sources WHERE source_id=?",
+                ("source-custom-kind",),
+            ).fetchone()
+        ) == ("custom-connector", "connector://external/resource")
+
+
+def test_mutated_pre_p202_catalog_refuses_without_writes(tmp_path: Path) -> None:
+    path = tmp_path / "mutated-pre-p202.sqlite3"
+    SqliteBrainStore(db_path=str(path), vector_dim=8)
+    _replace_source_catalog_with_historical_constraints(path)
+    with sqlite3.connect(path) as db:
+        assert sqlite_v1_pre_p202_catalog_is_canonical(db, vector_dim=8)
+        db.execute("CREATE INDEX unexpected_source_key ON cell_sources(source_key)")
+    before = _database_bytes(path)
+
+    with pytest.raises(sqlite3.IntegrityError, match="complete v1 catalog"):
+        SqliteBrainStore(db_path=str(path), vector_dim=8)
+
+    assert _database_bytes(path) == before
 
 
 def test_malformed_retirement_predecessor_fails_without_partial_mutation(tmp_path: Path) -> None:
@@ -408,6 +520,7 @@ def test_malformed_retirement_predecessor_fails_without_partial_mutation(tmp_pat
 async def test_late_retirement_upgrade_failure_rolls_back_table_drops(tmp_path: Path) -> None:
     path = tmp_path / "retirement-rollback.sqlite3"
     store = SqliteBrainStore(db_path=str(path), vector_dim=8)
+    _replace_source_catalog_with_historical_constraints(path)
     await store.upsert_cell(
         tenant_id="tenant-a",
         cell_id="cell-a",

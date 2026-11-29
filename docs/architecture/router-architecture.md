@@ -7,7 +7,33 @@ doc_type: architecture
 
 ContextRouter compiles validated manifests into tenant-scoped LangGraph
 execution and exposes the Router gRPC service on port `50050` by default. Source
-is under `services/router/src/contextunity/router/`.
+is under `services/router/src/contextunity/router/`. Model-pool execution
+strategies and multimodal catalog invariants are canonically defined in
+[ADR-0022](../adr/0022-unified-model-pools-execution-strategies-and-gateway-decomposition.md)
+and [ADR-0023](../adr/0023-unified-model-catalog-multimodal-tiers-and-pool-manifest-integration.md).
+
+> [!IMPORTANT]
+> - INV-ROUTER-SERVICE-ISOLATION: [`DispatcherService`](../../services/router/src/contextunity/router/service/dispatcher_service.py), [`PlatformToolRegistry`](../../services/router/src/contextunity/router/cortex/compiler/platform_registry.py), and [`shield_scan`](../../services/router/src/contextunity/router/modules/tools/security_tools.py) interact with peer services exclusively through `contextunity.core` SDK/gRPC contracts and fail closed when a peer transport is unavailable (enforced by `ARCH-ROUTER-ISOLATION` in `.acdd/lint/rules.yaml`).
+> - INV-ROUTER-CORTEX-NO-PG: Router cortex orchestration (`services/router/src/contextunity/router/cortex/**`) never imports PostgreSQL or SQLAlchemy drivers (`psycopg`, `psycopg_pool`, `asyncpg`, `sqlalchemy`); durable memory and traces are delegated to ContextBrain over gRPC.
+
+## Key symbols and inputs/outputs
+
+```mermaid
+flowchart LR
+  Callers["SDK / CLI / Worker Callers"] --> Interceptor["RouterPermissionInterceptor"]
+  Interceptor --> Dispatcher["DispatcherService"]
+  Dispatcher --> Compiler["cortex/compiler/* + PlatformToolRegistry"]
+  Compiler --> Models["modules/models/* (Gateway / Pools)"]
+  Compiler --> Peers["Brain / Worker / Shield gRPC Clients"]
+  Dispatcher --> Recorder["RunRecorder (Execution Trace)"]
+```
+
+| Symbol | Role | Inputs / Outputs |
+|---|---|---|
+| [`DispatcherService`](../../services/router/src/contextunity/router/service/dispatcher_service.py) | Router gRPC servicer | `ContextUnit` requests -> unary `ContextUnit` responses (`RegisterManifest`, `ExecuteAgent`, `ExecuteTool`, `IntrospectRegistrations`) or streamed `ContextUnit` responses (`StreamAgent`) |
+| [`RouterPermissionInterceptor`](../../services/router/src/contextunity/router/service/interceptors.py) | Router gRPC authz guard | gRPC metadata -> verified caller token context before dispatch (delegates `RegisterManifest` to handler-owned registration authority verification in `service/mixins/registration.py`) |
+| [`PlatformToolRegistry`](../../services/router/src/contextunity/router/cortex/compiler/platform_registry.py) | Built-in platform tool registry | Tool name + manifest bindings -> typed Brain/Worker/Shield/generation callables |
+| [`RunRecorder`](../../services/router/src/contextunity/router/modules/observability/run_recorder_port.py) | Bounded in-memory execution evidence port | Secured graph run events -> bounded in-memory `ControlEvidenceSnapshot` and, on close, one immutable `TerminalTraceSnapshot` (submitted to Brain persistence via the separate finalization path) |
 
 ## Runtime layers
 

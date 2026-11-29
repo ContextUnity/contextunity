@@ -6,7 +6,7 @@ Router-managed graphs and callbacks remotely.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from typing import TYPE_CHECKING, ClassVar
 from uuid import UUID
 
@@ -376,7 +376,9 @@ class RouterClient(_RouterBase):
         graph_name: str,
         payload: ContextUnitPayload | None = None,
         metadata: JsonDict | None = None,
-    ) -> AsyncIterator[tuple[str, StreamPayload, UnitMetrics | None]]:
+        *,
+        run_config: JsonDict | None = None,
+    ) -> AsyncGenerator[tuple[str, StreamPayload, UnitMetrics | None], None]:
         """Stream a LangGraph agent via the Router.
 
         Args:
@@ -406,6 +408,7 @@ class RouterClient(_RouterBase):
             payload={
                 "agent_id": graph_name,
                 "input": input_payload,
+                **({"config": dict(run_config)} if run_config else {}),
             },
             provenance=["sdk:router_client:stream_agent"],
         )
@@ -415,9 +418,10 @@ class RouterClient(_RouterBase):
         t0 = time.monotonic()
 
         with wrap_client_error("Router", "StreamAgent"):
-            stream_call = self._stub.StreamAgent(req, metadata=grpc_metadata, timeout=120)
+            call = self._stub.StreamAgent(req, metadata=grpc_metadata, timeout=120)
+            completed = False
             try:
-                async for response_pb in stream_call:
+                async for response_pb in call:
                     response = ContextUnit.from_protobuf(response_pb)
                     res = response.payload
                     event_type = get_str(res, "event_type", "unknown")
@@ -432,12 +436,16 @@ class RouterClient(_RouterBase):
                         yield ("result", res, metrics)
                     elif is_brain_event(res):
                         yield ("brain_event", res, metrics)
+                    elif event_type in ("text_delta", "tool_start", "tool_end"):
+                        yield (event_type, res, metrics)
                     elif is_terminal_event(res):
                         yield (event_type, res, metrics)
+                completed = True
             finally:
-                cancel_stream = getattr(stream_call, "cancel", None)
-                if callable(cancel_stream):
-                    _ = cancel_stream()
+                if not completed:
+                    cancel_stream = getattr(call, "cancel", None)
+                    if callable(cancel_stream):
+                        _ = cancel_stream()
 
 
 __all__ = ["RouterClient"]

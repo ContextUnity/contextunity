@@ -30,13 +30,13 @@ class TestTemplateLoading:
     """Load template by name from YAML resources."""
 
     def test_load_valid_template_returns_definition(self):
-        """4.1: load_template('retrieval_augmented') returns TemplateDefinition."""
+        """4.1: load_template('gardener') returns TemplateDefinition."""
         from contextunity.router.cortex.compiler.template_loader import (
             load_template,
         )
 
-        result = load_template("retrieval_augmented")
-        assert result.name == "retrieval_augmented"
+        result = load_template("gardener")
+        assert result.name == "gardener"
         assert len(result.nodes) > 0
         assert len(result.edges) > 0
         assert result.defaults is not None
@@ -219,17 +219,17 @@ class TestOverrideMerge:
         """The public compiler path rejects an invalid manifest override enum."""
         from contextunity.router.cortex.compiler.builder import build_from_template
 
-        overrides: TemplateBuildOverrideInputs = {"generate": {"response_format": "yaml"}}
+        overrides: TemplateBuildOverrideInputs = {"classify": {"response_format": "yaml"}}
         with pytest.raises(ConfigurationError, match="response_format"):
-            build_from_template("retrieval_augmented", overrides)
+            build_from_template("gardener", overrides)
 
     def test_build_from_template_rejects_invalid_node_type(self):
         """The public compiler path rejects an invalid node-type override enum."""
         from contextunity.router.cortex.compiler.builder import build_from_template
 
-        overrides: TemplateBuildOverrideInputs = {"generate": {"type": "custom"}}
+        overrides: TemplateBuildOverrideInputs = {"classify": {"type": "custom"}}
         with pytest.raises(ConfigurationError, match="type"):
-            build_from_template("retrieval_augmented", overrides)
+            build_from_template("gardener", overrides)
 
 
 # ── Hardening Audit Tests ────────────────────────────────────────

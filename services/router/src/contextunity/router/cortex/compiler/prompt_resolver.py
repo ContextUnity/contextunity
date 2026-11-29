@@ -184,25 +184,15 @@ def _auto_discover_prompts() -> None:
         from contextunity.router.cortex.compiler.platform_tools.prompts import (
             IDENTITY_PROMPT,
             IDENTITY_RESPONSE,
-            IDENTITY_SUGGESTIONS_PROMPT,
             INTENT_DETECTION_PROMPT,
             NO_RESULTS_PROMPT,
-            NO_RESULTS_RESPONSE,
-            RAG_SYSTEM_PROMPT,
-            SEARCH_SUGGESTIONS_PROMPT,
-            SEARCH_SUGGESTIONS_WITH_CONTEXT_PROMPT,
         )
 
         _BUILTIN_PROMPTS: dict[str, str] = {
-            "rag_intent": INTENT_DETECTION_PROMPT,
-            "rag_generate": RAG_SYSTEM_PROMPT,
-            "rag_no_results": NO_RESULTS_PROMPT,
-            "rag_no_results_response": NO_RESULTS_RESPONSE,
-            "rag_suggest": SEARCH_SUGGESTIONS_PROMPT,
-            "rag_suggest_with_context": SEARCH_SUGGESTIONS_WITH_CONTEXT_PROMPT,
+            "intent": INTENT_DETECTION_PROMPT,
+            "no_results": NO_RESULTS_PROMPT,
             "identity": IDENTITY_PROMPT,
             "identity_response": IDENTITY_RESPONSE,
-            "identity_suggestions": IDENTITY_SUGGESTIONS_PROMPT,
         }
 
         for ref_name, prompt_text in _BUILTIN_PROMPTS.items():
@@ -214,7 +204,7 @@ def _auto_discover_prompts() -> None:
             len(_BUILTIN_PROMPTS),
         )
     except ImportError:
-        logger.debug("prompting module not available — skipping auto-discovery")
+        logger.debug("prompts module not available — skipping auto-discovery")
 
 
 # Run auto-discovery on module load

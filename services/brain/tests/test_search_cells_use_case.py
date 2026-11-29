@@ -12,9 +12,8 @@ from contextunity.core.auth_posture import AuthRuntimePosture
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 from contextunity.core.search_cells import SearchCell, SearchCellsRequest
@@ -340,7 +339,11 @@ async def test_use_case_retains_current_replacement_after_saturated_candidate_wi
     store = SqliteBrainStore(db_path=str(tmp_path / "currentness.sqlite3"), vector_dim=8)
     subject = CellSourceSubject(tenant_id="tenant-a")
     profile = NormalizationProfile(profile_id="knowledge", profile_version="1.0.0")
-    source = KnowledgeSourceRef(source_key="candidate-window-currentness")
+    source = CellSourceRef(
+        source_key="candidate-window-currentness",
+        source_uri="source://candidate-window-currentness",
+        kind="knowledge",
+    )
     created = await store.apply_cell_source_command(
         command=CellSourceCommand(
             operation_id=uuid4(),
@@ -354,7 +357,8 @@ async def test_use_case_retains_current_replacement_after_saturated_candidate_wi
                 CellSourceRecord(
                     record_key=f"stale-{index:03d}",
                     search_text=f"{query_text} stale {index}",
-                    presentation=KnowledgePresentation(filename=query_text),
+                    title=query_text,
+                    payload={"filename": query_text},
                 )
                 for index in range(101)
             ),
@@ -374,7 +378,8 @@ async def test_use_case_retains_current_replacement_after_saturated_candidate_wi
                 CellSourceRecord(
                     record_key="current",
                     search_text=f"{query_text} current",
-                    presentation=KnowledgePresentation(filename="currentness.txt"),
+                    title="currentness.txt",
+                    payload={"filename": "currentness.txt"},
                 ),
             ),
         ),

@@ -9,14 +9,18 @@ Describe the current monorepository in present tense. Verify runtime claims
 against live source and tests. Use this file for documentation editing rules,
 plan taxonomy, and gate order. Use [README.md](README.md) to navigate the documentation.
 
-## Plans and milestones
+## Plans, backlog, and milestones
 
-`docs/roadmap.md` holds one or two paragraphs of platform direction.
-`docs/plans/` holds proposals. A plan is not executable work.
-`docs/milestones/` holds admitted contracts. ACDD reads and validates those files against `.acdd/profile.yaml`.
+`docs/roadmap.md` summarizes the incremental `0.6 → 1.0` platform release direction; run `acdd roadmap` or `acdd roadmap --group-by release` for the live dependency graph.
+`acdd.yaml` registers five ACDD 0.7.1 spec collections:
 
-Give every plan YAML frontmatter with a descriptive slug `id` (no `PLAN-NNN` prefix), `title`, `doc_type: plan`, and `status` (`planned`, `active`, `completed`, or `cancelled`). Plans use the `spec_planning` profile by default via `acdd.yaml` (`specs.plans.profile: spec_planning`). Do not add unknown keys (`area`, `project`, `repository`) or legacy statuses (`queued`, `deferred`, `idea`) to plan or milestone frontmatter — ACDD 0.7.0 rejects unknown schema fields fail-closed; document owning domain (`core`, `router`, `brain`, `shield`, `worker`, `cli`, `commerce`) and readiness notes in the document body instead.
-Place a large group in a domain directory such as `docs/plans/router/`. Readiness stays in `status` and the plan body, not in the directory name.
+- **Milestones (`roadmap: true`)**:
+  - `docs/milestones/` (`P-`, `R-`, `B-`, `S-`, `W-`, `F-`) using `.acdd/workflows/default.yaml`.
+  - Frontmatter carries `id`, `title`, `doc_type: contract`, `status`, `services`, `release` (`"0.6"`..`"1.0"` or `"post-1.0"`), `owners`, `depends_on`, and `invariants` (no `priority` field).
+- **Operational plans (`roadmap: false`)**: `docs/plans/` holds short-lived current operational lists (such as `docs/plans/deferred-backlog.md`). Frontmatter uses a descriptive slug `id`, `title`, `doc_type: plan`, `status` (`planned`, `active`, `completed`, `cancelled`), and `services` (no `priority` or `release`). Directories `archive/` and `backlog/` are ignored by `plans`.
+- **Backlog (`roadmap: false`)**: `docs/plans/backlog/<service>/` holds ideas, deferred work, research spikes, and open questions validated against `.acdd/specs/backlog.yaml` (`doc_type: backlog`, `services`, `kind: idea | deferred | research | question`, optional `priority`, `problem`, `trigger`, `depends_on`, `owners`; no `release`). Run `acdd roadmap --spec backlog` to inspect them.
+
+Do not add unknown frontmatter keys (`area`, `project`, `repository`) or legacy statuses (`queued`, `deferred`, `idea` as `status`) — ACDD 0.7.1 rejects unknown schema fields fail-closed.
 
 `docs/plans/deferred-backlog.md` records out-of-scope defects, technical debt, and findings discovered during task execution or reviews that cannot be fixed under the discovering task's scope.
 - **On discovery**: When an out-of-scope defect is identified, record it in `docs/plans/deferred-backlog.md` with domain, location, failure condition, and discovering task. Do not make unauthorized cross-domain edits.
@@ -39,43 +43,44 @@ Do not step by tens (`010`, `020`).
 | | `P-20x` | SDK bootstrap and the Django client |
 | `R-` | `R-00x` | Project manifest router domains, registration, and toolkit identity |
 | | `R-10x` | Classification contracts and router-owned execution |
-| | `R-20x` | Graph execution and graph-first retrieval |
-| | `R-30x` | RouterArchitect planning |
+| | `R-20x` | Graph execution, channel transports, and coding handles |
+| | `R-30x` | RouterArchitect planning and immune memory recall |
+| | `R-40x` | Token economics and reconciliation |
+| | `R-50x` | ContextProjection, TOON routing, and compression analytics |
 | `B-` | `B-00x` | Scope paths, CellEdges, BrainEngram, Engram View |
-| | `B-10x` | Document lifecycle and ingestion |
-| | `B-20x` | Consolidation cycle |
-| | `B-30x` | Governance, promotion, and memory lint |
-| | `B-40x` | Storage, compression, and seeds |
+| | `B-10x` | Document lifecycle, ingestion, and Headless Lab kernel |
+| | `B-20x` | Governed lifecycle, ProblemThread, Memory Linter, and ContextRank |
+| | `B-30x` | ContextSnapshot backup and restore proof |
+| | `B-40x` | Tenant retirement receipts and Engram path-scope RLS |
+| | `B-50x` | ContextSeed packages, Ecosystem Registry, and storage migration |
 | `S-` | `S-00x` | Vault, signer, and secrets |
-| | `S-10x` | Effect authorization and encrypted offload |
-| | `S-20x` | Audit, AtomicShadowSwap, and evidence query |
-| | `S-30x` | Tenant lifecycle authority |
+| | `S-10x` | Effect authorization, encrypted offload, admin CLI, and OTLP audit |
+| | `S-20x` | Envelope KEK rotation / shadow swap, Constitution, and evidence query |
+| | `S-30x` | Tenant lifecycle and retirement authority |
 | `W-` | `W-00x` | Inherited execution kernel, Huey, and Temporal |
-| | `W-10x` | Runner, Strongman, and Sandman |
-| | `W-20x` | TestMan and Auditor |
-| | `W-30x` | Tenant lifecycle orchestration |
-| `F-` | `F-00x` | Evidence views over Brain, Worker, and Shield |
-| | `F-10x` | Lab mode and Librarian |
-| | `F-20x` | Review queues |
+| | `W-10x` | Cron, Strongman, and Sandman |
+| | `W-20x` | TestMan, Auditor, and autonomous candidate pipeline |
+| | `W-30x` | Tenant lifecycle and retirement orchestration |
+| `F-` | `F-00x` | Legacy cleanup and bounded Brain/UDB/Lineage evidence views |
+| | `F-10x` | ForgeLibrarian continuous documentation sync and drift |
+| | `F-20x` | Security/Worker views, Review Queues, and supervised Lab Mode |
+| | `F-30x` | Centralized project registration and HITL policy sync |
 | `EC-`| `EC-00x`| Catalogue models, domain read models, and the Django package surface |
 | | `EC-10x`| Channel IO and sync |
 | | `EC-20x`| Matcher and federated toolkit registration |
 | | `EC-30x`| PIM workspace |
 | | `EC-40x`| Copilot and content toolkit |
 | | `EC-50x`| Storefront facets and publication |
+| `ER-`| `ER-10x`| RAG extension dynamic API, manifest domains, and UI |
 
 Service CLI and SDK surfaces belong to that service's band. `P-10x` and `P-20x` are the shared platform tools.
 
 Set `status` to `planned` until the first accepted claim. ACDD then advances the milestone into active execution.
 Record `depends_on` as milestone ids or task coordinates. Put the same prerequisite on each blocked task's `depends_on`.
 
-Commerce proposals and admitted milestones live in `extensions/commerce/docs/`.
-Read [the Commerce documentation rules](../extensions/commerce/docs/AGENTS.md) before editing them.
-Traverse proposals and milestones stay in the Traverse repository.
-
 ## Gates
 
-ACDD 0.7.0 defines task and run stages governed by `.acdd/profile.yaml` (inheriting `code`).
+ACDD 0.7.1 defines task and run stages governed by `.acdd/workflows/default.yaml` (and `.acdd/workflows/hotfix.yaml` / `.acdd/workflows/docs_update.yaml`).
 `acdd_claim` / `acdd claim` returns `ClaimResp.contract` and `ClaimResp.guidance` for the claimed gate. Follow that guidance.
 
 | Task Gate | Role | Proof |
@@ -92,7 +97,7 @@ Run stages encompass:
 4. `run_tests` (executes `verify_all`: `python3 scripts/test_gate.py pre-push`; routes to `polish` on failure)
 5. `polish` (role: `builder`, scoped remediation when `run_tests` or `integration_review` fails)
 6. `integration_review` (role: `independent_reviewer`, `proof: review` across integrated tree)
-7. `handoff` (role: `coordinator`, archives spec to `<collection>/archive/` such as `docs/milestones/archive/` or `extensions/commerce/docs/milestones/archive/` with `save.post: commit` and writes `docs/memories/<spec.name>.md`)
+7. `handoff` (role: `coordinator`, archives spec to `docs/milestones/archive/` with `save.post: commit` and writes `docs/memories/<spec.name>.md`)
 
 Review and deliver use a worker id distinct from the accepted builder (`independent_from: [build]`).
 With `save.post: commit`, deliver creates the task commit. Do not create a second commit for the same receipt.
@@ -110,12 +115,12 @@ Every documentation file must begin with YAML frontmatter specifying `title` and
 ```yaml
 ---
 title: "Document Title"
-doc_type: architecture # architecture | adr | api | guide | contract | plan
+doc_type: architecture # ordinary docs: architecture | adr | api | guide; spec collections: contract | plan | backlog
 ---
 ```
 
 - `doc_type` enables precise scoping in `search_docs`.
-- Permitted `doc_type` values: `architecture`, `adr`, `api`, `guide`, `contract`, `plan`. Default is `guide`.
+- Ordinary documentation uses `architecture`, `adr`, `api`, or `guide` (default `guide`). Spec collections registered in `acdd.yaml` use their schema-governed values (`contract` for milestones, `plan` for `docs/plans/`, `backlog` for `docs/plans/backlog/`).
 
 ### 2. Sectioning and Headings
 - ACDD splits markdown files into distinct searchable sections (`doc:<path>:<section_index>`) by headings (`#`, `##`, `###`).
@@ -123,25 +128,24 @@ doc_type: architecture # architecture | adr | api | guide | contract | plan
 - Keep sections focused and bounded to single architectural or operational concerns.
 
 ### 3. Code Symbol Linkage (`references_doc` / `documents`)
-- Reference exact code symbols (functions, classes, methods, modules) in backticks:
-  e.g. `RunRecorder`, `release_tool_receipt_reservation`, `contextunity.router.modules`.
-- Identifiers must follow standard identifier characters (`[a-zA-Z_][a-zA-Z0-9_.:]*`).
-- Inside backticks, name a function or method without call parentheses.
-- ACDD automatically generates bidirectional graph edges:
-  `doc_section -> documents -> code_node` and `code_node -> references_doc -> doc_section`.
-- Linked documentation sections are surfaced automatically when inspecting symbols via `code_map_inspect`.
+- Reference exact indexed code declarations with relative file links so ACDD resolves a unique symbol claim:
+  e.g. `` [`ServiceConfig`](../packages/core/src/contextunity/core/config/models.py) `` or `` [`load_service_config`](../packages/core/src/contextunity/core/config/factory.py) ``.
+- Identifiers must follow standard identifier characters (`[a-zA-Z_][a-zA-Z0-9_.:]*`) without call parentheses.
+- When a file contains multiple declarations sharing the same bare name, link a unique governing method or symbol instead of an ambiguous bare name, and verify via `get_doc(path_or_id=..., include_candidates=true)`.
+- ACDD automatically generates bidirectional graph edges (`doc_section -> documents -> code_node` and `code_node -> references_doc -> doc_section`) surfaced by `code_map_inspect` and `code_map_explain`.
 
-### 4. Architectural Invariants (`is_invariant: true`)
-- Non-negotiable architectural rules, security boundaries, and lifecycle contracts must be declared inside blockquote callouts matching:
-  - An alert tag (`[!IMPORTANT]`, `[!WARNING]`, or `[!NOTE]`)
-  - The exact keyword `Invariant:`
+### 4. Architectural Invariants (`INV-*:`) and Lint Rule Binding
+- Non-negotiable architectural rules, security boundaries, and lifecycle contracts must be declared in their single canonical owner document (`docs/architecture/*.md` or `docs/adr/*.md`) inside a GitHub alert callout (`[!IMPORTANT]`, `[!WARNING]`, or `[!NOTE]`) or invariant list using the exact `INV-*:` syntax (**colon immediately after the ID**, with no parentheses or backticks before `:`):
 
 ```markdown
 > [!IMPORTANT]
-> Invariant: Service handlers must validate token scopes before dispatch.
+> - INV-EXAMPLE-RULE: Concise normative rule naming its governing [`Symbol`](../path/to/file.py).
 ```
 
-- ACDD flags these sections with `is_invariant: true`, prioritizing them at the top of symbol inspections and impact analyses.
+- Every canonical `INV-*:` must either link a verified governing symbol (creating a `governs` edge) or pair with a lint rule carrying `invariant: INV-...` in `.acdd/lint/rules.yaml`. Unlinked invariants fail `docs.orphan_invariant`; duplicate non-contract `INV-*:` definitions fail `docs.duplicate_invariant`.
+- Wrap illustrative `INV-*:` examples inside fenced code blocks so the scanner ignores them.
+- Component `README.md` files (`packages/*/README.md`, `services/*/README.md`) carry `doc_type: guide` frontmatter, verified symbol entrypoint tables, and links to their canonical `docs/architecture/*.md` page without duplicating `INV-*:` definitions.
+- All static architectural boundaries and `doc_integrity` checks live centrally in `.acdd/lint/zones.yaml` and `.acdd/lint/rules.yaml`; verify with `acdd lint --categories arch,docs` and `acdd docs check`.
 
 ### 5. Links and References
 - Check commands, paths, defaults, and public claims against live source and tests.

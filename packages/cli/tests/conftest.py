@@ -18,7 +18,20 @@ def isolate_cli_config(
 
     config_dir = tmp_path_factory.mktemp("cli-config")
     monkeypatch.setenv("CU_CONFIG_DIR", str(config_dir))
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("TERM", "dumb")
+    monkeypatch.setenv("COLUMNS", "240")
+    monkeypatch.setenv("_TYPER_FORCE_DISABLE_TERMINAL", "1")
+    monkeypatch.setenv("TERMINAL_WIDTH", "240")
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.delenv("PY_COLORS", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.delenv("CONTEXTUNITY_CONFIG_DIR", raising=False)
+    import typer.rich_utils as rich_utils
+
+    monkeypatch.setattr(rich_utils, "FORCE_TERMINAL", False)
+    monkeypatch.setattr(rich_utils, "COLOR_SYSTEM", None)
+    monkeypatch.setattr(rich_utils, "MAX_WIDTH", 240)
     monkeypatch.delenv("CU_CONTEXTUNITY_CONFIG_FILE", raising=False)
     monkeypatch.delenv("CU_BRAIN_GRPC_URL", raising=False)
     reset_cli_config()

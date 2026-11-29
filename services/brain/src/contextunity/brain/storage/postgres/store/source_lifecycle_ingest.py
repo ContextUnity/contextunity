@@ -12,6 +12,7 @@ from contextunity.core.cell_source import (
 )
 from psycopg.errors import UniqueViolation
 
+from contextunity.brain.core.config.main import get_core_config
 from contextunity.brain.core.exceptions import (
     BrainValidationError,
     SourceLifecycleStateError,
@@ -34,6 +35,7 @@ from contextunity.brain.source_lifecycle._graph_snapshot import (
     accepted_revision_snapshot,
 )
 
+from ...embedding_jobs import embedding_idempotency_key
 from .helpers import fetch_all
 from .source_lifecycle_common import lock_source_lifecycle, manifest_hash
 from .source_lifecycle_ingest_cells import write_revision_cells
@@ -205,6 +207,37 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                 stable_key=stable_key,
             )
 
+            embedding_jobs_queued = 0
+            config = get_core_config()
+            if config.embedding_enrichment.enabled:
+                profile = config.embeddings.space_id
+                for _ordinal, _record_key, cell_id, digest, *_rest in cell_rows:
+                    job_id = str(uuid.uuid4())
+                    key = embedding_idempotency_key(
+                        tenant_id=tenant_id,
+                        cell_id=cell_id,
+                        content_hash=digest,
+                        profile=profile,
+                    )
+                    await conn.execute(
+                        """
+                        INSERT INTO cell_embedding_jobs (
+                            job_id, tenant_id, cell_id, content_hash, profile, status, attempt, idempotency_key
+                        ) VALUES (
+                            %(job_id)s, %(tenant_id)s, %(cell_id)s, %(content_hash)s, %(profile)s, 'pending', 0, %(idempotency_key)s
+                        )
+                        """,
+                        {
+                            "job_id": job_id,
+                            "tenant_id": tenant_id,
+                            "cell_id": cell_id,
+                            "content_hash": digest,
+                            "profile": profile,
+                            "idempotency_key": key,
+                        },
+                    )
+                    embedding_jobs_queued += 1
+
             try:
                 async with conn.transaction():
                     await conn.execute(
@@ -225,7 +258,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                     %(redaction_status)s,
                     %(adapter_name)s, %(adapter_version)s, %(adapter_digest)s,
                     %(manifest_hash)s, %(outcome)s, 'active',
-                    %(previous_revision_id)s, %(record_count)s, 0
+                    %(previous_revision_id)s, %(record_count)s, %(embedding_jobs_queued)s
                 )
                         """,
                         {
@@ -255,6 +288,7 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                             "outcome": outcome,
                             "previous_revision_id": previous_revision_id,
                             "record_count": len(cell_rows),
+                            "embedding_jobs_queued": embedding_jobs_queued,
                         },
                     )
             except UniqueViolation as error:
@@ -346,5 +380,5 @@ class SourceLifecycleIngestMixin(SourceLifecycleOperationBase):
                 else None,
                 state="active",
                 record_count=len(cell_rows),
-                embedding_jobs_queued=0,
+                embedding_jobs_queued=embedding_jobs_queued,
             )

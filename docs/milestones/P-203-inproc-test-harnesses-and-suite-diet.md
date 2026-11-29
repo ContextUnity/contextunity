@@ -3,9 +3,15 @@ id: P-203
 title: Declarative in-process test harnesses and test-suite diet
 doc_type: contract
 status: planned
+services:
+  - core
+  - router
+  - brain
+release: "0.6"
 owners:
-  - tests/integration_inproc/
-  - docs/architecture/test-harness.md
+  - tests/integration_inproc/router/harness.py
+  - tests/integration_inproc/brain/harness.py
+  - docs/architecture/testing-standards.md
   - TESTS.md
 invariants:
   - "INV-TEST-INPROC-HARNESS: In-process tests across Router and Brain utilize cohesive domain harnesses (RouterHarness, BrainHarness) encapsulating ephemeral gRPC servers, channels, and token minting, reducing procedural test boilerplate by > 70%."
@@ -34,7 +40,7 @@ While ContextUnity correctly recognized the value of in-process testing (`tests/
 
 ### Target Architecture
 
-This milestone implements the **Production Seam Test** pattern governed by [`docs/architecture/test-harness.md`](../architecture/test-harness.md):
+This milestone implements the **Production Seam Test** pattern governed by [`docs/architecture/testing-standards.md`](../architecture/testing-standards.md):
 - **`RouterHarness`**: Owns `DispatcherService`, in-memory Redis, ephemeral gRPC port allocation, registration bundle builder, and preset client authentication (`harness.client(role="executor")`).
 - **`BrainHarness`**: Owns `BrainService`, in-memory SQLite store, blackboard read/write wrappers, and tenant-isolated authentication tokens.
 - **Decomposition**: Reduces all test files in `tests/integration_inproc/` to < 350 lines, and individual `def test_*` functions to < 40 lines.
@@ -148,17 +154,17 @@ depends_on:
   - engram-and-retrieval-test-decomposition
 scope:
   - tests/contracts/test_architecture_testing_boundaries.py
-  - docs/architecture/test-harness.md
+  - docs/architecture/testing-standards.md
   - TESTS.md
 status: planned
 subtasks:
   - subtask_ref: architecture-boundary-guard
     title: "Author static AST scanner in tests/contracts/ asserting that test files in tests/integration_inproc/ do not instantiate raw grpc.aio.server or call grpc.aio.insecure_channel directly"
   - subtask_ref: docs-reconciliation
-    title: "Update docs/architecture/test-harness.md and TESTS.md catalog with production coordinates of RouterHarness and BrainHarness"
+    title: "Update docs/architecture/testing-standards.md and TESTS.md catalog with production coordinates of RouterHarness and BrainHarness"
 ```
 
 #### Acceptance
 
 1. `test_architecture_testing_boundaries.py` fails closed if any test in `tests/integration_inproc/` bypasses domain harnesses to spawn raw gRPC servers or channels.
-2. Documentation in `TESTS.md` and `docs/architecture/test-harness.md` accurately reflects all available domain harnesses and authoring standards.
+2. Documentation in `TESTS.md` and `docs/architecture/testing-standards.md` accurately reflects all available domain harnesses and authoring standards.

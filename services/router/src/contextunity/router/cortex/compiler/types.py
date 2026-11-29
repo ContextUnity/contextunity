@@ -233,8 +233,8 @@ def coerce_compiler_node_spec(raw: JsonDict) -> CompilerNodeSpec:
 
     if (variants := _coerce_str_map(raw.get("prompt_variants_versions"))) is not None:
         spec["prompt_variants_versions"] = variants
-    if raw.get("pii_masking") is True:
-        spec["pii_masking"] = True
+    if isinstance(pii_masking := raw.get("pii_masking"), bool):
+        spec["pii_masking"] = pii_masking
     if is_json_dict(config := raw.get("config")):
         spec["config"] = dict(config)
     if (meta := _coerce_node_meta(raw.get("meta"))) is not None:

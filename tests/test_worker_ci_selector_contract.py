@@ -38,8 +38,10 @@ def test_root_integration_ci_excludes_worker_live_runtime_lane() -> None:
     ]
 
     assert pytest_runs == [
-        "uv run pytest tests/integration tests/connectors tests/contracts tests/integration_inproc "
-        "tests/tooling tests/test_*.py --ignore=tests/integration/worker/test_live_runtime_execution.py "
-        "-v --tb=short"
+        "uv run --all-packages pytest tests/integration tests/contracts tests/integration_inproc "
+        "tests/tooling tests/test_*.py "
+        "--ignore=tests/integration/worker/test_live_runtime_execution.py "
+        "-m 'not integration_live' -v --tb=short --strict-markers"
     ]
     assert f"--ignore={_WORKER_LIVE_RUNTIME_TEST}" in pytest_runs[0]
+    assert "tests/connectors" not in pytest_runs[0]

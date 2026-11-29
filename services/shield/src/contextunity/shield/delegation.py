@@ -298,7 +298,7 @@ class DelegationChain:
         if self._signer is None:
             raise ConfigurationError("Cannot mint root: no signer configured")
 
-        tid = token_id or secrets.token_urlsafe(16)
+        tid = token_id or f"tok-{secrets.token_urlsafe(16)}"
         rev_id = revocation_id or f"rev-{secrets.token_urlsafe(12)}"
         exp = time.time() + ttl
 

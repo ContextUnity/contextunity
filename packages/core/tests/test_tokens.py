@@ -258,6 +258,8 @@ class TestMintRootDefaults:
         assert token.agent_id is None
         assert token.allowed_tenants == ()
         assert token.token_id
+        assert token.token_id.startswith("tok-")
+        assert token.token_id[0].isalnum()
         assert token.provenance == ("*system",)
         assert token.exp_unix is not None
         assert token.exp_unix > _NOW - 10_000

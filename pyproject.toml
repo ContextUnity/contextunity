@@ -1,7 +1,7 @@
 [project]
 name = "contextunity"
-version = "0.5.0"
-description = "ContextUnity — Modular AI service mesh for intelligent applications. Orchestration, memory, commerce, privacy, and observability as composable packages."
+version = "0.6.0"
+description = "ContextUnity — Modular AI service mesh for intelligent applications. Orchestration, memory, privacy, durable execution, and observability as composable packages."
 readme = "README.md"
 requires-python = "==3.13.*"
 dependencies = []
@@ -12,10 +12,6 @@ members = [
   "packages/core",
   "packages/cli",
   "packages/django",
-  # extensions (optional domain modules)
-  "extensions/commerce",
-  "extensions/rag",
-  "extensions/spatial",
   # services (autonomous processes)
   "services/brain",
   "services/router",
@@ -25,7 +21,6 @@ members = [
 ]
 
 [tool.uv.sources]
-grid-view-spec = { path = "../../../projects/grid-view-spec", editable = true }
 contextunity-cli = { workspace = true }
 contextunity-core = { workspace = true }
 contextunity-django = { workspace = true }
@@ -34,9 +29,6 @@ contextunity-router = { workspace = true }
 contextunity-worker = { workspace = true }
 contextunity-shield = { workspace = true }
 contextunity-forge = { workspace = true }
-contextunity-ext-commerce = { workspace = true }
-contextunity-rag = { workspace = true }
-contextunity-spatial = { workspace = true }
 contextunity = { workspace = true }
 
 [dependency-groups]
@@ -53,9 +45,6 @@ dev = [
   "contextunity-worker",
   "contextunity-shield",
   "contextunity-forge",
-  "contextunity-ext-commerce",
-  "contextunity-rag",
-  "contextunity-spatial",
   "pytest>=8.0",
   "pytest-asyncio>=0.23",
   "pytest-gremlins>=1.8.0",
@@ -103,6 +92,3 @@ exclude = [
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
 ignore = ["E501"]             # Line length enforced by formatter
-
-[tool.ruff.lint.per-file-ignores]
-"extensions/commerce/src/contextunity/commerce/catalogue/models.py" = ["E402"]

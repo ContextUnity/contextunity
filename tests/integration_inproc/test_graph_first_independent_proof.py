@@ -88,9 +88,8 @@ async def test_compiled_graph_first_resolver_is_batched_authorized_and_run_isola
     from contextunity.core.cell_source import (
         CellSourceCommand,
         CellSourceRecord,
+        CellSourceRef,
         CellSourceSubject,
-        DocumentationPresentation,
-        DocumentSourceRef,
         NormalizationProfile,
     )
     from contextunity.core.config import SharedSecurityConfig
@@ -197,13 +196,18 @@ async def test_compiled_graph_first_resolver_is_batched_authorized_and_run_isola
     ) -> tuple[str, ...]:
         async with BrainClient(host=host, token=writer, tenant_id=tenant_id) as client:
             for index in range(len(values)):
+                doc_path = f"docs/w4a-{tenant_id}-{index}.md"
                 result = await client.ingest_document(
                     command=CellSourceCommand(
                         operation_id=uuid4(),
                         subject=CellSourceSubject(tenant_id=tenant_id, user_id=user_id),
                         expected_revision_id=None,
                         reactivate_deleted=False,
-                        source=DocumentSourceRef(source_path=f"docs/w4a-{tenant_id}-{index}.md"),
+                        source=CellSourceRef(
+                            kind="documentation",
+                            source_uri=f"file://{doc_path}",
+                            source_key=doc_path,
+                        ),
                         scope_path="docs.allowed",
                         visibility="tenant",
                         normalization_profile=NormalizationProfile(
@@ -213,11 +217,12 @@ async def test_compiled_graph_first_resolver_is_batched_authorized_and_run_isola
                             CellSourceRecord(
                                 record_key=f"w4a-{tenant_id}-{index}",
                                 search_text="w4a resolver anchor",
-                                presentation=DocumentationPresentation(
-                                    source_path=f"docs/w4a-{tenant_id}-{index}.md",
-                                    symbol=f"w4a-{tenant_id}-{index}",
-                                    doc_type="markdown",
-                                ),
+                                title=doc_path,
+                                payload={
+                                    "source_path": doc_path,
+                                    "symbol": f"w4a-{tenant_id}-{index}",
+                                    "doc_type": "markdown",
+                                },
                             ),
                         ),
                     )

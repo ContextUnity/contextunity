@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 from contextunity.core.narrowing import as_int, as_str
+from contextunity.core.pricing import calculate_model_cost
 from contextunity.core.types import JsonDict
-
-try:
-    from contextunity.router.modules.models.pricing import calculate_model_cost
-except ImportError:
-    calculate_model_cost = None  # type: ignore[assignment]
 
 __all__ = ["estimate_cost", "estimate_trace_cost"]
 
@@ -16,8 +12,6 @@ __all__ = ["estimate_cost", "estimate_trace_cost"]
 def estimate_cost(model_key: str, input_tokens: int, output_tokens: int) -> float:
     """Estimate USD cost for a trace based on model and token counts."""
     if not model_key or (input_tokens == 0 and output_tokens == 0):
-        return 0.0
-    if calculate_model_cost is None:
         return 0.0
     estimate = calculate_model_cost(
         model_key,

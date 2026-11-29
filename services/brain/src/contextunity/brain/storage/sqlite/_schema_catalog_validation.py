@@ -43,6 +43,18 @@ _PRE_TRACE_NO_RETIREMENT_CATALOG_SHA256 = (
     "a1b85cd3425243255e9334b7c6570f84e92b0b4a23d5928f7b16156495789907"
 )
 _PRE_RETIREMENT_CATALOG_SHA256 = "94888ef6fb407c226e9da8bdbfc0fbe5f9aad0b5b5f037ae9a3bcadc91460221"
+_PRE_TRACE_SOURCE_UPGRADED_CATALOG_SHA256 = (
+    "d459e3bccafd7d67f8192899c3a3336a37e359671d905f5bba7501682761d36e"
+)
+_PRE_TRACE_NO_RETIREMENT_SOURCE_UPGRADED_CATALOG_SHA256 = (
+    "f376f7da4e2a4ef901d172c7d7c173c77edaf7621e7ad4d319f83c92ba03241e"
+)
+_PRE_RETIREMENT_SOURCE_UPGRADED_CATALOG_SHA256 = (
+    "3462c162aa3781d0eb5f3bd6c98c90a54f6f2ba0df11b370115c70834c795550"
+)
+_PRE_P202_CURRENT_CATALOG_SHA256 = (
+    "26304eb390fb49dc355ab07747d804849815da12383259ecd7d37b9905ec7d79"
+)
 
 
 def sqlite_v1_catalog_is_canonical(
@@ -70,15 +82,28 @@ def sqlite_v1_pre_consolidation_catalog_is_canonical(
     )
 
 
+def sqlite_v1_pre_p202_catalog_is_canonical(
+    db: sqlite3.Connection,
+    *,
+    vector_dim: int | None = None,
+) -> bool:
+    """Return whether a database has the exact v1 catalog before the source-kind cutover."""
+    return _catalog_sha256(db) == _PRE_P202_CURRENT_CATALOG_SHA256 and _vector_catalog_is_canonical(
+        db, vector_dim=vector_dim
+    )
+
+
 def sqlite_v1_pre_trace_catalog_is_canonical(
     db: sqlite3.Connection,
     *,
     vector_dim: int | None = None,
 ) -> bool:
     """Return whether a database is the exact predecessor before trace v1."""
-    return _catalog_sha256(db) == _PRE_TRACE_CATALOG_SHA256 and _vector_catalog_is_canonical(
-        db, vector_dim=vector_dim
-    )
+    return _catalog_sha256(db) in {
+        _PRE_TRACE_CATALOG_SHA256,
+        _PRE_TRACE_SOURCE_UPGRADED_CATALOG_SHA256,
+        _PRE_TRACE_NO_RETIREMENT_SOURCE_UPGRADED_CATALOG_SHA256,
+    } and _vector_catalog_is_canonical(db, vector_dim=vector_dim)
 
 
 def sqlite_v1_pre_retirement_catalog_is_canonical(
@@ -87,9 +112,10 @@ def sqlite_v1_pre_retirement_catalog_is_canonical(
     vector_dim: int | None = None,
 ) -> bool:
     """Return whether a database is the exact released catalog before CU-384 retirement."""
-    return _catalog_sha256(db) == _PRE_RETIREMENT_CATALOG_SHA256 and _vector_catalog_is_canonical(
-        db, vector_dim=vector_dim
-    )
+    return _catalog_sha256(db) in {
+        _PRE_RETIREMENT_CATALOG_SHA256,
+        _PRE_RETIREMENT_SOURCE_UPGRADED_CATALOG_SHA256,
+    } and _vector_catalog_is_canonical(db, vector_dim=vector_dim)
 
 
 def sqlite_v1_pre_trace_without_retirement_catalog_is_canonical(
@@ -98,11 +124,10 @@ def sqlite_v1_pre_trace_without_retirement_catalog_is_canonical(
     vector_dim: int | None = None,
 ) -> bool:
     """Return whether the exact source-upgrade predecessor has historic traces and no CU-384 tables."""
-    return _catalog_sha256(
-        db
-    ) == _PRE_TRACE_NO_RETIREMENT_CATALOG_SHA256 and _vector_catalog_is_canonical(
-        db, vector_dim=vector_dim
-    )
+    return _catalog_sha256(db) in {
+        _PRE_TRACE_NO_RETIREMENT_CATALOG_SHA256,
+        _PRE_TRACE_NO_RETIREMENT_SOURCE_UPGRADED_CATALOG_SHA256,
+    } and _vector_catalog_is_canonical(db, vector_dim=vector_dim)
 
 
 def _catalog_sha256(db: sqlite3.Connection) -> str:
@@ -245,6 +270,7 @@ def _normalize_sql(definition: str) -> str:
 
 __all__ = (
     "sqlite_v1_catalog_is_canonical",
+    "sqlite_v1_pre_p202_catalog_is_canonical",
     "sqlite_v1_pre_consolidation_catalog_is_canonical",
     "sqlite_v1_pre_retirement_catalog_is_canonical",
     "sqlite_v1_pre_trace_catalog_is_canonical",

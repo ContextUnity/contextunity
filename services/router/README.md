@@ -1,22 +1,37 @@
+---
+title: "ContextRouter"
+doc_type: guide
+---
+
 # ContextRouter
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](../../LICENSE)
 [![LangGraph](https://img.shields.io/badge/orchestration-LangGraph-orange.svg)](https://github.com/langchain-ai/langgraph)
 
-ContextRouter is the **AI Gateway and Agent Orchestration** layer of the [ContextUnity](https://github.com/ContextUnity) ecosystem. Built on LangGraph, it routes LLM requests across 13 providers with automatic fallback, orchestrates multi-step agent workflows, and delegates memory to Brain.
+ContextRouter is the **AI Gateway and Agent Orchestration** layer of the [ContextUnity](https://github.com/ContextUnity) ecosystem. Built on LangGraph, it compiles validated manifests into tenant-scoped agent workflows, routes model requests across configured providers/pools, and delegates durable memory and traces to Brain.
+
+> **Canonical architecture & invariants:** [ContextRouter architecture](../../docs/architecture/router-architecture.md), [ADR-0022](../../docs/adr/0022-unified-model-pools-execution-strategies-and-gateway-decomposition.md), [ADR-0023](../../docs/adr/0023-unified-model-catalog-multimodal-tiers-and-pool-manifest-integration.md).
+
+## Key Entrypoints
+
+| Symbol | Role |
+|---|---|
+| [`DispatcherService`](src/contextunity/router/service/dispatcher_service.py) | Router gRPC servicer (`RegisterManifest`, `ExecuteAgent`, `StreamAgent`, `ExecuteTool`, `IntrospectRegistrations`) |
+| [`RouterPermissionInterceptor`](src/contextunity/router/service/interceptors.py) | Router gRPC authz interceptor (`RegisterManifest` verifies registration authority in handler) |
+| [`PlatformToolRegistry`](src/contextunity/router/cortex/compiler/platform_registry.py) | Built-in platform tool registry for Brain/Worker/Shield/generation adapters |
+| [`RunRecorder`](src/contextunity/router/modules/observability/run_recorder_port.py) | Bounded execution trace evidence port |
 
 ---
 
 ## What is it for?
 
 - **Agent Orchestration** — LangGraph state machines for complex reasoning workflows
-- **LLM Provider Routing** — OpenAI, Anthropic, Vertex AI, Groq, Perplexity, local models with automatic fallback
+- **LLM Provider Routing** — OpenAI, Anthropic, Vertex AI, Groq, Perplexity, local models with model pools and automatic fallback
 - **Graph Compiler** — Declarative YAML templates compiled into executable LangGraph pipelines
-- **RAG Pipeline** — Retrieval-Augmented Generation with Brain as backend
 - **SQL Analytics** — Natural language to SQL with auto-verification
 - **Tool Integration** — Federated tool execution via bidirectional gRPC streams
-- **Protocol Adapters** — Telegram, AG-UI, A2A event formats
+- **Streaming & Events** — Structured `StreamAgent` progress, `text_delta`, `tool_start`, `tool_end`, `brain_event`, and `result` events
 
 ---
 
@@ -39,23 +54,21 @@ uv run --package contextunity-router pytest
 
 ```
 src/contextunity/router/
-├── modules/                      # Capability modules (models, tools, RAG)
+├── modules/                      # Capability modules (models, connectors, observability, transformers)
 ├── cortex/                       # AI orchestration (LangGraph agents)
 │   ├── graphs/                   # Graph definitions
-│   │   ├── dispatcher.py         # Central graph router
-│   │   ├── compiler/             # ⭐ Graph compiler engine
-│   │   │   ├── builder.py        # build_from_template(), build_local_graph()
-│   │   │   ├── template_loader.py # YAML → Pydantic validation
-│   │   │   ├── topology.py       # Edge auto-completion, tool ref parsing
-│   │   │   ├── node_factory.py   # Node compilation (type → executor)
-│   │   │   ├── platform_registry.py # PlatformToolRegistry
-│   │   │   └── platform_tools/   # 22 modules, 29 registered bindings
-│   │   └── rag_retrieval/        # RAG node implementations
-│   └── templates/                # ⭐ YAML graph templates (4 built-in)
-│       ├── retrieval_augmented.yaml  # Unified RAG + SQL
-│       ├── gardener.yaml             # Product normalisation
-│       ├── enricher.yaml             # Product enrichment (also used by writer)
-│       └── news_pipeline.yaml        # News processing
+│   │   └── dispatcher.py         # Central graph router
+│   ├── compiler/                 # ⭐ Graph compiler engine
+│   │   ├── builder.py            # build_from_template(), build_local_graph()
+│   │   ├── template_loader.py    # YAML → Pydantic validation
+│   │   ├── topology.py           # Edge auto-completion, tool ref parsing
+│   │   ├── node_factory.py       # Node compilation (type → executor)
+│   │   ├── platform_registry.py  # PlatformToolRegistry
+│   │   ├── platform_tools/       # Built-in router/brain/shield/worker tools
+│   │   └── templates/            # ⭐ YAML graph templates (3 built-in)
+│   │       ├── gardener.yaml     # Product normalisation
+│   │       ├── enricher.yaml     # Product enrichment (also used by writer)
+│   │       └── news_pipeline.yaml # News processing
 ├── service/                      # gRPC service (mixin-based dispatcher)
 ├── core/                         # Config, plugin system, registry
 │   └── plugins.py                # PluginManifest + PluginContext (capability-mediated)
@@ -178,7 +191,7 @@ def on_load(ctx):
 | `transformers` | `ctx.register_transformer()` | Processing stages |
 | `graphs` | `ctx.register_graph()` | Project graph state machines |
 
-Plugins are scanned from directories listed in `settings.toml` under `[plugins].paths`. See the [Plugin System docs](../../website/src/content/docs/router/yaml-plugins.md) for the full API reference.
+Plugins are scanned from directories listed in `settings.toml` under `[plugins].paths`. See [Router Architecture](../../docs/architecture/router-architecture.md) for the plugin and manifest boundaries.
 
 ### Model Resolution
 
@@ -263,11 +276,10 @@ ContextRouter enforces multi-layer security:
 
 ## Further Reading
 
-- **Full Documentation**: [ContextRouter on Astro Site](../../website/src/content/docs/router/)
-- **Graph Compiler Deep Dive**: [Graph Compiler & Templates](../../website/src/content/docs/router/graph-compiler.md)
-- **Plugin System**: [Plugin System & PluginContext API](../../website/src/content/docs/router/yaml-plugins.md)
+- **Full Documentation**: [ContextRouter Docs](../../docs/architecture/router-architecture.md)
+- **Manifest Specification**: [Manifest Specification](../../docs/architecture/manifest-specification.md)
 - **Agent Boundaries & Golden Paths**: [AGENTS.md](AGENTS.md)
 
 ## License
 
-This project is licensed under the terms specified in [LICENSE.md](LICENSE.md).
+This project is licensed under the Apache License 2.0 — see [LICENSE](../../LICENSE).

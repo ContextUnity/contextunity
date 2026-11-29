@@ -221,7 +221,7 @@ class TokenBuilder:
             ContextToken: A newly minted cryptographic token holding the defined capabilities.
         """
         _ = user_ctx  # reserved for future datalog facts
-        token_id = secrets.token_urlsafe(32)  # 256 bits
+        token_id = f"tok-{secrets.token_urlsafe(32)}"  # 256 bits
         revocation_id = f"rev-{secrets.token_urlsafe(16)}"
         now = time.time()
         exp_unix = now + ttl_s

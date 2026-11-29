@@ -1,0 +1,843 @@
+rules:
+  # ---------------------------------------------------------------------------
+  # 1. Cross-component dependency boundaries & cycle prevention
+  # ---------------------------------------------------------------------------
+  - id: ARCH-CORE-LEAF
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [core]
+    to:
+      zones: [cli, django, brain, router, shield, worker, forge]
+    message: "packages/core must remain a pure shared kernel with zero upward dependencies on services or CLI/Django packages"
+
+  - id: ARCH-DJANGO-ISOLATION
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [django]
+    to:
+      zones: [brain, router, shield, worker, forge, cli]
+    message: "packages/django must consume shared contextunity.core contracts only, never peer services or CLI"
+
+  - id: ARCH-BRAIN-ISOLATION
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [brain]
+    to:
+      zones: [router, shield, worker, forge, cli, django]
+    message: "services/brain must communicate with peer services only via contextunity.core contracts, never direct imports"
+
+  - id: ARCH-ROUTER-ISOLATION
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [router]
+    to:
+      zones: [brain, shield, worker, forge, cli, django]
+    message: "services/router must communicate with peer services only via contextunity.core SDK/gRPC contracts"
+
+  - id: ARCH-SHIELD-ISOLATION
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [shield]
+    to:
+      zones: [brain, router, worker, forge, cli, django]
+    message: "services/shield must remain isolated from peer service implementations"
+
+  - id: ARCH-WORKER-ISOLATION
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [worker]
+    to:
+      zones: [brain, router, shield, forge, cli, django]
+    message: "services/worker must communicate with peer services only via contextunity.core contracts"
+
+  - id: ARCH-FORGE-ISOLATION
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [forge]
+    to:
+      zones: [brain, router, shield, worker, cli, django]
+    message: "services/forge must communicate with peer services only via contextunity.core SDK/gRPC contracts"
+
+  - id: ARCH-NO-CROSS-COMPONENT-CYCLES
+    severity: error
+    kind: forbid_cycles
+    zones: [core, cli, django, brain, router, shield, worker, forge]
+    depth: 1
+    message: "Cross-component dependency cycles between packages and services are forbidden"
+
+  # ---------------------------------------------------------------------------
+  # 2. Internal layer isolation (Core leaf types, ServiceHealth, Brain storage, Router)
+  # ---------------------------------------------------------------------------
+  - id: INV-CORE-LEAF-TYPES-PURE
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [core_leaf_types]
+    to:
+      paths:
+        - "packages/core/src/contextunity/core/sdk/**"
+        - "packages/core/src/contextunity/core/config/**"
+        - "packages/core/src/contextunity/core/security/**"
+      external_symbols: ["django", "sqlalchemy", "sqlite3", "psycopg"]
+    message: "Core leaf type/narrowing/parsing modules must stay free of SDK, config, security, and storage layers"
+
+  - id: INV-CORE-PARSING-OWNS-YAML
+    severity: error
+    kind: single_owner
+    from:
+      zones: [core_leaf_types]
+    to:
+      external_symbols: ["yaml"]
+    owner_paths:
+      - "packages/core/src/contextunity/core/parsing.py"
+    message: "Only contextunity.core.parsing may load raw YAML in core leaf modules"
+
+  - id: INV-CORE-SERVICE-HEALTH-BOUNDARIES
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [core_service_health]
+    to:
+      paths:
+        - "**/*fault_spool*"
+        - "services/**/workspace/**"
+        - "services/**/jobs/**"
+      external_symbols:
+        - "sqlalchemy"
+        - "sqlite3"
+        - "sqlite"
+        - "django"
+        - "opentelemetry"
+        - "typing.Any"
+        - "typing.cast"
+    message: "Core service_health must remain free of storage, telemetry, web frameworks, fault_spool, workspace, jobs, Any, and typing.cast"
+
+  - id: INV-CORE-SERVICE-HEALTH-NO-CAST-AST
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core_service_health]
+      languages: ["python"]
+    ast_pattern: "cast($$$ARGS)"
+    message: "Core service_health forbids runtime cast(...) escape hatches"
+
+  - id: INV-CORE-SERVICE-HEALTH-CLOSED-CONSUMERS
+    severity: error
+    kind: forbid_dependency
+    from:
+      paths:
+        - "packages/cli/src/contextunity/cli/tui/**"
+        - "services/forge/src/contextunity/forge/workspace/**"
+      exclude_paths:
+        - "packages/cli/src/contextunity/cli/tui/app.py"
+    to:
+      zones: [core_service_health]
+    message: "TUI and Forge workspace internals must not import contextunity.core.service_health outside tui/app.py"
+
+  - id: INV-BRAIN-STORAGE-LAYER-DIRECTION
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [brain_storage]
+    to:
+      paths: ["services/brain/src/contextunity/brain/service/**"]
+    message: "Brain storage modules must never depend upward on Brain gRPC service handlers or server modules"
+
+  - id: ARCH-NON-BRAIN-NO-POSTGRES-OR-ORM
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [core, cli, django, router, shield, worker, forge]
+    to:
+      external_symbols: ["psycopg", "psycopg_pool", "asyncpg", "sqlalchemy"]
+    message: "PostgreSQL drivers and SQLAlchemy belong strictly to Brain storage, never peer services or Core/CLI/Django"
+
+  - id: ARCH-FORGE-NO-BRAIN-DB-OR-TOKEN-MINT
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [forge]
+    to:
+      external_symbols: ["django", "brain_db"]
+      symbols: ["mint_service_token", "get_brain_service_token"]
+    message: "Forge must stay off Django, raw brain_db, and service token-minting helpers"
+
+  - id: ARCH-FORGE-NO-TENANT-SET-CONFIG
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [forge]
+      languages: ["python"]
+    ast_pattern: '$FN("app.current_tenant", $$$ARGS)'
+    message: "Forge must never call PostgreSQL set_config/aliases with double-quoted app.current_tenant"
+
+  - id: ARCH-FORGE-NO-TENANT-SET-CONFIG-SINGLE
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [forge]
+      languages: ["python"]
+    ast_pattern: "$FN('app.current_tenant', $$$ARGS)"
+    message: "Forge must never call PostgreSQL set_config/aliases with single-quoted app.current_tenant"
+
+  - id: ARCH-FORGE-NO-TENANT-SET-CONFIG-ATTR
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [forge]
+      languages: ["python"]
+    ast_pattern: '$OBJ.$FN("app.current_tenant", $$$ARGS)'
+    message: "Forge must never call PostgreSQL set_config methods with double-quoted app.current_tenant"
+
+  - id: ARCH-FORGE-NO-TENANT-SET-CONFIG-ATTR-SINGLE
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [forge]
+      languages: ["python"]
+    ast_pattern: "$OBJ.$FN('app.current_tenant', $$$ARGS)"
+    message: "Forge must never call PostgreSQL set_config methods with single-quoted app.current_tenant"
+
+  # ---------------------------------------------------------------------------
+  # 3. Translated static architecture guards (Core, Env, Crypto, gRPC, Router)
+  # ---------------------------------------------------------------------------
+  - id: INV-CONFIG-NO-RAW-GETENV
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "**/config.py"
+        - "**/config/**"
+        - "**/factory.py"
+        - "**/env.py"
+        - "**/loader.py"
+        - "**/settings.py"
+        - "**/guard.py"
+        - "**/base.py"
+        - "**/env_store.py"
+        - "**/app_settings.py"
+        - "packages/cli/src/contextunity/cli/main.py"
+        - "packages/cli/src/contextunity/cli/local/runtime_env.py"
+        - "packages/cli/src/contextunity/cli/commands/config.py"
+        - "services/shield/src/contextunity/shield/cli.py"
+      languages: ["python"]
+    ast_pattern: "os.getenv($$$ARGS)"
+    message: "Read managed settings through SharedConfig/ServiceConfig instead of raw os.getenv(...)"
+
+  - id: INV-CONFIG-NO-RAW-ENVIRON-GET
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "**/config.py"
+        - "**/config/**"
+        - "**/factory.py"
+        - "**/env.py"
+        - "**/loader.py"
+        - "**/settings.py"
+        - "**/guard.py"
+        - "**/base.py"
+        - "**/env_store.py"
+        - "**/app_settings.py"
+        - "packages/cli/src/contextunity/cli/main.py"
+        - "packages/cli/src/contextunity/cli/local/runtime_env.py"
+        - "packages/cli/src/contextunity/cli/commands/config.py"
+        - "services/shield/src/contextunity/shield/cli.py"
+      languages: ["python"]
+    ast_pattern: "os.environ.get($$$ARGS)"
+    message: "Read managed settings through SharedConfig/ServiceConfig instead of raw os.environ.get(...)"
+
+  - id: INV-CONFIG-NO-RAW-ENVIRON-SUBSCRIPT
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "**/config.py"
+        - "**/config/**"
+        - "**/factory.py"
+        - "**/env.py"
+        - "**/loader.py"
+        - "**/settings.py"
+        - "**/guard.py"
+        - "**/base.py"
+        - "**/env_store.py"
+        - "**/app_settings.py"
+        - "packages/cli/src/contextunity/cli/main.py"
+        - "packages/cli/src/contextunity/cli/local/runtime_env.py"
+        - "packages/cli/src/contextunity/cli/commands/config.py"
+        - "services/shield/src/contextunity/shield/cli.py"
+      languages: ["python"]
+    ast_pattern: "os.environ[$KEY]"
+    message: "Read managed settings through SharedConfig/ServiceConfig instead of raw os.environ[...]"
+
+  - id: INV-CORE-JSON-LOADS-THROUGH-PARSING
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core]
+      exclude_paths: ["packages/core/src/contextunity/core/parsing.py"]
+      languages: ["python"]
+    ast_pattern: "json.loads($$$ARGS)"
+    message: "Route Core JSON deserialization through contextunity.core.parsing.json_loads"
+
+  - id: INV-CORE-JSON-DUMPS-THROUGH-PARSING
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core]
+      exclude_paths: ["packages/core/src/contextunity/core/parsing.py"]
+      languages: ["python"]
+    ast_pattern: "json.dumps($$$ARGS)"
+    message: "Route Core JSON serialization through contextunity.core.parsing.json_dumps"
+
+  - id: INV-CORE-PAYLOAD-TYPED-GETTERS
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core_sdk_transport]
+      exclude_paths: ["packages/core/src/contextunity/core/sdk/responses.py"]
+      languages: ["python"]
+    ast_pattern: "$UNIT.payload.get($$$ARGS)"
+    message: "Core SDK/authz transport must read ContextUnit.payload through sdk.payload getters, not raw .payload.get(...)"
+
+  - id: INV-CORE-PAYLOAD-NO-RAW-RESULT-GET
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core_sdk_transport]
+      exclude_paths: ["packages/core/src/contextunity/core/sdk/responses.py"]
+      languages: ["python"]
+    ast_pattern: "result.get($$$ARGS)"
+    message: "Core SDK/authz transport must narrow raw result dicts through sdk.payload / core.narrowing, not raw result.get(...)"
+
+  - id: INV-CORE-PAYLOAD-NO-RAW-PAYLOAD-DICT-GET
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core_sdk_transport]
+      exclude_paths: ["packages/core/src/contextunity/core/sdk/responses.py"]
+      languages: ["python"]
+    ast_pattern: "payload_dict.get($$$ARGS)"
+    message: "Core SDK/authz transport must narrow raw payload_dict mappings through sdk.payload, not raw payload_dict.get(...)"
+
+  - id: INV-CORE-PAYLOAD-NO-RAW-INPUT-PAYLOAD-GET
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core_sdk_transport]
+      exclude_paths: ["packages/core/src/contextunity/core/sdk/responses.py"]
+      languages: ["python"]
+    ast_pattern: "input_payload.get($$$ARGS)"
+    message: "Core SDK/authz transport must narrow raw input_payload mappings through sdk.payload, not raw input_payload.get(...)"
+
+  - id: INV-CORE-PAYLOAD-NO-RAW-EVENT-DATA-GET
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core_sdk_transport]
+      exclude_paths: ["packages/core/src/contextunity/core/sdk/responses.py"]
+      languages: ["python"]
+    ast_pattern: "event_data.get($$$ARGS)"
+    message: "Core SDK/authz transport must narrow raw event_data mappings through sdk.payload, not raw event_data.get(...)"
+
+  - id: INV-TOKEN-CENTRALIZED-HMAC-NEW
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/core/src/contextunity/core/signing/**"
+        - "services/router/src/contextunity/router/cortex/compiler/provenance.py"
+      languages: ["python"]
+    ast_pattern: "hmac.new($$$ARGS)"
+    message: "Token HMAC operations must route through contextunity.core.signing / token_utils"
+
+  - id: INV-TOKEN-CENTRALIZED-HMAC-CLASS
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/core/src/contextunity/core/signing/**"
+        - "services/router/src/contextunity/router/cortex/compiler/provenance.py"
+      languages: ["python"]
+    ast_pattern: "hmac.HMAC($$$ARGS)"
+    message: "Token HMAC operations must route through contextunity.core.signing / token_utils"
+
+  - id: INV-GRPC-NO-RAW-INSECURE-CHANNEL
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/core/src/contextunity/core/grpc_utils.py"
+        - "services/shield/src/contextunity/shield/tls.py"
+      languages: ["python"]
+    ast_pattern: "grpc.insecure_channel($$$ARGS)"
+    message: "Synchronous gRPC channel creation must go through Core create_channel_sync (grpc_utils.py) or Shield TLS channel builders"
+
+  - id: INV-GRPC-NO-RAW-AIO-INSECURE-CHANNEL
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/core/src/contextunity/core/grpc_utils.py"
+      languages: ["python"]
+    ast_pattern: "grpc.aio.insecure_channel($$$ARGS)"
+    message: "Asynchronous gRPC channel creation must go through Core create_channel (grpc_utils.py)"
+
+  - id: INV-SECURITY-NO-UNSAFE-YAML-LOAD
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern: "yaml.load($$$ARGS)"
+    message: "Unsafe yaml.load(...) is forbidden; use yaml.safe_load or contextunity.core.parsing.yaml_load"
+
+  - id: INV-SECURITY-NO-OS-SYSTEM
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern: "os.system($$$ARGS)"
+    message: "Raw os.system(...) shell execution is forbidden across all platform packages and services"
+
+  - id: INV-SECURITY-LOCAL-POSTURE-CLI-ONLY
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/cli/src/contextunity/cli/local/**"
+        - "packages/cli/src/contextunity/cli/commands/local_auth.py"
+      languages: ["python"]
+    ast_pattern: "local_mode=True"
+    message: "Local auth downgrade assignment (local_mode=True) is strictly confined to CLI local activation"
+
+  - id: INV-SECURITY-LOCAL-POSTURE-CLI-ONLY-ATTR
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/cli/src/contextunity/cli/local/**"
+        - "packages/cli/src/contextunity/cli/commands/local_auth.py"
+      languages: ["python"]
+    ast_pattern: "$OBJ.local_mode = True"
+    message: "Local auth downgrade attribute mutation (.local_mode = True) is strictly confined to CLI local activation"
+
+  - id: INV-SECURITY-LOCAL-POSTURE-CLI-ONLY-DICT
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/cli/src/contextunity/cli/local/**"
+        - "packages/cli/src/contextunity/cli/commands/local_auth.py"
+      languages: ["python"]
+    ast_pattern: '{"local_mode": True}'
+    message: 'Local auth downgrade dict updates ({"local_mode": True}) are strictly confined to CLI local activation (multi-key/kwarg variants remain additionally guarded by tests/contracts/test_architecture_retired.py)'
+
+  - id: INV-SECURITY-LOCAL-POSTURE-CLI-ONLY-DICT-SINGLE
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/cli/src/contextunity/cli/local/**"
+        - "packages/cli/src/contextunity/cli/commands/local_auth.py"
+      languages: ["python"]
+    ast_pattern: "{'local_mode': True}"
+    message: "Local auth downgrade dict updates ({'local_mode': True}) are strictly confined to CLI local activation (multi-key/kwarg variants remain additionally guarded by tests/contracts/test_architecture_retired.py)"
+
+  - id: INV-SECURITY-LOCAL-POSTURE-CLI-ONLY-KWARG
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      exclude_paths:
+        - "packages/cli/src/contextunity/cli/local/**"
+        - "packages/cli/src/contextunity/cli/commands/local_auth.py"
+      languages: ["python"]
+    ast_pattern: "$FN(local_mode=True)"
+    message: "Local auth downgrade keyword calls ($FN(local_mode=True)) are strictly confined to CLI local activation (multi-arg/YAML variants remain additionally guarded by tests/contracts/test_architecture_retired.py)"
+
+  - id: INV-SECURITY-LOCAL-POSTURE-ACTIVATION-OWNER
+    severity: error
+    kind: single_owner
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+    to:
+      symbols:
+        - "activate_local_core_config"
+        - "activate_local_service_config"
+        - "activate_all_local_service_configs"
+    owner_paths:
+      - "packages/cli/src/contextunity/cli/local/**"
+      - "packages/cli/src/contextunity/cli/commands/local_auth.py"
+    message: "CLI local activation helpers must only be imported/called inside CLI local ownership"
+
+  # ---------------------------------------------------------------------------
+  # 4. Router-specific static guards (OTLP, Langfuse, Retired RAG/AGUI, Execution Trace, Cortex providers)
+  # ---------------------------------------------------------------------------
+  - id: ARCH-ROUTER-OTLP-SINGLE-OWNER
+    severity: error
+    kind: single_owner
+    from:
+      zones: [router]
+    to:
+      external_symbols: ["OTLPSpanExporter", "TracerProvider"]
+    owner_paths:
+      - "services/router/src/contextunity/router/modules/observability/otlp_profile.py"
+    message: "OTLP exporter and TracerProvider instantiation are confined to otlp_profile.py"
+
+  - id: ARCH-ROUTER-NO-VENDOR-CALLBACK-SDK
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [router, brain]
+    to:
+      external_symbols: ["langfuse"]
+    message: "Vendor callback SDKs (langfuse) are structurally prohibited; telemetry uses OTLP only"
+
+  - id: ARCH-ROUTER-NO-RETIRED-RETRIEVAL-OR-AGUI
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [router]
+    to:
+      external_symbols:
+        - "contextunity.router.modules.retrieval"
+        - "contextunity.router.modules.protocols.agui"
+        - "contextunity.router.modules.providers.storage.vertex"
+        - "contextunity.router.modules.providers.storage.vertex_search"
+        - "contextunity.router.modules.providers.storage.vertex_grounding"
+        - "google.cloud.discoveryengine"
+        - "google.cloud.discoveryengine_v1"
+        - "google.cloud.discoveryengine_v1beta"
+        - "langchain_google_community.vertex_ai_search"
+    message: "Retired Router domain-retrieval, Vertex AI Search, and AG-UI modules remain removed (BS-301)"
+
+  - id: ARCH-ROUTER-NO-DIRECT-PROVIDER-IMPORTS-IN-CORTEX
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [router_cortex]
+    to:
+      paths:
+        - "services/router/src/contextunity/router/modules/models/llm/**"
+    message: "Router cortex must use model_registry / ModelInvocationGateway instead of importing concrete LLM providers"
+
+  - id: ARCH-ROUTER-DELIVERY-SINGLE-OWNER
+    severity: error
+    kind: single_owner
+    from:
+      zones: [router]
+    to:
+      symbols:
+        - "StreamExecutorManager"
+        - "get_stream_executor_manager"
+        - "_get_stream_executor_manager"
+    owner_paths:
+      - "services/router/src/contextunity/router/cortex/compiler/node_executors/federated.py"
+      - "services/router/src/contextunity/router/service/mixins/stream.py"
+      - "services/router/src/contextunity/router/service/server.py"
+      - "services/router/src/contextunity/router/service/stream_executors.py"
+    message: "StreamExecutorManager is confined to federated execution and gRPC stream server owners"
+
+  - id: ARCH-ROUTER-EXECUTION-NO-LEGACY-LOG-TRACE
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router]
+      languages: ["python"]
+    ast_pattern: "log_execution_trace($$$ARGS)"
+    message: "Router must not invoke legacy log_execution_trace directly; traces use terminal snapshot finalization"
+
+  - id: ARCH-ROUTER-EXECUTION-NO-QUALIFIED-LOG-TRACE
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router]
+      languages: ["python"]
+    ast_pattern: "$OBJ.log_execution_trace($$$ARGS)"
+    message: "Router must not invoke qualified .log_execution_trace directly; traces use terminal snapshot finalization"
+
+  - id: ARCH-ROUTER-EXECUTION-TERMINAL-TRACE-START
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_execution]
+      languages: ["python"]
+    ast_pattern: "$OBJ.StartTrace($$$ARGS)"
+    message: "Router execution mixins must emit terminal traces only (StartTrace is forbidden)"
+
+  - id: ARCH-ROUTER-EXECUTION-TERMINAL-TRACE-APPEND
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_execution]
+      languages: ["python"]
+    ast_pattern: "$OBJ.AppendSteps($$$ARGS)"
+    message: "Router execution mixins must emit terminal traces only (AppendSteps is forbidden)"
+
+  - id: ARCH-ROUTER-EXECUTION-TERMINAL-TRACE-GET
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_execution]
+      languages: ["python"]
+    ast_pattern: "$OBJ.GetTraces($$$ARGS)"
+    message: "Router execution mixins must not poll active trace state (GetTraces is forbidden)"
+
+  - id: ARCH-ROUTER-EXECUTION-TERMINAL-TRACE-START-LOWER
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_execution]
+      languages: ["python"]
+    ast_pattern: "$OBJ.start_trace($$$ARGS)"
+    message: "Router execution mixins must emit terminal traces only (start_trace is forbidden)"
+
+  - id: ARCH-ROUTER-EXECUTION-TERMINAL-TRACE-APPEND-LOWER
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_execution]
+      languages: ["python"]
+    ast_pattern: "$OBJ.append_steps($$$ARGS)"
+    message: "Router execution mixins must emit terminal traces only (append_steps is forbidden)"
+
+  - id: ARCH-ROUTER-NO-DIRECT-RUNTIME-RECORDER
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router]
+      exclude_paths:
+        - "services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_setup.py"
+        - "services/router/src/contextunity/router/modules/observability/runtime_run_recorder.py"
+      languages: ["python"]
+    ast_pattern: "RuntimeRunRecorder($$$ARGS)"
+    message: "RuntimeRunRecorder may only be constructed in runtime_evidence_setup.py"
+
+  - id: ARCH-ROUTER-NO-DIRECT-FINALIZE-TERMINAL-TRACE
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router]
+      exclude_paths:
+        - "services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_finalizer.py"
+        - "services/router/src/contextunity/router/service/mixins/execution/trace_persistence.py"
+      languages: ["python"]
+    ast_pattern: "finalize_terminal_trace($$$ARGS)"
+    message: "finalize_terminal_trace may only be invoked by runtime_evidence_finalizer.py"
+
+  - id: ARCH-ROUTER-NO-QUALIFIED-FINALIZE-TERMINAL-TRACE
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router]
+      exclude_paths:
+        - "services/router/src/contextunity/router/service/mixins/execution/runtime_evidence_finalizer.py"
+        - "services/router/src/contextunity/router/service/mixins/execution/trace_persistence.py"
+      languages: ["python"]
+    ast_pattern: "$OBJ.finalize_terminal_trace($$$ARGS)"
+    message: "Qualified .finalize_terminal_trace(...) may only be invoked by runtime_evidence_finalizer.py"
+
+  - id: ARCH-ROUTER-GATE-OFF-NO-DYNAMIC-LOG-TRACE
+    severity: error
+    kind: ast_pattern
+    from:
+      paths:
+        - "services/router/src/contextunity/router/cortex/dispatcher_agent/nodes/trace.py"
+        - "services/router/src/contextunity/router/cortex/compiler/platform_tools/reflect.py"
+      languages: ["python"]
+    ast_pattern: 'get_tool("log_execution_trace")'
+    message: "Gate-off trace owners must not invoke dynamic log_execution_trace writers"
+
+  - id: ARCH-ROUTER-GATE-OFF-NO-DYNAMIC-LOG-TRACE-SINGLE
+    severity: error
+    kind: ast_pattern
+    from:
+      paths:
+        - "services/router/src/contextunity/router/cortex/dispatcher_agent/nodes/trace.py"
+        - "services/router/src/contextunity/router/cortex/compiler/platform_tools/reflect.py"
+      languages: ["python"]
+    ast_pattern: "get_tool('log_execution_trace')"
+    message: "Gate-off trace owners must not invoke dynamic log_execution_trace writers"
+
+  - id: ARCH-ROUTER-GATE-OFF-NO-LOG-TRACE-CALL
+    severity: error
+    kind: ast_pattern
+    from:
+      paths:
+        - "services/router/src/contextunity/router/cortex/dispatcher_agent/nodes/trace.py"
+        - "services/router/src/contextunity/router/cortex/compiler/platform_tools/reflect.py"
+      languages: ["python"]
+    ast_pattern: "log_trace($$$ARGS)"
+    message: "Gate-off trace owners must not invoke legacy log_trace"
+
+  - id: ARCH-ROUTER-GATE-OFF-NO-QUALIFIED-LOG-TRACE-CALL
+    severity: error
+    kind: ast_pattern
+    from:
+      paths:
+        - "services/router/src/contextunity/router/cortex/dispatcher_agent/nodes/trace.py"
+        - "services/router/src/contextunity/router/cortex/compiler/platform_tools/reflect.py"
+      languages: ["python"]
+    ast_pattern: "$OBJ.log_trace($$$ARGS)"
+    message: "Gate-off trace owners must not invoke legacy qualified .log_trace"
+
+  - id: ARCH-ROUTER-CORTEX-NO-OPENAI-API-KEY-ATTR
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_cortex]
+      languages: ["python"]
+    ast_pattern: "config.openai.api_key"
+    message: "Router cortex must stay provider-agnostic (never read config.openai.api_key)"
+
+  - id: ARCH-ROUTER-CORTEX-NO-ANTHROPIC-API-KEY-ATTR
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_cortex]
+      languages: ["python"]
+    ast_pattern: "config.anthropic.api_key"
+    message: "Router cortex must stay provider-agnostic (never read config.anthropic.api_key)"
+
+  - id: ARCH-ROUTER-CORTEX-NO-DIRECT-OPENAILLM
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_cortex]
+      languages: ["python"]
+    ast_pattern: "OpenAILLM($$$ARGS)"
+    message: "Use model_registry / ModelInvocationGateway instead of direct OpenAILLM instantiation"
+
+  - id: ARCH-ROUTER-CORTEX-NO-DIRECT-ANTHROPICLLM
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_cortex]
+      languages: ["python"]
+    ast_pattern: "AnthropicLLM($$$ARGS)"
+    message: "Use model_registry / ModelInvocationGateway instead of direct AnthropicLLM instantiation"
+
+  - id: ARCH-ROUTER-CORTEX-NO-DIRECT-VERTEXLLM
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_cortex]
+      languages: ["python"]
+    ast_pattern: "VertexLLM($$$ARGS)"
+    message: "Use model_registry / ModelInvocationGateway instead of direct VertexLLM instantiation"
+
+  - id: ARCH-ROUTER-CORTEX-NO-DIRECT-GROQLLM
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_cortex]
+      languages: ["python"]
+    ast_pattern: "GroqLLM($$$ARGS)"
+    message: "Use model_registry / ModelInvocationGateway instead of direct GroqLLM instantiation"
+
+  - id: ARCH-ROUTER-CORTEX-NO-DIRECT-PERPLEXITYLLM
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [router_cortex]
+      languages: ["python"]
+    ast_pattern: "PerplexityLLM($$$ARGS)"
+    message: "Use model_registry.create_llm('perplexity/sonar', ...) instead of direct PerplexityLLM instantiation"
+
+  - id: ARCH-SECURITY-NO-EVAL
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern: "eval($$$ARGS)"
+    message: "Dynamic eval(...) execution is forbidden in production platform code"
+
+  - id: ARCH-SECURITY-NO-EXEC
+    severity: error
+    kind: ast_pattern
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+      languages: ["python"]
+    ast_pattern: "exec($$$ARGS)"
+    message: "Dynamic exec(...) execution is forbidden in production platform code"
+
+  # ---------------------------------------------------------------------------
+  # 5. Service & Platform Invariant Boundaries (consolidated from docs)
+  # ---------------------------------------------------------------------------
+  - id: INV-PLATFORM-NO-EXTENSION-COUPLING
+    invariant: INV-PLATFORM-NO-EXTENSION-COUPLING
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [core, cli, django, brain, router, shield, worker, forge]
+    to:
+      external_symbols: ["contextunity.kb", "contextunity.commerce", "contextunity.base"]
+    message: "Platform packages and services must never import optional domain extension packages"
+
+  - id: INV-BRAIN-STORAGE-OWNER
+    invariant: INV-BRAIN-STORAGE-OWNER
+    severity: error
+    kind: single_owner
+    from:
+      zones: [brain]
+    to:
+      external_symbols: ["psycopg", "psycopg_pool"]
+    owner_paths: ["services/brain/src/contextunity/brain/storage/**"]
+    message: "PostgreSQL driver usage in ContextBrain is confined to services/brain/src/contextunity/brain/storage/**"
+
+  - id: INV-BRAIN-HANDLERS-NO-RAW-DB
+    invariant: INV-BRAIN-HANDLERS-NO-RAW-DB
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [brain_handlers]
+    to:
+      external_symbols: ["psycopg", "psycopg_pool", "sqlite3", "asyncpg"]
+    message: "Brain gRPC handlers must not import raw database drivers directly"
+
+  - id: INV-ROUTER-CORTEX-NO-PG
+    invariant: INV-ROUTER-CORTEX-NO-PG
+    severity: error
+    kind: forbid_dependency
+    from:
+      zones: [router_cortex]
+    to:
+      external_symbols: ["psycopg", "psycopg_pool", "asyncpg", "sqlalchemy"]
+    message: "Router cortex orchestration must not import PostgreSQL or SQLAlchemy drivers directly"
+
+  # ---------------------------------------------------------------------------
+  # 6. Documentation & Invariant integrity
+  # ---------------------------------------------------------------------------
+  - id: ARCH-DOCS-INTEGRITY
+    severity: error
+    kind: doc_integrity
+    from:
+      paths:
+        - "docs/architecture/**"
+        - "docs/adr/**"
+        - "packages/*/README.md"
+        - "packages/*/AGENTS.md"
+        - "services/*/README.md"
+        - "services/*/AGENTS.md"
+    message: "Indexed architecture docs, ADRs, and component READMEs/AGENTS must maintain valid links, unique invariants, and verified symbol claims"

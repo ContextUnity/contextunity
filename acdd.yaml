@@ -1,11 +1,24 @@
 DEBUG: true
+preset: full
+specs_dirs:
+  - .acdd/specs
+workflows_dirs:
+  - .acdd/workflows
+lint_dirs:
+  - .acdd/lint
 docs:
   - docs
   - "*.md"
-  - "!website/**"
+  - "packages/*/README.md"
+  - "packages/*/AGENTS.md"
+  - "services/*/README.md"
+  - "services/*/AGENTS.md"
 specs:
   milestones:
     path: docs/milestones
+    base: contract
+    workflow: default
+    roadmap: true
     prefixes:
       - P
       - R
@@ -13,20 +26,49 @@ specs:
       - S
       - W
       - F
-      - EC
     digits: 3
-  commerce_milestones:
-    path: extensions/commerce/docs/milestones
-    profile: commerce
-    prefixes:
-      - EC
-    digits: 3
+    fields:
+      services:
+        type: array
+        items:
+          type: string
+          enum: [core, cli, django, router, brain, shield, worker, forge]
+      release:
+        type: string
+        enum: ["0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12", "0.13", "0.14", "0.15+"]
   plans:
-    path: docs/plans
-    profile: spec_planning
-  commerce_plans:
-    path: extensions/commerce/docs/plans
-    profile: spec_planning
+    paths:
+      - docs/plans
+    base: contract
+    workflow: default
+    roadmap: false
+    ignore:
+      - archive
+      - backlog
+      - ".*"
+      - README.md
+      - AGENTS.md
+      - CLAUDE.md
+    prefixes: []
+    digits: 3
+    fields:
+      services:
+        type: array
+        items:
+          type: string
+          enum: [core, cli, django, router, brain, shield, worker, forge]
+  backlog:
+    paths:
+      - docs/plans/backlog
+    ref: backlog
+    roadmap: false
+roadmap:
+  color: auto
+  badges:
+    - services
+    - release
+    - readiness
+  group_by: wave
 state_db: .acdd/state.sqlite
 retain_traces: 20
 modules:
@@ -37,32 +79,8 @@ modules:
 eligible_roots:
   - packages
   - services
-  - extensions
   - tests
   - scripts
-linked_workspaces:
-  - name: traverse
-    path: /home/oleksii/ContextUnity/projects/traverse
-    enabled: true
-    roots:
-      - src
-      - horoshop-admin-api
-      - scripts
-      - tests
-    docs:
-      - docs
-  - name: gridviewspec
-    path: /home/oleksii/ContextUnity/projects/grid-view-spec
-    enabled: true
-    roots:
-      - src
-      - frontend
-      - schema
-      - tests
-    docs:
-      - docs
-    # Package static assets are built from frontend sources or copied vendors.
-    ignore: [static, vendor, vendors, dist, build, tsconfig.json, tsconfig.strict.json]
 excluded_directory_names:
   - .venv
   - __pycache__
@@ -80,9 +98,6 @@ excluded_file_names:
   - uv.lock
   - yarn.lock
 owners:
-  "extensions/commerce": commerce
-  "extensions/rag": rag
-  "extensions/spatial": spatial
   "packages/cli": cli
   "packages/core": core
   "packages/django": django
@@ -95,12 +110,9 @@ owners:
 aliases:
   brain: brain
   cli: cli
-  commerce: commerce
-  core: core
   django: django
+  core: core
   forge: forge
-  rag: rag
   router: router
   shield: shield
-  spatial: spatial
   worker: worker

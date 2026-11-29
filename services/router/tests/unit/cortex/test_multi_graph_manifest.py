@@ -35,7 +35,7 @@ def test_manifest_payload_round_trips_typed_multi_graph_structure() -> None:
     """A bundle preserves each declared typed graph and its template configuration."""
     matcher = GraphEntry.model_validate(
         {
-            "template": "yaml:retrieval_augmented",
+            "template": "yaml:enricher",
             "config": {"matcher": {"model": get_default_model()}},
         }
     )

@@ -27,12 +27,11 @@ Import types from `contextunity.core.types` / `contextunity.core.sdk.types` — 
 
 | Trigger | Skill |
 |---------|-------|
-| New feature / flow (storage RPC, enqueue, admin surface, product path) | approved architecture plan → `builder` |
-| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | type boundaries + `type-validation` + [`TESTS.md`](../../TESTS.md) |
-| Core types / parsing / SDK | Core invariants + type boundaries |
-| Bug / regression | `diagnose` |
-| Implementation loop | `builder` |
-| Full suite / pre-push / Postgres lanes | [`TESTS.md`](../../TESTS.md) |
+| New feature / flow (storage RPC, enqueue, admin surface, product path) | `contract-planning` + `code-quality` |
+| Typing, JSON/gRPC, ContextUnit payloads, `dict[str, object]`, basedpyright | [type boundaries](../../docs/architecture/type-boundaries.md) + `core-contract-change` + [`TESTS.md`](../../TESTS.md) |
+| Core types / parsing / SDK | `core-contract-change` |
+| Bug / regression | `close-review-findings` |
+| Tests & Postgres lanes | `test-suite-rules` + [`TESTS.md`](../../TESTS.md) |
 
 Workflows: [type boundaries](../../docs/architecture/type-boundaries.md), [`TESTS.md`](../../TESTS.md), and [independent review](../../docs/testing/independent-review.md). Monorepo: [AGENTS.md](../../AGENTS.md).
 
@@ -50,7 +49,7 @@ Follow `packages/core/AGENTS.md` for proto, config, exception, and token rules. 
    ```
 3. **No Raw SQL in Handlers**: All SQL queries must live in the `storage/` abstraction layer, never inside gRPC handler classes.
 4. **Strict Payload Configuration**: Brain payload models use Pydantic `extra="forbid"`. Any client payload MUST provide `tenant_id` for validation.
-5. **No Model Orchestration**: Brain does not execute agent loops or make routing calls. It only performs data processing (private ingestion normalization, embedding generation, graph traversal, and storage).
+5. **No Model Orchestration**: Brain does not execute agent loops or make routing calls. Brain validates and persists normalized source revisions, generates embeddings, traverses graphs, and owns durable storage. ContextKB (`contextunity-ext-kb`) owns document loading, parsing, normalization, and publication orchestration; Brain accepts source commands through its authenticated API.
 
 ## Database & Migration Invariants
 - **Schema Authority**: `storage/postgres/schema.py` is the single source of truth for DDL.
@@ -59,6 +58,6 @@ Follow `packages/core/AGENTS.md` for proto, config, exception, and token rules. 
 
 ---
 
-## Workflow Routing Table (Slash Commands)
+## References
 
 - **gRPC Brain Client SDK** → [Brain SDK](../../.agents/skills/core-contract-change/references/brain-sdk.md)

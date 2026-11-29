@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from contextunity.core.cell_source import CellSourceSubject
 from contextunity.core.search_cells import CellKind, CellVisibility, SearchScope
 from contextunity.core.types import JsonDict
 
@@ -70,6 +71,7 @@ class BrainCellStorageProtocol(Protocol):
         limit: int = 10,
         offset: int = 0,
         user_id: str | None = None,
+        subject: CellSourceSubject | None = None,
     ) -> list[JsonDict]:
         """Query BrainCells with optional filters."""
         ...

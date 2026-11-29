@@ -9,9 +9,8 @@ import pytest
 from contextunity.core.cell_source import (
     CellSourceCommand,
     CellSourceRecord,
+    CellSourceRef,
     CellSourceSubject,
-    KnowledgePresentation,
-    KnowledgeSourceRef,
     NormalizationProfile,
 )
 
@@ -29,7 +28,11 @@ async def test_sqlite_source_history_rejects_direct_mutation(
             operation_id=uuid4(),
             subject=CellSourceSubject(tenant_id=tenant_id),
             expected_revision_id=None,
-            source=KnowledgeSourceRef(source_key="immutable-source"),
+            source=CellSourceRef(
+                source_key="immutable-source",
+                source_uri="source://immutable-source",
+                kind="knowledge",
+            ),
             scope_path="immutable.source",
             visibility="tenant",
             normalization_profile=NormalizationProfile(
@@ -40,7 +43,8 @@ async def test_sqlite_source_history_rejects_direct_mutation(
                 CellSourceRecord(
                     record_key="root",
                     search_text="immutable source revision",
-                    presentation=KnowledgePresentation(filename="immutable.txt"),
+                    title="immutable.txt",
+                    payload={"filename": "immutable.txt"},
                 ),
             ),
         ),
@@ -69,7 +73,11 @@ async def test_sqlite_source_managed_cell_payload_is_immutable_but_embedding_is_
             operation_id=uuid4(),
             subject=CellSourceSubject(tenant_id=tenant_id),
             expected_revision_id=None,
-            source=KnowledgeSourceRef(source_key="immutable-cell-source"),
+            source=CellSourceRef(
+                source_key="immutable-cell-source",
+                source_uri="source://immutable-cell-source",
+                kind="knowledge",
+            ),
             scope_path="immutable.cell",
             visibility="tenant",
             normalization_profile=NormalizationProfile(
@@ -79,7 +87,8 @@ async def test_sqlite_source_managed_cell_payload_is_immutable_but_embedding_is_
                 CellSourceRecord(
                     record_key="root",
                     search_text="immutable source payload",
-                    presentation=KnowledgePresentation(filename="immutable-cell.txt"),
+                    title="immutable-cell.txt",
+                    payload={"filename": "immutable-cell.txt"},
                 ),
             ),
         ),

@@ -63,8 +63,10 @@ Router establishes a strictly layered model execution pipeline where each stage 
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-- **Top-Level Ingress Facade vs. Transport Attempt Boundary (`INV-GATEWAY-NO-RETRY-LOOPS`)**:
-  `ModelInvocationGateway` serves as the outer public facade: it validates incoming requests, reserves budget against project ceilings, records logical invocation provenance, and coordinates candidates. Ingress gateway methods (`generate`, `generate_pool`, `classify`, etc.) MUST delegate retry and fallback mechanics entirely to `RetryExecutor` and `ModelPoolExecutor`. Direct, nested, or duplicate retry loops within `ModelInvocationGateway` are prohibited. Within the pipeline, each attempt delegates to the inner single-attempt Transport Boundary (`BaseModel` / provider driver), ensuring isolated per-attempt timeout, transport error classification, and accurate settlement accounting.
+> [!IMPORTANT]
+> - INV-GATEWAY-NO-RETRY-LOOPS: [`ModelInvocationGateway`](../../services/router/src/contextunity/router/modules/models/invocation_gateway.py) serves as the outer public facade (request validation, budget reservation, logical provenance) and delegates all retry and fallback mechanics to [`RetryExecutor`](../../services/router/src/contextunity/router/modules/models/retry_executor.py) and [`ModelPoolExecutor`](../../services/router/src/contextunity/router/modules/models/pool_executor.py); direct, nested, or duplicate retry loops inside `ModelInvocationGateway` are prohibited.
+
+  Within the pipeline, each attempt delegates to the inner single-attempt Transport Boundary (`BaseModel` / provider driver), ensuring isolated per-attempt timeout, transport error classification, and accurate settlement accounting.
 
 ### 2. Modality-Agnostic Model Pools and Execution Strategies
 
@@ -76,8 +78,10 @@ Model pools (`router.config.model_pools`) are first-class, modality-agnostic ent
   2. `strategy: first_win` (Concurrent Race): Dispatches all candidate models concurrently. Winner commitment occurs on the *first valid, validated response*; all remaining pending tasks are immediately cancelled and drained (`task.cancel()`). If an individual candidate encounters an error, the race continues awaiting remaining candidates until all fail or a valid result is achieved.
   3. `strategy: parallel` (Consensus / Voting / Auditing): Concurrently executes all candidates via `asyncio.gather(..., return_exceptions=True)`. Returns a typed map of all candidate results keyed by candidate identity (`{candidate_alias: result_or_error}`) for multi-model consensus, voting arbitration, or auditing.
 
-- **Internal Virtual Pool Compilation (`INV-VIRTUAL-POOL-COMPILATION`)**:
-  Standalone tools declared in project manifests (`router.tools.<tool_id>`) that bind directly to a single model (`model`, `model_secret_ref`) without an explicit pool reference automatically compile at the `ExecuteTool` ingress boundary into an implicit single-candidate virtual pool (`__virtual__/<tool_id>`) using the canonical `fallback` strategy. The virtual pool derives its modality `type` from the declared model's catalog entry (`catalog_entry.model_type`). A single candidate evaluated under `fallback` executes through standard retry and budget boundaries uniformly without requiring any separate or ad-hoc "direct" execution mode.
+> [!IMPORTANT]
+> - INV-VIRTUAL-POOL-COMPILATION: Standalone tools declared in project manifests (`router.tools.<tool_id>`) that bind directly to a single model (`model`, `model_secret_ref`) without an explicit pool reference compile via [`compile_virtual_model_pool`](../../services/router/src/contextunity/router/cortex/compiler/model_pools.py) into an implicit single-candidate virtual pool (`__virtual__/<tool_id>`) using the `fallback` strategy; manifest validation exercises compilation for declaration checks and discards the result, while execution-time virtual pool state is carried strictly at the [`ExecuteTool`](../../services/router/src/contextunity/router/service/mixins/execution/tool.py) ingress boundary and never retrofitted into internal Cortex graph nodes.
+
+  The virtual pool derives its modality `type` from the declared model's catalog entry (`catalog_entry.model_type`). A single candidate evaluated under `fallback` executes through standard retry and budget boundaries uniformly without requiring any separate or ad-hoc "direct" execution mode.
   - **Strict Architectural Boundary**: Virtual pools (`__virtual__/<tool_id>`) exist *strictly and exclusively* for standalone tools invoked through the `ExecuteTool` RPC. They do NOT apply to, and must not be retrofitted into, internal Cortex graph nodes, graph node executors (`generate`, `summarize`), transformers (`ner`, `keyphrases`), or RLM workflows, which already execute compiled graph pipelines and manage model resolution directly.
 
 - **Pool Preservation Invariant across Standalone Tools**:

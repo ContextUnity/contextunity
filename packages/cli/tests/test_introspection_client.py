@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from contextunity.cli.introspection_client import (
     extract_introspection_projects,
     parse_introspection_project,
@@ -63,3 +64,62 @@ def test_extract_introspection_projects_skips_invalid_rows() -> None:
     out = extract_introspection_projects(payload)
     assert len(out) == 1
     assert out[0].get("project_id") == "ok"
+
+
+def test_fetch_introspection_registrations_uses_core_channel_builder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    import contextunity.core.grpc_utils as grpc_utils
+    import contextunity.core.signing as signing
+    import contextunity.core.token_utils as token_utils
+    from contextunity.cli.introspection_client import fetch_introspection_registrations
+    from contextunity.core import router_pb2_grpc
+    from contextunity.core.contextunit_pb2 import ContextUnit
+    from google.protobuf import struct_pb2
+
+    calls: list[str] = []
+    closed = False
+
+    class FakeChannel:
+        def close(self) -> None:
+            nonlocal closed
+            closed = True
+
+    class FakeStub:
+        def __init__(self, channel: object) -> None:
+            self.channel = channel
+
+        def IntrospectRegistrations(
+            self,
+            _unit: ContextUnit,
+            *,
+            metadata: object,
+            timeout: float,
+        ) -> ContextUnit:
+            del metadata, timeout
+            payload = struct_pb2.Struct()
+            payload.update({"projects": [{"project_id": "demo", "tools": []}]})
+            return ContextUnit(payload=payload)
+
+    def fake_channel(target: str) -> FakeChannel:
+        calls.append(target)
+        return FakeChannel()
+
+    def fake_signing_backend(**_kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace()
+
+    def fake_metadata(*_args: object, **_kwargs: object) -> tuple[tuple[str, str], ...]:
+        return ()
+
+    monkeypatch.setattr(grpc_utils, "create_channel_sync", fake_channel)
+    monkeypatch.setattr(router_pb2_grpc, "RouterServiceStub", FakeStub)
+    monkeypatch.setattr(signing, "get_signing_backend", fake_signing_backend)
+    monkeypatch.setattr(token_utils, "create_grpc_metadata_with_token", fake_metadata)
+
+    rows = fetch_introspection_registrations(router_url="localhost:50051", token="tok")
+
+    assert calls == ["localhost:50051"]
+    assert closed is True
+    assert [row.get("project_id") for row in rows] == ["demo"]

@@ -275,18 +275,7 @@ def test_router_model_invocations_stay_in_gateway_or_provider_adapters() -> None
 
 
 def test_external_telemetry_profile_owns_the_only_export_boundary() -> None:
-    """Forbid alternate OTLP clients and project-owned destinations."""
-    router_root = SERVICES_DIR / "router" / "src" / "contextunity" / "router"
-    otlp_owner = router_root / "modules" / "observability" / "otlp_profile.py"
-    violations: list[str] = []
-    for path in router_root.rglob("*.py"):
-        if path == otlp_owner:
-            continue
-        source = path.read_text(encoding="utf-8")
-        if "OTLPSpanExporter(" in source or "TracerProvider(" in source:
-            violations.append(str(path.relative_to(MONOREPO_ROOT)))
-    assert not violations, "alternate OTLP providers bypass profile isolation: " + ", ".join(violations)
-
+    """Forbid project-owned OTLP endpoint/credential fields in manifest tracing config."""
     manifest_source = (
         MONOREPO_ROOT / "packages" / "core" / "src" / "contextunity" / "core" / "manifest" / "models.py"
     ).read_text(encoding="utf-8")
@@ -579,43 +568,9 @@ def test_federated_delivery_manager_stays_behind_closed_gateway_boundaries() -> 
     )
 
 
-def test_router_execution_has_no_incremental_or_active_trace_control_calls() -> None:
-    """Execution Trace remains a terminal-only product record."""
-    execution_root = SERVICES_DIR / "router" / "src" / "contextunity" / "router" / "service" / "mixins" / "execution"
-    forbidden_calls = {"StartTrace", "AppendSteps", "GetTraces", "start_trace", "append_steps"}
-    violations: list[str] = []
-    for filepath in collect_python_files(execution_root):
-        tree = ast.parse(filepath.read_text(encoding="utf-8"), filename=str(filepath))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            function = node.func
-            name = function.attr if isinstance(function, ast.Attribute) else None
-            if name in forbidden_calls:
-                rel = filepath.relative_to(MONOREPO_ROOT)
-                violations.append(f"{rel}:{node.lineno}:{name}")
-
-    assert not violations, f"Router execution must not start/append traces or poll active state: {violations}"
-
-
 def test_vendor_callback_sdk_is_structurally_absent() -> None:
-    """Vendor observability is OTLP-only; no Python callback/SDK seam may return."""
+    """Vendor observability is OTLP-only; no langfuse dependency may remain in manifests or lockfile."""
     router_root = MONOREPO_ROOT / "services" / "router"
-    observability = router_root / "src" / "contextunity" / "router" / "modules" / "observability"
-    assert not (observability / "langfuse.py").exists()
-    assert not (observability / "langfuse_client.py").exists()
-
-    forbidden_symbols = (
-        "get_langfuse_callbacks",
-        "LangfuseRequestCtx",
-        "langfuse.openai",
-        "LANGFUSE_SECRET_KEY",
-        "LANGFUSE_PUBLIC_KEY",
-    )
-    for path in (router_root / "src").rglob("*.py"):
-        source = path.read_text(encoding="utf-8")
-        assert not any(symbol in source for symbol in forbidden_symbols), path
-
     dependency_files = (
         router_root / "pyproject.toml",
         MONOREPO_ROOT / "services" / "brain" / "pyproject.toml",
