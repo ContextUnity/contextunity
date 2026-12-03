@@ -221,7 +221,9 @@ activate the Local-with-Shield platform-HMAC path through environment variables.
 **Removed from Forge:** password login, credentials file read,
 environment-selected local auth posture, and server-side HMAC mint.
 
-**Session cookies:** Starlette needs an internal signing key for the browser session cookie (not operator auth). On a loopback bind (`FORGE_HTTP_HOST` unset or `127.0.0.1`), Forge uses a built-in development key when `FORGE_SESSION_SECRET` is unset. On a non-loopback bind, [`validate_http_runtime_security`](../../services/forge/src/contextunity/forge/config.py) refuses to start without `FORGE_SESSION_SECRET` and also rejects `CU_FORGE_BOOTSTRAP_BEARER`.
+**Session cookies:** Starlette needs an internal signing key for the browser session cookie (not operator auth). On a loopback bind (`FORGE_HTTP_HOST` unset or `127.0.0.1`), Forge uses a built-in development key when `FORGE_SESSION_SECRET` is unset. On a non-loopback bind, [`resolve_http_posture`](../../services/forge/src/contextunity/forge/config.py) refuses to start without `FORGE_SESSION_SECRET`, rejects `CU_FORGE_BOOTSTRAP_BEARER`, and requires `FORGE_HTTP_TLS_MODE` to be `native`, `proxy`, or the explicit dev-only `local-dev-plaintext`. Both `python -m contextunity.forge` and `uvicorn contextunity.forge.app:app` run this guard at app construction, and the session/CSRF cookie `Secure` flag follows the same resolved posture.
+
+Unsupported launch variants: a `uvicorn --host` flag that differs from `FORGE_HTTP_HOST`, and `FORGE_HTTP_TLS_MODE=native` under bare `uvicorn contextunity.forge.app:app` without `--ssl-certfile`/`--ssl-keyfile` (plaintext with `Secure` cookies). Use `python -m contextunity.forge`, which binds from the resolved posture.
 
 ## Permission model
 

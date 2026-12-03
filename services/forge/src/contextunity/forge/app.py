@@ -11,7 +11,6 @@ from uuid import uuid4
 from contextunity.core import get_contextunit_logger
 from contextunity.core.discovery import register_service
 from contextunity.core.grpc_utils import redis_register_host
-from contextunity.core.operator_credentials import is_loopback_host
 from contextunity.core.service_health import ServiceHealthTarget, ServiceRuntimeIdentity
 from contextunity.core.service_health.config import resolve_service_degradation_config
 from contextunity.core.service_health.publisher import ServiceDegradationPublisher
@@ -33,7 +32,7 @@ from starlette.staticfiles import StaticFiles
 from contextunity.forge.auth.login import login_routes
 from contextunity.forge.auth.middleware import ForgeAuthMiddleware
 from contextunity.forge.auth.web_security import ForgeWebSecurityMiddleware
-from contextunity.forge.config import get_config
+from contextunity.forge.config import get_config, resolve_http_posture
 from contextunity.forge.dashboard.host import close_default_sqlite_prefs
 from contextunity.forge.dashboard.routes import routes as dashboard_routes
 
@@ -129,38 +128,41 @@ async def lifespan(_app: Starlette) -> AsyncGenerator[None, None]:
             _ = remove_service_runtime_handle("forge", runtime_id=identity.runtime_id)
 
 
-cfg = get_config()
+def create_app() -> Starlette:
+    """Build the Forge ASGI app under the HTTP posture resolved from ``get_config()``.
 
-all_routes: list[Route | Mount] = [
-    Route("/healthz", healthz),
-]
-all_routes.extend(login_routes())
-all_routes.extend(dashboard_routes)
+    ``uvicorn contextunity.forge.app:app`` imports the module-level ``app`` built here,
+    so every launch path runs the same fail-closed posture guard.
 
-try:
-    all_routes.append(grid_static_mount())
-except FileNotFoundError as exc:
-    logger.warning("GridViewSpec static assets unavailable: %s", exc)
+    Raises:
+        ConfigurationError: ``resolve_http_posture`` refuses the configuration.
+    """
+    cfg = get_config()
+    posture = resolve_http_posture(cfg)
+    routes: list[Route | Mount] = [Route("/healthz", healthz)]
+    routes.extend(login_routes())
+    routes.extend(dashboard_routes)
+    try:
+        routes.append(grid_static_mount())
+    except FileNotFoundError as exc:
+        logger.warning("GridViewSpec static assets unavailable: %s", exc)
+    static_dir = Path(__file__).parent / "dashboard" / "static"
+    if static_dir.is_dir() and any(static_dir.iterdir()):
+        routes.append(Mount("/static", StaticFiles(directory=str(static_dir)), name="static"))
+    return Starlette(
+        routes=routes,
+        middleware=[
+            Middleware(
+                SessionMiddleware,
+                secret_key=cfg.session_signing_key,
+                https_only=posture.https_only,
+                same_site="lax",
+            ),
+            Middleware(ForgeWebSecurityMiddleware, https_only=posture.https_only),
+            Middleware(ForgeAuthMiddleware),
+        ],
+        lifespan=lifespan,
+    )
 
-_static_dir = Path(__file__).parent / "dashboard" / "static"
-if _static_dir.is_dir() and any(_static_dir.iterdir()):
-    all_routes.append(Mount("/static", StaticFiles(directory=str(_static_dir)), name="static"))
 
-_https_only = not is_loopback_host(cfg.host)
-
-middleware_stack = [
-    Middleware(
-        SessionMiddleware,
-        secret_key=cfg.session_signing_key,
-        https_only=_https_only,
-        same_site="lax",
-    ),
-    Middleware(ForgeWebSecurityMiddleware, https_only=_https_only),
-    Middleware(ForgeAuthMiddleware),
-]
-
-app = Starlette(
-    routes=all_routes,
-    middleware=middleware_stack,
-    lifespan=lifespan,
-)
+app = create_app()

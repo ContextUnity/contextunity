@@ -241,7 +241,9 @@ the Forge entrypoint.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `FORGE_HTTP_HOST` | `127.0.0.1` | HTTP bind host. |
+| `FORGE_HTTP_HOST` | `127.0.0.1` | HTTP bind host for every launch path (`python -m contextunity.forge` and `uvicorn contextunity.forge.app:app`). A non-loopback host requires `FORGE_HTTP_TLS_MODE` other than `off`. |
+| `FORGE_HTTP_TLS_MODE` | `off` | `off` (loopback only), `native` (Forge serves TLS from the cert/key files), `proxy` (a TLS-terminating proxy fronts Forge), or `local-dev-plaintext` (explicit dev-only plaintext on a non-loopback bind). `native` and `proxy` mark session and CSRF cookies `Secure`. |
+| `FORGE_HTTP_TLS_CERT_FILE` / `FORGE_HTTP_TLS_KEY_FILE` | unset | Readable PEM certificate and key; required for and only accepted with `FORGE_HTTP_TLS_MODE=native`. |
 | `FORGE_SESSION_SECRET` | empty (loopback uses a built-in dev key) | Starlette session cookie signing key. Required for a non-loopback bind. |
 | `FORGE_DATA_DIR` | `~/.contextunity/forge` | Runtime data directory. |
 | `FORGE_PROJECT_ID` | `contextforge` | Shield project id. |

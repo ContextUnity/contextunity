@@ -41,6 +41,8 @@ flowchart LR
 | Symbol | Role | Inputs / Outputs |
 |---|---|---|
 | [`lifespan`](../../services/forge/src/contextunity/forge/app.py) | Forge ASGI lifecycle manager | Starlette app startup/shutdown -> registers/unregisters Forge HTTP runtime |
+| [`resolve_http_posture`](../../services/forge/src/contextunity/forge/config.py) | Single Forge HTTP serving-posture guard | `ForgeConfig` (`FORGE_HTTP_HOST`, `FORGE_HTTP_TLS_MODE`, cert/key, session secret, bootstrap bearer) -> frozen `ForgeHttpPosture` (bind host, `https_only`, TLS files) or `ConfigurationError` |
+| [`create_app`](../../services/forge/src/contextunity/forge/app.py) | Forge ASGI app factory (module-level `app` for `uvicorn contextunity.forge.app:app`) | Resolved posture -> Starlette app whose session and CSRF cookies follow `https_only`; refused posture fails construction |
 | [`healthz`](../../services/forge/src/contextunity/forge/app.py) | HTTP liveness probe | `GET /healthz` -> `200 OK` `JSONResponse` |
 | [`ForgeWebSecurityMiddleware`](../../services/forge/src/contextunity/forge/auth/web_security.py) | CSRF, CSP nonce, and HTML security headers (between `SessionMiddleware` and `ForgeAuthMiddleware`) | Unsafe-method request + session CSRF token vs `X-CSRFToken` header or `csrf_token` form field -> pass or `403 CSRF_FAILED`; HTML response -> `Content-Security-Policy` (per-request script nonce, no `unsafe-inline` scripts), `nosniff`, `Referrer-Policy`, mirrored `csrftoken` cookie |
 | [`login_routes`](../../services/forge/src/contextunity/forge/auth/login.py) | Dashboard login/logout | `GET`/`POST /login/` (CSRF form field, `next` accepted only as a same-origin path after full percent-decoding, else `/`; success rotates the CSRF token) and `POST /logout/` only |

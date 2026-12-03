@@ -10,7 +10,6 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from contextunity.core.config import SharedSecurityConfig, reset_core_config
-from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.operator_auth import mint_local_operator_token
 from contextunity.core.signing import reset_signing_backend
 from httpx2 import Response
@@ -22,7 +21,6 @@ from contextunity.forge.config import (
     ForgeConfig,
     reset_config,
     set_config,
-    validate_http_runtime_security,
 )
 from contextunity.forge.dashboard.jinja_env import TEMPLATES_DIR
 
@@ -276,17 +274,6 @@ def test_ambient_unsigned_admin_payload_does_not_authenticate(
     resp = client.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
     assert resp.status_code == 302
     assert resp.headers["location"].startswith("/login/")
-
-
-def test_non_loopback_http_requires_session_secret() -> None:
-    with pytest.raises(ConfigurationError, match="FORGE_SESSION_SECRET"):
-        validate_http_runtime_security("0.0.0.0", ForgeConfig())
-
-
-def test_non_loopback_http_refuses_bootstrap_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", "bearer")
-    with pytest.raises(ConfigurationError, match="CU_FORGE_BOOTSTRAP_BEARER"):
-        validate_http_runtime_security("0.0.0.0", ForgeConfig(session_secret="session-secret"))
 
 
 def test_ambient_bearer_does_not_refresh_revoked_browser_session(

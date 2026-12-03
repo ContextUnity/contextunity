@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import sys
 
-from contextunity.core.config import get_env
+from contextunity.core.exceptions import ConfigurationError
 
-from .config import get_config, validate_http_runtime_security
+from .config import get_config, resolve_http_posture
 
 _CLI_SUBCOMMANDS = frozenset(
     {
@@ -24,14 +24,18 @@ _CLI_SUBCOMMANDS = frozenset(
 def _run_http() -> None:
     import uvicorn
 
-    config = get_config()
-    host = get_env("FORGE_HTTP_HOST") or "127.0.0.1"
-    validate_http_runtime_security(host, config)
+    try:
+        config = get_config()
+        posture = resolve_http_posture(config)
+    except ConfigurationError as exc:
+        raise SystemExit(f"Forge HTTP startup refused: {exc}") from None
     uvicorn.run(
         "contextunity.forge.app:app",
-        host=host,
+        host=posture.host,
         port=config.http_port,
         reload=False,
+        ssl_certfile=posture.ssl_certfile,
+        ssl_keyfile=posture.ssl_keyfile,
     )
 
 
@@ -42,7 +46,11 @@ def _run_cli() -> None:
 
 
 def main() -> None:
-    """Start the Forge HTTP server or operational CLI."""
+    """Start the Forge HTTP server or operational CLI.
+
+    Raises:
+        SystemExit: Forge configuration is invalid or refuses the HTTP serving posture.
+    """
     if len(sys.argv) > 1:
         sub = sys.argv[1]
         if sub in _CLI_SUBCOMMANDS:
