@@ -27,6 +27,13 @@ ContextForge composes typed owner APIs (`Brain`, `Router`, `Worker`, `Shield`) f
 > [!IMPORTANT]
 > - INV-FORGE-SERVICE-ISOLATION: ContextForge accesses upstream data exclusively through authenticated gRPC/SDK clients (such as [`BrainAdminClient`](../../services/forge/src/contextunity/forge/data/brain_admin_client.py)) and shared `contextunity.core` contracts (including [`calculate_model_cost`](../../packages/core/src/contextunity/core/pricing.py) in `dashboard/pages/cost.py`) without opening peer databases directly or importing peer services (enforced by `ARCH-FORGE-ISOLATION` in `.acdd/lint/rules.yaml`), and never acts as a token minter, effect-authorization allow source, or autonomous promotion authority.
 
+## Web surface security
+
+> [!IMPORTANT]
+> - INV-FORGE-SAFE-REDIRECT: Post-login redirects accept only same-origin relative paths after full percent-decoding in [`_safe_next_path`](../../services/forge/src/contextunity/forge/auth/login.py); backslash, control-character, whitespace, scheme-bearing, and authority-bearing targets (including a decoded leading `//`) fall back to `/`.
+> - INV-FORGE-STATE-CHANGE-PROTECTED: [`ForgeWebSecurityMiddleware`](../../services/forge/src/contextunity/forge/auth/web_security.py) rejects every unsafe-method request without a valid session CSRF token (including `/login/` and `/logout/`, with no Authorization-header exemption), logout is `POST`-only, and every HTML response carries a nonce-based `Content-Security-Policy` without `unsafe-inline` or `unsafe-eval` scripts.
+> - INV-FORGE-SINGLE-POSTURE-GUARD: [`resolve_http_posture`](../../services/forge/src/contextunity/forge/config.py) resolves bind host, TLS mode, and `https_only` from `ForgeConfig` once, and both [`create_app`](../../services/forge/src/contextunity/forge/app.py) (`uvicorn contextunity.forge.app:app`) and the CLI entry point refuse a non-loopback host without `native` or `proxy` TLS outside explicit `local-dev-plaintext`.
+
 ## Key symbols and inputs/outputs
 
 ```mermaid
