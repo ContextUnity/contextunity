@@ -198,6 +198,10 @@ requires the CLI-owned launcher plus `CU_PLATFORM_SECRET` to verify the
 presented CLI bearer; remote Shield sessions use Shield project keys. The
 dashboard accepts an explicit `/login/` bearer or an `Authorization` header.
 An ambient process bearer never opens or refreshes a browser session.
+Every unsafe request (including `/login/` and `POST`-only `/logout/`) must carry
+the session CSRF token as the `csrf_token` form field or `X-CSRFToken` header;
+`Authorization` headers do not exempt a request. HTML responses carry a
+nonce-based `Content-Security-Policy`.
 
 | Variable | Role |
 |----------|------|

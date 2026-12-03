@@ -44,7 +44,7 @@
                 </a>
             </div>
             <span class="cu-nav-spacer" style="flex-grow:0; width:150px"></span>
-            <button class="cu-theme-toggle" onclick="toggleTheme()" title="Toggle theme" id="theme-toggle">🌙</button>
+            <button type="button" class="cu-theme-toggle" title="Toggle theme" id="theme-toggle">🌙</button>
         </div>
     </nav>
 
@@ -58,7 +58,7 @@
         ContextForge Dashboard · <span id="cu-year"></span>
     </footer>
 
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         function toggleTheme() {
             const html = document.documentElement;
             const current = html.getAttribute('data-theme');
@@ -71,7 +71,10 @@
             const saved = localStorage.getItem('cu-theme') || 'dark';
             document.documentElement.setAttribute('data-theme', saved);
             const btn = document.getElementById('theme-toggle');
-            if (btn) btn.textContent = saved === 'dark' ? '🌙' : '☀️';
+            if (btn) {
+                btn.textContent = saved === 'dark' ? '🌙' : '☀️';
+                btn.addEventListener('click', toggleTheme);
+            }
             document.getElementById('cu-year').textContent = new Date().getFullYear();
         })();
     </script>

@@ -3,7 +3,7 @@
 
 
 {# ── Messages Flow Modal ── #}
-<div id="messages-modal" class="cu-modal-overlay" onclick="if(event.target===this)closeMessagesModal()">
+<div id="messages-modal" class="cu-modal-overlay">
     <div class="cu-modal-box" style="width:min(90vw,750px)">
         <div class="cu-modal-header">
             <div
@@ -13,7 +13,7 @@
                 <div style="font-size:1.1rem; font-weight:700">Conversation Flow</div>
                 <div style="font-size:0.72rem; color:var(--cm-muted)">Reconstructed from trace data</div>
             </div>
-            <button onclick="closeMessagesModal()" class="cu-modal-close" title="Close (Esc)">✕</button>
+            <button type="button" data-messages-modal-close class="cu-modal-close" title="Close (Esc)">✕</button>
         </div>
         <div id="messages-modal-body" style="flex:1; overflow:auto; padding:1rem 1.25rem"></div>
     </div>

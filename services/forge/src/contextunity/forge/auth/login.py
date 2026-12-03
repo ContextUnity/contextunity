@@ -14,6 +14,7 @@ from starlette.routing import Route
 from contextunity.forge.auth.operator_bearer import resolve_context_token_from_bearer
 from contextunity.forge.auth.session_keys import SESSION_AUTH_KEY, SESSION_ID_KEY
 from contextunity.forge.auth.session_store import get_forge_session_store
+from contextunity.forge.auth.web_security import clear_csrf_token, rotate_csrf_token
 from contextunity.forge.config import get_config
 from contextunity.forge.dashboard.jinja_env import dashboard_templates
 
@@ -23,15 +24,30 @@ LOGIN_ROUTE_NAME = "forge_login"
 LOGOUT_ROUTE_NAME = "forge_logout"
 
 _templates = dashboard_templates()
+_MAX_NEXT_DECODE_ROUNDS = 4
 
 
 def _safe_next_path(raw: str | None) -> str:
+    """Return ``raw`` when its fully percent-decoded form is a same-origin path, else ``/``.
+
+    Plain string checks (never raising) reject backslash, ASCII control/whitespace, anything
+    but a single leading ``/`` (any scheme or authority), and undecodable-in-4-rounds targets.
+    """
     if not raw:
         return "/"
-    path = unquote(raw.strip())
-    if not path.startswith("/") or path.startswith("//"):
+    decoded = raw
+    for _ in range(_MAX_NEXT_DECODE_ROUNDS):
+        once = unquote(decoded)
+        if once == decoded:
+            break
+        decoded = once
+    else:
         return "/"
-    return path
+    if any(ch == "\\" or ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in decoded):
+        return "/"
+    if not decoded.startswith("/") or decoded.startswith("//"):
+        return "/"
+    return raw
 
 
 def _login_context(*, error: str = "", next_path: str = "/") -> dict[str, str]:
@@ -91,16 +107,18 @@ async def login_submit(request: Request) -> Response:
         ttl_seconds=token_ttl,
     )
     request.session[SESSION_AUTH_KEY] = True
+    _ = rotate_csrf_token(request)
     logger.info("Forge dashboard session opened via access token")
     return RedirectResponse(next_path, status_code=302)
 
 
 async def logout(request: Request) -> Response:
-    """Clear the dashboard session."""
+    """Revoke the server-side session, drop session keys and CSRF token; POST only."""
     session_id = request.session.pop(SESSION_ID_KEY, None)
     if isinstance(session_id, str):
         get_forge_session_store().revoke(session_id)
     request.session.pop(SESSION_AUTH_KEY, None)
+    clear_csrf_token(request)
     return RedirectResponse("/login/", status_code=302)
 
 
@@ -109,7 +127,7 @@ def login_routes() -> list[Route]:
     return [
         Route("/login/", login_page, methods=["GET"], name=LOGIN_ROUTE_NAME),
         Route("/login/", login_submit, methods=["POST"], name="forge_login_submit"),
-        Route("/logout/", logout, methods=["GET", "POST"], name=LOGOUT_ROUTE_NAME),
+        Route("/logout/", logout, methods=["POST"], name=LOGOUT_ROUTE_NAME),
     ]
 
 

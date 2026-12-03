@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
-from urllib.parse import quote
+from urllib.parse import urlencode
 
 from contextunity.core import get_contextunit_logger
 from contextunity.core.permissions import Permissions
@@ -72,11 +72,12 @@ def _wants_html(request: Request) -> bool:
 
 
 def _login_redirect(request: Request) -> RedirectResponse:
-    next_path = quote(request.url.path, safe="/")
+    """Redirect to login with path+query encoded as one ``next`` component (one decode)."""
+    next_path = request.url.path
     query = request.url.query
     if query:
         next_path = f"{next_path}?{query}"
-    return RedirectResponse(f"/login/?next={next_path}", status_code=302)
+    return RedirectResponse(f"/login/?{urlencode({'next': next_path})}", status_code=302)
 
 
 class ForgeAuthMiddleware(BaseHTTPMiddleware):

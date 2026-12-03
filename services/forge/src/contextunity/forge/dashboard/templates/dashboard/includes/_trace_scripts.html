@@ -1,6 +1,6 @@
 {# Trace Detail — JavaScript controllers for modals #}
 
-<script>
+<script nonce="{{ csp_nonce() }}">
     /* ── Helpers ── */
     function formatMs(ms) {
         if (!ms) return '—';
@@ -69,6 +69,13 @@
         document.getElementById('messages-modal').style.display = 'none';
         document.body.style.overflow = '';
     }
+
+    document.addEventListener('click', function (e) {
+        var modal = document.getElementById('messages-modal');
+        if (e.target === modal || e.target.closest('[data-messages-modal-close]')) {
+            closeMessagesModal();
+        }
+    });
 
     /* ── Global: close all modals on Esc ── */
     document.addEventListener('keydown', function (e) {

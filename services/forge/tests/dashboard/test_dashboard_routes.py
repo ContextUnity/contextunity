@@ -16,6 +16,7 @@ from contextunity.core.sdk.types import USER_PROMPT_REDACTED_PREVIEW
 from contextunity.core.signing import reset_signing_backend
 from contextunity.core.types import ContextUnitPayload, JsonDict
 from starlette.testclient import TestClient
+from support.forge_csrf import login_csrf_token
 from support.trace_fixtures import canonical_terminal_trace, redigest_terminal_trace
 
 from contextunity.forge.app import app
@@ -46,7 +47,11 @@ def authenticated_client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClien
     reset_signing_backend()
     try:
         client = TestClient(app, base_url="https://testserver")
-        login = client.post("/login/", data={"token": bearer}, follow_redirects=False)
+        login = client.post(
+            "/login/",
+            data={"token": bearer, "csrf_token": login_csrf_token(client)},
+            follow_redirects=False,
+        )
         assert login.status_code == 302
         yield client
     finally:
@@ -69,7 +74,11 @@ def scoped_client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient]:
     reset_signing_backend()
     try:
         client = TestClient(app, base_url="https://testserver")
-        login = client.post("/login/", data={"token": bearer}, follow_redirects=False)
+        login = client.post(
+            "/login/",
+            data={"token": bearer, "csrf_token": login_csrf_token(client)},
+            follow_redirects=False,
+        )
         assert login.status_code == 302
         yield client
     finally:

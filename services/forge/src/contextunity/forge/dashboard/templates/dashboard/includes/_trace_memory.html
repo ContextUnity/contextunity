@@ -62,13 +62,13 @@
     </div>
     <div class="cu-card-body">
         <div class="mem-tabs">
-            <button class="mem-tab active" onclick="switchMemTab(this, 'conversation')">
+            <button type="button" class="mem-tab active" data-mem-tab="conversation">
                 Conversation History <span style="opacity:0.6">({{related_conversation_records|length}})</span>
             </button>
-            <button class="mem-tab" onclick="switchMemTab(this, 'redis')">
+            <button type="button" class="mem-tab" data-mem-tab="redis">
                 Redis (State)
             </button>
-            <button class="mem-tab" onclick="switchMemTab(this, 'knowledge')">
+            <button type="button" class="mem-tab" data-mem-tab="knowledge">
                 Knowledge <span style="opacity:0.6">({{related_knowledge|length}})</span>
             </button>
         </div>
@@ -169,7 +169,12 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-mem-tab]');
+        if (btn) switchMemTab(btn, btn.dataset.memTab);
+    });
+
     function switchMemTab(btn, paneId) {
         // Buttons
         btn.parentElement.querySelectorAll('.mem-tab').forEach(b => b.classList.remove('active'));

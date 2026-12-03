@@ -42,6 +42,8 @@ flowchart LR
 |---|---|---|
 | [`lifespan`](../../services/forge/src/contextunity/forge/app.py) | Forge ASGI lifecycle manager | Starlette app startup/shutdown -> registers/unregisters Forge HTTP runtime |
 | [`healthz`](../../services/forge/src/contextunity/forge/app.py) | HTTP liveness probe | `GET /healthz` -> `200 OK` `JSONResponse` |
+| [`ForgeWebSecurityMiddleware`](../../services/forge/src/contextunity/forge/auth/web_security.py) | CSRF, CSP nonce, and HTML security headers (between `SessionMiddleware` and `ForgeAuthMiddleware`) | Unsafe-method request + session CSRF token vs `X-CSRFToken` header or `csrf_token` form field -> pass or `403 CSRF_FAILED`; HTML response -> `Content-Security-Policy` (per-request script nonce, no `unsafe-inline` scripts), `nosniff`, `Referrer-Policy`, mirrored `csrftoken` cookie |
+| [`login_routes`](../../services/forge/src/contextunity/forge/auth/login.py) | Dashboard login/logout | `GET`/`POST /login/` (CSRF form field, `next` accepted only as a same-origin path after full percent-decoding, else `/`; success rotates the CSRF token) and `POST /logout/` only |
 | [`BrainAdminClient`](../../services/forge/src/contextunity/forge/data/brain_admin_client.py) | Authenticated Brain admin gRPC client | Operator bearer + bounded query args -> Brain traces, memory, and UDB views |
 
 ## ForgeLibrarian and documentation-as-memory

@@ -34,7 +34,7 @@
 
 {{ hierarchy | json_script("hierarchy-data") }}
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
-<script>
+<script nonce="{{ csp_nonce() }}">
   const hierarchyData = JSON.parse(document.getElementById("hierarchy-data").textContent);
   const colors = {router:"#818cf8",worker:"#22d3ee",brain:"#34d399",subagent:"#fbbf24"};
   const chart = echarts.init(document.getElementById("hierarchy-chart"), 'dark');

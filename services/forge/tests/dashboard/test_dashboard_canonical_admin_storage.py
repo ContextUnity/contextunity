@@ -7,6 +7,7 @@ from contextunity.core.config import SharedSecurityConfig, reset_core_config
 from contextunity.core.operator_auth import mint_local_operator_token
 from contextunity.core.signing import reset_signing_backend
 from starlette.testclient import TestClient
+from support.forge_csrf import login_csrf_token
 
 from contextunity.forge.app import app
 from contextunity.forge.config import ForgeConfig, reset_config, set_config
@@ -43,7 +44,11 @@ def test_dashboard_explicit_login_readies_authenticated_shell(
     try:
         bearer, _, _ = mint_local_operator_token(platform_secret=platform_secret)
         http = TestClient(app, base_url="https://testserver")
-        login = http.post("/login/", data={"token": bearer}, follow_redirects=False)
+        login = http.post(
+            "/login/",
+            data={"token": bearer, "csrf_token": login_csrf_token(http)},
+            follow_redirects=False,
+        )
         assert login.status_code == 302
         resp = http.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
 

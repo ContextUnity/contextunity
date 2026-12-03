@@ -3,7 +3,7 @@
         {% if 'pii_' in step.display_name or 'anon' in step.display_name %}🎭{% elif '_llm' in step.display_name or 'ChatOpenAI' in step.display_name or 'LLM' in step.display_name or step.type == 'assistant' %}🧠{% elif 'sql' in step.display_name or 'execute' in step.display_name %}📊{% elif step.status == 'error' %}✗{% else %}🔧{% endif %}
     </div>
 
-    <div class="cu-tl-header {% if step.children %}cu-tl-active{% endif %}" onclick="toggleStep('{{ step.id|default(step_idx) }}')" id="step-hdr-{{ step.id|default(step_idx) }}">
+    <div class="cu-tl-header {% if step.children %}cu-tl-active{% endif %}" data-step-toggle="{{ step.id|default(step_idx) }}" id="step-hdr-{{ step.id|default(step_idx) }}">
         {% if step.children %}
         <span class="cu-tl-chevron">▶</span>
         {% else %}
@@ -54,8 +54,8 @@
     <div class="cu-tl-detail {% if step.children %}cu-tl-open{% endif %}" id="step-detail-{{ step.id|default(step_idx) }}">
         {% if step.model_io_detail %}
         <div class="cu-tl-tabs">
-            <button class="cu-tl-tab cu-tab-active" onclick="switchStepTab('{{ step.id|default(step_idx) }}', 'req')">🔐 Protected Request</button>
-            <button class="cu-tl-tab" onclick="switchStepTab('{{ step.id|default(step_idx) }}', 'resp')">🔐 Visible Response</button>
+            <button type="button" class="cu-tl-tab cu-tab-active" data-step-tab="{{ step.id|default(step_idx) }}" data-tab="req">🔐 Protected Request</button>
+            <button type="button" class="cu-tl-tab" data-step-tab="{{ step.id|default(step_idx) }}" data-tab="resp">🔐 Visible Response</button>
         </div>
         <div class="cu-tl-content">
             <pre id="step-req-{{ step.id|default(step_idx) }}">{{ step.model_io_request_json }}</pre>
@@ -63,9 +63,9 @@
         </div>
         {% elif step.args_json and step.args_json != "{}" or step.result_json and step.result_json != "{}" %}
         <div class="cu-tl-tabs">
-            <button class="cu-tl-tab cu-tab-active" onclick="switchStepTab('{{ step.id|default(step_idx) }}', 'req')">📤 Request</button>
+            <button type="button" class="cu-tl-tab cu-tab-active" data-step-tab="{{ step.id|default(step_idx) }}" data-tab="req">📤 Request</button>
             {% if step.has_result and step.result_json and step.result_json != "{}" %}
-            <button class="cu-tl-tab" onclick="switchStepTab('{{ step.id|default(step_idx) }}', 'resp')">📥 Response</button>
+            <button type="button" class="cu-tl-tab" data-step-tab="{{ step.id|default(step_idx) }}" data-tab="resp">📥 Response</button>
             {% endif %}
         </div>
         <div class="cu-tl-content">

@@ -56,6 +56,7 @@ def _request() -> Request:
         "server": ("testserver", 80),
         "app": forge_app,
         "router": forge_app.router,
+        "state": {"csp_nonce": "test-nonce"},
     }
     return Request(scope)
 
@@ -109,6 +110,7 @@ def test_renderer_composes_grid_assets_and_preferences_url(
     assert f"{GRID_STATIC_URL_PREFIX}/gridviewspec.min.css" in body
     assert f"{GRID_STATIC_URL_PREFIX}/gridviewspec.min.js" in body
     assert "GridView.preferencesUrl='http://testserver/grid/preferences/';" in body
+    assert '<script nonce="test-nonce">window.GridView=' in body
     assert 'id="cm-table-render_table"' in body
     assert "Rendered row" in body
 

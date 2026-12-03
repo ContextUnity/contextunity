@@ -32,6 +32,7 @@ from starlette.staticfiles import StaticFiles
 
 from contextunity.forge.auth.login import login_routes
 from contextunity.forge.auth.middleware import ForgeAuthMiddleware
+from contextunity.forge.auth.web_security import ForgeWebSecurityMiddleware
 from contextunity.forge.config import get_config
 from contextunity.forge.dashboard.host import close_default_sqlite_prefs
 from contextunity.forge.dashboard.routes import routes as dashboard_routes
@@ -145,13 +146,16 @@ _static_dir = Path(__file__).parent / "dashboard" / "static"
 if _static_dir.is_dir() and any(_static_dir.iterdir()):
     all_routes.append(Mount("/static", StaticFiles(directory=str(_static_dir)), name="static"))
 
+_https_only = not is_loopback_host(cfg.host)
+
 middleware_stack = [
     Middleware(
         SessionMiddleware,
         secret_key=cfg.session_signing_key,
-        https_only=not is_loopback_host(cfg.host),
+        https_only=_https_only,
         same_site="lax",
     ),
+    Middleware(ForgeWebSecurityMiddleware, https_only=_https_only),
     Middleware(ForgeAuthMiddleware),
 ]
 

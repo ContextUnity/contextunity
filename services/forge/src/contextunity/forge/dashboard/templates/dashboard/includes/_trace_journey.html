@@ -279,7 +279,7 @@
                             {% if element.status == 'error' %}✗{% else %}🔗{% endif %}
                         </div>
 
-                        <div class="cu-tl-header cu-tl-active" onclick="toggleStep('group_{{ loop.index }}')" id="step-hdr-group_{{ loop.index }}">
+                        <div class="cu-tl-header cu-tl-active" data-step-toggle="group_{{ loop.index }}" id="step-hdr-group_{{ loop.index }}">
                             <span class="cu-tl-chevron">▶</span>
                             <span class="cu-tl-name">{{ element.display_name|default(element.node) }}</span>
 
@@ -314,7 +314,7 @@
                             {% if step.type == 'user' %}👤{% elif step.type == 'system' %}⚙{% else %}🔧{% endif %}
                         </div>
 
-                        <div class="cu-tl-header" onclick="toggleStep('{{ step.id|default(loop.index) }}')" id="step-hdr-{{ step.id|default(loop.index) }}">
+                        <div class="cu-tl-header" data-step-toggle="{{ step.id|default(loop.index) }}" id="step-hdr-{{ step.id|default(loop.index) }}">
                             <span class="cu-tl-chevron">▶</span>
                             <span class="cu-tl-name">{{ step.display_name|default(step.tool) }}</span>
                             <div class="cu-tl-meta">
@@ -325,7 +325,7 @@
 
                         <div class="cu-tl-detail" id="step-detail-{{ step.id|default(loop.index) }}">
                             <div class="cu-tl-tabs">
-                                <button class="cu-tl-tab cu-tab-active" onclick="switchStepTab('{{ step.id|default(loop.index) }}', 'req')">📤 Context</button>
+                                <button type="button" class="cu-tl-tab cu-tab-active" data-step-tab="{{ step.id|default(loop.index) }}" data-tab="req">📤 Context</button>
                             </div>
                             <div class="cu-tl-content">
                                 <pre id="step-req-{{ step.id|default(loop.index) }}">{{ step.args_json|default("(no input data)") }}</pre>
@@ -344,7 +344,17 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
+    document.addEventListener('click', function (e) {
+        var tabBtn = e.target.closest('[data-step-tab]');
+        if (tabBtn) {
+            switchStepTab(tabBtn.dataset.stepTab, tabBtn.dataset.tab);
+            return;
+        }
+        var header = e.target.closest('[data-step-toggle]');
+        if (header) toggleStep(header.dataset.stepToggle);
+    });
+
     function toggleStep(id) {
         var detail = document.getElementById('step-detail-' + id);
         var header = document.getElementById('step-hdr-' + id);

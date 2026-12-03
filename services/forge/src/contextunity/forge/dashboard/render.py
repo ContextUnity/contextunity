@@ -15,6 +15,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.templating import Jinja2Templates
 
+from contextunity.forge.auth.web_security import csp_nonce
 from contextunity.forge.dashboard.assets import grid_asset_flags, grid_css_tags, grid_js_tags
 from contextunity.forge.dashboard.host import ForgeGridViewHost
 from contextunity.forge.dashboard.jinja_env import dashboard_templates, make_jinja_env
@@ -54,6 +55,7 @@ async def render_dashboard_page(
         "grid_html": grid_html,
         "grid_css": grid_css_tags(load_ag_grid=flags["load_ag_grid"]),
         "grid_js": grid_js_tags(
+            nonce=csp_nonce(request),
             load_charts=flags["load_charts"],
             load_ag_grid=flags["load_ag_grid"],
             preferences_url=host.url_for("grid_prefs"),

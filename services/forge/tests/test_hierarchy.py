@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from contextunity.core.types import JsonDict
 
@@ -100,6 +102,8 @@ def test_hierarchy_template_embeds_a_safe_directed_graph() -> None:
     from contextunity.forge.dashboard.jinja_env import make_jinja_env
 
     class Request:
+        state = SimpleNamespace(csp_nonce="test-nonce")
+
         def url_for(self, name: str) -> str:
             assert name == "agent_hierarchy"
             return "/agents/hierarchy/"
@@ -114,6 +118,7 @@ def test_hierarchy_template_embeds_a_safe_directed_graph() -> None:
     )
 
     assert 'id="hierarchy-data"' in html
+    assert '<script nonce="test-nonce">' in html
     assert 'type: "graph"' in html
     assert 'type: "tree"' not in html
     assert "child</script><script>evil()" not in html

@@ -28,6 +28,7 @@ def grid_css_tags(*, load_ag_grid: bool = False) -> str:
 
 def grid_js_tags(
     *,
+    nonce: str,
     load_charts: bool = False,
     load_ag_grid: bool = False,
     preferences_url: str = "",
@@ -35,7 +36,8 @@ def grid_js_tags(
 ) -> str:
     parts = [
         (
-            "<script>window.GridView=window.GridView||{};"
+            f'<script nonce="{nonce}">'
+            "window.GridView=window.GridView||{};"
             f"GridView.preferencesUrl='{preferences_url}';"
             f"window.GridViewI18n={i18n_catalog_json};</script>"
         ),
@@ -49,6 +51,7 @@ def grid_js_tags(
     if load_ag_grid:
         parts.append(f'<script src="{GRID_STATIC_PREFIX}/gridviewspec-ag-grid.min.js"></script>')
     parts.append(
-        "<script>if(window.GridView&&window.GridView.bootScope){GridView.bootScope(document);}</script>"
+        f'<script nonce="{nonce}">'
+        "if(window.GridView&&window.GridView.bootScope){GridView.bootScope(document);}</script>"
     )
     return "\n".join(parts)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from html import unescape
+from types import SimpleNamespace
 
 import pytest
 from contextunity.core.narrowing import as_json_dict, as_json_dict_list
@@ -253,6 +254,8 @@ def test_trace_detail_template_renders_trace_derived_journey_and_links() -> None
     template_ctx = to_json_object({k: v for k, v in ctx.items() if k not in {"active_nav"}})
 
     class _Req:
+        state = SimpleNamespace(csp_nonce="test-nonce")
+
         def url_for(self, name: str, **kwargs: object) -> str:
             _ = kwargs
             return {

@@ -17,6 +17,7 @@
             {% endif %}
 
             <form method="post" action="/login/" style="display: grid; gap: 1rem;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="next" value="{{ next }}">
                 <label style="display: grid; gap: 0.35rem;">
                     <span style="font-size: 0.85rem; color: var(--cm-muted);">Access token</span>
@@ -34,7 +35,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce() }}">
     document.getElementById('main-nav')?.remove();
 </script>
 {% endblock %}

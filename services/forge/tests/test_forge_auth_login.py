@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from collections.abc import Generator
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from contextunity.core.config import SharedSecurityConfig, reset_core_config
 from contextunity.core.exceptions import ConfigurationError
 from contextunity.core.operator_auth import mint_local_operator_token
 from contextunity.core.signing import reset_signing_backend
+from httpx2 import Response
 from starlette.testclient import TestClient
+from support.forge_csrf import login_csrf_token
 
 from contextunity.forge.app import app
 from contextunity.forge.config import (
@@ -20,6 +24,7 @@ from contextunity.forge.config import (
     set_config,
     validate_http_runtime_security,
 )
+from contextunity.forge.dashboard.jinja_env import TEMPLATES_DIR
 
 FORGE_PROJECT = "contextforge"
 TEST_SECRET = "test-hmac-secret-for-forge-local"
@@ -78,6 +83,13 @@ def _mint_bearer() -> str:
     return bearer
 
 
+def _post_login(client: TestClient, token: str, *, next_path: str | None = None) -> Response:
+    data = {"token": token, "csrf_token": login_csrf_token(client)}
+    if next_path is not None:
+        data["next"] = next_path
+    return client.post("/login/", data=data, follow_redirects=False)
+
+
 def _forge_unsigned_bearer() -> str:
     payload = {
         "token_id": "forged",
@@ -95,10 +107,6 @@ def test_ambient_bearer_does_not_open_browser_session(
 ) -> None:
     bearer = _mint_bearer()
     monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", bearer)
-    page = client.get("/login/", follow_redirects=False)
-    assert page.status_code == 200
-    assert "set-cookie" not in page.headers
-
     api = client.get("/api/chart-data/", headers={"Accept": "application/json"})
     assert api.status_code == 401
     assert api.json()["code"] == "UNAUTHENTICATED"
@@ -108,6 +116,11 @@ def test_ambient_bearer_does_not_open_browser_session(
     assert home.status_code == 302
     assert home.headers["location"].startswith("/login/")
     assert "set-cookie" not in home.headers
+
+    page = client.get("/login/", follow_redirects=False)
+    assert page.status_code == 200
+    after_page = client.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
+    assert after_page.status_code == 302
 
 
 def test_cli_activated_local_shield_accepts_explicit_platform_bearer(
@@ -177,11 +190,7 @@ def test_paste_token_login(
 ) -> None:
     bearer = _mint_bearer()
     monkeypatch.setenv("CU_FORGE_BOOTSTRAP_BEARER", _mint_bearer())
-    login = client.post(
-        "/login/",
-        data={"token": bearer, "next": "/"},
-        follow_redirects=False,
-    )
+    login = _post_login(client, bearer, next_path="/")
     assert login.status_code == 302
     assert login.headers["location"] == "/"
     assert client.cookies.get("session") is not None
@@ -193,11 +202,7 @@ def test_paste_token_login(
 def test_browser_session_cookie_does_not_contain_operator_bearer(client: TestClient) -> None:
     bearer = _mint_bearer()
 
-    response = client.post(
-        "/login/",
-        data={"token": bearer, "next": "/"},
-        follow_redirects=False,
-    )
+    response = _post_login(client, bearer, next_path="/")
 
     assert response.status_code == 302
     session_cookie = client.cookies.get("session")
@@ -222,20 +227,20 @@ def test_server_side_session_expires(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_paste_token_rejects_invalid(client: TestClient) -> None:
-    resp = client.post("/login/", data={"token": "not-a-token", "next": "/"})
+    resp = _post_login(client, "not-a-token", next_path="/")
     assert resp.status_code == 401
     assert "Invalid" in resp.text
 
 
 def test_paste_token_rejects_unsigned_admin_payload(client: TestClient) -> None:
-    resp = client.post("/login/", data={"token": _forge_unsigned_bearer(), "next": "/"})
+    resp = _post_login(client, _forge_unsigned_bearer(), next_path="/")
     assert resp.status_code == 401
     assert "Invalid" in resp.text
 
 
 def test_paste_token_rejects_expired_bearer(client: TestClient) -> None:
     expired, _, _ = mint_local_operator_token(platform_secret=TEST_SECRET, ttl_s=-10)
-    resp = client.post("/login/", data={"token": expired, "next": "/"})
+    resp = _post_login(client, expired, next_path="/")
     assert resp.status_code == 401
     assert "Invalid" in resp.text
 
@@ -290,7 +295,7 @@ def test_ambient_bearer_does_not_refresh_revoked_browser_session(
 ) -> None:
     from contextunity.forge.auth.session_store import get_forge_session_store
 
-    login = client.post("/login/", data={"token": _mint_bearer()}, follow_redirects=False)
+    login = _post_login(client, _mint_bearer())
     assert login.status_code == 302
     assert client.cookies.get("session") is not None
     store = get_forge_session_store()
@@ -299,8 +304,149 @@ def test_ambient_bearer_does_not_refresh_revoked_browser_session(
     api = client.get("/api/chart-data/", headers={"Accept": "application/json"})
     assert api.status_code == 401
 
-    renewed = client.post("/login/", data={"token": _mint_bearer()}, follow_redirects=False)
+    renewed = _post_login(client, _mint_bearer())
     assert renewed.status_code == 302
     store.clear()
     page = client.get("/login/", follow_redirects=False)
     assert page.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("/%5Cevil.example", "/"),
+        ("/%255Cevil.example", "/"),
+        ("/%2F%2Fevil.example", "/"),
+        ("/%2Fevil.example", "/"),
+        ("/%25252525255Cevil.example", "/"),
+        ("/\tevil.example", "/"),
+        ("/a\nb", "/"),
+        ("/a\x00b", "/"),
+        ("//evil.example", "/"),
+        ("https://evil.example/", "/"),
+        ("//[", "/"),
+        ("https://[", "/"),
+        ("javascript:alert(1)", "/"),
+        ("/traces/?a=1&b=2", "/traces/?a=1&b=2"),
+    ],
+)
+def test_login_redirect_accepts_only_same_origin_paths(
+    client: TestClient, target: str, expected: str
+) -> None:
+    login = _post_login(client, _mint_bearer(), next_path=target)
+    assert login.status_code == 302
+    assert login.headers["location"] == expected
+
+    page = client.get("/login/", params={"next": target}, follow_redirects=False)
+    assert page.status_code == 302
+    assert page.headers["location"] == expected
+
+
+def test_auth_redirect_encodes_next_as_one_component(client: TestClient) -> None:
+    resp = client.get("/traces/?a=1&b=2", headers={"Accept": "text/html"}, follow_redirects=False)
+    assert resp.status_code == 302
+    location = urlsplit(resp.headers["location"])
+    assert location.path == "/login/"
+    assert parse_qs(location.query) == {"next": ["/traces/?a=1&b=2"]}
+
+
+_FORM = {"Content-Type": "application/x-www-form-urlencoded"}
+_MULTIPART = {"Content-Type": "multipart/form-data; boundary=zz"}
+
+
+@pytest.mark.parametrize("path", ["/login/", "/logout/", "/grid/preferences/"])
+@pytest.mark.parametrize(
+    ("headers", "body"),
+    [
+        (_FORM, b"token=x"),
+        (_FORM, b"csrf_token=wrong-token"),
+        ({"X-CSRFToken": "wrong-token"}, b""),
+        ({"Content-Type": "multipart/form-data"}, b"x"),
+        (_MULTIPART, b"--zz\r\nbroken"),
+        (_MULTIPART, b"--zz\r\nContent-Disposition: form-data\r\n\r\nv\r\n--zz--\r\n"),
+        (_FORM, b"csrf_token=TOKEN&pad=" + b"a" * (1 << 20)),
+    ],
+)
+def test_unsafe_requests_without_valid_parseable_csrf_token_are_rejected(
+    client: TestClient, path: str, headers: dict[str, str], body: bytes
+) -> None:
+    bearer = _mint_bearer()
+    assert _post_login(client, bearer).status_code == 302
+    content = body.replace(b"TOKEN", client.cookies["csrftoken"].encode())
+    headers = {"Accept": "application/json", "Authorization": f"Bearer {bearer}", **headers}
+
+    resp = client.post(path, content=content, headers=headers, follow_redirects=False)
+
+    assert resp.status_code == 403
+    assert resp.json()["code"] == "CSRF_FAILED"
+
+
+def test_cross_site_post_without_session_is_rejected(client: TestClient) -> None:
+    resp = client.post("/login/", data={"token": _mint_bearer()}, follow_redirects=False)
+    assert resp.status_code == 403
+    assert client.cookies.get("session") is None
+
+
+def test_logout_is_post_only_and_rotated_token_is_required(client: TestClient) -> None:
+    before_login = login_csrf_token(client)
+    assert client.get("/logout/", follow_redirects=False).status_code == 405
+
+    bearer = _mint_bearer()
+    login = client.post(
+        "/login/",
+        data={"token": bearer},
+        headers={"X-CSRFToken": before_login},
+        follow_redirects=False,
+    )
+    assert login.status_code == 302
+    rotated = client.cookies.get("csrftoken")
+    assert rotated and rotated != before_login
+
+    stale = client.post("/logout/", headers={"X-CSRFToken": before_login}, follow_redirects=False)
+    assert stale.status_code == 403
+    logout = client.post(
+        "/logout/", data={"csrf_token": rotated}, files={"f": b""}, follow_redirects=False
+    )
+    assert logout.status_code == 302
+    assert logout.headers["location"] == "/login/"
+    assert client.cookies.get("csrftoken") is None
+    home = client.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
+    assert home.status_code == 302
+
+
+_SCRIPT_SRC = re.compile(r"script-src ([^;]+)")
+_INLINE_SCRIPT = re.compile(r"<script(?![^>]*\bsrc=)(?![^>]*application/json)([^>]*)>")
+
+
+def _assert_nonce_csp(resp: Response) -> None:
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    match = _SCRIPT_SRC.search(resp.headers["content-security-policy"])
+    assert match is not None
+    script_src = match.group(1)
+    assert "unsafe-inline" not in script_src
+    assert "unsafe-eval" not in script_src
+    nonce = re.search(r"'nonce-([^']+)'", script_src)
+    assert nonce is not None
+    inline_attrs = _INLINE_SCRIPT.findall(resp.text)
+    assert inline_attrs
+    assert all(f'nonce="{nonce.group(1)}"' in attrs for attrs in inline_attrs)
+
+
+def test_html_responses_carry_nonce_csp(client: TestClient) -> None:
+    page = client.get("/login/")
+    _assert_nonce_csp(page)
+    assert _post_login(client, _mint_bearer()).status_code == 302
+    home = client.get("/", headers={"Accept": "text/html"})
+    assert home.status_code == 200
+    _assert_nonce_csp(home)
+    api = client.get("/api/chart-data/", headers={"Accept": "application/json"})
+    assert "content-security-policy" not in api.headers
+
+
+def test_forge_templates_have_no_inline_handlers_or_unnonced_scripts() -> None:
+    handler = re.compile(r"<[^>]*\son[a-z]+\s*=", re.IGNORECASE)
+    for template in TEMPLATES_DIR.rglob("*.html"):
+        source = template.read_text()
+        assert handler.search(source) is None, template
+        for attrs in _INLINE_SCRIPT.findall(source):
+            assert 'nonce="{{ csp_nonce() }}"' in attrs, template

@@ -87,7 +87,7 @@
                 {% endif %}
                 
                 {% if trace.provenances or trace.provenance %}
-                <button onclick="document.getElementById('provenanceModal').showModal()" class="cu-btn" style="background:#334155; color:#e2e8f0; border:1px solid #475569; margin-left:0.5rem; padding:0.15rem 0.5rem; font-size:0.75rem; display:flex; gap:0.3rem; align-items:center;">
+                <button type="button" data-provenance-action="open" class="cu-btn" style="background:#334155; color:#e2e8f0; border:1px solid #475569; margin-left:0.5rem; padding:0.15rem 0.5rem; font-size:0.75rem; display:flex; gap:0.3rem; align-items:center;">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                     Provenance
                 </button>
@@ -114,8 +114,8 @@
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; border-bottom:1px solid #475569; padding-bottom:0.75rem;">
                 <h3 style="margin:0; font-size:1.1rem; color:var(--cm-fg-strong)">Cryptographic Provenance Tree</h3>
                 <div style="display:flex; gap:0.5rem;">
-                    <button onclick="navigator.clipboard.writeText(JSON.stringify(JSON.parse(document.getElementById('provenance-data').textContent), null, 2)).then(() => alert('Copied to clipboard!'))" class="cu-btn cu-btn-secondary" style="padding:0.25rem 0.75rem; font-size:0.8rem; border-color:#475569;">Export JSON</button>
-                    <button onclick="document.getElementById('provenanceModal').close()" class="cu-btn cu-btn-secondary" style="padding:0.25rem 0.75rem; font-size:0.8rem; border-color:#475569;">Close</button>
+                    <button type="button" data-provenance-action="export" class="cu-btn cu-btn-secondary" style="padding:0.25rem 0.75rem; font-size:0.8rem; border-color:#475569;">Export JSON</button>
+                    <button type="button" data-provenance-action="close" class="cu-btn cu-btn-secondary" style="padding:0.25rem 0.75rem; font-size:0.8rem; border-color:#475569;">Close</button>
                 </div>
             </div>
             
@@ -124,9 +124,21 @@
             </div>
         </dialog>
         
-        <script>
+        <script nonce="{{ csp_nonce() }}">
             document.addEventListener('DOMContentLoaded', () => {
                 const pModal = document.getElementById('provenanceModal');
+                document.addEventListener('click', (e) => {
+                    const btn = e.target.closest('[data-provenance-action]');
+                    if (!btn || !pModal) return;
+                    const action = btn.dataset.provenanceAction;
+                    if (action === 'open') pModal.showModal();
+                    else if (action === 'close') pModal.close();
+                    else if (action === 'export') {
+                        const data = JSON.parse(document.getElementById('provenance-data').textContent);
+                        navigator.clipboard.writeText(JSON.stringify(data, null, 2))
+                            .then(() => alert('Copied to clipboard!'));
+                    }
+                });
                 if (pModal) {
                     pModal.addEventListener('click', (e) => {
                         const rect = pModal.getBoundingClientRect();

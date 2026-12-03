@@ -13,6 +13,7 @@ from contextunity.core.token_utils import serialize_token
 from contextunity.core.tokens import ContextToken, PlatformBound, TokenBuilder
 from grid_view_spec.types.host import GridPrefs
 from starlette.testclient import TestClient
+from support.forge_csrf import login_csrf_token
 
 from contextunity.forge.auth.operator_bearer import resolve_context_token_from_bearer
 from contextunity.forge.auth.session_store import reset_forge_session_store
@@ -75,23 +76,32 @@ def test_production_app_grid_preferences_require_admin_read_and_persist(
     """Production Forge ASGI gates and persists GridView preferences."""
     from contextunity.forge.app import app as forge_app
 
-    client = TestClient(forge_app, raise_server_exceptions=False)
+    client = TestClient(forge_app, base_url="https://testserver", raise_server_exceptions=False)
+    csrf_headers = {"Accept": "application/json", "X-CSRFToken": login_csrf_token(client)}
     payload = {
         "grid_id": "forge_traces",
         "colPresets": {"mine": {"visibility": {"a": True}}},
         "searches": ["hello"],
     }
-    unauthenticated = client.post(
+    missing_csrf = client.post(
         "/grid/preferences/",
         json=payload,
         headers={"Accept": "application/json"},
+    )
+    assert missing_csrf.status_code == 403
+    assert missing_csrf.json()["code"] == "CSRF_FAILED"
+
+    unauthenticated = client.post(
+        "/grid/preferences/",
+        json=payload,
+        headers=csrf_headers,
     )
     assert unauthenticated.status_code == 401
 
     invalid_bearer = client.post(
         "/grid/preferences/",
         json=payload,
-        headers={"Accept": "application/json", "Authorization": "Bearer malformed"},
+        headers={**csrf_headers, "Authorization": "Bearer malformed"},
     )
     assert invalid_bearer.status_code == 401
 
@@ -106,11 +116,17 @@ def test_production_app_grid_preferences_require_admin_read_and_persist(
     verified_denied = resolve_context_token_from_bearer(denied_bearer, configured_forge_auth)
     assert verified_denied is not None
     assert not verified_denied.has_permission(Permissions.ADMIN_READ)
-    denied_client = TestClient(forge_app, raise_server_exceptions=False)
+    denied_client = TestClient(
+        forge_app, base_url="https://testserver", raise_server_exceptions=False
+    )
     non_authorized = denied_client.post(
         "/grid/preferences/",
         json=payload,
-        headers={"Accept": "application/json", "Authorization": f"Bearer {denied_bearer}"},
+        headers={
+            "Accept": "application/json",
+            "Authorization": f"Bearer {denied_bearer}",
+            "X-CSRFToken": login_csrf_token(denied_client),
+        },
         follow_redirects=False,
     )
     assert non_authorized.status_code == 403
@@ -135,10 +151,13 @@ def test_production_app_grid_preferences_require_admin_read_and_persist(
     )
     assert token.permissions == (Permissions.ADMIN_READ,)
     assert not token.has_permission(Permissions.ADMIN_ALL)
-    authorized_client = TestClient(forge_app, raise_server_exceptions=False)
+    authorized_client = TestClient(
+        forge_app, base_url="https://testserver", raise_server_exceptions=False
+    )
     authorized_headers = {
         "Accept": "application/json",
         "Authorization": f"Bearer {_signed_bearer(token)}",
+        "X-CSRFToken": login_csrf_token(authorized_client),
     }
 
     preexisting_prefs = GridPrefs(
