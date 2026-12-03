@@ -9,13 +9,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from contextunity.core.authz import resolve_single_tenant_scope
 from contextunity.core.exceptions import ConfigurationError, SecurityError
 from contextunity.core.sdk import BrainClient, RouterClient
 from contextunity.core.signing.protocols import AuthBackend
+from contextunity.core.tokens import ContextToken, ProjectBound
 from contextunity.core.tokens import get_brain_service_token as _get_brain_service_token
 from contextunity.worker.core.tenant_gate import (
     is_reserved_worker_tenant,
-    ordered_worker_tenants,
     worker_tenants,
 )
 
@@ -28,7 +29,8 @@ __all__ = [
     "reset_brain_signing_backend",
 ]
 
-_worker_signing_backend: AuthBackend | None = None
+# One backend per job tenant; only configured Worker tenants are admitted.
+_worker_signing_backends: dict[str, AuthBackend] = {}
 _worker_brain_project_id: str | None = None
 
 
@@ -62,44 +64,45 @@ def resolve_brain_project_id() -> str:
     return project_id
 
 
-def ensure_brain_signing_backend() -> AuthBackend:
-    """Return the Worker-owned backend without consulting process-global auth."""
-    global _worker_brain_project_id, _worker_signing_backend
-    if _worker_signing_backend is not None:
-        return _worker_signing_backend
+def ensure_brain_signing_backend(tenant_id: str) -> AuthBackend:
+    """Return the cached Worker-owned backend for one configured job tenant.
+
+    The first call per tenant bootstraps a backend whose Shield session allows
+    exactly ``tenant_id``; process-global auth is never consulted. Raises
+    ``SecurityError`` when the tenant is outside the configured Worker scope.
+    """
+    global _worker_brain_project_id
+    backend = _worker_signing_backends.get(tenant_id)
+    if backend is not None:
+        return backend
 
     from contextunity.core.signing import configure_service_signing_backend
     from contextunity.worker.config import get_config
 
     config = get_config()
-    tenants = tuple(ordered_worker_tenants(config.worker_tenants))
+    if tenant_id not in config.tenant_ids:
+        raise SecurityError("Worker service session tenant is outside configured scope")
     project_id, shield_enabled = _project_auth_from_manifest(config.manifest_path)
     _worker_brain_project_id = project_id
-    _worker_signing_backend = configure_service_signing_backend(
+    backend = configure_service_signing_backend(
         config.security,
         project_id=project_id,
         local_mode=config.local_mode,
         shield_enabled=shield_enabled,
         shield_url=config.shield_url,
         service_name="worker",
-        allowed_tenants=tenants,
+        allowed_tenants=(tenant_id,),
         register_global=False,
     )
-    return _worker_signing_backend
+    _worker_signing_backends[tenant_id] = backend
+    return backend
 
 
 def reset_brain_signing_backend() -> None:
-    """Clear the Worker-owned backend cache for config reloads and tests."""
-    global _worker_brain_project_id, _worker_signing_backend
-    _worker_signing_backend = None
+    """Clear every per-tenant Worker backend for config reloads and tests."""
+    global _worker_brain_project_id
+    _worker_signing_backends.clear()
     _worker_brain_project_id = None
-
-
-def _tenant_scope(allowed_tenants: Iterable[str]) -> tuple[str, ...]:
-    tenants = tuple(tenant.strip() for tenant in allowed_tenants if tenant.strip())
-    if not tenants:
-        raise SecurityError("Worker Brain access requires an explicit tenant scope")
-    return tenants
 
 
 def bound_worker_tenant(tenant_id: str) -> str:
@@ -120,43 +123,30 @@ def bound_worker_tenant(tenant_id: str) -> str:
     return requested
 
 
-def create_router_client(*, host: str, allowed_tenants: Iterable[str]) -> RouterClient:
-    """Create a Router client with the Worker-owned identity and tenant scope."""
-    tenants = _tenant_scope(allowed_tenants)
-    backend = ensure_brain_signing_backend()
-    from contextunity.core.tokens import ProjectBound
-
-    project_id = resolve_brain_project_id()
-    token = (
-        None
-        if backend.algorithm == "session_token"
-        else _get_brain_service_token(
-            "worker",
-            allowed_tenants=tenants,
-            project_binding=ProjectBound(project_id),
-        )
+def _job_credentials(allowed_tenants: Iterable[str]) -> tuple[AuthBackend, ContextToken | None]:
+    """Return the backend and optional HMAC token for exactly one job tenant."""
+    tenant = resolve_single_tenant_scope(allowed_tenants, boundary="Worker service client")
+    backend = ensure_brain_signing_backend(tenant)
+    # A Shield backend already holds a session scoped to exactly this tenant;
+    # passing another ContextToken would exchange a nested session per RPC.
+    # HMAC has no service session, so it still needs a locally signed token.
+    if backend.algorithm == "session_token":
+        return backend, None
+    token = _get_brain_service_token(
+        "worker",
+        allowed_tenants=(tenant,),
+        project_binding=ProjectBound(resolve_brain_project_id()),
     )
+    return backend, token
+
+
+def create_router_client(*, host: str, allowed_tenants: Iterable[str]) -> RouterClient:
+    """Create a Router client with the Worker identity for exactly one job tenant."""
+    backend, token = _job_credentials(allowed_tenants)
     return RouterClient(host=host, token=token, auth_backend=backend)
 
 
 def create_brain_client(*, host: str, allowed_tenants: Iterable[str]) -> BrainClient:
-    """Create a maintenance client with Worker identity and explicit tenant scope."""
-    tenants = _tenant_scope(allowed_tenants)
-    backend = ensure_brain_signing_backend()
-    from contextunity.core.tokens import ProjectBound
-
-    project_id = resolve_brain_project_id()
-    # Shield already issued a policy-bounded Worker service session during
-    # backend bootstrap. Passing another ContextToken would exchange a nested
-    # session on every RPC. HMAC has no service session, so it still needs the
-    # locally signed tenant-scoped token.
-    token = (
-        None
-        if backend.algorithm == "session_token"
-        else _get_brain_service_token(
-            "worker",
-            allowed_tenants=tenants,
-            project_binding=ProjectBound(project_id),
-        )
-    )
+    """Create a maintenance client with the Worker identity for exactly one job tenant."""
+    backend, token = _job_credentials(allowed_tenants)
     return BrainClient(host=host, token=token, auth_backend=backend)

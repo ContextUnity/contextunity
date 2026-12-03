@@ -131,14 +131,15 @@ class TestGetConfig:
             return next(backends)
 
         monkeypatch.setattr("contextunity.core.signing.configure_service_signing_backend", _next_backend)
+        monkeypatch.setenv("WORKER_TENANTS", "tenant-a")
 
         first_cfg = get_config()
-        first_backend = brain_token.ensure_brain_signing_backend()
+        first_backend = brain_token.ensure_brain_signing_backend("tenant-a")
 
         reset_config()
 
         second_cfg = get_config()
-        second_backend = brain_token.ensure_brain_signing_backend()
+        second_backend = brain_token.ensure_brain_signing_backend("tenant-a")
 
         assert second_cfg is not first_cfg
         assert first_backend is not second_backend

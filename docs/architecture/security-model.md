@@ -38,6 +38,12 @@ Security is **always enforced** across the ecosystem. There is no toggle to disa
 Autonomous Worker jobs use the same Shield bootstrap as Router registration:
 project identity from `CU_MANIFEST_PATH` and an HMAC bootstrap proof are
 exchanged through `IssueSessionToken` for a policy-bounded Ed25519 session.
+The Worker issues one session per job tenant (INV-WORKER-SESSION-TENANT-SCOPED):
+[`create_brain_client`](../../services/worker/src/contextunity/worker/core/brain_token.py)
+and `create_router_client` accept exactly one tenant from the configured
+Worker scope, and each session allows only that tenant, so Router and Brain
+never receive a multi-tenant Worker session. Sessions are cached per
+configured tenant; multi-tenant or out-of-scope requests fail closed.
 Per-call attenuation and refresh then use that parent Shield session. Missing
 manifest, bootstrap secret, Shield URL, tenant scope, policy, or Shield
 availability fails closed. Shield selection never comes from a parallel env
