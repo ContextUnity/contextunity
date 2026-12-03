@@ -120,11 +120,8 @@ def config_init(
     target_dir.mkdir(parents=True, exist_ok=True)
 
     # ── Unified config: contextunity.yml ──
-    # Port defaults come from each service's ServiceConfig subclass.
-    from contextunity.brain.core.config.main import BrainConfig
+    # Port defaults come from the core-owned service endpoint defaults.
     from contextunity.core.config import ServiceConfig
-    from contextunity.router.core.config.main import RouterConfig
-    from contextunity.worker.config import WorkerConfig
 
     service_defaults = ServiceConfig()
 
@@ -135,17 +132,17 @@ def config_init(
         },
         "brain": {
             "host": service_defaults.host,
-            "port": BrainConfig().port,
+            "port": int(service_defaults.brain_url.rpartition(":")[2]),
             "tenants": ["default_tenant"],
         },
         "router": {
             "host": service_defaults.host,
-            "port": RouterConfig().port,
+            "port": int(service_defaults.router_url.rpartition(":")[2]),
             "default_model": "gemini-2.5-flash",
         },
         "worker": {
             "host": service_defaults.host,
-            "port": WorkerConfig().port,
+            "port": int(service_defaults.worker_url.rpartition(":")[2]),
             "worker_engine": "huey",
         },
         "forge": {

@@ -1,7 +1,7 @@
 """Shared wire contract and sanitizers for ``IntrospectRegistrations``.
 
-**Ownership:** router defines and emits the RPC shape; **clients** (CLI today, any
-future SDK/UI) import these TypedDicts and must not fork parallel trees in core/CLI.
+**Ownership:** core owns this wire contract; router emits the RPC shape and **clients**
+(CLI today, any future SDK/UI) import these TypedDicts without forking parallel trees.
 
 Boundary layers (see ``docs/architecture/type-boundaries.md``):
 
@@ -132,7 +132,8 @@ class PromptLookupPayloadWire(TypedDict):
     prompt_lookup: PromptLookupWire
 
 
-def _string_dict(value: object) -> dict[str, str]:
+def narrow_string_dict(value: object) -> dict[str, str]:
+    """Return the string-valued entries of an object dict; non-dict input yields ``{}``."""
     if not is_object_dict(value):
         return {}
     out: dict[str, str] = {}
@@ -142,7 +143,8 @@ def _string_dict(value: object) -> dict[str, str]:
     return out
 
 
-def _string_list(value: object) -> list[str]:
+def narrow_string_list(value: object) -> list[str]:
+    """Return the string items of an object list; non-list input yields ``[]``."""
     if not is_object_list(value):
         return []
     return [item for item in value if isinstance(item, str)]
@@ -165,12 +167,12 @@ def sanitize_introspection_node(node: dict[str, object]) -> IntrospectionGraphNo
     if isinstance(tool_binding, str):
         result["tool_binding"] = tool_binding
     elif is_object_list(tool_binding):
-        binding_list = _string_list(tool_binding)
+        binding_list = narrow_string_list(tool_binding)
         if binding_list:
             result["tool_binding"] = binding_list
     tools = node.get("tools")
     if is_object_list(tools):
-        tool_names = _string_list(tools)
+        tool_names = narrow_string_list(tools)
         if tool_names:
             result["tools"] = tool_names
     return result
@@ -189,15 +191,13 @@ def sanitize_introspection_edge(edge: dict[str, object]) -> IntrospectionGraphEd
     if isinstance(condition_key, str):
         result["condition_key"] = condition_key
         condition_map = edge.get("condition_map")
-        mapped = _string_dict(condition_map)
+        mapped = narrow_string_dict(condition_map)
         if mapped:
             result["condition_map"] = mapped
     return result
 
 
-def sanitize_introspection_graph(
-    graph_key: str, gdata: dict[str, object]
-) -> IntrospectionGraphJsonWire:
+def sanitize_introspection_graph(graph_key: str, gdata: dict[str, object]) -> IntrospectionGraphJsonWire:
     """Sanitize a single graph entry for introspection JSON wire."""
     result: IntrospectionGraphJsonWire = {"name": graph_key}
 
@@ -240,7 +240,7 @@ def sanitize_introspection_policy(
                 result["default_llm"] = default_llm
             fallbacks = llm_raw.get("fallback")
             if is_object_list(fallbacks):
-                fallback_llms = _string_list(fallbacks)
+                fallback_llms = narrow_string_list(fallbacks)
                 if fallback_llms:
                     result["fallback_llms"] = fallback_llms
         embeddings_raw = models_raw.get("embeddings")
@@ -329,6 +329,8 @@ __all__ = [
     "build_introspection_project_json",
     "build_introspection_tools_from_config",
     "introspection_registrations_payload",
+    "narrow_string_dict",
+    "narrow_string_list",
     "sanitize_introspection_edge",
     "sanitize_introspection_graph",
     "sanitize_introspection_node",

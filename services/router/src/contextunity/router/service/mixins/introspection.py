@@ -13,12 +13,7 @@ from contextunity.core.exceptions import (
     SecurityError,
     TamperDetectedError,
 )
-from contextunity.core.permissions.access import has_introspection_access
-from contextunity.core.types import is_object_dict, is_object_list
-from grpc.aio import ServicerContext
-
-from contextunity.router.service.helpers import make_response, parse_unit
-from contextunity.router.service.introspection_contract import (
+from contextunity.core.introspection import (
     IntrospectionGraphJsonWire,
     IntrospectionPolicyWire,
     IntrospectionProjectJsonWire,
@@ -31,6 +26,11 @@ from contextunity.router.service.introspection_contract import (
     sanitize_introspection_policy,
     sanitize_introspection_services,
 )
+from contextunity.core.permissions.access import has_introspection_access
+from contextunity.core.types import is_object_dict, is_object_list
+from grpc.aio import ServicerContext
+
+from contextunity.router.service.helpers import make_response, parse_unit
 from contextunity.router.service.mixins.execution.types import (
     ProjectConfigMap,
     ProjectGraphMap,
