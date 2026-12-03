@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from collections.abc import Awaitable, Callable, Iterator
 
 import pytest
@@ -23,8 +24,17 @@ def reset_worker_config_fixture() -> Iterator[None]:
     reset_config()
 
 
+class _HealthLifecycle:
+    def __init__(self) -> None:
+        self.not_serving = asyncio.Event()
+
+    async def set_not_serving(self) -> None:
+        self.not_serving.set()
+
+
 class _RuntimeHandle:
-    pass
+    def __init__(self) -> None:
+        self.health = _HealthLifecycle()
 
 
 class _GrpcLifecycleBoundary:
@@ -163,6 +173,55 @@ async def test_serve_cancels_temporal_pollers_before_graceful_stop(
 
     assert poller_cancelled.is_set()
     assert lifecycle.stopped.is_set()
+    assert not lifecycle.runtime_handle.health.not_serving.is_set()
+
+
+async def _poller_raises() -> None:
+    raise RuntimeError("temporal connection lost")
+
+
+async def _poller_returns() -> None:
+    return None
+
+
+async def _poller_cancelled_externally() -> None:
+    _ = next(t for t in asyncio.all_tasks() if t.get_name() == "worker-temporal-pollers").cancel()
+    await asyncio.Event().wait()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("poller", "expected_log"),
+    [
+        (_poller_raises, "exited with RuntimeError: temporal connection lost"),
+        (_poller_returns, "task ended unexpectedly without error"),
+        (_poller_cancelled_externally, "exited with CancelledError"),
+        (None, "exited with ModuleNotFoundError: import of contextunity.worker.core.worker"),
+    ],
+    ids=["raises", "returns", "external-cancel", "import-failure"],
+)
+async def test_poller_exit_reports_not_serving_without_stopping_grpc(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    poller: Callable[[], Awaitable[None]] | None,
+    expected_log: str,
+) -> None:
+    """Any non-shutdown poller exit flips health and logs; gRPC serves until graceful stop."""
+    from contextunity.worker.core import worker as worker_runtime
+
+    if poller is None:
+        monkeypatch.setitem(sys.modules, worker_runtime.__name__, None)
+    else:
+        monkeypatch.setattr(worker_runtime, "run_workers", poller)
+    lifecycle = _install_grpc_boundaries(monkeypatch, config=_install_worker_config(worker_engine="temporal"))
+    health = lifecycle.runtime_handle.health
+    lifecycle.poller_started = health.not_serving  # graceful stop begins only after the flip
+
+    await server.serve()
+
+    assert health.not_serving.is_set()
+    assert lifecycle.stopped.is_set()
+    assert f"[ERROR] {server.__name__}: Temporal pollers {expected_log}" in capsys.readouterr().err
 
 
 @pytest.mark.asyncio
@@ -196,6 +255,7 @@ async def test_serve_degrades_when_cancelled_temporal_poller_errors(
 
     assert poller_cancelled.is_set()
     assert lifecycle.stopped.is_set()
+    assert not lifecycle.runtime_handle.health.not_serving.is_set()
 
 
 @pytest.mark.asyncio

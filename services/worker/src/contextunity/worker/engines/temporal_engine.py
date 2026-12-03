@@ -9,6 +9,7 @@ from contextunity.core import ContextUnit, get_contextunit_logger
 from contextunity.core.types import ContextUnitPayload, is_object_dict
 from contextunity.worker.core.exceptions import WorkerScheduleBusyError, WorkerValidationError
 from pydantic import BaseModel
+from temporalio.common import WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from .base import BaseTaskEngine
@@ -93,10 +94,12 @@ class TemporalEngine(BaseTaskEngine):
                 args=workflow_args,
                 id=workflow_id,
                 task_queue=task_queue,
+                id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,
             )
         except WorkflowAlreadyStartedError as exc:
             # A stable Brain run identity makes dispatch retry safe: Temporal
-            # owns the existing execution, so do not start a second one.
+            # owns the existing execution (running or closed), so never start
+            # a second one; report the original run instead.
             handle = client.get_workflow_handle(workflow_id)
             return {
                 "workflow_id": handle.id,

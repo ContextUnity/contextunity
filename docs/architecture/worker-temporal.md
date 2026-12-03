@@ -64,6 +64,10 @@ dispatch in `jobs/workflow_dispatch.py` and the Worker registry. There are no
 `workflows/` or `activities/` top-level packages. The
 `contextunity.worker.schedules` module provides a separate Temporal schedule CLI.
 
+> [!IMPORTANT]
+> - INV-WORKER-RUN-ONCE: [`TemporalEngine.start_workflow`](../../services/worker/src/contextunity/worker/engines/temporal_engine.py) uses `REJECT_DUPLICATE`; a replayed start of a running or completed id reattaches to the original run.
+> - INV-WORKER-HONEST-HEALTH: [`serve`](../../services/worker/src/contextunity/worker/server.py) logs any Temporal poller exit not caused by its own shutdown (error, return, import failure, cancellation) and sets gRPC health `NOT_SERVING`; the server keeps running.
+
 ## Configuration and gates
 
 `WorkerConfig` is parsed without mesh I/O; `resolve_runtime_endpoints` resolves

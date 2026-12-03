@@ -76,22 +76,25 @@ async def serve() -> None:
     )
 
     temporal_task: asyncio.Task[None] | None = None
+    shutting_down = asyncio.Event()
+
+    async def _supervise_pollers() -> None:
+        """Any poller exit not caused by shutdown (incl. import, cancel) is NOT_SERVING."""
+        try:
+            from .core.worker import run_workers
+
+            await run_workers()
+        except (Exception, asyncio.CancelledError) as exc:
+            if shutting_down.is_set():
+                raise  # _stop_background_task owns shutdown cancellation and cleanup errors
+            svc_logger.error("Temporal pollers exited with %s: %s", type(exc).__name__, exc, exc_info=exc)
+        else:
+            svc_logger.error("Temporal pollers task ended unexpectedly without error")
+        if runtime_handle.health is not None:
+            await runtime_handle.health.set_not_serving()
+
     if cfg.worker_engine == "temporal":
-        from .core.worker import run_workers
-
-        temporal_task = asyncio.create_task(run_workers(), name="worker-temporal-pollers")
-
-        def _log_temporal_task_result(task: asyncio.Task[None]) -> None:
-            if task.cancelled():
-                svc_logger.info("Temporal pollers task cancelled")
-                return
-            exc = task.exception()
-            if exc is not None:
-                svc_logger.error("Temporal pollers exited with error: %s", exc, exc_info=exc)
-            else:
-                svc_logger.warning("Temporal pollers task ended unexpectedly without error")
-
-        temporal_task.add_done_callback(_log_temporal_task_result)
+        temporal_task = asyncio.create_task(_supervise_pollers(), name="worker-temporal-pollers")
         svc_logger.info(
             "Co-started Temporal queue pollers in this process (TEMPORAL_HOST=%s)",
             cfg.temporal_host,
@@ -103,6 +106,7 @@ async def serve() -> None:
         )
 
     async def _before_stop() -> None:
+        shutting_down.set()
         await _stop_background_task(temporal_task, label="temporal pollers")
 
     await graceful_shutdown(

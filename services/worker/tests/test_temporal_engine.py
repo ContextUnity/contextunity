@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +15,8 @@ from contextunity.worker.engines.temporal_engine import TemporalEngine
 from contextunity.worker.schedules import registration_lock_id
 from temporalio.api.workflowservice.v1 import DeleteScheduleRequest
 from temporalio.client import Client, Schedule, ScheduleAlreadyRunningError, ScheduleUpdate
+from temporalio.common import WorkflowIDReusePolicy
+from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 
 pytestmark = pytest.mark.unit
@@ -80,6 +83,7 @@ class _FakeTemporalClient:
         self.timeout_after_target_create = False
         self.fail_target_delete = False
         self.uncertain_lock_acquire = False
+        self.completed_runs: dict[str, str] = {}
 
     async def create_schedule(self, schedule_id: str, schedule: Schedule) -> None:
         if schedule_id in self.schedules:
@@ -100,6 +104,22 @@ class _FakeTemporalClient:
 
     def get_schedule_handle(self, schedule_id: str) -> _FakeScheduleHandle:
         return _FakeScheduleHandle(self, schedule_id)
+
+    async def start_workflow(
+        self,
+        workflow_type: str,
+        *,
+        id: str,
+        id_reuse_policy: WorkflowIDReusePolicy = WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+        **_options: object,
+    ) -> SimpleNamespace:
+        if id in self.completed_runs and id_reuse_policy is WorkflowIDReusePolicy.REJECT_DUPLICATE:
+            raise WorkflowAlreadyStartedError(id, workflow_type, run_id=self.completed_runs[id])
+        self.completed_runs[id] = f"run-{len(self.completed_runs) + 1}"
+        return SimpleNamespace(id=id, result_run_id=self.completed_runs[id])
+
+    def get_workflow_handle(self, workflow_id: str) -> SimpleNamespace:
+        return SimpleNamespace(id=workflow_id, result_run_id=None)
 
 
 def _engine_for(client: _FakeTemporalClient, monkeypatch: pytest.MonkeyPatch) -> TemporalEngine:
@@ -129,6 +149,24 @@ async def test_embedding_start_rejects_caller_retry_override(
             task_queue="caller-controlled",
             workflow_args=[{"max_attempts": 10}],
         )
+
+
+@pytest.mark.asyncio
+async def test_replayed_start_of_completed_workflow_reattaches_to_original_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start = partial(
+        _engine_for(_FakeTemporalClient(), monkeypatch).start_workflow,
+        unit=ContextUnit(payload={}),
+        workflow_type="MemorySynthesisWorkflow",
+        tenant_id="tenant-a",
+        task_queue="caller-controlled",
+        workflow_args=[{"tenant_id": "tenant-a"}],
+    )
+
+    first = await start()
+
+    assert await start() == {**first, "reattached": True}
 
 
 @pytest.mark.asyncio
