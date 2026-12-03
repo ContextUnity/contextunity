@@ -6,6 +6,7 @@ status: planned
 services:
   - cli
   - core
+  - router
 release: "0.6"
 owners:
   - packages/cli/src/contextunity/cli/client.py
@@ -115,6 +116,9 @@ scope:
   - packages/cli/src/contextunity/cli/tui/
   - packages/core/src/contextunity/core/introspection.py
   - tests/contracts/test_cli_isolation.py
+  - services/router/src/contextunity/router/service/introspection_contract.py
+  - services/router/src/contextunity/router/service/mixins/introspection.py
+  - services/router/tests/unit/test_introspection_contract.py
 status: planned
 invariants:
   - "INV-CLI-ISOLATION"
