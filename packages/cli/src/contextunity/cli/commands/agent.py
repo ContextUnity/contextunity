@@ -13,6 +13,7 @@ from uuid import UUID
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands._options import ProfileOption
 from contextunity.core.types import ContextUnitPayload
 from rich.console import Console
 from rich.table import Table
@@ -25,7 +26,7 @@ agent_app = typer.Typer(
 console = Console()
 
 
-def _client(profile: str, tenant: str | None, url: str | None, token: str | None) -> CLIClient:
+def _client(profile: str | None, tenant: str | None, url: str | None, token: str | None) -> CLIClient:
     return CLIClient(profile=profile, tenant=tenant, url=url, token=token)
 
 
@@ -34,7 +35,7 @@ def agent_run(
     graph: Annotated[str, typer.Argument(help="Registered graph/agent name, e.g. 'coder'.")],
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     input_text: Annotated[str | None, typer.Option("--input")] = None,
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: ProfileOption = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
@@ -47,7 +48,7 @@ async def _agent_run_impl(
     graph: str,
     tenant: str | None,
     input_text: str | None,
-    profile: str,
+    profile: str | None,
     url: str | None,
     token: str | None,
     as_json: bool,
@@ -71,7 +72,7 @@ async def _agent_run_impl(
 
 @agent_app.command("traces")
 def agent_traces(
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     agent_id: Annotated[str | None, typer.Option("--agent-id")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
@@ -85,7 +86,7 @@ def agent_traces(
 
 
 async def _agent_traces_impl(
-    profile: str,
+    profile: str | None,
     tenant: str | None,
     agent_id: str | None,
     url: str | None,
@@ -127,7 +128,7 @@ async def _agent_traces_impl(
 @agent_app.command("trace")
 def agent_trace(
     trace_id: Annotated[UUID, typer.Argument()],
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
@@ -139,7 +140,7 @@ def agent_trace(
 
 async def _agent_trace_impl(
     trace_id: UUID,
-    profile: str,
+    profile: str | None,
     tenant: str | None,
     url: str | None,
     token: str | None,

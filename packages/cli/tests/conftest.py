@@ -15,6 +15,7 @@ def isolate_cli_config(
     """Prevent cached CLI and Core config from reading operator configuration."""
     from contextunity.cli.config import reset_cli_config
     from contextunity.core.config import reset_core_config
+    from contextunity.core.operator_credentials import CredentialProfile, save_profile
 
     config_dir = tmp_path_factory.mktemp("cli-config")
     monkeypatch.setenv("CU_CONFIG_DIR", str(config_dir))
@@ -34,6 +35,11 @@ def isolate_cli_config(
     monkeypatch.setattr(rich_utils, "MAX_WIDTH", 240)
     monkeypatch.delenv("CU_CONTEXTUNITY_CONFIG_FILE", raising=False)
     monkeypatch.delenv("CU_BRAIN_GRPC_URL", raising=False)
+    for key in ("CU_TOKEN", "CU_OPERATOR_PROFILE", "CU_PROFILE"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("CU_OPERATOR_CREDENTIALS", str(config_dir / "credentials.json"))
+    for name in ("local", "remote"):
+        save_profile(name, CredentialProfile(token=f"{name}-bearer", kind=name, exp_unix=4e9, minted_at="2026-12-03"))
     reset_cli_config()
     reset_core_config()
     yield

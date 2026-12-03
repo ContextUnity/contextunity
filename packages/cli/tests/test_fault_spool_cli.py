@@ -58,13 +58,13 @@ def set_router_for_cli(monkeypatch: pytest.MonkeyPatch, router: RouterClient) ->
 
 
 def test_fault_spool_cli_rejects_missing_bearer_and_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("CU_TOKEN", raising=False)
+    monkeypatch.setenv("CU_OPERATOR_CREDENTIALS", "/nonexistent/credentials.json")
 
     result = CliRunner().invoke(app, ["fault-spool", "status", "--json"])
 
     assert result.exit_code == 1
     assert isinstance(result.exception, ConfigurationError)
-    assert "No operator token found" in str(result.exception)
+    assert "Unknown operator profile 'local'" in str(result.exception)
 
 
 def test_fault_spool_records_cli_emits_complete_allowed_schema(

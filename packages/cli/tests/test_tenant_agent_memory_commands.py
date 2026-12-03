@@ -23,7 +23,7 @@ def test_tenant_list_fails_closed_without_token(monkeypatch: pytest.MonkeyPatch,
     result = runner.invoke(app, ["tenant", "list", "--url", _UNREACHABLE_BRAIN_URL])
     assert result.exit_code != 0
     assert result.exception is not None
-    assert "No operator token found" in str(result.exception)
+    assert "Unknown operator profile 'local'" in str(result.exception)
 
 
 def test_debug_commands_import_no_storage_redis_or_exporter_fallback() -> None:

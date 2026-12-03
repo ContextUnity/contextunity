@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 
 import typer
 from contextunity.cli.client import CLIClient
+from contextunity.cli.commands._options import ProfileOption
 from contextunity.cli.commands.cell_edges import cell_edges_app
 from contextunity.cli.commands.cells import cells_app
 from contextunity.cli.commands.engrams import engrams_app
@@ -42,13 +43,13 @@ memory_app.add_typer(engrams_app, name="engrams")
 console = Console()
 
 
-def _client(profile: str, tenant: str | None, url: str | None, token: str | None) -> CLIClient:
+def _client(profile: str | None, tenant: str | None, url: str | None, token: str | None) -> CLIClient:
     return CLIClient(profile=profile, tenant=tenant, url=url, token=token)
 
 
 @synapses_app.command("query")
 def synapses_query(
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     action_type: Annotated[str | None, typer.Option("--action-type")] = None,
     agent_id: Annotated[str | None, typer.Option("--agent-id")] = None,
@@ -70,7 +71,7 @@ def synapses_query(
 
 
 async def _synapses_query_impl(
-    profile: str,
+    profile: str | None,
     tenant: str | None,
     action_type: str | None,
     agent_id: str | None,
@@ -126,7 +127,7 @@ async def _synapses_query_impl(
 def synapses_record(
     agent_id: Annotated[str, typer.Option(..., "--agent-id", help="Agent/actor/node owner.")],
     action_type: Annotated[str, typer.Option(..., "--action-type", help="e.g. 'plan', 'tool_call', 'route'.")],
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: ProfileOption = None,
     tenant: Annotated[str | None, typer.Option("--tenant", "-t")] = None,
     action_data: Annotated[str | None, typer.Option("--action-data", help="JSON object string.")] = None,
     node_role: Annotated[str, typer.Option("--node-role")] = "worker",
@@ -147,7 +148,7 @@ def synapses_record(
 async def _synapses_record_impl(
     agent_id: str,
     action_type: str,
-    profile: str,
+    profile: str | None,
     tenant: str | None,
     action_data: JsonDict | None,
     node_role: str,
@@ -180,7 +181,7 @@ async def _synapses_record_impl(
 @synapses_app.command("update-q")
 def synapses_update_q(
     synapse_id: Annotated[str, typer.Option(..., "--synapse-id", help="Target Synapse ID.")],
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: ProfileOption = None,
     q_action: Annotated[float | None, typer.Option("--q-action")] = None,
     q_hypothesis: Annotated[float | None, typer.Option("--q-hypothesis")] = None,
     q_relevance: Annotated[float | None, typer.Option("--q-relevance")] = None,
@@ -215,7 +216,7 @@ def synapses_update_q(
 
 async def _synapses_update_q_impl(
     synapse_id: str,
-    profile: str,
+    profile: str | None,
     q_action: float | None,
     q_hypothesis: float | None,
     q_relevance: float | None,
@@ -256,7 +257,7 @@ def outcomes_report(
     observation_kind: Annotated[str, typer.Option(..., "--kind")],
     review_id: Annotated[str, typer.Option(..., "--review-id")],
     idempotency_key: Annotated[str, typer.Option(..., "--idempotency-key")],
-    profile: Annotated[str, typer.Option("--profile")] = "default",
+    profile: ProfileOption = None,
     occurred_at: Annotated[str | None, typer.Option("--occurred-at")] = None,
     url: Annotated[str | None, typer.Option("--url")] = None,
     token: Annotated[str | None, typer.Option("--token")] = None,
@@ -303,7 +304,7 @@ async def _outcomes_report_impl(
     observation_kind: Literal["verified_success", "verified_failure", "neutral"],
     review_id: str,
     idempotency_key: str,
-    profile: str,
+    profile: str | None,
     occurred_at: datetime,
     url: str | None,
     token: str | None,
