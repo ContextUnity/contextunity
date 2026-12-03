@@ -6,7 +6,6 @@
 
 - name: ContextUnity -- Service Status
   hosts: all
-  become: true
   gather_facts: false
 
   tasks:

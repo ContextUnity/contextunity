@@ -1,5 +1,6 @@
 ---
 - name: restart redis
+  become: true
   systemd:
     name: redis-server
     state: restarted

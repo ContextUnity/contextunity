@@ -1,5 +1,6 @@
 ---
 - name: restart temporal
+  become: true
   systemd:
     name: temporal
     state: restarted

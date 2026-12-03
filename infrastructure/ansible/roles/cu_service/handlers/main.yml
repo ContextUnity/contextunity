@@ -3,10 +3,12 @@
 # Service names match the pattern: restart <svc_name>
 
 - name: daemon_reload_legacy
+  become: true
   systemd:
     daemon_reload: true
 
 - name: restart changed credential consumers
+  become: true
   command:
     argv:
       - systemctl
@@ -17,6 +19,7 @@
   when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart brain
+  become: true
   systemd:
     name: contextunity-brain
     state: restarted
@@ -24,6 +27,7 @@
   when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart router
+  become: true
   systemd:
     name: contextunity-router
     state: restarted
@@ -31,6 +35,7 @@
   when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart worker
+  become: true
   systemd:
     name: contextunity-worker
     state: restarted
@@ -38,6 +43,7 @@
   when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart view
+  become: true
   systemd:
     name: contextunity-view
     state: restarted
@@ -45,6 +51,7 @@
   when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart shield
+  become: true
   systemd:
     name: contextunity-shield
     state: restarted
@@ -52,6 +59,7 @@
   when: cu_service_restart_enabled | default(true) | bool
 
 - name: restart forge
+  become: true
   systemd:
     name: contextunity-forge
     state: restarted
@@ -60,6 +68,7 @@
 
 
 - name: restart worker-temporal
+  become: true
   systemd:
     name: contextunity-worker-temporal
     state: restarted

@@ -10,7 +10,6 @@
 
 - name: ContextUnity -- Full Stack Deployment
   hosts: all
-  become: true
 
   pre_tasks:
     - name: Verify connectivity

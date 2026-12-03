@@ -9,7 +9,6 @@
 
 - name: ContextUnity -- Fast Deploy
   hosts: all
-  become: true
 
   tasks:
     - name: Skip hosts without app services

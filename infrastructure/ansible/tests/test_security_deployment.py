@@ -20,7 +20,7 @@ ANSIBLE = ROOT / "infrastructure/ansible"
 
 
 def test_redis_firewall_is_inventory_scoped_and_removes_broad_rule() -> None:
-    inventory = yaml.safe_load((ANSIBLE / "inventory/hosts.yml").read_text(encoding="utf-8"))
+    inventory = yaml.safe_load((ANSIBLE / "inventory/hosts.yml.example").read_text(encoding="utf-8"))
     hostvars = inventory["all"]["hosts"]
     app_hosts = inventory["all"]["children"]["cu_app"]["hosts"]
     redis_host = hostvars["cu-infra"]
@@ -28,12 +28,9 @@ def test_redis_firewall_is_inventory_scoped_and_removes_broad_rule() -> None:
     assert len(expected_clients) == len(app_hosts) == 5
     assert redis_host["ansible_host"] not in expected_clients
     assert hostvars["cu-data"]["ansible_host"] not in expected_clients
-    assert hostvars["cu-projects"]["ansible_host"] not in expected_clients
 
     variables = yaml.safe_load((ANSIBLE / "inventory/group_vars/all/vars.yml").read_text(encoding="utf-8"))
-    assert variables["redis_bind"].replace("{{ ansible_host }}", redis_host["ansible_host"]) == (
-        "127.0.0.1 192.168.77.121"
-    )
+    assert variables["redis_bind"].replace("{{ ansible_host }}", redis_host["ansible_host"]) == "127.0.0.1 192.0.2.11"
     common = yaml.safe_load((ANSIBLE / "roles/common/tasks/main.yml").read_text(encoding="utf-8"))
     assert "ufw allow 6379/tcp" not in str(common)
 

@@ -16,9 +16,11 @@ from .config import InfraConfig
 # Map service names to Ansible roles
 _DATA_SERVICES = {"postgresql", "redis", "temporal"}
 _APP_SERVICES = {"brain", "router", "worker", "forge", "shield"}
+# Non-root SSH user (passwordless sudo); playbook tasks escalate with become.
+_ANSIBLE_USER = "cu-deploy"
 
 
-def _build_inventory(config: InfraConfig) -> dict:
+def _build_inventory(config: InfraConfig) -> dict[str, object]:
     """Build the Ansible inventory structure.
 
     Groups containers by what they run:
@@ -108,7 +110,7 @@ def _build_inventory(config: InfraConfig) -> dict:
     inventory: dict = {
         "all": {
             "vars": {
-                "ansible_user": "root",
+                "ansible_user": _ANSIBLE_USER,
                 "ansible_ssh_private_key_file": "~/.ssh/keys/contextunity",
                 "ansible_python_interpreter": "/usr/bin/python3",
             },

@@ -75,6 +75,22 @@ pulumi up
 ```
 
 This creates the LXC containers and generates `ansible/inventory/hosts.yml`.
+Git ignores that file; only `hosts.yml.example` is tracked.
+
+Ansible verifies SSH host keys (`host_key_checking = True`) and connects as the
+non-root `cu-deploy` user; neither `ansible.cfg` nor any play escalates by
+default (tasks and handlers declare `become`). Before the first play, add each
+host key to `~/.ssh/known_hosts` after checking it against the container
+console, then create the deploy user once per container (as root, from the
+Proxmox console):
+
+```bash
+useradd --create-home --shell /bin/bash cu-deploy
+install -d -m 0700 -o cu-deploy -g cu-deploy ~cu-deploy/.ssh
+install -m 0600 -o cu-deploy -g cu-deploy /root/.ssh/authorized_keys ~cu-deploy/.ssh/
+echo 'cu-deploy ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/cu-deploy
+chmod 0440 /etc/sudoers.d/cu-deploy
+```
 
 ### 2. Configure Secrets
 
@@ -145,7 +161,12 @@ from `cu_service_config` in
 
 The Forge env template binds `FORGE_HTTP_HOST=0.0.0.0`. Forge refuses a
 non-loopback bind without `FORGE_SESSION_SECRET`, so `forge.env.j2` renders it
-from the required `vault_forge_session_secret`. Secret-bearing tasks set
+from the required vault variable `vault_forge_session_secret`. Forge also serves
+HTTPS itself with `FORGE_HTTP_TLS_MODE=native`, using the per-service
+`certs/forge.crt` and `certs/forge.key` deployed by `cu_service`
+(`FORGE_HTTP_TLS_CERT_FILE`/`FORGE_HTTP_TLS_KEY_FILE`); plaintext
+`local-dev-plaintext` belongs only to the local-dev compose profile, and the
+Forge image sets no TLS mode. Secret-bearing tasks set
 `no_log: true` (env templates also `diff: false`). Every task declares `become`
 itself; includes use `apply: {become: ...}`.
 
@@ -321,6 +342,12 @@ shield.crt, shield.key, worker.crt, worker.key,
 forge.crt, forge.key, client.crt, client.key
 ```
 
+Each host deploys its own gRPC client certificate: sign one per inventory host
+with the same CA and store it as `clients/<inventory_hostname>.crt` and
+`clients/<inventory_hostname>.key` in that directory (for example
+`clients/cu-brain.crt`). The generic `client.crt`/`client.key` is not deployed,
+and a host without its own pair fails the TLS task.
+
 ### Step 2: Encrypt CA Key
 
 ```bash
@@ -381,7 +408,7 @@ ssh-add -l
 # Should show contextunity key
 
 # Test direct connection
-ssh -i <ssh-key> root@<host>
+ssh -i <ssh-key> cu-deploy@<host>
 ```
 
 ### Service won't start

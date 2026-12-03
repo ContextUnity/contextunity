@@ -340,7 +340,8 @@ start_forge() {
     export CU_WORKER_GRPC_URL="${CU_WORKER_GRPC_URL:-localhost:50052}"
     export CU_SHIELD_GRPC_URL="${CU_SHIELD_GRPC_URL:-localhost:50054}"
     export REDIS_URL="${REDIS_URL:-redis://localhost:6379/0}"
-    export FORGE_HTTP_HOST="${FORGE_HTTP_HOST:-0.0.0.0}"
+    # Local starter binds loopback: Forge refuses a plaintext non-loopback bind.
+    export FORGE_HTTP_HOST="${FORGE_HTTP_HOST:-127.0.0.1}"
 
     uv run --package contextunity-forge python -m contextunity.forge > /tmp/cu.forge.log 2>&1 &
     FORGE_PID=$!

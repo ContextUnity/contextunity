@@ -1,6 +1,7 @@
 ---
 # TLS certificate deployment for a service (called from deploy_one.yml)
-# Certs stored at /opt/contextunity/<svc>/certs/
+# Certs stored at /opt/contextunity/<svc>/certs/. Each host gets its own client
+# certificate from clients/<inventory_hostname>.{crt,key}; there is no shared one.
 
 - name: "{{ svc }} - Create TLS directory"
   become: true
@@ -23,8 +24,8 @@
     - { src: "ca.crt",          dest: "ca.crt",          mode: "0644" }
     - { src: "{{ svc }}.crt",   dest: "{{ svc }}.crt",   mode: "0644" }
     - { src: "{{ svc }}.key",   dest: "{{ svc }}.key",   mode: "0600" }
-    - { src: "client.crt",      dest: "client.crt",      mode: "0644" }
-    - { src: "client.key",      dest: "client.key",      mode: "0600" }
+    - { src: "clients/{{ inventory_hostname }}.crt", dest: "client.crt", mode: "0644" }
+    - { src: "clients/{{ inventory_hostname }}.key", dest: "client.key", mode: "0600" }
   loop_control:
     label: "{{ item.dest }}"
   no_log: "{{ item.mode == '0600' }}"
