@@ -342,7 +342,10 @@ def register_schedules(
     schedules: list[dict[str, WireValue]],
     backend: AuthBackend | None,
 ) -> int:
-    """Sync project schedules to the contextunity.worker service.
+    """Sync the project's full schedule set to the contextunity.worker service.
+
+    Sends ``mode=replace`` so the Worker deletes project schedules absent from
+    ``schedules``; an empty list removes every project schedule.
 
     Args:
         project_id: The identifier of the project.
@@ -384,6 +387,7 @@ def register_schedules(
             payload={
                 "project_id": project_id,
                 "schedules": schedules,
+                "mode": "replace",
             },
             provenance=[f"{project_id}:sdk_bootstrap:register_schedules"],
             security=SecurityScopes(write=["worker:execute"]),

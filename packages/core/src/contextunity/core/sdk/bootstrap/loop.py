@@ -4,7 +4,8 @@ failures:
 1. Shield session-token acquisition (if Shield enabled)
 2. Shield secrets sync (API keys → Shield vault)
 3. Router manifest registration (``RegisterManifest`` RPC)
-4. Worker schedule registration (cron schedule sync)
+4. Worker schedule registration (full replace sync whenever the worker
+   section is enabled, including an empty schedule set)
 After all registrations succeed, opens the persistent
 ``ToolExecutorStream`` for federated BiDi tool execution.
 """
@@ -242,8 +243,9 @@ def bootstrap_loop(
 
     from contextunity.core.sdk.identity import get_worker_bindings
 
-    schedules = get_worker_bindings().schedules
-    if schedules:
+    worker_bindings = get_worker_bindings()
+    if worker_bindings.enabled:
+        schedules = worker_bindings.schedules
         logger.info("Registering %s worker schedules...", len(schedules))
         retry_delay = _INITIAL_RETRY_DELAY_SECONDS
         while True:
@@ -456,8 +458,9 @@ async def bootstrap_runtime_loop(
 
     from contextunity.core.sdk.identity import get_worker_bindings
 
-    schedules = get_worker_bindings().schedules
-    if schedules:
+    worker_bindings = get_worker_bindings()
+    if worker_bindings.enabled:
+        schedules = worker_bindings.schedules
         retry_delay = _INITIAL_RETRY_DELAY_SECONDS
         while not control.is_cancelled:
             try:

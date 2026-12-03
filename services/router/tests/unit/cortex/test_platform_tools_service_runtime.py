@@ -247,7 +247,6 @@ async def test_registered_worker_schedule_uses_token_tenant_and_preserves_contra
                 "schedule_id": "nightly",
                 "workflow_name": "sync",
                 "workflow_class": None,
-                "task_queue": "token-tenant-tasks",
                 "cron": "0 0 * * *",
             }
         ],

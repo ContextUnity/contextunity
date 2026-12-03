@@ -253,7 +253,7 @@ class ArtifactGenerator:
         return bundle
 
     def generate_worker_bindings(self) -> WorkerBindingsBundle:
-        """Create Worker schedule/workflow bindings."""
+        """Create Worker bindings; schedules carry the Worker ``RegisterSchedules`` wire keys."""
         worker = self.manifest.worker
         if not worker or worker.mode == "disabled":
             return WorkerBindingsBundle()
@@ -261,7 +261,15 @@ class ArtifactGenerator:
         return WorkerBindingsBundle(
             mode=worker.mode,
             workflows=[wf.model_dump(exclude_none=True) for wf in (worker.workflows or [])],
-            schedules=[sc.model_dump(exclude_none=True) for sc in (worker.schedules or [])],
+            schedules=[
+                {
+                    "schedule_id": sc.id,
+                    "workflow_name": sc.workflow_type,
+                    "cron": sc.cron,
+                    "timezone": sc.timezone,
+                }
+                for sc in (worker.schedules or [])
+            ],
             execution_policy=(
                 worker.execution_policy.model_dump(exclude_none=True) if worker.execution_policy else None
             ),

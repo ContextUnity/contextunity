@@ -130,7 +130,7 @@ async def _worker_execute_code_executor(
 async def _worker_register_schedules_executor(
     state: PlatformState, config: WorkerRegisterSchedulesConfig
 ) -> PlatformResult:
-    """Register a recurring workflow schedule."""
+    """Upsert one recurring workflow schedule (no ``mode``/``task_queue``), keeping sibling schedules."""
     tenant_id = resolve_tenant_from_state(state, binding="worker_register_schedules")
 
     client = _get_worker_client(tenant_id)
@@ -141,7 +141,6 @@ async def _worker_register_schedules_executor(
                 "schedule_id": config.schedule_name,
                 "workflow_name": config.workflow_type,
                 "workflow_class": None,
-                "task_queue": f"{tenant_id}-tasks",
                 "cron": config.cron_expression,
             }
         ],
